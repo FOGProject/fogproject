@@ -5,7 +5,7 @@
  * Every case builds the REAL router in a php-cgi child against a real scratch
  * database (tests/lib/api-write-safety-db.php), with a real Bearer token.
  * tests/api-token-scopes.test.php pins the logic with no database; this pins
- * that Route::_testBearer() binds the token's scope list so a request is
+ * that RouteAuth::_testBearer() binds the token's scope list so a request is
  * actually refused, and that an expired token answers the expiry code.
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and

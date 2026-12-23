@@ -61,63 +61,11 @@
 
 require_once __DIR__ . '/openapi-contract-fixture.php';
 require_once __DIR__ . '/openapi-contract.php';
+require_once __DIR__ . '/prometheus-parser.php';
+require_once __DIR__ . '/openapi-contract-runner.php';
 
 // The caller's $cfg, read by name so the dependency is explicit.
 $cfg = $GLOBALS['cfg'];
-
-/**
- * The child calls this before the request (tests/lib/api-route-cgi.php).
- *
- * LoadGlobals builds FOGURLRequests and FOGSSH on a live server. A storage
- * node read asks the first whether the node is online: no network here, so it
- * answers "no" at once. Without it the read ends in a fatal on null. The
- * second goes to the TFTP host when an edit ends a task (#3409): here it
- * cannot connect. Without it the child logs a warning.
- *
- * @param object $db The fake database, unused: this child is on a real one.
- *
- * @return void
- */
-function apiRouteRigHook($db)
-{
-    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
-    FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class extends \FOG\Net\FOGSSH {
-        public function connect(
-            $host = '',
-            $port = 0,
-            $autologin = true,
-            $connectmethod = 'ssh2_connect'
-        ) {
-            throw new \Exception('the walk has no TFTP host');
-        }
-    });
-    // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
-    // points it at the fake interface the parent made.
-    if ('' !== (string)getenv('CFW_SYSNET')) {
-        FogTestHarness::setStatic('Route', '_sysClassNet', (string)getenv('CFW_SYSNET'));
-    }
-    // GET /system/export dumps the database with the installer's generated
-    // config (DATABASE_*). The scratch database, by its unix socket: the
-    // dsn's `host=` form takes the socket as a second DSN part.
-    // DATABASE_NAME is the scratch database, from SNAP_REAL_DB: the child
-    // needs the constant defined. Each constant is set only when not defined
-    // already (the real-database bind may have defined it).
-    if (1 === preg_match('/unix_socket=([^;]+)/', (string)getenv('FOG_TEST_DSN'), $sock)) {
-        foreach (
-            [
-                'DATABASE_TYPE' => 'mysql',
-                'DATABASE_HOST' => 'localhost;unix_socket=' . $sock[1],
-                'DATABASE_NAME' => (string)getenv('SNAP_REAL_DB'),
-                'DATABASE_USERNAME' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
-                'DATABASE_PASSWORD' => false === getenv('FOG_TEST_PASS') ? '' : (string)getenv('FOG_TEST_PASS'),
-            ] as $constant => $value
-        ) {
-            if (!defined($constant)) {
-                define($constant, $value);
-            }
-        }
-    }
-}
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     // Before boot, so init.php's own defaults do not take the names.
@@ -212,7 +160,7 @@ const CFW_NO_2XX = [
  */
 const CFW_NO_2XX_UNVERSIONED = [
     'POST /hostdirectory' => 'Route::$serverOwnedFields lists hostID for hostdirectory, so a create that sends it is refused, and a create that omits it is refused too (HostDirectory::$databaseFieldsRequired): 400. The document marks hostID readOnly, which matches the router. Reported, not changed.',
-    'POST /task' => 'Task lists `id` in databaseFieldsRequired, and Route::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
+    'POST /task' => 'Task lists `id` in databaseFieldsRequired, and RouteEntityWrite::_assertCreateRequired() reads it from a row that has no id yet, so a generic create always answers validation.required (400). Tasks are created through POST /{host,group}/{id}/task. Reported, not changed.',
 ];
 /**
  * CFW_NO_2XX for operations only the v1 document lists. The same rule.
@@ -255,324 +203,6 @@ const CFW_RFC_ERROR_COUNT = 1;
 const CFW_SKIP_COUNT = 37;
 const CFW_SKIP_COUNT_UNVERSIONED = 37;
 
-/**
- * The document as a response sees it: no writeOnly property, and none in a
- * `required` list. Recursive over every schema keyword that holds a schema.
- *
- * @param mixed $node A document, or a part of one.
- *
- * @return mixed
- */
-function cfwResponseView($node)
-{
-    if (!is_array($node)) {
-        return $node;
-    }
-    if (isset($node['properties']) && is_array($node['properties'])) {
-        foreach ($node['properties'] as $name => $prop) {
-            if (is_array($prop) && !empty($prop['writeOnly'])) {
-                unset($node['properties'][$name]);
-                if (isset($node['required'])) {
-                    $node['required'] = array_values(array_diff((array)$node['required'], [$name]));
-                    if (!count($node['required'])) {
-                        unset($node['required']);
-                    }
-                }
-            }
-        }
-    }
-    foreach ($node as $key => $value) {
-        $node[$key] = cfwResponseView($value);
-    }
-
-    return $node;
-}
-
-/**
- * Removes a directory this run made. Refuses a path outside the temp dir.
- *
- * @param string $dir The directory.
- *
- * @return void
- */
-function cfwRemove($dir)
-{
-    if (0 !== strpos($dir, sys_get_temp_dir() . '/fog-cfw-') || !is_dir($dir)) {
-        return;
-    }
-    foreach (new \RecursiveIteratorIterator(
-        new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
-        \RecursiveIteratorIterator::CHILD_FIRST
-    ) as $item) {
-        $item->isDir() && !$item->isLink() ? @rmdir($item->getPathname()) : @unlink($item->getPathname());
-    }
-    @rmdir($dir);
-}
-
-/**
- * Sets up what every child request runs inside (R5).
- *
- * Makes a temp work directory with an empty FOG_BASE_DIR and FOG_PKI_DIR,
- * and, when `unshare -rn` works, puts a `php-cgi` wrapper first in PATH so
- * every child runs with no network. A TCP database is bridged to a unix
- * socket by socat, because a network namespace cannot see the host's
- * loopback; a DSN that already names a unix socket is used as it is.
- *
- * @return array isolated (bool), why (string when not), base, pki, dsn (the
- *               DSN a child uses)
- */
-function cfwIsolate()
-{
-    // tempnam() makes the name (unique, unguessable); the file is swapped for
-    // a directory of the same name, not a path built from the pid.
-    $work = (string)tempnam(sys_get_temp_dir(), 'fog-cfw-');
-    unlink($work);
-    $base = $work . '/base';
-    $pki = $work . '/pki';
-    $sysnet = $work . '/sysnet';
-    // GET /bandwidth/{dev} reads /sys/class/net/<dev>/statistics. The route
-    // reads that path from a static the child points here: one fake interface.
-    foreach ([$work, $base, $pki, $sysnet . '/cfwnet0/statistics'] as $dir) {
-        if (!is_dir($dir) && !mkdir($dir, 0700, true)) {
-            echo 'FAIL ' . basename(__FILE__) . ": cannot make the work directory $dir\n";
-            exit(1);
-        }
-    }
-    file_put_contents($sysnet . '/cfwnet0/statistics/tx_bytes', "1000\n");
-    file_put_contents($sysnet . '/cfwnet0/statistics/rx_bytes', "2000\n");
-    register_shutdown_function('cfwRemove', $work);
-    $out = [
-        'isolated' => false, 'why' => '', 'fix' => '', 'work' => $work, 'base' => $base, 'pki' => $pki,
-        'sysnet' => $sysnet, 'dsn' => (string)getenv('FOG_TEST_DSN'),
-    ];
-    exec('unshare -rn true >/dev/null 2>&1', $unused, $rc);
-    if (0 !== $rc) {
-        $out['why'] = 'unshare -rn is unavailable';
-        $out['fix'] = 'Run `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0` before the tests (Ubuntu 24.04 runners).';
-        return $out;
-    }
-    $dsn = (string)getenv('FOG_TEST_DSN');
-    if (false === strpos($dsn, 'unix_socket=')) {
-        exec('command -v socat >/dev/null 2>&1', $unused, $rc);
-        if (0 !== $rc || 1 !== preg_match('/host=([^;]+)/', $dsn, $h)) {
-            $out['why'] = 'socat is missing, so a child cannot reach a TCP database';
-            $out['fix'] = 'Install socat (for example `sudo apt-get install -y socat`), or give FOG_TEST_DSN a unix_socket.';
-            return $out;
-        }
-        preg_match('/port=(\d+)/', $dsn, $p);
-        $sock = $work . '/db.sock';
-        // `nodelay` sets TCP_NODELAY on socat's TCP side, as mysqlnd does on
-        // its own TCP sockets. Without it, Nagle's algorithm holds a small
-        // write until the server's delayed ACK (~40 ms), and the client
-        // writes small packets back to back (a statement close, then the
-        // next prepare). In CI every statement cost ~40 ms of idle wait, so
-        // a walk request took ~4 s instead of ~0.2 s (#2782).
-        $proc = proc_open(
-            ['socat', 'UNIX-LISTEN:' . $sock . ',fork,mode=0700', 'TCP:' . $h[1] . ':' . ($p[1] ?? '3306') . ',nodelay'],
-            [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
-            $pipes
-        );
-        register_shutdown_function(static function () use ($proc) {
-            proc_terminate($proc);
-        });
-        for ($i = 0; $i < 100 && !file_exists($sock); $i++) {
-            usleep(20000);
-        }
-        if (!file_exists($sock)) {
-            $out['why'] = 'socat did not make the database socket';
-            $out['fix'] = 'Check that socat can start and that the database host in FOG_TEST_DSN answers.';
-            return $out;
-        }
-        $out['dsn'] = 'mysql:unix_socket=' . $sock;
-    }
-    // The wrapper: `command -v php-cgi` finds it first, so problemCgi() runs it.
-    $real = problemCgiBinary();
-    $bin = $work . '/bin';
-    mkdir($bin, 0700);
-    file_put_contents($bin . '/php-cgi', "#!/bin/sh\nexec unshare -rn " . escapeshellarg($real) . " \"\$@\"\n");
-    chmod($bin . '/php-cgi', 0700);
-    putenv('PATH=' . $bin . ':' . getenv('PATH'));
-    $out['isolated'] = true;
-    $out['cgi'] = $bin . '/php-cgi';
-
-    return $out;
-}
-
-/**
- * Proves the wrapper isolates: a child run through it tries two connections.
- *
- * One goes to a listener this process holds on the host's own loopback, so
- * without a network namespace it CONNECTS (a closed port would be refused
- * either way and prove nothing). The other goes to a public address. Both
- * must fail under the wrapper.
- *
- * @param string $cgi  The php-cgi wrapper (or any command that runs php-cgi).
- * @param string $work A directory the probe script may be written to.
- *
- * @return array target => 'connected' or 'refused'; empty when the probe did not run
- */
-function cfwProbeNetwork($cgi, $work)
-{
-    $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
-    if (false === $server) {
-        return [];
-    }
-    $port = (int)substr((string)strrchr((string)stream_socket_get_name($server, false), ':'), 1);
-    $script = $work . '/network-probe.php';
-    file_put_contents(
-        $script,
-        '<?php foreach (["127.0.0.1:' . $port . '", "1.1.1.1:53"] as $target) {'
-        . ' list($host, $p) = explode(":", $target);'
-        . ' $s = @fsockopen($host, (int)$p, $e, $m, 2);'
-        . ' echo $target, " ", $s ? "connected" : "refused", "\n"; if ($s) { fclose($s); } }'
-    );
-    $lines = [];
-    exec('env REDIRECT_STATUS=200 ' . escapeshellarg($cgi) . ' -q ' . escapeshellarg($script) . ' 2>/dev/null', $lines);
-    fclose($server);
-    @unlink($script);
-    $out = [];
-    foreach ($lines as $line) {
-        if (1 === preg_match('/^(\S+) (connected|refused)$/', trim($line), $m)) {
-            $out[$m[1]] = $m[2];
-        }
-    }
-
-    return $out;
-}
-
-/**
- * Starts one request as a php-cgi child, without waiting for it.
- *
- * CFW_TRACE=1 times every request from inside the child (see
- * openapi-contract-trace.php) and the walk prints the averages at the end.
- *
- * stdin, stdout and stderr are files, not pipes: nothing has to read a pipe
- * while several children run.
- *
- * @param array $req method, uri, body, env (see $request)
- *
- * @return array the handle for cfwFinish()
- */
-function cfwStart(array $req)
-{
-    // Under the run's own work directory (cfwIsolate()), which is removed at
-    // the end, not loose in the system temp directory.
-    $dir = $req['work'];
-    $h = [
-        'in' => (string)tempnam($dir, 'fog-cfw-in-'),
-        'out' => (string)tempnam($dir, 'fog-cfw-out-'),
-        'err' => (string)tempnam($dir, 'fog-cfw-err-'),
-        'log' => (string)tempnam($dir, 'fog-cfw-log-'),
-        'at' => microtime(true),
-    ];
-    file_put_contents($h['in'], $req['body']);
-    $env = $req['env'] + [
-        'SNAP_CHILD' => '1',
-        'REDIRECT_STATUS' => '200',
-        'SCRIPT_FILENAME' => $req['script'],
-        'REQUEST_METHOD' => $req['method'],
-        'SERVER_PROTOCOL' => 'HTTP/1.1',
-        'REQUEST_URI' => $req['uri'],
-        'QUERY_STRING' => (string)parse_url($req['uri'], PHP_URL_QUERY),
-        'CONTENT_TYPE' => 'application/json',
-        'CONTENT_LENGTH' => (string)strlen($req['body']),
-        'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
-    ];
-    $pipes = [];
-    $cmd = array_merge([problemCgiBinary(), '-q', '-d', 'error_log=' . $h['log'], '-d', 'log_errors=1', '-d', 'display_errors=0'], problemCgiCacheOptions());
-    if (getenv('CFW_TRACE')) {
-        $cmd[] = '-d';
-        $cmd[] = 'auto_prepend_file=' . __DIR__ . '/openapi-contract-trace.php';
-        $env['CFW_TRACE_FILE'] = $dir . '/cfw-trace.log';
-    }
-    $h['proc'] = proc_open(
-        $cmd,
-        [0 => ['file', $h['in'], 'r'], 1 => ['file', $h['out'], 'w'], 2 => ['file', $h['err'], 'w']],
-        $pipes,
-        null,
-        $env
-    );
-
-    return $h;
-}
-
-/**
- * Reads a finished child: status, headers, body, log.
- *
- * @param array $h the handle from cfwStart()
- *
- * @return array
- */
-function cfwFinish(array $h)
-{
-    proc_close($h['proc']);
-    $out = (string)file_get_contents($h['out']);
-    $log = (string)file_get_contents($h['log']);
-    foreach (['in', 'out', 'err', 'log'] as $f) {
-        @unlink($h[$f]);
-    }
-    $parts = preg_split("/\r?\n\r?\n/", $out, 2);
-    $headers = [];
-    $status = 200;
-    foreach (preg_split("/\r?\n/", (string)$parts[0]) as $line) {
-        if (false === strpos($line, ':')) {
-            continue;
-        }
-        list($name, $value) = array_map('trim', explode(':', $line, 2));
-        $headers[strtolower($name)] = $value;
-        if ('status' === strtolower($name)) {
-            $status = (int)$value;
-        }
-    }
-
-    return ['status' => $status, 'headers' => $headers, 'body' => (string)($parts[1] ?? ''), 'log' => $log, 'ms' => (microtime(true) - $h['at']) * 1000];
-}
-
-/**
- * Runs generators that yield requests, up to $slots children at once.
- *
- * A job is a generator: it yields a request and receives the answer, so the
- * steps of one job stay in order (create, update, delete) while the jobs of
- * different classes overlap.
- *
- * @param Generator[] $jobs  The jobs.
- * @param int         $slots Children at once.
- * @param array       $timing By reference: n and ms of every request.
- *
- * @return void
- */
-function cfwRun(array $jobs, $slots, array &$timing)
-{
-    $queue = [];
-    $running = [];
-    foreach ($jobs as $i => $job) {
-        if ($job->valid()) {
-            $queue[$i] = $job->current();
-        }
-    }
-    while (count($queue) || count($running)) {
-        while (count($queue) && count($running) < $slots) {
-            $i = array_key_first($queue);
-            $running[$i] = cfwStart($queue[$i]);
-            unset($queue[$i]);
-        }
-        usleep(3000);
-        foreach ($running as $i => $h) {
-            if (proc_get_status($h['proc'])['running']) {
-                continue;
-            }
-            unset($running[$i]);
-            $res = cfwFinish($h);
-            $timing['n']++;
-            $timing['ms'] += $res['ms'];
-            $jobs[$i]->send($res);
-            if ($jobs[$i]->valid()) {
-                $queue[$i] = $jobs[$i]->current();
-            }
-        }
-    }
-}
-
 // ---- the document, converted once and registered once.
 FogTestHarness::boot($cfg['name']);
 FogTestHarness::fakeDb();
@@ -590,6 +220,21 @@ $classes = cfxClassTables();
 
 // ---- isolation: no network, a temp FOG_BASE_DIR and FOG_PKI_DIR.
 $iso = cfwIsolate();
+if ($cfg['versioned']) {
+    $firmwareDir = $iso['base'] . '/firmware';
+    mkdir($firmwareDir, 0700);
+    $metadata = "\x28\xb5\x2f\xfd" . 'sample metadata';
+    $catalog = gzencode((string)json_encode(['Items' => [[
+        'Id' => 'firmware.xml.zst',
+        'Blobs' => [
+            ['Kind' => 1, 'Data' => hash('sha256', $metadata)],
+            ['Kind' => 3, 'Data' => "-----BEGIN PKCS7-----\nsample signature"],
+        ],
+    ]]]));
+    file_put_contents($firmwareDir . '/firmware.xml.zst', $metadata);
+    file_put_contents($firmwareDir . '/firmware.xml.zst.jcat', (string)$catalog);
+    file_put_contents($firmwareDir . '/sample.cab', "sample\x00cab\n");
+}
 echo $iso['isolated'] ? "isolation: unshare -rn (no network)\n" : 'isolation: NONE (' . $iso['why'] . ") - network-capable operations are skipped\n";
 if (!$iso['isolated'] && getenv('CI')) {
     // CI must never walk less than a developer's box does, without a word.
@@ -1108,7 +753,7 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
 $oauthDirect = [];  // label => the answer of a request the document has no operation for
 $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hook, $doc, $iso, $allow, &$canaries, &$gapSkips, &$probes, &$oauthDirect) {
     // The server's own network statistics, from the fake interface the parent
-    // made (the child points Route::$_sysClassNet at it).
+    // made (the child points RouteSystem::$_sysClassNet at it).
     $r = yield from $walk('GET', '/bandwidth/{dev}', '/bandwidth/cfwnet0');
     $probes['bandwidth'] = $r['status'] . ' ' . $r['body'];
     // A node's log files come from the node over the network: offline here, so
@@ -1124,6 +769,30 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     // child defines (apiRouteRigHook()).
     $r = yield from $walk('GET', '/system/export', '/system/export');
     $probes['system export'] = $r['status'] . ' ' . ($r['headers']['content-type'] ?? '') . ' ' . (false !== strpos($r['body'], 'CREATE TABLE') ? 'CREATE TABLE' : 'no dump');
+    // The metrics (ADR 0067): v1 only, with a token whose own scope list names
+    // the permission. The body is not JSON, so it is parsed here.
+    if (isset($doc['paths']['/system/metrics'])) {
+        $metricsToken = 'fog_cfw_metrics_token';
+        $pdo->prepare(
+            'INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?)'
+        )->execute(['cfwmetrics', hash('sha256', $metricsToken), '["system.metrics.view"]']);
+        $canaries[hash('sha256', $metricsToken)] = 'the stored hash of the metrics token';
+        foreach (['text/plain' => false, 'application/openmetrics-text' => true] as $accept => $open) {
+            $r = yield from $walk(
+                'GET',
+                '/system/metrics',
+                '/system/metrics',
+                null,
+                ['HTTP_AUTHORIZATION' => 'Bearer ' . $metricsToken, 'HTTP_ACCEPT' => $accept]
+            );
+            try {
+                $parsed = count(prometheusParse($r['body'], $open)) > 0 ? 'parsed' : 'empty';
+            } catch (\RuntimeException $e) {
+                $parsed = $e->getMessage();
+            }
+            $probes['metrics as ' . $accept] = $r['status'] . ' ' . strtok((string)($r['headers']['content-type'] ?? ''), ';') . ' ' . $parsed;
+        }
+    }
     // The image transfer routes (ADR 0055): v1 only and Bearer only. The list
     // with the walk's Bearer token, the same list on the walk's legacy token
     // pair (401), and a grant for a seeded image. No seeded image has a
@@ -1132,6 +801,22 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     if (isset($doc['paths']['/imagetransfer'])) {
         $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
         yield from $walk('GET', '/imagetransfer', '/imagetransfer', null, $bearer);
+        yield from $walk('GET', '/imagetransfer/versions', '/imagetransfer/versions', null, $bearer);
+        $probes['peer versions without Bearer'] = (yield from $walk(
+            'GET', '/imagetransfer/versions', '/imagetransfer/versions'
+        ))['status'];
+        $firmware = '/imagetransfer/firmware';
+        $export = yield from $walk('GET', $firmware, $firmware, null, $bearer);
+        $probes['firmware export manifest'] = $export['status'];
+        $probes['firmware export without Bearer'] = (yield from $walk('GET', $firmware, $firmware))['status'];
+        $file = yield $request('GET', $firmware . '?file=sample.cab', null, $bearer);
+        $probes['firmware export CAB'] = 200 === $file['status']
+            && 'application/octet-stream' === ($file['headers']['content-type'] ?? '')
+            && "sample\x00cab\n" === $file['body'];
+        yield from $walk('GET', '/imagetransfer/settings', '/imagetransfer/settings', null, $bearer);
+        $probes['peer settings without Bearer'] = (yield from $walk(
+            'GET', '/imagetransfer/settings', '/imagetransfer/settings'
+        ))['status'];
         $probes['imagetransfer without Bearer'] = (yield from $walk('GET', '/imagetransfer', '/imagetransfer'))['status'];
         $r = yield from $walk('POST', '/imagetransfer/{id}', '/imagetransfer/' . $rowIds('images')[0], null, $bearer);
         if (201 === $r['status'] && is_object($r['json'])) {
@@ -1144,7 +829,7 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     if (isset($doc['paths']['/agent/tokens'])) {
         yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
         yield from $walk('GET', '/agent/tokens', '/agent/tokens');
-        $r = yield from $walk('POST', '/agent/token', '/agent/token', ['name' => 'cfwtoken', 'uses' => 1, 'expires' => date('Y-m-d H:i:s', time() + 3600)]);
+        $r = yield from $walk('POST', '/agent/token', '/agent/token', ['name' => 'cfwtoken', 'uses' => 1, 'expires' => gmdate('Y-m-d H:i:s', time() + 3600)]);
         $secret = is_object($r['json']) ? (string)($r['json']->token ?? '') : '';
         $minted = is_object($r['json']) ? (int)($r['json']->id ?? 0) : 0;
         if ('' !== $secret) {
@@ -1285,6 +970,64 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials&scope=snapin.view', $form + $basic($cfwSecret));
         yield from $walk('POST', '/oauth/token', '/oauth/token', 'grant_type=client_credentials&client_id=fogc_cfw0000000000000000000000000000&client_secret=wrong', $form);
     }
+    // FOS's progress route. It takes no API credential: a MAC no host has
+    // is refused before anything is read or written, as a Problem.
+    if (isset($doc['paths']['/fos/v1/task/progress'])) {
+        yield from $walk(
+            'POST',
+            '/fos/v1/task/progress',
+            '/fos/v1/task/progress',
+            json_encode(['mac' => '00:00:5e:00:53:01', 'fogreporttoken' => str_repeat('0', 64)]),
+            ['CONTENT_TYPE' => 'application/json']
+        );
+        // And a 200: a host of its own with one MAC, a queued deploy of an
+        // image with an OS, and the hash of the report token FOS was given.
+        // Copies of fixture rows, so every column the fixture fills is filled.
+        // The task is closed after the walk, so no later operation sees it.
+        $copyRow = static function ($table, $key, array $set) use ($pdo) {
+            $row = $pdo->query('SELECT * FROM `' . $table . '` ORDER BY `' . $key . '` LIMIT 1')->fetch(\PDO::FETCH_ASSOC);
+            if (!is_array($row)) {
+                return 0;
+            }
+            unset($row[$key]);
+            $row = array_merge($row, $set);
+            $pdo->prepare('INSERT INTO `' . $table . '` (`' . implode('`, `', array_keys($row)) . '`) VALUES (' . implode(', ', array_fill(0, count($row), '?')) . ')')
+                ->execute(array_values($row));
+
+            return (int)$pdo->lastInsertId();
+        };
+        $progToken = hash('sha256', 'cfwprogress');
+        $progHost = $copyRow('hosts', 'hostID', ['hostName' => 'cfwprogress']);
+        $progImage = $copyRow('images', 'imageID', ['imageName' => 'cfwprogress', 'imagePath' => 'cfwprogress', 'imageOSID' => $rowIds('os')[0]]);
+        $progMac = $progHost ? $copyRow('hostMAC', 'hmID', ['hmHostID' => $progHost, 'hmMAC' => '00:00:5e:00:53:02', 'hmPrimary' => '1']) : 0;
+        $progTask = ($progHost && $progImage && $progMac) ? $copyRow('tasks', 'taskID', [
+            'taskHostID' => $progHost,
+            'taskImageID' => $progImage,
+            'taskTypeID' => 1,
+            'taskStateID' => 3,
+            'taskReportTokenHash' => hash('sha256', $progToken),
+        ]) : 0;
+        if (!$progTask) {
+            $find('POST /fos/v1/task/progress', 'the fixture has no host, image, MAC or task row to copy');
+        } else {
+            yield from $walk(
+                'POST',
+                '/fos/v1/task/progress',
+                '/fos/v1/task/progress',
+                json_encode([
+                    'mac' => '00:00:5e:00:53:02',
+                    'fogreporttoken' => $progToken,
+                    'bytes_done' => 1048576,
+                    'bytes_total' => 4194304,
+                    'rate_bps' => 1048576,
+                    'elapsed_s' => 1,
+                    'remaining_s' => 3,
+                ]),
+                ['CONTENT_TYPE' => 'application/json']
+            );
+            $pdo->prepare('UPDATE `tasks` SET `taskStateID` = 4 WHERE `taskID` = ?')->execute([$progTask]);
+        }
+    }
     // Every other method on the path, and the path on the unversioned prefix:
     // the document has no operation for these, so they are not walked; the
     // answer is checked after the walk (405 on /api/v1, 404 unversioned).
@@ -1300,9 +1043,64 @@ $slots = max(2, (int)getenv('CFW_SLOTS') ?: 10);
 $started = microtime(true);
 cfwRun([$mint], 1, $timing);
 $jobs = [];
-// CFW_ONLY=host,image limits the walk to those classes, for a quick look at
-// one finding. A limited walk skips the coverage ratchet.
+// CFW_ONLY=host,image limits the walk to those classes. Use
+// CFW_ONLY=agent-peer-approval for just the paired approval lookup.
+// A limited walk skips the coverage ratchet.
 $only = array_filter(explode(',', (string)getenv('CFW_ONLY')));
+if ((!count($only) || in_array('agent-peer-approval', $only, true)) && isset($doc['paths']['/agent-peer-approval'])) {
+    // The walk's other jobs use the same Bearer. Set up and tear down the
+    // explicit pairing serially before any of those jobs can use the database.
+    $peerJob = static function () use ($pdo, $walk, $t) {
+        $token = (int)$pdo->query("SELECT atID FROM apiTokens WHERE atName = 'contract' AND atUserID = 1")->fetchColumn();
+        $pdo->exec("INSERT INTO hosts (hostName, hostPending) VALUES ('cfw-peer', 0)");
+        $host = (int)$pdo->lastInsertId();
+        $request = ['key' => str_repeat('1', 64), 'nonce' => str_repeat('2', 32), 'os' => 'linux'];
+        $scope = $pdo->prepare('UPDATE apiTokens SET atScopes = ? WHERE atID = ?');
+        $peer = 0;
+        $site = 0;
+        try {
+            $scope->execute(['["agentpeer.read"]', $token]);
+            $pdo->exec("INSERT INTO sites (siteName) VALUES ('cfw-peer-site')");
+            $site = (int)$pdo->lastInsertId();
+            $pdo->prepare('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (?,1)')->execute([$site]);
+            $pdo->prepare('INSERT INTO siteHostMembers (shmSiteID,shmHostID) VALUES (?,?)')->execute([$site, $host]);
+            $pdo->prepare(
+                'INSERT INTO remoteServers (rsName,rsURL,rsPin,rsPeerApprovalTokenID) VALUES (?, ?, ?, ?)'
+            )->execute(['contract-peer', 'https://peer.example.test/fog', str_repeat('A', 43) . '=', $token]);
+            $peer = (int)$pdo->lastInsertId();
+            $pdo->prepare(
+                "INSERT INTO agentEnrollment (aeHostID,aeFingerprint,aeCSR,aeOS,aeState,aeDecidedVia)"
+                . " VALUES (?,?,'fixture','linux','issued','admin')"
+            )->execute([$host, $request['key']]);
+            $pdo->prepare(
+                "INSERT INTO hostAgents (haHostID,haOS,haFingerprint,haNotAfter)"
+                . " VALUES (?,'linux',?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 DAY))"
+            )->execute([$host, $request['key']]);
+            $path = '/agent-peer-approval';
+            $bearer = ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
+            $answer = yield from $walk('POST', $path, $path, $request, $bearer);
+            $t->check(
+                'the paired Bearer gets a positive approval for the exact key, nonce and OS (HTTP ' . $answer['status'] . ')',
+                200 === $answer['status'] && (array)$answer['json'] == ['approved' => true] + $request
+            );
+            $answer = yield from $walk('POST', $path, $path, ['key' => str_repeat('3', 64)] + $request, $bearer);
+            $t->check('the paired Bearer is refused for an unknown key', 404 === $answer['status']);
+            $pdo->prepare('DELETE FROM siteHostMembers WHERE shmSiteID = ? AND shmHostID = ?')->execute([$site, $host]);
+            $answer = yield from $walk('POST', $path, $path, $request, $bearer);
+            $t->check('the same approval is refused outside the Bearer owner site', 404 === $answer['status']);
+        } finally {
+            $scope->execute([null, $token]);
+            $pdo->prepare('DELETE FROM siteHostMembers WHERE shmSiteID = ?')->execute([$site]);
+            $pdo->prepare('DELETE FROM siteUserMembers WHERE sumSiteID = ?')->execute([$site]);
+            $pdo->prepare('DELETE FROM sites WHERE siteID = ?')->execute([$site]);
+            $pdo->prepare('DELETE FROM remoteServers WHERE rsID = ?')->execute([$peer]);
+            $pdo->prepare('DELETE FROM agentEnrollment WHERE aeHostID = ?')->execute([$host]);
+            $pdo->prepare('DELETE FROM hostAgents WHERE haHostID = ?')->execute([$host]);
+            $pdo->prepare('DELETE FROM hosts WHERE hostID = ?')->execute([$host]);
+        }
+    };
+    cfwRun([$peerJob()], 1, $timing);
+}
 foreach ($classes as $class => $info) {
     if (!count($only) || in_array($class, $only, true)) {
         $jobs[] = $classJob($class, $info);
@@ -1513,9 +1311,29 @@ $t->check('every class that documents ?expand was read with it (' . count($docum
 // The fixed-file routes, and the session whose image does not exist.
 $t->check('GET /bandwidth/{dev} read the fake interface (' . ($probes['bandwidth'] ?? 'not walked') . ')', 1 === preg_match('/^200 \{"dev":"cfwnet0","rx":[0-9.]+,"tx":[0-9.]+\}$/', (string)($probes['bandwidth'] ?? '')));
 if ($cfg['versioned'] && !count($only)) {
+    foreach (['text/plain', 'application/openmetrics-text'] as $accept) {
+        $t->check(
+            'GET /system/metrics answers 200 with a body that parses as ' . $accept . ' (got ' . ($probes['metrics as ' . $accept] ?? 'not walked') . ')',
+            '200 ' . $accept . ' parsed' === ($probes['metrics as ' . $accept] ?? '')
+        );
+    }
     $t->check(
         'GET /imagetransfer on the legacy token pair answers 401 (got ' . json_encode($probes['imagetransfer without Bearer'] ?? null) . ')',
         401 === ($probes['imagetransfer without Bearer'] ?? null)
+    );
+    $t->check(
+        'GET /imagetransfer/versions on the legacy token pair answers 401',
+        401 === ($probes['peer versions without Bearer'] ?? null)
+    );
+    $t->check(
+        'the firmware export needs a Bearer and serves the manifest and original CAB bytes',
+        401 === ($probes['firmware export without Bearer'] ?? null)
+        && 200 === ($probes['firmware export manifest'] ?? null)
+        && true === ($probes['firmware export CAB'] ?? null)
+    );
+    $t->check(
+        'GET /imagetransfer/settings on the legacy token pair answers 401',
+        401 === ($probes['peer settings without Bearer'] ?? null)
     );
 }
 $t->check('GET /system/export answered a SQL dump (' . ($probes['system export'] ?? 'not walked') . ')', 1 === preg_match('#^200 text/plain.* CREATE TABLE$#', (string)($probes['system export'] ?? '')));

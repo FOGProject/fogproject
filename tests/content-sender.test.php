@@ -127,6 +127,21 @@ $engine('X-Accel-Redirect', $store . '/');
 $check('nginx: a trailing slash on the root changes nothing', $ok === true
     && in_array('X-Accel-Redirect: /fog-internal-images/win11/d1p2.img', $h, true));
 
+$second = $base . '/second pool';
+mkdir($second);
+file_put_contents($second . '/image.img', 'fixture');
+$_SERVER['FOG_SEND_POOLS'] = '42:' . base64_encode($second);
+$check('nginx: the configured pool is available for a pinned source', ContentSender::available($second));
+$check('nginx: a pool absent from the vhost is unavailable', !ContentSender::available($outside));
+$check('nginx: an installed extra pool has its own internal location', ContentSender::send($second . '/image.img', $second)
+    && in_array('X-Accel-Redirect: /fog-internal-images-42/image.img', $headers->take(), true));
+$check('extra pool cannot send an image from the legacy root', !ContentSender::send($store . '/win11/d1p2.img', $second));
+$check('an uninstalled pool refuses the request', !ContentSender::send($outside . '/secret', $outside));
+$engine('X-Sendfile', $store);
+$check('Apache: an installed extra pool supplies its own root', ContentSender::send($second . '/image.img', $second)
+    && in_array('X-Sendfile: ' . $second . '/image.img', $headers->take(), true));
+unset($_SERVER['FOG_SEND_POOLS']);
+
 // --- Apache --------------------------------------------------------------
 $engine('X-Sendfile', $store);
 $check('apache: available()', ContentSender::available() === true);

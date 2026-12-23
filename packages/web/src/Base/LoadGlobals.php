@@ -75,7 +75,9 @@ class LoadGlobals extends FOGBase
          *   - its roles restrict it to networks this request is not from
          *     (#2107: a session that moved address, a role edited while
          *     signed in, or a session cookie replayed from elsewhere);
-         *   - it is API-only (marked while signed in).
+         *   - it is API-only (marked while signed in);
+         *   - it is disabled (#3158 U5a), which is also audited: once, since
+         *     the session does not survive the drop.
          *
          * Tested on the REAL account, before impersonation binds a mask
          * below, so an administrator cannot reach a restricted network's
@@ -86,6 +88,9 @@ class LoadGlobals extends FOGBase
          * (User::establishSession()).
          */
         if ($currentUser->isValid() && !$currentUser->sessionPermittedHere()) {
+            if ($currentUser->isDisabled()) {
+                $currentUser->auditDisabledSession();
+            }
             unset($_SESSION['FOG_USER']);
             $currentUser = new User(0);
         }
