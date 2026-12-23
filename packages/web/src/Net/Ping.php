@@ -139,6 +139,20 @@ class Ping
         );
     }
     /**
+     * The text of a stored ping code, or the code when PHP has no sockets
+     * extension (#3416).
+     *
+     * @param int $code The errno, 0 for a host that answered.
+     *
+     * @return string
+     */
+    public static function errorText($code)
+    {
+        return function_exists('socket_strerror')
+            ? socket_strerror((int)$code)
+            : sprintf(_('Error %d'), (int)$code);
+    }
+    /**
      * Does this result prove the host was ALIVE, whatever the port did?
      *
      * The distinction the whole ping rests on, and it is not "did the
@@ -205,8 +219,7 @@ class Ping
      * still ENXIO (6) -- see the resolution note below.
      *
      * Requires ext-sockets, which is not a new dependency: the installer
-     * enables it (lib/common/functions.sh) and the host grid already calls
-     * socket_strerror() unguarded. It is checked explicitly rather than
+     * enables it (lib/common/functions.sh). It is checked explicitly rather than
      * wrapped in a try/catch with a fallback -- two implementations of the
      * same measurement would drift, and a silent fallback would turn a
      * missing extension into plausible-looking wrong data instead of a
