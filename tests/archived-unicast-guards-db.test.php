@@ -224,6 +224,9 @@ $db->prepare(
     . ' VALUES (31, 1, ?, ?, 1, ?)'
 )->execute([$store, $store, 'ffff-0000']);
 $db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 1, 31)');
+// logFault() never creates its directory; the installer does.
+@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
+$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
 foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
     foreach ([['op' => 'manifest'], ['op' => 'file', 'path' => 'a.img']] as $query) {
         $r = $ask($query, $readIo);
@@ -231,6 +234,8 @@ foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
             503 === $r['status'] && [] === $lines);
     }
 }
+$checks->check('content: each refused read logs why the pool was refused',
+    4 === substr_count((string)@file_get_contents($faultLog), 'FOG content: task 20: Filesystem UUID does not match'));
 $db->exec('DELETE FROM imageOnNode WHERE ionImageID = 10');
 $db->exec('DELETE FROM storageNodePaths WHERE snpID = 31');
 $db->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 4');

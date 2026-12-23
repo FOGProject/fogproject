@@ -203,6 +203,15 @@ class ContentEndpoint extends FOGBase
                     true
                 );
             } catch (DeployRefused $error) {
+                // A failure is attached to the refusal. A copy that is still
+                // being made has none, and FOS asks again until it is ready.
+                if (null !== $error->getPrevious()) {
+                    self::logFault(sprintf(
+                        'FOG content: task %d: %s',
+                        (int)$task['taskID'],
+                        $error->getPrevious()->getMessage()
+                    ));
+                }
                 return self::_text(503, 'unavailable');
             }
         }
