@@ -18961,6 +18961,10 @@ msgid "The database refused the update; nothing was changed"
 msgstr ""
 
 #, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
 msgid "The default item must be on the top menu."
 msgstr "Evento debe ser una cadena"
 
