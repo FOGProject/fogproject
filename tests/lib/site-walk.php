@@ -173,8 +173,8 @@ function siteWalkState(\PDO $pdo)
  *                        permissions the person does not hold. with: more
  *                        permissions they hold. where: [class, template], the
  *                        limit of a plugin listener, with %s for the id.
- *                        perms: the
- *                        permissions the person holds, in place of the usual.
+ *                        perms: the permissions the person holds, in place of
+ *                        the usual.
  *                        args: what a page method is called with. open: the
  *                        node, sub, id and tab of a page that is built by its
  *                        constructor. cgi: run under php-cgi, because
