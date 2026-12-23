@@ -16,6 +16,7 @@ namespace FOG\Managers;
 use FOG\Base\FOGManagerController;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
+use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
 
 /**
@@ -521,7 +522,8 @@ class ImageArchiveManager extends FOGManagerController
      * nodes (#3158, D5). Their rows left with the image and are in its saved
      * copy; a restore puts them back. Until the entry goes, the archive
      * sweep keeps their recipe folders and their pending folders, as it
-     * keeps the files of a deleted image.
+     * keeps the files of a deleted image. 'pending' also holds the paths of
+     * the saved broken rows of every node, as brokenPaths() does.
      *
      * @param int[] $nodeIDs The nodes.
      *
@@ -553,6 +555,10 @@ class ImageArchiveManager extends FOGManagerController
                 throw new \RuntimeException(_('A saved image in Recently Deleted cannot be read'));
             }
             foreach ((array)($snapshot['tables']['imageArchive'] ?? []) as $row) {
+                // As brokenPaths(), of any node: a restore brings the row back.
+                if ('broken' === ($row['iaState'] ?? '') && '' !== (string)($row['iaPendingPath'] ?? '')) {
+                    $pending[] = (string)$row['iaPendingPath'];
+                }
                 if (!isset($nodes[(int)($row['iaNodeID'] ?? 0)]) || 'deleting' === ($row['iaState'] ?? '')) {
                     continue;
                 }
@@ -580,8 +586,9 @@ class ImageArchiveManager extends FOGManagerController
         )->execute([(int)$bytes, (int)$id]);
     }
     /**
-     * Marks a pending row broken: its folder is gone and it was never
-     * archived.
+     * Marks a pending row broken, so it is not archived: its folder is gone,
+     * or a capture is about to delete it. A folder that is still at its path,
+     * or comes back there, is whole: see putBack().
      *
      * @param int $id The row.
      *
@@ -593,6 +600,37 @@ class ImageArchiveManager extends FOGManagerController
             "UPDATE `imageArchive` SET `iaState` = 'broken'"
             . " WHERE `iaID` = ? AND `iaState` = 'pending'"
         )->execute([(int)$id]);
+    }
+    /**
+     * Puts a broken row back to pending: its waiting copy is there after all
+     * (#3494).
+     *
+     * @param int $id The row.
+     *
+     * @return bool true when the row changed
+     */
+    public function putBack($id)
+    {
+        $st = self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaState` = 'pending'"
+            . " WHERE `iaID` = ? AND `iaState` = 'broken' AND `iaPendingPath` <> ''"
+        );
+        $st->execute([(int)$id]);
+        return $st->rowCount() > 0;
+    }
+    /**
+     * The pending paths of the broken rows of every node (#3494). What is at
+     * such a path is a whole copy: the capture renames a copy before it
+     * deletes it (ImageArchiveStore::DROP).
+     *
+     * @return string[]
+     */
+    public function brokenPaths()
+    {
+        return array_map('strval', self::$DB->link()->query(
+            "SELECT `iaPendingPath` FROM `imageArchive`"
+            . " WHERE `iaState` = 'broken' AND `iaPendingPath` <> ''"
+        )->fetchAll(\PDO::FETCH_COLUMN));
     }
     /**
      * Marks an archived generation broken: a restore found a store chunk
@@ -648,6 +686,166 @@ class ImageArchiveManager extends FOGManagerController
             array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)),
             (int)$keep
         );
+    }
+    /**
+     * The unprotected waiting copies of an image on one node, the newest
+     * first (#3494): the `pending` rows, and the `broken` ones that still name
+     * a pending folder. The capture counts them against the keep number.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The node.
+     *
+     * @return array each ['id' => int, 'generation' => int, 'broken' => bool,
+     *               'pendingPath' => string]
+     */
+    public function waitingCopies($imageID, $nodeID)
+    {
+        $st = self::$DB->link()->prepare(
+            "SELECT `iaID`, `iaGeneration`, `iaState`, `iaPendingPath` FROM `imageArchive`"
+            . " WHERE `iaImageID` = ? AND `iaNodeID` = ?"
+            . " AND `iaState` IN ('pending', 'broken') AND `iaPendingPath` <> ''"
+            . " AND `iaProtected` = 0 ORDER BY `iaGeneration` DESC"
+        );
+        $st->execute([(int)$imageID, (int)$nodeID]);
+        $rows = [];
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $rows[] = [
+                'id' => (int)$row['iaID'],
+                'generation' => (int)$row['iaGeneration'],
+                'broken' => 'broken' === $row['iaState'],
+                'pendingPath' => (string)$row['iaPendingPath']
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * Whether the history has a row of a generation, in any state (#3494).
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The generation.
+     *
+     * @return bool
+     */
+    public function hasGeneration($imageID, $generation)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT COUNT(*) FROM `imageArchive` WHERE `iaImageID` = ? AND `iaGeneration` = ?'
+        );
+        $st->execute([(int)$imageID, (int)$generation]);
+        return (int)$st->fetchColumn() > 0;
+    }
+    /**
+     * Deletes the row of a waiting copy. The caller marked it broken, then
+     * has seen its pending folder gone (#3494).
+     *
+     * @param int $id The row.
+     *
+     * @return void
+     */
+    public function dropBroken($id)
+    {
+        self::$DB->link()->prepare(
+            "DELETE FROM `imageArchive` WHERE `iaID` = ? AND `iaState` = 'broken'"
+        )->execute([(int)$id]);
+    }
+    /**
+     * The `pending` rows of every other node (#3494).
+     *
+     * @param int[] $nodeIDs The nodes to leave out.
+     *
+     * @return array each ['id' => int, 'nodeID' => int, 'pendingPath' => string,
+     *               'created' => string]
+     */
+    public function pendingElsewhere(array $nodeIDs)
+    {
+        $nodeIDs = array_map('intval', $nodeIDs);
+        $rows = [];
+        $st = self::$DB->link()->query(
+            "SELECT `iaID`, `iaNodeID`, `iaPendingPath`, `iaCreated` FROM `imageArchive`"
+            . " WHERE `iaState` = 'pending' ORDER BY `iaID`"
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            if (!in_array((int)$row['iaNodeID'], $nodeIDs, true)) {
+                $rows[] = [
+                    'id' => (int)$row['iaID'],
+                    'nodeID' => (int)$row['iaNodeID'],
+                    'pendingPath' => (string)$row['iaPendingPath'],
+                    'created' => (string)$row['iaCreated']
+                ];
+            }
+        }
+        return $rows;
+    }
+    /**
+     * Gives a waiting copy to another node, only while it still waits and
+     * still belongs to the first one (#3494).
+     *
+     * @param int $id   The row.
+     * @param int $from The node it must belong to.
+     * @param int $to   The node that gets it.
+     *
+     * @return bool true when the row changed
+     */
+    public function takeOver($id, $from, $to)
+    {
+        $st = self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaNodeID` = ?"
+            . " WHERE `iaID` = ? AND `iaNodeID` = ? AND `iaState` = 'pending'"
+        );
+        $st->execute([(int)$to, (int)$id, (int)$from]);
+        return $st->rowCount() > 0;
+    }
+    /**
+     * What tells the only copy of a generation from a leftover in the pending
+     * folder (#3494): the images by path, and the generations whose history
+     * entry is past `pending`.
+     *
+     * Every image counts, whatever its groups or its site: keeping too much
+     * only leaves a folder, keeping too little deletes a copy. An image in
+     * Recently Deleted counts too, with the history entries in its saved
+     * copy: a restore brings it back. One statement reads both, so an image
+     * that is deleted or restored meanwhile is always in one of them.
+     *
+     * @throws \RuntimeException when an entry cannot be read: the caller
+     *                           does not sweep (fails closed)
+     *
+     * @return array [path as StorageNode::plainPath() gives it => int[] image
+     *               ids, "<imageID>/<generation>" => true]
+     */
+    public function pathsAndSettled()
+    {
+        $paths = [];
+        $settled = [];
+        $st = self::$DB->link()->query(
+            'SELECT `imageID`, `imagePath`, NULL AS `doType`, NULL AS `doSnapshot` FROM `images`'
+            . " UNION ALL SELECT 0, '', `doType`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = 'image'"
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            if (null !== $row['doType']) {
+                // Exact: the column collation matches 'IMAGE' to 'image'.
+                if ('image' !== $row['doType']) {
+                    continue;
+                }
+                $snapshot = json_decode((string)$row['doSnapshot'], true);
+                $row = $snapshot['root']['row'] ?? null;
+                if (!isset($row['imageID'], $row['imagePath'])) {
+                    throw new \RuntimeException(_('A saved image in Recently Deleted cannot be read'));
+                }
+                foreach ((array)($snapshot['tables']['imageArchive'] ?? []) as $entry) {
+                    if ('pending' !== ($entry['iaState'] ?? 'pending')) {
+                        $settled[(int)$entry['iaImageID'] . '/' . (int)$entry['iaGeneration']] = true;
+                    }
+                }
+            }
+            $paths[StorageNode::plainPath((string)$row['imagePath'])][] = (int)$row['imageID'];
+        }
+        $st = self::$DB->link()->query(
+            "SELECT `iaImageID`, `iaGeneration` FROM `imageArchive` WHERE `iaState` <> 'pending'"
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $settled[(int)$row['iaImageID'] . '/' . (int)$row['iaGeneration']] = true;
+        }
+        return [$paths, $settled];
     }
     /**
      * Marks some archive rows `deleting`.

@@ -19,7 +19,8 @@ namespace FOG\Db;
  * for each table in TABLES. A view has the table's name and every column of
  * it, so the node's queries run unchanged. A secret column is returned as an
  * empty string (MASK, and any column that SECRET_PATTERN matches). The
- * `globalSettings` view lists the keys in SETTINGS only.
+ * `globalSettings` view lists the keys in SETTINGS only, and filters in each
+ * column too.
  *
  * The views are SQL SECURITY DEFINER, so they read with the rights of the
  * account that made them: the main server's account. rebuild() makes them. It
@@ -342,7 +343,7 @@ class NodeReadSchema
                 $list[] = '`' . $name . '`';
             }
         }
-        $sql = 'SELECT ' . implode(', ', $list) . ' FROM `' . $db . '`.`' . $table . '`';
+        $listed = '';
         if ('globalSettings' === $table) {
             $keys = array_map(
                 static function ($k) {
@@ -350,7 +351,19 @@ class NodeReadSchema
                 },
                 self::SETTINGS
             );
-            $sql .= ' WHERE `settingKey` IN (' . implode(',', $keys) . ')';
+            $listed = '`settingKey` IN (' . implode(',', $keys) . ')';
+            // The server may test a caller's condition on a row before the
+            // WHERE below drops it. So a setting that is not listed gives
+            // NULL in every column.
+            foreach ($list as $i => $expression) {
+                $name = (string)$columns[$i]['COLUMN_NAME'];
+                $expression = preg_replace('/ AS `' . $name . '`$/D', '', $expression);
+                $list[$i] = 'IF(' . $listed . ', ' . $expression . ', NULL) AS `' . $name . '`';
+            }
+        }
+        $sql = 'SELECT ' . implode(', ', $list) . ' FROM `' . $db . '`.`' . $table . '`';
+        if ('' !== $listed) {
+            $sql .= ' WHERE ' . $listed;
         }
         return $sql;
     }
