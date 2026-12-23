@@ -2424,6 +2424,9 @@ msgstr ""
 msgid "All rights reserved."
 msgstr ""
 
+msgid "All selected hosts must be registered and still share the selected image"
+msgstr ""
+
 msgid "All statuses"
 msgstr ""
 
@@ -2599,6 +2602,9 @@ msgid "An alias is another spelling of the name that the inventory can report. A
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
 msgid "An assigned group reaches hosts outside your sites."
@@ -3084,8 +3090,28 @@ msgstr ""
 msgid "Archived deployment source %d"
 msgstr ""
 
+msgid "Archived deployment source has no client slots"
+msgstr ""
+
+msgid "Archived deployment source is unavailable"
+msgstr ""
+
+msgid "Archived deployment source is unavailable for this task"
+msgstr ""
+
+msgid "Archived deployment source is unavailable on this node"
+msgstr ""
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
+msgstr ""
+
+#, php-format
+msgid "Archived generation %d"
+msgstr ""
+
+#, php-format
+msgid "Archived generation %d (settings not recorded)"
 msgstr ""
 
 msgid "Area"
@@ -5061,6 +5087,9 @@ msgstr ""
 msgid "Currency"
 msgstr ""
 
+msgid "Current"
+msgstr ""
+
 msgid "Current Local Generation"
 msgstr ""
 
@@ -6059,6 +6088,10 @@ msgid "Equivalent to storing an empty value."
 msgstr ""
 
 msgid "Error"
+msgstr ""
+
+#, php-format
+msgid "Error %d"
 msgstr ""
 
 msgid "Error Code"
@@ -7929,6 +7962,9 @@ msgstr ""
 msgid "Host token is currently in use"
 msgstr ""
 
+msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
+msgstr ""
+
 msgid "Host update failed!"
 msgstr ""
 
@@ -8449,7 +8485,8 @@ msgstr ""
 msgid "Image is invalid"
 msgstr ""
 
-msgid "Image is not compatible with this host"
+#, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr ""
 
 msgid "Image is not enabled"
@@ -10974,6 +11011,9 @@ msgstr ""
 msgid "No eligible storage node for the WinPE task."
 msgstr ""
 
+msgid "No eligible storage node has the archived generation"
+msgstr ""
+
 msgid "No enabled storage node record is on this machine"
 msgstr ""
 
@@ -13097,6 +13137,10 @@ msgstr ""
 msgid "Prefix only"
 msgstr ""
 
+#, php-format
+msgid "Preparing archived generation %d"
+msgstr ""
+
 msgid "Present"
 msgstr ""
 
@@ -14975,10 +15019,19 @@ msgstr ""
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr ""
 
+msgid "Select a valid archive generation for a host unicast deploy"
+msgstr ""
+
+msgid "Select a valid archive generation for an instant unicast deploy"
+msgstr ""
+
 msgid "Select a valid image"
 msgstr ""
 
 msgid "Select a version to compare it with the editor."
+msgstr ""
+
+msgid "Select an archived generation only for a unicast deploy"
 msgstr ""
 
 msgid "Select an image to deploy"
@@ -17364,6 +17417,9 @@ msgstr ""
 msgid "The archived deployment storage is unavailable"
 msgstr ""
 
+msgid "The archived generation does not support native unicast deployment"
+msgstr ""
+
 msgid "The archived generation is gone"
 msgstr ""
 
@@ -17591,6 +17647,9 @@ msgid "The cursor parameter cannot be used with start."
 msgstr ""
 
 msgid "The data format must be v1 or v2."
+msgstr ""
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
 msgstr ""
 
 msgid "The database could not be read"
@@ -17902,6 +17961,9 @@ msgid "The history was not deleted, because the audit record could not be writte
 msgstr ""
 
 msgid "The host is outside your sites."
+msgstr ""
+
+msgid "The host no longer uses the selected image"
 msgstr ""
 
 msgid "The host record could not be updated. Nothing was removed."
@@ -19100,6 +19162,9 @@ msgstr ""
 msgid "The selected site no longer exists"
 msgstr ""
 
+msgid "The selected storage node does not have the archived generation"
+msgstr ""
+
 msgid "The selected storage pool could not be found"
 msgstr ""
 
@@ -19399,6 +19464,9 @@ msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
 msgid "The storage node has no default pool to preserve"
+msgstr ""
+
+msgid "The storage node with the archived generation is disabled or has no client slots"
 msgstr ""
 
 #, php-format
@@ -19725,6 +19793,10 @@ msgid "These hosts have an inventory and no model. Select a host and press Creat
 msgstr ""
 
 msgid "These identities can sign in to this FOG account."
+msgstr ""
+
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
 msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
@@ -21263,6 +21335,9 @@ msgstr ""
 msgid "Use for WIM imaging"
 msgstr ""
 
+msgid "Use generation to select an archived image"
+msgstr ""
+
 msgid "Use primary copy"
 msgstr ""
 
@@ -22762,9 +22837,6 @@ msgstr ""
 msgid "host \"%s\""
 msgstr ""
 
-msgid "host is"
-msgstr ""
-
 msgid "host no longer exists"
 msgstr ""
 
@@ -22826,9 +22898,6 @@ msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr ""
 
 msgid "image file found, file"
-msgstr ""
-
-msgid "image is"
 msgstr ""
 
 msgid "image no longer exists"

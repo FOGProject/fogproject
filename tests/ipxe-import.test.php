@@ -505,103 +505,6 @@ $t->check(
     true === $call($hostPage, 'importHeaderOption')
 );
 
-// --- The transaction wrapper ----------------------------------------------
-$link = new class {
-    /** @var string[] */
-    public $calls = [];
-    /** @var \Throwable|null */
-    public $rollBackThrows = null;
-
-    /**
-     * Clears the record, and sets what rollBack() throws.
-     *
-     * @param \Throwable|null $throws What rollBack() throws, or null.
-     *
-     * @return void
-     */
-    public function reset($throws = null)
-    {
-        $this->calls = [];
-        $this->rollBackThrows = $throws;
-    }
-
-    /**
-     * The calls so far, read by method so the checks see what the wrapper did.
-     *
-     * @return string[]
-     */
-    public function calls()
-    {
-        return $this->calls;
-    }
-
-    public function beginTransaction()
-    {
-        $this->calls[] = 'begin';
-    }
-
-    public function commit()
-    {
-        $this->calls[] = 'commit';
-    }
-
-    public function rollBack()
-    {
-        $this->calls[] = 'rollBack';
-        if (null !== $this->rollBackThrows) {
-            throw $this->rollBackThrows;
-        }
-    }
-};
-$ran = IpxeImport::inTransaction($link, function () {
-    return 'done';
-});
-$t->check(
-    'inTransaction: success is begin, commit, no rollBack, and returns the result',
-    ['begin', 'commit'] === $link->calls() && 'done' === $ran
-);
-$link->reset();
-$caught = null;
-try {
-    IpxeImport::inTransaction($link, function () {
-        throw new \InvalidArgumentException('refused');
-    });
-} catch (\Throwable $e) {
-    $caught = $e;
-}
-$t->check(
-    'inTransaction: a refusal is begin, rollBack, no commit, and the same exception',
-    ['begin', 'rollBack'] === $link->calls()
-    && $caught instanceof \InvalidArgumentException && 'refused' === $caught->getMessage()
-);
-$link->reset(new \PDOException('no transaction'));
-$caught = null;
-try {
-    IpxeImport::inTransaction($link, function () {
-        throw new \InvalidArgumentException('first');
-    });
-} catch (\Throwable $e) {
-    $caught = $e;
-}
-$t->check(
-    'inTransaction: a rollBack that throws a PDOException keeps the first exception',
-    ['begin', 'rollBack'] === $link->calls()
-    && $caught instanceof \InvalidArgumentException && 'first' === $caught->getMessage()
-);
-$link->reset();
-$caught = null;
-try {
-    IpxeImport::inTransaction($link, function () {
-        throw new \Error('fault');
-    });
-} catch (\Throwable $e) {
-    $caught = $e;
-}
-$t->check(
-    'inTransaction: a non-Exception Throwable also rolls back and rethrows',
-    ['begin', 'rollBack'] === $link->calls() && $caught instanceof \Error
-);
-
 // iPXE import accepts both export types.
 $mk = function ($type) use ($cols) {
     return json_encode(['type' => $type, 'version' => 1,
@@ -655,14 +558,14 @@ $t->check(
 );
 $posPlan = strpos($body, 'IpxeImport::plan(');
 $posRefuse = strpos($body, 'count($plan[\'errors\']) > 0');
-$posBegin = strpos($body, 'IpxeImport::inTransaction(');
+$posBegin = strpos($body, 'self::$DB->transaction(');
 $posSave = strpos($body, '$new->save()');
 $t->check(
     'importPost plans and refuses on an error before the transaction begins',
     false !== $posPlan && $posPlan < $posRefuse && $posRefuse < $posBegin
 );
 $t->check(
-    'importPost saves inside IpxeImport::inTransaction() and opens no transaction itself',
+    'importPost saves inside PDODB::transaction() and opens no transaction itself',
     false !== $posBegin && $posBegin < $posSave
     && false === strpos($body, 'beginTransaction')
     && false === strpos($body, '->commit()')

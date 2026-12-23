@@ -2659,6 +2659,9 @@ msgstr "Bandbreite sollte numerisch und größer als 0 sein."
 msgid "All rights reserved."
 msgstr ""
 
+msgid "All selected hosts must be registered and still share the selected image"
+msgstr ""
+
 #, fuzzy
 msgid "All statuses"
 msgstr "Alle Hosts"
@@ -2851,6 +2854,9 @@ msgid "An alias is another spelling of the name that the inventory can report. A
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
 msgid "An assigned group reaches hosts outside your sites."
@@ -3392,9 +3398,33 @@ msgstr "Keine Datei wurde hochgeladen"
 msgid "Archived deployment source %d"
 msgstr "Image aktualisiert"
 
+#, fuzzy
+msgid "Archived deployment source has no client slots"
+msgstr "Image aktualisiert"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable"
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
+#, fuzzy
+msgid "Archived deployment source is unavailable for this task"
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
+#, fuzzy
+msgid "Archived deployment source is unavailable on this node"
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archived generation %d"
+msgstr "Keine Datei wurde hochgeladen"
+
+#, fuzzy, php-format
+msgid "Archived generation %d (settings not recorded)"
+msgstr "Task-Typ ist nicht gültig"
 
 msgid "Area"
 msgstr ""
@@ -5710,6 +5740,10 @@ msgid "Currency"
 msgstr "Aktuelle Datensätze"
 
 #, fuzzy
+msgid "Current"
+msgstr "Aktuelle Datensätze"
+
+#, fuzzy
 msgid "Current Local Generation"
 msgstr "Host-Registrierung"
 
@@ -6865,6 +6899,10 @@ msgid "Equivalent to storing an empty value."
 msgstr ""
 
 msgid "Error"
+msgstr "Fehler"
+
+#, fuzzy, php-format
+msgid "Error %d"
 msgstr "Fehler"
 
 msgid "Error Code"
@@ -9057,6 +9095,9 @@ msgstr "Hostname"
 msgid "Host token is currently in use"
 msgstr ""
 
+msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
+msgstr ""
+
 #, fuzzy
 msgid "Host update failed!"
 msgstr "Aktualisierung der Rolle fehlgeschlagen"
@@ -9649,8 +9690,8 @@ msgstr "Imagebeschreibung"
 msgid "Image is invalid"
 msgstr "Image ist nicht gültig"
 
-#, fuzzy
-msgid "Image is not compatible with this host"
+#, fuzzy, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 
 msgid "Image is not enabled"
@@ -12629,6 +12670,10 @@ msgid "No eligible storage node for the WinPE task."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
 #, fuzzy
+msgid "No eligible storage node has the archived generation"
+msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+#, fuzzy
 msgid "No enabled storage node record is on this machine"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
 
@@ -15076,6 +15121,10 @@ msgstr ""
 msgid "Prefix only"
 msgstr "nur lesen"
 
+#, fuzzy, php-format
+msgid "Preparing archived generation %d"
+msgstr "Host-Registrierung"
+
 msgid "Present"
 msgstr ""
 
@@ -17265,11 +17314,21 @@ msgstr "Wählen Sie ein gültiges Abbild"
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr "Wählen Sie ein gültiges Abbild"
 
+msgid "Select a valid archive generation for a host unicast deploy"
+msgstr ""
+
+msgid "Select a valid archive generation for an instant unicast deploy"
+msgstr ""
+
 msgid "Select a valid image"
 msgstr "Wählen Sie ein gültiges Abbild"
 
 msgid "Select a version to compare it with the editor."
 msgstr ""
+
+#, fuzzy
+msgid "Select an archived generation only for a unicast deploy"
+msgstr "welcher Knoten die Images verteilt."
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -20077,6 +20136,9 @@ msgstr "Task-Typ ist nicht gültig"
 msgid "The archived deployment storage is unavailable"
 msgstr "Es gibt keine Gruppen auf diesem Server."
 
+msgid "The archived generation does not support native unicast deployment"
+msgstr ""
+
 #, fuzzy
 msgid "The archived generation is gone"
 msgstr "Keine Datei wurde hochgeladen"
@@ -20338,6 +20400,9 @@ msgstr " | Datei oder Pfad ist nicht erreichbar"
 #, fuzzy
 msgid "The data format must be v1 or v2."
 msgstr "konnte nicht gespeichert werden"
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
 
 #, fuzzy
 msgid "The database could not be read"
@@ -20683,6 +20748,10 @@ msgstr ""
 #, fuzzy
 msgid "The host is outside your sites."
 msgstr "Kein valides Image für diesen Host definiert"
+
+#, fuzzy
+msgid "The host no longer uses the selected image"
+msgstr "läuft nicht mehr"
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -22033,6 +22102,10 @@ msgid "The selected site no longer exists"
 msgstr "läuft nicht mehr"
 
 #, fuzzy
+msgid "The selected storage node does not have the archived generation"
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+
+#, fuzzy
 msgid "The selected storage pool could not be found"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
@@ -22367,6 +22440,9 @@ msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
 msgid "The storage node has no default pool to preserve"
+msgstr ""
+
+msgid "The storage node with the archived generation is disabled or has no client slots"
 msgstr ""
 
 #, fuzzy, php-format
@@ -22729,6 +22805,10 @@ msgid "These hosts have an inventory and no model. Select a host and press Creat
 msgstr ""
 
 msgid "These identities can sign in to this FOG account."
+msgstr ""
+
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
 msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
@@ -24464,6 +24544,10 @@ msgid "Use for WIM imaging"
 msgstr "Client"
 
 #, fuzzy
+msgid "Use generation to select an archived image"
+msgstr "Task-Typ ist nicht gültig"
+
+#, fuzzy
 msgid "Use primary copy"
 msgstr "als primäre Gruppe finden"
 
@@ -26164,10 +26248,6 @@ msgid "host \"%s\""
 msgstr "Hosts"
 
 #, fuzzy
-msgid "host is"
-msgstr "Hosts"
-
-#, fuzzy
 msgid "host no longer exists"
 msgstr "läuft nicht mehr"
 
@@ -26242,10 +26322,6 @@ msgstr "Dieser Host ist bereits vorhanden."
 
 msgid "image file found, file"
 msgstr ""
-
-#, fuzzy
-msgid "image is"
-msgstr "Images"
 
 #, fuzzy
 msgid "image no longer exists"
@@ -28473,6 +28549,10 @@ msgstr[1] "Keine Zahl"
 #~ msgstr "konnte nicht zerstört werden"
 
 #, fuzzy
+#~ msgid "host is"
+#~ msgstr "Hosts"
+
+#, fuzzy
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "Snapin Update fehlgeschlagen"
 
@@ -28493,6 +28573,10 @@ msgstr[1] "Keine Zahl"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "kann im Falle einer fehlerhaften Eingabe"
+
+#, fuzzy
+#~ msgid "image is"
+#~ msgstr "Images"
 
 #~ msgid "it will distribute its store"
 #~ msgstr "verteilt er seinen Speicher,"

@@ -2555,6 +2555,9 @@ msgstr "Wszystkie porty muszą być liczbami od 1 do 65535"
 msgid "All rights reserved."
 msgstr "Wszelkie prawa zastrzeżone."
 
+msgid "All selected hosts must be registered and still share the selected image"
+msgstr ""
+
 #, fuzzy
 msgid "All statuses"
 msgstr "Wszystkie komputery"
@@ -2741,6 +2744,9 @@ msgid "An alias is another spelling of the name that the inventory can report. A
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
 #, fuzzy
@@ -3270,9 +3276,33 @@ msgstr "Archiwum zawiera dowiązanie."
 msgid "Archived deployment source %d"
 msgstr "Import nie powiódł się!"
 
+#, fuzzy
+msgid "Archived deployment source has no client slots"
+msgstr "Import nie powiódł się!"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable"
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
+#, fuzzy
+msgid "Archived deployment source is unavailable for this task"
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
+#, fuzzy
+msgid "Archived deployment source is unavailable on this node"
+msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archived generation %d"
+msgstr "Archiwum zawiera dowiązanie."
+
+#, fuzzy, php-format
+msgid "Archived generation %d (settings not recorded)"
+msgstr "Bieżący użytkownik jest nieprawidłowy."
 
 msgid "Area"
 msgstr "Obszar"
@@ -5409,6 +5439,10 @@ msgid "Currency"
 msgstr "Waluta"
 
 #, fuzzy
+msgid "Current"
+msgstr "Waluta"
+
+#, fuzzy
 msgid "Current Local Generation"
 msgstr "Rejestracja komputera"
 
@@ -6478,6 +6512,10 @@ msgstr "Odpowiada zapisaniu pustej wartości."
 
 msgid "Error"
 msgstr "Błąd"
+
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "Błędy"
 
 msgid "Error Code"
 msgstr "Kod błędu"
@@ -8473,6 +8511,9 @@ msgstr "Nazwa komputera"
 msgid "Host token is currently in use"
 msgstr "Token komputera jest obecnie używany"
 
+msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
+msgstr ""
+
 msgid "Host update failed!"
 msgstr "Aktualizacja komputera nie powiodła się!"
 
@@ -9017,12 +9058,8 @@ msgstr "Opis obrazu"
 msgid "Image is invalid"
 msgstr "Obraz jest nieprawidłowy"
 
-msgid "Image is not compatible with this host"
-msgstr "Obraz nie jest zgodny z tym komputerem"
-
 #, php-format
-msgid ""
-"Image is not compatible with this host: image is %1$s, host is %2$s"
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "Obraz nie jest zgodny z tym komputerem: obraz jest %1$s, komputer jest %2$s"
 
 msgid "Image is not enabled"
@@ -11725,6 +11762,10 @@ msgid "No eligible storage node for the WinPE task."
 msgstr "Do tego obrazu nie przypisano grup magazynów"
 
 #, fuzzy
+msgid "No eligible storage node has the archived generation"
+msgstr "Do tego obrazu nie przypisano grup magazynów"
+
+#, fuzzy
 msgid "No enabled storage node record is on this machine"
 msgstr "Do tego obrazu nie przypisano grup magazynów"
 
@@ -14006,6 +14047,10 @@ msgstr ""
 msgid "Prefix only"
 msgstr "tylko do odczytu"
 
+#, fuzzy, php-format
+msgid "Preparing archived generation %d"
+msgstr "Wdróż po rejestracji"
+
 msgid "Present"
 msgstr "Obecny"
 
@@ -16057,11 +16102,21 @@ msgstr "Wybierz obraz do wdrożenia"
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr "Wybierz obraz do wdrożenia"
 
+msgid "Select a valid archive generation for a host unicast deploy"
+msgstr ""
+
+msgid "Select a valid archive generation for an instant unicast deploy"
+msgstr ""
+
 msgid "Select a valid image"
 msgstr "Wybierz prawidłowy obraz"
 
 msgid "Select a version to compare it with the editor."
 msgstr ""
+
+#, fuzzy
+msgid "Select an archived generation only for a unicast deploy"
+msgstr "węzeł rozsyła obrazy"
 
 msgid "Select an image to deploy"
 msgstr "Wybierz obraz do wdrożenia"
@@ -18625,6 +18680,9 @@ msgstr "Manifest wydania jest pusty albo zbyt duży"
 msgid "The archived deployment storage is unavailable"
 msgstr "Zasób nie jest w stanie umożliwiającym anulowanie."
 
+msgid "The archived generation does not support native unicast deployment"
+msgstr ""
+
 #, fuzzy
 msgid "The archived generation is gone"
 msgstr "Archiwum zawiera dowiązanie."
@@ -18884,6 +18942,9 @@ msgstr "Plik lub ścieżka są niedostępne"
 #, fuzzy
 msgid "The data format must be v1 or v2."
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
 
 #, fuzzy
 msgid "The database could not be read"
@@ -19227,6 +19288,10 @@ msgstr ""
 #, fuzzy
 msgid "The host is outside your sites."
 msgstr "Nie masz uprawnień do edycji żadnego komputera w tej grupie"
+
+#, fuzzy
+msgid "The host no longer uses the selected image"
+msgstr "komputer już nie istnieje"
 
 msgid "The host record could not be updated. Nothing was removed."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
@@ -20573,6 +20638,10 @@ msgid "The selected site no longer exists"
 msgstr "Wybrana lokalizacja już nie istnieje"
 
 #, fuzzy
+msgid "The selected storage node does not have the archived generation"
+msgstr "grupa nie ma włączonego węzła głównego"
+
+#, fuzzy
 msgid "The selected storage pool could not be found"
 msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
@@ -20912,6 +20981,9 @@ msgstr "Węzeł magazynowania nie ma adresu IPv%d dla tej sesji multicast"
 #, fuzzy
 msgid "The storage node has no default pool to preserve"
 msgstr "Węzeł magazynowania nie ma adresu IPv%d dla tej sesji multicast"
+
+msgid "The storage node with the archived generation is disabled or has no client slots"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The storage path %s cannot be entered."
@@ -21266,6 +21338,10 @@ msgstr ""
 #, fuzzy
 msgid "These identities can sign in to this FOG account."
 msgstr "Ta tożsamość jest połączona z więcej niż jednym kontem FOG"
+
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
+msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
@@ -22944,6 +23020,10 @@ msgid "Use for WIM imaging"
 msgstr "Ignoruj obrazowanie"
 
 #, fuzzy
+msgid "Use generation to select an archived image"
+msgstr "Bieżący użytkownik jest nieprawidłowy."
+
+#, fuzzy
 msgid "Use primary copy"
 msgstr "Usuń ustawienie główne"
 
@@ -24527,9 +24607,6 @@ msgstr "komputer"
 msgid "host \"%s\""
 msgstr "komputer „%s”"
 
-msgid "host is"
-msgstr "komputer jest"
-
 msgid "host no longer exists"
 msgstr "komputer już nie istnieje"
 
@@ -24596,9 +24673,6 @@ msgstr "%1$s: %2$s na %3$s"
 
 msgid "image file found, file"
 msgstr "znaleziono plik obrazu, plik"
-
-msgid "image is"
-msgstr "obraz jest"
 
 msgid "image no longer exists"
 msgstr "obraz już nie istnieje"
@@ -25652,6 +25726,9 @@ msgstr[2] "Problem"
 #~ msgid "Image captured; previous copy needs manual removal"
 #~ msgstr "Obraz przechwycono; poprzednią kopię należy usunąć ręcznie"
 
+#~ msgid "Image is not compatible with this host"
+#~ msgstr "Obraz nie jest zgodny z tym komputerem"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Importuj konfigurację"
 
@@ -26056,6 +26133,9 @@ msgstr[2] "Problem"
 #~ msgid "either because you have updated"
 #~ msgstr "albo dlatego, że zaktualizowano"
 
+#~ msgid "host is"
+#~ msgstr "komputer jest"
+
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "Aktualizacja konfiguracji iPXE nie powiodła się"
 
@@ -26073,6 +26153,9 @@ msgstr[2] "Problem"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "przy nieprawidłowym użyciu może potencjalnie"
+
+#~ msgid "image is"
+#~ msgstr "obraz jest"
 
 #~ msgid "in the TFTP root instead (arm64: arm64-efi/snponly.efi). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot"
 #~ msgstr "zamiast tego w katalogu głównym TFTP (arm64: arm64-efi/snponly.efi). Przebudowany iPXE zawiera Twój CA i jest podpisany kluczem tego serwera, więc klient z Secure Boot musi zarejestrować MOK serwera przed rozruchem sieciowym"

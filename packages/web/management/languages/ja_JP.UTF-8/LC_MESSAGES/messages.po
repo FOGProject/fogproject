@@ -2494,6 +2494,9 @@ msgstr "すべてのポートは 1～65535 の範囲の数値で指定してく�
 msgid "All rights reserved."
 msgstr "すべての権利を留保します。"
 
+msgid "All selected hosts must be registered and still share the selected image"
+msgstr ""
+
 #, fuzzy
 msgid "All statuses"
 msgstr "すべてのホスト"
@@ -2685,6 +2688,9 @@ msgid "An alias is another spelling of the name that the inventory can report. A
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
 #, fuzzy
@@ -3215,9 +3221,33 @@ msgstr "アーカイブにリンクが含まれています。"
 msgid "Archived deployment source %d"
 msgstr "インポートに失敗しました！"
 
+#, fuzzy
+msgid "Archived deployment source has no client slots"
+msgstr "インポートに失敗しました！"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable"
+msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable for this task"
+msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable on this node"
+msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archived generation %d"
+msgstr "アーカイブにリンクが含まれています。"
+
+#, fuzzy, php-format
+msgid "Archived generation %d (settings not recorded)"
+msgstr "現在のユーザーが無効です。"
 
 msgid "Area"
 msgstr "領域"
@@ -5368,6 +5398,10 @@ msgid "Currency"
 msgstr "更新状況"
 
 #, fuzzy
+msgid "Current"
+msgstr "更新状況"
+
+#, fuzzy
 msgid "Current Local Generation"
 msgstr "生成"
 
@@ -6440,6 +6474,10 @@ msgid "Equivalent to storing an empty value."
 msgstr "空の値を保存することと同じです。"
 
 msgid "Error"
+msgstr "エラー"
+
+#, fuzzy, php-format
+msgid "Error %d"
 msgstr "エラー"
 
 msgid "Error Code"
@@ -8451,6 +8489,9 @@ msgstr "ホスト名"
 msgid "Host token is currently in use"
 msgstr "ホストトークンは現在使用中です"
 
+msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
+msgstr ""
+
 msgid "Host update failed!"
 msgstr "ホストの更新に失敗しました！"
 
@@ -8999,12 +9040,8 @@ msgstr "イメージ全般"
 msgid "Image is invalid"
 msgstr "イメージが無効です"
 
-msgid "Image is not compatible with this host"
-msgstr "このイメージはホストと互換性がありません"
-
 #, php-format
-msgid ""
-"Image is not compatible with this host: image is %1$s, host is %2$s"
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "このイメージはホストと互換性がありません: イメージは %1$s、ホストは %2$s"
 
 msgid "Image is not enabled"
@@ -11724,6 +11761,10 @@ msgid "No eligible storage node for the WinPE task."
 msgstr "このイメージに割り当てられたストレージグループがありません"
 
 #, fuzzy
+msgid "No eligible storage node has the archived generation"
+msgstr "このイメージに割り当てられたストレージグループがありません"
+
+#, fuzzy
 msgid "No enabled storage node record is on this machine"
 msgstr "このイメージに割り当てられたストレージグループがありません"
 
@@ -14030,6 +14071,10 @@ msgstr ""
 msgid "Prefix only"
 msgstr "読み取り専用"
 
+#, fuzzy, php-format
+msgid "Preparing archived generation %d"
+msgstr "ホスト登録"
+
 msgid "Present"
 msgstr "あり"
 
@@ -16106,11 +16151,21 @@ msgstr "有効なイメージを選択してください"
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr "有効なイメージを選択してください"
 
+msgid "Select a valid archive generation for a host unicast deploy"
+msgstr ""
+
+msgid "Select a valid archive generation for an instant unicast deploy"
+msgstr ""
+
 msgid "Select a valid image"
 msgstr "有効なイメージを選択してください"
 
 msgid "Select a version to compare it with the editor."
 msgstr ""
+
+#, fuzzy
+msgid "Select an archived generation only for a unicast deploy"
+msgstr "ノードがイメージの配布元になります"
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -18683,6 +18738,9 @@ msgstr "リリースマニフェストが空か、サイズが大きすぎます
 msgid "The archived deployment storage is unavailable"
 msgstr "対象のリソースはキャンセル可能な状態ではありません。"
 
+msgid "The archived generation does not support native unicast deployment"
+msgstr ""
+
 #, fuzzy
 msgid "The archived generation is gone"
 msgstr "アーカイブにリンクが含まれています。"
@@ -18942,6 +19000,9 @@ msgstr "ファイルまたはパスにアクセスできません"
 #, fuzzy
 msgid "The data format must be v1 or v2."
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
 
 #, fuzzy
 msgid "The database could not be read"
@@ -19285,6 +19346,10 @@ msgstr ""
 #, fuzzy
 msgid "The host is outside your sites."
 msgstr "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy
+msgid "The host no longer uses the selected image"
+msgstr "ホストは既に存在しません"
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -20632,6 +20697,10 @@ msgid "The selected site no longer exists"
 msgstr "選択したサイトは既に存在しません"
 
 #, fuzzy
+msgid "The selected storage node does not have the archived generation"
+msgstr "グループに有効なマスターノードがありません"
+
+#, fuzzy
 msgid "The selected storage pool could not be found"
 msgstr "ID プロバイダーに接続できませんでした"
 
@@ -20969,6 +21038,9 @@ msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
 msgid "The storage node has no default pool to preserve"
+msgstr ""
+
+msgid "The storage node with the archived generation is disabled or has no client slots"
 msgstr ""
 
 #, fuzzy, php-format
@@ -21324,6 +21396,10 @@ msgstr ""
 #, fuzzy
 msgid "These identities can sign in to this FOG account."
 msgstr "この ID は複数の FOG アカウントに関連付けられています"
+
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
+msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
@@ -23007,6 +23083,10 @@ msgid "Use for WIM imaging"
 msgstr "イメージ処理から除外"
 
 #, fuzzy
+msgid "Use generation to select an archived image"
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
 msgid "Use primary copy"
 msgstr "プライマリ設定を解除"
 
@@ -24603,9 +24683,6 @@ msgstr "ホスト"
 msgid "host \"%s\""
 msgstr "ホスト「%s」"
 
-msgid "host is"
-msgstr "ホストは"
-
 msgid "host no longer exists"
 msgstr "ホストは既に存在しません"
 
@@ -24670,9 +24747,6 @@ msgstr "%1$s: %2$s（%3$s 上）"
 
 msgid "image file found, file"
 msgstr "イメージファイルが見つかりました。ファイル"
-
-msgid "image is"
-msgstr "イメージは"
 
 msgid "image no longer exists"
 msgstr "イメージは既に存在しません"
@@ -26537,6 +26611,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Image captured; previous copy needs manual removal"
 #~ msgstr "イメージのキャプチャが完了しました。以前のコピーは手動で削除する必要があります"
 
+#~ msgid "Image is not compatible with this host"
+#~ msgstr "このイメージはホストと互換性がありません"
+
 #~ msgid "Image to DMI Mappings"
 #~ msgstr "イメージと DMI のマッピング"
 
@@ -28111,6 +28188,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "help with any aspect of FOG"
 #~ msgstr "FOG に関するあらゆるサポート"
 
+#~ msgid "host is"
+#~ msgstr "ホストは"
+
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "iPXE 構成の更新に失敗しました"
 
@@ -28143,6 +28223,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "誤って使用すると、次の問題が発生する可能性があります"
+
+#~ msgid "image is"
+#~ msgstr "イメージは"
 
 #~ msgid "install or update the FOG database"
 #~ msgstr "FOG データベースをインストールまたは更新"
