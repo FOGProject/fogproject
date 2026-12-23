@@ -19504,6 +19504,11 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             // The delete did not finish, so the copies are not "deleted".
             RecycleBin::discard($binned);
+            // #3437: an edit deletes links in its own transaction, which is
+            // gone. retryTransaction() runs that edit again.
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             self::_sendCaught($e);
         } finally {
             // max() because the guard above can throw before the increment.

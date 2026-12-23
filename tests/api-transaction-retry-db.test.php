@@ -85,7 +85,16 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
         $r = $send('PUT', '/host/1', ['description' => 'edited']);
         $t->check("$what edit a host (got {$r['status']} {$r['body']})", 2 === intdiv($r['status'], 100) && 'edited' === $one('SELECT `hostDesc` FROM `hosts` WHERE `hostID` = 1'));
 
-        // The second row loses, so the second run starts at the first again.
+        // An edit that drops a link deletes a row.
+        foreach ([['/host/1', 'groups'], ['/group/1', 'hosts']] as list($path, $list)) {
+            $seed();
+            $pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'g')");
+            $pdo->exec('INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 1)');
+            $lose('DELETE', 'groupMembers', $errno, 1);
+            $r = $send('PUT', $path, [$list => []]);
+            $t->check("$what PUT $path drops the link (got {$r['status']} {$r['body']})", 2 === intdiv($r['status'], 100) && 0 === (int)$one('SELECT COUNT(*) FROM `groupMembers`'));
+        }
+
         $seed();
         $lose('UPDATE', 'hosts', $errno, 1);
         $r = $send('PUT', '/host/join', ['ids' => [1, 2], 'description' => 'joined']);
