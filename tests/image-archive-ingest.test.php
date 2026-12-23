@@ -216,7 +216,22 @@ eval(
     . "use FOG\\Util\\ImageArchiveStore;\n"
     . "use FOG\\Util\\ImageChunker;\n"
     . "function time() { return \\time() + Svc::\$clockShift; }\n"
-    . "class Svc {\n"
+    // The parent of the look: the wait and the database connection.
+    . "class Idle {\n"
+    . "    protected function waitUntilDue(\$nextrun) {}\n"
+    . "    public function waitDbReady() {}\n"
+    . "    protected function releaseDbWhileIdle() {}\n"
+    . "}\n"
+    . "class Svc extends Idle {\n"
+    . "    const REQUEST_TICK = 60;\n"
+    . "    public \$_nextRequestTick = 0;\n"
+    . "    public \$served = 0;\n"
+    . "    public static \$nodesError = false;\n"
+    . "    public static \$serveError = false;\n"
+    . "    private function _restoreFollow() {}\n"
+    . "    private function _markSchedule() {}\n"
+    . "    private function _serveRequests() { \$this->served++; if (self::\$serveError) { throw new \\Exception('serve failed'); } }\n"
+    . "    public function look() { \$this->_nextRequestTick = 0; \$this->waitUntilDue(new \\DateTime()); }\n"
     . "    public \$chunkIndexProc = null;\n"
     . "    public \$chunkIndexFailed = [];\n"
     . "    public \$archiveFailed = [];\n"
@@ -244,7 +259,7 @@ eval(
     . "    protected static function _runAsAccount() { return self::\$runAs; }\n"
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
-    . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    protected function _myNodes() { if (self::\$nodesError) { throw new \\Error('nodes failed'); } return self::\$nodes; }\n"
     // _verifyNode()'s chunk-index hook, as far as the sweep: with
     // IMAGECHUNKINDEX 1 every node has every index current, so each is due
     // a chunk-index sweep at the end of the pass.
@@ -265,6 +280,9 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_commonOutput') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_claimUnowned') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_claimLook') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'waitUntilDue') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
@@ -782,6 +800,101 @@ $job = aivCycle($svc);
 $t->check(
     'a claim that could not start is not retried on the next pass, even though it could start now',
     null === $job && null === $svc->chunkIndexProc && [] === array_diff((array)scandir($nostart), ['.', '..', '.mntcheck'])
+);
+
+// ---------------------------------------------------------------------------
+// #3494: between two full passes the 60 second look starts the claim.
+// ---------------------------------------------------------------------------
+/**
+ * One look, then the child it started (if any) to its end.
+ *
+ * @return array|null the job of the child the look started; null for none
+ */
+function aivLook(\FOGTestArchive\Svc $svc): ?array
+{
+    $svc->look();
+    $job = null === $svc->chunkIndexProc ? null : ($svc->chunkIndexProc['job'] ?? null);
+    aivReap($svc);
+    clearstatcache();
+    return $job;
+}
+$look = $work . '/look';
+mkdir($look);
+touch($look . '/.mntcheck');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 7, 'ftppath' => $look, 'name' => 'n7']];
+$svc = new \FOGTestArchive\Svc();
+aivGlobalKeep(0);
+\FOGTestArchive\Svc::$log = [];
+$t->check(
+    'the look with the archive off: no child, no folder, no log line',
+    null === aivLook($svc) && [] === \FOGTestArchive\Svc::$log
+        && ['.mntcheck'] === array_values(array_diff((array)scandir($look), ['.', '..']))
+);
+aivGlobalKeep(2);
+$t->check(
+    'the archive turned on between passes: the next look starts archive-claim, which writes the owner file',
+    ['kind' => 'claim', 'ftppath' => $look] === aivLook($svc) && is_file($look . '/.chunks/fog-aivA/owner')
+);
+$before = aivSnapshot($look);
+\FOGTestArchive\Svc::$log = [];
+$t->check(
+    'the look on a claimed folder: no child, no log line, nothing changes',
+    null === aivLook($svc) && [] === \FOGTestArchive\Svc::$log && $before === aivSnapshot($look)
+);
+file_put_contents($look . '/.chunks/fog-aivA/owner', "aivA some-other-machine other-host\n");
+$before = aivSnapshot($look);
+\FOGTestArchive\Svc::$log = [];
+$t->check(
+    'the look on a folder another machine claimed: no child, no log line, nothing changes',
+    null === aivLook($svc) && [] === \FOGTestArchive\Svc::$log && $before === aivSnapshot($look)
+);
+aivRmTree($look . '/.chunks');
+\FOGTestArchive\Svc::$settings['IMAGEVERIFYGLOBALENABLED'] = 0;
+$t->check('the look with image verification globally off: no claim', null === aivLook($svc));
+\FOGTestArchive\Svc::$settings['IMAGEVERIFYGLOBALENABLED'] = 1;
+unlink($look . '/.mntcheck');
+\FOGTestArchive\Svc::$log = [];
+$svc = new \FOGTestArchive\Svc();
+$first = aivLook($svc);
+$second = aivLook($svc);
+$t->check(
+    'the look with no .mntcheck: no claim, no folder, and one log line over two looks',
+    null === $first && null === $second && [] === array_diff((array)scandir($look), ['.', '..'])
+        && 1 === count(preg_grep('/no \.mntcheck file/', \FOGTestArchive\Svc::$log))
+);
+touch($look . '/.mntcheck');
+mkdir($look . '/.chunks/fog-aivA', 0755, true);
+chmod($look . '/.chunks/fog-aivA', 0555);
+$svc = new \FOGTestArchive\Svc();
+$first = aivLook($svc);
+$second = aivLook($svc);
+\FOGTestArchive\Svc::$clockShift = ImageArchiveStore::CLAIM_RETRY - 60;
+$early = aivLook($svc);
+\FOGTestArchive\Svc::$clockShift = ImageArchiveStore::CLAIM_RETRY + 60;
+$late = aivLook($svc);
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check(
+    'a claim the look started and that failed is not started again before CLAIM_RETRY',
+    ['kind' => 'claim', 'ftppath' => $look] === $first && null === $second && null === $early
+        && ['kind' => 'claim', 'ftppath' => $look] === $late
+);
+chmod($look . '/.chunks/fog-aivA', 0755);
+// An error on one side does not stop the other.
+$svc = new \FOGTestArchive\Svc();
+\FOGTestArchive\Svc::$nodesError = true;
+\FOGTestArchive\Svc::$log = [];
+$svc->look();
+\FOGTestArchive\Svc::$nodesError = false;
+$t->check(
+    'an error in the claim look is logged and the requests are still served',
+    1 === $svc->served && [] !== preg_grep('/nodes failed/', \FOGTestArchive\Svc::$log)
+);
+\FOGTestArchive\Svc::$serveError = true;
+$job = aivLook($svc);
+\FOGTestArchive\Svc::$serveError = false;
+$t->check(
+    'an error serving requests does not stop the claim',
+    ['kind' => 'claim', 'ftppath' => $look] === $job && is_file($look . '/.chunks/fog-aivA/owner')
 );
 
 // Storage not mounted: the ftppath is there, .chunks/fog-aivA/pending is not. A

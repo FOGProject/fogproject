@@ -795,9 +795,10 @@ class ImageVerify extends FOGService
      *
      * run() calls waitUntilDue() every few seconds between passes. The
      * full pass is IMAGEVERIFYSLEEPTIME apart, an hour by default, and a
-     * request would otherwise wait that long. In the usual case a look is one
-     * anyRequested() query. Only an open request makes it read the nodes. No
-     * new setting: REQUEST_TICK is fixed.
+     * request would otherwise wait that long. With the archive off, a look
+     * with no request reads the keep numbers and runs one anyRequested()
+     * query. Only an open request, or an archive that is on, makes it read
+     * the nodes. No new setting: REQUEST_TICK is fixed.
      *
      * @param \DateTime $nextrun When the next full pass is due.
      *
@@ -805,8 +806,8 @@ class ImageVerify extends FOGService
      */
     protected function waitUntilDue($nextrun)
     {
-        // The look only reaps the chunk-index child: it never starts one
-        // and never waits for one (#2487).
+        // The look reaps the chunk-index child and never waits for one. It
+        // starts no index child (#2487), only the archive claim (#3494).
         $this->reapChunkIndex();
         // A restore or place child that ended: its next step runs now, not
         // a pass from now (S3). Still one child at a time.
@@ -818,6 +819,13 @@ class ImageVerify extends FOGService
         $this->_nextRequestTick = time() + self::REQUEST_TICK;
         // The wait released the database connection; the look needs it.
         $this->waitDbReady();
+        // Its own try, and first: an error here does not stop the requests,
+        // and a long serve does not delay the claim.
+        try {
+            $this->_claimLook();
+        } catch (\Throwable $e) {
+            self::outall(sprintf(' * %s', addcslashes($e->getMessage(), "\0..\37\177")));
+        }
         try {
             // First the schedule, so a minute that came due is served by this
             // same look.
@@ -1334,29 +1342,7 @@ class ImageVerify extends FOGService
                 // for the place or the retry time, and no other archive work
                 // this pass.
                 if ($archiveOn && !ImageArchiveStore::ownerExists($ftppath, $serverDir)) {
-                    // Storage that is not mounted is left untouched: the
-                    // installer's mount marker (.mntcheck, which FOS also
-                    // needs) must be there, or the claim would make the
-                    // folder on the disk under an empty mountpoint. Nothing
-                    // starts; one line per ftppath per hour says why.
-                    if (!is_file(rtrim($ftppath, '/') . '/.mntcheck')) {
-                        if (time() - ($this->archiveMntLogged[$ftppath] ?? 0) >= ImageArchiveStore::CLAIM_RETRY) {
-                            $this->archiveMntLogged[$ftppath] = time();
-                            self::outall(
-                                sprintf(
-                                    ' * %s',
-                                    sprintf(
-                                        _('Archive step skipped on %s: no .mntcheck file (is the storage mounted?)'),
-                                        addcslashes($ftppath, "\0..\37\177")
-                                    )
-                                )
-                            );
-                        }
-                        continue;
-                    }
-                    if ($this->_archiveClaim($ftppath, $serverDir, $uuid, $paths[$ftppath][0])) {
-                        $this->_archiveLast = $ftppath;
-                    }
+                    $this->_claimUnowned($ftppath, $serverDir, $uuid, $paths[$ftppath][0]);
                     continue;
                 }
                 $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
@@ -1384,6 +1370,82 @@ class ImageVerify extends FOGService
                     )
                 );
             }
+        }
+    }
+    /**
+     * Claims the archive folders between full passes (#3494). The first
+     * capture after the archive is turned on must find a claimed folder, or
+     * the old copy is deleted. It only starts the claim child: ingest, sweep
+     * and restore stay in the full pass. It writes no database row, and it
+     * logs nothing for a folder that has an owner file, ours or not.
+     *
+     * @return void
+     */
+    private function _claimLook()
+    {
+        // The archive off costs one setting read and one image query.
+        if ((int)self::getSetting('IMAGEARCHIVEGENERATIONS') <= 0
+            && !(new ImageArchiveManager())->anyImageKeeps()
+        ) {
+            return;
+        }
+        // The same gates as the full pass, which logs why it skips.
+        if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1
+            || !ImageChunker::isSupported()
+        ) {
+            return;
+        }
+        $uuid = (string)self::getSetting('FOG_UUID');
+        $serverDir = ImageArchiveStore::serverDir($uuid);
+        if ('' === $serverDir || '' === static::_archiveMachineId()) {
+            return;
+        }
+        $paths = [];
+        foreach ($this->_myNodes() as $StorageNode) {
+            $paths[(string)$StorageNode->ftppath][] = (int)$StorageNode->id;
+        }
+        foreach ($paths as $ftppath => $nodeIDs) {
+            $ftppath = (string)$ftppath;
+            if (!ImageArchiveStore::ownerExists($ftppath, $serverDir)) {
+                $this->_claimUnowned($ftppath, $serverDir, $uuid, $nodeIDs[0]);
+            }
+        }
+    }
+    /**
+     * The claim step of an ftppath with no owner file (#2857), for the full
+     * pass and the look.
+     *
+     * Storage that is not mounted is left untouched: the installer's mount
+     * marker (.mntcheck, which FOS also needs) must be there, or the claim
+     * would make the folder on the disk under an empty mountpoint. Nothing
+     * starts; one line per ftppath per hour says why.
+     *
+     * @param string $ftppath   The node's ftppath.
+     * @param string $serverDir The per-server archive folder.
+     * @param string $uuid      The FOG_UUID setting.
+     * @param int    $nodeID    A node of the ftppath.
+     *
+     * @return void
+     */
+    private function _claimUnowned($ftppath, $serverDir, $uuid, $nodeID)
+    {
+        if (!is_file(rtrim($ftppath, '/') . '/.mntcheck')) {
+            if (time() - ($this->archiveMntLogged[$ftppath] ?? 0) >= ImageArchiveStore::CLAIM_RETRY) {
+                $this->archiveMntLogged[$ftppath] = time();
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('Archive step skipped on %s: no .mntcheck file (is the storage mounted?)'),
+                            addcslashes($ftppath, "\0..\37\177")
+                        )
+                    )
+                );
+            }
+            return;
+        }
+        if ($this->_archiveClaim($ftppath, $serverDir, $uuid, $nodeID)) {
+            $this->_archiveLast = $ftppath;
         }
     }
     /**
