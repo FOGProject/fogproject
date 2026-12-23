@@ -1062,6 +1062,10 @@ foreach ($faults as $what => list($table, $hostID, $archived, $screen)) {
     list($said, $rows, $told) = $faultOn($table, static function () use ($pinJoin, $id, $hostID): array {
         return $pinJoin($id, $hostID > 0 ? new Host($hostID) : null);
     });
+    // The join cancels the task it made, and that has a row of its own.
+    $rows = array_values(array_filter($rows, static function (array $row): bool {
+        return 'task.cancel' !== $row[0];
+    }));
     $checks->check("boot PIN: a database fault on $what is audited as failed; got $told $said",
         1 === count($rows) && ['bootpin.used', 'failed'] === array_slice($rows[0], 0, 2)
         && false !== strpos($rows[0][2], 'the join failed;'));
