@@ -2459,7 +2459,6 @@ class IpxeBootMenu extends BootMenuBase
         if (null === $userID) {
             return false;
         }
-        // In a list, so the name is read as plain text, like the join.
         $Sessions = Route::getList(
             'multicastsession',
             [

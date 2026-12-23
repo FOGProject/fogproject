@@ -1102,9 +1102,30 @@ class MulticastSession extends FOGController
             . ' AND `msState` IN (' . implode(',', array_map('intval', $states)) . ') ORDER BY `msID`'
         );
         $query->execute([$name]);
-        return array_map(static function ($id) {
+        return self::openFirst(array_map(static function ($id) {
             return new MulticastSession((int)$id);
-        }, $query->fetchAll(\PDO::FETCH_COLUMN));
+        }, $query->fetchAll(\PDO::FETCH_COLUMN)));
+    }
+
+    /**
+     * Puts the sessions a host can still join before the started ones, so a
+     * join by name is refused only when no session is open (#3431).
+     *
+     * @param MulticastSession[] $sessions the sessions, oldest first
+     *
+     * @return MulticastSession[]
+     */
+    public static function openFirst(array $sessions): array
+    {
+        $open = $started = [];
+        foreach ($sessions as $session) {
+            if ($session->isJoinable()) {
+                $open[] = $session;
+            } else {
+                $started[] = $session;
+            }
+        }
+        return array_merge($open, $started);
     }
 
     /** Returns the explicit generation, including zero, or null for Current. */

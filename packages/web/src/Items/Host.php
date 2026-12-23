@@ -2902,6 +2902,8 @@ class Host extends FOGController
      *  - archived, of the host's image, in another group;
      *  - archived, of another image, which the join then refuses.
      *
+     * In each of these, the sessions that have not started come first.
+     *
      * The host's own group comes first, so a session of another site does not
      * take the host away from its own site's session. A session that has
      * ended has no name. So when the archived session ends just before the
@@ -2960,7 +2962,7 @@ class Host extends FOGController
                 $current[] = $session;
             }
         }
-        return $current ?: ($sameImage ?: $archived);
+        return MulticastSession::openFirst($current) ?: ($sameImage ?: $archived);
     }
 
     /**
