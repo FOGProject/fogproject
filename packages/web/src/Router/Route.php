@@ -13485,7 +13485,7 @@ class Route extends FOGBase
             // One transaction for every write: a refusal at any step leaves
             // the database as it was (#3392). sendResponse() rolls back a
             // refusal that ends the request inside it.
-            self::$DB->transaction(
+            self::$DB->retryTransaction(
                 static function () use (
                     $class,
                     $classname,
@@ -14971,7 +14971,7 @@ class Route extends FOGBase
             // One transaction for every write: a refusal at any step leaves
             // nothing stored (#3392). sendResponse() rolls back a refusal
             // that ends the request inside it.
-            $id = self::$DB->transaction(
+            $id = self::$DB->retryTransaction(
                 static function () use (
                     $class,
                     $classname,
@@ -20325,7 +20325,7 @@ class Route extends FOGBase
         // PDODB::rollBackOpen() before it writes the audit row.
         $saveFailed = false;
         try {
-            self::$DB->transaction(
+            self::$DB->retryTransaction(
                 static function () use (
                     $classes,
                     $classname,
@@ -20333,8 +20333,8 @@ class Route extends FOGBase
                     $vars,
                     &$saveFailed
                 ) {
-                    foreach ($classes->data as &$c) {
-                        $c = self::getClass($classname, $c->id);
+                    foreach ($classes->data as $row) {
+                        $c = self::getClass($classname, $row->id);
                         // A row deleted after listem() is not found here, and
                         // save() would re-create it, or overwrite another row
                         // that holds the body's unique value. Answer 404
@@ -20665,7 +20665,7 @@ class Route extends FOGBase
                 case 'POST':
                     // One transaction: a refusal or a failure for one name
                     // leaves no group (#3392).
-                    self::$DB->transaction(
+                    self::$DB->retryTransaction(
                         static function () use ($classname, $classman, $vars) {
                             self::_joiningCreate($classname, $classman, $vars);
                         }

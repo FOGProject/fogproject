@@ -390,6 +390,19 @@ class FogFakeDb
     }
 
     /**
+     * PDODB::retryTransaction(). No statement here loses to a rival, so it is
+     * one run.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @return mixed
+     */
+    public function retryTransaction(callable $work)
+    {
+        return $this->transaction($work);
+    }
+
+    /**
      * PDODB::transaction(), recorded in ->log: START TRANSACTION, then
      * COMMIT, or ROLLBACK when $work throws. The real one is driven against
      * a server in tests/pdodb-transaction-and-faults-db.test.php.
