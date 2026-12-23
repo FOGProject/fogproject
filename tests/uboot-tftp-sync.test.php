@@ -623,11 +623,13 @@ $callSites = [
     'packages/web/src/Items/Task.php' => [
         'cancel() removes the file once the cancel is saved' =>
             // The save runs inside Outbox::transition() since ADR 0051
-            // section 6; its truth is still the condition of the removal.
+            // section 6. A failed one returns first, and the removal is the
+            // last step (#3409).
             '#stateID., self::getCancelledState\(\)\);\s*'
-            . 'if \(Outbox::transition\(\s*\$this,\s*Outbox::TASK_CANCELED,'
+            . 'if \(!Outbox::transition\(\s*\$this,\s*Outbox::TASK_CANCELED,'
             . '\s*function \(\) \{\s*return \$this->save\(\);\s*\}\s*\)\)\s*\{'
-            . '.{0,800}?UbootTftpSync::remove\(\$this->getHost\(\)\);#s',
+            . '\s*return false;\s*\}'
+            . '.{0,2500}?UbootTftpSync::remove\(\$this->getHost\(\)\);\s*return \$this;#s',
     ],
     'packages/web/src/Managers/TaskManager.php' => [
         'cancel() hands its tasks to cancelTaskRows()' =>

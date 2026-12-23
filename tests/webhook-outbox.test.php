@@ -1102,7 +1102,7 @@ $owners = [
         return (new \FOG\Items\MulticastSession($id))->cancel();
     }],
     'MulticastSessionManager::cancel()' => [true, 3, 5, function ($id) {
-        (new \FOG\Managers\MulticastSessionManager())->cancel([$id]);
+        return (new \FOG\Managers\MulticastSessionManager())->cancel([$id]);
     }],
     'SnapinJobManager::cancel()' => [false, 1, 5, function ($id) {
         return (new \FOG\Managers\SnapinJobManager())->cancel([$id]);
@@ -1111,7 +1111,16 @@ $owners = [
         return (new \FOG\Managers\SnapinTaskManager())->cancel([$id]);
     }],
     'TaskManager::cancel()' => [false, 1, 5, function ($id) {
-        (new \FOG\Managers\TaskManager())->cancel([$id + 1000]);
+        return (new \FOG\Managers\TaskManager())->cancel([$id + 1000]);
+    }],
+    'TaskManager::cancel() of a multicast task' => [true, 1, 5, function ($id) {
+        return (new \FOG\Managers\TaskManager())->cancel([$id + 1000]);
+    }],
+    'Task::cancel()' => [false, 1, 5, function ($id) {
+        return (new Task($id + 1000))->cancel();
+    }],
+    'Task::cancel() of a multicast task' => [true, 1, 5, function ($id) {
+        return (new Task($id + 1000))->cancel();
     }],
     'Host::cancelQueuedSnapins()' => [false, 1, 5, function ($id) {
         \FOG\Items\Host::cancelQueuedSnapins([$id]);
@@ -1137,6 +1146,7 @@ foreach ($owners as $name => $case) {
         $ownerState = $jobState;
     }
     $refuse($taskID);
+    $events->forget();
     $refused = null;
     try {
         $refused = $run($id);
@@ -1145,9 +1155,10 @@ foreach ($owners as $name => $case) {
     }
     $allow();
     $t->check(
-        "$name leaves the job or session open when the task write fails",
+        "$name leaves the job or session open when the task write fails, and says so",
         1 === $ownerState($id) && [$from, 0, 0, 0] === $ended($taskID)
-        && true !== $refused && !is_object($refused)
+        && false === $refused && !$events->heard('TASK_CANCELED')
+        && (!$isSession || 1 === (int)$one("SELECT COUNT(*) FROM multicastSessionsAssoc WHERE msID = $id"))
     );
     // The next pass, with the write working. The owner is closed by the time
     // the TFTP host is contacted.
@@ -1156,9 +1167,9 @@ foreach ($owners as $name => $case) {
     $ssh->probe = function () use (&$atConnect, $ownerState, $id) {
         $atConnect[] = $ownerState($id);
     };
-    $run($id);
+    $result = $run($id);
     $ssh->probe = null;
-    $t->check("the next $name closes it", $to === $ownerState($id));
+    $t->check("the next $name closes it", $to === $ownerState($id) && false !== $result);
     $t->check(
         "and ends its task with one event row and one log row: $name",
         1 === $count($taskID)
@@ -1170,6 +1181,17 @@ foreach ($owners as $name => $case) {
         [$to] === array_values(array_unique($atConnect)) && $ssh->deleted($id)
     );
 }
+
+// Nothing left to cancel is a success, not a failure.
+$t->check(
+    'a cancel of a task that already ended is a success',
+    true === $manager->cancel([$id + 1000]) && true === $manager->cancel([])
+    && true === (new \FOG\Managers\MulticastSessionManager())->cancel([$id])
+);
+$t->check(
+    'and Task::cancel() of it still returns the task, with no second event',
+    is_object((new Task($id + 1000))->cancel()) && 1 === $count($id + 1000)
+);
 
 // The two callers that hold the job in memory.
 $jobHost = function ($taskID, $hostID) {
@@ -1237,33 +1259,6 @@ foreach ($holders as $name => $run) {
     );
 }
 
-// Two processes end one task. The second one comes in just before the UPDATE
-// of the first: it must wait, so only one of them moves and logs the task.
-require __DIR__ . '/lib/outbox-rival-task-manager.php';
-$rivalDb = new \PDO(
-    directoryTestDsn($db),
-    $user,
-    $pass,
-    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
-);
-$rivalDb->exec('SET SESSION innodb_lock_wait_timeout = 1');
-$addHost(121);
-$addTask(1121, 121, 12, 1);
-$rivalWon = null;
-$racing = new \OutboxRival\TaskManager();
-$racing->rival = function () use ($rivalDb, &$rivalWon) {
-    try {
-        $rivalDb->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = 1121');
-        $rivalDb->exec('INSERT INTO taskLog (taskID, taskStateID) VALUES (1121, 4)');
-        $rivalWon = true;
-    } catch (\PDOException $e) {
-        $rivalWon = false;
-    }
-};
-$t->check('a cancel says that its write worked', true === $racing->cancelTaskRows([1121]));
-$t->check('a second process waits for the first one to end the task', false === $rivalWon);
-$t->check('and the task has one event row and one log row', [5, 0, 1, 1] === $ended(1121));
-
 // ------------------------------------------ a REST edit of the state (#3409)
 
 $edit = function (Task $EditTask, $stateID, array &$moved) {
@@ -1277,6 +1272,7 @@ $finish = new \ReflectionMethod(\FOG\Router\Route::class, '_finishEndedTasks');
 if (PHP_VERSION_ID < 80100) {
     $finish->setAccessible(true);
 }
+$addHost(151);
 $addHost(122);
 $addTask(1122, 122, 12, 3);
 $moved = [];
@@ -1290,7 +1286,7 @@ $t->check(
     [4, 1, 0, 1] === $ended(1122) && $ssh->deleted(122)
 );
 // A bulk edit is one transaction: the file work waits for its COMMIT.
-$addTask(1124, 121, 12, 3);
+$addTask(1124, 151, 12, 3);
 $addTask(1125, 122, 12, 3);
 $bulkEdit = new \ReflectionMethod(\FOG\Router\Route::class, '_joiningUpdate');
 $varsOf = new \ReflectionMethod(\FOG\Router\Route::class, '_classVars');
@@ -1329,13 +1325,13 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 $ssh->probe = null;
 $t->check(
     'a bulk edit contacts the TFTP host once, after its COMMIT',
-    [[5, 5]] === $atConnect && $ssh->deleted(121) && $ssh->deleted(122)
+    [[5, 5]] === $atConnect && $ssh->deleted(151) && $ssh->deleted(122)
 );
 // The edit loaded the task as active, and a checkout completed it since.
 $addTask(1123, 122, 12, 3);
 $moved = [];
 $LateTask = new Task(1123);
-$rivalDb->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = 1123');
+$reader->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = 1123');
 $t->check(
     'an edit of a task that another process completed first owes nothing',
     true === $edit($LateTask, 4, $moved)

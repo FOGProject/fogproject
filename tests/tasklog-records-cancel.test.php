@@ -136,10 +136,9 @@ if ($t->check('Task::cancel() is found', '' !== $cancelBody)) {
         'Task::cancel() records it only if the save succeeded',
         (bool)preg_match(
             // The save is inside Outbox::transition() since ADR 0051
-            // section 6, so the row is conditioned on its answer.
-            '#if\s*\(\s*(?:\$this->set\(\s*.stateID.*?->save\(\)'
-            . '|Outbox::transition\(.*?return \$this->save\(\);\s*\}\s*\))'
-            . '\s*\)#s',
+            // section 6. A failed one returns before the row (#3409).
+            '#if\s*\(\s*!Outbox::transition\(.*?return \$this->save\(\);\s*\}\s*\)'
+            . '\s*\)\s*\{\s*return false;\s*\}.*?TaskLog::recordState\(\$this\);#s',
             $cancelBody
         )
     );
@@ -424,8 +423,9 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
             $rowsBody
         )
         && preg_match(
-            '#self::\$DB->transaction\(.*?'
-            . '(\$rows = \(array\)self::\$DB->query\(\$findLive \. . FOR UPDATE.\))#s',
+            '#\$move = function \(\) use \([^)]*\) \{.*?'
+            . '(\$rows = \(array\)self::\$DB->query\(\$findLive \. . FOR UPDATE.\))'
+            . '.*?\n        \};\n.*?self::\$DB->transaction\(\$move\)#s',
             $rowsBody,
             $m,
             PREG_OFFSET_CAPTURE
@@ -460,8 +460,8 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
     $t->check(
         'it records only if the update succeeded',
         (bool)preg_match(
-            '#(\$\w+)\s*=\s*self::\$DB->transaction\('
-            . '.*?return Outbox::transitionMany\('
+            '#\$move = function \(\).*?return Outbox::transitionMany\('
+            . '.*?(\$\w+)\s*=\s*self::\$DB->transaction\(\$move\)'
             . '.*?if\s*\(\s*!\1\s*\)\s*\{[^}]*?return [^;]+;\s*\}'
             . '.*?TaskLog::recordStates\(#s',
             $rowsBody

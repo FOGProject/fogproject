@@ -99,7 +99,9 @@ class TaskManager extends FOGManagerController
      *
      * @param array $taskids The tasks to cancel.
      *
-     * @return void
+     * @return bool False when a task, or the snapin job or the session it
+     *              leaves behind, could not be canceled. A task that already
+     *              ended is not a failure.
      */
     public function cancel($taskids)
     {
@@ -148,7 +150,7 @@ class TaskManager extends FOGManagerController
         // session, so the next cancel finds all of them (#3409).
         $fileHosts = [];
         if (!$this->cancelTaskRows($taskids, $fileHosts)) {
-            return;
+            return false;
         }
         $findWhere = [
             'hostID' => $hostIDs,
@@ -207,8 +209,11 @@ class TaskManager extends FOGManagerController
         if (count($SnapinTaskIDs ?: [])) {
             (new SnapinTaskManager())->cancel($SnapinTaskIDs);
         }
+        // The result of the job cancel covers the snapin tasks above: it
+        // tries again what that one could not do.
+        $done = true;
         if (count($SnapinJobIDs ?: [])) {
-            (new SnapinJobManager())->cancel($SnapinJobIDs);
+            $done = (new SnapinJobManager())->cancel($SnapinJobIDs);
         }
         // Decided per session. One count across every session meant a bulk
         // cancel that emptied one session but not another canceled neither.
@@ -225,9 +230,10 @@ class TaskManager extends FOGManagerController
             }
         }
         if (count($emptied)) {
-            (new MulticastSessionManager())->cancel($emptied);
+            $done = (new MulticastSessionManager())->cancel($emptied) && $done;
         }
         UbootTftpSync::removeMany($fileHosts);
+        return $done;
     }
     /**
      * Cancels the task rows themselves, with what a canceled task owes.
@@ -308,49 +314,60 @@ class TaskManager extends FOGManagerController
             . ' AND `taskStateID` IN ('
             . implode(',', array_map('intval', $notComplete)) . ')';
         $rows = [];
-        try {
-            // One transaction with one event row per task moved (ADR 0051
-            // section 6), as Task::cancel() writes for one task.
-            $updated = self::$DB->transaction(
-                function () use (
-                    $findLive,
-                    $notComplete,
-                    $stateID,
-                    $wire,
-                    &$rows
-                ) {
-                    // Read BEFORE the update, because the update selects on
-                    // the states being moved out of and matches nothing once
-                    // they are gone. FOR UPDATE: of two processes that end
-                    // one task, the second waits here and then finds it
-                    // ended, so only the first logs it (#3409).
-                    $rows = (array)self::$DB->query($findLive . ' FOR UPDATE')
-                        ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-                        ->get();
-                    $live = self::positiveIntIds(
-                        array_column($rows, 'taskID')
-                    );
-                    if (count($live) < 1) {
-                        return true;
-                    }
-                    return Outbox::transitionMany(
-                        $live,
-                        $wire,
-                        function () use ($live, $notComplete, $stateID) {
-                            return $this->update(
-                                ['id' => $live, 'stateID' => $notComplete],
-                                '',
-                                [
-                                    'stateID' => $stateID,
-                                    'stateChangedTime' => self::niceDate()
-                                        ->format('Y-m-d H:i:s')
-                                ]
-                            );
-                        },
-                        $stateID
-                    );
-                }
+        // One transaction with one event row per task moved (ADR 0051
+        // section 6), as Task::cancel() writes for one task.
+        $move = function () use (
+            $findLive,
+            $notComplete,
+            $stateID,
+            $wire,
+            &$rows
+        ) {
+            // Read BEFORE the update, because the update selects on
+            // the states being moved out of and matches nothing once
+            // they are gone. FOR UPDATE: of two processes that end
+            // one task, the second waits here and then finds it
+            // ended, so only the first logs it (#3409).
+            $rows = (array)self::$DB->query($findLive . ' FOR UPDATE')
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                ->get();
+            $live = self::positiveIntIds(
+                array_column($rows, 'taskID')
             );
+            if (count($live) < 1) {
+                return true;
+            }
+            return Outbox::transitionMany(
+                $live,
+                $wire,
+                function () use ($live, $notComplete, $stateID) {
+                    return $this->update(
+                        ['id' => $live, 'stateID' => $notComplete],
+                        '',
+                        [
+                            'stateID' => $stateID,
+                            'stateChangedTime' => self::niceDate()
+                                ->format('Y-m-d H:i:s')
+                        ]
+                    );
+                },
+                $stateID
+            );
+        };
+        try {
+            try {
+                $updated = self::$DB->transaction($move);
+            } catch (\PDOException $e) {
+                // 1213 is a deadlock: the server rolled everything back and
+                // the same work can succeed now. Once only, and not inside a
+                // caller's transaction, whose own writes are gone too.
+                if (1213 !== (int)($e->errorInfo[1] ?? 0)
+                    || self::$DB->hasActiveTransaction()
+                ) {
+                    throw $e;
+                }
+                $updated = self::$DB->transaction($move);
+            }
         } catch (\PDOException $e) {
             self::logFault(
                 sprintf(

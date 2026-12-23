@@ -1413,7 +1413,8 @@ class MulticastSession extends FOGController
      * still holds the start, up to --max-wait.
      *
      * @throws \Exception 404 for no such session, 409 when the session has
-     *                    started, is not active, or no host has joined.
+     *                    started, is not active, or no host has joined, 500
+     *                    when a task could not be canceled.
      *
      * @return int How many tasks were canceled.
      */
@@ -1478,8 +1479,13 @@ class MulticastSession extends FOGController
             }
             $unarrived[] = $queuedID;
         }
-        if (count($unarrived)) {
-            (new TaskManager())->cancel($unarrived);
+        // Before sessclients is lowered, so the session does not start with a
+        // task that is still active.
+        if (count($unarrived) && !(new TaskManager())->cancel($unarrived)) {
+            throw new \Exception(
+                _('The cancel did not finish. Try again.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
         }
         // A session joined by name expects machines that have no task, so
         // the cancel above did not lower sessclients far enough. Written

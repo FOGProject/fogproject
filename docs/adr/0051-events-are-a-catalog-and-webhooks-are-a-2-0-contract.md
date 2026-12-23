@@ -202,8 +202,8 @@ found in the build):
 | Wire name | Where the state changes |
 |---|---|
 | `task.completed` | `TaskQueue::checkout()`, the one save that moves a task to Complete. `HOST_TASKING_COMPLETE`, `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` all follow it. (Amended 2026-12-22, #3409) Not the one save: `TaskManager::completeTaskRows()` moves a task that ends without a checkout (a snapin job that ends, a multicast session that the server completes, a Wake Up task). A REST edit that sets `stateID` fires all three names, in `Route::_saveEdited()` |
-| `task.failed` | `TaskError::_markFailed()`, imaging and non-imaging alike. `TaskManager::reapUnrunnable()` (a task that can never run) and `TaskManager::reapSilentHostless()` (a hostless task that never reported, moved to No Report, with that state id in the payload) |
-| `task.canceled` | `Task::cancel()`, and `TaskManager::cancel()`, the bulk path the UI and `Route::cancel()` use |
+| `task.failed` | `TaskError::_markFailed()`, imaging and non-imaging alike. `TaskManager::reapUnrunnable()` (a task that can never run) and `TaskManager::reapSilentHostless()` (a hostless task that never reported, moved to No Report, with that state id in the payload). (Amended 2026-12-22, #3409) A REST edit that sets `stateID` to Failed, in `Route::_saveEdited()` |
+| `task.canceled` | `Task::cancel()`, and `TaskManager::cancel()`, the bulk path the UI and `Route::cancel()` use. (Amended 2026-12-22, #3409) A REST edit that sets `stateID` to Canceled, in `Route::_saveEdited()` |
 
 The row the original table cited at `TaskQueue.php:1371` (`HOST_IMAGE_FAIL`
 in the checkout) is not a fire point: that catch path logs and does not save

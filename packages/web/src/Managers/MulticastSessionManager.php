@@ -29,11 +29,14 @@ use FOG\Router\Route;
 class MulticastSessionManager extends FOGManagerController
 {
     /**
-     * Cancels all passed tasks.
+     * Cancels all passed sessions, with their tasks.
+     *
+     * When a task could not be canceled, every passed session stays open
+     * with its tasks, so the next cancel finds them (#3409).
      *
      * @param mixed $multicastsessionids the id's to cancel
      *
-     * @return void
+     * @return bool False when a session is still open.
      */
     public function cancel($multicastsessionids)
     {
@@ -59,12 +62,12 @@ class MulticastSessionManager extends FOGManagerController
          */
         $fileHosts = [];
         if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
-            return;
+            return false;
         }
         /*
          * Set our canceled state
          */
-        $this->update(
+        $saved = $this->update(
             $findWhere,
             '',
             [
@@ -90,5 +93,6 @@ class MulticastSessionManager extends FOGManagerController
             $findWhere
         );
         UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
 }
