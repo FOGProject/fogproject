@@ -20,6 +20,7 @@ use FOG\Auth\CSRF;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Exception\ServerFault;
 use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\MACAddress;
@@ -1664,6 +1665,35 @@ abstract class FOGBase
         }
 
         return $raw;
+    }
+    /**
+     * The error text for a task that was not created (#3459).
+     *
+     * A refusal keeps its own text. A server fault sets $serverFault and goes
+     * to the fault log. The text of a database error holds the SQL, so a
+     * plain phrase answers for it.
+     *
+     * @param \Throwable $e           What stopped the task.
+     * @param bool       $serverFault Set true when the server is at fault.
+     *
+     * @return string
+     */
+    public static function taskFailureText(\Throwable $e, &$serverFault): string
+    {
+        $message = $e->getMessage();
+        // insertBatch() and the assignment reads throw the database error as
+        // a plain exception, and a failed list read throws the API's JSON
+        // error, so the text is the only mark.
+        $database = $e instanceof \PDOException
+            || false !== strpos($message, 'SQLSTATE')
+            || false !== strpos($message, '"code":"server.');
+        if (!$database && !$e instanceof ServerFault && 500 !== $e->getCode()) {
+            return $message;
+        }
+        $serverFault = true;
+        self::logFault('Task not created: ' . $message);
+
+        return $database ? _('Failed to create task') : $message;
     }
     /**
      * The fault log's path, or '' if there is nowhere to write.

@@ -834,6 +834,8 @@ foreach (['mount table unavailable' => '', 'mount table truncated' => rtrim($mou
         );
         $fs->symlinks = [$dest => true];
         $fs->tree[$staging] = 'new capture';
+        // The next capture: a task that has ended moves nothing (#3436).
+        $tasks[7]['taskStateID'] = $progress;
         $t->check(
             "$case over " . ($staging === $dev ? 'NFS' : 'HTTPS') . ': a symbolic link is still refused',
             false !== strpos(newestCheckout(), 'symbolic link')

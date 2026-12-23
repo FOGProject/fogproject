@@ -622,19 +622,17 @@ $callSites = [
     ],
     'packages/web/src/Items/Task.php' => [
         'cancel() removes the file once the cancel is saved' =>
-            // The save runs inside Outbox::transition() since ADR 0051
-            // section 6. A failed one returns first, and the removal is the
-            // last step (#3409).
-            '#stateID., self::getCancelledState\(\)\);\s*'
-            . 'if \(!Outbox::transition\(\s*\$this,\s*Outbox::TASK_CANCELED,'
-            . '\s*function \(\) \{\s*return \$this->save\(\);\s*\}\s*\)\)\s*\{'
-            . '\s*return false;\s*\}'
+            // The save runs inside endOnce() since #3436. A failed one, and
+            // a task that had already ended, return first, and the removal
+            // is the last step (#3409).
+            '#\$ended = \$this->endOnce\(self::getCancelledState\(\), Outbox::TASK_CANCELED\);'
+            . '\s*if \(true !== \$ended\) \{\s*return [^;]*;\s*\}'
             . '.{0,2500}?UbootTftpSync::remove\(\$this->getHost\(\)\);\s*return \$this;#s',
     ],
     'packages/web/src/Managers/TaskManager.php' => [
         'cancel() hands its tasks to cancelTaskRows()' =>
-            '#\$this->cancelTaskRows\(\$taskids, \$fileHosts\)'
-            . '.{0,4000}?UbootTftpSync::removeMany\(\$fileHosts\);#s',
+            '#\$this->cancelTaskRows\(\$taskids, \$hostIDs\)'
+            . '.{0,4500}?UbootTftpSync::removeMany\(\$hostIDs\);\s*return \$done;#s',
         'cancel() removes the files for every task the bulk update touched' =>
             // In _endTaskRows() since #3409; a failed update returns first.
             // The hosts come from the rows of every canceled task.
@@ -650,13 +648,11 @@ $callSites = [
     'packages/web/src/TaskHandling/TaskError.php' => [
         '_markFailed() removes the file once the task is marked failed' =>
             // The save is the condition of the state-row write, and the
-            // removal follows that block unconditionally.
-            // The save runs inside Outbox::transition() since ADR 0051
-            // section 6; its truth is still the condition of the state row.
-            '#if \(Outbox::transition\(\s*\$Task,\s*Outbox::TASK_FAILED,'
-            . '\s*function \(\) use \(\$Task, \$failed\) \{'
-            . '\s*return \$Task->set\(.stateID., \$failed\)->save\(\);'
-            . '\s*\}\s*\)\) \{'
+            // removal follows that block unconditionally. A task that had
+            // already ended returns first (#3436).
+            '#\$ended = \$Task->endOnce\(\$failed, Outbox::TASK_FAILED\);'
+            . '\s*if \(false === \$ended\) \{\s*return false;\s*\}'
+            . '\s*if \(\$ended\) \{'
             . '\s*TaskLog::recordState\(\$Task\);\s*\}\s*'
             . 'UbootTftpSync::remove\(\$Task->getHost\(\)\);#',
     ],
