@@ -174,6 +174,10 @@ $startsOf = static function () use ($pdo, $first, $second) {
 };
 $starts = $startsOf();
 $t->check('hold on: no task is in front of the later deploy', 0 === (new Task($normal))->getInFrontOfHostCount());
+// FOG_FIRMWARE_WITH_DEPLOY flagged it, so it does not wait (#3147).
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 1 WHERE `taskID` = $first");
+$t->check('hold on: a deploy that only the setting flagged keeps its place', 1 === (new Task($normal))->getInFrontOfHostCount());
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 0 WHERE `taskID` = $first");
 $hold('', '0');
 $t->check('hold over: both tasks count again', 2 === (new Task($normal))->getInFrontOfHostCount());
 $t->check('hold over: the second held task is behind the first', 1 === (new Task($second))->getInFrontOfHostCount());

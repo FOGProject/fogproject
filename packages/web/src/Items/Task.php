@@ -476,9 +476,21 @@ class Task extends TaskType
         }
 
         // One read of the hold for the list; none with no firmware task.
-        return array_values(
-            array_diff_key($inFront, FirmwareHold::holdReasons($firmware))
-        );
+        $held = FirmwareHold::holdReasons($firmware);
+        if ($held) {
+            // A deploy that only the setting flagged does not wait for the
+            // hold (#3147), so it keeps its place.
+            $held = array_diff_key(
+                $held,
+                array_flip(
+                    (array)Route::getIds(
+                        'task',
+                        ['id' => array_keys($held), 'firmwareBySetting' => 1]
+                    )
+                )
+            );
+        }
+        return array_values(array_diff_key($inFront, $held));
     }
     /**
      * Removes this task from its multicast session(s).
