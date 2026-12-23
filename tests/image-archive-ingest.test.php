@@ -1711,6 +1711,49 @@ $t->check(
     "no hard links, an old lock and six processes at once, 60 rounds: never two winners, the owner names the winner, nothing is left ($none rounds without one; bad: " . implode(' ', $bad) . ')',
     [] === $bad
 );
+// The same at an exact step: machine B took over the old lock, and machine A,
+// which read the age of that lock before, goes on only now. The functions of
+// the class's own namespace run in place of PHP's, in a process of its own.
+$stepFile = $work . '/step.php';
+file_put_contents(
+    $stepFile,
+    '<?php namespace FOG\Util;'
+    . 'class Step { public static $at; public static $a; public static $lie = false; public static $won = 0;'
+    . ' public static function run(string $at): void { if ($at !== self::$at) { return; }'
+    . '  self::$at = ""; self::$lie = true;'
+    . '  try { self::$won += (int)(self::$a)("machine-a"); } catch (\Throwable $e) { } self::$lie = false; } }'
+    // The temp file has the process ID in its name: each machine has its own.
+    . 'function getmypid() { return "" === Step::$at ? 2 : 1; }'
+    . 'function rename($a, $b) { if ("owner" === basename($b)) { Step::run("publish"); } return \rename($a, $b); }'
+    . 'function mkdir($p, $m = 0777, $r = false) { $ok = \mkdir($p, $m, $r);'
+    . ' if ($ok && "owner.lock" === basename($p)) { Step::run("lock"); }'
+    . ' if ($ok && "owner.lock" === basename(dirname($p))) { Step::run("mark"); } return $ok; }'
+    . 'function filemtime($p) { if (Step::$lie && "owner.lock" === basename($p)) { Step::$lie = false; return 1; }'
+    . ' return \filemtime($p); }'
+    . 'require $argv[1]; require dirname($argv[1]) . "/ImageArchiveStore.php";'
+    . 'class R extends ImageArchiveStore { protected function linkFile(string $a, string $b): bool { return false; } }'
+    . 'Step::$at = $argv[3];'
+    . 'Step::$a = function ($id) use ($argv) { return (new R($argv[2], "fog-aivA"))->claim("aivA", $id, $id); };'
+    . '$won = (int)(Step::$a)("machine-b"); echo Step::$won + $won, "" === Step::$at ? "" : " step not met";'
+);
+foreach (['publish' => '1', 'lock' => '0', 'mark' => '0'] as $step => $expected) {
+    $dir = $work . '/step-' . $step;
+    mkdir($dir . '/.chunks/fog-aivA/owner.lock', 0755, true);
+    touch($dir . '/.chunks/fog-aivA/owner.lock', \time() - ImageArchiveStore::CLAIM_LOCK_AGE - 60);
+    $proc = proc_open(
+        [PHP_BINARY, $stepFile, $classFile, $dir, $step],
+        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes
+    );
+    $got = (string)stream_get_contents($pipes[1]);
+    proc_close($proc);
+    clearstatcache();
+    $t->check(
+        "a slow machine moves the new lock, at the step '$step' of its holder: $expected winners (got $got), nothing is left, and the next claim works",
+        $expected === $got && ('1' === $got ? ['owner'] : []) === $names($dir)
+            && true === (new NoLinkStore($dir, 'fog-aivA'))->claim('aivA', 'machine-b', 'machine-b')
+    );
+}
 // A lock another machine holds now: the claim fails, and a later one works.
 $noLink3 = $work . '/nolink3';
 $lock = $noLink3 . '/.chunks/fog-aivA/owner.lock';
