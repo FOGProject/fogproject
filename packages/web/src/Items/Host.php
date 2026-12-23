@@ -2443,6 +2443,11 @@ class Host extends FOGController
                         ? 1
                         : 0
                 );
+                // Task::save() judges the engine of an archived session, so
+                // the task names its session before it is saved.
+                if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
+                    $Task->set('multicastSessionID', $MulticastSession->get('id'));
+                }
                 if (null !== $archiveGeneration) {
                     if (!isset($StorageNode) || !$StorageNode->isValid()) {
                         throw new DeployRefused(_('No valid storage nodes found'));
@@ -2490,13 +2495,8 @@ class Host extends FOGController
                                 _('Choosing the target disk at the client does not support a multiple-disk image')
                             );
                         }
-                        // The architecture of this generation (#3402). A
-                        // recorded null is unknown, which is allowed. A
-                        // snapshot without the key uses the current image.
-                        $imageArch = array_key_exists('archID', $settings)
-                            ? new Architecture((int)$settings['archID'])
-                            : $Image->get('arch');
-                        $this->_assertCanRunArch((string)$imageArch->get('name'));
+                        // The architecture of this generation (#3402).
+                        $this->_assertCanRunArch(ImageArchiveManager::settingsArchName($Image, $settings));
                         $cancelPrior();
                         if (!$Task->save()) {
                             $serverFault = true;
@@ -2590,8 +2590,16 @@ class Host extends FOGController
             $message = $e->getMessage();
             $title = _('Create Task Fail');
             $busy = false;
+            // A multicast has refusals that are not a DeployRefused: a full
+            // server, no free port, a choice this task type does not have.
+            // They are a plain exception or carry a 400, as for Current.
+            // class-name consumer: compared with a built-in class.
+            $refused = $e instanceof DeployRefused
+                || (null !== $multicastGeneration && !$serverFault
+                && MulticastSession::PORT_LOCK_BUSY !== $e->getCode()
+                && ('Exception' === get_class($e) || HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode()));
             if (null !== $archiveGeneration || null !== $multicastGeneration) {
-                if (!($e instanceof DeployRefused)) {
+                if (!$refused) {
                     $errcode = MulticastSession::PORT_LOCK_BUSY === $e->getCode()
                         ? HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
                 }
@@ -2619,7 +2627,7 @@ class Host extends FOGController
             // Archived admission is used by callers that own the response
             // or an enclosing transaction. Let them handle the refusal.
             if (null !== $archiveGeneration || null !== $multicastGeneration) {
-                if ($e instanceof DeployRefused) {
+                if ($refused) {
                     throw new DeployRefused($message, $errcode, $e);
                 }
                 throw new \RuntimeException($message, $errcode, $e);
@@ -2652,6 +2660,30 @@ class Host extends FOGController
             exit;
         }
         return true;
+    }
+
+    /**
+     * Creates this host's task in a new archived multicast session.
+     *
+     * The session, its source and the task are one transaction under the port
+     * lock. createImagePackage() leaves the boot file and the Wake-on-LAN to
+     * this method, which does them after the commit.
+     *
+     * @param callable $create Calls createImagePackage() on this host.
+     * @param bool     $wol    Whether to wake the host.
+     *
+     * @return mixed What createImagePackage() returned.
+     */
+    public function createArchivedMulticast(callable $create, bool $wol)
+    {
+        $made = MulticastSession::withPortLock(
+            static fn () => self::$DB->transaction($create)
+        );
+        UbootTftpSync::materialize($this);
+        if ($wol) {
+            $this->wakeOnLAN();
+        }
+        return $made;
     }
 
     /**

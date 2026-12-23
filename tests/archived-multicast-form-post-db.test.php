@@ -10,6 +10,7 @@ use FOG\Items\Host;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\User;
+use FOG\Pages\HostManagement;
 use FOG\Pages\ImageManagement;
 use FOG\Router\Route;
 
@@ -103,10 +104,23 @@ preg_match('/data-multicast-generations="([^"]*)"/', ImageManagement::multicastG
 $labels = json_decode(html_entity_decode($found[1] ?? '', ENT_QUOTES), true)[10] ?? [];
 $checks->check('the option names the date, the size of the files, the label and the status; got ' . json_encode($labels),
     'Archived generation 0 · 2026-01-02 03:04:05 · 3.00 MiB · spring build · Checked against: capture manifest'
-        === preg_replace('/ \(settings not recorded\)/', '', $labels['archive:0'] ?? ''));
-$checks->check('a generation with no manifest shows no size and says so',
-    'Archived generation 1 · 2026-02-03 04:05:06 · Checked against: no capture manifest'
-        === preg_replace('/ \(settings not recorded\)/', '', $labels['archive:1'] ?? ''));
+        === preg_replace('/ \(settings not recorded\)/', '', $labels['archive:0']['label'] ?? '')
+    && false === ($labels['archive:0']['disabled'] ?? null));
+$checks->check('a generation with no manifest is disabled and says why',
+    'Archived generation 1 · 2026-02-03 04:05:06 · Unavailable: multicast needs a capture manifest'
+        === preg_replace('/ \(settings not recorded\)/', '', $labels['archive:1']['label'] ?? '')
+    && true === ($labels['archive:1']['disabled'] ?? null));
+$select = new \ReflectionMethod(HostManagement::class, 'multicastArchiveSelect');
+$select->setAccessible(true);
+$html = (string)$select->invoke(null, 10);
+$checks->check("the host's Multi-Cast form disables the same option, and no other; got $html",
+    1 === substr_count($html, ' disabled')
+    && 1 === preg_match('#<option value="archive:1" disabled [^>]*>Archived generation 1 · Unavailable: multicast needs a capture manifest</option>#', $html)
+    && 1 === preg_match('#<option value="archive:0" data-label#', $html));
+$checks->check("the host's form uses it for a Multi-Cast only", 1 === preg_match(
+    '/\$TaskType->isMulticast\s+\? self::multicastArchiveSelect\(\(int\)\$image->get\(\'id\'\)\)\s+: self::selectForm\(/',
+    (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/HostManagement.php')
+));
 
 $post = static function (array $route, array $fields): array {
     return webPageFormPost(__FILE__, $route, $fields, [
@@ -183,12 +197,47 @@ foreach ($forms as $name => $form) {
     $clear();
 }
 
+// The engine recorded with the generation decides, not the Current one.
+$db->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings) VALUES
+    (10, 20, 1, 'archived', '{\"engine\":\"wim\",\"imageTypeID\":1}')");
+$db->exec("INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)
+    VALUES (10, 20, 'a.wim', 1, REPEAT('a', 64), NOW())");
+foreach ($forms as $name => $form) {
+    $result = $form('archive:20');
+    $checks->check("$name: a WIM generation is refused with 400 when Current is Partclone" . $told($result),
+        400 === $result['status'] && false !== strpos($result['body'], 'unavailable for native multicast') && '0,0,0' === $written());
+    $db->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = 10");
+    $result = $form('archive:0');
+    $checks->check("$name: a Partclone generation is accepted when Current is WIM" . $told($result) . ' ' . $written(),
+        201 === $result['status'] && '1,' . $taskCount[$name] . ',1' === $written());
+    $clear();
+    $result = $form('current');
+    $checks->check("$name: Current is refused with 400 when it is WIM" . $told($result),
+        400 === $result['status'] && false !== strpos($result['body'], 'WIM images do not support multicast') && '0,0,0' === $written());
+    $db->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 10");
+}
+// Refusals a user can cause that are not about the archive.
+$result = $post(['node' => 'host', 'sub' => 'deploy', 'id' => 101, 'type' => 8], [
+    'scheduleType' => 'instant', 'archiveImageID' => 10, 'archiveGeneration' => 'archive:0', 'diskselect' => '1',
+]);
+$checks->check('host form: a choice that Multi-Cast does not have is refused with 400' . $told($result),
+    400 === $result['status'] && false !== strpos($result['body'], 'single-host unicast Deploy') && '0,0,0' === $written());
+$db->exec("UPDATE globalSettings SET settingValue = '1' WHERE settingKey = 'FOG_MULTICAST_MAX_SESSIONS'");
+$db->exec("INSERT INTO multicastSessions (msName, msState, msImage, msNFSGroupID, msBasePort) VALUES ('busy', 1, 10, 1, 63100)");
+foreach ($forms as $name => $form) {
+    $result = $form('archive:0');
+    $checks->check("$name: a server at its session limit answers 400" . $told($result),
+        400 === $result['status'] && false !== strpos($result['body'], 'only configured to run') && '1,0,0' === $written());
+}
+$db->exec("UPDATE globalSettings SET settingValue = '64' WHERE settingKey = 'FOG_MULTICAST_MAX_SESSIONS'");
+$clear();
+
 // The architecture recorded with the generation decides, not the current
 // image's. Generation 2 is arm64, 3 is x86_64, 4 is a recorded unknown and 5
-// was recorded before the key existed.
+// was recorded before the key existed. 6 names a row that is gone, 7 is 0.
 $db->exec("INSERT INTO architectures (archID, archName) VALUES (1, 'x86_64'), (2, 'arm64')");
 $db->exec('UPDATE hosts SET hostArchID = 1');
-foreach ([2 => ',"archID":2', 3 => ',"archID":1', 4 => ',"archID":null', 5 => ''] as $generation => $arch) {
+foreach ([2 => ',"archID":2', 3 => ',"archID":1', 4 => ',"archID":null', 5 => '', 6 => ',"archID":99', 7 => ',"archID":0'] as $generation => $arch) {
     $db->prepare("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings) VALUES (10, ?, 1, 'archived', ?)")
         ->execute([$generation, '{"engine":"partclone","imageTypeID":1' . $arch . '}']);
     $db->prepare('INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)
@@ -211,7 +260,11 @@ foreach (['host form', 'group form'] as $name) {
     $result = $forms[$name]('archive:5');
     $checks->check("$name: a generation with no recorded key uses the arm64 Current" . $told($result),
         400 === $result['status'] && '0,0,0' === $written() && 2 === $queuedSnapins());
-    foreach ([3 => 'an x86_64', 4 => 'a recorded unknown'] as $generation => $what) {
+    $result = $forms[$name]('archive:6');
+    $checks->check("$name: a generation whose architecture cannot be read is refused" . $told($result),
+        400 === $result['status'] && false !== strpos($result['body'], '(ID 99) cannot be read')
+        && '0,0,0' === $written() && 2 === $queuedSnapins());
+    foreach ([3 => 'an x86_64', 4 => 'a recorded unknown', 7 => 'a recorded 0'] as $generation => $what) {
         $result = $forms[$name]('archive:' . $generation);
         $checks->check("$name: $what generation is accepted when Current is arm64" . $told($result),
             201 === $result['status']);

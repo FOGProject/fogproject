@@ -124,14 +124,36 @@ final class RouteTasking extends FOGBase
         }
         if (property_exists($task, 'generation')) {
             $generation = $task->generation;
-            if (!($class instanceof Host) || !$TaskType->isDeploy || $TaskType->isMulticast
+            if (!$TaskType->isDeploy
+                || !($class instanceof Host || ($class instanceof Group && $TaskType->isMulticast))
                 || !is_int($generation) || $generation < 0 || $generation > 2147483647
             ) {
-                throw RouteProblem::message(_('Select a valid archive generation for a host unicast deploy'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+                throw RouteProblem::message(
+                    _('Select a valid archive generation for a host deploy or a group multicast deploy'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                );
+            }
+            if ($class instanceof Group) {
+                // The generation is one image's, so the image is fixed here
+                // and checked below: the one the body names, else the lowest
+                // of the members, as for Current.
+                $memberIDs = $class->targetHostIDs();
+                $generationImageID = (int)($task->imageID ?? 0);
+                if ($generationImageID < 1 && count($memberIDs) > 0) {
+                    $generationImageID = (int)self::minId(Route::getIds('host', ['id' => $memberIDs], 'imageID'));
+                }
+                // No image leaves nothing to check. The group must not pick
+                // one later, so it is refused here.
+                if ($generationImageID < 1) {
+                    throw RouteProblem::message(_('Image is not valid'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+                }
+                $task->imageID = $generationImageID;
+            } else {
+                $generationImageID = (int)$class->get('imageID');
             }
             try {
-                Authorization::assertApiObjectScope('host', (int)$id);
-                Authorization::assertApiObjectScope('image', (int)$class->get('imageID'));
+                Authorization::assertApiObjectScope($classname, (int)$id);
+                Authorization::assertApiObjectScope('image', $generationImageID);
             } catch (\Exception $e) {
                 throw RouteProblem::caught($e);
             }
@@ -239,11 +261,16 @@ final class RouteTasking extends FOGBase
                 $packageArgs[] = 'keep';
                 $packageArgs[] = [];
                 $packageArgs[] = $firmwareFirst;
+                // Slot 24: null is Current.
+                $packageArgs[] = $generation;
             }
             // A host may already hold a task, and a snapin task converts it
             // and makes none. Read its id before the call to tell the two.
             $had = self::heldTaskID($class);
-            $made = $class->createImagePackage(...$packageArgs);
+            $create = fn () => $class->createImagePackage(...$packageArgs);
+            $made = null !== $generation && $class instanceof Host && $TaskType->isMulticast
+                ? $class->createArchivedMulticast($create, !empty($task->wol ?? 1))
+                : $create();
             return ['target' => $class, 'made' => $made, 'had' => $had];
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and the body did not confirm.
@@ -270,8 +297,19 @@ final class RouteTasking extends FOGBase
                     : HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         } catch (\Exception $e) {
-            if (null !== $generation && $e instanceof DeployRefused) {
-                throw RouteProblem::caught($e);
+            // An archived refusal is a 400. Host::createImagePackage() gives
+            // its own that code. A group throws a DeployRefused with no code,
+            // or a plain exception for a full server or a busy member.
+            // class-name consumer: compared with a built-in class.
+            if (null !== $generation
+                && ($e instanceof DeployRefused
+                || ($class instanceof Group && 'Exception' === get_class($e) && 0 === $e->getCode()))
+            ) {
+                throw RouteProblem::caught(
+                    $e->getCode() > 0
+                        ? $e
+                        : new DeployRefused($e->getMessage(), HTTPResponseCodes::HTTP_BAD_REQUEST, $e)
+                );
             }
             // The multicast port lock stayed busy (#2892). Nothing was
             // created and the same request can succeed: answer it the way

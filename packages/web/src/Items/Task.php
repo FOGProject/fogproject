@@ -738,18 +738,29 @@ class Task extends TaskType
                 if ($imageID < 1 && $Host) {
                     $imageID = (int)$Host->get('imageID');
                 }
-                // A WIM task needs a registered host, not a hostless or boot
-                // PIN task (#3029 U5), and the WinPE script has no
-                // target-disk menu and no firmware-first step.
-                ImagingEngine::assertTaskAllowed(
-                    new Image($imageID),
-                    (int)$type->get('id'),
-                    (bool)$type->isMulticast(),
-                    $Host && $Host->isValid() && !$Host->get('pending')
-                        && '' === trim((string)$this->get('tokenHash')),
-                    (int)$this->get('diskselect'),
-                    (bool)$this->get('firmwareFirst')
-                );
+                // A task of an archived session is judged by the engine
+                // recorded with that generation, not the Current one. Only
+                // when the task deploys the session's own image.
+                $sessionID = $type->isMulticast() ? (int)$this->get('multicastSessionID') : 0;
+                $session = $sessionID > 0 ? new MulticastSession($sessionID) : null;
+                if ($session && null !== $session->archiveGeneration()
+                    && $imageID === (int)$session->get('image')
+                ) {
+                    $session->assertEngineAllowed();
+                } else {
+                    // A WIM task needs a registered host, not a hostless or
+                    // boot PIN task (#3029 U5), and the WinPE script has no
+                    // target-disk menu and no firmware-first step.
+                    ImagingEngine::assertTaskAllowed(
+                        new Image($imageID),
+                        (int)$type->get('id'),
+                        (bool)$type->isMulticast(),
+                        $Host && $Host->isValid() && !$Host->get('pending')
+                            && '' === trim((string)$this->get('tokenHash')),
+                        (int)$this->get('diskselect'),
+                        (bool)$this->get('firmwareFirst')
+                    );
+                }
             }
         }
         return parent::save();

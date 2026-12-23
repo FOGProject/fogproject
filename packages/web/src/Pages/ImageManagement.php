@@ -2653,15 +2653,20 @@ class ImageManagement extends FOGPage
                 // iaBytes is only what the archive added to the chunk store.
                 // The status is the Generations tab's "Checked against".
                 $size = $sizes[$id][$generation] ?? null;
-                $catalog[$id]['archive:' . $generation] = implode(' · ', array_filter([
-                    $label,
-                    $archive['created'],
-                    null === $size ? '' : self::formatByteSize($size),
-                    $archive['label'],
-                    null === $size
-                        ? _('Checked against: no capture manifest')
-                        : _('Checked against: capture manifest'),
-                ]));
+                // Multicast needs the manifest, so an option without one is
+                // disabled and says why.
+                $catalog[$id]['archive:' . $generation] = [
+                    'label' => implode(' · ', array_filter([
+                        $label,
+                        $archive['created'],
+                        null === $size ? '' : self::formatByteSize($size),
+                        $archive['label'],
+                        null === $size
+                            ? _('Unavailable: multicast needs a capture manifest')
+                            : _('Checked against: capture manifest'),
+                    ])),
+                    'disabled' => null === $size,
+                ];
             }
         }
         $select = self::selectForm('archiveGeneration', ['current' => _('Current')], 'current', true);

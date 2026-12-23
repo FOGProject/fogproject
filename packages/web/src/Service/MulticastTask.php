@@ -16,6 +16,7 @@ namespace FOG\Service;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
+use FOG\Items\ImagePartitionType;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
@@ -334,6 +335,7 @@ class MulticastTask extends FOGService
             );
             if (null !== $archive) {
                 $sender->_archiveFormat = (int)($archive['settings']['format'] ?? 0);
+                $sender->_archivePartition = self::_recordedPartition($archive['settings']);
             }
             $NewTasks[] = $sender;
         }
@@ -517,6 +519,9 @@ class MulticastTask extends FOGService
 
     /** @var int|null Format of the verified archived source. */
     private $_archiveFormat;
+
+    /** @var int|null Partition choice of the verified archived source. */
+    private $_archivePartition;
     /**
      * The session interface to use
      *
@@ -843,12 +848,31 @@ class MulticastTask extends FOGService
         return $this->_senderMaster()->get('helloInterval');
     }
     /**
+     * The partition choice recorded with an archived generation.
+     *
+     * The boot line sends FOS the same one (BootMenuBase::taskKernelArgs()),
+     * so the sender and the client agree on the files.
+     *
+     * @param array $settings The capture settings of the generation.
+     *
+     * @return int|null Null when none is recorded: the image's Current one.
+     */
+    private static function _recordedPartition(array $settings): ?int
+    {
+        return isset($settings['imagePartitionTypeID'])
+            ? (int)(new ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type')
+            : null;
+    }
+    /**
      * Returns the partition id to be cloned, 0 for all
      *
      * @return int
      */
     public function getPartitions()
     {
+        if (null !== $this->_archivePartition) {
+            return $this->_archivePartition;
+        }
         // getItem(), not indiv(): a session whose image was deleted while it
         // was running used to exit the daemon child here. 0 is the same
         // answer a whole-disk image gives -- send every file -- which is the
@@ -1622,6 +1646,7 @@ class MulticastTask extends FOGService
                 return false;
             }
             $this->_archiveFormat = (int)($archive['settings']['format'] ?? 0);
+            $this->_archivePartition = self::_recordedPartition($archive['settings']);
             $this->_intImageType = (int)$archive['settings']['imageTypeID'];
             $this->_intOSID = (int)$archive['settings']['osID'];
         } elseif ('' !== ImagingEngine::refusal($this->_MultiSess->getImage(), true)) {

@@ -305,7 +305,9 @@ $db->exec('UPDATE hosts SET hostArchID = 1 WHERE hostID IN (101, 102)');
 $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings) VALUES
     (16, 10, 3, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":2}'),
     (17, 10, 4, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":1}'),
-    (18, 10, 5, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":null}')");
+    (18, 10, 5, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":null}'),
+    (19, 10, 6, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":99}'),
+    (20, 10, 7, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":0}')");
 $originalArchives = $archives();
 $currentArch = static function (int $arch) use ($db): void {
     $db->exec('UPDATE images SET imageArchID = ' . $arch . ' WHERE imageID = 10');
@@ -331,6 +333,13 @@ $accepted('single host: an x86_64 generation while the current image is arm64',
 $accepted('bulk: an x86_64 generation while the current image is arm64',
     $post(['archiveGeneration' => 'archive:4'] + $archiveForm));
 $accepted('a recorded unknown architecture is allowed', $single(['archiveGeneration' => 'archive:5']));
+$accepted('a recorded architecture of 0 is allowed', $single(['archiveGeneration' => 'archive:7']));
+$denied('single host: a recorded architecture whose row is gone',
+    $single(['archiveGeneration' => 'archive:6']), 400, '(ID 99) cannot be read');
+$reset();
+$denied('bulk: a recorded architecture whose row is gone',
+    $post(['archiveGeneration' => 'archive:6'] + $archiveForm), 400, '(ID 99) cannot be read');
+$reset();
 $denied('a snapshot without an architecture follows an incompatible current image',
     $single(['archiveGeneration' => 'archive:2']), 400, 'not compatible');
 $reset();

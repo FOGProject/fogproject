@@ -137,6 +137,11 @@ class BootToken extends FOGBase
             // (#2286).
             if ($mc && $mc->isValid()) {
                 $Task->set('shutdown', $mc->get('shutdown') ? 1 : 0);
+                // Task::save() judges the engine of an archived session, so
+                // the task names its session before it is saved.
+                if (null !== $mc->archiveGeneration()) {
+                    $Task->set('multicastSessionID', $mc->get('id'));
+                }
             }
             if (!$Task->save()) {
                 throw new \Exception(_('Failed to save the task'));

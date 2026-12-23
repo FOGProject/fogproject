@@ -932,7 +932,9 @@ final class V2OpenAPI extends FOGBase
             'firmwareFirst' => 'Deploy only: install the approved firmware before the image.',
             'passreset' => 'Password reset only: the local account name.',
             'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
-            'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
+            'generation' => ('group' === $class ? 'Multicast only. ' : 'Deploy only, unicast or multicast. ')
+                . 'Select an archived generation of the image the task deploys. A multicast needs a capture manifest '
+                . 'for it, and always starts a new session. Omit for Current.',
             'imageID' => 'The image every host receives.',
             'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',

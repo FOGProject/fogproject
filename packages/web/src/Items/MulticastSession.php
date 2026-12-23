@@ -1091,6 +1091,32 @@ class MulticastSession extends FOGController
     }
 
     /**
+     * Refuse a session whose image cannot be sent by multicast.
+     *
+     * An archived session is judged by the engine recorded with its
+     * generation. The image's Current engine can have changed since.
+     *
+     * @throws DeployRefused             The archived generation cannot run.
+     * @throws \InvalidArgumentException The Current image cannot run.
+     */
+    public function assertEngineAllowed(): void
+    {
+        if (null === $this->archiveGeneration()) {
+            ImagingEngine::assertAllowed($this->getImage(), true);
+            return;
+        }
+        $settings = (new ImageArchiveManager())->deploymentSettings('session', (int)$this->get('id'));
+        if (null === $settings
+            || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $this->getImage()->get('engine'))
+        ) {
+            throw new DeployRefused(
+                _('The archived generation is unavailable for native multicast'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+
+    /**
      * Resolve the Ready source against the session's current storage placement.
      *
      * The session must be active. The one exception is a client that is still
@@ -1647,7 +1673,7 @@ class MulticastSession extends FOGController
                 HTTPResponseCodes::HTTP_NOT_FOUND
             );
         }
-        ImagingEngine::assertAllowed($this->getImage(), true);
+        $this->assertEngineAllowed();
         // Two messages, one predicate: isWaiting() is what the button reads,
         // so this refusal can never disagree with it.
         if (!self::isWaiting($this->get('stateID'), $this->get('transferstart'))) {
@@ -2081,10 +2107,10 @@ class MulticastSession extends FOGController
         string $username,
         ?string $expectMode = null
     ): array {
-        ImagingEngine::assertAllowed($this->getImage(), true);
         if (null !== $this->archiveGeneration()) {
             throw new DeployRefused(_('Create a new archived multicast session to retry this deployment'));
         }
+        ImagingEngine::assertAllowed($this->getImage(), true);
         $plan = $this->retryPlan($hostIDs);
         if (null !== $expectMode && $plan['mode'] !== $expectMode) {
             throw new \Exception(

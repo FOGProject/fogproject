@@ -2578,8 +2578,7 @@ class OpenAPI extends FOGBase
         $schemas = [
             'ListEnvelope' => self::_listEnvelopeSchema(),
             'BulkEditIds' => self::_bulkEditIdsSchema(),
-            // Keep the unversioned $ref and add only an optional field.
-            'TaskRequest' => self::_taskRequestSchema(!self::$_v1),
+            'TaskRequest' => self::_taskRequestSchema(),
             'NamesRequest' => self::_namesRequestSchema(),
             'ValueList' => self::_valueListSchema(),
             'Problem' => self::_problemSchema(),
@@ -2602,7 +2601,9 @@ class OpenAPI extends FOGBase
             ]
         ];
         if (self::$_v1) {
-            $schemas['HostTaskRequest'] = self::_taskRequestSchema(true);
+            // The same body as TaskRequest. The name stays for the clients
+            // that were generated from it.
+            $schemas['HostTaskRequest'] = self::_taskRequestSchema();
             // The RFC 6749 section 5.2 error object of the token endpoint:
             // the one error body that is not a Problem (ADR 0054 D1).
             $schemas['OAuthError'] = [
@@ -5361,14 +5362,11 @@ class OpenAPI extends FOGBase
     /**
      * The body POST /{class}/{id}/task takes.
      *
-     * The host variant accepts an archived generation for native unicast.
-     *
-     * @param bool $withGeneration Whether to describe the optional host-only generation.
      * @return array
      */
-    private static function _taskRequestSchema(bool $withGeneration = false)
+    private static function _taskRequestSchema()
     {
-        $schema = [
+        return [
             'type' => 'object',
             'description' => _('The fields a queued task accepts. '
                 . 'Wake-on-lan is this body with wol set, not a route of '
@@ -5441,18 +5439,21 @@ class OpenAPI extends FOGBase
                         . 'answers 400 with each group and its host count. '
                         . 'A task whose hosts share one group ignores it. A '
                         . 'value that is not a boolean answers 400.')
+                ],
+                // Read at Route::task(). A value that is not an integer, or
+                // one on another task type, answers 400.
+                'generation' => [
+                    'type' => 'integer',
+                    'minimum' => 0,
+                    'maximum' => 2147483647,
+                    'description' => _('A host deploy, or a Multi-Cast task '
+                        . 'of a host or a group. Select an archived '
+                        . 'generation of the image the task deploys. A '
+                        . 'multicast needs a capture manifest for it, and '
+                        . 'always starts a new session. Omit for Current.')
                 ]
             ]
         ];
-        if ($withGeneration) {
-            $schema['properties']['generation'] = [
-                'type' => 'integer',
-                'minimum' => 0,
-                'maximum' => 2147483647,
-                'description' => _('Host unicast only. Select an archived generation of the assigned image. Omit for Current.'),
-            ];
-        }
-        return $schema;
     }
 
     /**

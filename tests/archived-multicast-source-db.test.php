@@ -300,6 +300,218 @@ $checks->check('the hostless join asks the same rule and prints its answer',
     1 === substr_count($menu, "if (null !== \$archive && \$mc->skipsRendezvous()) {\n            \$mcastrdv = '';")
     && false === strpos($menu, '"mcastrdv="') && 2 === substr_count($menu, '"mcastrdv=$mcastrdv"'));
 
+// The recorded settings decide, not the Current ones: the image is WIM and
+// sends every partition, the generation is Partclone and sends partition 1.
+$db->exec("INSERT INTO imagePartitionTypes (imagePartitionTypeID, imagePartitionTypeName, imagePartitionTypeValue)
+    VALUES (1, 'Everything', 'all'), (3, 'Partition 1 only', '1')");
+$db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Single disk', 'n')");
+$db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon, ttKernelArgs) VALUES (8, 'Multi-Cast', 'share-alt', 'type=down mc=yes')");
+$recorded = $newSession('recorded', 2, 4020);
+$recorded->saveArchived($site, 0);
+$recordedID = (int)$recorded->get('id');
+$record = static function (string $engine) use ($db, $recordedID): void {
+    $db->prepare("UPDATE imageDeploySources SET idsState = 'ready', idsRoot = '/images', idsSettings = ? WHERE idsOwnerID = ?")
+        ->execute(['{"engine":"' . $engine . '","format":0,"compress":-1,"osID":null,"imageTypeID":1,"imagePartitionTypeID":3}', $recordedID]);
+};
+$caught = static function (callable $call): string {
+    try {
+        return 'allowed ' . json_encode($call());
+    } catch (\Exception $error) {
+        return $error->getCode() . ' ' . $error->getMessage();
+    }
+};
+
+// The boot of a registered host.
+$bootHost = new class extends Host {
+    /** @var bool Whether the MAC is ignored for imaging. */
+    public $ignored = false;
+    public function get($key = '')
+    {
+        if ('task' === $key) {
+            return new Task(304);
+        }
+        if ('mac' === $key) {
+            return new class ($this->ignored) {
+                /** @var bool */
+                private $ignored;
+                public function __construct(bool $ignored)
+                {
+                    $this->ignored = $ignored;
+                }
+                public function isImageIgnored(): bool
+                {
+                    return $this->ignored;
+                }
+            };
+        }
+        return parent::get($key);
+    }
+};
+$db->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (203, 'booting', 10)");
+$db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskImageID, taskStateID, taskTypeID, taskStateChangedTime, taskMulticastSessionID)
+    VALUES (304, 'booting', 203, 10, 1, 8, NOW(), $recordedID)");
+$db->exec("INSERT INTO multicastSessionsAssoc (msID, tID) VALUES ($recordedID, 304)");
+$boot = static function () use ($bootHost): string {
+    FOGBase::$Host = $bootHost;
+    FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
+    $menu = new class extends BootMenuBase {
+        /** @var string What the client gets. */
+        public $answer = '';
+        public function __construct()
+        {
+            $this->_kernel = $this->_storage = '';
+        }
+        public function printDefault()
+        {
+            $this->answer .= '[default menu]';
+        }
+        protected function _printImageIgnored()
+        {
+            $this->answer .= '[ignored]';
+        }
+        protected function _printDeployRefused($reason)
+        {
+            $this->answer .= '[refused] ' . $reason;
+        }
+        protected function _printArchivePreparing($reason)
+        {
+            $this->answer .= '[preparing]';
+        }
+        protected function _printTasking($kernelArgsArray)
+        {
+            $this->answer .= '[boot] ' . BootMenuBase::flattenKernelArgs($kernelArgsArray);
+        }
+        protected function _printMemtestTasking()
+        {
+        }
+    };
+    ob_start();
+    try {
+        $menu->getTasking();
+    } catch (\Throwable $error) {
+        $menu->answer .= '[thrown] ' . $error->getMessage();
+    }
+    ob_end_clean();
+    FOGBase::$Host = new Host();
+    return $menu->answer;
+};
+$record('partclone');
+$got = $boot();
+$checks->check("a Partclone generation boots when Current is WIM; got $got",
+    0 === strpos($got, '[boot] ') && false !== strpos($got, 'img=.chunks/fog-archived-multicast-test/deploy/')
+    && false !== strpos($got, 'imgPartitionType=1'));
+$bootHost->ignored = true;
+$ignoredWim = $boot();
+$db->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 10");
+$ignoredPartclone = $boot();
+$checks->check("an ignored MAC gets no archived boot line, whatever Current is; got $ignoredWim and $ignoredPartclone",
+    '[ignored]' === $ignoredWim && '[ignored]' === $ignoredPartclone);
+$bootHost->ignored = false;
+$record('wim');
+$got = $boot();
+$checks->check("a WIM generation is refused when Current is Partclone; got $got", 0 === strpos($got, '[refused] '));
+$db->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = 10");
+$db->exec('DELETE FROM multicastSessionsAssoc WHERE tID = 304');
+$got = $boot();
+$checks->check("a WIM multicast with no session is still refused; got $got",
+    '[refused] WIM images do not support multicast.' === $got);
+
+// The save of a task, and the hostless join that saves one.
+$save = static function (int $sessionID, int $imageID = 10) use ($caught): string {
+    return $caught(static function () use ($sessionID, $imageID): bool {
+        return (bool)(new Task())->set('name', 'saved')->set('hostID', 203)->set('typeID', 8)->set('stateID', 1)
+            ->set('imageID', $imageID)->set('multicastSessionID', $sessionID ?: null)->save();
+    });
+};
+$record('partclone');
+$got = $save($recordedID);
+$checks->check("a task of a Partclone generation is saved when Current is WIM; got $got", 'allowed true' === $got);
+$got = $save(0);
+$checks->check("a WIM multicast task with no session is refused; got $got", '400 WIM images do not support multicast.' === $got);
+$db->exec("INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageEnabled, imageEngine)
+    VALUES (30, 'other', 'other', 1, 1, 1, 'wim')");
+$got = $save($recordedID, 30);
+$checks->check("the session does not vouch for another image; got $got", '400 WIM images do not support multicast.' === $got);
+$token = static function () use ($recordedID, $site): bool {
+    return null !== \FOG\TaskHandling\BootToken::issue(
+        new TaskType(8),
+        new Image(10),
+        $site,
+        '02:00:00:00:00:99',
+        'fixture',
+        new MulticastSession($recordedID)
+    );
+};
+$checks->check('a hostless join of a Partclone generation gets its task when Current is WIM', $token()
+    && 1 === (int)$db->query("SELECT COUNT(*) FROM tasks JOIN multicastSessionsAssoc ON tID = taskID
+        WHERE taskMAC = '02:00:00:00:00:99' AND taskMulticastSessionID = $recordedID AND msID = $recordedID")->fetchColumn());
+
+// Start now and Retry.
+$start = static function () use ($recordedID, $caught): string {
+    return $caught(static function () use ($recordedID): int {
+        return (new MulticastSession($recordedID))->startNow();
+    });
+};
+$got = $start();
+$checks->check("Start now asks the recorded engine, then for a joined host; got $got", '409 No host has joined this session yet.' === $got);
+$got = $caught(static function () use ($recordedID): array {
+    return (new MulticastSession($recordedID))->retryHosts([203], 'fixture');
+});
+$checks->check("Retry names the archive, not the Current engine; got $got", false !== strpos($got, 'Create a new archived multicast session'));
+$record('wim');
+$db->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 10");
+$got = $save($recordedID) . ' / ' . $start();
+$checks->check("a WIM generation is refused with 400 when Current is Partclone; got $got",
+    2 === substr_count($got, '400 The archived generation is unavailable for native multicast'));
+$db->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = 10");
+
+// The sender sends the partitions the boot line names.
+$record('partclone');
+$db->prepare('UPDATE imageDeploySources SET idsRoot = ? WHERE idsOwnerID = ?')->execute([$testRoot, $recordedID]);
+$db->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ? WHERE ngmID = 2')->execute([$testRoot]);
+$recordedPath = $testRoot . '/' . (new MulticastSession($recordedID))->archivedSource(2)['path'];
+@mkdir($recordedPath, 0700, true);
+$partitions = [];
+foreach (MulticastTask::getAllMulticastTasks($testRoot, 2, [1]) as $listedTask) {
+    $partitions[(int)$listedTask->getID()] = $listedTask->getPartitions();
+}
+$checks->check('a listed sender takes the recorded partition; got ' . json_encode($partitions), 1 === ($partitions[$recordedID] ?? null));
+$started = new class ($recordedID, 'fixture', 4020, $recordedPath, 'lo', 1, 1, 0, false, [], 2) extends MulticastTask {
+    public function getCMD()
+    {
+        return '';
+    }
+    public function getUDPCastLogFile()
+    {
+        return dirname(FOG_CACHE_DIR) . '/no-sender.log';
+    }
+    public function startTasking($cmd, $logname, $index = 0, $itemType = false, $filename = false, $runAs = null, $stdin = null)
+    {
+        (new \ReflectionProperty(MulticastTask::class, 'procRef'))->setValue($this, [null]);
+        return true;
+    }
+};
+$started->startTask();
+$checks->check('a started sender takes the recorded partition; got ' . json_encode($started->getPartitions()), 1 === $started->getPartitions());
+$db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images'");
+$db->exec("DELETE FROM imageDeploySources WHERE idsOwnerID = $recordedID");
+$got = $save($recordedID);
+$checks->check("a session with no source is refused, with no fallback to Current; got $got",
+    '400 The archived generation is unavailable for native multicast' === $got);
+
+// The architecture: an ID that cannot be read is refused, unknown is not.
+$arch = static function (array $settings) use ($caught): string {
+    return $caught(static function () use ($settings): string {
+        return ImageArchiveManager::settingsArchName(new Image(10), $settings);
+    });
+};
+$db->exec("INSERT INTO architectures (archID, archName) VALUES (2, 'arm64')");
+$checks->check('an unreadable recorded architecture is refused and names its ID; got ' . $arch(['archID' => 99]),
+    false !== strpos($arch(['archID' => 99]), '(ID 99) cannot be read'));
+$checks->check('a recorded 0 or null is unknown, and a readable ID gives its name',
+    'allowed ""' === $arch(['archID' => 0]) && 'allowed ""' === $arch(['archID' => null])
+    && 'allowed "arm64"' === $arch(['archID' => 2]));
+
 // A database fault while the path is read is not a refusal.
 $faulted = $newSession('faulted', 2, 4018);
 $db->exec('RENAME TABLE storageNodePaths TO storageNodePathsAway');

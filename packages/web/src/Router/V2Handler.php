@@ -68,7 +68,7 @@ final class V2Handler extends FOGBase
     /** @return array Task start fields applicable to this target. */
     public static function taskFields(string $class): array
     {
-        return array_diff_key(self::TASK_FIELDS, array_flip('group' === $class ? ['generation'] : self::GROUP_TASK));
+        return 'group' === $class ? self::TASK_FIELDS : array_diff_key(self::TASK_FIELDS, array_flip(self::GROUP_TASK));
     }
     /**
      * The fields of a task start that name an object: table and id column.

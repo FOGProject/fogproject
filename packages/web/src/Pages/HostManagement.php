@@ -15,8 +15,6 @@
 
 namespace FOG\Pages;
 
-use FOG\Boot\UbootTftpSync;
-use FOG\Items\MulticastSession;
 use FOG\Agent\DirectoryPlacementIntent;
 use FOG\Agent\DirectoryRejoin;
 use FOG\Agent\Seat;
@@ -54,6 +52,7 @@ use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
@@ -11008,7 +11007,9 @@ class HostManagement extends FOGPage
             // debug Deploy reads the disk through the same FOS path.
             if ($TaskType->isDeploy) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true)
+                    = ($TaskType->isMulticast
+                        ? self::multicastArchiveSelect((int)$image->get('id'))
+                        : self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true))
                     . '<input type="hidden" name="archiveImageID" value="' . (int)$image->get('id') . '">';
             }
             if ($TaskType->isDeploy && !$TaskType->isMulticast) {
@@ -11096,6 +11097,30 @@ class HostManagement extends FOGPage
                 : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
         }
         return $choices;
+    }
+
+    /**
+     * The generation select of a host's Multi-Cast form.
+     *
+     * Multicast needs a capture manifest, so a generation without one is
+     * shown disabled, with the reason.
+     *
+     * @param int $imageID The host's image.
+     *
+     * @return string
+     */
+    private static function multicastArchiveSelect(int $imageID): string
+    {
+        $choices = self::archiveChoices($imageID);
+        $sizes = (new ImageManifestFileManager())->generationSizes([$imageID])[$imageID] ?? [];
+        $disabled = [];
+        foreach (array_keys($choices) as $value) {
+            if ('current' !== $value && !isset($sizes[(int)substr($value, strlen('archive:'))])) {
+                $choices[$value] .= ' · ' . _('Unavailable: multicast needs a capture manifest');
+                $disabled['value="' . $value . '"'] = 'value="' . $value . '" disabled';
+            }
+        }
+        return strtr(self::selectForm('archiveGeneration', $choices, 'current', true), $disabled);
     }
 
     /**
@@ -11312,13 +11337,7 @@ class HostManagement extends FOGPage
                     $archiveGeneration
                 );
                 if (null !== $archiveGeneration && $TaskType->isMulticast) {
-                    MulticastSession::withPortLock(
-                        static fn () => self::$DB->transaction($createTask)
-                    );
-                    UbootTftpSync::materialize($this->obj);
-                    if ($wol) {
-                        $this->obj->wakeOnLAN();
-                    }
+                    $this->obj->createArchivedMulticast($createTask, (bool)$wol);
                 } else {
                     $createTask();
                 }

@@ -140,10 +140,39 @@ class ImageArchiveManager extends FOGManagerController
         if (!is_array($settings)) {
             throw new DeployRefused(_('The archived generation is unavailable for native multicast'));
         }
-        $arch = array_key_exists('archID', $settings)
-            ? new Architecture((int)$settings['archID'])
-            : $image->get('arch');
-        return (string)$arch->get('name');
+        return self::settingsArchName($image, $settings);
+    }
+
+    /**
+     * The architecture name some capture settings record; empty is unknown.
+     *
+     * A recorded null or 0 is unknown. Settings without the key use the
+     * current image. A recorded ID whose row cannot be read is refused:
+     * an empty name would let every host through.
+     *
+     * @param Image $image    The image.
+     * @param array $settings The capture settings of the generation.
+     *
+     * @throws DeployRefused When the recorded architecture cannot be read.
+     *
+     * @return string
+     */
+    public static function settingsArchName(Image $image, array $settings): string
+    {
+        if (!array_key_exists('archID', $settings)) {
+            return (string)$image->get('arch')->get('name');
+        }
+        $archID = (int)$settings['archID'];
+        if ($archID < 1) {
+            return '';
+        }
+        $name = (string)(new Architecture($archID))->get('name');
+        if ('' === $name) {
+            throw new DeployRefused(
+                sprintf(_('The architecture recorded with this generation (ID %d) cannot be read'), $archID)
+            );
+        }
+        return $name;
     }
 
     /**
@@ -399,6 +428,27 @@ class ImageArchiveManager extends FOGManagerController
         );
         $query->execute([$imageID, $generation]);
         return array_map('intval', $query->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * The capture settings pinned for an owner, in any source state.
+     *
+     * @param string $ownerType task or session.
+     * @param int    $ownerID   The owner.
+     *
+     * @return array|null Null when the owner has no readable source.
+     */
+    public function deploymentSettings(string $ownerType, int $ownerID): ?array
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `idsSettings` FROM `imageDeploySources` WHERE `idsOwnerType` = ? AND `idsOwnerID` = ?'
+            . ' ORDER BY `idsID` DESC LIMIT 1'
+        );
+        $query->execute([$ownerType, $ownerID]);
+        $settings = json_decode((string)$query->fetchColumn(), true);
+        // Unbuffered: an open cursor fails the caller's next read.
+        $query->closeCursor();
+        return is_array($settings) ? self::decodeDeploymentSettings($settings) : null;
     }
 
     /**

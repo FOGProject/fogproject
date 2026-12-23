@@ -634,9 +634,19 @@ foreach ([[null, 10], [11, 11]] as $case) {
         $case[1] === $linkNow
     );
 }
+// An archived session is set on the task once, before its first save, so that
+// save can judge the recorded engine.
+$hostSource = (string)file_get_contents($web . '/src/Items/Host.php');
+$linked = (int)strpos($hostSource, "'multicastSessionID'");
 $t->check(
     'and Host no longer saves the Task a second time for it',
-    false === strpos((string)file_get_contents($web . '/src/Items/Host.php'), "'multicastSessionID'")
+    1 === substr_count($hostSource, "'multicastSessionID'")
+    && 1 === preg_match(
+        '/null !== \$MulticastSession->archiveGeneration\(\)\) \{\s+\$Task->set\(\'multicastSessionID\'/',
+        $hostSource
+    )
+    // The unicast arms below it are the only saves that follow.
+    && 2 === substr_count(substr($hostSource, $linked), '$Task->save()')
 );
 $t->check(
     'and nothing clears the column on cancel or complete',

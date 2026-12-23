@@ -1804,8 +1804,10 @@ $.bindMulticastGeneration = function(form) {
         current = generation.find('option[value="current"]').text();
     image.on('change', function() {
         generation.empty().append(new Option(current, 'current', true, true));
-        $.each(catalog[image.val()] || {}, function(value, label) {
-            generation.append(new Option(label, value));
+        $.each(catalog[image.val()] || {}, function(value, choice) {
+            var option = new Option(choice.label, value);
+            option.disabled = choice.disabled;
+            generation.append(option);
         });
         generation.trigger('change');
     }).trigger('change');

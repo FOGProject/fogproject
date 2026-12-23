@@ -254,9 +254,23 @@ abstract class BootMenuBase extends FOGBase
             $TaskType = $Task->getTaskType();
             $archived = ArchiveUnicast::selected($Task);
             $imagingTasks = $TaskType->isImagingTask();
+            $MulticastSession = null;
+            if ($TaskType->isMulticast()) {
+                $msaID = self::maxId(Route::getIds('multicastsessionassociation', ['taskID' => $Task->get('id')]));
+                $MulticastSessionAssoc = new MulticastSessionAssociation($msaID);
+                $MulticastSession = $MulticastSessionAssoc->getMulticastSession();
+                // The host keeps its own assigned image; the session image
+                // reaches the boot through reconcileMulticastImage() (#2213).
+            }
+            // An archived session follows the settings recorded with its
+            // generation, so the image's Current engine never decides it.
+            $archiveMulticast = $MulticastSession
+                && null !== $MulticastSession->archiveGeneration();
             if (self::$Host->get('mac')->isImageIgnored()) {
                 $this->_printImageIgnored();
-                if ($archived || ($imagingTasks && ImagingEngine::WIM === $Task->getImage()->get('engine'))) {
+                if ($archived || $archiveMulticast
+                    || ($imagingTasks && ImagingEngine::WIM === $Task->getImage()->get('engine'))
+                ) {
                     return;
                 }
             }
@@ -266,17 +280,11 @@ abstract class BootMenuBase extends FOGBase
                 $this->_kernel
             );
             $winpe = null;
-            $MulticastSession = null;
-            if ($TaskType->isMulticast()) {
-                $msaID = self::maxId(Route::getIds('multicastsessionassociation', ['taskID' => $Task->get('id')]));
-                $MulticastSessionAssoc = new MulticastSessionAssociation($msaID);
-                $MulticastSession = $MulticastSessionAssoc->getMulticastSession();
-                // The host keeps its own assigned image; the session image
-                // reaches the boot through reconcileMulticastImage() (#2213).
-            }
             if ($TaskType->isInitNeededTasking()) {
                 $Image = $Task->getImage();
-                if ($TaskType->isMulticast()) {
+                // With no session there is no recorded engine to judge.
+                // archivedSource() below judges the one an archive recorded.
+                if ($TaskType->isMulticast() && !$archiveMulticast) {
                     $reason = ImagingEngine::refusal($Image, true);
                     if ('' !== $reason) {
                         $this->_printDeployRefused($reason);
@@ -288,8 +296,6 @@ abstract class BootMenuBase extends FOGBase
                     $MulticastSession ?? null,
                     $Image
                 );
-                $archiveMulticast = $MulticastSession
-                    && null !== $MulticastSession->archiveGeneration();
                 if ($imagingTasks || $TaskType->isMulticast()) {
                     if (!$TaskType->isMulticast()
                         && !$archived && ImagingEngine::WIM === $Image->get('engine')
