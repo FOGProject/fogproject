@@ -47,7 +47,7 @@ The numbers match the original review. Design is recorded for all twelve. The im
 | B | [Merged #3325](https://github.com/FOGProject/fogproject/pull/3325) | Qualified and approved head `2d16816d644222e3270c9eda137ae964e4d24a15` merged into `working-1.9` as `78e548c3ab420da59a991bb58b8f47b72673cf15`. |
 | C | [Merged #3332](https://github.com/FOGProject/fogproject/pull/3332) | Native web unicast merged as `4c69ecc954`. [#3402](https://github.com/FOGProject/fogproject/issues/3402) closed after [#3408](https://github.com/FOGProject/fogproject/pull/3408) merged. |
 | D | [Draft #3407](https://github.com/FOGProject/fogproject/pull/3407) | Corrected head `1401ec8dae57` passed the applicable CI jobs. GitHub's merge preview `e690703f0a75` is staged for LAB-MCAST-2. Tom owns documentation and UI screenshots. The two-client run remains open. |
-| E | Local preparation | Local commit `6a2915df5` on `issue-3129-archive-deploy-e` uses base `676a5b3bd032` with C and #3408. The registered-host tests pass. Hostless admission and retry still need coordination with D before E can be qualified and opened. |
+| E | Local integration | Registered-host commit `6a2915df5` uses `working-1.9` at `676a5b3bd032`. Hostless admission, retry and the boot target disk are prepared in local commits `a53294466` and `e938bee3c` against the corrected D preview. Final E-only qualification and publication follow the merge of #3407. |
 | F | Deferred | History and audit follow the delivery PRs. |
 
 #3408 uses the archive's recorded architecture when available, defers task-cancel events and U-Boot file removal until commit, and surfaces unusable storage paths as a deployment refusal. Its PR records the database regression tests and both PHPStan passes.
@@ -57,6 +57,8 @@ The Phase E overlap review at #3407 head `1401ec8dae57` found shared boot render
 The LAB-MCAST-2 run checks two physical T580 clients against Current and one archived generation. Record the actual sender and a single verified tree, and verify that the source and hold survive sender exit until the final client completes. The corrected candidate is staged outside the active installation. The read-only FOS inventory entry is available on LAB-MASTER. Inventory and the target-drive release must precede activation of an imaging session. Two L580 clients are reserved for follow-up runs. [Corrected-candidate CI](https://github.com/FOGProject/fogproject/actions/runs/51284064629)
 
 The local Phase E commit passed prepush, both PHPStan passes, the PXE menu and PIN regressions, and the archived unicast source and schema self-guard tests on disposable MariaDB. The new PIN and login cases failed on the untouched base. The hostless path and both physical PXE LAB runs remain open.
+
+The local integration passed the PXE and PIN regressions and the native unicast and multicast database tests. The new hostless checks cover the MAC-bound token, a timed retry on the same Preparing task, the verified FOS boot line when Ready, the boot-time disk, manifest refusal and rollback on a source write fault. The physical PXE runs remain open.
 
 The earlier [ADR 0066 documentation run](https://github.com/FOGProject/fogproject/actions/runs/50917773868) passed the PHP 7.4 documentation subset. PHPStan and schema, database and upgrade execution were skipped. Earlier local router and schema baselines remain in the project history. Feature evidence will be recorded against each implementation head.
 
