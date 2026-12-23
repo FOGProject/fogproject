@@ -343,6 +343,10 @@ $groups = static function (int $gen, int $primary, int $newestInTwo) use ($pdo) 
 $groups(1, 1, 1);
 $r = $bl('A', 40, 1, $base);
 $t->check('newest copy in group 2: the master of the primary group is refused', false === $r['ok'] && 0 === $nfiles(40, 1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 2");
+$r = $bl('B', 40, 1, $base);
+$t->check('newest copy in group 2: a disabled master of group 2 is refused', false === $r['ok'] && 0 === $nfiles(40, 1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 2");
 $r = $bl('B', 40, 1, $base);
 $t->check('newest copy in group 2: the master of group 2 writes the first manifest', true === $r['ok'] && 2 === $nfiles(40, 1));
 $r = $bl('B', 40, 1, $other);

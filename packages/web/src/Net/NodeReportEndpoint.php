@@ -591,13 +591,14 @@ class NodeReportEndpoint extends FOGBase
         if (false === $current || (int)$current !== $gen) {
             return NodeReportOps::no('the generation is not the current one');
         }
-        // A node of N that is the master of the group replication copies the
-        // image from. ImageVerify builds the manifest by the same rule.
+        // A node of N that is the enabled master of the group replication
+        // copies the image from. ImageVerify builds the manifest by the same
+        // rule.
         $source = ImageSource::sourceGroupID($image);
         $marks = implode(',', array_fill(0, count($nodes), '?'));
         $st = $db->prepare(
             'SELECT 1 FROM `nfsGroupMembers` WHERE `ngmID` IN (' . $marks . ')'
-            . " AND `ngmIsMasterNode` = '1' AND `ngmGroupID` = ? LIMIT 1"
+            . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND `ngmGroupID` = ? LIMIT 1"
         );
         $st->execute(array_merge($nodes, [$source]));
         $isMaster = $st->fetchColumn();

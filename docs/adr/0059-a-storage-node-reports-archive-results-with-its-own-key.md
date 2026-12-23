@@ -78,7 +78,7 @@ body.
   | restoreMove(id, from, to) | the archive's node is in the set; only queued to running, running to queued, running to placing, placing to running |
   | restoreFail(id) | the archive's node is in the set; the restore is open; the message is cut to 255 |
   | finishPlace(id, files, checked) | the restore is `placing`; the master takes the new image and its generation from its own rows; `manifest` needs the files to equal the source manifest; `ingest` is accepted only when the source has no manifest |
-  | baseline(image, gen, files) | a node in the set is the master of the group replication copies the image from (`ImageSource::sourceGroupID()`: the newest copy, else the primary group, else the lowest one); the newest copy is in place; the generation is the current one; no capture runs; it creates a manifest and never replaces one |
+  | baseline(image, gen, files) | a node in the set is the enabled master of the group replication copies the image from (`ImageSource::sourceGroupID()`: the newest copy, else the primary group, else the lowest one); the newest copy is in place; the generation is the current one; no capture runs; it creates a manifest and never replaces one |
 
 - **D7. The node client uses the pinned master transport.** `ApiArchiveWrites`
   posts over https only, with the main server's key pinned (the pin that

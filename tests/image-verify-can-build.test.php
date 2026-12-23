@@ -18,6 +18,7 @@
  *  - the master of group 1 (primary, not the source): not
  *  - a non-master of group 2: not
  *  - the source is group 1 again (no flag): the master of group 1 builds
+ *  - the newest copy is not in place yet: not
  *  - an invalid image path (no folder): never
  *
  * Usage: php tests/image-verify-can-build.test.php
@@ -48,7 +49,9 @@ eval(
     . 'class ImageIntegrity { public static function isBeingCaptured($id) { return false; } }'
     . 'class ImageSource {'
     . '  public static $source = 2;'
+    . '  public static $landing = false;'
     . '  public static function isSource($group, $image) { return $group === self::$source; }'
+    . '  public static function isLanding($image) { return self::$landing; }'
     . '}'
     . 'class FileHashCache { public static function flush() { } }'
     . 'class ImageVerificationManager { }'
@@ -96,6 +99,9 @@ $t = new FogChecks();
 $t->check('1: the master of the group that holds the newest copy builds', true === canBuildFor(2, 1));
 $t->check('2: the master of the primary group, which is not the source, does not', false === canBuildFor(1, 1));
 $t->check('3: a node of the source group that is not a master does not', false === canBuildFor(2, 0));
+\FOGTest\ImageSource::$landing = true;
+$t->check('3b: the newest copy is not in place yet: its master does not', false === canBuildFor(2, 1));
+\FOGTest\ImageSource::$landing = false;
 \FOGTest\ImageSource::$source = 1;
 $t->check('4: no flag: the master of the primary group builds, as before', true === canBuildFor(1, 1));
 $t->check('4b: no flag: the master of another group does not', false === canBuildFor(2, 1));
