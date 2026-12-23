@@ -104,7 +104,8 @@ foreach ($subs as $sub) {
 // Each handler, in its own slice of the file, has to do all three things.
 foreach ($subs as $sub) {
     $at = strpos($page, 'function ' . $sub . 'Post()');
-    $body = false === $at ? '' : substr($page, $at, 2600);
+    $end = false === $at ? false : strpos($page, "\n    }\n", $at);
+    $body = false === $end ? '' : substr($page, $at, $end - $at);
     $t->check(
         $sub . 'Post checks auth and CSRF',
         false !== strpos($body, 'self::checkAuthAndCSRF();')
