@@ -173,7 +173,8 @@ final class RouteQuery extends FOGBase
                 continue;
             }
             $node = RouteEntityWrite::_referenceNode($classname, $key, (object)[]);
-            if (null === $node) {
+            // An image does not own the row.
+            if (null === $node || 'image' === $node) {
                 continue;
             }
             $part = $ref($node, $col($column));
@@ -359,14 +360,16 @@ final class RouteQuery extends FOGBase
      */
     public static function _assertReadRowInScope($class, $classname, $classVars, $write = false)
     {
-        if (SiteScope::isScopedNode($classname)) {
+        // A setting belongs to the server, not to the object it names.
+        if (SiteScope::isScopedNode($classname) || 'setting' === $classname) {
             return;
         }
         $owners = [];
         $fields = (array)$classVars['databaseFields'];
         foreach (array_keys($fields) as $key) {
             $node = RouteEntityWrite::_referenceNode($classname, $key, (object)[], $class);
-            if (null !== $node) {
+            // An image does not own the row.
+            if (null !== $node && 'image' !== $node) {
                 $owners[$node][] = $class->get($key);
             }
         }

@@ -1728,6 +1728,21 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        // The types this user may run again. The post takes host.task and
+        // the type of the row, so the button is on only for these.
+        echo '<input type="hidden" id="recent-run-config" data-types="'
+            . (
+                Authorization::can('host.task')
+                ? implode(
+                    ',',
+                    array_filter(
+                        array_keys(Authorization::taskTypeNames()),
+                        [Authorization::class, 'canTaskType']
+                    )
+                )
+                : ''
+            )
+            . '"/>';
         // Run this task again (R2: no button in a row). The old per-row link
         // opened ?node=host&sub=deploy, which resolves to host.task, so the
         // button shows for the same permission and nothing else. The JS keeps

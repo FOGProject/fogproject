@@ -726,6 +726,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ('task' === $class) {
         yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", ['typeID' => 2] + $edit);
         $edit['typeID'] = 1;
+        // The fixture task has ended, so another state is refused: 409
+        // (#3448). The edit that is kept sends no state.
+        yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
+        unset($edit['stateID']);
     }
     yield from $walk('PUT', "$tpl/{id}", "$tpl/$target", $edit);
     $patch = array_key_exists('name', $edit) ? ['name' => $names[2]] : [];

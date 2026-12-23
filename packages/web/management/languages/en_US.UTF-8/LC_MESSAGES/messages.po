@@ -1136,6 +1136,9 @@ msgstr "An image already exists with this name!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "An image already exists with this name!"
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 #, fuzzy
 msgid "A broadcast already exists with this name!"
 msgstr "An image already exists with this name!"
@@ -3416,6 +3419,10 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Check that database is running"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "Image updated"
@@ -3702,6 +3709,10 @@ msgstr "No file was uploaded"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "has been successfully updated"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Plugin Name"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -5702,6 +5713,9 @@ msgstr "User created"
 msgid "Create a %s"
 msgstr "Create New %s"
 
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
+
 msgid "Create a snapin and upload its file"
 msgstr ""
 
@@ -6310,6 +6324,10 @@ msgstr "Menu create failed"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Create New %s"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Delete Selected"
 
 msgid "Deliveries"
 msgstr ""
@@ -9636,6 +9654,10 @@ msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
+msgid "Image Archive"
+msgstr "Protected"
+
+#, fuzzy
 msgid "Image Associated"
 msgstr "Image Association"
 
@@ -9711,6 +9733,10 @@ msgstr "Protected"
 #, fuzzy
 msgid "Image Replicate"
 msgstr "Image Replicator"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Image History"
 
 #, fuzzy
 msgid "Image Size"
@@ -10668,6 +10694,13 @@ msgid "It can no longer be joined"
 msgstr ""
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr " | File or path cannot be reached"
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -14875,6 +14908,9 @@ msgstr ""
 msgid "Placement"
 msgstr "Task Management"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Task Management"
@@ -15831,9 +15867,16 @@ msgstr "Delete Selected"
 msgid "Recommended line:"
 msgstr "Record not found, Error: %s"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Record not found"
 msgstr "Record not found, Error: %s"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Current Records"
 
 msgid "Recorded By"
 msgstr ""
@@ -16536,6 +16579,10 @@ msgstr "Remove selected snapins"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "CPU Version"
 
 #, fuzzy
 msgid "Restore this version"
@@ -28061,9 +28108,6 @@ msgstr[1] "Not a number"
 #~ msgid "Image Association"
 #~ msgstr "Image Association"
 
-#~ msgid "Image History"
-#~ msgstr "Image History"
-
 #~ msgid "Image Replicator"
 #~ msgstr "Image Replicator"
 
@@ -28312,10 +28356,6 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Recorded Source Generation"
 #~ msgstr "Host Registration"
-
-#, fuzzy
-#~ msgid "Recorded."
-#~ msgstr "Current Records"
 
 #, fuzzy
 #~ msgid "Remove Selected"

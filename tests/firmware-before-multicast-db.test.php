@@ -274,7 +274,7 @@ $set('before');
 list($ms, $a, $b, $c) = $session(3);
 $checkIn($a, true);
 $checkIn($b);
-$other->exec("UPDATE multicastSessions SET msTransferStart = '2026-01-01 00:00:00' WHERE msID = $ms");
+$other->exec("UPDATE multicastSessions SET msSenderPID = 7, msTransferStart = '2026-01-01 00:00:00' WHERE msID = $ms");
 $out = $checkIn($a);
 $t->check('the session started: FOS is told to stop' . $say($out), 0 === strpos($out, '##@FAIL '));
 $t->check('and the host did not join', 1 === $mc($ms)[0] && 1 === $task($a)[3]);
@@ -295,11 +295,19 @@ $t->check(
 );
 $t->check('which still finds the session', 1 === count($rows("SELECT 1 FROM multicastSessionsAssoc WHERE msID = $ms AND tID = $a")));
 
+// The session starts again for another host. It keeps the transfer time of its
+// last sender until the next one starts.
+list($ms, $a, $b) = $session(2);
+$checkIn($a, true);
+$other->exec("UPDATE multicastSessions SET msState = 1, msClients = 1, msSenderPID = 0, msTransferStart = '2026-01-01 00:00:00' WHERE msID = $ms");
+$out = [$checkIn($b, true), $checkIn($a)];
+$t->check('a session that waits again takes hosts from the step' . $say($out), ['##@GO', '##@GO'] === $out && 2 === $mc($ms)[0]);
+
 // ------------------------------------------- too late before the step begins
 
 list($ms, $a, $b) = $session(2);
 $checkIn($b);
-$other->exec("UPDATE multicastSessions SET msTransferStart = '2026-01-01 00:00:00' WHERE msID = $ms");
+$other->exec("UPDATE multicastSessions SET msSenderPID = 7, msTransferStart = '2026-01-01 00:00:00' WHERE msID = $ms");
 $out = [$checkIn($a, true), $checkIn($a, true)];
 $t->check('a host that is too late updates nothing, also after a lost answer' . $say($out), ['##@GO nofirmware', '##@GO nofirmware'] === $out);
 $t->check('and may not fetch firmware', !FirmwareCache::isCacheTask(new Task($a)));

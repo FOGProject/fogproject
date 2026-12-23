@@ -561,33 +561,100 @@ class MulticastSession extends FOGController
                 $flags['firmwareBySetting'],
             ];
         }
-        // The exact id of every task row, not range(first, first + rows - 1):
-        // that is wrong across insert chunks and when
-        // auto_increment_increment is above 1.
-        $ids = (new TaskManager())
-            ->insertBatch($batchFields, $batchTask)['ids'];
-        if (count($ids) !== count($batchTask)) {
-            throw new ServerFault(_('Failed to create multicast task'));
+        $ids = [];
+        try {
+            // The exact id of every task row, not range(first, first + rows -
+            // 1): that is wrong across insert chunks and when
+            // auto_increment_increment is above 1.
+            $ids = (new TaskManager())
+                ->insertBatch($batchFields, $batchTask)['ids'];
+            if (count($ids) !== count($batchTask)) {
+                throw new ServerFault(_('Failed to create multicast task'));
+            }
+            $multicastsessionassocs = [];
+            foreach ($batchTask as $index => $val) {
+                $multicastsessionassocs[] = [
+                    $sessionID,
+                    $ids[$index],
+                ];
+            }
+            (new MulticastSessionAssociationManager())
+                ->insertBatch(
+                    [
+                        'msID',
+                        'taskID',
+                    ],
+                    $multicastsessionassocs
+                );
+        } catch (\Throwable $e) {
+            self::_undoCreateForHosts($MulticastSession, $hostIDs, $ids);
+            throw $e;
         }
-        $multicastsessionassocs = [];
-        foreach ($batchTask as $index => $val) {
-            $multicastsessionassocs[] = [
-                $sessionID,
-                $ids[$index],
-            ];
-        }
-        (new MulticastSessionAssociationManager())
-            ->insertBatch(
-                [
-                    'msID',
-                    'taskID',
-                ],
-                $multicastsessionassocs
-            );
         return [
             'sessionID' => $sessionID,
             'taskIDs' => $ids
         ];
+    }
+    /**
+     * Ends what a failed createForHosts() made: its tasks are canceled and
+     * its session goes, as Host::createImagePackage() does it (#3458).
+     *
+     * Another host can have joined the new session in the meantime. Its task
+     * is not touched, and the session then stays for it.
+     *
+     * Plain SQL, not Route: that would add the caller's site scope, and
+     * could miss that other host. Nothing here throws, so the
+     * caller's own error is the one that is reported.
+     *
+     * @param MulticastSession $Session The session the call saved.
+     * @param array            $hostIDs The hosts the call tasked.
+     * @param array            $taskIDs Its task ids; empty when the insert
+     *                                  failed or did not give them all.
+     *
+     * @return void
+     */
+    private static function _undoCreateForHosts($Session, array $hostIDs, array $taskIDs)
+    {
+        $sessionID = (int)$Session->get('id');
+        try {
+            if (count($taskIDs) < 1) {
+                // A part of the rows can be in. They have the link and no
+                // association row yet; a host that joined has both.
+                $rows = self::$DB->query(
+                    'SELECT `taskID` FROM `tasks`'
+                    . ' WHERE `taskMulticastSessionID` = ' . $sessionID
+                    . ' AND `taskHostID` IN (' . implode(',', array_map('intval', $hostIDs)) . ')'
+                    . ' AND NOT EXISTS (SELECT 1 FROM `multicastSessionsAssoc`'
+                    . ' WHERE `tID` = `taskID`)'
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                $taskIDs = self::positiveIntIds(array_column((array)$rows, 'taskID'));
+            }
+            // The rows only. TaskManager::cancel() would also cancel the
+            // snapin jobs of these hosts, and this call made none.
+            if (!(new TaskManager())->cancelTaskRows($taskIDs)) {
+                self::logFault(
+                    sprintf('The tasks of multicast session %d were not canceled after a failed create', $sessionID)
+                );
+            }
+            if (count($taskIDs) > 0) {
+                self::$DB->query(
+                    'DELETE FROM `multicastSessionsAssoc`'
+                    . ' WHERE `msID` = ' . $sessionID
+                    . ' AND `tID` IN (' . implode(',', array_map('intval', $taskIDs)) . ')'
+                );
+            }
+            $joined = self::$DB->query(
+                'SELECT COUNT(*) AS `joined` FROM `multicastSessionsAssoc`'
+                . ' WHERE `msID` = ' . $sessionID
+            )->fetch()->get('joined');
+            if (self::$DB->error || ((int)$joined < 1 && !$Session->destroy())) {
+                throw new \Exception('the database refused it');
+            }
+        } catch (\Throwable $e) {
+            self::logFault(
+                sprintf('Multicast session %d was not removed after a failed create: %s', $sessionID, $e->getMessage())
+            );
+        }
     }
     /**
      * Returns the task ids associated with this session.
@@ -656,6 +723,32 @@ class MulticastSession extends FOGController
         return null !== $startAt
             && self::niceDate()->getTimestamp()
             < ($startAt + (int)$this->get('maxwait'));
+    }
+    /**
+     * Has the sender of this session started its transfer?
+     *
+     * A session keeps the transfer time of its last sender until the next one
+     * starts, so the time counts only while there is a sender. The manager
+     * writes it once per pass. The age of the sender tells nothing: its max
+     * wait starts when the first receiver connects.
+     *
+     * @return bool
+     */
+    public function isTransferring(): bool
+    {
+        return (int)$this->get('senderpid') > 0 && !empty($this->get('transferstart'));
+    }
+    /**
+     * Can a host still join, so its firmware step has a point (#3147)?
+     *
+     * Not isWaiting(): a session that starts again keeps the transfer time of
+     * its last sender until the next one starts.
+     *
+     * @return bool
+     */
+    public function takesHosts(): bool
+    {
+        return self::isActive($this->get('stateID')) && !$this->isTransferring();
     }
     /**
      * The sender's first wait for this session, in whole minutes.
@@ -754,6 +847,77 @@ class MulticastSession extends FOGController
     public function windowIsOpen(): bool
     {
         return self::niceDate()->getTimestamp() < $this->windowEnd();
+    }
+    /**
+     * Has this session waited longer than its max wait?
+     *
+     * For a session whose image path is missing. One with no readable start
+     * time has no age, so it is never over.
+     *
+     * @return bool
+     */
+    public function waitIsOver(): bool
+    {
+        return null !== self::startAge($this->get('starttime'), time())
+            && !$this->windowIsOpen();
+    }
+    /**
+     * May this node end the session because its image path is missing?
+     *
+     * Only the node the session is pinned to, or the stored master of its
+     * group. The Location plugin makes a node a master in its own process
+     * only, so two nodes can list one session. A path that is missing on such
+     * a node can be a replication that has not finished, while the other node
+     * has the image and waits for a verification or for bandwidth.
+     *
+     * A group with no enabled stored master has nobody else to end it. A node
+     * that lists the session may then do so, unless another node holds it.
+     *
+     * @param int $nodeID The node that found no image path.
+     *
+     * @return bool
+     */
+    public function mayEndWithoutImage(int $nodeID): bool
+    {
+        if (!$this->waitIsOver()) {
+            return false;
+        }
+        if ($this->isPinned()) {
+            return $nodeID === (int)$this->get('nodeID');
+        }
+        $masters = array_map(
+            'intval',
+            (array)Route::getIds(
+                'storagenode',
+                [
+                    'storagegroupID' => (int)$this->get('storagegroupID'),
+                    'isMaster' => 1,
+                    'isEnabled' => 1
+                ]
+            )
+        );
+        return $masters
+            ? in_array($nodeID, $masters, true)
+            : in_array((int)$this->get('sendernode'), [0, $nodeID], true);
+    }
+    /**
+     * Did this task check in before the session last completed?
+     *
+     * A completed session starts again when a host joins it once more. Its
+     * client count then holds the hosts of the new stream only, and a host of
+     * the earlier stream can still have to check out.
+     *
+     * @param Task $Task The task of a host in this session.
+     *
+     * @return bool
+     */
+    public function isFromEarlierStream(Task $Task): bool
+    {
+        $completed = trim((string)$this->get('completetime'));
+        $checkedIn = trim((string)$Task->get('checkInTime'));
+        return self::validDate($completed)
+            && self::validDate($checkedIn)
+            && self::niceDate($checkedIn) < self::niceDate($completed);
     }
     /**
      * The nodes that already hold an active child of a session (#2892).
@@ -1854,32 +2018,84 @@ class MulticastSession extends FOGController
         return count($unfinished);
     }
     /**
-     * Takes the stored shutdown flag before cancel() or complete() saves.
+     * Deletes association rows and stores the end state, in one transaction,
+     * for cancel() and complete().
      *
-     * The multicast manager loads the session once, when it first sees it,
-     * and later calls cancel() or complete() on that object. save() used to
-     * write every field and so put back the flag the session started with,
-     * after an admin changed it with setShutdown() (#2286). It now writes
-     * only what was set, so the old flag is no longer written back. The
-     * stored flag is still taken here, so the object, and the retry that
-     * reads it, carry it. It goes into the data and into the loaded
-     * snapshot, not through set(): the save then writes nothing for it, and
-     * a change made between this read and the save is not written back.
+     * A stop or a failed save between the two left a live session with no
+     * association row. The manager then canceled it as empty, although every
+     * host had finished.
      *
-     * @return void
+     * The row is locked and loaded again first. The multicast manager loads
+     * the session once, when it first sees it, and save() writes a set column
+     * only when it differs from that copy:
+     *
+     * - The shutdown flag: an admin can have changed it with setShutdown()
+     *   (#2286), and the retry that reads this object must carry the stored
+     *   one.
+     * - The client count: the first copy holds 0, and check-ins count up in
+     *   the database. The 0 of an ended session was "no change" and never
+     *   written, so a host that rebooted stayed refused (#3464).
+     *
+     * @param int        $stateID The end state.
+     * @param array|null $links   The filter of the association rows to delete,
+     *                            null for none.
+     *
+     * @throws \Exception when a transaction the caller opened must roll back
+     *
+     * @return bool|object This session, or false when nothing was changed.
      */
-    private function _rereadShutdown()
+    private function _end($stateID, ?array $links)
     {
-        $stored = Route::getIds(
-            'multicastsession',
-            ['id' => $this->get('id')],
-            'shutdown'
-        );
-        if (count($stored) > 0) {
-            $flag = (int)reset($stored);
-            $this->data['shutdown'] = $flag;
-            $this->original['shutdown'] = $flag;
-            unset($this->dirty['shutdown']);
+        $run = function () use ($stateID, $links) {
+            self::$DB->query(
+                'SELECT `msID` FROM `multicastSessions` WHERE `msID` = :id FOR UPDATE',
+                [],
+                [':id' => (int)$this->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // Every run starts from the row, not from what a run that was
+            // rolled back had set.
+            $this->dirty = [];
+            if (!$this->load()->wasFound()) {
+                throw new \PDOException('the session could not be read');
+            }
+            if (null !== $links) {
+                // As a value: a refused delete throws here. It would end the
+                // daemon otherwise.
+                Route::asValue(
+                    static function () use ($links) {
+                        Route::deletemass('multicastsessionassociation', $links);
+                    }
+                );
+            }
+            if ((int)self::getCompleteState() === (int)$stateID) {
+                $this->set('percent', 100);
+            }
+            $saved = $this
+                ->set('stateID', $stateID)
+                ->set('name', '')
+                ->set('clients', 0)
+                ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
+                ->save();
+            if (!$saved) {
+                // Thrown, so that the delete is not committed.
+                throw new \PDOException('the save was refused');
+            }
+            return $saved;
+        };
+        try {
+            return self::$DB->retryTransaction($run);
+        } catch (\Exception $e) {
+            if (self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault(
+                sprintf(
+                    'Multicast session %d was not ended: %s',
+                    (int)$this->get('id'),
+                    $e->getMessage()
+                )
+            );
+            return false;
         }
     }
     /**
@@ -2123,17 +2339,7 @@ class MulticastSession extends FOGController
         if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
             return false;
         }
-        Route::deletemass(
-            'multicastsessionassociation',
-            ['msID' => $this->get('id')]
-        );
-        $this->_rereadShutdown();
-        $saved = $this
-            ->set('stateID', self::getCancelledState())
-            ->set('name', '')
-            ->set('clients', 0)
-            ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
-            ->save();
+        $saved = $this->_end(self::getCancelledState(), $find);
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }
@@ -2235,16 +2441,10 @@ class MulticastSession extends FOGController
         if (count($awaiting)) {
             $find['taskID'] = array_values(array_diff($taskIDs, $awaiting));
         }
-        if (!isset($find['taskID']) || count($find['taskID'])) {
-            Route::deletemass('multicastsessionassociation', $find);
-        }
-        $this->_rereadShutdown();
-        $saved = $this
-            ->set('stateID', self::getCompleteState())
-            ->set('name', '')
-            ->set('clients', 0)
-            ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
-            ->save();
+        $saved = $this->_end(
+            self::getCompleteState(),
+            !isset($find['taskID']) || count($find['taskID']) ? $find : null
+        );
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }

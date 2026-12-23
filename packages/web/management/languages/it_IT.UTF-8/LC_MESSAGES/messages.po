@@ -1134,6 +1134,9 @@ msgstr "Un host già esiste con questo nome!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "Un host già esiste con questo nome!"
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 msgid "A broadcast already exists with this name!"
 msgstr "Un broadcast esiste già con questo nome!"
 
@@ -3391,6 +3394,10 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Controllare che database è in esecuzione"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "immagine aggiornata"
@@ -3677,6 +3684,10 @@ msgstr "Nessun file è stato caricato"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "è stato cancellato"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Nome Plugin"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -5653,6 +5664,9 @@ msgstr "Creazione utente riuscita"
 msgid "Create a %s"
 msgstr "Crea nuovo %s"
 
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
+
 msgid "Create a snapin and upload its file"
 msgstr ""
 
@@ -6257,6 +6271,10 @@ msgstr "Eliminazione di file remoti"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Crea nuova posizione"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Cancella selezionato"
 
 msgid "Deliveries"
 msgstr ""
@@ -9545,6 +9563,10 @@ msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
+msgid "Image Archive"
+msgstr "Protetta"
+
+#, fuzzy
 msgid "Image Associated"
 msgstr "Associazione immagine"
 
@@ -9618,6 +9640,10 @@ msgstr "Protetta"
 #, fuzzy
 msgid "Image Replicate"
 msgstr "immagine Replicator"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Storia immagine"
 
 msgid "Image Size"
 msgstr "Dimensioni immagine"
@@ -10545,6 +10571,13 @@ msgid "It can no longer be joined"
 msgstr ""
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr "Impossibile raggiungere il file o il percorso"
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -14692,6 +14725,9 @@ msgstr ""
 msgid "Placement"
 msgstr "Gestione dei compiti"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Gestione dei compiti"
@@ -15639,8 +15675,15 @@ msgstr "Cancella selezionato"
 msgid "Recommended line:"
 msgstr "Consigliato"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
 msgstr "Record non trovato"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Consigliato"
 
 msgid "Recorded By"
 msgstr ""
@@ -16340,6 +16383,10 @@ msgstr "Rimuovi i selezionati"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "Versione client"
 
 #, fuzzy
 msgid "Restore this version"
@@ -27756,9 +27803,6 @@ msgstr[1] "Non è un numero"
 #~ msgid "Image Association"
 #~ msgstr "Associazione immagine"
 
-#~ msgid "Image History"
-#~ msgstr "Storia immagine"
-
 #~ msgid "Image Replicator"
 #~ msgstr "immagine Replicator"
 
@@ -28019,10 +28063,6 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "Recorded Source Generation"
 #~ msgstr "registrazione Host"
-
-#, fuzzy
-#~ msgid "Recorded."
-#~ msgstr "Consigliato"
 
 #~ msgid "Register must be managed from hooks or events"
 #~ msgstr "Registro deve essere gestito da hook o eventi"

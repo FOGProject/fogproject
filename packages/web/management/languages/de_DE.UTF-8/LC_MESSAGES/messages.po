@@ -1131,6 +1131,9 @@ msgstr "Ein Windows-Schlüssel mit diesem Namen ist bereits vorhanden!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "Ein Windows-Schlüssel mit diesem Namen ist bereits vorhanden!"
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 #, fuzzy
 msgid "A broadcast already exists with this name!"
 msgstr "Ein Broadcast mit diesem Namen ist bereits vorhanden!"
@@ -3336,6 +3339,10 @@ msgstr "Das Wiederherstellungsverzeichnis fehlt oder wurde noch nicht rekonstrui
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr "Archivierung der Generation %1$d des Images mit der ID %2$d auf %3$s gestartet"
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Ein Block im Archivspeicher ist fehlerhaft"
+
 #, php-format
 msgid "Archive step failed for %s"
 msgstr "Archivierungsschritt für %s fehlgeschlagen"
@@ -3614,6 +3621,10 @@ msgstr "Keine Datei wurde hochgeladen"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "wurde abgebrochen"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Plugin-Name"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -5555,6 +5566,9 @@ msgstr "Einen Auftrag vom Typ %1$s für %2$s anlegen?"
 msgid "Create a %s"
 msgstr "Neue %s erstellen"
 
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
+
 msgid "Create a snapin and upload its file"
 msgstr "Snapin anlegen und zugehörige Datei hochladen"
 
@@ -6127,6 +6141,10 @@ msgstr "Remotedatei wird gelöscht"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Neuen Standort erstellen"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "DNS-Eintrag löschen"
 
 msgid "Deliveries"
 msgstr ""
@@ -9358,6 +9376,10 @@ msgstr "Image %s: Abruf pausiert und wird im nächsten Durchlauf fortgesetzt"
 msgid "Image %s: waiting, a task uses the image"
 msgstr "Image %s: Abruf wartet, während ein Auftrag das Image verwendet"
 
+#, fuzzy
+msgid "Image Archive"
+msgstr "Image-Architektur"
+
 msgid "Image Associated"
 msgstr "Image zugeordnet"
 
@@ -9420,6 +9442,10 @@ msgstr "Image geschützt"
 
 msgid "Image Replicate"
 msgstr "Image replizieren"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Image-Verlauf"
 
 msgid "Image Size"
 msgstr "Image-Größe"
@@ -10339,6 +10365,13 @@ msgid "It can no longer be joined"
 msgstr ""
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -14466,6 +14499,9 @@ msgstr ""
 msgid "Placement"
 msgstr "Task-Management"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Task-Management"
@@ -15422,9 +15458,16 @@ msgstr "Kürzlich gelöscht"
 msgid "Recommended line:"
 msgstr "(empfohlen)"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Record not found"
 msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "(empfohlen)"
 
 msgid "Recorded By"
 msgstr ""
@@ -16107,6 +16150,10 @@ msgstr "Auswahl wiederherstellen"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr "Wiederherstellung der Generation %1$d des Images mit der ID %2$d auf %3$s gestartet"
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "Wiederherstellung teilweise abgeschlossen"
 
 msgid "Restore this version"
 msgstr "Diese Version wiederherstellen"
@@ -27469,9 +27516,6 @@ msgstr[1] "{count} Probleme"
 #~ msgid "Image Association"
 #~ msgstr "Imagezuordnung"
 
-#~ msgid "Image History"
-#~ msgstr "Image-Verlauf"
-
 #~ msgid "Image Replicator"
 #~ msgstr "Image-Replikator"
 
@@ -27740,10 +27784,6 @@ msgstr[1] "{count} Probleme"
 #, fuzzy
 #~ msgid "Recorded Source Generation"
 #~ msgstr "Host-Registrierung"
-
-#, fuzzy
-#~ msgid "Recorded."
-#~ msgstr "(empfohlen)"
 
 #~ msgid "Register must be managed from hooks or events"
 #~ msgstr "Register muss von Haken oder Ereignissen gemanagt werden"

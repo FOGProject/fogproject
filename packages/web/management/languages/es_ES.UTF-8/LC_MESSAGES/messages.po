@@ -1134,6 +1134,9 @@ msgstr "Una imagen ya existe con este nombre!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "Una imagen ya existe con este nombre!"
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 #, fuzzy
 msgid "A broadcast already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
@@ -3424,6 +3427,10 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Compruebe que la base de datos se está ejecutando"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "imagen actualizada"
@@ -3710,6 +3717,10 @@ msgstr "Ningún archivo fue subido"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "se ha actualizado correctamente"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Nombre de la impresora"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -5712,6 +5723,9 @@ msgstr "creado por el usuario"
 msgid "Create a %s"
 msgstr "Crear nuevo grupo"
 
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
+
 msgid "Create a snapin and upload its file"
 msgstr ""
 
@@ -6326,6 +6340,10 @@ msgstr "Menú Error de creación"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Crear nuevo grupo"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Eliminar seleccionado"
 
 msgid "Deliveries"
 msgstr ""
@@ -9675,6 +9693,10 @@ msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
+msgid "Image Archive"
+msgstr "Protegido"
+
+#, fuzzy
 msgid "Image Associated"
 msgstr "Asociación para la imagen"
 
@@ -9750,6 +9772,10 @@ msgstr "Protegido"
 
 #, fuzzy
 msgid "Image Replicate"
+msgstr "replicador de imagen"
+
+#, fuzzy
+msgid "Image Restore"
 msgstr "replicador de imagen"
 
 #, fuzzy
@@ -10718,6 +10744,13 @@ msgid "It can no longer be joined"
 msgstr ""
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr "está protegido, no se permite la eliminación"
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -14936,6 +14969,9 @@ msgstr ""
 msgid "Placement"
 msgstr "Gestión de usuarios"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Gestión de usuarios"
@@ -15899,9 +15935,16 @@ msgstr "Eliminar seleccionado"
 msgid "Recommended line:"
 msgstr "Registro no encontrado, error: %s"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Record not found"
 msgstr "Registro no encontrado, error: %s"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Registros actuales"
 
 msgid "Recorded By"
 msgstr ""
@@ -16606,6 +16649,10 @@ msgstr "Remoto"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "Versión de la CPU"
 
 #, fuzzy
 msgid "Restore this version"
@@ -28146,10 +28193,6 @@ msgstr[1] "No un número"
 #~ msgid "Image Association"
 #~ msgstr "Asociación para la imagen"
 
-#, fuzzy
-#~ msgid "Image History"
-#~ msgstr "replicador de imagen"
-
 #~ msgid "Image Replicator"
 #~ msgstr "replicador de imagen"
 
@@ -28394,10 +28437,6 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Recorded Source Generation"
 #~ msgstr "Lista de host"
-
-#, fuzzy
-#~ msgid "Recorded."
-#~ msgstr "Registros actuales"
 
 #, fuzzy
 #~ msgid "Remove Selected"

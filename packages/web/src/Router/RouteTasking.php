@@ -177,6 +177,13 @@ final class RouteTasking extends FOGBase
             if ($class instanceof Host) {
                 self::_assertNamedSessionInScope($class, $TaskType, $task);
             }
+            if ($class instanceof Group) {
+                // The image the task names is checked like the image itself.
+                RouteEntityWrite::_assertReferencesInScope(
+                    'image',
+                    [($task->imageID ?? null) ?: null]
+                );
+            }
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
         }
