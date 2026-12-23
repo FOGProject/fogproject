@@ -81,7 +81,9 @@ class TaskLog extends FOGController
         // The storage group and node of an imaging run (schema 516). The
         // task row is deleted with its host, so the log keeps its own copy.
         'storagegroupID' => 'logStorageGroupID',
-        'storagenodeID' => 'logStorageNodeID'
+        'storagenodeID' => 'logStorageNodeID',
+        'deploySource' => 'logDeploySource',
+        'deployGeneration' => 'logDeployGeneration'
     ];
     /**
      * The grid list query, with the host joined in.
@@ -206,9 +208,10 @@ class TaskLog extends FOGController
      * @param string $text a line for the row's text column, such as the
      *                     deploy policy's warning (#2429). '' leaves it unset.
      *
+     * @param array|null $deployment Source and generation resolved at admission.
      * @return bool|object false if there is no task to record.
      */
-    public static function recordState($Task, $text = '')
+    public static function recordState($Task, $text = '', ?array $deployment = null)
     {
         if (!$Task instanceof Task || !$Task->isValid()) {
             return false;
@@ -255,7 +258,9 @@ class TaskLog extends FOGController
             }
         }
 
-        $Row = new TaskLog();
+        $Row = (new TaskLog())
+            ->set('deploySource', $deployment['source'] ?? null)
+            ->set('deployGeneration', $deployment['generation'] ?? null);
         if ('' !== $text) {
             $Row->set('text', $text);
         }
@@ -280,6 +285,27 @@ class TaskLog extends FOGController
             // The MAC of a hostless task; '' for a task with a host.
             ->set('mac', (string)$Task->get('mac'))
             ->save();
+    }
+
+    /**
+     * Read the last successful handoff for a task whose row is locked.
+     *
+     * @return array{source: string, generation: int}|null
+     */
+    public static function deploymentSource(int $taskID): ?array
+    {
+        $rows = self::$DB->query(
+            'SELECT `logDeploySource`, `logDeployGeneration` FROM `taskLog`'
+            . ' WHERE `taskID` = :task AND `taskStateID` = :state AND `logType` = :type'
+            . ' AND `logDeploySource` IS NOT NULL AND `logDeployGeneration` IS NOT NULL'
+            . ' ORDER BY `id` DESC LIMIT 1',
+            [],
+            [':task' => $taskID, ':state' => (int)self::getProgressState(), ':type' => self::TYPE_STATE]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!isset($rows[0]['logDeployGeneration'])) {
+            return null;
+        }
+        return ['source' => (string)$rows[0]['logDeploySource'], 'generation' => (int)$rows[0]['logDeployGeneration']];
     }
     /**
      * Records a state transition for many tasks at once.

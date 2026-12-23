@@ -351,12 +351,13 @@ class TaskQueue extends TaskingElement
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.
             $runner = ImagingEngine::RUNNER_FOS;
+            $archive = null;
             if ($this->imagingTask) {
                 $runner = ImagingEngine::runnerFromRequest();
                 if (ArchiveUnicast::selected($this->Task)) {
                     ArchiveUnicast::assertRunner($runner);
                     $this->StorageNode = $this->Task->getStorageNode();
-                    ArchiveUnicast::forTask($this->Task, $this->StorageNode);
+                    $archive = ArchiveUnicast::forTask($this->Task, $this->StorageNode);
                 } elseif ($this->Task->isMulticast()
                     && null !== $this->_multicastSession()->archiveGeneration()
                 ) {
@@ -391,7 +392,7 @@ class TaskQueue extends TaskingElement
                 $sessionImage = $MulticastSession->getImage();
                 $archiveMulticast = null !== $MulticastSession->archiveGeneration();
                 if ($archiveMulticast) {
-                    $MulticastSession->archivedSource();
+                    $archive = $MulticastSession->archivedSource();
                 } else {
                     ImagingEngine::assertAllowed($sessionImage, true, $runner);
                 }
@@ -698,7 +699,26 @@ class TaskQueue extends TaskingElement
                         throw new \PDOException('the multicast session is canceled or gone');
                     }
                 };
-            $saved = $this->Task->saveLive($fields, $join);
+            $deployment = null;
+            if ($this->imagingTask && $this->Task->isDeploy()) {
+                if (null !== $archive) {
+                    $deployment = ['source' => 'archive', 'generation' => $archive['generation']];
+                } else {
+                    $image = null === $MulticastSession ? $this->Image : $sessionImage;
+                    if ($image instanceof Image && $image->isValid()) {
+                        $deployment = ['source' => 'current', 'generation' => (int)$image->get('generation')];
+                    }
+                }
+            }
+            // Only a committed admission can supply the generation to checkout.
+            $saved = $this->Task->saveLive($fields, function () use ($join, $deployment) {
+                if (null !== $join) {
+                    $join();
+                }
+                if (null !== $deployment && !TaskLog::recordState($this->Task, '', $deployment)) {
+                    throw new \PDOException('the deployment handoff was not logged');
+                }
+            });
             if (null === $saved) {
                 Audit::markOutcome(Audit::FAILED, 'task save failed');
                 throw new \Exception(_('Failed to update Task'));
@@ -710,7 +730,7 @@ class TaskQueue extends TaskingElement
                 );
                 throw $this->_taskEnded();
             }
-            if (!$this->taskLog()) {
+            if (null === $deployment && !$this->taskLog()) {
                 throw new \Exception(_('Failed to update/create task log'));
             }
             // HOST_CHECKIN listeners are about a host. A hostless task has
@@ -2357,6 +2377,7 @@ class TaskQueue extends TaskingElement
             $isCapture = !$isDeploy && $this->Task->isCapture();
             $landGroup = 0;
             $promoted = null;
+            $deploymentRecorded = false;
             if ($isCapture) {
                 ImageSource::assertLandable($this->StorageNode);
                 // Held until the end of this method (#3532).
@@ -2382,8 +2403,10 @@ class TaskQueue extends TaskingElement
                 $hostless,
                 $updateFields,
                 $isCapture,
+                $isDeploy,
                 $landGroup,
-                &$promoted
+                &$promoted,
+                &$deploymentRecorded
             ) {
                 // The host row is locked before the task row, the order of
                 // DirectoryOperation::claim() and of a host delete, so that
@@ -2399,7 +2422,7 @@ class TaskQueue extends TaskingElement
                     self::getCompleteState(),
                     Outbox::TASK_COMPLETED,
                     ['pct' => 100, 'percent' => 100],
-                    function () use ($isCapture, $landGroup, &$promoted) {
+                    function () use ($isCapture, $isDeploy, $landGroup, &$promoted, &$deploymentRecorded) {
                         // The newest-copy flag is written in the transaction
                         // that completes the capture task, so a task is never
                         // Complete with the flag missing, and a flag is never
@@ -2410,6 +2433,8 @@ class TaskQueue extends TaskingElement
                                 (int)$this->Image->get('id'),
                                 $landGroup
                             );
+                        } elseif ($isDeploy && $this->imagingTask) {
+                            $deploymentRecorded = $this->_recordDeploymentCompletion();
                         }
                     }
                 );
@@ -2706,14 +2731,16 @@ class TaskQueue extends TaskingElement
             );
             // The task is already Complete, so a log row that did not write
             // is a failure to log, not a failed task.
-            $this->_afterCommit(
-                _('Task completed; the task log row was not written'),
-                function () {
-                    if (!$this->taskLog()) {
-                        throw new \Exception(_('Failed to update task log'));
+            if (!$deploymentRecorded) {
+                $this->_afterCommit(
+                    _('Task completed; the task log row was not written'),
+                    function () {
+                        if (!$this->taskLog()) {
+                            throw new \Exception(_('Failed to update task log'));
+                        }
                     }
-                }
-            );
+                );
+            }
             $this->_afterCommit(
                 _('Task completed; the imaging notification was not sent'),
                 function () {
@@ -2747,6 +2774,37 @@ class TaskQueue extends TaskingElement
             }
         }
     }
+
+    /**
+     * Copy the accepted source before cleanup, inside the winning checkout.
+     * An already running task from before the upgrade has no observed source.
+     */
+    private function _recordDeploymentCompletion(): bool
+    {
+        $taskID = (int)$this->Task->get('id');
+        $deployment = TaskLog::deploymentSource($taskID);
+        if (null === $deployment) {
+            return false;
+        }
+        $description = 'archive' === $deployment['source']
+            ? sprintf('Archived generation %d', $deployment['generation'])
+            : sprintf('Current generation %d', $deployment['generation']);
+        $history = TaskLog::recordState($this->Task, $description, $deployment);
+        if (!$history instanceof TaskLog) {
+            throw new \PDOException('the completed deployment was not logged');
+        }
+        Audit::recordAside([
+            'type' => 'task.deploy.source',
+            'authSource' => Audit::SOURCE_ANONYMOUS,
+            'subjectType' => 'task',
+            'subjectID' => $taskID,
+            'subjectLabel' => BootToken::label($this->Task, self::$Host),
+            'renderable' => 1,
+            'text' => sprintf('Image %d: %s', (int)$history->get('imageID'), $description),
+        ]);
+        return true;
+    }
+
     /**
      * Runs one step of checkout() that comes after the commit.
      *
