@@ -9354,7 +9354,8 @@ class HostManagement extends FOGPage
      *
      * listem() counts the whole table in recordsTotal, so the grid said that
      * its rows were "filtered from" every host. Here the total is the pending
-     * rows too, before the search of the grid (#3486).
+     * rows too, before the search of the grid (#3486), and only those that
+     * the person can see.
      *
      * @param string $class host or macaddressassociation
      *
@@ -9365,7 +9366,7 @@ class HostManagement extends FOGPage
         Route::listem($class, ['pending' => 1]);
         $listed = json_decode((string)Route::getData());
         if (is_object($listed)) {
-            $listed->recordsTotal = Route::getCount($class, ['pending' => 1]);
+            $listed->recordsTotal = Route::getVisibleCount($class, ['pending' => 1]);
         }
         return (string)json_encode($listed, JSON_UNESCAPED_UNICODE);
     }

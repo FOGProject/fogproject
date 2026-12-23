@@ -172,7 +172,7 @@ function siteWalkState(\PDO $pdo)
  * @param bool   $machine declare FOG_MACHINE_REQUEST, as a daemon does
  *
  * @return array status, body, sql, ids (the row ids of a list), total (its
- *               count query)
+ *               count query), whole (its recordsTotal)
  */
 function siteWalkRun($file, \PDO $pdo, $userID, array $request, $machine = false)
 {
@@ -206,6 +206,7 @@ function siteWalkRun($file, \PDO $pdo, $userID, array $request, $machine = false
         sort($got['ids']);
     }
     $got['total'] = is_array($body) ? ($body['recordsFiltered'] ?? null) : null;
+    $got['whole'] = is_array($body) ? ($body['recordsTotal'] ?? null) : null;
     return $got;
 }
 

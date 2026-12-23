@@ -4,14 +4,18 @@
         "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
         "SELECT COUNT(`hmID`) FROM `hostMAC`",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
-        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`"
     ],
     "admin: the Pending MACs report": [
         "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
         "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
         "SELECT COUNT(`hmID`) FROM `hostMAC`",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
-        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`"
     ],
     "admin: the REST pendingmacs list": [
         "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
@@ -27,7 +31,9 @@
         "SELECT `gmHostID`,`gmGroupID` FROM `groupMembers` WHERE `gmHostID` IN (4,5)",
         "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
         "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
-        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')",
+        "SELECT COUNT(`hostID`) FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1' WHERE `hostPending` = '1'",
+        "SELECT COUNT(`hostID`) FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1'"
     ],
     "admin: the Pending Agents page": [
         "SELECT `aeID`,`aeID`,`aeHostID`,`aeHostID`,`aeFingerprint`,`aeCSR`,`aeIdentity`,`aeHostname`,`aeOS`,`aeArch`,`aeAgentVersion`,`aeRemoteIP`,`aeReason`,`aeState`,`aeCert`,`aeCreated`,`aeUpdated`,`aeDecided`,`aeDecidedBy`,`aeDecidedVia` FROM `agentEnrollment` WHERE `aeState` = 'pending' ORDER BY `aeID` ASC LIMIT 0, 10000",
@@ -108,7 +114,9 @@
         "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
         "SELECT COUNT(`hmID`) FROM `hostMAC`",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
-        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`"
     ],
     "nosites: the Pending MACs report": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
@@ -116,7 +124,9 @@
         "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
         "SELECT COUNT(`hmID`) FROM `hostMAC`",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
-        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`"
     ],
     "nosites: the REST pendingmacs list": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
@@ -134,7 +144,9 @@
         "SELECT `gmHostID`,`gmGroupID` FROM `groupMembers` WHERE `gmHostID` IN (4,5)",
         "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
         "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
-        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')",
+        "SELECT COUNT(`hostID`) FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1' WHERE `hostPending` = '1'",
+        "SELECT COUNT(`hostID`) FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1'"
     ],
     "nosites: the Pending Agents page": [
         "SELECT `aeID`,`aeID`,`aeHostID`,`aeHostID`,`aeFingerprint`,`aeCSR`,`aeIdentity`,`aeHostname`,`aeOS`,`aeArch`,`aeAgentVersion`,`aeRemoteIP`,`aeReason`,`aeState`,`aeCert`,`aeCreated`,`aeUpdated`,`aeDecided`,`aeDecidedBy`,`aeDecidedVia` FROM `agentEnrollment` WHERE `aeState` = 'pending' ORDER BY `aeID` ASC LIMIT 0, 10000",

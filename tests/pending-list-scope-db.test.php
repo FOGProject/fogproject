@@ -130,6 +130,9 @@ foreach ($scoped as $who) {
         if (null !== $got['total']) {
             $t->check("$who: and its total agrees, got {$got['total']}", count($north) === (int)$got['total']);
         }
+        if (null !== $got['whole'] && 0 === strpos($name, 'the Pending ')) {
+            $t->check("$who: ... and so does the number under the list, got {$got['whole']}", count($north) === (int)$got['whole']);
+        }
     }
 }
 
