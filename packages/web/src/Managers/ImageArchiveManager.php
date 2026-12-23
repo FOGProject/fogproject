@@ -223,6 +223,54 @@ class ImageArchiveManager extends FOGManagerController
         );
     }
     /**
+     * The waiting copies of an image on one node beyond the newest $keep
+     * (#3494): the unprotected `pending` rows. The capture deletes them while
+     * no machine has claimed the archive folder, so a service that never
+     * runs cannot fill the disk.
+     *
+     * @param int $imageID The image.
+     * @param int $nodeID  The node.
+     * @param int $keep    How many unprotected waiting copies to keep.
+     *
+     * @return array each ['id' => int, 'pendingPath' => string]; none when
+     *               $keep is below 1
+     */
+    public function pendingTrimCandidates($imageID, $nodeID, $keep)
+    {
+        if ((int)$keep < 1) {
+            return [];
+        }
+        $st = self::$DB->link()->prepare(
+            "SELECT `iaID`, `iaPendingPath` FROM `imageArchive`"
+            . " WHERE `iaImageID` = ? AND `iaNodeID` = ?"
+            . " AND `iaState` = 'pending' AND `iaProtected` = 0"
+            . " ORDER BY `iaGeneration` DESC"
+        );
+        $st->execute([(int)$imageID, (int)$nodeID]);
+        $rows = [];
+        foreach (array_slice($st->fetchAll(\PDO::FETCH_ASSOC), (int)$keep) as $row) {
+            $rows[] = [
+                'id' => (int)$row['iaID'],
+                'pendingPath' => (string)$row['iaPendingPath']
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * Deletes the row of a waiting copy. The caller has seen its pending
+     * folder gone (#3494).
+     *
+     * @param int $id The row.
+     *
+     * @return void
+     */
+    public function dropPending($id)
+    {
+        self::$DB->link()->prepare(
+            "DELETE FROM `imageArchive` WHERE `iaID` = ? AND `iaState` = 'pending'"
+        )->execute([(int)$id]);
+    }
+    /**
      * Marks some archive rows `deleting`.
      *
      * The statement re-checks the state and the protection, so a protect

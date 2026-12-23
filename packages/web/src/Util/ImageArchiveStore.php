@@ -23,7 +23,10 @@ namespace FOG\Util;
  * removed (serverDir()). Everything the archive writes lives in that one
  * folder, so two FOG servers on one storage path never touch each other's
  * archive; below, "<server>" means <root>/.chunks/fog-<ID>. The folder holds
- * an owner file, which names the machine that sweeps it (claimedBy()).
+ * an owner file, which names the machine that sweeps it (claimedBy()). The
+ * storage needs no hard links: without them the owner file is written under
+ * a lock folder, <server>/owner.lock (publishOwner()). A capture can put a
+ * generation in pending/ before the folder is claimed: it waits there.
  * ingest() turns it into:
  * - the store: <server>/store/<sha[0..1]>/<sha[2..3]>/<sha256hex>, one
  *   raw file per chunk. A chunk already there is not written again, so the
@@ -156,6 +159,13 @@ class ImageArchiveStore
      * @var int
      */
     const CLAIM_RETRY = 3600;
+    /**
+     * Seconds after which the lock folder of a claim on storage without hard
+     * links is what a crash left (#3494). A claim holds it for one rename.
+     *
+     * @var int
+     */
+    const CLAIM_LOCK_AGE = 600;
     /**
      * The folder of the restores in progress, below the per-server folder
      * (#2331, S3): restore/<irID>/ and restore/<irID>.result.json.
@@ -434,9 +444,11 @@ class ImageArchiveStore
     }
     /**
      * The claim on a per-server folder on a node, read over the capture
-     * hand-off's SFTP session (exists() then readFile()).
+     * hand-off's SFTP session. A folder nobody has claimed yet is free
+     * (remoteUnclaimed()).
      *
-     * @param object $ssh       An object with exists($path) and readFile($path).
+     * @param object $ssh       An object with exists($path),
+     *                          sftp_lstat($path) and readFile($path).
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
      * @param string $machineId The node machine's id.
@@ -445,10 +457,10 @@ class ImageArchiveStore
      */
     public static function remoteClaimedBy($ssh, string $root, string $serverDir, string $machineId): ?string
     {
-        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
-        if (!$ssh->exists($owner)) {
+        if (self::remoteUnclaimed($ssh, $root, $serverDir)) {
             return null;
         }
+        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
         return self::claimOf((string)$ssh->readFile($owner), true, $machineId);
     }
     /**
@@ -472,20 +484,27 @@ class ImageArchiveStore
         return is_link($dir . '/' . self::OWNER) || file_exists($dir . '/' . self::OWNER);
     }
     /**
-     * Whether the owner file of a per-server folder is there on a node, over
-     * the capture hand-off's SFTP session (#2857). The same path as
-     * remoteClaimedBy().
+     * Whether no machine has claimed a per-server folder on a node yet, over
+     * the capture hand-off's SFTP session (#3494): no owner file, or an
+     * empty one that is still being written. The size is read, not the text:
+     * readFile() also gives '' for a file it cannot read, and that file can
+     * name another machine.
      *
-     * @param object $ssh       An object with exists($path).
+     * @param object $ssh       An object with exists($path) and
+     *                          sftp_lstat($path).
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
      *
      * @return bool
      */
-    public static function remoteOwnerExists($ssh, string $root, string $serverDir): bool
+    public static function remoteUnclaimed($ssh, string $root, string $serverDir): bool
     {
         $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
-        return (bool)$ssh->exists($owner);
+        if (!$ssh->exists($owner)) {
+            return true;
+        }
+        $st = @$ssh->sftp_lstat($owner);
+        return is_array($st) && 0 === (int)($st['size'] ?? 1);
     }
     /**
      * Makes the per-server folder and its owner file when the owner file is
@@ -516,7 +535,7 @@ class ImageArchiveStore
             }
         }
         // The one decision, made on the owner file as it stands now: another
-        // machine can publish between any earlier look and the link in
+        // machine can publish between any earlier look and the write in
         // publishOwner(), so only this read decides. Go on only when the
         // owner is ours.
         $other = self::claimedBy((string)$this->_realRoot, $this->_serverDir, $machineId);
@@ -530,7 +549,9 @@ class ImageArchiveStore
      * Publishes the owner file atomically and exclusively: the line goes to
      * a temp file, which is hard-linked to the owner name. link() fails when
      * the owner exists, so an owner another machine wrote is never replaced
-     * (rename() would replace it). The temp file is removed either way.
+     * (rename() would replace it). On storage without hard links the file is
+     * renamed under a lock folder instead (_publishLocked()). The temp file
+     * is removed either way.
      * Public so a test can call it directly; claim() ignores the return
      * value and reads the owner back instead.
      *
@@ -560,9 +581,9 @@ class ImageArchiveStore
             self::_put($out, $text, $tmp);
             self::_close($out, $tmp);
             $out = null;
-            $linked = @link($tmp, $owner);
-            if (!$linked && !self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
-                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
+            $published = $this->linkFile($tmp, $owner);
+            if (!$published && !self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
+                $published = $this->_publishLocked($tmp, $owner);
             }
         } finally {
             if (is_resource($out)) {
@@ -573,7 +594,62 @@ class ImageArchiveStore
             }
         }
         self::_syncDir($dir);
-        return $linked;
+        return $published;
+    }
+    /**
+     * Makes a hard link. A test overrides it to act as storage that has none.
+     *
+     * @param string $from The file.
+     * @param string $to   The new name.
+     *
+     * @return bool
+     */
+    protected function linkFile(string $from, string $to): bool
+    {
+        return @link($from, $to);
+    }
+    /**
+     * Publishes the owner file on storage without hard links (#3494): some
+     * CIFS and FUSE mounts, and vfat. rename() writes the whole file at once
+     * but replaces an owner, so it runs under a lock folder: mkdir() makes a
+     * folder for one caller only, on every file system. A lock older than
+     * CLAIM_LOCK_AGE is what a crash left. Its age is counted against the
+     * temp file, written just now on the same storage, so a clock difference
+     * between this machine and the storage does not matter.
+     *
+     * @param string $tmp   The temp file, whole.
+     * @param string $owner The owner file.
+     *
+     * @return bool True when this call published the owner; false when one
+     *              was there already
+     *
+     * @throws \RuntimeException when another machine holds the lock or the
+     *                           file cannot be written
+     */
+    private function _publishLocked(string $tmp, string $owner): bool
+    {
+        $lock = $owner . '.lock';
+        $locked = @mkdir($lock, 0755);
+        clearstatcache();
+        if (!$locked && !is_link($lock) && is_dir($lock)
+            && (int)@filemtime($tmp) - (int)@filemtime($lock) > self::CLAIM_LOCK_AGE
+        ) {
+            $locked = @rmdir($lock) && @mkdir($lock, 0755);
+        }
+        if (!$locked) {
+            throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
+        }
+        try {
+            if (self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
+                return false;
+            }
+            if (!@rename($tmp, $owner)) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
+            }
+            return true;
+        } finally {
+            @rmdir($lock);
+        }
     }
     /**
      * How many errors this instance logged.

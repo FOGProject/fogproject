@@ -29,6 +29,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\UploadToken;
@@ -837,6 +838,61 @@ class TaskQueue extends TaskingElement
         );
     }
     /**
+     * Deletes the oldest waiting copies of the image beyond its keep number
+     * while no machine has claimed the archive folder (#3494).
+     *
+     * Nothing ingests the copies in an unclaimed folder, so a service that
+     * never runs would fill the disk. In a claimed folder the service may be
+     * reading them, so nothing is deleted here. Never fatal: the capture has
+     * landed.
+     *
+     * @param string $ftppath    The node's ftppath.
+     * @param string $serverDir  The per-server archive folder.
+     * @param string $pendingRel The copy just moved there; never deleted.
+     * @param int    $keep       The image's keep number, above 0.
+     *
+     * @return void
+     */
+    private function _trimWaiting($ftppath, $serverDir, $pendingRel, $keep)
+    {
+        try {
+            if (!\FOG\Util\ImageArchiveStore::remoteUnclaimed(self::$FOGSSH, $ftppath, $serverDir)) {
+                return;
+            }
+            $archives = new ImageArchiveManager();
+            $waiting = $archives->pendingTrimCandidates(
+                (int)$this->Image->get('id'),
+                (int)$this->StorageNode->get('id'),
+                $keep
+            );
+            foreach ($waiting as $row) {
+                // Only a path in this server's pending folder.
+                if ($row['pendingPath'] === $pendingRel
+                    || !\FOG\Util\ImageArchiveStore::validPending($serverDir, $row['pendingPath'])
+                ) {
+                    continue;
+                }
+                // The folder first, and the row only when it is gone.
+                $folder = $ftppath . '/' . $row['pendingPath'];
+                if (!self::$FOGSSH->delete($folder)) {
+                    throw new \RuntimeException($folder);
+                }
+                $archives->dropPending($row['id']);
+            }
+        } catch (\Throwable $e) {
+            Audit::markOutcome(
+                Audit::PARTIAL,
+                sprintf(
+                    '%s: %s',
+                    // Untranslated: the Audit Log shows this text as stored
+                    // (ADR 0021).
+                    'Image captured; an older waiting copy was not deleted',
+                    $e->getMessage()
+                )
+            );
+        }
+    }
+    /**
      * Function moves the images from dev into root when upload
      * tasking is finished.
      *
@@ -1020,16 +1076,19 @@ class TaskQueue extends TaskingElement
         // delete below is today's behavior.
         //
         // Never fatal, for the reason of the delete below: the capture has
-        // landed. Any failure here falls back to that delete and marks the
-        // run PARTIAL, naming the archive step. A folder that is already
-        // pending for this image and generation is never overwritten.
-        // $leftover is where the previous copy is NOW, for the delete below:
-        // the .movetmp path, or the pending path when a failed archive could
-        // not put it back.
+        // landed. With history on, no failure here deletes the previous copy
+        // (#3494): it stays where it is, and the run is PARTIAL with the path
+        // and the reason. The next capture of this image deletes the .movetmp
+        // path before it moves an image aside, so one such copy stays there
+        // per image. A folder that is already pending for this image and
+        // generation is never overwritten.
+        // $leftover is where the previous copy is NOW: the .movetmp path, or
+        // the pending path when a failed archive could not put it back.
         $archived = false;
         $archiveError = '';
         $leftover = $backup;
-        if ($moved && \FOG\Util\ImageGenerations::keepFor($this->Image) > 0) {
+        $keep = $moved ? \FOG\Util\ImageGenerations::keepFor($this->Image) : 0;
+        if ($keep > 0) {
             $archiveGen = (int)$this->Image->get('generation');
             // Everything the archive writes lives in one folder per FOG
             // server: .chunks/fog-<ID>, <ID> from FOG_UUID. The node
@@ -1038,24 +1097,23 @@ class TaskQueue extends TaskingElement
             // node service writes, must not name another machine. Two FOG
             // servers cloned from one database share a FOG_UUID, so a
             // folder one node machine's service sweeps is the only one that
-            // stays safe: the other server falls back to the delete below.
+            // stays safe: the other server keeps its copy out of it.
+            $ftppath = (string)$this->StorageNode->get('ftppath');
             $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
             $machineId = '' === $serverDir ? '' : \FOG\Util\ImageArchiveStore::remoteMachineId(self::$FOGSSH);
-            // #2857: the owner file's existence is read FIRST, and its text
-            // only when it exists. Read the other way round, an owner that
-            // another machine published between the two reads would look
-            // like a free folder and be taken as ours.
-            $owned = '' !== $machineId && \FOG\Util\ImageArchiveStore::remoteOwnerExists(
-                self::$FOGSSH,
-                (string)$this->StorageNode->get('ftppath'),
-                $serverDir
-            );
-            $claim = !$owned ? null : \FOG\Util\ImageArchiveStore::remoteClaimedBy(
-                self::$FOGSSH,
-                (string)$this->StorageNode->get('ftppath'),
-                $serverDir,
-                $machineId
-            );
+            // A folder no machine has claimed yet is free (#3494): the copy
+            // waits in it until the node service claims it and ingests it.
+            $claimError = function () use ($ftppath, $serverDir, $machineId): string {
+                $claim = \FOG\Util\ImageArchiveStore::remoteClaimedBy(
+                    self::$FOGSSH,
+                    $ftppath,
+                    $serverDir,
+                    $machineId
+                );
+                return null === $claim
+                    ? ''
+                    : sprintf('archive folder claimed by another FOG server (%s)', $claim);
+            };
             $pendingRel = sprintf(
                 '.chunks/%s/pending/%s.gen%d',
                 $serverDir,
@@ -1064,21 +1122,16 @@ class TaskQueue extends TaskingElement
             );
             $pendingAbs = sprintf(
                 '%s/%s',
-                $this->StorageNode->get('ftppath'),
+                $ftppath,
                 $pendingRel
             );
             if ('' === $serverDir) {
                 $archiveError = 'the FOG_UUID setting gives no archive folder name';
             } elseif ('' === $machineId) {
                 $archiveError = 'the storage node machine id could not be read';
-            } elseif (!$owned) {
-                // #2857: only the node service writes the owner file. Without
-                // it nothing can ingest a pending folder (storage with no
-                // hard links never can), so the copy would pile up there.
-                // Fall back to the delete below and record PARTIAL instead.
-                $archiveError = 'the storage node has not claimed its archive folder yet';
-            } elseif (null !== $claim) {
-                $archiveError = sprintf('archive folder claimed by another FOG server (%s)', $claim);
+            } elseif ('' !== ($archiveError = $claimError())) {
+                // Another machine sweeps the folder and would delete a copy
+                // it does not know. $archiveError says whose folder it is.
             } elseif (self::$FOGSSH->exists($pendingAbs)) {
                 $archiveError = 'a pending folder for this generation exists';
             } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
@@ -1088,10 +1141,13 @@ class TaskQueue extends TaskingElement
             } elseif (!self::$FOGSSH->sftp_rename($backup, $pendingAbs)) {
                 $archiveError = 'the previous copy could not be moved';
             } else {
+                // Looked at again after the move: another machine can claim
+                // a free folder between the first look and the move.
+                $archiveError = $claimError();
                 // save() returns false on some failures instead of
                 // throwing, so both are checked.
                 try {
-                    $archived = false !== (new ImageArchive())
+                    $archived = '' === $archiveError && false !== (new ImageArchive())
                         ->set('imageID', (int)$this->Image->get('id'))
                         ->set('generation', $archiveGen)
                         ->set('nodeID', (int)$this->StorageNode->get('id'))
@@ -1099,45 +1155,39 @@ class TaskQueue extends TaskingElement
                         ->set('pendingPath', $pendingRel)
                         ->set('created', self::niceDate()->format('Y-m-d H:i:s'))
                         ->save();
-                    if (!$archived) {
+                    if (!$archived && '' === $archiveError) {
                         $archiveError = 'the archive row was not saved';
                     }
                 } catch (\Throwable $e) {
                     // An exception with no message must still record a PARTIAL.
                     $archiveError = $e->getMessage() ?: 'the archive row was not saved';
                 }
-                // A folder with no row is never ingested. Put it back, so
-                // the delete below treats it like any other copy. When it
-                // cannot be put back, the pending path is where it is.
+                // A folder with no row is never ingested, and the service
+                // deletes it after a day. Put it back, with one retry. When
+                // it cannot be put back, the pending path is where it is.
                 if (!$archived
+                    && !self::$FOGSSH->sftp_rename($pendingAbs, $backup)
                     && !self::$FOGSSH->sftp_rename($pendingAbs, $backup)
                 ) {
                     $leftover = $pendingAbs;
                 }
             }
+            if ($archived) {
+                $this->_trimWaiting($ftppath, $serverDir, $pendingRel, $keep);
+            }
         }
         if ($moved && !$archived) {
-            $deleted = self::$FOGSSH->delete($leftover);
             if ('' !== $archiveError) {
-                // One message for the archive step and the delete together,
-                // written after the delete so it says what happened to the
-                // copy. Untranslated, as below.
+                // Untranslated, as below.
                 Audit::markOutcome(
                     Audit::PARTIAL,
-                    $deleted
-                        ? sprintf(
-                            '%s: %s',
-                            'Image captured; the previous copy was not archived and is deleted',
-                            $archiveError
-                        )
-                        : sprintf(
-                            '%s: %s (%s)',
-                            'Image captured; the previous copy was not archived and needs manual removal',
-                            $leftover,
-                            $archiveError
-                        )
+                    sprintf(
+                        'Image captured; the previous copy was not archived and is kept at %s: %s',
+                        $leftover,
+                        $archiveError
+                    )
                 );
-            } elseif (!$deleted) {
+            } elseif (!self::$FOGSSH->delete($backup)) {
                 // Deliberately NOT fatal. By this line the rename above has
                 // already put the captured image at its final path -- the
                 // capture succeeded, and all that is left is removing the

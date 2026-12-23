@@ -1269,7 +1269,7 @@ class ImageVerify extends FOGService
         $archives = new ImageArchiveManager();
         // Everything the archive writes lives in one folder per FOG server,
         // .chunks/fog-<ID>, <ID> from FOG_UUID. No ID, no machine id: no
-        // archive work, and the capture hand-off deletes the copy instead.
+        // archive work, and the capture keeps the copy beside the image.
         $uuid = (string)self::getSetting('FOG_UUID');
         $serverDir = ImageArchiveStore::serverDir($uuid);
         $machineId = static::_archiveMachineId();
@@ -1328,11 +1328,11 @@ class ImageVerify extends FOGService
                     );
                     continue;
                 }
-                // #2857: the capture hand-off archives only into a folder
-                // this machine has claimed, so the claim comes first. With
+                // #2857: the claim comes before any other archive work. With
                 // no owner file this ftppath gets the claim child, or waits
-                // for the place or the retry time, and no other archive work
-                // this pass.
+                // for the place or the retry time, and nothing else this
+                // pass. A copy that a capture put in the folder waits for a
+                // later pass (#3494).
                 if ($archiveOn && !ImageArchiveStore::ownerExists($ftppath, $serverDir)) {
                     // Storage that is not mounted is left untouched: the
                     // installer's mount marker (.mntcheck, which FOS also
@@ -1420,7 +1420,7 @@ class ImageVerify extends FOGService
                 // of a child that ran and exited non-zero.
                 'failed' => sprintf(_('Archive folder claim could not start for %s'), $path),
                 'exited' => sprintf(
-                    _('Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)'),
+                    _('Archive folder cannot be claimed on %s; the line before this one says why. Replaced copies wait there until it is claimed.'),
                     $path
                 )
             ],
