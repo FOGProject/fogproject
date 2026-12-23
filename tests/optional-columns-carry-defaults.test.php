@@ -202,6 +202,9 @@ $storageRequired = [
     // from Schema::NAMED_LEDGER_DDL. The ID is the primary key and the
     // identity of the row, so it stays bare on purpose.
     'schemanamedsteps' => ['snsid' => true],
+    // gh3089-peer-export initializes this raw-SQL singleton with both
+    // columns. An absent origin ID must never become a shared default.
+    'peerexportidentity' => ['peislot' => true, 'peiserverid' => true],
     // StoragePaths always writes both transport roots. An omitted root must
     // not turn a configured image pool into an empty path.
     'storagenodepaths' => ['snppath' => true, 'snpftppath' => true],
