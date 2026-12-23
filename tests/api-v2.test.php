@@ -189,7 +189,7 @@ foreach ([9002, 9003] as $session) {
 }
 $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msaID`, `msID`, `tID`) VALUES (9050, 9001, 9001), (9051, 9001, 9002)');
 $r = $call('GET', '/multicast-sessions/9001', null, $scoped);
-$t->check('a session shows only the tasks the caller may see: ' . $r['body'], [9001] === ($r['json']['taskIds'] ?? null));
+$t->check('a session with a host of another site is hidden, as in v1 (#3414): ' . $r['body'], 404 === $r['status']);
 $t->check('an administrator sees all of them', [9001, 9002] === ($call('GET', '/multicast-sessions/9001')['json']['taskIds'] ?? null));
 $refused('a write of the tasks', $call('PATCH', '/multicast-sessions/9001', ['taskIds' => []]), 422, 'validation.invalid');
 $tasker = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',tasktype.1,tasktype.8'];
@@ -271,7 +271,8 @@ $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID
     . "(9034, 'g', 1, 8, 1), (9035, 'h', 2, 8, 1)");
 $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (922, 9034), (922, 9035)');
 // A session of the caller's site shows with no host and with a host of no
-// site, and hides with a host of another site (#3535).
+// site, and hides with a host of another site (#3535). A session of no site
+// with no host is open to every site (#3414).
 $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (919, 'v2-other-site')");
 $pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (902, 919)');
 $pdo->exec('INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`, `msSiteID`) VALUES '
@@ -287,7 +288,7 @@ $reader = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',site.view,site.edit,site.de
 foreach (
     [
         '/sites' => [[901], [902], 900],
-        '/multicast-sessions' => [[921, 922, 924, 926], [920, 923, 925, 927], 919],
+        '/multicast-sessions' => [[921, 923, 924, 926], [920, 922, 925, 927], 919],
         '/history-entries' => [[9501, 9503, 9505], [9502, 9504, 9506, 9507, 9508], 9500]
     ] as $path => $rows
 ) {
@@ -320,7 +321,7 @@ $missing = $call('GET', '/sites/99999', null, $reader)['body'];
 $t->check('a hidden site reads as a missing one', $missing === $call('GET', '/sites/902', null, $reader)['body']);
 $t->check('a hidden site takes no change', 404 === $call('PATCH', '/sites/902', ['name' => 'x'], $reader)['status']);
 $t->check('a hidden site is not deleted', 404 === $call('DELETE', '/sites/902', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `sites` WHERE `siteID` = 902'));
-$t->check('a mixed session is read-only', 404 === $call('DELETE', '/multicast-sessions/922', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `multicastSessions` WHERE `msID` = 922'));
+$t->check('a mixed session is not deleted', 404 === $call('DELETE', '/multicast-sessions/922', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `multicastSessions` WHERE `msID` = 922'));
 $status = [];
 foreach ([924, 926, 925, 927] as $id) {
     $status[$id] = $call('DELETE', "/multicast-sessions/$id", null, $reader)['status'];

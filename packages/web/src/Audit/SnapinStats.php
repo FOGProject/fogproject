@@ -13,6 +13,8 @@
 
 namespace FOG\Audit;
 
+use FOG\Auth\Authorization;
+
 /**
  * Which snapins ran, where, and whether they worked.
  *
@@ -76,6 +78,30 @@ class SnapinStats extends WindowedStats
     }
 
     /**
+     * The site rule of the report: only the runs on hosts the person may see
+     * (#3414), as the one-snapin statements below do. '' is no limit.
+     *
+     * @return string
+     */
+    private static function _siteSql()
+    {
+        $where = Authorization::scopedObjectWhere('host', '`snapinJobs`.`sjHostID`');
+        return null === $where ? '' : " AND ($where)";
+    }
+
+    /**
+     * The job of a run, for a statement whose only use of it is _siteSql().
+     * '' when there is no limit.
+     *
+     * @return string
+     */
+    private static function _siteJoin()
+    {
+        return '' === self::_siteSql() ? '' : ' LEFT OUTER JOIN `snapinJobs`'
+            . ' ON `snapinJobs`.`sjID` = `st`.`stJobID`';
+    }
+
+    /**
      * Runs per day across the window.
      *
      * @return string SQL taking :start and :end.
@@ -83,8 +109,8 @@ class SnapinStats extends WindowedStats
     private static function _runsPerDaySql()
     {
         return "SELECT " . self::daySlot('`st`.`stCompleteDate`') . " AS `d`, COUNT(*) AS `c`
-                  FROM `snapinTasks` AS `st`
-                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
+                  FROM `snapinTasks` AS `st`" . self::_siteJoin() . "
+                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end" . self::_siteSql() . "
                  GROUP BY " . self::daySlot('`st`.`stCompleteDate`');
     }
 
@@ -100,9 +126,9 @@ class SnapinStats extends WindowedStats
     private static function _failuresPerDaySql()
     {
         return "SELECT " . self::daySlot('`st`.`stCompleteDate`') . " AS `d`, COUNT(*) AS `c`
-                  FROM `snapinTasks` AS `st`
+                  FROM `snapinTasks` AS `st`" . self::_siteJoin() . "
                  WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
-                   AND `st`.`stReturnCode` <> 0
+                   AND `st`.`stReturnCode` <> 0" . self::_siteSql() . "
                  GROUP BY " . self::daySlot('`st`.`stCompleteDate`');
     }
 
@@ -194,7 +220,7 @@ class SnapinStats extends WindowedStats
                   FROM `snapinTasks` AS `st`
                   " . self::_joins() . "
                  WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
-                   AND `st`.`stReturnCode` <> 0
+                   AND `st`.`stReturnCode` <> 0" . self::_siteSql() . "
                  GROUP BY `snapin`
                  ORDER BY `c` DESC, `snapin` ASC";
     }
@@ -223,7 +249,7 @@ class SnapinStats extends WindowedStats
                        `st`.`stState` AS `stateID`
                   FROM `snapinTasks` AS `st`
                   " . self::_joins() . "
-                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end
+                 WHERE `st`.`stCompleteDate` BETWEEN :start AND :end" . self::_siteSql() . "
                  ORDER BY `st`.`stCompleteDate` DESC, `st`.`stID` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
     }

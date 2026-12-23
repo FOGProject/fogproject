@@ -220,31 +220,34 @@ final class RoutePreferences extends FOGBase
      * entirely when the caller lacks it, so this route can disclose nothing
      * they could not already list through /user, /usergroup or /role. A
      * caller who holds none of the three gets three empty lists and can still
-     * save private filters -- there is simply nobody they may name.
+     * save private filters -- there is simply nobody they may name. The users
+     * and groups are only those of the caller's sites (#3414).
      *
      * @return array
      */
     public static function savedfiltertargets()
     {
         $sets = [
-            'users' => ['user.view', 'users', 'uId', 'uName'],
-            'groups' => ['usergroup.view', 'userGroups', 'ugID', 'ugName'],
-            'roles' => ['role.view', 'roles', 'rID', 'rName']
+            'users' => ['users', 'uId', 'uName'],
+            'groups' => ['userGroups', 'ugID', 'ugName'],
+            'roles' => ['roles', 'rID', 'rName']
         ];
         $out = [];
         foreach ($sets as $key => $spec) {
-            list($perm, $table, $idCol, $nameCol) = $spec;
+            list($table, $idCol, $nameCol) = $spec;
             $out[$key] = [];
-            if (!Authorization::can($perm)) {
+            if (!Authorization::can(SavedFilterManager::TARGET_PERMISSIONS[$key])) {
                 continue;
             }
+            $where = SavedFilterManager::targetWhere($key, $table, $idCol);
             $rows = self::$DB
                 ->query(
                     sprintf(
-                        'SELECT `%s`, `%s` FROM `%s` ORDER BY `%s` ASC',
+                        'SELECT `%s`, `%s` FROM `%s`%s ORDER BY `%s` ASC',
                         $idCol,
                         $nameCol,
                         $table,
+                        null === $where ? '' : ' WHERE ' . $where,
                         $nameCol
                     )
                 )

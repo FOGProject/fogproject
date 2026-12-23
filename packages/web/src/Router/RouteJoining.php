@@ -560,6 +560,8 @@ final class RouteJoining extends FOGBase
             $names[] = $name;
         }
         $ids = [];
+        // The site of the groups made here (#3414), read for the first one.
+        $site = null;
         foreach ($names as &$name) {
             $exists = $classman->exists($name);
             // A one-element list compiles to IN, an exact match. A scalar
@@ -584,6 +586,7 @@ final class RouteJoining extends FOGBase
                 }
                 continue;
             }
+            $site = $site ?? RouteEntityWrite::_newObjectSite($classname, $vars);
             $c = self::getClass($classname)
                 ->set('name', $name);
             // #2756: the name was found missing above. A request that
@@ -594,6 +597,8 @@ final class RouteJoining extends FOGBase
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
+            // Before the list below, which holds only what the caller sees.
+            Site::addNewMember($classname, $c->get('id'), $site);
             $ids[] = $c->get('id');
             unset($name);
         }

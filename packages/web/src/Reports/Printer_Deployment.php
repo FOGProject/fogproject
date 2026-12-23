@@ -150,7 +150,7 @@ class Printer_Deployment extends ReportManagement
                        `hspObservedAt`
                   FROM `hosts`
                   LEFT OUTER JOIN `hostSpooler` ON `hspHostID` = `hostID`
-                 WHERE " . $managed . "
+                 WHERE " . $managed . Route::visibleSql('host') . "
                  ORDER BY `hostName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);
 
