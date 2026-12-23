@@ -295,6 +295,21 @@ namespace {
         {
             return true;
         }
+        public function getTaskTypeText()
+        {
+            return 'Deploy';
+        }
+        public function saveLive(array $fields, ?callable $also = null)
+        {
+            if (array_key_exists('ffdSaveLive', $GLOBALS)) {
+                return $GLOBALS['ffdSaveLive'];
+            }
+            $this->fields = $fields + $this->fields;
+            if (null !== $also) {
+                $also();
+            }
+            return true;
+        }
         public function get($key = '')
         {
             return $this->fields[$key] ?? '';
@@ -315,7 +330,11 @@ namespace {
     $GLOBALS['ffdRunning'] = 0;
     $GLOBALS['ffdSql'] = '';
     $GLOBALS['ffdBinds'] = [];
+    $GLOBALS['ffdLog'] = [];
     $db->responder = function ($sql, $binds) {
+        if (false !== strpos($sql, 'INSERT INTO `taskLog`')) {
+            $GLOBALS['ffdLog'][] = array_values((array)$binds);
+        }
         if (false === strpos($sql, 'FROM `tasks`')) {
             return null;
         }
@@ -338,9 +357,10 @@ namespace {
     // The queue runs as an imaging task would, so a hold that came after the
     // imaging checks would fail on the missing storage node and not answer
     // ##@WAIT.
-    $checkIn = function ($type, $flag, $state = 1, $imaging = true) {
+    $checkIn = function ($type, $flag, $state = 1, $imaging = true, $bySetting = 0) {
         $Task = new FfdTask();
-        $Task->fields = ['id' => 50, 'typeID' => $type, 'stateID' => $state, 'firmwareFirst' => $flag];
+        $Task->fields = ['id' => 50, 'typeID' => $type, 'stateID' => $state, 'firmwareFirst' => $flag, 'firmwareBySetting' => $bySetting];
+        $GLOBALS['ffdTask'] = $Task;
         $tq = (new \ReflectionClass(FfdQueue::class))->newInstanceWithoutConstructor();
         foreach (['Task' => $Task, 'imagingTask' => $imaging, 'Image' => new Image()] as $name => $value) {
             $p = new \ReflectionProperty('FOG\TaskHandling\TaskingElement', $name);
@@ -398,6 +418,58 @@ namespace {
     $GLOBALS['ffdRunning'] = 1;
     $out = $checkIn($DEPLOY, '1', 1, false);
     $t->check("under the cap: a flagged deploy starts ($out)", '##@GO' === $out);
+
+    // A deploy that only FOG_FIRMWARE_WITH_DEPLOY flagged (#3147): a hold
+    // drops the flag and the deploy starts, so the cache and the report gate
+    // refuse the task. The task says who set the flag, not the setting now.
+    $has = function ($flag, $marker) {
+        return [$flag, $marker] === [
+            (string)$GLOBALS['ffdTask']->get('firmwareFirst'),
+            (string)$GLOBALS['ffdTask']->get('firmwareBySetting')
+        ];
+    };
+    // The values of each taskLog INSERT.
+    $rows = function () {
+        return count($GLOBALS['ffdLog']);
+    };
+    $logged = function ($type, $text) {
+        $values = $GLOBALS['ffdLog'][0] ?? [];
+        return in_array($type, $values, true) && [] !== preg_grep('/^' . preg_quote($text, '/') . '/', array_map('strval', $values));
+    };
+    $setHold($around(2, 3), '0');
+    $GLOBALS['ffdLog'] = [];
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag, window closed: the deploy starts without firmware ($out)", '##@GO' === $out && $has('0', '0'));
+    $t->check("setting's flag, window closed: one warning in the task log says why", $logged('warning', 'This deploy skips the firmware updates: Firmware updates start only between ') && 1 === $rows());
+    $t->check("setting's flag, window closed: the task may not fetch firmware", !FirmwareCache::isCacheTask($GLOBALS['ffdTask']));
+    $out = $checkIn($DEPLOY, '1', 3, false, 1);
+    $t->check("setting's flag, back from a capsule reboot: it stays ($out)", '##@GO' === $out && $has('1', '1'));
+    $GLOBALS['ffdSaveLive'] = null;
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag that cannot be dropped: the deploy waits ($out)", $isHold($out));
+    $GLOBALS['ffdSaveLive'] = false;
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag, task canceled meanwhile: it does not start ($out)", '##@GO' !== $out && !$isHold($out));
+    unset($GLOBALS['ffdSaveLive']);
+    $setHold($around(-1, 1), '0');
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag, window open: the firmware step stays ($out)", '##@GO' === $out && $has('1', '1'));
+    $setHold('', '2');
+    $GLOBALS['ffdRunning'] = 2;
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag, at the cap: the deploy starts without firmware ($out)", '##@GO' === $out && $has('0', '0'));
+
+    // FOS that read fwfirst=1 at boot says so, and is told to leave the step out.
+    $_POST['fwfirst'] = '1';
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("FOS sends fwfirst=1, the flag was dropped: ##@GO nofirmware ($out)", '##@GO nofirmware' === $out);
+    $GLOBALS['ffdLog'] = [];
+    $out = $checkIn($DEPLOY, '0', 3, false);
+    $t->check("FOS sends fwfirst=1 again after a lost answer: the same answer and no second row ($out)", '##@GO nofirmware' === $out && 0 === $rows());
+    $GLOBALS['ffdRunning'] = 0;
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("FOS sends fwfirst=1 and the flag stays: the plain answer ($out)", '##@GO' === $out);
+    unset($_POST['fwfirst']);
 
     $t->finish();
 }

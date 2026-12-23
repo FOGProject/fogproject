@@ -6988,9 +6988,11 @@ class HostManagement extends FOGPage
                 _('Time'),
                 _('State'),
                 _('Task Type'),
-                _('Image')
+                _('Image'),
+                _('Message')
             ],
             [
+                [],
                 [],
                 [],
                 [],
