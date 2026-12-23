@@ -250,7 +250,8 @@ final class RouteRead extends FOGBase
         &$classname,
         &$classman,
         $tmpcolumns,
-        &$tableID
+        &$tableID,
+        bool $managementGrid = false
     ) {
         /**
          * Any custom fields that we need removed
@@ -292,6 +293,11 @@ final class RouteRead extends FOGBase
         // The column table itself: see _gridColumns(). $tableID comes
         // back by reference because a class need not have an id column.
         $columns = self::_gridColumns($scope, $classname, $tmpcolumns, $tableID);
+        if ($managementGrid && 'host' === $classname) {
+            foreach (Host::ASSET_COLUMNS as $key => $field) {
+                $columns[] = ['db' => $field, 'dt' => $key];
+            }
+        }
         self::$HookManager->processEvent(
             'CUSTOMIZE_DT_COLUMNS',
             [
@@ -429,7 +435,8 @@ final class RouteRead extends FOGBase
         $whereItems = false,
         $inputoverride = false,
         $operator = 'AND',
-        $orderby = 'name'
+        $orderby = 'name',
+        bool $managementGrid = false
     ) {
         // First, before any nested read of the same class (#2719).
         $ownerScope = $scope->takeOwnerRead($class);
@@ -468,6 +475,9 @@ final class RouteRead extends FOGBase
             $sqlstr = $classman->getQueryStr();
             $fltrstr = $classman->getFilterStr();
             $ttlstr = $classman->getTotalStr();
+            if ($managementGrid && 'host' === $classname) {
+                [$sqlstr, $fltrstr] = Host::assetListQueries();
+            }
             $tmpcolumns = $classman->getColumns();
             if ('task' === $classname) {
                 unset($tmpcolumns['archiveGeneration']);
@@ -532,7 +542,8 @@ final class RouteRead extends FOGBase
                     $classname,
                     $classman,
                     $tmpcolumns,
-                    $tableID
+                    $tableID,
+                    $managementGrid
                 );
             }
             if ('setting' === $classname) {

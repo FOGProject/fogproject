@@ -20,6 +20,7 @@
 require __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('import-reads-exported-csv');
+FogTestHarness::fakeDb();
 
 /**
  * Reaches the two protected statics with their real signatures, so the
@@ -48,6 +49,17 @@ abstract class ImportCsvProbe extends \FOG\Base\FOGPage
     {
         $unknown = [];
         return self::parseCsvHeader($row, $tokens, false, $map, $unknown);
+    }
+
+    /**
+     * @param string $class
+     * @param array  $dbkeys
+     *
+     * @return array
+     */
+    public static function tokens($class, array $dbkeys)
+    {
+        return self::importHeaderTokens($class, $dbkeys);
     }
 }
 
@@ -93,6 +105,25 @@ $t->check(
     isset($map['primac']) && $map['primac'] === 0
 );
 $t->check('exported CSV: first cell carries no BOM', $first[0] === 'primac');
+
+/*
+ * 1b. The columns a host export really writes, against the names the importer
+ *     really reads. One unknown name makes the file import by position, and
+ *     every value lands in the wrong field (#3205, the Other Tag columns).
+ */
+$page = (new \ReflectionClass(\FOG\Pages\HostManagement::class))->newInstanceWithoutConstructor();
+$childClass = new \ReflectionProperty(\FOG\Base\FOGPage::class, 'childClass');
+$childClass->setAccessible(true);
+$childClass->setValue($page, 'Host');
+$build = new \ReflectionMethod(\FOG\Base\FOGPage::class, '_buildExportColumns');
+$build->setAccessible(true);
+$exported = array_column($build->invoke($page)[2], 'dt');
+$map = [];
+$t->check('the host export writes both Other Tags', 2 === count(array_intersect(['otherTag1', 'otherTag2'], $exported)));
+$t->check(
+    'every column a host export writes is a header name the importer reads',
+    ImportCsvProbe::header($exported, ImportCsvProbe::tokens('Host', $keys), $map) && count($exported) === count($map)
+);
 
 /*
  * 2. A file with no BOM is not shortened: the first three bytes stay.
@@ -199,6 +230,16 @@ if (getenv('FOG_TEST_DSN')) {
     rewind($oldRow);
     $r = $importImage('', rtrim((string)stream_get_contents($oldRow)), 'impeng4');
     $t->check('a headerless pre-engine image row imports as partclone, got ' . json_encode($r), 'partclone' === $r);
+    // A host row under the header a host export writes, Other Tags included.
+    $cells = ['primac' => '00:11:22:33:44:66', 'name' => 'exphost', 'kernelArgs' => 'kept', 'otherTag1' => 'A-1'];
+    $line = [];
+    foreach ($exported as $key) {
+        $line[] = $cells[$key] ?? '';
+    }
+    \FOG\Router\Route::importExportPage('host', 'import')
+        ->importText(implode(',', $exported) . "\n" . implode(',', $line) . "\n", false);
+    $got = $pdo->query("SELECT `hostKernelArgs` FROM `hosts` WHERE `hostName` = 'exphost'")->fetchColumn();
+    $t->check('a host row under the exported header imports into its own fields, got ' . json_encode($got), 'kept' === $got);
     // The WIM compression level (#3384): the same three cases.
     foreach (['' => 'max', 'fast' => 'fast', 'lzms' => null] as $cell => $want) {
         $name = 'impwim' . $cell;
