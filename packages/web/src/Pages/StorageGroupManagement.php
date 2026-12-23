@@ -453,7 +453,9 @@ class StorageGroupManagement extends FOGPage
                     ]
                 ]
             );
-            $images = $images['remitems'];
+            $images = array_map('intval', (array)$images['remitems']);
+            // Checked like an image that is added.
+            Authorization::requirePageObjectScopeMass('image', $images);
             if (count($images ?: []) > 0) {
                 $this->obj->removeImage($images);
             }

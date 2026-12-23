@@ -34,6 +34,34 @@ class IrsImageScope
     {
         return 0;
     }
+
+    public function hasListeners($event)
+    {
+        return $this->listenerCount($event) > 0;
+    }
+}
+
+/**
+ * A plugin that answers OBJECT_SCOPE_CHECK alone, so it lists no ids. It
+ * limits every account to image 950 and group 920.
+ */
+class IrsObjectScope extends IrsImageScope
+{
+    public function processEvent($event, $arguments = [])
+    {
+        $only = ['image' => 950, 'group' => 920];
+        if ('OBJECT_SCOPE_CHECK' === $event
+            && ($only[$arguments['node']] ?? $arguments['id']) !== $arguments['id']
+        ) {
+            $arguments['allowed'] = false;
+        }
+        return $this;
+    }
+
+    public function listenerCount($event)
+    {
+        return (int)('OBJECT_SCOPE_CHECK' === $event);
+    }
 }
 
 /** The master node lookup asks whether the node answers: yes. */
@@ -53,7 +81,11 @@ class IrsOnline
 /** The child calls this before the request runs. */
 function apiRouteRigHook()
 {
-    FogTestHarness::setStatic('FOGBase', 'HookManager', new IrsImageScope());
+    FogTestHarness::setStatic(
+        'FOGBase',
+        'HookManager',
+        '1' === (string)getenv('IRS_OBJECT_SCOPE') ? new IrsObjectScope() : new IrsImageScope()
+    );
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new IrsOnline());
 }
 
@@ -106,7 +138,7 @@ function irsSeed(\PDO $pdo, $stored)
         "INSERT INTO `imageGroupAssoc` (`igaID`, `igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (1, 950, 960, '1'), (2, 951, 960, '1')"
             . (null === $stored ? '' : ", (3, $stored, 961, '0')"),
         "INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`, `hostPending`) VALUES (911, 'irs-1', $image, '0'), (912, 'irs-2', $image, '0')",
-        "INSERT INTO `groups` (`groupID`, `groupName`) VALUES (920, 'irs-g')",
+        "INSERT INTO `groups` (`groupID`, `groupName`) VALUES (920, 'irs-g'), (921, 'irs-h')",
         'INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (911, 920), (912, 920)',
         'INSERT INTO `regProfiles` (`rpID`, `rpName`, `rpSlug`, `rpDesc`, `rpMask`, `rpNextNumber`, `rpImageID`)'
             . " VALUES (930, 'irs', 'irs', '', 'IRS-**', 1, $image)",
@@ -115,9 +147,9 @@ function irsSeed(\PDO $pdo, $stored)
         'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msSessClients`, `msInterface`, `msState`, `msNFSGroupID`)'
             . " VALUES (932, 'irs', 51000, " . (int)$stored . ", 2, 'lo', 1, 960)",
         "INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskImageID`) VALUES (933, 'irs', 911, 1, 5, $image)",
-        "DELETE FROM `globalSettings` WHERE `settingID` = 935",
+        'DELETE FROM `globalSettings` WHERE `settingID` IN (935, 936)',
         'INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES '
-            . "(935, 'FOG_QUICKREG_IMG_ID', '', '" . (string)$stored . "', 'x')",
+            . "(935, 'FOG_QUICKREG_IMG_ID', '', '" . (string)$stored . "', 'x'), (936, 'FOG_QUICKREG_GROUP_ASSOC', '', '0', 'x')",
     ] as $sql) {
         $pdo->exec($sql);
     }
@@ -242,10 +274,13 @@ foreach ([
         '/fog/host/join', ['ids' => [911, 912], 'imageID' => 951, 'description' => 'changed'],
         'SELECT DISTINCT `hostDesc` FROM `hosts`'
     ],
-    'group edit' => ['/fog/group/920', ['imageID' => 951, 'description' => 'changed'], 'SELECT `groupDesc` FROM `groups`'],
+    'group edit' => [
+        '/fog/group/920', ['imageID' => 951, 'description' => 'changed'],
+        'SELECT `groupDesc` FROM `groups` WHERE `groupID` = 920'
+    ],
     'group bulk edit' => [
         '/fog/group/join', ['ids' => [920], 'imageID' => 951, 'description' => 'changed'],
-        'SELECT `groupDesc` FROM `groups`'
+        'SELECT `groupDesc` FROM `groups` WHERE `groupID` = 920'
     ],
     'registration profile edit' => [
         '/fog/regprofile/930', ['imageID' => 951, 'description' => 'changed'], 'SELECT `rpDesc` FROM `regProfiles`'
@@ -286,5 +321,112 @@ foreach (['host/911', 'regprofile/930', 'scheduledtask/931', 'multicastsession/9
         in_array((int)$id, array_map('intval', (array)(json_decode($r['body'], true)['data'] ?? [])), true)
     );
 }
+
+// ------------------------------------- a plugin that judges one object only
+$object = $limited + ['IRS_OBJECT_SCOPE' => '1'];
+foreach ($cases as $what => $case) {
+    irsSeed($pdo, null);
+    $before = $one($case[3]);
+    $r = $send($case, 951, $object);
+    $got = $one($case[3]);
+    $t->check(
+        "OBJECT_SCOPE_CHECK alone, $what: an image out of scope is a 404 and writes nothing: " . $show($r, $got),
+        404 === $r['status'] && $before === $got
+    );
+    irsSeed($pdo, null);
+    $r = $send($case, 950, $object);
+    $got = $one($case[3]);
+    $t->check(
+        "OBJECT_SCOPE_CHECK alone, $what: an image in scope is accepted: " . $show($r, $got),
+        $r['status'] < 300 && str_replace('IMG', '950', $case[4]) === $got
+    );
+}
+// The value checked must be the value saved, so an id is a whole number.
+$plugins = ['API_SCOPE_WHERE' => $limited, 'OBJECT_SCOPE_CHECK alone' => $object];
+foreach ($plugins as $plugin => $env) {
+    foreach ([
+        'host edit' => ['PUT', '/fog/host/911', '{"imageID":950.9}', $hosts],
+        'group edit' => ['PUT', '/fog/group/920', '{"imageID":950.9}', $hosts],
+        'group task' => [
+            'POST', '/fog/group/920/task', '{"taskTypeID":1,"wol":0,"imageID":950.9}',
+            'SELECT `taskID` FROM `tasks` WHERE `taskID` <> 933'
+        ],
+        'image association create' => [
+            'POST', '/fog/imageassociation', '{"imageID":"950x","storagegroupID":961}',
+            'SELECT `igaID` FROM `imageGroupAssoc`'
+        ],
+    ] as $what => list($method, $uri, $body, $sql)) {
+        irsSeed($pdo, null);
+        $before = $one($sql);
+        $r = wsafeRequest(__FILE__, $db, $method, $uri, $body, $env);
+        $t->check(
+            "$plugin, $what $body: a 400 that writes nothing: " . $show($r, $one($sql)),
+            400 === $r['status']
+            && false !== strpos($r['body'], 'A referenced id must be a whole number.')
+            && $before === $one($sql)
+        );
+    }
+}
+// Another reference field, with the plugin that lists no ids.
+irsSeed($pdo, null);
+$r = wsafeRequest(__FILE__, $db, 'POST', '/fog/groupassociation', '{"hostID":911.9,"groupID":920}', $object);
+$t->check(
+    'OBJECT_SCOPE_CHECK alone, a group association with hostID 911.9 is a 400: ' . $show($r, ''),
+    400 === $r['status'] && '2' === $one('SELECT COUNT(*) FROM `groupMembers`')
+);
+
+// ----------------------------------- taking an image out of a storage group
+$row = 'SELECT CONCAT(`igaImageID`, \'/\', `igaStorageGroupID`) FROM `imageGroupAssoc` WHERE `igaID` = 3';
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (962, 'i')");
+foreach ([
+    'delete' => ['DELETE', '', ''],
+    'move to another storage group' => ['PUT', '{"storagegroupID":962}', 'IMG/962'],
+] as $what => list($method, $body, $leaves)) {
+    foreach ($plugins as $plugin => $env) {
+        irsSeed($pdo, 951);
+        $r = wsafeRequest(__FILE__, $db, $method, '/fog/imageassociation/3', $body, $env);
+        $t->check(
+            "$plugin, image association $what: an image out of scope is a 404 and stays: " . $show($r, $one($row)),
+            404 === $r['status'] && '951/961' === $one($row)
+        );
+    }
+    foreach (['an image in scope' => [950, $limited], 'a * user, any image' => [951, []]] as $who => list($image, $env)) {
+        irsSeed($pdo, $image);
+        $r = wsafeRequest(__FILE__, $db, $method, '/fog/imageassociation/3', $body, $env);
+        $t->check(
+            "image association $what: $who is accepted: " . $show($r, $one($row)),
+            $r['status'] < 300 && str_replace('IMG', (string)$image, $leaves) === $one($row)
+        );
+    }
+}
+irsSeed($pdo, 951);
+$r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/imageassociation/3', '{"imageID":950}', $limited);
+$t->check(
+    'image association: an image out of scope is not replaced: ' . $show($r, $one($row)),
+    404 === $r['status'] && '951/961' === $one($row)
+);
+
+// ------------------------------------------- the quick registration group
+$row = 'SELECT CONCAT(`settingValue`, \'/\', `settingDesc`) FROM `globalSettings` WHERE `settingID` = 936';
+foreach ([
+    'a group out of scope' => ['0', '{"value":921}', $object, 404, '0/'],
+    'a group in scope' => ['0', '{"value":920}', $object, 200, '920/'],
+    'a * user, any group' => ['0', '{"value":921}', ['IRS_OBJECT_SCOPE' => '1'], 200, '921/'],
+    'the stored group sent back' => ['921', '{"value":921,"description":"changed"}', $object, 200, '921/changed'],
+    'no group' => ['921', '{"value":0}', $object, 200, '0/'],
+    'a value that is not a whole number' => ['0', '{"value":920.9}', $object, 400, '0/'],
+] as $what => list($stored, $body, $env, $status, $leaves)) {
+    irsSeed($pdo, null);
+    $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '$stored' WHERE `settingID` = 936");
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/setting/936', $body, $env);
+    $t->check(
+        "quick registration group setting, $what: " . $show($r, $one($row)),
+        $status === $r['status'] && $leaves === $one($row)
+    );
+}
+irsSeed($pdo, null);
+$pdo->exec("UPDATE `globalSettings` SET `settingValue` = '921' WHERE `settingID` = 936");
+$r = wsafeRequest(__FILE__, $db, 'GET', '/fog/setting/936', '', $object);
+$t->check("quick registration group setting: stays readable: {$r['status']}", 200 === $r['status']);
 
 $t->finish();

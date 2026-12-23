@@ -19,10 +19,12 @@
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
+use FOG\Pages\FOGConfigurationPage;
 use FOG\Pages\GroupManagement;
 use FOG\Pages\HostManagement;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\RegProfileManagement;
+use FOG\Pages\RemoteServerManagement;
 use FOG\Pages\StorageGroupManagement;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -52,7 +54,24 @@ class IrpImageScope
 
     public function hasListeners($event)
     {
-        return false;
+        return $this->listenerCount($event) > 0;
+    }
+}
+
+/** A plugin that answers OBJECT_SCOPE_CHECK alone, with the same limit. */
+class IrpObjectScope extends IrpImageScope
+{
+    public function processEvent($event, $arguments = [])
+    {
+        if ('OBJECT_SCOPE_CHECK' === $event && 'image' === $arguments['node'] && 1 !== $arguments['id']) {
+            $arguments['allowed'] = false;
+        }
+        return $this;
+    }
+
+    public function listenerCount($event)
+    {
+        return (int)('OBJECT_SCOPE_CHECK' === $event);
     }
 }
 
@@ -69,7 +88,9 @@ class IrpOnline
  * One post to one page method, in the child process.
  *
  * @param string $database the scratch database
- * @param array  $case     node, tab, method, type, id, perms, post
+ * @param array  $case     node, tab, method, type, id, perms, post; object
+ *                         for the plugin that lists no ids; args to call a
+ *                         method that returns markup
  *
  * @return void prints 'IRP:' and the answer as JSON
  */
@@ -87,7 +108,11 @@ function irpChild($database, array $case)
     $pdo->exec("SET SESSION sql_mode = ''");
     efdBind($pdo, $database);
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => $case['perms']]);
-    FogTestHarness::setStatic('FOGBase', 'HookManager', new IrpImageScope());
+    FogTestHarness::setStatic(
+        'FOGBase',
+        'HookManager',
+        empty($case['object']) ? new IrpImageScope() : new IrpObjectScope()
+    );
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new IrpOnline());
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
     FogTestHarness::setStatic('FOGBase', 'Host', new \FOG\Items\Host());
@@ -123,12 +148,33 @@ function irpChild($database, array $case)
                 use EfdPageStub;
             };
         },
+        'about' => static function () {
+            return new class extends FOGConfigurationPage {
+                use EfdPageStub;
+            };
+        },
+        'remoteserver' => static function () {
+            // This page answers inside its own catch of \Exception, so the
+            // stub ends the child instead of throwing.
+            return new class extends RemoteServerManagement {
+                public static function checkAuthAndCSRF()
+                {
+                }
+                protected static function jsonSend($code, $body)
+                {
+                    http_response_code((int)$code);
+                    echo $body;
+                    exit(0);
+                }
+            };
+        },
     ];
     efdRequest($case['node'], $case['tab'], $case['post']);
     $GLOBALS['filter_input_array_fixture'] = $case['post'];
     // The router calls <sub>Post() for a POST.
     $GLOBALS['sub'] = (string)preg_replace('/(Multi)?Post$/', '', $case['method']);
     $GLOBALS['type'] = $case['type'];
+    $GLOBALS['id'] = $case['id'];
     if ($case['id'] < 1) {
         unset($GLOBALS['id']);
     }
@@ -139,6 +185,14 @@ function irpChild($database, array $case)
         $out = (string)ob_get_clean();
         echo 'IRP:' . json_encode(['status' => (int)http_response_code(), 'body' => $out]);
     });
+    if (isset($case['args'])) {
+        http_response_code(200);
+        // The class that declares it: a private method is not inherited.
+        $method = new \ReflectionMethod(get_parent_class($page), $case['method']);
+        $method->setAccessible(true);
+        echo $method->invokeArgs($page, $case['args']);
+        return;
+    }
     try {
         $page->{$case['method']}();
     } catch (EfdSent $e) {
@@ -182,6 +236,7 @@ function irpSeed(\PDO $pdo, $stored)
     foreach ([
         'images', 'imageGroupAssoc', 'hosts', 'hostMAC', 'groups', 'groupMembers', 'nfsGroups', 'nfsGroupMembers',
         'regProfiles', 'pxeMenu', 'tasks', 'scheduledTasks', 'multicastSessions', 'multicastSessionsAssoc',
+        'remoteServers', 'remoteImages', 'globalSettings',
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -199,6 +254,11 @@ function irpSeed(\PDO $pdo, $stored)
         'INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 1), (2, 1)',
         'INSERT INTO `regProfiles` (`rpID`, `rpName`, `rpSlug`, `rpDesc`, `rpMask`, `rpNextNumber`, `rpImageID`)'
             . " VALUES (1, 'irp', 'irp', 'd', 'IRP-**', 1, $image)",
+        "INSERT INTO `remoteServers` (`rsID`, `rsName`, `rsURL`) VALUES (1, 'irp', 'https://src.example.test/fog')",
+        'INSERT INTO `remoteImages` (`riID`, `riRemoteServerID`, `riRemoteImageID`, `riRemoteName`, `riLocalImageID`, `riState`)'
+            . " VALUES (1, 1, 11, 'irp-a', 1, 'idle'), (2, 1, 12, 'irp-b', 2, 'idle')",
+        'INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`)'
+            . " VALUES (1, 'FOG_QUICKREG_IMG_ID', '', '" . (string)$stored . "', 'x')",
     ] as $sql) {
         $pdo->exec($sql);
     }
@@ -228,7 +288,7 @@ $post = static function (array $case, $image, array $perms) use ($database) {
     return !empty($answer['status']) ? $answer : ['status' => 0, 'body' => substr($out . $err, -600)];
 };
 
-$limited = ['host.*', 'group.*', 'image.*', 'task.*', 'tasktype.*', 'regprofile.*', 'storagegroup.*'];
+$limited = ['host.*', 'group.*', 'image.*', 'task.*', 'tasktype.*', 'regprofile.*', 'storagegroup.*', 'settings.*', 'remoteserver.*'];
 $hosts = 'SELECT `hostImage` FROM `hosts` WHERE `hostID` IN (1, 2) ORDER BY `hostID`';
 $tasks = 'SELECT `taskImageID` FROM `tasks`';
 $sessions = 'SELECT `msImage` FROM `multicastSessions`';
@@ -249,6 +309,13 @@ $cases = [
     'group multicast' => [
         ['node' => 'group', 'method' => 'deployPost', 'id' => 1, 'type' => 8, 'post' => ['scheduleType' => 'instant', 'image' => 'IMG']],
         $sessions, 'IMG'
+    ],
+    'group deploy, scheduled' => [
+        [
+            'node' => 'group', 'method' => 'deployPost', 'id' => 1,
+            'post' => ['scheduleType' => 'single', 'scheduleSingleTime' => '2099-01-01 00:00:00', 'image' => 'IMG'],
+        ],
+        'SELECT `stImageID` FROM `scheduledTasks`', 'IMG'
     ],
     'host list multicast' => [
         ['node' => 'host', 'method' => 'deployMultiPost', 'type' => 8, 'post' => ['hosts' => ['1', '2'], 'image' => 'IMG']],
@@ -353,5 +420,114 @@ $r = $post(
 );
 $got = $one('SELECT COALESCE(`hostImage`, 0) FROM `hosts` WHERE `hostID` = 1');
 $t->check("host General tab: no image is accepted: {$r['status']}, '$got' {$r['body']}", 202 === $r['status'] && '0' === $got);
+
+// A plugin that answers OBJECT_SCOPE_CHECK alone refuses the same posts.
+foreach ($cases as $what => list($case, $sql, $leaves)) {
+    foreach ([2 => 403, 1 => 0] as $image => $refused) {
+        irpSeed($pdo, null);
+        $before = $one($sql);
+        $r = $post(['object' => 1] + $case, $image, $limited);
+        $got = $one($sql);
+        $t->check(
+            "OBJECT_SCOPE_CHECK alone, $what, image $image: {$r['status']}, stored '$got' " . substr($r['body'], 0, 300),
+            $refused
+                ? $refused === $r['status'] && $before === $got
+                : $r['status'] >= 200 && $r['status'] < 300 && str_replace('IMG', '1', $leaves) === $got
+        );
+    }
+}
+
+// Taking images out of a storage group.
+$case = [
+    'node' => 'storagegroup', 'method' => 'editPost', 'tab' => 'storagegroup-image', 'id' => 2,
+    'post' => ['confirmdel' => '1', 'remitems' => ['IMG']],
+];
+$row = 'SELECT `igaImageID` FROM `imageGroupAssoc` WHERE `igaStorageGroupID` = 2 ORDER BY `igaImageID`';
+foreach ([
+    'an image out of scope' => [2, $limited, 403, '1,2'],
+    'an image in scope' => [1, $limited, 202, '2'],
+    'a * user, any image' => [2, ['*'], 202, '1'],
+] as $who => list($image, $perms, $status, $leaves)) {
+    irpSeed($pdo, null);
+    $r = $post($case, $image, $perms);
+    $t->check(
+        "storage group, remove images, $who: {$r['status']}, left '{$one($row)}' " . substr($r['body'], 0, 300),
+        $status === $r['status'] && $leaves === $one($row)
+    );
+}
+
+// The actions on a linked image. An accepted accept is a 409 here: the image
+// has no verified file list.
+$row = 'SELECT CONCAT_WS(\'/\', `riID`, `riAuto`, `riPullRequested`, `riState`) FROM `remoteImages` ORDER BY `riID`';
+foreach (['pullnowPost' => 202, 'setautoPost' => 202, 'acceptPost' => 409, 'unlinkPost' => 202] as $method => $status) {
+    foreach ([
+        'an image out of scope' => [2, $limited, 403],
+        'an image in scope' => [1, $limited, $status],
+        'a * user, any image' => [2, ['*'], $status],
+    ] as $who => list($link, $perms, $expected)) {
+        irpSeed($pdo, null);
+        if ('acceptPost' === $method) {
+            $pdo->exec("UPDATE `remoteImages` SET `riState` = 'conflict'");
+        }
+        $before = $one($row);
+        $r = $post(
+            ['node' => 'remoteserver', 'method' => $method, 'post' => ['link' => 'IMG', 'auto' => '1']],
+            $link,
+            $perms
+        );
+        $t->check(
+            "linked image, $method, $who: {$r['status']}, '{$one($row)}' " . substr($r['body'], 0, 300),
+            $expected === $r['status'] && (202 === $expected) === ($before !== $one($row))
+        );
+    }
+}
+
+// A form keeps a stored image the user may not see, and does not name it.
+$setting = [
+    'settingID' => 1, 'settingKey' => 'FOG_QUICKREG_IMG_ID', 'settingValue' => 'IMG', 'settingCategory' => 'x',
+    'settingDesc' => '',
+];
+foreach ([
+    'host General tab' => ['node' => 'host', 'method' => 'hostGeneral', 'tab' => 'host-general', 'id' => 1, 'args' => [], 'post' => []],
+    'registration profile' => [
+        'node' => 'regprofile', 'method' => 'regprofileGeneral', 'tab' => 'regprofile-general', 'id' => 1, 'args' => [], 'post' => [],
+    ],
+    'quick registration image setting' => [
+        'node' => 'about', 'method' => '_renderSettingInput', 'args' => [$setting, [], [], true], 'post' => [],
+    ],
+] as $what => $case) {
+    foreach ([
+        'an image out of scope' => [2, $limited, 'Image 2 (not visible to you)', false],
+        'an image in scope' => [1, $limited, 'irp-mine - (1)', false],
+        'a * user, any image' => [2, ['*'], null, true],
+    ] as $who => list($image, $perms, $text, $named)) {
+        irpSeed($pdo, $image);
+        $r = $post($case, $image, $perms);
+        preg_match('/<option value="(\d+)" selected[^>]*>([^<]*)</', $r['body'], $m);
+        $t->check(
+            "$what form, $who stays selected: " . json_encode(array_slice($m, 1)) . ' ' . (200 === $r['status'] ? '' : $r['body']),
+            (string)$image === ($m[1] ?? '')
+            && (null === $text || $text === $m[2])
+            && ($named || false === strpos($r['body'], 'irp-other'))
+        );
+    }
+}
+// No stored image: nothing is selected.
+irpSeed($pdo, null);
+$r = $post(
+    ['node' => 'host', 'method' => 'hostGeneral', 'tab' => 'host-general', 'id' => 1, 'args' => [], 'post' => []],
+    0,
+    $limited
+);
+$t->check('host General tab form: no image, no added option', 200 === $r['status'] && false === strpos($r['body'], 'not visible'));
+
+// The settings page accepts the stored image it rendered.
+irpSeed($pdo, 2);
+$r = $post(['node' => 'about', 'method' => 'settingsPost', 'post' => ['1' => 'IMG']], 2, $limited);
+$got = $one('SELECT `settingValue` FROM `globalSettings` WHERE `settingID` = 1');
+$t->check(
+    "settings page, the stored image: {$r['status']}, '$got' " . substr($r['body'], 0, 300),
+    202 === $r['status'] && '2' === $got
+);
 
 $t->finish();

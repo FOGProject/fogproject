@@ -3020,6 +3020,26 @@ class Authorization extends FOGBase
         return self::_isUnrestricted($userID);
     }
     /**
+     * Can objectInScope() refuse this user an object of the node?
+     *
+     * scopedObjectIDs() is null for a plugin that answers OBJECT_SCOPE_CHECK
+     * alone: it lists no ids, but it can still refuse one object.
+     *
+     * @param string   $node   the node of the object
+     * @param int|null $userID the acting user (defaults to current)
+     *
+     * @return bool
+     */
+    public static function mayRefuseObject($node, $userID = null)
+    {
+        if (self::_isUnrestricted($userID) || self::_hasNoPrincipal($userID)) {
+            return false;
+        }
+        return null !== self::scopedObjectIDs($node, $userID)
+            || (self::$HookManager
+            && self::$HookManager->hasListeners('OBJECT_SCOPE_CHECK'));
+    }
+    /**
      * Is a specific object within the acting user's object scope?
      *
      * Object scope is a boundary layered on top of the verb permission:

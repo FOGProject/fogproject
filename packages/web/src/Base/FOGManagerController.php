@@ -13,6 +13,7 @@
 
 namespace FOG\Base;
 
+use FOG\Auth\Authorization;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
@@ -2645,6 +2646,7 @@ abstract class FOGManagerController extends FOGBase
         } else {
             $Items = Route::getList($this->childClass);
         }
+        $listed = [];
         foreach ($Items as &$Item) {
             // A disabled item is not offered, except the one that is
             // selected now. Dropping it would render "Please select" (an
@@ -2685,7 +2687,24 @@ abstract class FOGManagerController extends FOGBase
                     $Item->name . ' - (' . $Item->id . ')'
                 )
                 . '</option>';
+            $listed[(string)$Item->{$useKey}] = true;
             unset($Item);
+        }
+        // An image the user may not see stays selected, as a disabled item
+        // does above: without an option the form would post an empty value and
+        // a save would clear the stored id. The text names only the id.
+        if (
+            'image' === strtolower($this->childClass)
+            && 'id' === $useKey
+            && is_numeric($matchID)
+            && !isset($listed[(string)(int)$matchID])
+            && !Authorization::objectInScope('image', $matchID)
+        ) {
+            $hidden = \Initiator::e(
+                sprintf(_('Image %d (not visible to you)'), $matchID)
+            );
+            echo '<option value="' . (int)$matchID . '" selected'
+                . ' data-label="' . $hidden . '">' . $hidden . '</option>';
         }
         $objOpts = ob_get_clean();
         $objOpts = trim($objOpts);

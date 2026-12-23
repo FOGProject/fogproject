@@ -283,8 +283,9 @@ class Route extends FOGBase
      * with a hostID is covered too. Four classes need more than the name, and
      * _referenceNode() handles them: ScheduledTask's hostID holds a group id
      * for a group task, AgentWake keeps host ids in targetID and senderID,
-     * MulticastSession keeps an image id in image, and the setting
-     * FOG_QUICKREG_IMG_ID keeps one in value.
+     * MulticastSession keeps an image id in image, and the settings
+     * FOG_QUICKREG_IMG_ID and FOG_QUICKREG_GROUP_ASSOC keep an image and a
+     * group id in value.
      *
      * Core does not scope images; a plugin can. An image is what a row uses,
      * not its owner, so it is judged only when a body names it. It never
@@ -2697,7 +2698,8 @@ class Route extends FOGBase
      */
     private static function _assertReadRowInScope($class, $classname, $classVars, $write = false)
     {
-        if (SiteScope::isScopedNode($classname)) {
+        // A setting belongs to the server, not to the object it names.
+        if (SiteScope::isScopedNode($classname) || 'setting' === $classname) {
             return;
         }
         $owners = [];
@@ -11631,10 +11633,10 @@ class Route extends FOGBase
         // The column of the name compares without case.
         if ('setting' === $classname && 'value' === $key) {
             $name = null !== $class ? $class->get('name') : ($vars->name ?? '');
-            return is_scalar($name)
-                && 0 === strcasecmp(trim((string)$name), 'FOG_QUICKREG_IMG_ID')
-                ? 'image'
-                : null;
+            return [
+                'FOG_QUICKREG_IMG_ID' => 'image',
+                'FOG_QUICKREG_GROUP_ASSOC' => 'group',
+            ][is_scalar($name) ? strtoupper(trim((string)$name)) : ''] ?? null;
         }
         if (!isset(self::REFERENCE_SCOPE_FIELDS[$key])) {
             return null;
@@ -11675,10 +11677,10 @@ class Route extends FOGBase
             // A caller whose scope is bounded must send a whole number: the
             // check casts to int, and a value such as 5.9 or an array would
             // be checked as one id and stored as another. A caller with no
-            // bound (scopedObjectIDs() null) keeps the old behavior, so an
+            // bound (mayRefuseObject() false) keeps the old behavior, so an
             // admin or a site-less install sees no change.
             if (!self::_isWholeId($id)
-                && null !== Authorization::scopedObjectIDs($node)
+                && Authorization::mayRefuseObject($node)
             ) {
                 throw new \Exception(
                     _('A referenced id must be a whole number.'),
@@ -11766,6 +11768,18 @@ class Route extends FOGBase
     {
         // A change to a row of a host out of scope is refused (#2708).
         self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
+        // A new image or storage group takes the stored image out of its
+        // group, so that image is checked as for a delete of the row.
+        if ('imageassociation' === $classname) {
+            foreach (['imageID', 'storagegroupID'] as $key) {
+                if (isset($vars->$key)
+                    && !(is_scalar($vars->$key)
+                    && (string)$vars->$key === (string)$class->get($key))
+                ) {
+                    self::_assertReferencesInScope('image', [$class->get('imageID')]);
+                }
+            }
+        }
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
@@ -13745,6 +13759,10 @@ class Route extends FOGBase
             'host',
             self::_rowHosts($classname, $classVars, $row)
         );
+        // The delete takes the image out of its storage group.
+        if ('imageassociation' === $classname) {
+            self::_assertReferencesInScope('image', [$row->get('imageID')]);
+        }
         if (self::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(self::GRANT_CLASS_FIELDS[$classname][1]);
             if ($groupID > 0) {
