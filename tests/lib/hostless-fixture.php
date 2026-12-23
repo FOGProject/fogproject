@@ -161,6 +161,18 @@ function hostlessResponder(array &$tasks, array &$seen)
         ) {
             return $tasks[(int)$params[':id']] ?? [];
         }
+        // Image::load(): a landing reads the image again (#3532). The task
+        // row holds the joined image.
+        if (0 === strpos($sql, 'SELECT `images`.*')
+            && false !== strpos($sql, 'WHERE `imageID`=:id')
+        ) {
+            foreach ($tasks as $row) {
+                if ((int)($row['imageID'] ?? 0) === (int)$params[':id']) {
+                    return $row;
+                }
+            }
+            return [];
+        }
         // TaskType::load(): isImagingTask() reads the id, so the row has to
         // exist for `new TaskType($id)` to be a deploy at all.
         if (false !== strpos($sql, 'FROM `taskTypes`')
