@@ -1030,7 +1030,7 @@ $pdo->exec('DELETE FROM `sites` WHERE `siteID` IN (5, 6, 7)');
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab2'");
 
 // Test: each check is a line with a level. A view holder may run it: it
-// writes nothing here and only reads on the source.
+// writes only the contact status here and only reads on the source.
 $levels = function (array $body): array {
     return array_column((array)($body['data'] ?? []), 'level');
 };
@@ -1040,14 +1040,24 @@ $texts = function (array $body): string {
 $setPerms(['remoteserver.view']);
 RspPage::$pin = RSP_PIN_A;
 $snapshot = function () use ($pdo, $server): array {
-    $out = ['row' => $server(9)];
+    $row = $server(9);
+    unset($row['rsLastContact'], $row['rsUnreachableSince'], $row['rsLastError']);
+    $out = ['row' => $row];
     foreach (['remoteServers', 'remoteImages', 'groups', 'hosts', 'globalSettings'] as $table) {
         $out[$table] = (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
     }
     return $out;
 };
 $before = $snapshot();
+$oldStatus = "UPDATE `remoteServers` SET `rsLastContact` = '2026-02-02 02:02:02',"
+    . " `rsUnreachableSince` = '2026-02-02 03:03:03', `rsLastError` = 'http_403' WHERE `rsID` = 9";
+$pdo->exec($oldStatus);
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$row = $server(9);
+$t->check(
+    'test: a source that accepts the token clears an old error and sets the last contact (#3451)',
+    '' === (string)$row['rsLastError'] && null === $row['rsUnreachableSince'] && '2026-02-02 02:02:02' < (string)$row['rsLastContact']
+);
 $t->check(
     'test: a ready server passes every check, ' . $texts($body),
     200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
@@ -1071,7 +1081,7 @@ $t->check(
     && false !== strpos((string)($countCheck['fix'] ?? ''), 'site')
     && RSP_URL . '/management/index.php?node=user&sub=list' === ($countCheck['link'] ?? '')
 );
-$t->check('test: it changes nothing here: the server row and the counts of the tables a pull writes', $before === $snapshot());
+$t->check('test: it changes nothing else here: the server row and the counts of the tables a pull writes', $before === $snapshot());
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
@@ -1087,7 +1097,13 @@ $t->check(
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
 $seen->reset();
+$pdo->exec($oldStatus);
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$row = $server(9);
+$t->check(
+    'test: a source that is not reached keeps the old status',
+    'http_403' === (string)$row['rsLastError'] && '2026-02-02 03:03:03' === (string)$row['rsUnreachableSince']
+);
 $bearers = array_filter(array_column($seen->all(), 'bearer'));
 $t->check(
     'test: a changed pin fails, and the token is not sent to that key',
