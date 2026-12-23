@@ -2213,6 +2213,13 @@ $.deleteSelected = function(table, cb, opts) {
   if (!opts.confirmed) {
     $.confirmDelete(numItems, function(err) {
       if (err) {
+        // The dialog also closes after a confirmed delete, or while its
+        // request runs. The request tells the page the result, so this close
+        // is not a failure, and it does not turn the buttons on again (#3529).
+        if (opts.confirmed) {
+          $(opts.modal || deleteConfirmModal).removeData('fogReenableOnHide');
+          return;
+        }
         if (cb && typeof(cb) === 'function') {
           cb(err);
         }
@@ -7812,11 +7819,24 @@ function reinitialize() {
               // this page refreshes after a write. The API token pane calls
               // table.ajax.reload() instead, but that is a DataTable and
               // this pane deliberately is not.
+              //
+              // The hash brings the page back to this tab (#3529).
+              var pane = $('.fog-bootfile-keep').closest('.tab-pane').attr('id');
+              if (pane) {
+                history.replaceState(history.state, '', '#' + pane);
+              }
               location.reload();
             }
           }
       );
     };
+
+    // After a reload by post(): show the Local files tab again, once.
+    var $pane = $('.fog-bootfile-keep').closest('.tab-pane');
+    if ($pane.length && location.hash === '#' + $pane.attr('id')) {
+      $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
 
     $(document)
       .off('click.fogBootFileAct')

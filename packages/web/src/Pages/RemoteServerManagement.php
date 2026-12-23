@@ -2949,6 +2949,12 @@ class RemoteServerManagement extends FOGPage
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
+        if ($checkGroup && $groupID < 1) {
+            throw new \Exception(
+                _('Choose a storage group to pull into.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
         if ($checkGroup && null === RemotePull::localMaster($groupID)) {
             throw new \Exception(
                 _('The master node of this storage group is not on this machine.'),

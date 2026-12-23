@@ -354,6 +354,12 @@ list($status) = $call('addserverPost', ['name' => 'src', 'url' => 'https://127.0
 $t->check('add: a loopback address is refused', 400 === $status && 0 === $count('remoteServers'));
 list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 2]);
 $t->check('add: a group whose master is not on this machine is refused', 409 === $status && 0 === $count('remoteServers'));
+list($status, $body) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => '']);
+$t->check(
+    'add: with no storage group, the message names the storage group (#3529)',
+    400 === $status && 0 === $count('remoteServers')
+    && false !== strpos((string)json_encode($body), 'Choose a storage group')
+);
 RspPage::$pin = '';
 list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 1]);
 $t->check('add: a source whose key cannot be read is refused, nothing saved', 502 === $status && 0 === $count('remoteServers'));

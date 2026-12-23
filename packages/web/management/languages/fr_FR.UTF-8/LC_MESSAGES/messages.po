@@ -3275,6 +3275,10 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "État du canal sécurisé inconnu"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "L'importation a échoué !"
@@ -3546,6 +3550,10 @@ msgstr "Téléchargements disponibles"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "%s n'a pas pu être supprimé."
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "En attente de redémarrage"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -5984,6 +5992,10 @@ msgstr "Suppression du fichier distant"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Certificat en cours d'utilisation"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Supprimer la sélection"
 
 msgid "Deliveries"
 msgstr ""
@@ -9045,6 +9057,10 @@ msgstr ""
 msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
+#, fuzzy
+msgid "Image Archive"
+msgstr "Architecture d'image"
+
 msgid "Image Associated"
 msgstr "Image associée"
 
@@ -9110,6 +9126,10 @@ msgstr "Image protégée"
 
 msgid "Image Replicate"
 msgstr "Répliquer l'image"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Historique des images"
 
 msgid "Image Size"
 msgstr "Taille de l'image"
@@ -13903,6 +13923,9 @@ msgstr "Version figée – chaque hôte utilise FOG_AGENT_DESIRED_VERSION"
 msgid "Placement"
 msgstr "Emplacement"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Emplacement"
@@ -14768,8 +14791,15 @@ msgstr "Supprimer la sélection"
 msgid "Recommended line:"
 msgstr "recommandé"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
 msgstr "Enregistrement introuvable"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Enregistré par"
 
 msgid "Recorded By"
 msgstr "Enregistré par"
@@ -15455,6 +15485,10 @@ msgstr "Supprimer la sélection"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "État du canal sécurisé inconnu"
 
 #, fuzzy
 msgid "Restore this version"
@@ -26498,9 +26532,6 @@ msgstr[1] "Problème"
 
 #~ msgid "Image Association"
 #~ msgstr "Association d'image"
-
-#~ msgid "Image History"
-#~ msgstr "Historique des images"
 
 #~ msgid "Image Replicator"
 #~ msgstr "Service de réplication des images"
