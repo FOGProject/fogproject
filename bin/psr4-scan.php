@@ -155,6 +155,9 @@ const TABLE = [
     'ImagePullSource' => 'Service',
     'ImagePullNodeSource' => 'Service',
     'ImagePullRemoteSource' => 'Service',
+    // The receive budget belongs to the image-pull service that shares it
+    // across a peer's requests.
+    'ImagePullRateLimit' => 'Service',
     'RemotePull' => 'Service',
     // The overview reads a join across remote sync tables without a model table.
     'BackgroundOperationOverview' => 'Util',
