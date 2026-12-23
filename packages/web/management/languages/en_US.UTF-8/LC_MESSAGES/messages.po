@@ -20836,6 +20836,10 @@ msgstr ""
 msgid "These identities can sign in to this FOG account."
 msgstr ""
 
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
