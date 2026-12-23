@@ -2799,6 +2799,10 @@ msgid "Approve Pending Hosts"
 msgstr "Host in sospeso"
 
 #, fuzzy
+msgid "Approve Pending MACs"
+msgstr "Host in sospeso"
+
+#, fuzzy
 msgid "Approve all matching"
 msgstr "Approva"
 
@@ -2837,6 +2841,10 @@ msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "Approvare MAC selezionati"
 
 #, fuzzy
 msgid "Approving the selected pending hosts."

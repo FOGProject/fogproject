@@ -2664,6 +2664,10 @@ msgstr "保留中のエージェントを承認"
 msgid "Approve Pending Hosts"
 msgstr "保留中のホストを承認"
 
+#, fuzzy
+msgid "Approve Pending MACs"
+msgstr "保留中のエージェントを承認"
+
 msgid "Approve all matching"
 msgstr "一致する項目をすべて承認"
 
@@ -2698,6 +2702,10 @@ msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "選択した保留中のホストを承認しています。"
 
 msgid "Approving the selected pending hosts."
 msgstr "選択した保留中のホストを承認しています。"
