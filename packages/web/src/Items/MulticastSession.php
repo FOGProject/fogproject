@@ -343,8 +343,8 @@ class MulticastSession extends FOGController
      * The site of a session whose creator names none (#3535). A user who is
      * limited to sites never makes a session of all sites this way.
      *
-     * @throws \Exception 400 when they have no site or several, or when their
-     *                    sites cannot be read
+     * @throws \Exception 400 when they have no site or several; with no code
+     *                    when their sites cannot be read
      *
      * @return int|null Null for all sites: no site limit applies.
      */
@@ -2495,7 +2495,8 @@ class MulticastSession extends FOGController
     }
     /**
      * The site of the session that retries hosts of this one (#3535): this
-     * session's, when every retried host may join it.
+     * session's, when it has one and every retried host may join it. If not,
+     * the site the hosts share.
      *
      * @param int[] $hostIDs The retried hosts.
      *
@@ -2514,7 +2515,7 @@ class MulticastSession extends FOGController
         }
         $byHost = self::hostSites($hostIDs);
         foreach ($byHost as $sites) {
-            if ($site && $sites && !in_array($site, $sites, true)) {
+            if ($sites && !in_array($site, $sites, true)) {
                 return self::siteForHosts($hostIDs, $byHost);
             }
         }

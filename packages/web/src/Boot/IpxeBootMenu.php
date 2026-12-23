@@ -2217,7 +2217,8 @@ class IpxeBootMenu extends BootMenuBase
      * Host::createImagePackage() joins by name inside the host's own storage
      * group. That is not always the session this menu found or showed, so
      * every joinable session with the name is checked. A session whose image
-     * is gone (id 0) has no image to scope and is not refused.
+     * is gone (id 0) has no image to scope and is not refused. A session that
+     * does not take the host is skipped: the join never picks it (#3535).
      *
      * @param string   $name   the session name the join uses
      * @param int|null $userID the signed-in account; null skips the check
@@ -2242,7 +2243,11 @@ class IpxeBootMenu extends BootMenuBase
             ]
         );
         $imageIDs = [$image];
+        $hostID = (int)self::$Host->get('id');
         foreach ((array)$Sessions as $Session) {
+            if ($hostID && !MulticastSession::acceptsHost((int)$Session->id, $hostID)) {
+                continue;
+            }
             $imageIDs[] = (int)(new MulticastSession($Session->id))
                 ->getImage()
                 ->get('id');

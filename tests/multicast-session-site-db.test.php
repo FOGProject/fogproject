@@ -388,7 +388,8 @@ $retried = static function (array $hosts) use ($pdo, $child, $db) {
 foreach ([
     'the site of the parent, when each host may join it' => [901, [915, 914], 901],
     'the site of the hosts, when one is of another site' => [901, [913, 914], 902],
-    'all sites, as the parent' => [null, [912, 914], 'all'],
+    'the site of the hosts, when the parent is for all sites' => [null, [912, 914], 901],
+    'all sites, when the hosts share none' => [null, [912, 913], 'all'],
 ] as $what => list($site, $hosts, $want)) {
     $retryWorld($site, $hosts);
     list($got, $out) = $retried($hosts);
