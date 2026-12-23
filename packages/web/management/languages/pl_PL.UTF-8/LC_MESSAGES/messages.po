@@ -59,6 +59,13 @@ msgstr "%s nie jest prawidłowym adresem IP ani zakresem CIDR."
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$d file cannot be copied to %2$s"
+msgid_plural "%1$d files cannot be copied to %2$s"
+msgstr[0] "Nie można usunąć %s."
+msgstr[1] "Nie można usunąć %s."
+msgstr[2] "Nie można usunąć %s."
+
 #, php-format
 msgid "%1$d file could not be hashed. It is unreadable, or it changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again."
 msgid_plural "%1$d files could not be hashed. They are unreadable, or they changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again."
@@ -69,6 +76,13 @@ msgstr[2] ""
 #, php-format
 msgid "%1$d file not yet confirmed by a full hash on %2$s"
 msgid_plural "%1$d files not yet confirmed by a full hash on %2$s"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#, php-format
+msgid "%1$d file on this node could not be read, so it is not copied to %2$s"
+msgid_plural "%1$d files on this node could not be read, so they are not copied to %2$s"
 msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
@@ -255,11 +269,23 @@ msgid "%1$s: %2$s on %3$s"
 msgstr "%1$s: %2$s na %3$s"
 
 #, php-format
+msgid "%1$s: FTP cannot carry the name %2$s, so the file is not copied"
+msgstr ""
+
+#, php-format
 msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
 msgstr ""
 
 #, php-format
 msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
+msgstr ""
+
+#, php-format
+msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied on %2$s in this pass: %3$s"
 msgstr ""
 
 #, php-format
@@ -296,6 +322,14 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: the source or a pending capture changed; not copying to %2$s now"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the storage account cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the transfer leaves out %2$s; a copy on %3$s stays as it is"
 msgstr ""
 
 #, php-format
@@ -1263,6 +1297,10 @@ msgstr "Nazwa klasy musi być łańcuchem znaków"
 #, fuzzy
 msgid "A parameter was sent more than once."
 msgstr "Jedna z pozycji menu występuje na liście więcej niż raz."
+
+#, fuzzy
+msgid "A part of the folder on this node could not be read"
+msgstr "Nie udało się skontaktować z dostawcą tożsamości"
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -3528,6 +3566,10 @@ msgstr ""
 
 #, php-format
 msgid "Cannot page by %s with a cursor: the column is an enum."
+msgstr ""
+
+#, php-format
+msgid "Cannot read %s, so it is not listed."
 msgstr ""
 
 #, fuzzy
@@ -19101,6 +19143,10 @@ msgstr "Nie udało się odczytać archiwum."
 msgid "The target must be a host record on this page, or the name of the FOG server. dnsmasq answers an alias only for a name it holds itself."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The target of the symlink %s cannot be read."
+msgstr "Plik lub ścieżka są niedostępne"
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
 
@@ -22508,6 +22554,9 @@ msgstr "jest otwarty"
 
 msgid "is there one enabled"
 msgstr "czy jest włączony"
+
+msgid "it is not known which files the storage account can read on this node"
+msgstr ""
 
 msgid "item"
 msgstr "element"
