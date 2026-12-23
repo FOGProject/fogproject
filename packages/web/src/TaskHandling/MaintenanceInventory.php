@@ -205,7 +205,13 @@ final class MaintenanceInventory extends FOGBase
             && in_array('taskmaintenanceresult', DatabaseManager::tableColumns('tasks'), true);
     }
 
-    /** A native PXE boot for the reserved MAC can get only readback authority. */
+    /**
+     * A native PXE boot for the reserved MAC can get only readback authority.
+     *
+     * A canceled task does not boot into readback: Cancel is the way out for a
+     * computer whose readback can never succeed. Its reservation stays until
+     * the deadline.
+     */
     public static function resume(Host $host, string $mac): ?string
     {
         if (NodeWrites::active() || !self::hasRecoverySchema() || !$host->isMaintenanceOnly()
@@ -221,13 +227,15 @@ final class MaintenanceInventory extends FOGBase
             $row = self::$DB->query(
                 'SELECT taskID FROM tasks WHERE taskHostID = :host AND taskMAC = :mac AND taskTypeID = :type '
                 . "AND taskMaintenanceMode IN ('update', 'verify') AND taskMaintenanceResult IS NULL "
-                . 'AND taskMaintenanceDeadline > :now ORDER BY taskID DESC LIMIT 1 FOR UPDATE',
+                . 'AND taskMaintenanceDeadline > :now AND taskStateID <> :canceled '
+                . 'ORDER BY taskID DESC LIMIT 1 FOR UPDATE',
                 [],
                 [
                     ':host' => $hostID,
                     ':mac' => $mac,
                     ':type' => TaskType::FIRMWARE_UPDATE,
                     ':now' => self::niceDate()->format('Y-m-d H:i:s'),
+                    ':canceled' => (int)self::getCancelledState(),
                 ]
             )->fetch(\PDO::FETCH_ASSOC)->get();
             if (!$row) {

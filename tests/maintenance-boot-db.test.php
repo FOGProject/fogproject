@@ -848,8 +848,9 @@ $t->check('an ended task with no devices keeps its original grant past the ordin
     1 === $count('hostMAC', "hmMAC = '$secondMac'") && 1 === $count('tasks', "taskID = $recoveryID"
         . ' AND taskMaintenanceGrants IS NOT NULL AND taskMaintenanceResult IS NULL'));
 $r = $bootReadback($secondMac);
-$t->check('a canceled, unresolved write can still boot for verification' . $show($r),
-    false !== strpos($r['body'], 'mode=fwmaintenanceverify'));
+$t->check('a canceled, unresolved write does not boot into verification' . $show($r),
+    $r['status'] === 200 && false === strpos($r['body'], 'fwmaintenance')
+    && false !== strpos($r['body'], 'choose '));
 $pdo->exec('UPDATE tasks SET taskStateChangedTime = \'2000-01-01\' WHERE taskID = ' . (int)$task['taskID']);
 $r = $send('maintenance-reap', []);
 $t->check('sweep removes the verified host without deleting native audit',
