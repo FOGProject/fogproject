@@ -18577,6 +18577,9 @@ msgstr "Obraz nie istnieje."
 msgid "The WinPE media is not valid."
 msgstr "Obraz nie jest włączony."
 
+msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
+msgstr ""
+
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
@@ -19234,6 +19237,9 @@ msgstr ""
 msgid "The fog-export document."
 msgstr ""
 
+msgid "The fog.ini values service/winpe/config.php serves, without ip."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
 msgstr "nie można odczytać pliku"
@@ -19568,6 +19574,9 @@ msgid "The images."
 msgstr "obrazy"
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
 msgstr ""
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
@@ -21048,6 +21057,10 @@ msgstr "Zadanie kończy się na kliencie bez udziału osoby przy klawiaturze"
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "Obraz nie jest włączony."
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "Nie można już dołączyć do tej sesji multicast."
+
 msgid "The task type ids that need an init image."
 msgstr "Identyfikatory typów zadań wymagających obrazu init."
 
@@ -21256,6 +21269,9 @@ msgstr "Narzędzie pomocnicze podpisywania nie jest dostępne na tym serwerze."
 msgid "The webhook signing key is not available on this server."
 msgstr "Narzędzie pomocnicze podpisywania nie jest dostępne na tym serwerze."
 
+msgid "The wim, sdi and bcd files, and the FOG script and winpeshl.ini that PXE injects. Each path is relative to the FOG web root."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -21382,6 +21398,9 @@ msgid "This DNS record does not exist."
 msgstr "Obraz nie istnieje."
 
 msgid "This Idempotency-Key was used for a different request."
+msgstr ""
+
+msgid "This MAC is set to be ignored for imaging."
 msgstr ""
 
 #, fuzzy

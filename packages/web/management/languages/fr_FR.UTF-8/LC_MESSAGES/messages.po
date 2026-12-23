@@ -18635,6 +18635,9 @@ msgstr "Le fichier n'existe pas."
 msgid "The WinPE media is not valid."
 msgstr "L'image n'est pas activée."
 
+msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
+msgstr ""
+
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
@@ -19294,6 +19297,9 @@ msgstr ""
 msgid "The fog-export document."
 msgstr ""
 
+msgid "The fog.ini values service/winpe/config.php serves, without ip."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
 msgstr "Le fichier est illisible."
@@ -19631,6 +19637,9 @@ msgid "The images."
 msgstr "images"
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
 msgstr ""
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
@@ -21114,6 +21123,10 @@ msgstr "La tâche se termine sur le client sans que personne ne soit au clavier.
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "L'image n'est pas activée."
 
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "Le transfert a commencé, il n'est plus possible de rejoindre la session."
+
 msgid "The task type ids that need an init image."
 msgstr "Les identifiants de type de tâche qui nécessitent une image d'initialisation."
 
@@ -21321,6 +21334,9 @@ msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
 msgid "The webhook signing key is not available on this server."
 msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
 
+msgid "The wim, sdi and bcd files, and the FOG script and winpeshl.ini that PXE injects. Each path is relative to the FOG web root."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -21448,6 +21464,9 @@ msgid "This DNS record does not exist."
 msgstr "Le fichier n'existe pas."
 
 msgid "This Idempotency-Key was used for a different request."
+msgstr ""
+
+msgid "This MAC is set to be ignored for imaging."
 msgstr ""
 
 #, fuzzy

@@ -211,6 +211,47 @@ final class ImagingEngine
     }
 
     /**
+     * Why WinPE cannot run this host's waiting WIM task, before any node is
+     * chosen; '' when it can. The boot menu asks this, and so do the agent's
+     * local WinPE media and the hostinfo.php of a local WinPE (#3388).
+     *
+     * A hostless or boot PIN task, a pending host, or another host's task:
+     * the WinPE script finds its task by the MAC of a registered host, as
+     * FOS does. The type, host, target-disk and firmware-first tests are the
+     * creation rule, taskRefusal() (#3029 U5), so a task stored by any path
+     * is refused here with the same text.
+     *
+     * @param object $Task     the task
+     * @param object $TaskType its type
+     * @param object $Image    its image
+     * @param object $Host     the host
+     *
+     * @return string
+     */
+    public static function hostTaskRefusal($Task, $TaskType, $Image, $Host): string
+    {
+        $hostID = (int)$Host->get('id');
+        $reason = self::taskRefusal(
+            $Image,
+            (int)$TaskType->get('id'),
+            false,
+            $hostID > 0
+                && !$Host->get('pending')
+                && $hostID === (int)$Task->get('hostID')
+                && '' === trim((string)$Task->get('tokenHash')),
+            (int)$Task->get('diskselect'),
+            (bool)$Task->get('firmwareFirst')
+        );
+        if ('' !== $reason) {
+            return $reason;
+        }
+        if (!$Image->isValid() || !$Image->get('isEnabled')) {
+            return _('Image is not enabled');
+        }
+        return '';
+    }
+
+    /**
      * Refuse to create a task that taskRefusal() refuses.
      *
      * @param mixed $image          The effective image

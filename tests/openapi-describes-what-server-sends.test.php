@@ -250,6 +250,27 @@ $t->check('directory_attempt documents marker summary types',
     && ($directoryAttemptProperties['host_id']['type'] ?? '') === 'integer'
     && ($directoryAttemptProperties['fingerprint']['type'] ?? '') === 'string');
 $t->check('poll documents directory_hold boolean', ($pollResponse['directory_hold']['type'] ?? '') === 'boolean');
+
+// The WinPE media of the task block (#3388): the agent stages these files.
+$winpe = $pollResponse['state']['properties']['task']['properties']['winpe'] ?? [];
+$winpeFiles = $winpe['properties']['files'] ?? [];
+$winpeNames = ['wim', 'sdi', 'bcd', 'script', 'shell'];
+$t->check('poll task.winpe requires id, files and config',
+    ($winpe['required'] ?? []) === ['id', 'files', 'config']
+    && ($winpe['properties']['id']['type'] ?? '') === 'integer');
+$t->check('poll task.winpe.files names the five files',
+    ($winpeFiles['required'] ?? []) === $winpeNames
+    && array_keys($winpeFiles['properties'] ?? []) === $winpeNames);
+foreach ($winpeNames as $name) {
+    $file = $winpeFiles['properties'][$name] ?? [];
+    $t->check("poll task.winpe.files.$name is a path, a sha256 and a size",
+        ($file['required'] ?? []) === ['path', 'sha256', 'size']
+        && array_column($file['properties'] ?? [], 'type') === ['string', 'string', 'integer']);
+}
+$winpeConfig = $winpe['properties']['config'] ?? [];
+$t->check('poll task.winpe.config is web, pin and protocol, with no ip',
+    ($winpeConfig['required'] ?? []) === ['web', 'pin', 'protocol']
+    && array_keys($winpeConfig['properties'] ?? []) === ['web', 'pin', 'protocol']);
 $t->check('directory plan remains nullable with conditional shapes',
     !empty($directoryPlan['nullable']) && count($planAlternatives) === 2);
 $blockedPlan = null;
