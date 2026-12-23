@@ -1089,6 +1089,54 @@ class PDODB extends DatabaseManager
     }
 
     /**
+     * Whether another request ended the transaction, so that running it again
+     * can work (#3437).
+     *
+     * InnoDB ends one side of a deadlock (1213). MariaDB refuses a row that
+     * changed since the transaction began (1020, on by default from 11.6.2).
+     * Both roll back everything.
+     *
+     * @param \Throwable $e the error
+     *
+     * @return bool
+     */
+    public static function askedToRestart(\Throwable $e): bool
+    {
+        return $e instanceof \PDOException
+            && in_array((int)($e->errorInfo[1] ?? 0), [1213, 1020], true);
+    }
+
+    /**
+     * transaction(), run again when askedToRestart() says so, three times at
+     * the most (#3437).
+     *
+     * $work must be safe to run from its start: it changes nothing outside
+     * the database that a second run would repeat or miss.
+     *
+     * Inside an open transaction the caller's own work is gone too, so the
+     * error goes to the caller.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @throws \Throwable whatever $work, or the server, threw on the last run
+     *
+     * @return mixed
+     */
+    public function retryTransaction(callable $work)
+    {
+        $runs = self::$_txDepth > 0 ? 1 : 3;
+        while (true) {
+            try {
+                return $this->transaction($work);
+            } catch (\PDOException $e) {
+                if (--$runs < 1 || !self::askedToRestart($e)) {
+                    throw $e;
+                }
+            }
+        }
+    }
+
+    /**
      * Rolls back a transaction() that a request ended with exit.
      *
      * A refusal that calls setErrorMessage() ends the request inside the

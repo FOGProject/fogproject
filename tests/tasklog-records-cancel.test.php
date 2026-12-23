@@ -425,7 +425,7 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
         && preg_match(
             '#\$move = function \(\) use \([^)]*\) \{.*?'
             . '(\$rows = \(array\)self::\$DB->query\(\$findLive \. . FOR UPDATE.\))'
-            . '.*?\n        \};\n.*?self::\$DB->transaction\(\$move\)#s',
+            . '.*?\n        \};\n.*?self::\$DB->retryTransaction\(\$move\)#s',
             $rowsBody,
             $m,
             PREG_OFFSET_CAPTURE
@@ -461,7 +461,7 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
         'it records only if the update succeeded',
         (bool)preg_match(
             '#\$move = function \(\).*?return Outbox::transitionMany\('
-            . '.*?(\$\w+)\s*=\s*self::\$DB->transaction\(\$move\)'
+            . '.*?(\$\w+)\s*=\s*self::\$DB->retryTransaction\(\$move\)'
             . '.*?if\s*\(\s*!\1\s*\)\s*\{[^}]*?return [^;]+;\s*\}'
             . '.*?TaskLog::recordStates\(#s',
             $rowsBody

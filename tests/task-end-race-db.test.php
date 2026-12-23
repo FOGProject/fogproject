@@ -6,12 +6,12 @@
  *
  * TaskManager::cancelTaskRows() reads the live rows FOR UPDATE, so of two
  * processes that end one task only the first moves and logs it. And it runs
- * its transaction again, once, when the server ended it as the victim of a
- * deadlock (error 1213):
+ * its transaction again when the server ended it as the victim of a deadlock
+ * (error 1213), three times at the most (PDODB::retryTransaction(); its limit
+ * is in api-transaction-retry-db.test.php):
  *
- *   - a deadlock is tried a second time, and the task ends with one event row
- *     and one log row;
- *   - a second deadlock is a failure: the task stays active;
+ *   - after one deadlock, and after two, the task ends with one event row and
+ *     one log row;
  *   - inside a caller's transaction there is no second try, because the
  *     caller's own writes are rolled back too;
  *   - any other error has no second try.
@@ -199,10 +199,10 @@ $racing->rival = function () use ($go, $said, $db, $racing, &$second) {
         $goAgain();
     };
 };
-$t->check('a second deadlock is a failure', false === $racing->cancelTaskRows([3]));
+$t->check('a cancel that meets a second deadlock is tried again', true === $racing->cancelTaskRows([3]));
 $rivals = [$second[0] ?? 'none', isset($second[1]) ? $second[1]() : 'none'];
 $t->check('both rivals did win (' . implode(', ', $rivals) . ')', ['updated', 'updated'] === $rivals);
-$t->check('with two tries, and the task is still active', 2 === $racing->tries && [1, 0, 0] === $ended(3));
+$t->check('with three tries, one event row and one log row', 3 === $racing->tries && [5, 1, 1] === $ended(3));
 
 // A deadlock inside a caller's transaction.
 list($go, $said) = raceRival($db, 4);

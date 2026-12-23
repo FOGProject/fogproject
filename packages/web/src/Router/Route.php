@@ -13489,7 +13489,7 @@ class Route extends FOGBase
             // the database as it was (#3392). sendResponse() rolls back a
             // refusal that ends the request inside it.
             $endedTasks = [];
-            self::$DB->transaction(
+            self::$DB->retryTransaction(
                 static function () use (
                     $class,
                     $classname,
@@ -13499,6 +13499,7 @@ class Route extends FOGBase
                     &$vars,
                     &$endedTasks
                 ) {
+                    $endedTasks = [];
                     $class = self::_newEntity($class, $id);
                     self::_requireFound($class);
                     if ('' !== $ifMatch) {
@@ -13637,6 +13638,10 @@ class Route extends FOGBase
                 }
             );
         } catch (\PDOException $e) {
+            // The whole edit is gone, and runs again (#3437).
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
             // Rolled back, and PDODB logged the statement. In a bulk edit
             // the caller rolls back the other objects on this false.
             $saved = false;
@@ -15050,7 +15055,7 @@ class Route extends FOGBase
             // One transaction for every write: a refusal at any step leaves
             // nothing stored (#3392). sendResponse() rolls back a refusal
             // that ends the request inside it.
-            $id = self::$DB->transaction(
+            $id = self::$DB->retryTransaction(
                 static function () use (
                     $class,
                     $classname,
@@ -19592,6 +19597,11 @@ class Route extends FOGBase
         } catch (\Exception $e) {
             // The delete did not finish, so the copies are not "deleted".
             RecycleBin::discard($binned);
+            // #3437: an edit deletes links in its own transaction, which is
+            // gone. retryTransaction() runs that edit again.
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             self::_sendCaught($e);
         } finally {
             // max() because the guard above can throw before the increment.
@@ -20451,7 +20461,7 @@ class Route extends FOGBase
         $saveFailed = false;
         $endedTasks = [];
         try {
-            self::$DB->transaction(
+            self::$DB->retryTransaction(
                 static function () use (
                     $classes,
                     $classname,
@@ -20460,8 +20470,9 @@ class Route extends FOGBase
                     &$saveFailed,
                     &$endedTasks
                 ) {
-                    foreach ($classes->data as &$c) {
-                        $c = self::getClass($classname, $c->id);
+                    $endedTasks = [];
+                    foreach ($classes->data as $row) {
+                        $c = self::getClass($classname, $row->id);
                         // A row deleted after _joinRows() is not found here, and
                         // save() would re-create it, or overwrite another row
                         // that holds the body's unique value. Answer 404
@@ -20793,7 +20804,7 @@ class Route extends FOGBase
                 case 'POST':
                     // One transaction: a refusal or a failure for one name
                     // leaves no group (#3392).
-                    self::$DB->transaction(
+                    self::$DB->retryTransaction(
                         static function () use ($classname, $classman, $vars) {
                             self::_joiningCreate($classname, $classman, $vars);
                         }

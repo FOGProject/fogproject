@@ -355,19 +355,7 @@ class TaskManager extends FOGManagerController
             );
         };
         try {
-            try {
-                $updated = self::$DB->transaction($move);
-            } catch (\PDOException $e) {
-                // 1213 is a deadlock: the server rolled everything back and
-                // the same work can succeed now. Once only, and not inside a
-                // caller's transaction, whose own writes are gone too.
-                if (1213 !== (int)($e->errorInfo[1] ?? 0)
-                    || self::$DB->hasActiveTransaction()
-                ) {
-                    throw $e;
-                }
-                $updated = self::$DB->transaction($move);
-            }
+            $updated = self::$DB->retryTransaction($move);
         } catch (\PDOException $e) {
             self::logFault(
                 sprintf(
