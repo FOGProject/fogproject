@@ -249,7 +249,7 @@ $db->responder = function ($sql, $params) use ($fixture, $leftoverRows, &$insert
     // given with plain SQL, whichever pool a task is in.
     if (preg_match(
         '/^SELECT `taskID`, `taskHostID` FROM `tasks` WHERE `taskID` IN \(([\d,]+)\)'
-        . ' AND `taskStateID` IN \(([\d,]+)\)$/',
+        . ' AND `taskStateID` IN \(([\d,]+)\)(?: FOR UPDATE)?$/',
         $sql,
         $q
     )) {

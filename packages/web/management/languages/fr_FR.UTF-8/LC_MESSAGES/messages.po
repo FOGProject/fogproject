@@ -17319,6 +17319,10 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr "Préférences de l'utilisateur appelant."
 
+#, fuzzy
+msgid "The cancel did not finish. Try again."
+msgstr "Impossible de lire l’archive."
+
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
 msgstr ""
