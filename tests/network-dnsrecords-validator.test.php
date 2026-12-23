@@ -47,7 +47,7 @@ $config = function (array $over = []) {
     ];
 };
 $ifaces = [['name' => 'eth0', 'ipv4' => ['192.0.2.10/24', '192.0.2.11/24'], 'ipv6' => ['fd00::10/64']]];
-$v = function (array $row, array $cfg = null, array $others = []) use ($config, $ifaces) {
+$v = function (array $row, ?array $cfg = null, array $others = []) use ($config, $ifaces) {
     return N::validate($row, $cfg ?? $config(), $others, $ifaces);
 };
 $host = function (array $over = []) {
