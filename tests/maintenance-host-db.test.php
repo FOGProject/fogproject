@@ -509,7 +509,9 @@ $t->check('a temporary host sends no host webhook', $webhooks === (int)$pdo->que
     "SELECT count(*) FROM webhookEvents WHERE wevWireName LIKE 'host.%'"
 )->fetchColumn());
 
-// The hosts are in no report either.
+// The hosts are in no report either. A report shows the hosts that its reader
+// may see (#3414), so an administrator reads it.
+FogTestHarness::setStatic('FOGBase', 'FOGUser', $admin);
 $window = [new \DateTime('-2 days'), new \DateTime('+1 day')];
 $pdo->exec("UPDATE hosts SET hostPrinterLevel = '1'");
 $report = (new \ReflectionClass(Printer_Deployment::class))->newInstanceWithoutConstructor();

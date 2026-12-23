@@ -781,6 +781,7 @@ preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $resume);
 $t->check('PXE boots verification on the same host and task with a fresh proof' . $show($r),
     isset($resume[1]) && $resume[1] !== $identity['fogtoken']
     && false !== strpos($r['body'], 'mode=fwmaintenanceverify')
+    && false !== strpos($r['body'], 'mac=' . $updateMac . ' ')
     && 1 === $count('tasks', 'taskID = ' . (int)$task['taskID'] . " AND taskMaintenanceMode = 'verify'"));
 $verifier = ['mac' => $updateMac, 'fogtoken' => $resume[1] ?? ''];
 $r = $bootReadback($updateMac);

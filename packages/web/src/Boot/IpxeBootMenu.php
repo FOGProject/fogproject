@@ -1927,7 +1927,14 @@ class IpxeBootMenu extends BootMenuBase
             }
             if ($proof !== null) {
                 $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
-                $this->_printTasking(['mode=fwmaintenanceverify', 'fwmaintenance=verify', BootToken::FIELD . '=' . $proof]);
+                // Without mac=, FOS sends the MAC of every card it has, and
+                // the proof is bound to this one.
+                $this->_printTasking([
+                    'mac=' . $mac,
+                    'mode=fwmaintenanceverify',
+                    'fwmaintenance=verify',
+                    BootToken::FIELD . '=' . $proof,
+                ]);
                 return;
             }
         }

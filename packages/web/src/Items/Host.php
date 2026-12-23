@@ -273,11 +273,26 @@ class Host extends FOGController
     }
 
     /**
+     * An unreadable table must not look like one with no write to protect.
+     *
+     * @throws \RuntimeException
+     */
+    private static function _assertTasksReadable(): void
+    {
+        if (!DatabaseManager::tableColumns('tasks')) {
+            // The empty answer is kept for the life of the scheduler.
+            DatabaseManager::forgetTableColumns();
+            throw new \RuntimeException(_('The firmware tasks could not be read. Try again.'), 503);
+        }
+    }
+
+    /**
      * On a web-first upgrade, hold previous grants until the named step
      * gives them a deadline. Neither manual release nor reaping may erase them.
      */
     private static function _unresolvedMaintenanceCondition(): string
     {
+        self::_assertTasksReadable();
         if (MaintenanceInventory::hasRecoverySchema()) {
             return 'taskMaintenanceDeadline IS NOT NULL AND taskMaintenanceResult IS NULL';
         }
@@ -559,6 +574,7 @@ class Host extends FOGController
         ) {
             return;
         }
+        self::_assertTasksReadable();
         $cutoff = self::niceDate(BootToken::NO_REPORT_AGE)->format('Y-m-d H:i:s');
         $recovery = MaintenanceInventory::hasRecoverySchema();
         $now = self::niceDate()->format('Y-m-d H:i:s');
