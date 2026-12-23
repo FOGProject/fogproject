@@ -369,6 +369,33 @@ if (!$isRoot) {
     );
 }
 
+// The same rule for an image: its listing is the glob, which does not say what
+// it could not read.
+if (!$isRoot) {
+    $imgItem = function ($path) {
+        return new \FOGTest\Item('Image', [
+            'id' => 5, 'name' => $path, 'path' => $path, 'storagegroups' => [1, 2]
+        ]);
+    };
+    list($started, $out, $ftp) = runItem($imgItem('stale'), $target, true);
+    $t->check(
+        'an image with an entry that answers nothing: no target-only file is deleted, the copy goes on, one line says so',
+        ['a'] === $gone($ftp, 'stale') && 1 === count($started) && 1 === count(preg_grep($partLog, $out))
+    );
+    chmod($work . '/m-ftp/stale/mnt', 0000);
+    list($started, $out, $ftp) = runItem($imgItem('stale'), $target, true);
+    $t->check(
+        'an image with a subfolder that cannot be read: the same',
+        ['a'] === $gone($ftp, 'stale') && 1 === count($started) && 1 === count(preg_grep($partLog, $out))
+            && 1 === count(preg_grep('/Cannot read the folder .*stale\/mnt/', $out))
+    );
+    list($started, $out, $ftp) = runItem($imgItem('full'), $target, true);
+    $t->check(
+        'control, an image that can be read in full: a target-only file and subfolder are deleted',
+        ['a', 'b', 'old/x'] === $gone($ftp, 'full') && [] === preg_grep($partLog, $out)
+    );
+}
+
 // A snapin is one named file, never a folder listing, so neither case can
 // delete a file of the target's snapin folder.
 $snapin = new \FOGTest\Item('Snapin', [

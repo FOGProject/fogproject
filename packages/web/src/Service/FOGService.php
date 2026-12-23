@@ -824,10 +824,13 @@ abstract class FOGService extends FOGBase
      * @param bool   $incomplete Set to true when a folder or an entry could
      *                           not be read, so the list can lack files that
      *                           are there. Never set to false here.
+     * @param bool   $every      True for an image: a symlink is entered and
+     *                           no name is left out, as in the image listing
+     *                           and its lftp options.
      *
      * @return array The absolute file paths.
      */
-    protected static function syncLocalFiles($path, $rel = '', &$incomplete = false)
+    protected static function syncLocalFiles($path, $rel = '', &$incomplete = false, $every = false)
     {
         $dir = $rel === '' ? $path : "$path/$rel";
         $files = [];
@@ -851,13 +854,13 @@ abstract class FOGService extends FOGBase
             }
             $full = "$dir/$name";
             $relName = $rel === '' ? $name : "$rel/$name";
-            if (is_link($full) || SyncPath::isExcluded($relName)) {
+            if (!$every && (is_link($full) || SyncPath::isExcluded($relName))) {
                 continue;
             }
             if (is_dir($full)) {
                 $files = self::fastmerge(
                     $files,
-                    self::syncLocalFiles($path, $relName, $incomplete)
+                    self::syncLocalFiles($path, $relName, $incomplete, $every)
                 );
             } elseif (is_file($full)) {
                 $files[] = $full;
@@ -1848,6 +1851,11 @@ abstract class FOGService extends FOGBase
                         "$path/**{,.}*[!.,!..]",
                         GLOB_BRACE
                     );
+                    // The glob does not say what it could not read, so the
+                    // walk of a sync item checks the folder. An image that
+                    // could not be read in full is not in sync, so it is not
+                    // handed back either.
+                    self::syncLocalFiles($path, '', $incomplete, true);
                 }
                 // An image folder with no file is no image: there is nothing
                 // to send, and the delete below would take every file of the

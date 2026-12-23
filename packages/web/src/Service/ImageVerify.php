@@ -329,7 +329,7 @@ class ImageVerify extends FOGService
      * @param string $folder The image folder.
      *
      * @return array|null relative path => absolute real path; null when the
-     *                    folder cannot be read
+     *                    folder, or an entry below it, cannot be read
      */
     public static function walk($folder)
     {
@@ -347,6 +347,12 @@ class ImageVerify extends FOGService
             );
             foreach ($it as $item) {
                 if ($item->isLink() || !$item->isFile()) {
+                    // The folder names it and it does not answer, as a mount
+                    // that is gone does. A manifest or a result without its
+                    // files would be wrong.
+                    if (!$item->isLink() && !file_exists($item->getPathname())) {
+                        return null;
+                    }
                     continue;
                 }
                 $real = $item->getRealPath();

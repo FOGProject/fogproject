@@ -205,6 +205,7 @@ function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], arr
     };
     \FOGTest\Svc::$out = [];
     \FOGTest\Svc::$settings = [];
+    \FOGTest\Svc::$syncCalls = 0;
     $rep = new \FOGTest\Rep();
     foreach ($running as $index => $on) {
         $rep->procRef['group']['Image:img1'][$index] = 'stub';
@@ -511,6 +512,19 @@ $t->check(
             return false !== strpos($p, '/n11/');
         })
 );
+
+if (0 !== posix_geteuid()) {
+    mkdir("$work/n51/img1/locked");
+    chmod("$work/n51/img1/locked", 0000);
+    list($rep, $ftp) = runPass(51, 2);
+    chmod("$work/n51/img1/locked", 0755);
+    rmdir("$work/n51/img1/locked");
+    $t->check(
+        '8b2: a subfolder of the source cannot be read: not in sync, no hand-back',
+        [] === \FOGTest\ImageSource::$handBacks && !logHas('/All files synced/')
+            && logHas('/img1: a part of the folder on this node could not be read; no file that exists only on node11 is deleted in this pass/')
+    );
+}
 
 \FOGTest\ImageSource::$handBackResult = false;
 list($rep, $ftp) = runPass(51, 2);
