@@ -252,7 +252,37 @@ class BootToken extends FOGBase
             $archives->holdForDeployment($imageID, $generation, $nodeID, 'task', (int)$task->get('id'), $root, $legacy);
             TaskLog::recordState($task);
         });
+        self::_cancelEarlierArchives($mac, (int)$task->get('id'));
         return $raw;
+    }
+
+    /**
+     * Cancel the archived hostless tasks this machine left behind.
+     *
+     * The token lives in the running iPXE script only, so a power cycle while
+     * the archive is Preparing loses it. The person then selects again, and
+     * the earlier task would hold its archive and rebuilt files for a day.
+     * Runs after the new task is saved, so a refused selection cancels nothing.
+     */
+    private static function _cancelEarlierArchives(string $mac, int $taskID): void
+    {
+        try {
+            $states = array_map('intval', (array)TaskState::getQueuedStates());
+            $rows = self::$DB->query(
+                'SELECT `taskID` FROM `tasks` WHERE `taskHostID` IS NULL'
+                . " AND `taskTokenHash` <> '' AND `taskArchiveGeneration` IS NOT NULL"
+                . ' AND `taskMAC` = :mac AND `taskID` < :task'
+                . ' AND `taskStateID` IN (' . implode(',', $states) . ')',
+                [],
+                [':mac' => $mac, ':task' => $taskID]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            foreach ((array)$rows as $row) {
+                (new Task((int)$row['taskID']))->cancel();
+            }
+        } catch (\Exception $error) {
+            // The new task is good. The reaper ends the old one within a day.
+            self::logFault($error->getMessage());
+        }
     }
 
     /**

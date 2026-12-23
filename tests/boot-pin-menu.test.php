@@ -1461,6 +1461,13 @@ class MenuPinArchivePdo extends FogFakePdo
     }
 }
 
+$t->check(
+    'the settings page draws the archive setting as a checkbox',
+    false !== strpos(
+        (string)file_get_contents(__DIR__ . '/../packages/web/src/Pages/FOGConfigurationPage.php'),
+        "'FOG_PXE_ARCHIVE_DEPLOY' => true"
+    )
+);
 $hooks->hiddenHosts = [];
 $archivePdo = new MenuPinArchivePdo();
 $db->pdo = $archivePdo;
@@ -1492,6 +1499,11 @@ $t->check(
     && false !== strpos($out, 'item 0 Generation 0 - 2026-12-01 - 1,024 bytes')
     && false !== strpos($out, 'settings not recorded')
     && false === strpos($out, "\ngoto injected")
+);
+$out = postPin($archivedPin + ['extraargs' => 'shutdown=1'], newMenu(), '10.0.5.9');
+$t->check(
+    'the generation menu passes the shutdown of the menu item on',
+    false !== strpos($out, 'param extraargs "shutdown=1"') && false !== strpos($out, 'After the deploy: Shutdown')
 );
 $out = postPin($archivedPost, newMenu(), '10.0.5.3');
 $t->check(

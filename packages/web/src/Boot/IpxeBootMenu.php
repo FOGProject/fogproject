@@ -4453,7 +4453,7 @@ class IpxeBootMenu extends BootMenuBase
                     'iseq ${archiveGeneration} archiveback && goto archiveback ||',
                 ],
                 $this->_chainParams(
-                    array_merge($params, ['param archiveGeneration ${archiveGeneration}']),
+                    array_merge($params, self::_extraArgsLine(), ['param archiveGeneration ${archiveGeneration}']),
                     false,
                     true
                 ),
@@ -4469,6 +4469,18 @@ class IpxeBootMenu extends BootMenuBase
             ),
         ]);
         return true;
+    }
+
+    /**
+     * The extraargs of this request as a param line, so that a shutdown or a
+     * debug that a menu item asks for survives one more menu.
+     *
+     * @return string[] One line, or none.
+     */
+    private static function _extraArgsLine(): array
+    {
+        $extra = trim(self::_setSafe(self::_extraArgs()), " \"\\");
+        return '' === $extra ? [] : ['param extraargs "' . $extra . '"'];
     }
 
     /**
@@ -4537,7 +4549,14 @@ class IpxeBootMenu extends BootMenuBase
             true
         );
         $node = null !== $scope ? $scope[1] : self::$Host->resolveStorageTarget($image, $type, false, $generation)['node'];
-        $mac = self::_postedMac() ?: (string)(self::$requestMacs[0] ?? '');
+        // The retry looks the task up by the MACs of its request, which the
+        // MAC filter has already been through. A filtered boot NIC would queue
+        // a task that no retry can find.
+        $macs = array_map('strtolower', array_map('strval', (array)self::$requestMacs));
+        $mac = self::_postedMac();
+        if (!in_array($mac, $macs, true)) {
+            $mac = (string)(reset($macs) ?: '');
+        }
         $arch = self::$Host->isValid()
             ? (string)self::$Host->get('arch')->get('name')
             : (string)self::requestParam('arch', '');
@@ -4597,7 +4616,18 @@ class IpxeBootMenu extends BootMenuBase
         $host = self::$Host;
         self::$Host = new Host();
         try {
-            $args = self::taskKernelArgs($task, $type, $image, $node, null, '');
+            // service/hostinfo.php answers a registered host only, so FOS uses
+            // the values on this line, as falseTasking() sends them.
+            $args = array_values(array_filter(
+                self::taskKernelArgs($task, $type, $image, $node, null, ''),
+                static function ($arg): bool {
+                    return 'taskinfo=1' !== $arg;
+                }
+            ));
+            // The iPXE kernel line carries the arguments of a pending host.
+            if ($host->isValid() && self::_wantsShutdown($host->get('kernelArgs'))) {
+                $args[] = 'shutdownforced=1';
+            }
             $device = (string)self::getSetting('FOG_NONREG_DEVICE');
             if ('' !== $device) {
                 $args[] = 'fdrive=' . $device;

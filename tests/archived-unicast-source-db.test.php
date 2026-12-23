@@ -361,7 +361,8 @@ $checks->check(
     false !== strpos($menu->boot, 'img=.chunks/fog-archived-unicast-test/deploy/' . $id)
     && false !== strpos($menu->boot, 'fogtoken=' . $raw)
     && false !== strpos($menu->boot, 'fdrive=wwn-0x1234')
-    && false !== strpos($menu->boot, 'capone=1') && false !== strpos($menu->boot, 'taskinfo=1')
+    && false !== strpos($menu->boot, 'capone=1') && false === strpos($menu->boot, 'taskinfo=1')
+    && false === strpos($menu->boot, 'shutdownforced=1')
 );
 $checkRefusal('hostless deploy refuses an archive with no capture manifest', static function () use ($issueArchive): string {
     return $issueArchive(31);
@@ -377,4 +378,32 @@ try {
 } finally {
     $db->exec('DROP TRIGGER test_fail_archive_source');
 }
+$first = $issueArchive();
+$second = $issueArchive();
+$checks->check(
+    'a new selection after a power cycle cancels the task the machine left behind',
+    !BootToken::taskFor([$hostlessMac], $first)->isValid()
+    && BootToken::taskFor([$hostlessMac], $second)->isValid()
+);
+// A boot NIC in the MAC filter is in no request list, so no retry finds it.
+$_POST = ['mac0' => '02:31:29:00:00:09', 'arch' => 'x86_64'];
+$_GET = [];
+// The node pick asks whether the node is online.
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
+    public function isAvailable(): array
+    {
+        return [true];
+    }
+});
+$queue = new \ReflectionMethod(IpxeBootMenu::class, '_queueHostlessArchive');
+$queue->setAccessible(true);
+ob_start();
+$queue->invoke($menu, new Image(30), 0, 'Archive PXE fixture', new \FOG\Items\TaskType(1), '');
+$filtered = (string)ob_get_clean();
+$_POST = [];
+$checks->check(
+    'a filtered boot NIC queues the task under a MAC that the retry can find',
+    false !== strpos($filtered, 'param archiveBoot ')
+    && $hostlessMac === (string)$db->query('SELECT taskMAC FROM tasks ORDER BY taskID DESC LIMIT 1')->fetchColumn()
+);
 $checks->finish();
