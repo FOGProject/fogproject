@@ -18,6 +18,7 @@ use FOG\Base\FOGBase;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Managers\FirmwareDecisionManager;
+use FOG\Net\FirmwareCache;
 
 /**
  * Decides which firmware releases the Firmware Update task may flash
@@ -396,8 +397,18 @@ class FirmwareApproval extends FOGBase
      */
     public static function modeForHost(int $hostID): string
     {
+        return self::_modeForHost($hostID, false);
+    }
+
+    /**
+     * Temporary writes require an existing host and a readable model policy.
+     * The registered task keeps its existing required-on-read-error behavior.
+     */
+    private static function _modeForHost(int $hostID, bool $maintenance): string
+    {
+        $fallback = $maintenance ? self::NONE : self::REQUIRED;
         try {
-            $global = self::mode();
+            $global = $maintenance ? self::REQUIRED : self::mode();
             $rows = self::$DB->query(
                 'SELECT `hardwareModels`.`hwmFirmwarePolicy` FROM `hosts` '
                 . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
@@ -407,8 +418,8 @@ class FirmwareApproval extends FOGBase
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
             // The query swallows a failure unless told to throw, and then
             // get() has no rows array. That is a read error: fail closed.
-            if (!is_array($rows)) {
-                return self::REQUIRED;
+            if (!is_array($rows) || ($maintenance && !is_array($rows[0] ?? null))) {
+                return $fallback;
             }
             $policy = '';
             if (is_array($rows[0] ?? null)) {
@@ -416,7 +427,7 @@ class FirmwareApproval extends FOGBase
             }
             return self::effectiveMode($global, $policy);
         } catch (\Throwable $e) {
-            return self::REQUIRED;
+            return $fallback;
         }
     }
     /**
@@ -543,6 +554,64 @@ class FirmwareApproval extends FOGBase
             }
         }
         return !self::cabAllowed($mode, $states);
+    }
+
+    /**
+     * Checks local policy for a candidate of an already authorized attempt.
+     * The caller supplies the complete GUID set bound to that candidate.
+     * Reevaluate this before delivery and again before granting a write.
+     *
+     * @param int      $hostID  the temporary host for the attempt
+     * @param string[] $guids   all device GUIDs bound to the candidate
+     * @param string   $version the exact release version
+     * @param string   $cab     the exact CAB name
+     * @param string   $sha256  the expected CAB digest
+     *
+     * @return bool whether the candidate has current local approval
+     */
+    public static function maintenanceReleaseApproved(
+        int $hostID,
+        array $guids,
+        string $version,
+        string $cab,
+        string $sha256
+    ): bool {
+        if ($hostID < 1 || [] === $guids || '' === $version || strlen($version) > 128
+            || !FirmwareCache::validCab($cab, $sha256)
+            || self::NONE === self::_modeForHost($hostID, true)
+        ) {
+            return false;
+        }
+        $guids = array_map('strtolower', $guids);
+        try {
+            $rows = self::$DB->query(
+                'SELECT `fdGuid`, `fdVersion`, `fdCab`, `fdSha256`, `fdState` '
+                . 'FROM `firmwareDecision` WHERE `fdVersion` = :version OR `fdSha256` = :sha',
+                [],
+                [':version' => $version, ':sha' => $sha256]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        } catch (\Throwable $e) {
+            return false;
+        }
+        if (!is_array($rows)) {
+            return false;
+        }
+        $states = [];
+        foreach ($rows as $row) {
+            $sameRelease = $row['fdVersion'] === $version
+                && in_array(strtolower((string)$row['fdGuid']), $guids, true);
+            $sameCab = $row['fdCab'] === $cab && $row['fdSha256'] === $sha256;
+            $state = $row['fdState'];
+            // Keep the native CAB exclusion as well as a device-release
+            // exclusion whose row may have no package facts.
+            if (self::EXCLUDED === $state && ($sameRelease || $sameCab)) {
+                return false;
+            }
+            if ($sameRelease && $sameCab) {
+                $states[] = $state;
+            }
+        }
+        return self::cabAllowed(self::REQUIRED, $states);
     }
     /**
      * Every decision, as the rows stateFor() reads.

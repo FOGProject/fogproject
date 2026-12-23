@@ -291,6 +291,43 @@ namespace {
     list($Task, $out) = holdCheckIn($FW);
     $t->check('cap 0 is no cap', $started($Task, $out));
 
+    // A grant before a temporary write must recheck the native hold even
+    // after the task has reached In Progress.
+    $grantCheck = static function (Task $task, string $time) use ($at): string {
+        try {
+            FirmwareHold::assertMayGrantMaintenanceWrite($task, $at($time));
+            return 'go';
+        } catch (\Exception $e) {
+            return $e->getMessage();
+        }
+    };
+    $setHold('09:00-17:00', '2');
+    $GLOBALS['holdRunning'] = 1;
+    $t->check('temporary grant inside the window and below the cap', 'go' === $grantCheck($Task, '16:59:59'));
+    $t->check(
+        'an already started update cannot get a new grant at the end of the window',
+        0 === strpos($grantCheck($Task, '17:00:00'), '##@WAIT Firmware updates start only between')
+    );
+    $GLOBALS['holdRunning'] = 2;
+    $t->check(
+        'an already started update cannot get a new grant at the cap',
+        '##@WAIT 2 firmware updates are running; the limit is 2' === $grantCheck($Task, '12:00:00')
+    );
+    $nativeCount = $db->responder;
+    $db->responder = static function ($sql, $binds) use ($nativeCount) {
+        return false !== strpos($sql, 'SELECT COUNT(*) AS `n`') ? [] : $nativeCount($sql, $binds);
+    };
+    $t->check(
+        'an unavailable native concurrency count holds a temporary grant',
+        0 === strpos($grantCheck($Task, '12:00:00'), '##@WAIT ')
+    );
+    $db->responder = $nativeCount;
+    $setHold('', '0');
+    $Task->set('typeID', $INV);
+    $t->check('inventory cannot get a new write grant', 0 === strpos($grantCheck($Task, '12:00:00'), '##@WAIT '));
+    $Task->set('typeID', $FW)->set('stateID', 2);
+    $t->check('a queued update cannot get a new write grant', 0 === strpos($grantCheck($Task, '12:00:00'), '##@WAIT '));
+
     // 5. The settings page rules.
     foreach (['', '22:00-05:00', '00:00-23:59'] as $ok) {
         $t->check("window '$ok' is accepted", FirmwareHold::isValidWindow($ok));
