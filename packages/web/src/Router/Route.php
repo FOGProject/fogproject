@@ -13517,7 +13517,9 @@ class Route extends FOGBase
      * has a host outside the caller's scope.
      *
      * The sessions are the ones Host::createImagePackage() would pick from:
-     * this name, not finished, in the storage group the host is served from.
+     * this whole name, in any case, the host's image, not finished, in the
+     * storage group the host is served from. Both use
+     * Host::namedSessionFilter().
      * Another site can use the same name in its own group. A group task never
      * joins by name.
      *
@@ -13546,14 +13548,15 @@ class Route extends FOGBase
         }
         $sessions = self::getList(
             'multicastsession',
-            [
-                'name' => $task->taskName ?? '',
-                'stateID' => self::fastmerge(
+            Host::namedSessionFilter(
+                $task->taskName ?? '',
+                $Host->getImage()->get('id'),
+                self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
                 ),
-                'storagegroupID' => $target['node']->get('storagegroupID')
-            ]
+                $target['node']->get('storagegroupID')
+            )
         );
         foreach (array_filter($sessions) as $session) {
             self::_assertSessionInScope((int)$session->id);
@@ -14019,6 +14022,21 @@ class Route extends FOGBase
                 );
                 return;
             }
+        }
+        // A host that joins by name (#3431): `taskName` is one name, not a
+        // list or an object. Out here with the two above, for the same reason.
+        if ($class instanceof Host
+            && !empty($task->sessionjoin)
+            && isset($task->taskName)
+            && !is_scalar($task->taskName)
+        ) {
+            self::_sendCaught(
+                new \Exception(
+                    _('Invalid value for taskName'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
+            );
+            return;
         }
         Route::indiv('tasktype', $task->taskTypeID);
         $TaskType = json_decode(Route::getData());
