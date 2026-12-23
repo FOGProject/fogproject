@@ -128,6 +128,7 @@ eval(
     . '  public static function hasRequestParam($k) { return true; }'
     . '  public static function requestParam($k) { return "aa:bb:cc:dd:ee:ff"; }'
     . '  public static function niceDate() { return new \DateTime("2030-01-01 10:00:00"); }'
+    . FogTestHarness::liftMethod($queue, '_connectNode')
     . FogTestHarness::liftMethod($queue, '_moveUpload')
     // The test calls the private method through this.
     . '  public function run() { $this->_moveUpload(); }'

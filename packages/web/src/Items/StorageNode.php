@@ -1318,7 +1318,18 @@ class StorageNode extends FOGController
      */
     public static function plainPath(string $path): string
     {
-        $parts = explode('/', str_replace('\\', '/', trim($path)));
-        return mb_strtolower(implode('/', array_diff($parts, ['', '.'])), 'UTF-8');
+        return mb_strtolower(implode('/', self::pathParts($path)), 'UTF-8');
+    }
+    /**
+     * The folder names of a stored path, as plainPath() counts them, with
+     * their letter case.
+     *
+     * @param string $path the path
+     *
+     * @return string[]
+     */
+    public static function pathParts(string $path): array
+    {
+        return array_values(array_diff(explode('/', str_replace('\\', '/', trim($path))), ['', '.']));
     }
 }
