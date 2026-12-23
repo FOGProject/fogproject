@@ -75,6 +75,9 @@ class Pending_MAC_List extends ReportManagement
         // needs the rows as data and Route hands its payload back encoded.
         // getList() re-encodes; that round trip costs a fraction of the
         // query it wraps and buys one read path instead of two.
-        return (array) json_decode(Route::getData(), true);
+        $listed = (array) json_decode(Route::getData(), true);
+        // The pending MACs, not every MAC in the table (#3486).
+        $listed['recordsTotal'] = Route::getVisibleCount('macaddressassociation', ['pending' => 1]);
+        return $listed;
     }
 }

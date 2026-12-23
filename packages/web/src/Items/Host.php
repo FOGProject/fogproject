@@ -1584,6 +1584,31 @@ class Host extends FOGController
         return $filter;
     }
     /**
+     * The filter for the session a host joins by name.
+     *
+     * One definition, so the join and the scope check of the API
+     * (Route::_assertNamedSessionInScope()) judge the same sessions. Two
+     * sessions of different images can have one name, so the image counts too
+     * (#3431). The name is in a list because a '%' in a plain value is a
+     * wildcard.
+     *
+     * @param string $name    the session name
+     * @param int    $imageID the image the host receives
+     * @param array  $states  the states a joinable session can be in
+     * @param int    $groupID the storage group the host is served from
+     *
+     * @return array
+     */
+    public static function namedSessionFilter($name, $imageID, $states, $groupID)
+    {
+        return [
+            'name' => [(string)$name],
+            'image' => $imageID,
+            'stateID' => $states,
+            'storagegroupID' => $groupID
+        ];
+    }
+    /**
      * The storage group and node an imaging task for this host is sent to.
      *
      * One rule for a single-host task and for each host of a group multicast
@@ -1744,9 +1769,10 @@ class Host extends FOGController
      * @param bool   $isGroupTask     is the tasking a group task
      * @param string $username        the username creating the task
      * @param string $passreset       username that needs password reset
-     * @param mixed  $sessionjoin     true joins the session named $taskName;
-     *                                a MulticastSession joins that one, or
-     *                                its name in another storage group
+     * @param mixed  $sessionjoin     true joins the session named $taskName
+     *                                that sends the host's image; a
+     *                                MulticastSession joins that one, or its
+     *                                name and image in another storage group
      * @param bool   $wol             should we wake the host up
      * @param bool   $bypassbitlocker bypass bitlocker?
      * @param bool   $snapinAbortOnFailure abort remaining snapins on failure?
@@ -2118,11 +2144,12 @@ class Host extends FOGController
                 if ($sessionjoin) {
                     $MCSessions = Route::getList(
                         'multicastsession',
-                        [
-                            'name' => $taskName,
-                            'stateID' => $showStates,
-                            'storagegroupID' => $mcGroupID
-                        ]
+                        self::namedSessionFilter(
+                            $taskName,
+                            $Image->get('id'),
+                            $showStates,
+                            $mcGroupID
+                        )
                     );
                     $assoc = true;
                 } else {
@@ -2145,13 +2172,23 @@ class Host extends FOGController
                         $MCSessions
                     )
                 );
-                // Two sessions can have one name: every group deploy uses the
-                // same one. A caller that knows its session gets that one.
+                // Two sessions can have one name. A caller that knows its
+                // session gets that one.
                 // When the host is served from another group, the name finds
                 // that group's session, as before.
                 if ($sessionjoin instanceof MulticastSession) {
                     foreach ($MultiSessJoin as $found) {
                         if ((int)$found->id === (int)$sessionjoin->get('id')) {
+                            $MultiSessJoin = [$found];
+                            break;
+                        }
+                    }
+                }
+                // Several sessions can match a name: take the first open one. The
+                // refusal below is for when none is open (#3431).
+                if ($sessionjoin && count($MultiSessJoin) > 1) {
+                    foreach ($MultiSessJoin as $found) {
+                        if ((new MulticastSession($found->id))->isJoinable()) {
                             $MultiSessJoin = [$found];
                             break;
                         }
@@ -2203,6 +2240,7 @@ class Host extends FOGController
                 $MulticastSession = $newSession = MulticastSession::withPortLock(
                     function () use (
                         $taskName,
+                        $Image,
                         $StorageNode,
                         $sessExpected,
                         $sessMaxwait,
@@ -2213,8 +2251,11 @@ class Host extends FOGController
                         $Session = (new MulticastSession())
                             ->set('name', $taskName)
                             ->set('port', MulticastSession::allocatePort())
-                            ->set('logpath', $this->getImage()->get('path'))
-                            ->set('image', $this->getImage()->get('id'))
+                            // $Image, not getImage(): the save() above loads
+                            // the host's stored image again, and the boot
+                            // menu joins with the session's image (#3431).
+                            ->set('logpath', $Image->get('path'))
+                            ->set('image', $Image->get('id'))
                             ->set('interface', $StorageNode->get('interface'))
                             // QUEUED, never NULL or 0. Same reason as
                             // Group::createImagePackage()'s session: the
@@ -2225,7 +2266,7 @@ class Host extends FOGController
                             ->set('stateID', self::getQueuedState())
                             ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
                             ->set('percent', 0)
-                            ->set('isDD', $this->getImage()->get('imageTypeID'))
+                            ->set('isDD', $Image->get('imageTypeID'))
                             ->set('storagegroupID', $StorageNode->get('storagegroupID'))
                             ->set('clients', -1)
                             // sessclients is what makes a session joinable by

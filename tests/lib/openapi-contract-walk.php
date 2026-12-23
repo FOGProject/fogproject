@@ -1144,7 +1144,7 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
     if (isset($doc['paths']['/agent/tokens'])) {
         yield from $walk('GET', '/agent/enrollments', '/agent/enrollments');
         yield from $walk('GET', '/agent/tokens', '/agent/tokens');
-        $r = yield from $walk('POST', '/agent/token', '/agent/token', ['name' => 'cfwtoken', 'uses' => 1, 'expires' => date('Y-m-d H:i:s', time() + 3600)]);
+        $r = yield from $walk('POST', '/agent/token', '/agent/token', ['name' => 'cfwtoken', 'uses' => 1, 'expires' => gmdate('Y-m-d H:i:s', time() + 3600)]);
         $secret = is_object($r['json']) ? (string)($r['json']->token ?? '') : '';
         $minted = is_object($r['json']) ? (int)($r['json']->id ?? 0) : 0;
         if ('' !== $secret) {
