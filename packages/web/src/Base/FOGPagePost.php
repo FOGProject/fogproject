@@ -469,9 +469,16 @@ trait FOGPagePost
             }
         }
         Audit::markOutcome($outcome, $e->getMessage());
+        // The text of a database error holds the statement. It goes to the
+        // fault log and the audit row; the page gets a plain phrase (#3490).
+        $error = $e->getMessage();
+        if ($e instanceof \PDOException) {
+            self::logFault($title . ': ' . $error);
+            $error = _('The database reported an error. The fault log has the details.');
+        }
         static::jsonSend(
             $code,
-            (string)json_encode(['error' => $e->getMessage(), 'title' => $title])
+            (string)json_encode(['error' => $error, 'title' => $title])
         );
     }
     /**

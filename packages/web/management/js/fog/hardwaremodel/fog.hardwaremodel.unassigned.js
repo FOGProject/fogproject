@@ -58,6 +58,9 @@
         className: 'fog-row-action text-nowrap',
         width: '9rem',
         render: function(d) {
+          if (!t('may-addrule')) {
+            return '';
+          }
           return '<button type="button" class="btn btn-sm btn-secondary '
             + 'hardwaremodel-create-rule" data-id="' + (parseInt(d, 10) || 0)
             + '">' + e(t('create-rule')) + '</button>';

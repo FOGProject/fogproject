@@ -1022,6 +1022,116 @@ class Site extends FOGController
         self::_assertMember($ids, $permission);
     }
     /**
+     * Whether assertCanManage() accepts this site, for a page that decides
+     * what to draw. It refuses nothing and writes no audit row.
+     *
+     * @param int $siteID the site id
+     *
+     * @return bool
+     */
+    public static function mayManage($siteID)
+    {
+        return count(self::manageable([$siteID])) > 0;
+    }
+    /**
+     * The ids among these that assertCanManage() accepts, for a page that
+     * decides what to draw. One query for the whole list.
+     *
+     * @param array $siteIDs the site ids
+     *
+     * @return array
+     */
+    public static function manageable(array $siteIDs)
+    {
+        $ids = array_values(array_unique(self::positiveIntIds($siteIDs)));
+        if (Authorization::isUnrestricted() || !SiteScope::sitesInUse()) {
+            return $ids;
+        }
+        return self::_ownSites($ids);
+    }
+    /**
+     * Whether the Site tab of an object accepts any choice from the caller,
+     * for a page that decides what to draw.
+     *
+     * FOGPagePost::siteTabPost() checks every site the object is in and the
+     * chosen one. One current site that is refused refuses every choice. An
+     * object in no site needs one site that the caller may choose.
+     *
+     * @param array $current the ids of the sites the object is in
+     *
+     * @return bool
+     */
+    public static function mayChangeSitesOf(array $current)
+    {
+        if (Authorization::isUnrestricted() || !SiteScope::sitesInUse()) {
+            return true;
+        }
+        $current = array_unique(self::positiveIntIds($current));
+        if (count($current) > 0) {
+            return count(self::_ownSites($current)) === count($current);
+        }
+        return count(self::_ownSites(SiteScope::userSiteIDs(self::_callerID()))) > 0;
+    }
+    /**
+     * Whether assertCanSee() accepts an object that is in no site, for a page
+     * that decides what to draw.
+     *
+     * @return bool
+     */
+    public static function maySeeUnsited()
+    {
+        return Authorization::isUnrestricted()
+            || !SiteScope::sitesInUse()
+            || SiteScope::isUnscoped(self::_callerID());
+    }
+    /**
+     * Whether assertCatchAllDeletable() accepts this site, for a page that
+     * decides what to draw. It refuses nothing and writes no audit row.
+     *
+     * @param int $siteID the site id
+     *
+     * @return bool
+     */
+    public static function mayDelete($siteID)
+    {
+        if (Authorization::isUnrestricted()) {
+            return true;
+        }
+        if (count(self::_ownSites([(int)$siteID])) < 1) {
+            return false;
+        }
+        // The last ordinary site needs full access (_assertSiteRemains()).
+        $res = self::$DB->query(
+            'SELECT COUNT(*) AS `cnt` FROM `sites` '
+            . 'WHERE `siteCatchAll` IS NULL AND `siteID` <> :id',
+            [],
+            ['id' => (int)$siteID]
+        );
+        $row = false === $res->error ? $res->fetch(\PDO::FETCH_ASSOC)->get() : [];
+        return (int)($row['cnt'] ?? 0) > 0;
+    }
+    /**
+     * The ids among these that are the caller's own sites, without the
+     * catch-all. A read that fails answers none.
+     *
+     * @param array $ids the site ids, positive integers
+     *
+     * @return array
+     */
+    private static function _ownSites(array $ids)
+    {
+        $userID = self::_callerID();
+        if ($userID < 1 || count($ids) < 1) {
+            return [];
+        }
+        $catchAll = self::_catchAllAmong($ids);
+        $own = SiteScope::userSiteIDs($userID);
+        if (null === $catchAll || SiteScope::sitesUnreadable($userID)) {
+            return [];
+        }
+        return array_values(array_diff(array_intersect($ids, $own), $catchAll));
+    }
+    /**
      * Refuses the add of objects the caller cannot already see.
      *
      * The visibility rule is SiteScope::filterInScope(), the one the lists

@@ -873,7 +873,8 @@
   function bindPaneButtons(pane) {
     var $pane = $('#' + pane.id),
       cancelSelected = $pane.find('.cancel-selected');
-    if (!cancelSelected.length) {
+    // Not Cancel Selected: a user who may not cancel gets the toggle alone.
+    if (!$pane.find('.reload-toggle').length) {
       return; // Recent has no action footer.
     }
     cancelSelected.prop('disabled', true);

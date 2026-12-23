@@ -309,6 +309,10 @@ msgstr ""
 msgid "%d Mbps"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "%d architecture(s) mise(s) à jour."
+
 #, php-format
 msgid "%d architecture(s) updated."
 msgstr "%d architecture(s) mise(s) à jour."
@@ -2472,9 +2476,29 @@ msgstr "Une image porte déjà ce nom !"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr "Une image ne peut pas être déployée sur un disque dont la taille des secteurs logiques est différente ; la géométrie des partitions et du système de fichiers ne peut pas être traduite entre eux."
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Un nom de fichier est requis !"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Une image portant ce nom existe déjà !"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Système d'exploitation de l'image"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Le nom de l'autorisation est obligatoire."
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "Une URL d'émetteur est requise."
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
@@ -2500,6 +2524,10 @@ msgstr ""
 
 msgid "An issuer URL is required"
 msgstr "Une URL d'émetteur est requise."
+
+#, fuzzy
+msgid "An item in this request was not found. Nothing was changed."
+msgstr "Le signataire est indisponible ; rien n'a changé."
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr "Une dernière colonne facultative peut lister les associations à créer, au format « étiquette:valeur|valeur;étiquette:valeur ». Les valeurs peuvent être des identifiants ou des noms ; les références inconnues sont ignorées avec un avertissement plutôt que de faire échouer la ligne."
@@ -2687,6 +2715,10 @@ msgstr "Approuver les agents en attente"
 msgid "Approve Pending Hosts"
 msgstr "Approuver les hôtes en attente"
 
+#, fuzzy
+msgid "Approve Pending MACs"
+msgstr "Approuver les agents en attente"
+
 msgid "Approve all matching"
 msgstr "Approuver tous les résultats correspondants"
 
@@ -2721,6 +2753,10 @@ msgstr "Approuvé. Le client FOG sur cet hôte reçoit le mot de passe d'adhési
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "Approbation des hôtes en attente sélectionnés."
 
 msgid "Approving the selected pending hosts."
 msgstr "Approbation des hôtes en attente sélectionnés."
@@ -5123,6 +5159,10 @@ msgstr "Enregistrement de l'hôte"
 msgid "Delete Generation Failed"
 msgstr "Enregistrement de l'hôte"
 
+#, fuzzy
+msgid "Delete Host Fail"
+msgstr "Échec de la suppression"
+
 msgid "Delete MAC Fail"
 msgstr "Échec de la suppression de l’adresse MAC"
 
@@ -5935,9 +5975,6 @@ msgstr ""
 
 msgid "Every configured multicast port is already in use"
 msgstr "Chaque port multicast configuré est déjà utilisé"
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "Toutes les demandes d’enrôlement encore en attente d’une décision, sans la demande de signature de certificat (CSR). Données affichées sur la page « Agents en attente »."
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr "Chaque jeton d'inscription, avec son nombre d'utilisations restantes et sa date d'expiration, jamais le jeton lui-même. Voici ce que l'on peut lire sur la page « Jetons d'agent »."
@@ -8908,6 +8945,10 @@ msgstr "Téléversement invalide."
 msgid "Invalid value for splitByStorageGroup"
 msgstr "Groupe de stockage non valide"
 
+#, fuzzy
+msgid "Invalid value for taskName"
+msgstr "Groupe de stockage non valide"
+
 msgid "Inventoried"
 msgstr "Inventorié"
 
@@ -10759,6 +10800,10 @@ msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No aliases"
 msgstr ""
+
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "%d architecture(s) mise(s) à jour."
 
 msgid "No archive was uploaded."
 msgstr "Aucune archive n'a été téléversée."
@@ -17476,6 +17521,10 @@ msgid "The database refused the update; nothing was changed"
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
 #, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
+
+#, fuzzy
 msgid "The default item must be on the top menu."
 msgstr "La profondeur d'imbrication doit être un nombre."
 
@@ -17553,6 +17602,10 @@ msgstr ""
 
 msgid "The enrollment is no longer pending."
 msgstr "L'inscription n'est plus en attente."
+
+#, fuzzy
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr "Toutes les demandes d’enrôlement encore en attente d’une décision, sans la demande de signature de certificat (CSR). Données affichées sur la page « Agents en attente »."
 
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
@@ -18543,6 +18596,9 @@ msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 
 msgid "The payload bytes."
 msgstr "Les octets de la charge utile."
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -19673,6 +19729,9 @@ msgstr "Cet hôte a terminé le déploiement de l'image %s."
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "Cet hôte ne possède pas de magasin de certificats de confiance système reconnu par FOG, de sorte qu'une racine importée est enregistrée et réappliquée, mais n'atteint jamais les clients HTTPS de l'hôte."
+
+msgid "This host has none of the selected schedules."
+msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""

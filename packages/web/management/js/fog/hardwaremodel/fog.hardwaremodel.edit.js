@@ -57,6 +57,9 @@ $(function() {
             className: 'fog-row-action text-nowrap',
             width: '8rem',
             render: function(d) {
+              if (!text(rulesRoot, 'may-deleterule')) {
+                return '';
+              }
               return '<button type="button" class="btn btn-sm btn-danger '
                 + 'hardwaremodel-rule-remove" data-id="' + (parseInt(d, 10) || 0)
                 + '">' + e(text(rulesRoot, 'remove')) + '</button>';

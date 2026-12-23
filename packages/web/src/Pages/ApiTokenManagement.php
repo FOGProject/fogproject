@@ -55,6 +55,12 @@ class ApiTokenManagement extends FOGPage
      */
     public $node = 'apitokens';
     /**
+     * Where the list script posts "Delete selected".
+     *
+     * @var string
+     */
+    public $deleteSub = 'apitokendelete';
+    /**
      * Initializes the API tokens page.
      *
      * @param string $name the name to construct with.

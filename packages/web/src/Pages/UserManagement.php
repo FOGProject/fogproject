@@ -353,6 +353,7 @@ class UserManagement extends FOGPage
         }
 
         $serverFault = false;
+        $User = null;
         try {
             if (!preg_match($userPat, $user)) {
                 throw new \Exception($userErr);
@@ -407,16 +408,17 @@ class UserManagement extends FOGPage
                 ]
             );
         }
-        $this->jsonHookResponse(
-            [
-                'User' => &$User,
-                'hook' => &$hook,
-                'code' => &$code,
-                'msg' => &$msg,
-                'serverFault' => &$serverFault
-            ],
-            $hook
-        );
+        $args = [
+            'User' => &$User,
+            'hook' => &$hook,
+            'code' => &$code,
+            'msg' => &$msg,
+            'serverFault' => &$serverFault
+        ];
+        self::$HookManager->processEvent($hook, $args);
+        // The Create New window on a Site page reads the new id from here.
+        $msg = self::attachCreatedObject($msg, $User);
+        $this->jsonSend($code, $msg);
     }
     /**
      * User general div element.

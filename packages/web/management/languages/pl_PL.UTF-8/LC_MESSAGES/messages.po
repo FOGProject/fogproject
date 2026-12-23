@@ -306,6 +306,10 @@ msgstr ""
 msgid "%d Mbps"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "Zaktualizowano %d architektur."
+
 #, php-format
 msgid "%d architecture(s) updated."
 msgstr "Zaktualizowano %d architektur."
@@ -2476,9 +2480,29 @@ msgstr "Obraz o tej nazwie już istnieje!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr "Nie można wdrożyć obrazu na dysku o innym rozmiarze sektora logicznego — geometria partycji i systemu plików nie może zostać w ten sposób przeliczona."
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Wymagana nazwa pliku!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Obraz o tej nazwie już istnieje!"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "System operacyjny obrazu"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Wymagana jest nazwa uprawnienia."
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "Wymagany jest adres"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Wymagany jest węzeł magazynowania"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
@@ -2504,6 +2528,10 @@ msgstr ""
 
 msgid "An issuer URL is required"
 msgstr "Wymagany jest adres URL wystawcy"
+
+#, fuzzy
+msgid "An item in this request was not found. Nothing was changed."
+msgstr "Usługa podpisująca jest niedostępna; niczego nie zmieniono."
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr "Opcjonalna ostatnia kolumna może zawierać relacje do utworzenia, w formacie „label:value|value;label:value”. Wartości mogą być identyfikatorami lub nazwami; nieznane odwołania zostaną pominięte z ostrzeżeniem, bez przerywania importu wiersza."
@@ -2691,6 +2719,10 @@ msgstr "Zatwierdź oczekujące agenty"
 msgid "Approve Pending Hosts"
 msgstr "Zatwierdź oczekujące komputery"
 
+#, fuzzy
+msgid "Approve Pending MACs"
+msgstr "Zatwierdź oczekujące agenty"
+
 msgid "Approve all matching"
 msgstr "Zatwierdź wszystkie pasujące"
 
@@ -2725,6 +2757,10 @@ msgstr "Zatwierdzono. Klient FOG na tym komputerze otrzyma hasło dołączania d
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "Zatwierdzanie wybranych oczekujących komputerów."
 
 msgid "Approving the selected pending hosts."
 msgstr "Zatwierdzanie wybranych oczekujących komputerów."
@@ -5113,6 +5149,10 @@ msgstr "Wdróż po rejestracji"
 msgid "Delete Generation Failed"
 msgstr "Wdróż po rejestracji"
 
+#, fuzzy
+msgid "Delete Host Fail"
+msgstr "Błąd usuwania"
+
 msgid "Delete MAC Fail"
 msgstr "Nie udało się usunąć adresu MAC"
 
@@ -5925,9 +5965,6 @@ msgstr ""
 
 msgid "Every configured multicast port is already in use"
 msgstr "Wszystkie skonfigurowane porty multicast są już używane"
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "Wszystkie rejestracje oczekujące na decyzję, bez CSR. Te dane odczytuje strona oczekujących agentów."
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr "Wszystkie tokeny rejestracyjne wraz z liczbą pozostałych użyć i terminem ważności, bez ujawniania samych tokenów. Dane odczytywane na stronie tokenów agentów."
@@ -8885,6 +8922,10 @@ msgstr "Nieprawidłowe przesłanie pliku."
 msgid "Invalid value for splitByStorageGroup"
 msgstr "Nieprawidłowy element: grupa magazynowania"
 
+#, fuzzy
+msgid "Invalid value for taskName"
+msgstr "Nieprawidłowy element: grupa magazynowania"
+
 msgid "Inventoried"
 msgstr "Zinwentaryzowano"
 
@@ -10723,6 +10764,10 @@ msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 
 msgid "No aliases"
 msgstr ""
+
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "Zaktualizowano %d architektur."
 
 msgid "No archive was uploaded."
 msgstr "Nie przesłano archiwum."
@@ -17399,6 +17444,10 @@ msgid "The database refused the update; nothing was changed"
 msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
 
 #, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "Baza danych odmówiła aktualizacji; niczego nie zmieniono"
+
+#, fuzzy
 msgid "The default item must be on the top menu."
 msgstr "Każde ID pozycji menu musi być liczbą całkowitą."
 
@@ -17474,6 +17523,10 @@ msgstr ""
 
 msgid "The enrollment is no longer pending."
 msgstr "Rejestracja nie jest już oczekująca."
+
+#, fuzzy
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr "Wszystkie rejestracje oczekujące na decyzję, bez CSR. Te dane odczytuje strona oczekujących agentów."
 
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
@@ -18457,6 +18510,9 @@ msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
 msgid "The payload bytes."
 msgstr "Bajty danych."
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -19586,6 +19642,9 @@ msgstr "Komputer zakończył wdrażanie obrazu %s."
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "Na tym komputerze nie rozpoznano systemowego magazynu zaufania, dlatego zaimportowany certyfikat główny jest zapisany i ponownie stosowany, ale nie trafia do lokalnych klientów HTTPS."
+
+msgid "This host has none of the selected schedules."
+msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr "Ten komputer działa w trybie wyłącznym, dlatego pakiet, który nie jest mu już przypisany, zostaje odinstalowany."

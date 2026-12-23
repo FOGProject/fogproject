@@ -135,9 +135,13 @@
                 searchable: false,
                 className: 'fog-row-action',
                 responsivePriority: 1,
-                defaultContent: '<button type="button" '
-                  + 'class="btn btn-primary btn-sm fog-row-download">'
-                  + rowButtonLabel + '</button>'
+                // Drawn only beside the button under the table, whose post
+                // it shares.
+                defaultContent: downloadSelected.length
+                  ? '<button type="button" '
+                    + 'class="btn btn-primary btn-sm fog-row-download">'
+                    + rowButtonLabel + '</button>'
+                  : ''
               }
             ],
             // Each user's sort is saved for a year (registerTable stateSave).

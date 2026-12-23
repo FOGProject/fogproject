@@ -838,16 +838,26 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'delete',
-            _('Delete selected'),
-            'btn btn-danger float-start'
-        );
+        // Approve posts to sub=pending, Delete selected to sub=deletemulti.
+        $buttons = '';
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'pending', true)
+        )) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+        }
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'deletemulti', true)
+        )) {
+            $buttons .= self::makeButton(
+                'delete',
+                _('Delete selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
@@ -937,10 +947,19 @@ class HostManagement extends FOGPage
         // separate blocks, ahead of the delete and the approve below, so that
         // a delete cannot run before the approve ids are judged.
         if (isset($_POST['confirmdel'])) {
-            Authorization::requirePageObjectScopeMass('host', (array)$remitems);
+            // The route needs host.edit. A delete needs host.delete too.
+            try {
+                Authorization::assertPermission(
+                    'host.delete',
+                    _('You do not have permission to delete hosts. Nothing was deleted.')
+                );
+            } catch (\Exception $e) {
+                self::sendFail($e, _('Delete Host Fail'), HTTPResponseCodes::HTTP_FORBIDDEN, Audit::DENIED);
+            }
+            Route::assertRowsVisible('host', (array)$remitems);
         }
         if (isset($_POST['approvepending'])) {
-            Authorization::requirePageObjectScopeMass('host', (array)$pending);
+            Route::assertRowsVisible('host', (array)$pending);
         }
         if (isset($_POST['confirmdel'])) {
             Route::deletemass(
@@ -1001,23 +1020,29 @@ class HostManagement extends FOGPage
             ['headerData' => &$this->headerData]
         );
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        // Select All can only select the page the browser holds; this
-        // approves every row matching the grid's filter, on the server.
-        $buttons .= self::makeButton(
-            'approveAll',
-            _('Approve all matching'),
-            'btn btn-secondary float-end'
-        );
-        $buttons .= self::makeButton(
-            'delete',
-            _('Delete selected'),
-            'btn btn-danger float-start'
-        );
+        // All three post to sub=pendingMacs.
+        $buttons = '';
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'pendingMacs', true)
+        )) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+            // Select All can only select the page the browser holds; this
+            // approves every row matching the grid's filter, on the server.
+            $buttons .= self::makeButton(
+                'approveAll',
+                _('Approve all matching'),
+                'btn btn-secondary float-end'
+            );
+            $buttons .= self::makeButton(
+                'delete',
+                _('Delete selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
@@ -1032,8 +1057,8 @@ class HostManagement extends FOGPage
         );
         $approvalModal = self::makeModal(
             'approveModal',
-            _('Approve Pending Hosts'),
-            _('Approving the selected pending hosts.'),
+            _('Approve Pending MACs'),
+            _('Approving the selected pending MACs.'),
             $modalApprovalBtns,
             '',
             'success'
@@ -1116,10 +1141,7 @@ class HostManagement extends FOGPage
                     ['removing' => &$remitems]
                 );
                 // A MAC is judged by its host, one id out of scope refuses all.
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('macaddressassociation', (array)$remitems)
-                );
+                Route::assertRowsVisible('macaddressassociation', (array)$remitems);
                 Route::deletemass(
                     'macaddressassociation',
                     [
@@ -1137,10 +1159,7 @@ class HostManagement extends FOGPage
             }
             if (isset($_POST['approvepending'])) {
                 $errt = _('Approve MAC Fail');
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('macaddressassociation', (array)$pending)
-                );
+                Route::assertRowsVisible('macaddressassociation', (array)$pending);
                 (new MACAddressAssociationManager())->update(
                     [
                         'id' => $pending,
@@ -1167,7 +1186,14 @@ class HostManagement extends FOGPage
                 // anything past the cap stays pending for the next click.
                 Route::listem('macaddressassociation', ['pending' => 1]);
                 $listed = json_decode(Route::getData(), true);
-                $ids = array_column($listed['data'] ?? [], 'id');
+                // A plugin can refuse a host that the list shows, as for a
+                // selected MAC. That MAC stays pending (#3414).
+                $ids = [];
+                foreach ($listed['data'] ?? [] as $row) {
+                    if (Authorization::objectInScope('host', $row['hostID'] ?? 0)) {
+                        $ids[] = $row['id'];
+                    }
+                }
                 if (count($ids) > 0) {
                     (new MACAddressAssociationManager())->update(
                         [
@@ -1242,16 +1268,19 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'deny',
-            _('Deny selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if (self::mayPost('host', 'pendingAgents')) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+            $buttons .= self::makeButton(
+                'deny',
+                _('Deny selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
@@ -1340,10 +1369,7 @@ class HostManagement extends FOGPage
         $pending = array_map('intval', (array)($items['pending'] ?? []));
         // An enrollment is bound to a host. Every row first: one host out of
         // scope refuses the request, before any approve or deny.
-        Authorization::requirePageObjectScopeMass(
-            'host',
-            Route::rowHostIDs('agentenrollment', $pending)
-        );
+        Route::assertRowsVisible('agentenrollment', $pending);
         $by = (string)self::$FOGUser->get('name');
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
@@ -1419,7 +1445,7 @@ class HostManagement extends FOGPage
             self::methodNotAllowed();
         }
         $hostID = (int)filter_input(INPUT_GET, 'id');
-        Authorization::requirePageObjectScope('host', $hostID);
+        Route::assertRowsVisible('host', [$hostID]);
         // The OS must be sent, as a string. An empty string names the seat a
         // migration left blank. A missing key, or an array, is refused.
         $os = filter_input(INPUT_POST, 'os');
@@ -1492,16 +1518,21 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'mint',
-            _('Create token'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'revoke',
-            _('Revoke selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if (self::mayPost('host', 'createAgentToken')) {
+            $buttons .= self::makeButton(
+                'mint',
+                _('Create token'),
+                'btn btn-primary float-end'
+            );
+        }
+        if (self::mayPost('host', 'deleteAgentTokens')) {
+            $buttons .= self::makeButton(
+                'revoke',
+                _('Revoke selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $labelClass = 'col-sm-3 col-form-label';
         $default = self::toDisplay()->modify('+7 days')->format('Y-m-d\\TH:i');
@@ -4159,10 +4190,13 @@ class HostManagement extends FOGPage
                 . ' proves the key belongs to this machine. It is not sent'
                 . ' the domain join password until you approve it.'
                 . ' Approve only if you know this machine checked in just now.'
-            )) . '</p><button type="button" id="approve-client"'
-                . ' class="btn btn-success" data-client-key="'
-                . \Initiator::e(self::_legacyClientKeyId($this->obj)) . '">'
-                . \Initiator::e(_('Approve FOG Client')) . '</button>';
+            )) . '</p>';
+            if (self::mayPost('host', 'edit')) {
+                $out .= '<button type="button" id="approve-client"'
+                    . ' class="btn btn-success" data-client-key="'
+                    . \Initiator::e(self::_legacyClientKeyId($this->obj)) . '">'
+                    . \Initiator::e(_('Approve FOG Client')) . '</button>';
+            }
         }
         return $out . '</div></details>';
     }
@@ -4438,9 +4472,13 @@ class HostManagement extends FOGPage
         $candidatePanel = '<details class="mb-3"><summary>'
             . \Initiator::e(_('Target computer account')) . '</summary><div class="pt-2">'
             . $confirmedHtml
-            . '<p>' . \Initiator::e(_('Inspect the current directory candidate before confirming it.'))
-            . '</p><button type="button" id="rejoin-inspect" class="btn btn-secondary">'
-            . \Initiator::e(_('Inspect target candidate')) . '</button>'
+            . (
+                self::mayPost('host', 'edit')
+                ? '<p>' . \Initiator::e(_('Inspect the current directory candidate before confirming it.'))
+                . '</p><button type="button" id="rejoin-inspect" class="btn btn-secondary">'
+                . \Initiator::e(_('Inspect target candidate')) . '</button>'
+                : ''
+            )
             . '<div id="rejoin-target-candidate"></div>'
             . '</div></details>';
 
@@ -5862,8 +5900,17 @@ class HostManagement extends FOGPage
                 INPUT_POST,
                 ['rempowermanagements' => $flags]
             );
-            $pmid = $pmid['rempowermanagements'];
-            Route::deletemass('powermanagement', ['id' => $pmid]);
+            $pmid = (array)$pmid['rempowermanagements'];
+            Route::assertRowsVisible('powermanagement', $pmid);
+            // Only the schedules of the host this page edits (#3485).
+            $own = [
+                'id' => $pmid,
+                'hostID' => $this->obj->get('id')
+            ];
+            if (!Route::getIds('powermanagement', $own)) {
+                throw new \Exception(_('This host has none of the selected schedules.'));
+            }
+            Route::deletemass('powermanagement', $own);
         }
     }
     /**
@@ -9316,14 +9363,11 @@ class HostManagement extends FOGPage
      */
     public function getPendingList()
     {
-        Route::listem(
-            'host',
-            ['pending' => 1]
-        );
+        $listed = self::_pendingRows('host');
         // listem() returns host rows whole, secrets included: strip them
         // as the REST emitter does. The pending grid shows name, primac
         // and description only.
-        echo self::stripGridPayload(Route::getData());
+        echo self::stripGridPayload($listed);
         exit;
     }
     /**
@@ -9333,12 +9377,29 @@ class HostManagement extends FOGPage
      */
     public function getPendingMacList()
     {
-        Route::listem(
-            'macaddressassociation',
-            ['pending' => 1]
-        );
-        echo Route::getData();
+        echo self::_pendingRows('macaddressassociation');
         exit;
+    }
+    /**
+     * The pending rows of a class as a grid payload.
+     *
+     * listem() counts the whole table in recordsTotal, so the grid said that
+     * its rows were "filtered from" every host. Here the total is the pending
+     * rows too, before the search of the grid (#3486), and only those that
+     * the person can see.
+     *
+     * @param string $class host or macaddressassociation
+     *
+     * @return string JSON
+     */
+    private static function _pendingRows($class)
+    {
+        Route::listem($class, ['pending' => 1]);
+        $listed = json_decode((string)Route::getData());
+        if (is_object($listed)) {
+            $listed->recordsTotal = Route::getVisibleCount($class, ['pending' => 1]);
+        }
+        return (string)json_encode($listed, JSON_UNESCAPED_UNICODE);
     }
     /**
      * The pending agents grid's rows.

@@ -451,6 +451,36 @@ class ImageManagement extends FOGPage
         );
     }
     /**
+     * Refuses a missing required field and names it. Without this the model
+     * fails the save, and the page answers 500 (#3495).
+     *
+     * @param string $name  the posted name, trimmed
+     * @param string $path  the posted path, trimmed
+     * @param int    $osID  the posted operating system id
+     * @param int    $itID  the posted image type id
+     * @param int    $iptID the posted partition type id
+     *
+     * @return void
+     */
+    private static function _assertRequiredFields($name, $path, $osID, $itID, $iptID)
+    {
+        if ('' === $name) {
+            throw new \Exception(_('An image name is required'));
+        }
+        if ('' === $path) {
+            throw new \Exception(_('An image path is required'));
+        }
+        if ($osID < 1) {
+            throw new \Exception(_('An image operating system is required'));
+        }
+        if ($itID < 1) {
+            throw new \Exception(_('An image type is required'));
+        }
+        if ($iptID < 1) {
+            throw new \Exception(_('An image partition type is required'));
+        }
+    }
+    /**
      * Actually save the new node.
      *
      * @return void
@@ -497,6 +527,7 @@ class ImageManagement extends FOGPage
                 $imagemanage = (int)trim(
                     (string)filter_input(INPUT_POST, 'imagemanage')
                 );
+                self::_assertRequiredFields($image, $path, $os, $imagetype, $imagepartitiontype);
                 // The select offers 0 to 6 only; refuse a forged value as
                 // the other bad input here is refused (#2694).
                 if ($imagemanage < Image::FORMAT_MIN
@@ -1042,12 +1073,20 @@ class ImageManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
         $allowRemotePull = (int)isset($_POST['allowRemotePull']);
+        self::_assertRequiredFields($image, $path, $osID, $itID, $iptID);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(
             (string)filter_input(INPUT_POST, 'compression')
         );
         if ($this->obj->get('name') != $image && $exists) {
             throw new \Exception(_('An image with this name already exists!'));
+        }
+        // As in the create path (#3500). Only a changed path: two images that
+        // already share one can still be saved.
+        if ($this->obj->get('path') !== $path
+            && (new ImageManager())->exists($path, $this->obj->get('id'), 'path')
+        ) {
+            throw new \Exception(_('The path requested is already in use by another image!'));
         }
         $imagemanage = (int)trim(
             (string)filter_input(INPUT_POST, 'imagemanage')
@@ -1426,14 +1465,21 @@ class ImageManagement extends FOGPage
             . 'assigned image.');
         echo '</p>';
         echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
-            'image-request-pin',
-            _('Request PIN'),
-            'btn btn-primary float-end',
-            'type="button"'
-        );
-        echo '</div>';
+        // BootPin::issueForImage() also asks for the Deploy task type.
+        if (Authorization::can(
+            Authorization::resolvePagePermission('image', 'requestpin', true)
+        )
+            && Authorization::canTaskType(TaskType::DEPLOY)
+        ) {
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'image-request-pin',
+                _('Request PIN'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+            echo '</div>';
+        }
         echo '</div>';
         echo $this->_bootPinModal();
     }
@@ -2881,11 +2927,13 @@ class ImageManagement extends FOGPage
             echo '</tr>';
         }
         echo '</tbody></table>';
-        echo self::makeButton(
-            'architectures-send',
-            _('Update'),
-            'btn btn-primary float-end'
-        );
+        if (self::mayPost('image', 'architectures')) {
+            echo self::makeButton(
+                'architectures-send',
+                _('Update'),
+                'btn btn-primary float-end'
+            );
+        }
         echo '</div></div>';
         echo '</form>';
 
@@ -2950,6 +2998,7 @@ class ImageManagement extends FOGPage
         );
         $valid = ['both', 'host', 'image'];
         $saved = 0;
+        $failed = 0;
         foreach ($access as $id => $value) {
             $id = (int)$id;
             // A value outside the enum is skipped rather than clamped to a
@@ -2957,26 +3006,37 @@ class ImageManagement extends FOGPage
             // warning, and '' matches neither side of the pickable() query,
             // so a typo'd POST would quietly remove an architecture from both
             // pickers with nothing on screen to say why.
-            if ($id < 1 || !in_array($value, $valid, true)) {
-                continue;
-            }
+            // It counts as not saved, and so does a row that is gone.
             $Arch = new Architecture($id);
-            if (!$Arch->isValid()) {
+            if ($id < 1 || !in_array($value, $valid, true) || !$Arch->isValid()) {
+                $failed++;
                 continue;
             }
             $Arch->set('access', $value);
             if (array_key_exists($id, $descriptions)) {
                 $Arch->set('description', trim((string)$descriptions[$id]));
             }
-            $Arch->save();
-            $saved++;
+            $Arch->save() ? $saved++ : $failed++;
         }
-        self::setMessage(
-            sprintf(_('%d architecture(s) updated.'), $saved),
-            _('Architectures'),
-            'success'
+        header('Content-type: application/json');
+        self::jsonSend(
+            $failed || $saved < 1
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_ACCEPTED,
+            json_encode(
+                $failed || $saved < 1
+                ? [
+                    'error' => $failed
+                        ? sprintf(_('%d architecture(s) could not be saved.'), $failed)
+                        : _('No architecture was sent, so nothing was saved.'),
+                    'title' => _('Architectures')
+                ]
+                : [
+                    'msg' => sprintf(_('%d architecture(s) updated.'), $saved),
+                    'title' => _('Architectures')
+                ]
+            )
         );
-        self::redirect('../management/index.php?node=image&sub=architectures');
     }
     /**
      * One summary tile on the architectures page.
@@ -3068,11 +3128,15 @@ class ImageManagement extends FOGPage
             )
             . '" ';
 
-        $buttons = self::makeButton(
-            'session-create',
-            _('Create'),
-            'btn btn-primary float-end'
-        );
+        $buttons = '';
+        // sessionCreate() needs the Multi-Cast task type.
+        if (Authorization::canTaskType(TaskType::MULTICAST)) {
+            $buttons .= self::makeButton(
+                'session-create',
+                _('Create'),
+                'btn btn-primary float-end'
+            );
+        }
 
         $buttons .= self::makeButton(
             'session-cancel',

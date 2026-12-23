@@ -300,6 +300,10 @@ msgstr ""
 msgid "%d Mbps"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "%d 件のアーキテクチャを更新しました。"
+
 #, php-format
 msgid "%d architecture(s) updated."
 msgstr "%d 件のアーキテクチャを更新しました。"
@@ -2451,9 +2455,29 @@ msgstr "この名前のイメージは既に存在します！"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr "論理セクターサイズが異なるディスクにイメージを展開することはできません。パーティションやファイルシステムの配置情報を異なるセクターサイズ間で変換できないためです。"
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "ファイル名は必須です！"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "この名前のイメージは既に存在します！"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "イメージのオペレーティングシステム"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "権限名は必須です。"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "MAC アドレスは必須です！"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "ストレージグループは必須です！"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
@@ -2479,6 +2503,10 @@ msgstr ""
 
 msgid "An issuer URL is required"
 msgstr "発行者 URL は必須です"
+
+#, fuzzy
+msgid "An item in this request was not found. Nothing was changed."
+msgstr "署名サービスを利用できないため、変更はありませんでした。"
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr "最後の列には任意で、作成する関連付けを「label:value|value;label:value」形式で指定できます。値には ID または名前を使用できます。存在しない参照先は、行全体をエラーにせず、警告を出してスキップします。"
@@ -2668,6 +2696,10 @@ msgstr "保留中のエージェントを承認"
 msgid "Approve Pending Hosts"
 msgstr "保留中のホストを承認"
 
+#, fuzzy
+msgid "Approve Pending MACs"
+msgstr "保留中のエージェントを承認"
+
 msgid "Approve all matching"
 msgstr "一致する項目をすべて承認"
 
@@ -2702,6 +2734,10 @@ msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "選択した保留中のホストを承認しています。"
 
 msgid "Approving the selected pending hosts."
 msgstr "選択した保留中のホストを承認しています。"
@@ -5104,6 +5140,10 @@ msgstr "ホスト登録"
 msgid "Delete Generation Failed"
 msgstr "ホスト登録"
 
+#, fuzzy
+msgid "Delete Host Fail"
+msgstr "削除に失敗しました"
+
 msgid "Delete MAC Fail"
 msgstr "MAC アドレスの削除に失敗しました"
 
@@ -5918,9 +5958,6 @@ msgstr ""
 
 msgid "Every configured multicast port is already in use"
 msgstr "設定済みのマルチキャストポートはすべて使用中です"
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr "すべての登録トークンについて、残り使用回数と有効期限を返します。トークン自体は返しません。「エージェントトークン」ページで使用される情報です。"
@@ -8900,6 +8937,10 @@ msgstr "無効なアップロードです。"
 msgid "Invalid value for splitByStorageGroup"
 msgstr "無効なストレージグループ"
 
+#, fuzzy
+msgid "Invalid value for taskName"
+msgstr "無効なストレージグループ"
+
 msgid "Inventoried"
 msgstr "インベントリ取得済み"
 
@@ -10755,6 +10796,10 @@ msgstr "このグループにはまだホストが関連付けられていませ
 
 msgid "No aliases"
 msgstr ""
+
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "%d 件のアーキテクチャを更新しました。"
 
 msgid "No archive was uploaded."
 msgstr "アーカイブがアップロードされていません。"
@@ -17491,6 +17536,10 @@ msgid "The database refused the update; nothing was changed"
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 #, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
+#, fuzzy
 msgid "The default item must be on the top menu."
 msgstr "ネストの階層数は数値で指定してください"
 
@@ -17568,6 +17617,10 @@ msgstr ""
 
 msgid "The enrollment is no longer pending."
 msgstr "この登録要求は既に保留中ではありません。"
+
+#, fuzzy
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
 
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
@@ -18555,6 +18608,9 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -19682,6 +19738,9 @@ msgstr "このホストへのイメージ %s の展開が完了しました。"
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "このホストには FOG が認識できるシステム信頼ストアがありません。そのため、インポートしたルート CA は記録され、再適用も試みられますが、ホスト上の HTTPS クライアントには反映されません。"
+
+msgid "This host has none of the selected schedules."
+msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""

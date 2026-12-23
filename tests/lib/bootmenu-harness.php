@@ -1052,6 +1052,20 @@ class StubHost extends StubModel
         return new HostManager();
     }
     /**
+     * The storage that serves the host. No session here names a storage
+     * group, so the node names none either and every session matches.
+     *
+     * @param object $Image      unused
+     * @param object $TaskType   unused
+     * @param bool   $masterNode unused
+     *
+     * @return array
+     */
+    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false)
+    {
+        return ['node' => new StubModel(['id' => 1, 'storagegroupID' => 0])];
+    }
+    /**
      * Reads a field, materialising the nested objects IpxeBootMenu expects.
      *
      * @param string $key the field to read
