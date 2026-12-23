@@ -10801,6 +10801,10 @@ msgstr "Aucun hôte associé à ce groupe pour le moment"
 msgid "No aliases"
 msgstr ""
 
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "%d architecture(s) mise(s) à jour."
+
 msgid "No archive was uploaded."
 msgstr "Aucune archive n'a été téléversée."
 

@@ -10153,6 +10153,9 @@ msgstr ""
 msgid "No aliases"
 msgstr ""
 
+msgid "No architecture was sent, so nothing was saved."
+msgstr ""
+
 msgid "No archive was uploaded."
 msgstr ""
 

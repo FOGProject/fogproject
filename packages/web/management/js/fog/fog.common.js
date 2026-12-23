@@ -6507,6 +6507,25 @@ function fogApplyDisplayDatesChild(api, row) {
   }
 }
 
+// Holds a draw until the saved layout of the table has arrived.
+//
+// A page that opens with ?search= calls search().draw() right after it made
+// the table. The layout can still be on its way then, and DataTables has no
+// table body to draw into: "Cannot read properties of undefined (reading
+// 'replaceChildren')" (#3506). The search is kept, and the first draw, which
+// DataTables does itself when the layout is there, uses it.
+function fogHoldEarlyDraw(table) {
+  var settings = table.settings()[0],
+    draw = table.draw;
+  if (!settings || settings.bInitialised) {
+    return table;
+  }
+  table.draw = function() {
+    return settings.bInitialised ? draw.apply(this, arguments) : this;
+  };
+  return table;
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
 
@@ -6940,7 +6959,7 @@ $.fn.registerTable = function(onSelect, opts) {
     }
   });
 
-  var table = $(this).DataTable(opts);
+  var table = fogHoldEarlyDraw($(this).DataTable(opts));
 
   // Responsive builds its child rows from cell data, so the date shows the
   // machine string there; repaint it when a child row is shown (#3154).

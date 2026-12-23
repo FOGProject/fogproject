@@ -10765,6 +10765,10 @@ msgstr "Żaden komputer nie jest jeszcze przypisany do tej grupy"
 msgid "No aliases"
 msgstr ""
 
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "Zaktualizowano %d architektur."
+
 msgid "No archive was uploaded."
 msgstr "Nie przesłano archiwum."
 

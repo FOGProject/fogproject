@@ -3006,11 +3006,10 @@ class ImageManagement extends FOGPage
             // warning, and '' matches neither side of the pickable() query,
             // so a typo'd POST would quietly remove an architecture from both
             // pickers with nothing on screen to say why.
-            if ($id < 1 || !in_array($value, $valid, true)) {
-                continue;
-            }
+            // It counts as not saved, and so does a row that is gone.
             $Arch = new Architecture($id);
-            if (!$Arch->isValid()) {
+            if ($id < 1 || !in_array($value, $valid, true) || !$Arch->isValid()) {
+                $failed++;
                 continue;
             }
             $Arch->set('access', $value);
@@ -3021,13 +3020,15 @@ class ImageManagement extends FOGPage
         }
         header('Content-type: application/json');
         self::jsonSend(
-            $failed
+            $failed || $saved < 1
                 ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 : HTTPResponseCodes::HTTP_ACCEPTED,
             json_encode(
-                $failed
+                $failed || $saved < 1
                 ? [
-                    'error' => sprintf(_('%d architecture(s) could not be saved.'), $failed),
+                    'error' => $failed
+                        ? sprintf(_('%d architecture(s) could not be saved.'), $failed)
+                        : _('No architecture was sent, so nothing was saved.'),
                     'title' => _('Architectures')
                 ]
                 : [

@@ -11697,6 +11697,10 @@ msgid "No aliases"
 msgstr ""
 
 #, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "Printer updated!"
+
+#, fuzzy
 msgid "No archive was uploaded."
 msgstr "No file was uploaded"
 

@@ -1,12 +1,15 @@
 #!/bin/bash
 #
-# Two image pages, their shipped scripts run in node on a jQuery stand-in:
+# Two image pages and the shared table code, the shipped scripts run in node on
+# a jQuery stand-in:
 #
 # - Architectures: a click on Update posts the form, and the button works
 #   again after the answer.
 # - Multicast: the script draws the table again only from its timer. The saved
 #   state of a table comes from the server, and a draw before it throws in
 #   DataTables.
+# - registerTable(): a draw is held until the saved state is there, for a page
+#   that opens with ?search=.
 #
 #   tests/image-page-scripts.test.sh
 #
@@ -73,6 +76,19 @@ if (cast.timers.length) {
     cast.timers[0][0]();
     check('... the timer draws once', before + 1 === cast.draws);
     check('... and sets the next one', 2 === cast.timers.length);
+}
+
+const common = fs.readFileSync(process.argv[2] + '../fog.common.js', 'utf8');
+const hold = (common.match(/^function fogHoldEarlyDraw\(table\) \{[\s\S]*?^\}/m) || [''])[0];
+check('registerTable() holds an early draw', '' !== hold && /fogHoldEarlyDraw\(\$\(this\)\.DataTable\(opts\)\)/.test(common));
+if (hold) {
+    const settings = {bInitialised: false};
+    let args = [];
+    const table = {settings: () => [settings], search: () => table, draw: (how) => { args.push(how); return table; }};
+    const held = new Function(hold + '; return fogHoldEarlyDraw;')()(table);
+    check('... no draw before the saved state', held === held.search('x').draw(false) && 0 === args.length);
+    settings.bInitialised = true;
+    check('... and each draw after it', held === held.draw(false) && 1 === args.length && false === args[0]);
 }
 process.exit(fail ? 1 : 0);
 EOF

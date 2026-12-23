@@ -10797,6 +10797,10 @@ msgstr "このグループにはまだホストが関連付けられていませ
 msgid "No aliases"
 msgstr ""
 
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "%d 件のアーキテクチャを更新しました。"
+
 msgid "No archive was uploaded."
 msgstr "アーカイブがアップロードされていません。"
 
