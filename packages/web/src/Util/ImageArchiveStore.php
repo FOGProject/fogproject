@@ -108,6 +108,14 @@ class ImageArchiveStore
      */
     const ORPHAN_AGE = 86400;
     /**
+     * The end of the name that a waiting copy gets before the capture deletes
+     * it (TaskQueue::_trimWaiting(), #3494). It is not the name of a copy, so
+     * the sweep deletes a folder that has it.
+     *
+     * @var string
+     */
+    const DROP = '.drop';
+    /**
      * The most seconds between the ctime of a waiting copy and the time in
      * its row, for another node's row to be taken over (#3494).
      *

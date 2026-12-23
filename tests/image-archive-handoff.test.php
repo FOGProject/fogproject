@@ -512,8 +512,10 @@ $t->check(
 // A delete can stop part way, or the request can die in it. The row must not
 // be pending by then, or the service archives what is left as a whole copy.
 $t->check(
-    'the bound marks the row broken before it starts to delete the folder',
-    ['broken 51', "delete $old"] === array_slice(\FOGTest\Ssh::$log, (int)array_search('broken 51', \FOGTest\Ssh::$log, true), 2)
+    'the bound marks the row broken, then gives the folder another name, then deletes that',
+    ['broken 51', "rename $old -> $old.drop", "delete $old.drop"]
+        === array_slice(\FOGTest\Ssh::$log, (int)array_search('broken 51', \FOGTest\Ssh::$log, true), 3)
+        && !isset(\FOGTest\Ssh::$paths[$old . '.drop'])
 );
 $t->check(
     'the bound never deletes the copy just moved there, or a path outside the pending folder',
@@ -523,9 +525,18 @@ $t->check(
 $error = runArchive(2, [$old], ['delete'], $unclaimed);
 $t->check(
     'the bound, the folder cannot be deleted: its row stays, marked broken, the new copy waits, and one PARTIAL names the folder',
-    '' === $error && isset(\FOGTest\Ssh::$paths[$old]) && [] === \FOGTest\ImageArchiveManager::$dropped
+    '' === $error && isset(\FOGTest\Ssh::$paths[$old . '.drop']) && [] === \FOGTest\ImageArchiveManager::$dropped
         && in_array('broken 51', \FOGTest\Ssh::$log, true)
         && 1 === count(\FOGTest\ImageArchive::$rows)
+        && onePartial(['an older waiting copy was not deleted', $old . '.drop'])
+);
+\FOGTest\Ssh::$failMoves = ["$old -> $old.drop"];
+$error = runArchive(2, [$old], [], $unclaimed);
+\FOGTest\Ssh::$failMoves = [];
+$t->check(
+    'the bound, the folder cannot get the other name: nothing is deleted, its row stays, and one PARTIAL names the folder',
+    '' === $error && 'extra' === (\FOGTest\Ssh::$paths[$old] ?? '') && [] === \FOGTest\ImageArchiveManager::$dropped
+        && [] === preg_grep('#^delete .*img7\.gen0#', \FOGTest\Ssh::$log)
         && onePartial(['an older waiting copy was not deleted', $old])
 );
 $error = runArchive(2, [$old]);

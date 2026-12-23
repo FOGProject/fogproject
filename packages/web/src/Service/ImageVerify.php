@@ -200,7 +200,7 @@ class ImageVerify extends FOGService
      */
     protected $archiveMntLogged = [];
     /**
-     * The pending folders _archiveKeep() logged (#3494): path =>
+     * The pending folders _archiveLogKept() logged (#3494): path =>
      * true. In memory only, so each is logged once per service run.
      *
      * @var bool[]
@@ -1520,6 +1520,11 @@ class ImageVerify extends FOGService
     /**
      * Brings the archive rows of one ftppath in line with its files.
      *
+     * - A broken row whose waiting copy is there goes back to pending
+     *   (#3494). The copy is whole (ImageArchiveManager::brokenPaths()): a
+     *   boot without the mount, or one failed read on NFS, marked the row
+     *   broken. Only the main server does this. A storage node may not write
+     *   it (NodeReportEndpoint), so there the copy is kept and logged.
      * - A pending row whose .done exists is archived from it, whether or
      *   not its pending folder is still there (a crash after the .done, a
      *   failed delete); a folder still there goes to the next sweep. Then
@@ -1540,6 +1545,30 @@ class ImageVerify extends FOGService
     {
         $label = addcslashes($ftppath, "\0..\37\177");
         $writes = static::archiveWrites($nodeIDs);
+        foreach ($archives->rowsInState($nodeIDs, 'broken') as $row) {
+            if (!ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])) {
+                continue;
+            }
+            if (static::isStorageNodeInstall()) {
+                $this->_archiveLogKept(
+                    $ftppath,
+                    $row['pendingPath'],
+                    _('Waiting copy kept, its history entry is marked broken: %s')
+                );
+            } elseif ($archives->putBack($row['id'])) {
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again'),
+                            $row['generation'],
+                            $row['imageID'],
+                            $label
+                        )
+                    )
+                );
+            }
+        }
         foreach ($archives->rowsInState($nodeIDs, 'pending') as $row) {
             $done = ImageArchiveStore::readDone(
                 $ftppath,
@@ -1712,9 +1741,11 @@ class ImageVerify extends FOGService
         $sharing = array_values(
             array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath)))
         );
-        $named = array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath');
-        $broken = array_column($archives->rowsInState($sharing, 'broken'), 'pendingPath');
-        foreach ($this->_archiveOrphans($archives, $ftppath, $serverDir, $named, $broken) as $rel) {
+        $named = array_merge(
+            array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath'),
+            $archives->brokenPaths()
+        );
+        foreach ($this->_archiveOrphans($archives, $ftppath, $serverDir, $named) as $rel) {
             $delete[$rel] = true;
         }
         $delete = array_map('strval', array_keys($delete));
@@ -1770,9 +1801,10 @@ class ImageVerify extends FOGService
         return $started;
     }
     /**
-     * The pending folders of one ftppath that no pending row names and that
-     * the sweep may delete (#3494): each is over ORPHAN_AGE old, and its image
-     * is gone, or the history entry of its generation is past `pending`.
+     * The pending folders of one ftppath that no pending or broken row names
+     * and that the sweep may delete (#3494): each is over ORPHAN_AGE old, and
+     * its image is gone, or the history entry of its generation is past
+     * `pending`.
      * The image is the ID in the folder's name, whatever its path is now. A
      * name from before the ID was in it goes by the image path. A folder that
      * is no copy goes whole when nothing below it must stay.
@@ -1788,9 +1820,8 @@ class ImageVerify extends FOGService
      * Such a chown touches the owner file in the same run, so a copy counts
      * as older up to ORPHAN_AGE after the owner file's ctime.
      *
-     * A copy that a `broken` row names is this server's own, whatever its
-     * age: the bound of waiting copies deleted it in part, or it could not be
-     * read. It goes, once this machine has claimed the folder.
+     * A folder with the end ImageArchiveStore::DROP is a copy that a capture
+     * began to delete. It is no copy any more, so none of this keeps it.
      *
      * Not told apart: a copy the second server put there after the claim,
      * when both servers use this one machine as their node.
@@ -1798,38 +1829,49 @@ class ImageVerify extends FOGService
      * @param ImageArchiveManager $archives  The rows.
      * @param string              $ftppath   The ftppath.
      * @param string              $serverDir The per-server archive folder.
-     * @param string[]            $named     The paths of the pending rows of
-     *                                       every node with this ftppath.
-     * @param string[]            $broken    The paths of their broken rows.
+     * @param string[]            $named     The paths that a pending or a
+     *                                       broken row names.
      *
      * @return string[] the paths, relative to the ftppath
      */
-    private function _archiveOrphans($archives, $ftppath, $serverDir, array $named, array $broken)
+    private function _archiveOrphans($archives, $ftppath, $serverDir, array $named)
     {
-        $known = [];
-        $claimed = ImageArchiveStore::ownerTime($ftppath, $serverDir);
-        return $this->_archiveJudge($archives, $ftppath, $serverDir, $named, $broken, $claimed, $known, '')[0];
+        // The images are read only when there is something to judge.
+        if ([] === ImageArchiveStore::pendingEntries($ftppath, $serverDir)) {
+            return [];
+        }
+        return $this->_archiveJudge(
+            $ftppath,
+            $serverDir,
+            $named,
+            $archives->pathsAndSettled(),
+            ImageArchiveStore::ownerTime($ftppath, $serverDir)
+        )[0];
     }
     /**
      * Judges the entries of one folder for _archiveOrphans(), and of the
      * folders below it.
      *
-     * @param ImageArchiveManager $archives  The rows.
-     * @param string              $ftppath   The ftppath.
-     * @param string              $serverDir The per-server archive folder.
-     * @param string[]            $named     The paths of the pending rows.
-     * @param string[]            $broken    The paths of the broken rows.
-     * @param int|null            $claimed   The ctime of the owner file.
-     * @param array               $known     pathsAndSettled(), read at the
-     *                                       first entry that needs it.
-     * @param string              $folder    Below the pending folder; '' for
-     *                                       the pending folder itself.
+     * @param string   $ftppath   The ftppath.
+     * @param string   $serverDir The per-server archive folder.
+     * @param string[] $named     The paths that a row names.
+     * @param array    $known     ImageArchiveManager::pathsAndSettled().
+     * @param int|null $claimed   The ctime of the owner file.
+     * @param string   $folder    Below the pending folder; '' for the pending
+     *                            folder itself.
      *
      * @return array [string[] the paths to delete, bool whether that is every
      *               entry, so the folder can go whole]
      */
-    private function _archiveJudge($archives, $ftppath, $serverDir, array $named, array $broken, $claimed, array &$known, $folder)
-    {
+    private function _archiveJudge(
+        $ftppath,
+        $serverDir,
+        array $named,
+        array $known,
+        $claimed,
+        $folder = ''
+    ) {
+        list($paths, $settled) = $known;
         $orphans = [];
         $entries = ImageArchiveStore::pendingEntries($ftppath, $serverDir, $folder);
         $all = null !== $entries;
@@ -1843,10 +1885,6 @@ class ImageVerify extends FOGService
                 $all = false;
                 continue;
             }
-            if (!$known) {
-                $known = $archives->pathsAndSettled();
-            }
-            list($paths, $settled) = $known;
             // The capture names a copy <image path>.img<ID>.gen<generation>.
             // Before #3494 it was <image path>.gen<generation>, and an
             // image path can itself end in ".img7", so both are asked.
@@ -1859,15 +1897,13 @@ class ImageVerify extends FOGService
                 }
                 foreach ($ids as $imageID) {
                     if (!isset($settled[(int)$imageID . '/' . (int)$copy[2]])) {
-                        $this->_archiveKeep($ftppath, $rel, _('Replaced copy kept, no history entry names it: %s'));
+                        $this->_archiveLogKept($ftppath, $rel, _('Replaced copy kept, no history entry names it: %s'));
                         $all = false;
                         continue 2;
                     }
                 }
-                if (null === $claimed
-                    || ($ctime <= $claimed + ImageArchiveStore::ORPHAN_AGE && !in_array($rel, $broken, true))
-                ) {
-                    $this->_archiveKeep($ftppath, $rel, _('Replaced copy kept, it can belong to another FOG server: %s'));
+                if (null === $claimed || $ctime <= $claimed + ImageArchiveStore::ORPHAN_AGE) {
+                    $this->_archiveLogKept($ftppath, $rel, _('Replaced copy kept, it can belong to another FOG server: %s'));
                     $all = false;
                     continue;
                 }
@@ -1875,7 +1911,7 @@ class ImageVerify extends FOGService
             // A folder can hold copies of images with a "/" in the path.
             // It goes whole only when nothing below it stays, and no
             // image path goes through it.
-            list($below, $whole) = $this->_archiveJudge($archives, $ftppath, $serverDir, $named, $broken, $claimed, $known, $name);
+            list($below, $whole) = $this->_archiveJudge($ftppath, $serverDir, $named, $known, $claimed, $name);
             $prefix = StorageNode::plainPath($name) . '/';
             foreach (array_keys($paths) as $path) {
                 $whole = $whole && 0 !== strpos((string)$path, $prefix);
@@ -1898,7 +1934,7 @@ class ImageVerify extends FOGService
      *
      * @return void
      */
-    private function _archiveKeep($ftppath, $rel, $why)
+    private function _archiveLogKept($ftppath, $rel, $why)
     {
         $path = $ftppath . '/' . $rel;
         if (!isset($this->archiveKept[$path])) {
@@ -1943,7 +1979,7 @@ class ImageVerify extends FOGService
                 continue;
             }
             if (abs($moved - self::niceDate($row['created'])->getTimestamp()) > ImageArchiveStore::TAKE_OVER_SLACK) {
-                $this->_archiveKeep(
+                $this->_archiveLogKept(
                     $ftppath,
                     $row['pendingPath'],
                     _('Waiting copy of another node left alone, its time is not that of its history entry: %s')

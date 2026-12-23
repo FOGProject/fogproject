@@ -155,7 +155,8 @@ class ImageArchiveManager extends FOGManagerController
     }
     /**
      * Marks a pending row broken: its folder is gone and it was never
-     * archived.
+     * archived. The folder can come back (the storage was not mounted): see
+     * putBack().
      *
      * @param int $id The row.
      *
@@ -167,6 +168,37 @@ class ImageArchiveManager extends FOGManagerController
             "UPDATE `imageArchive` SET `iaState` = 'broken'"
             . " WHERE `iaID` = ? AND `iaState` = 'pending'"
         )->execute([(int)$id]);
+    }
+    /**
+     * Puts a broken row back to pending: its waiting copy is there after all
+     * (#3494).
+     *
+     * @param int $id The row.
+     *
+     * @return bool true when the row changed
+     */
+    public function putBack($id)
+    {
+        $st = self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaState` = 'pending'"
+            . " WHERE `iaID` = ? AND `iaState` = 'broken' AND `iaPendingPath` <> ''"
+        );
+        $st->execute([(int)$id]);
+        return $st->rowCount() > 0;
+    }
+    /**
+     * The pending paths of the broken rows of every node (#3494). What is at
+     * such a path is a whole copy: the capture renames a copy before it
+     * deletes it (ImageArchiveStore::DROP).
+     *
+     * @return string[]
+     */
+    public function brokenPaths()
+    {
+        return array_map('strval', self::$DB->link()->query(
+            "SELECT `iaPendingPath` FROM `imageArchive`"
+            . " WHERE `iaState` = 'broken' AND `iaPendingPath` <> ''"
+        )->fetchAll(\PDO::FETCH_COLUMN));
     }
     /**
      * Marks an archived generation broken: a restore found a store chunk

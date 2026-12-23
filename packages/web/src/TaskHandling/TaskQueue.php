@@ -872,13 +872,22 @@ class TaskQueue extends TaskingElement
                 ) {
                     continue;
                 }
-                // Broken before the delete starts: a delete that stops part
-                // way leaves part of a copy, and the service archives only
-                // a pending row. The row goes only when the folder is gone.
+                // Broken first, so the service does not archive it now. Then
+                // another name: a delete that stops part way leaves part of a
+                // copy, and what is at the path of the row must always be a
+                // whole one. The service puts a whole one back to pending,
+                // and its sweep deletes what is left at the other name. The
+                // row goes only when the folder is gone.
                 $archives->markBroken($row['id']);
                 $folder = $ftppath . '/' . $row['pendingPath'];
-                if (!self::$FOGSSH->delete($folder)) {
+                $drop = $folder . \FOG\Util\ImageArchiveStore::DROP;
+                if (!self::$FOGSSH->isGone($folder)
+                    && !self::$FOGSSH->sftp_rename($folder, $drop)
+                ) {
                     throw new \RuntimeException($folder);
+                }
+                if (!self::$FOGSSH->delete($drop)) {
+                    throw new \RuntimeException($drop);
                 }
                 $archives->dropBroken($row['id']);
             }

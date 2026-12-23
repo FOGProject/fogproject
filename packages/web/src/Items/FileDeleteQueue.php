@@ -186,6 +186,10 @@ class FileDeleteQueue extends FOGController
      * here, while the items are still there. So it does not use the models:
      * a model answers a failed read like a missing row.
      *
+     * A path longer than PATH_LENGTH cannot be queued, so it refuses too. The
+     * two kept copies can be too long when the path itself is not. Such a
+     * copy is not queued: it stays on the node, and the log names it.
+     *
      * @param string $class Image or Snapin
      * @param array  $ids   the item ids
      *
@@ -223,6 +227,11 @@ class FileDeleteQueue extends FOGController
             }
             try {
                 $path = (new self())->normalizeQueuePath($path);
+                if (mb_strlen($path, 'UTF-8') > self::PATH_LENGTH) {
+                    throw new \Exception(
+                        _('The path is too long, so its files cannot be queued for deletion. Delete the item without its files, then remove them on the storage node.')
+                    );
+                }
             } catch (\Exception $e) {
                 throw new \Exception(\Initiator::e($name) . ': ' . $e->getMessage());
             }
@@ -231,16 +240,16 @@ class FileDeleteQueue extends FOGController
                 // The replaced copies a capture kept beside the image go too
                 // (#3494). Most images have none: the file deleter then has
                 // nothing to do.
-                $paths[] = rtrim($path, '/') . Image::ASIDE;
-                $paths[] = rtrim($path, '/') . Image::ASIDE_OLD;
+                foreach ([Image::ASIDE, Image::ASIDE_OLD] as $aside) {
+                    $kept = rtrim($path, '/') . $aside;
+                    if (mb_strlen($kept, 'UTF-8') > self::PATH_LENGTH) {
+                        error_log('FOG file delete queue: path too long, not queued: ' . $kept);
+                        continue;
+                    }
+                    $paths[] = $kept;
+                }
             }
             foreach ($paths as $path) {
-                // A name the column would cut is not queued: that file stays
-                // on the node, and the log names it.
-                if (mb_strlen($path, 'UTF-8') > self::PATH_LENGTH) {
-                    error_log('FOG file delete queue: path too long, not queued: ' . $path);
-                    continue;
-                }
                 $rows[$groupID . '/' . $path] = (new self())
                     ->set('path', $path)
                     ->set('pathtype', $class)
