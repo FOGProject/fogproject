@@ -2260,7 +2260,8 @@ class Group extends FOGController
                         ?? FirmwareApproval::flagsFor(
                             (bool)$firmwareFirst,
                             (int)$TaskType->id,
-                            $rowImageID
+                            $rowImageID,
+                            (bool)$debug
                         );
                     $batchTask[] = [
                         $taskName,

@@ -2447,7 +2447,8 @@ class Host extends FOGController
                 foreach (FirmwareApproval::flagsFor(
                     (bool)$firmwareFirst,
                     (int)$TaskType->id,
-                    (int)$Task->get('imageID')
+                    (int)$Task->get('imageID'),
+                    (bool)$debug
                 ) as $key => $flag) {
                     $Task->set($key, $flag);
                 }

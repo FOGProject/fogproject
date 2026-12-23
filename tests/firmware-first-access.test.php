@@ -737,6 +737,11 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
         $r = $taskRoute($case, ['taskTypeID' => (int)explode(':', $case)[2]]);
         $t->check("REST task, setting $label " . json_encode($r), 'ALLOWED' === $r['status'] && $want === $r['flags'] && $want === $r['markers']);
     }
+    foreach (['host', 'group'] as $subject) {
+        $r = $taskRoute("$subject:$u:1:before", ['taskTypeID' => 1, 'debug' => 1]);
+        $t->check("REST task, setting before: a debug $subject deploy is unflagged " . json_encode($r),
+            'ALLOWED' === $r['status'] && ['0'] === $r['flags'] && ['0'] === $r['markers']);
+    }
     $r = $taskRoute("host:$u:1:off", ['taskTypeID' => 1, 'firmwareFirst' => 1]);
     $t->check('setting off: asking still needs tasktype.30 ' . json_encode($r),
         0 === strpos($r['status'], 'REFUSED 403') && 0 === $r['inserts']);
