@@ -1540,15 +1540,17 @@ class Host extends FOGController
                 unset($snapinID);
             }
             if (count($insert_values) > 0) {
-                (new SnapinTaskManager())
-                    ->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
+                ServerFault::wrap(function () use ($insert_fields, $insert_values) {
+                    return (new SnapinTaskManager())
+                        ->insertBatch($insert_fields, $insert_values);
+                });
             }
         } catch (\Exception $e) {
             if ($error) {
                 $Task->cancel();
+                if ($e instanceof ServerFault) {
+                    throw $e;
+                }
                 throw new \Exception($e->getMessage());
             }
         }
@@ -2380,6 +2382,12 @@ class Host extends FOGController
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
             $message = $e->getMessage();
             $title = _('Create Task Fail');
+            if ($e instanceof ServerFault && $e->getPrevious()) {
+                // The text is the driver's, with the SQL (#3459).
+                $serverFault = true;
+                self::logFault('Task not created: ' . $message);
+                $message = _('Failed to create task');
+            }
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
             }

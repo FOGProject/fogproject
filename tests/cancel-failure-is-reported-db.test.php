@@ -379,6 +379,21 @@ foreach ($cases as $name => list($case, $refused, $message, $stays, $moves)) {
     );
 }
 
+// A new snapin task the database refuses (#3459): a server fault, and the
+// answer does not show the SQL.
+if ($hasCgi) {
+    cfrSeed($pdo);
+    $pdo->exec(
+        "CREATE TRIGGER `refuse` BEFORE INSERT ON snapinTasks FOR EACH ROW SIGNAL SQLSTATE '45000'"
+        . " SET MESSAGE_TEXT = 'refused by the test'"
+    );
+    list($status, $error, $out) = cfrRun($database, ['host', 12, 2]);
+    $t->check(
+        "All Snapins of a host, a refused new snapin task: 500 and a plain message ($status, $error) [" . substr($out, 0, 600) . ']',
+        500 === $status && 'Failed to create task' === $error && false === strpos($out, 'INSERT INTO')
+    );
+}
+
 // A group rethrows, and its callers map it.
 cfrSeed($pdo);
 $pdo->exec('DELETE FROM tasks WHERE taskID = 7');
