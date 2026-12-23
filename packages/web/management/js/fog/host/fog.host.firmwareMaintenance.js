@@ -22,12 +22,14 @@
     list.on('click', '.maintenance-release', function() {
         hostID = $(this).data('id');
         $('#maintenanceReleaseMac').text($(this).data('mac'));
+        // Not after the answer: a second click while the dialog closes would
+        // ask for the same host again.
+        confirmBtn.prop('disabled', false);
         modal.modal('show');
     });
     confirmBtn.on('click', function() {
         confirmBtn.prop('disabled', true);
         $.apiCall('post', url, {maintenanceHostID: hostID}, function() {
-            confirmBtn.prop('disabled', false);
             $.hideModal(modal);
             // After a refusal too: the host may be gone already.
             reloadList();

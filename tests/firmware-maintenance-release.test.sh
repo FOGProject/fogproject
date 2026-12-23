@@ -75,7 +75,9 @@ if (click && confirm) {
   calls[0].cb(null, {msg: 'x'});
   check('after a success the dialog closes and the list is read again', hidden === 1
     && gets.length === 1 && gets[0].opts.data.contentOnly === true && listHtml === 'list of page1'
-    && props['#confirmMaintenanceRelease'] === false);
+    && props['#confirmMaintenanceRelease'] === true);
+  click.call(rowButton);
+  check('the next click on a row turns the confirm button on', props['#confirmMaintenanceRelease'] === false);
   confirm();
   calls[1].cb({status: 404}, {error: 'x'});
   check('after a refusal the list is read again too', hidden === 2 && listHtml === 'list of page2');
@@ -83,4 +85,4 @@ if (click && confirm) {
 NODEEOF
 )
 echo "$node_out"
-[[ $(grep -c '^PASS' <<<"$node_out") -eq 6 ]] && ! grep '^FAIL' <<<"$node_out" >/dev/null
+[[ $(grep -c '^PASS' <<<"$node_out") -eq 7 ]] && ! grep '^FAIL' <<<"$node_out" >/dev/null
