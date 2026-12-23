@@ -25,6 +25,7 @@ if ('1' === getenv('SNAP_CHILD')) {
 use FOG\Items\Schema;
 use FOG\Items\User;
 use FOG\Auth\Authorization;
+use FOG\Service\NodeWrites;
 use FOG\Util\PeerExportOrigin;
 
 FogTestHarness::boot('peer-export-origins');
@@ -71,6 +72,11 @@ $hostOrigins = static function () use ($pdo): array {
 $groupOrigins = static function () use ($pdo): array {
     return $pdo->query('SELECT groupID, groupExportOrigin FROM `groups` ORDER BY groupID')->fetchAll(\PDO::FETCH_KEY_PAIR);
 };
+$pdo->exec("UPDATE globalSettings SET settingValue = '30' WHERE settingKey = 'FOG_AUDIT_RETENTION_DAYS'");
+$run();
+$t->check('active retention allows positive pull evidence without promoting other records',
+    [10 => 'imported', 11 => 'unknown'] === $hostOrigins() && [20 => 'imported', 21 => 'unknown'] === $groupOrigins());
+$pdo->exec("UPDATE globalSettings SET settingValue = '0' WHERE settingKey = 'FOG_AUDIT_RETENTION_DAYS'");
 $run();
 $t->check('complete audit marks pulls as imported and classifies other legacy records local',
     [10 => 'imported', 11 => 'local'] === $hostOrigins() && [20 => 'imported', 21 => 'local'] === $groupOrigins());
@@ -100,6 +106,9 @@ $refused = static function (string $type, array $ids, int $status): bool {
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.view', 'group.view']]);
 $t->check('a viewer cannot confirm ownership', $refused('host', [12], 403));
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['host.edit', 'group.edit']]);
+NodeWrites::useForTest(null, true);
+$t->check('storage nodes cannot confirm origin', $refused('host', [12], 403) && 'unknown' === $hostOrigins()[12]);
+NodeWrites::useForTest();
 $t->check('mixed-site selections and imported records are refused atomically',
     $refused('host', [12, 13], 403) && $refused('host', [10, 12], 409) && 'unknown' === $hostOrigins()[12]);
 $t->check('an editor can confirm scoped unknown hosts and groups, and repeat safely',

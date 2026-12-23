@@ -16,6 +16,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
+use FOG\Service\NodeWrites;
 
 /**
  * Only an unclassified record can be confirmed as local.
@@ -37,6 +38,13 @@ final class PeerExportOrigin extends FOGBase
     {
         return isset(self::OBJECTS[$type])
             && in_array(strtolower(self::OBJECTS[$type][2]), DatabaseManager::tableColumns(self::OBJECTS[$type][0]), true);
+    }
+
+    /** @return bool Whether the operator can confirm origins on this server. */
+    public static function canConfirm(string $type): bool
+    {
+        return isset(self::OBJECTS[$type]) && !NodeWrites::active()
+            && Authorization::can($type . '.edit') && self::available($type);
     }
 
     /** @return string The translated record origin. */
@@ -66,7 +74,7 @@ final class PeerExportOrigin extends FOGBase
      */
     public static function confirm(string $type, array $ids): int
     {
-        if (!self::available($type) || Authorization::refuses($type . '.edit')) {
+        if (!self::canConfirm($type)) {
             throw new \RuntimeException(_('You do not have permission to perform this action.'), 403);
         }
         if (!$ids) {

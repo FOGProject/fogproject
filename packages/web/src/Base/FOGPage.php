@@ -3030,7 +3030,7 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= $hwm['button'];
                         $modals .= $hwm['modal'];
                     }
-                    if ($may('confirmorigin') && PeerExportOrigin::available((string)$node)) {
+                    if (PeerExportOrigin::canConfirm((string)$node)) {
                         $actionbox .= self::makeButton(
                             'confirmExportOrigin',
                             _('These belong to this server'),
