@@ -1500,10 +1500,22 @@ $t->check(
     && false !== strpos($out, 'settings not recorded')
     && false === strpos($out, "\ngoto injected")
 );
-$out = postPin($archivedPin + ['extraargs' => 'shutdown=1'], newMenu(), '10.0.5.9');
+$out = postPin($archivedPin + ['extraargs' => 'shutdown=1'], newMenu(), '10.0.5.10');
 $t->check(
     'the generation menu passes the shutdown of the menu item on',
     false !== strpos($out, 'param extraargs "shutdown=1"') && false !== strpos($out, 'After the deploy: Shutdown')
+);
+$moved = newMenu();
+$location = new \ReflectionProperty(IpxeBootMenu::class, '_hookMovedWeb');
+$location->setAccessible(true);
+$location->setValue($moved, true);
+$out = postPin($archivedPin, $moved, '10.0.5.9');
+$t->check(
+    'the archive PIN form posts the generation and PIN to the main server despite a location hook',
+    false !== strpos($out, 'param bootpin ${bootpin}')
+    && false !== strpos($out, 'param archiveGeneration ${archiveGeneration}')
+    && false !== strpos($out, ":bootlogin\n" . 'chain -ar ${boot-url}/service/ipxe/boot.php##params')
+    && false === strpos($out, 'chain -ar http://fog.test/fog/ipxe/boot.php##params')
 );
 $out = postPin($archivedPost, newMenu(), '10.0.5.3');
 $t->check(

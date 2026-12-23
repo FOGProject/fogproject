@@ -4489,6 +4489,9 @@ class IpxeBootMenu extends BootMenuBase
     private function _startPxeArchive(Image $image, int $generation, string $owner): void
     {
         try {
+            if (NodeWrites::active()) {
+                throw new DeployRefused(_('Archived PXE deployment must start on the main server'));
+            }
             $type = $this->_taskTypeItem(TaskType::DEPLOY);
             if (!$type) {
                 $this->_noTaskType(TaskType::DEPLOY);
@@ -4583,7 +4586,8 @@ class IpxeBootMenu extends BootMenuBase
     private function _bootPxeArchive(string $token): void
     {
         try {
-            if (1 !== (int)self::getSetting('FOG_PXE_ARCHIVE_DEPLOY')
+            if (NodeWrites::active()
+                || 1 !== (int)self::getSetting('FOG_PXE_ARCHIVE_DEPLOY')
                 || (self::$Host->isValid() && !self::$Host->get('pending'))
             ) {
                 throw new DeployRefused(_('The archived boot task is no longer available for this client'));
