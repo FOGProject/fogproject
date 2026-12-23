@@ -2915,6 +2915,9 @@ class ImageManagement extends FOGPage
         // unrecorded architecture on either side is ordinary on an upgraded
         // server, and canRun() treats it as compatible rather than as a fault,
         // so those rows must reach the filter to be dismissed by it.
+        //
+        // Both queries name only the hosts the person may see (#3414).
+        $hostScope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
         $rows = self::$DB->query(
             "SELECT `hosts`.`hostID` AS `id`, `hosts`.`hostName` AS `host`, "
             . "`ha`.`archName` AS `hostArch`, "
@@ -2927,6 +2930,7 @@ class ImageManagement extends FOGPage
             . "ON `ha`.`archID` = `hosts`.`hostArchID` "
             . "LEFT OUTER JOIN `architectures` `ia` "
             . "ON `ia`.`archID` = `images`.`imageArchID` "
+            . (null === $hostScope ? '' : "WHERE ($hostScope) ")
             . "ORDER BY `hosts`.`hostName`"
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $rows = is_array($rows) ? $rows : [];
@@ -2941,6 +2945,8 @@ class ImageManagement extends FOGPage
             . "FROM `images` "
             . "LEFT OUTER JOIN `hosts` "
             . "ON `hosts`.`hostImage` = `images`.`imageID` "
+            // On the join, so an image with no visible host still shows.
+            . (null === $hostScope ? '' : "AND ($hostScope) ")
             . "LEFT OUTER JOIN `architectures` `ia` "
             . "ON `ia`.`archID` = `images`.`imageArchID` "
             . "GROUP BY `images`.`imageID`, `images`.`imageName`, "
@@ -3296,6 +3302,10 @@ class ImageManagement extends FOGPage
             ['width' => 5],
             []
         ];
+        if (SiteScope::sitesInUse()) {
+            $this->headerData[] = _('Site');
+            $this->attributes[] = [];
+        }
 
         echo '<!-- Create New Multicast Session -->';
         echo '<div id="multicastsessions">';
@@ -3624,8 +3634,11 @@ class ImageManagement extends FOGPage
         global $tab;
 
         $serverFault = false;
+        $titleFail = _('Multicast Session Fail');
         try {
             switch ($tab) {
+                default:
+                    throw new \Exception(_('The request names no action.'));
                 case 'session-create':
                     $msgSuccess = _('Session created!');
                     $titleSuccess = _('Session Create Success');
@@ -3778,33 +3791,10 @@ class ImageManagement extends FOGPage
         if ($imageScope) {
             $where .= " AND ($imageScope)";
         }
-        // The rule of sessionCancel(), for a user who may not see every host:
-        // the session has a host that the user may see, and none that the
-        // user may not see. A session of one of the user's sites also shows
-        // with no host, and a host in no site does not hide it (#3535,
-        // MulticastSession::ownSiteWhere()). Both links are read, as
-        // Route::_sessionHostIDs() does: a canceled task keeps only the first.
-        $hostScope = Authorization::scopedObjectWhere('host', '`tasks`.`taskHostID`');
-        if ($hostScope) {
-            $seen = [];
-            $others = [];
-            foreach ([
-                'SELECT 1 FROM `tasks`'
-                . ' WHERE `tasks`.`taskMulticastSessionID` = `multicastSessions`.`msID`',
-                'SELECT 1 FROM `multicastSessionsAssoc`'
-                . ' INNER JOIN `tasks` ON `tasks`.`taskID` = `multicastSessionsAssoc`.`tID`'
-                . ' WHERE `multicastSessionsAssoc`.`msID` = `multicastSessions`.`msID`'
-            ] as $link) {
-                $others[] = "NOT EXISTS ($link AND `tasks`.`taskHostID` > 0"
-                    . " AND NOT ($hostScope))";
-                $seen[] = "EXISTS ($link AND ($hostScope))";
-            }
-            $others = implode(' AND ', $others) . ' AND (' . implode(' OR ', $seen) . ')';
-            $own = MulticastSession::ownSiteWhere();
-            if (null !== $own) {
-                $others = "($others) OR $own";
-            }
-            $where .= " AND ($others)";
+        // The rule of sessionCancel(), for a user who may not see every host.
+        $sessionScope = MulticastSession::scopeWhere(false);
+        if (null !== $sessionScope) {
+            $where .= " AND $sessionScope";
         }
 
         // The multicast sessions datatable renders the image link from
@@ -3821,6 +3811,21 @@ class ImageManagement extends FOGPage
                 'dt' => 'imagename'
             ]
         ];
+        if (SiteScope::sitesInUse()) {
+            // A user limited to sites reads the name of their own sites only.
+            $names = MulticastSession::siteNames();
+            $mine = MulticastSession::limitedSites();
+            if (null !== $mine) {
+                $names = array_intersect_key($names, array_flip($mine));
+            }
+            $columns[] = [
+                'db' => 'msSiteID',
+                'dt' => 'sitename',
+                'formatter' => function ($siteID) use ($names) {
+                    return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
+                }
+            ];
+        }
 
         return $this->obj->getItemsList(
             'multicastsession',

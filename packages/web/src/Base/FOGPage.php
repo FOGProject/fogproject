@@ -35,9 +35,11 @@ use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\PeerExportOrigin;
 
 /**
  * Presents many defaults for the pages and is
@@ -3028,6 +3030,14 @@ abstract class FOGPage extends FOGBase
                         $hwm = $this->hardwareModelActions();
                         $actionbox .= $hwm['button'];
                         $modals .= $hwm['modal'];
+                    }
+                    if (PeerExportOrigin::canConfirm((string)$node)) {
+                        $actionbox .= self::makeButton(
+                            'confirmExportOrigin',
+                            _('These belong to this server'),
+                            'btn btn-secondary float-start ms-2',
+                            'disabled'
+                        );
                     }
                     $actionbox .= '<div class="btn-group float-end">';
                     // Picked up the same way addModal() is, so the toolbar
@@ -6599,6 +6609,60 @@ abstract class FOGPage extends FOGBase
         }
     }
     /**
+     * The site an import row names, or 0 when it names none this server has.
+     * The first one, as Site::applyHostSite() and applyGroupSite() take.
+     *
+     * @param array $entry the site entry of getAssociationConfig()
+     * @param mixed $cell  the associations cell of the row
+     *
+     * @return int
+     */
+    protected static function importRowSite(array $entry, $cell): int
+    {
+        $parsed = self::parseAssociationCell($cell);
+        if (!isset($parsed['site'])) {
+            return 0;
+        }
+        $unresolved = [];
+        $ids = self::resolveAssociationIds(
+            $entry['class'],
+            $entry['namefield'],
+            $parsed['site'],
+            $unresolved
+        );
+        return (int)($ids[0] ?? 0);
+    }
+    /**
+     * Saves a new item and puts it in a site, both or neither (#3414). An
+     * item stored without its site is hidden from the user who imported it.
+     *
+     * @param object $item   the new, unsaved item
+     * @param string $node   host, group or user
+     * @param int    $siteID the site, checked by the caller
+     *
+     * @throws \Exception when the item or its site is not stored
+     *
+     * @return bool true
+     */
+    protected static function saveInSite($item, $node, $siteID): bool
+    {
+        try {
+            return self::$DB->transaction(
+                static function () use ($item, $node, $siteID) {
+                    if (!$item->save()) {
+                        throw new \Exception(_('The row could not be saved'));
+                    }
+                    Site::addNewMember($node, $item->get('id'), $siteID);
+                    return true;
+                }
+            );
+        } catch (\PDOException $e) {
+            // The driver's text names the SQL, so it goes to the log.
+            Problem::logInternal($e, 'saveInSite');
+            throw new \Exception(_('The row could not be saved'), 0, $e);
+        }
+    }
+    /**
      * Opens import text as a stream, past any BOM.
      *
      * The row loops read a handle. An upload and an API body both arrive as
@@ -6722,11 +6786,12 @@ abstract class FOGPage extends FOGBase
      *
      * @param string $text   The file contents.
      * @param bool   $isJson True for a JSON document, false for a CSV.
+     * @param bool   $remote True when the caller pulled the document from a peer.
      *
      * @return array [int $httpStatus, array $body], the body holding
      *               msg|warning|error and title.
      */
-    public function importText(string $text, bool $isJson): array
+    public function importText(string $text, bool $isJson, bool $remote = false): array
     {
         $fh = self::importStream($text);
         try {
@@ -6736,6 +6801,9 @@ abstract class FOGPage extends FOGBase
             // Warnings on rows that imported. A refused row goes to
             // $failLines or $existLines instead (#3165).
             $uploadErrors = '';
+            // The site of imported users (#3414). Alone it does not replace
+            // the msg of the answer: a client of before reads that key.
+            $siteNotes = '';
             $failLines = '';
             $existLines = '';
             $jsonRows = [];
@@ -6947,7 +7015,13 @@ abstract class FOGPage extends FOGBase
                 } else {
                     fseek($fh, $resumeAt);
                 }
+            } elseif ($Item instanceof User) {
+                // A user row cannot name a site, so the file goes to the
+                // importer's only site, if they have just one (#3414).
+                $importDefaultSite = Site::onlySite();
+                $importDefaultSiteName = (string)(new Site($importDefaultSite))->get('name');
             }
+            $siteNode = $isHost ? 'host' : ($isGroup ? 'group' : 'user');
             $data = ($headerMode || $isJson) ? $nextRow() : $firstRow;
             while ($data !== false) {
                 $rowNum++;
@@ -7260,7 +7334,15 @@ abstract class FOGPage extends FOGBase
                         // owned primary does; addMAC() would move it.
                         $Item->assertMacsFree((array)$macs, 'macs');
                     }
-                    if ($Item->save()) {
+                    if ($isHost || $isGroup) {
+                        $Item->markImportedOrigin($remote);
+                    }
+                    // The site the row names, else the importer's only one.
+                    $namedSite = isset($assocConfig['site']) ?
+                        self::importRowSite($assocConfig['site'], $rowVals['associations'] ?? '') :
+                        0;
+                    $rowSite = $namedSite ?: $importDefaultSite;
+                    if ($rowSite > 0 ? self::saveInSite($Item, $siteNode, $rowSite) : $Item->save()) {
                         $rowSaved = true;
                         $Item->load();
                         // Only after the save, for the same reason as every
@@ -7300,22 +7382,17 @@ abstract class FOGPage extends FOGBase
                                 unset($assocWarning);
                             }
                         }
-                        // #2867: a row that left the object in no site goes
-                        // to the importer's only site, picked before the loop.
-                        if ($importDefaultSite > 0) {
-                            $currentSiteIDs = $isHost ?
-                                Site::hostSiteIDs($Item->get('id')) :
-                                Site::groupSiteIDs($Item->get('id'));
-                            if (count($currentSiteIDs) < 1) {
-                                if ($isHost) {
-                                    Site::applyHostSite($Item, [$importDefaultSite]);
-                                } else {
-                                    Site::applyGroupSite($Item, [$importDefaultSite]);
-                                }
-                                $rowWarnings[] = sprintf(
-                                    _('This row has no site that exists here; assigned %s'),
-                                    $importDefaultSiteName
-                                );
+                        // #2867: the row named no site, so it went to the
+                        // importer's only site, picked before the loop.
+                        if ($rowSite > 0 && $namedSite < 1) {
+                            $assigned = sprintf(
+                                _('This row has no site that exists here; assigned %s'),
+                                $importDefaultSiteName
+                            );
+                            if ($Item instanceof User) {
+                                $siteNotes .= sprintf("%s #%s: %s\n", _('Row'), $rowNum, $assigned);
+                            } else {
+                                $rowWarnings[] = $assigned;
                             }
                         }
                         $defaultGroup = self::importDefaultStorageGroup($Item);
@@ -7410,6 +7487,12 @@ abstract class FOGPage extends FOGBase
                 $data = $nextRow();
             }
             fclose($fh);
+            if ($Item instanceof User && $numSuccess > 0 && '' !== Site::unsitedNote(true)) {
+                $siteNotes .= _(
+                    'The imported users are in no site. You cannot see them until '
+                    . 'an administrator puts them in a site that you are in.'
+                ) . "\n";
+            }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'IMPORT_SUCCESS';
             // The counts first, then the rows that were not imported, then
@@ -7422,10 +7505,14 @@ abstract class FOGPage extends FOGBase
                 $numAlreadExist,
                 $numFailed
             ) . "\n";
+            if ($numSuccess > 0 && !$remote && ($isHost || $isGroup)) {
+                $summary .= _("Imported records are not shared until you confirm that they belong to this server.") . "\n";
+            }
+            $onlySiteNotes = '' === trim($failLines . $existLines . $uploadErrors);
             $sections = [
                 _('Failed rows') => $failLines,
                 _('Already exist') => $existLines,
-                _('Warnings') => $uploadErrors,
+                _('Warnings') => $onlySiteNotes ? '' : $uploadErrors . $siteNotes,
             ];
             $details = '';
             foreach ($sections as $heading => $lines) {
@@ -7451,6 +7538,9 @@ abstract class FOGPage extends FOGBase
                     )
                 )
             ];
+            if ($onlySiteNotes && '' !== $siteNotes) {
+                $body['warning'] = $siteNotes;
+            }
         } catch (\Exception $e) {
             // Every refusal in this import is the caller's: 400.
             list($code, $body) = self::importFailure($e, false);
@@ -7458,6 +7548,37 @@ abstract class FOGPage extends FOGBase
         }
         return [$code, $body];
     }
+    /**
+     * Confirm the selected host or group rows for Remote FOG export.
+     *
+     * @return void
+     */
+    protected function confirmPeerExportOrigin()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $title = _('Export origin');
+        $type = strtolower($this->childClass);
+        $ids = filter_input(INPUT_POST, 'ids', FILTER_DEFAULT, FILTER_REQUIRE_ARRAY);
+        try {
+            $count = PeerExportOrigin::confirm($type, (array)$ids);
+        } catch (\Exception $e) {
+            $status = (int)$e->getCode();
+            $known = in_array($status, [400, 403, 409], true);
+            self::jsonSend(
+                $known ? $status : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                (string)json_encode([
+                    'error' => $known ? $e->getMessage() : _('Unable to confirm export ownership.'),
+                    'title' => $title,
+                ])
+            );
+        }
+        self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode([
+            'msg' => sprintf(_('Confirmed %d records for export.'), $count),
+            'title' => $title,
+        ]));
+    }
+
     /**
      * Raw attribute text that names the model column an edit input writes.
      *
@@ -8947,6 +9068,22 @@ abstract class FOGPage extends FOGBase
         return 'php' === strtolower(pathinfo(trim((string)$name), PATHINFO_EXTENSION));
     }
     /**
+     * Is this a file that FOG ships and the boot menu asks for by name
+     * (#3548)? See IpxeBootMenu. No setting points at one, and only the next
+     * installer run brings it back, so the page does not delete it.
+     *
+     * @param string $name file name
+     *
+     * @return bool
+     */
+    protected static function isFogBootAsset($name)
+    {
+        return 1 === preg_match(
+            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark)?\.png|wimboot|memdisk|mt86plus_i586)$/i',
+            trim((string)$name)
+        );
+    }
+    /**
      * Removes a boot file, and the record that described it.
      *
      * Over the same SSH/SFTP connection kernelfetch() uses to put files
@@ -9727,7 +9864,7 @@ abstract class FOGPage extends FOGBase
                 $filterstr,
                 $totalstr,
                 null,
-                self::_exportScopeWhere($this->_pageScopes(), $table, $tableID)
+                $this->_exportScopeWhere($this->_pageScopes(), $table, $tableID)
             )
         ));
     }
@@ -9866,7 +10003,7 @@ abstract class FOGPage extends FOGBase
             $columns[] = ['db' => $tableID, 'dt' => 'id'];
         }
         if ($scopes) {
-            $scopeWhere = self::_exportScopeWhere($scopes, $table, $tableID);
+            $scopeWhere = $this->_exportScopeWhere($scopes, $table, $tableID);
         }
         if ($onlyID > 0) {
             // An int, so it is safe in the SQL text.
@@ -9916,17 +10053,21 @@ abstract class FOGPage extends FOGBase
      *
      * @return ?string
      */
-    private static function _exportScopeWhere(
+    private function _exportScopeWhere(
         array $scopes,
         string $table,
         string $tableID
     ) {
         $parts = [];
         foreach (array_unique($scopes) as $scope) {
-            $where = Authorization::scopedObjectWhere(
-                $scope,
-                sprintf('`%s`.`%s`', $table, $tableID)
-            );
+            // The class of the page also has the rule for the owner of a row,
+            // as in its list (#3414). A page node is not always a class.
+            $where = strtolower($this->childClass) === $scope
+                ? Route::visibleWhere($scope, $table)
+                : Authorization::scopedObjectWhere(
+                    $scope,
+                    sprintf('`%s`.`%s`', $table, $tableID)
+                );
             if (null !== $where) {
                 $parts[] = '(' . $where . ')';
             }

@@ -573,8 +573,9 @@ final class ReadScope
     /**
      * Makes this scope read a list for a v2 handler.
      *
-     * The rows then hold the stored columns, secrets included. V2Entity::rows()
-     * is the only way they may leave: it strips and shapes them.
+     * The ordinary entity list uses V2Entity::rows() to shape and hide
+     * secrets. The peer export supplies its own closed column projection
+     * and additional ownership predicate. Neither comes from the request.
      *
      * @param array $list See $_v2List.
      *

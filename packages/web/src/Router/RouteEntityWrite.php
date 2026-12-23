@@ -33,6 +33,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\Plugin;
 use FOG\Items\Printer;
 use FOG\Items\RegProfile;
+use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -2464,6 +2465,41 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * The site of a host, group, user or user group that a create makes
+     * (#3414). The class has no siteID field: the caller stores the answer
+     * with Site::addNewMember(), in the transaction of the create. A named
+     * site is also held to the rule of the create page
+     * (Site::assertCanManage()).
+     *
+     * @param string $classname the lowercased class
+     * @param object $vars      the decoded request body
+     *
+     * A body with no siteID, or an empty one (0, null, ''), is never refused:
+     * a client that knows no sites sends none.
+     *
+     * @throws \Exception for a named site only: 400 when it does not exist,
+     *                    404 when it is not the user's, 403 when the create
+     *                    page refuses it
+     *
+     * @return int The site id, or 0 for none.
+     */
+    public static function _newObjectSite($classname, $vars)
+    {
+        if (!in_array($classname, Route::SITE_CREATE_CLASSES, true)) {
+            return 0;
+        }
+        $posted = $vars->siteID ?? '';
+        if (in_array($posted, ['', 0, '0'], true)) {
+            return Site::onlySite();
+        }
+        self::_assertSessionSite($posted);
+        if (!RouteJoining::_isWholeId($posted) || !(new Site((int)$posted))->isValid()) {
+            self::_sendBadReferences(['siteID']);
+        }
+        Site::assertCanManage([$posted], $classname . '.create');
+        return (int)$posted;
+    }
+    /**
      * Refuses a value that is not a whole number. A check casts to int and
      * the column can round, so "5.9" would be judged as one id and stored as
      * another.
@@ -3757,10 +3793,12 @@ final class RouteEntityWrite extends FOGBase
                         $class->assertObjectDeletable();
                     }
                     self::_assertPrinterType($class);
+                    $site = self::_newObjectSite($classname, $vars);
                     // Store the data and recreate.
                     // If failed present so.
                     if ($class->save()) {
                         $id = $class->get('id');
+                        Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
                         if ('host' === $classname && !empty($vars->macs)) {
                             $class->addMAC($vars->macs);

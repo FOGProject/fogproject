@@ -40,6 +40,7 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
+        'peerExport' => ['limit', 'cursor'],
         'get' => ['fields'],
     ];
     /**
@@ -108,6 +109,12 @@ final class V2Handler extends FOGBase
                 return [HTTPResponseCodes::HTTP_SUCCESS, V2OpenAPI::document(), []];
             case 'list':
                 return self::_list($scope, $class, $query);
+            case 'peerExport':
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    V2PeerExport::read($scope, $class, self::_limit($query), self::_text($query, 'cursor')),
+                    ['Cache-Control: no-store'],
+                ];
             case 'get':
                 return self::_get($scope, $class, $id, $query);
             case 'approve':
@@ -378,13 +385,7 @@ final class V2Handler extends FOGBase
      */
     private static function _list(ReadScope $scope, $class, array $query)
     {
-        $limit = $query['limit'] ?? (string)self::LIMIT_DEFAULT;
-        if (!is_string($limit)
-            || 1 !== preg_match('/^[1-9][0-9]{0,3}$/D', $limit)
-            || (int)$limit > self::LIMIT_MAX
-        ) {
-            throw self::_refuse('limit', sprintf(_('limit is a whole number from 1 to %d.'), self::LIMIT_MAX));
-        }
+        $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
         $scope->useV2List([
             'filter' => self::_filter($class, $query['filter'] ?? []),
@@ -410,6 +411,19 @@ final class V2Handler extends FOGBase
         RouteResponse::emitLinkHeader($page);
 
         return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+    }
+
+    /** @return int The validated standard v2 page size. */
+    private static function _limit(array $query): int
+    {
+        $limit = $query['limit'] ?? (string)self::LIMIT_DEFAULT;
+        if (!is_string($limit)
+            || 1 !== preg_match('/^[1-9][0-9]{0,3}$/D', $limit)
+            || (int)$limit > self::LIMIT_MAX
+        ) {
+            throw self::_refuse('limit', sprintf(_('limit is a whole number from 1 to %d.'), self::LIMIT_MAX));
+        }
+        return (int)$limit;
     }
     /**
      * Replaces or changes one object and answers it.

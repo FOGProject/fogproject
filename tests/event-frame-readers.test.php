@@ -312,6 +312,23 @@ if (is_callable($tlSummary)) {
         && false !== strpos($out, 'win11')
         && false !== strpos($out, 'lab-01')
     );
+    // A finished deploy has the image source as its text (#3129). That is a
+    // detail of the row, not the sentence.
+    $out = $tlSummary(null, [
+        'logText' => 'Current generation 4',
+        'logType' => 'state',
+        'logTaskTypeName' => 'Deploy',
+        'logImageName' => 'win11',
+        'logHostID' => 41,
+        'logHostName' => 'lab-01',
+        'taskStateID' => \FOG\Items\TaskState::getCompleteState()
+    ]);
+    $t->check(
+        "a finished deploy still names the task, image and host (got: $out)",
+        false !== strpos($out, 'Deploy')
+        && false !== strpos($out, 'win11')
+        && false !== strpos($out, 'lab-01')
+    );
     // Pre-341 rows have no type name. Something must still render.
     $out = $tlSummary(null, ['logText' => '', 'taskStateID' => 3]);
     $t->check(

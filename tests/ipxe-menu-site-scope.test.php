@@ -440,6 +440,20 @@ $check(
     $out
 );
 
+$archiveSubmit = $branches['qihost'] + ['archiveGeneration' => '0'];
+$out = scopeRender(scopePost($archiveSubmit));
+$check(
+    false !== strpos($out, 'Archived deployment from PXE is disabled') && [] === scopeTasks($out),
+    'Deploy Image refuses an explicit archive with the default-off setting',
+    $out
+);
+$out = scopeRender(scopePost($archiveSubmit, ['outOfScopeHosts' => [1]]));
+$check(
+    false !== strpos($out, $refusal) && [] === scopeTasks($out),
+    'Deploy Image checks host scope before evaluating the generation',
+    $out
+);
+
 $failed = 0;
 foreach ($results as $r) {
     if ($r[0]) {

@@ -226,6 +226,9 @@ $pdo->exec("INSERT INTO hosts (hostID,hostName) VALUES (501,'u3-a'),(502,'u3-b')
 $pdo->exec("INSERT INTO `groups` (groupID,groupName) VALUES (401,'u3-group'),(402,'u3-empty'),(403,'u3-lost-member'),"
     . "(405,'u3-order-group'),(406,'u3-mixed'),(407,'u3-other-site'),(408,'u3-hooked'),(409,'u3-held'),"
     . "(410,'u3-twice'),(411,'u3-race-group'),(412,'u3-missing-table')");
+// #3089: the origin of a group comes back with it. The round trip of group
+// 401 compares every column.
+$pdo->exec("UPDATE `groups` SET `groupExportOrigin` = 'local' WHERE `groupID` = 401");
 $pdo->exec('INSERT INTO groupMembers (gmID,gmHostID,gmGroupID) VALUES (4011,501,401),(4012,502,401),'
     . '(4031,501,403),(4032,504,403),(4051,505,405),(4061,501,406),(4062,503,406),(4111,506,411),(4121,501,412)');
 $pdo->exec("INSERT INTO bundles (bID,bName) VALUES (201,'u3-bundle')");

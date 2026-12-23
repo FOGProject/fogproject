@@ -177,7 +177,13 @@ $pages = [
     'user' => 'src/Pages/UserManagement.php',
     'group' => 'src/Pages/GroupManagement.php',
     'usergroup' => 'src/Pages/UserGroupManagement.php',
+    'host' => 'src/Pages/HostManagement.php',
 ];
+$withSite = (string)$bodyOf($post, 'protected function saveNewWithSite(');
+$check(
+    'saveNewWithSite() no longer applies the posted Site field',
+    false !== strpos($withSite, '$this->siteAddPost($node, $obj)')
+);
 foreach ($pages as $node => $path) {
     $src = $read($path);
     $check(
@@ -186,7 +192,7 @@ foreach ($pages as $node => $path) {
     );
     $check(
         "the $node create does not apply the Site field it rendered",
-        false !== strpos($src, "\$this->siteAddPost('$node',")
+        false !== strpos($src, "\$this->saveNewWithSite('$node',")
     );
 }
 

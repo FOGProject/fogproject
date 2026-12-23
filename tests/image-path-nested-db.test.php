@@ -100,6 +100,31 @@ foreach (['office/w10/x' => $inside, '/Office//W10/x/' => $inside, 'office' => $
     $got = $save((new Image(3))->set('path', $path));
     $t->check("a change to $path is refused ($got)", 0 === strpos($got, '400 ') && false !== strpos($got, $text) && $old === $paths());
 }
+// A path with no folder name is the image store (#3549). An older check
+// refuses the first three: the overlap with a sync item, or the . folder.
+foreach (['/' => '', '//' => '', './' => '', ' ' => 'names no folder', '\\' => 'names no folder'] as $path => $text) {
+    $seed();
+    $got = $save($new($path));
+    $t->check(
+        "a new image at \"$path\", the store itself, is refused ($got)",
+        0 === strpos($got, '400 ') && ('' === $text || false !== strpos($got, $text)) && $old === $paths()
+    );
+    $got = $save((new Image(3))->set('path', $path));
+    $t->check(
+        "a change to \"$path\", the store itself, is refused ($got)",
+        0 === strpos($got, '400 ') && ('' === $text || false !== strpos($got, $text)) && $old === $paths()
+    );
+}
+$got = $save((new Image(3))->set('path', ''));
+$t->check("a change to an empty path is refused ($got)", '' !== $got && $old === $paths());
+$pdo->exec("DELETE FROM `images` WHERE `imageID` <> 1");
+$got = $save((new Image(1))->set('path', '/'));
+$t->check("the only image is refused there too ($got)", 0 === strpos($got, '400 ') && ['office/w10'] === $paths());
+$pdo->exec("UPDATE `images` SET `imagePath` = '/' WHERE `imageID` = 1");
+$got = $save((new Image(1))->set('description', 'changed'));
+$t->check("a stored one: another change saves ($got)", '' === $got && ['/'] === $paths());
+$got = $save((new Image(1))->set('path', 'moved'));
+$t->check("a stored one: a move to a folder saves ($got)", '' === $got && ['moved'] === $paths());
 foreach (['office2', 'office/w10x', 'office/w1', 'w10'] as $path) {
     $seed();
     $got = $save($new($path));

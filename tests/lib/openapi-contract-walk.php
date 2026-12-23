@@ -602,8 +602,13 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     }
     // A writeOnly secret never comes back, so the template has no value. Send
     // a recognizable one and watch every later body for it.
+    // A writeOnly reference is no secret (the siteID of a create, #3414): send
+    // the id of a fixture row.
     foreach ($props as $field => $schema) {
-        if (!empty($schema['writeOnly'])) {
+        $ref = $schema['x-fog-references']['class'] ?? null;
+        if (!empty($schema['writeOnly']) && isset($classes[$ref])) {
+            $body[$field] = (int)$spares[$classes[$ref]['table']];
+        } elseif (!empty($schema['writeOnly'])) {
             $body[$field] = 'CNRYW' . substr(md5($class . $field), 0, 12) . 'aA1!';
             $canaries[$body[$field]] = "the $field written to $class";
         }

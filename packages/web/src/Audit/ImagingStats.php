@@ -14,6 +14,7 @@
 namespace FOG\Audit;
 
 use FOG\Items\TaskType;
+use FOG\Router\Route;
 
 /**
  * How many machines were imaged, and when.
@@ -179,7 +180,7 @@ class ImagingStats extends WindowedStats
                    AND (`logImageID` = :imageID
                         OR (`logImageID` IS NULL AND `logImageName` = :image))" : "")
                 // Applied whenever given, image or not: a scope passed in must
-                // never be dropped silently. The dashboard passes none.
+                // never be dropped silently.
                 . (null !== $hostWhere ? "
                    AND (" . $hostWhere . ")" : "") . "
                  GROUP BY `taskID`
@@ -191,6 +192,17 @@ class ImagingStats extends WindowedStats
     }
 
     /**
+     * The runs of the Imaging Report: every image, and only the task log rows
+     * the person may see (#3414). The rule is the one of the task log list.
+     *
+     * @return string SQL taking :start, :end and :canceled.
+     */
+    private static function _reportFoldSql()
+    {
+        return self::_foldSql(false, Route::visibleWhere('tasklog'));
+    }
+
+    /**
      * Runs per day, counted off the fold.
      *
      * @return string SQL taking :start, :end and :canceled.
@@ -198,7 +210,7 @@ class ImagingStats extends WindowedStats
     private static function _runsPerDaySql()
     {
         return "SELECT " . self::daySlot('`started`') . " AS `d`, COUNT(*) AS `c`
-                  FROM (" . self::_foldSql() . ") AS `runs`
+                  FROM (" . self::_reportFoldSql() . ") AS `runs`
                  GROUP BY " . self::daySlot('`started`');
     }
 
@@ -312,7 +324,7 @@ class ImagingStats extends WindowedStats
     private static function _runsByImageSql()
     {
         return "SELECT `l`.`logImageName` AS `image`, COUNT(*) AS `c`
-                  FROM (" . self::_foldSql() . ") AS `runs`
+                  FROM (" . self::_reportFoldSql() . ") AS `runs`
                   JOIN `taskLog` AS `l` ON `l`.`id` = `runs`.`lastID`
                  GROUP BY `l`.`logImageName`
                  ORDER BY `c` DESC, `image` ASC";
@@ -350,7 +362,7 @@ class ImagingStats extends WindowedStats
                        `l`.`logTaskTypeName` AS `taskTypeName`,
                        `l`.`taskStateID` AS `stateID`,
                        `l`.`createdBy` AS `createdBy`
-                  FROM (" . self::_foldSql() . ") AS `runs`
+                  FROM (" . self::_reportFoldSql() . ") AS `runs`
                   JOIN `taskLog` AS `l` ON `l`.`id` = `runs`.`lastID`
                  ORDER BY `runs`.`started` DESC
                  LIMIT " . (self::MAX_ROWS + 1);
