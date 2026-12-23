@@ -93,7 +93,7 @@ function ffaWrites($db)
     $wrote = [];
     foreach ($db->log as $sql) {
         if (preg_match('/^\s*(INSERT INTO|UPDATE|REPLACE INTO)\s+`(tasks|scheduledTasks)`/i', $sql)) {
-            $wrote[] = preg_replace('/\s+/', ' ', substr($sql, 0, 160));
+            $wrote[] = preg_replace('/\s+/', ' ', substr($sql, 0, 400));
         }
     }
     return $wrote;
@@ -160,7 +160,7 @@ function ffaRestChild($case)
     } catch (\Throwable $e) {
         echo 'REFUSED ' . str_replace("\n", ' ', $e->getMessage())
             . ' ' . str_replace("\n", ' ', (string)Route::getData())
-            . ' WRITES ' . count(ffaWrites($db)) . "\n";
+            . ' WRITES ' . count(ffaWrites($db)) . ' ' . implode(' ;; ', ffaWrites($db)) . "\n";
     }
 }
 
@@ -766,6 +766,14 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
                     : 0 === strpos($line, 'REFUSED') && false !== strpos($line, $noPermission) && false !== strpos($line, 'WRITES 0')
             );
         }
+        // Who a 1 belongs to: the marker column is in the UPDATE only when it
+        // becomes a person's request.
+        $line = ffaRest("$verb:$f:setting", $ids + ['firmwareFirst' => 1], 'PUT');
+        $t->check("REST $verb, a flag of the setting: a 1 from a tasktype.30 holder makes it their request ($line)",
+            false !== strpos($line, 'taskFirmwareBySetting') && false === strpos($line, 'REFUSED You'));
+        $line = ffaRest("$verb:$u:setting", $ids + ['name' => 'x', 'firmwareFirst' => 1], 'PUT');
+        $t->check("REST $verb, a flag of the setting: a 1 from a deploy-only user changes nothing ($line)",
+            false === strpos($line, 'taskFirmwareBySetting'));
         $line = ffaRest("$verb:$f", $ids + ['firmwareBySetting' => 1], 'PUT');
         $t->check("REST $verb: a caller cannot set firmwareBySetting ($line)", false === strpos($line, 'taskFirmwareBySetting'));
     }

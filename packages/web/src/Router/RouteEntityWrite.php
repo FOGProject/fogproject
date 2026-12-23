@@ -666,7 +666,7 @@ final class RouteEntityWrite extends FOGBase
             $class->assertObjectDeletable();
         }
         if ('task' === $classname) {
-            self::_settleFirmwareFlag($class);
+            self::_settleFirmwareFlag($class, isset($vars->firmwareFirst));
         }
     }
     /**
@@ -674,17 +674,21 @@ final class RouteEntityWrite extends FOGBase
      * FOG_FIRMWARE_WITH_DEPLOY added (#3147). Nobody asked for that flag, so:
      *
      *  - an edit that leaves it alone needs no extra permission;
+     *  - a 1 from a user with the Firmware Update permission makes it that
+     *    person's request, which waits for the window. From another user, who
+     *    may only send back what a read gave, it changes nothing;
      *  - an edit to a type or an image that cannot have it takes it away;
      *  - turning it off needs the Firmware Update permission, as every
      *    change of the flag by a person does.
      *
      * @param object $Task the task, with the body applied
+     * @param bool   $sent whether the body names firmwareFirst
      *
      * @throws \Exception 403 without the Firmware Update permission
      *
      * @return void
      */
-    private static function _settleFirmwareFlag($Task)
+    private static function _settleFirmwareFlag($Task, bool $sent)
     {
         if (1 !== (int)$Task->get('firmwareBySetting')) {
             return;
@@ -695,6 +699,9 @@ final class RouteEntityWrite extends FOGBase
         );
         $on = 1 === (int)$Task->get('firmwareFirst');
         if ($may && $on) {
+            if ($sent && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)) {
+                $Task->set('firmwareBySetting', 0);
+            }
             return;
         }
         if ($may) {
