@@ -18,6 +18,12 @@ require __DIR__ . '/lib/node-report-rig.php';
 
 $db = nodeReportRigOpen('multicast_archive');
 $checks = new FogChecks();
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
+    public function isAvailable($ip, $timeout = 1, $port = -1): array
+    {
+        return [true];
+    }
+});
 nodeReportRigNode($db, 1, 1, true);
 nodeReportRigNode($db, 2, 1, false, '10.0.0.2');
 nodeReportRigImage($db, 10, 4, 1);

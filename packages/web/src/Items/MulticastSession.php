@@ -91,6 +91,8 @@ class MulticastSession extends FOGController
         'parentID' => 'msParentID',
         'archiveGeneration' => 'msArchiveGeneration',
     ];
+    /** @var array The source selection is assigned only at session creation. */
+    protected $databaseFieldsInsertOnly = ['archiveGeneration'];
     /**
      * Additional Fields
      *
