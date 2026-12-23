@@ -2940,9 +2940,29 @@ msgstr "Ein Image mit diesem Namen ist bereits vorhanden!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Ein Gruppenname ist erforderlich!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Betriebssystem"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Ein Gruppenname ist erforderlich!"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "%s ist erforderlich"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Hinzufügen eines Speicherknotens fehlgeschlagen!"
 
 msgid "An image was changed. `data.fields` names what changed."
 msgstr ""
@@ -2992,6 +3012,9 @@ msgstr ""
 #, fuzzy
 msgid "An issuer URL is required"
 msgstr "%s ist erforderlich"
+
+msgid "An item in this request was not found. Nothing was changed."
+msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr ""
@@ -6129,6 +6152,10 @@ msgstr "Host-Registrierung"
 #, fuzzy
 msgid "Delete Generation Failed"
 msgstr "Host-Registrierung"
+
+#, fuzzy
+msgid "Delete Host Fail"
+msgstr "Löschen fehlgeschlagen"
 
 #, fuzzy
 msgid "Delete MAC Fail"
@@ -23285,6 +23312,10 @@ msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr ""
+
+#, fuzzy
+msgid "This host has none of the selected schedules."
+msgstr "läuft nicht mehr"
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""

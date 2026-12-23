@@ -2830,9 +2830,29 @@ msgstr "Obraz o tej nazwie już istnieje!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr "Nie można wdrożyć obrazu na dysku o innym rozmiarze sektora logicznego — geometria partycji i systemu plików nie może zostać w ten sposób przeliczona."
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Wymagana nazwa pliku!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Obraz o tej nazwie już istnieje!"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "System operacyjny obrazu"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Wymagana jest nazwa uprawnienia."
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "Wymagany jest adres"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Wymagany jest węzeł magazynowania"
 
 msgid "An image was changed. `data.fields` names what changed."
 msgstr ""
@@ -2880,6 +2900,10 @@ msgstr ""
 
 msgid "An issuer URL is required"
 msgstr "Wymagany jest adres URL wystawcy"
+
+#, fuzzy
+msgid "An item in this request was not found. Nothing was changed."
+msgstr "Usługa podpisująca jest niedostępna; niczego nie zmieniono."
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr "Opcjonalna ostatnia kolumna może zawierać relacje do utworzenia, w formacie „label:value|value;label:value”. Wartości mogą być identyfikatorami lub nazwami; nieznane odwołania zostaną pominięte z ostrzeżeniem, bez przerywania importu wiersza."
@@ -5808,6 +5832,10 @@ msgstr "Wdróż po rejestracji"
 #, fuzzy
 msgid "Delete Generation Failed"
 msgstr "Wdróż po rejestracji"
+
+#, fuzzy
+msgid "Delete Host Fail"
+msgstr "Błąd usuwania"
 
 msgid "Delete MAC Fail"
 msgstr "Nie udało się usunąć adresu MAC"
@@ -21819,6 +21847,10 @@ msgstr "Komputer zakończył wdrażanie obrazu %s."
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "Na tym komputerze nie rozpoznano systemowego magazynu zaufania, dlatego zaimportowany certyfikat główny jest zapisany i ponownie stosowany, ale nie trafia do lokalnych klientów HTTPS."
+
+#, fuzzy
+msgid "This host has none of the selected schedules."
+msgstr "komputer już nie istnieje"
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr "Ten komputer działa w trybie wyłącznym, dlatego pakiet, który nie jest mu już przypisany, zostaje odinstalowany."

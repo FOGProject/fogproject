@@ -248,7 +248,9 @@ final class RouteListing extends FOGBase
     ) {
         // true, as getList() does: an internal count gets exactly the
         // filter it asked for, never one from the request body. GH-2203.
-        $result = RouteRead::count($scope, $class, $whereItems, true, $operator, $orderby);
+        $result = $scope->everyOwner(static function () use ($scope, $class, $whereItems, $operator, $orderby) {
+            return RouteRead::count($scope, $class, $whereItems, true, $operator, $orderby);
+        });
         return (int)($result['total'] ?? 0);
     }
     /**
