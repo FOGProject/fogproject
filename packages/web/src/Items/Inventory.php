@@ -184,4 +184,28 @@ class Inventory extends FOGController
         $mb = (int)$memar[0];
         return $mb * 1024 * 1024;
     }
+    /**
+     * The graphics cards of a host, one entry per card.
+     *
+     * FOS and the FOG Agent join the names of the cards with a comma and no
+     * space. A comma with a space after it is part of a name: "Red Hat,
+     * Inc." is one vendor (#3539).
+     *
+     * @param mixed $vendors  The raw `gpuvendors` field.
+     * @param mixed $products The raw `gpuproducts` field.
+     *
+     * @return array A list of [vendor, product]. At least one entry, and an
+     *               empty string where one of the two fields has fewer names.
+     */
+    public static function getGpus($vendors, $products)
+    {
+        $vendors = preg_split('/,(?! )/', (string)$vendors);
+        $products = preg_split('/,(?! )/', (string)$products);
+        $count = max(count($vendors), count($products));
+        return array_map(
+            null,
+            array_pad($vendors, $count, ''),
+            array_pad($products, $count, '')
+        );
+    }
 }
