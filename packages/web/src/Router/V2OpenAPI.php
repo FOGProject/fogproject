@@ -46,6 +46,7 @@ final class V2OpenAPI extends FOGBase
         'tasks' => 'Imaging and other tasks, their schedules and their multicast sessions.',
         'groups' => 'Groups of hosts and the tasks they start.',
         'hosts' => 'Hosts, their hardware inventory and the data recorded for each one.',
+        'remote-export' => 'Source-owned objects for Remote FOG peers.',
         'images' => 'Disk images, their types, generations and integrity checks.',
         'snapins' => 'Snapins, their assignments and their jobs.',
         'printers' => 'Printers and the hosts that use them.',
@@ -233,7 +234,7 @@ final class V2OpenAPI extends FOGBase
         if (false !== strpos($route['path'], '{id}')) {
             $parameters[] = 'Id';
         }
-        if ('list' === $op) {
+        if ('list' === $op || 'peerExport' === $op) {
             array_push($parameters, 'Limit', 'Cursor');
         } elseif ('get' === $op) {
             $parameters[] = 'IfNoneMatch';
@@ -268,6 +269,13 @@ final class V2OpenAPI extends FOGBase
         }
         if (isset(V2Routes::ACTIONS[$route['path']])) {
             $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
+        }
+        if ('peerExport' === $op) {
+            $operation['description'] = 'Reads records with verified local ownership, in source ID order. '
+                . 'The standard token, user permissions, and site boundary apply to rows and totals. '
+                . 'Use the confirmed Remote FOG pairing to verify the source and stop if serverId changes. '
+                . 'The cursor pages a live collection.';
+            self::_peerExportSchemas($class, $name, $schemas);
         }
         if ($route['secret']) {
             $operation['description'] = ($operation['description'] ?? self::ISSUES[$class]) . self::SECRET_TEXT;
@@ -348,6 +356,7 @@ final class V2OpenAPI extends FOGBase
         $texts = [
             'openapi' => 'Get this document.',
             'list' => 'List ' . $path . '.',
+            'peerExport' => 'Export a page of source-owned records.',
             'get' => 'Get one object of ' . $path . '.',
             'create' => 'Create an object in ' . $path . '.',
             'replace' => 'Replace an object. The body holds every writable field.',
@@ -427,6 +436,9 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'list':
                 $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
+                break;
+            case 'peerExport':
+                $out = ['200' => ['description' => 'One export page.', 'content' => $ref('PeerExport' . $name . 'Page')]];
                 break;
             case 'get':
                 $out = [
@@ -1196,6 +1208,7 @@ final class V2OpenAPI extends FOGBase
         $textOrNull = ['type' => 'string', 'nullable' => true];
 
         return [
+            'PeerExportVersion' => ['type' => 'integer', 'enum' => [V2PeerExport::VERSION]],
             'Page' => self::_object(
                 [
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => V2Handler::LIMIT_MAX],
@@ -1297,6 +1310,44 @@ final class V2OpenAPI extends FOGBase
                 ],
             ],
         ] + self::_filterSchemas();
+    }
+
+    /**
+     * The closed version-1 export schemas, derived from the wire allowlist.
+     *
+     * @return void
+     */
+    private static function _peerExportSchemas(string $class, string $name, array &$schemas): void
+    {
+        $fields = [];
+        foreach (array_keys(V2PeerExport::FIELDS[$class]) as $field) {
+            if (in_array($field, V2PeerExport::INTEGER_FIELDS, true)) {
+                $fields[$field] = ['type' => 'integer', 'minimum' => 1];
+            } elseif (in_array($field, V2PeerExport::BOOLEAN_FIELDS, true)) {
+                $fields[$field] = ['type' => 'boolean'];
+            } elseif ('collectedAt' === $field) {
+                $fields[$field] = [
+                    'type' => 'string', 'format' => 'date-time', 'nullable' => true,
+                    'description' => 'When the current inventory observation was stored, in UTC.',
+                ];
+            } else {
+                $fields[$field] = ['type' => 'string'];
+            }
+        }
+        $record = 'PeerExport' . $name;
+        $schemas[$record] = self::_object($fields, array_keys($fields));
+        $page = [
+            'version' => ['$ref' => '#/components/schemas/PeerExportVersion'],
+            'serverId' => [
+                'type' => 'string', 'pattern' => '^[0-9a-f]{32}$',
+                'example' => '21111111111111111111111111111112',
+                'description' => 'The persistent origin ID of this server. Together with the collection and row ID, it identifies a record.',
+            ],
+            'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $record]],
+            'page' => ['$ref' => '#/components/schemas/Page'],
+            'links' => ['$ref' => '#/components/schemas/PageLinks'],
+        ];
+        $schemas[$record . 'Page'] = self::_object($page, array_keys($page));
     }
     /**
      * The parameters more than one operation has.

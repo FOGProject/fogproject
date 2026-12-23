@@ -66,6 +66,9 @@ abstract class FOGController extends FOGBase
      * @var bool
      */
     protected $autoSave = false;
+    /** @var bool Whether a new host or group has unverified import provenance. */
+    private $importedOrigin = false;
+
     /**
      * The database table to work from.
      *
@@ -1377,6 +1380,16 @@ abstract class FOGController extends FOGBase
         return $this;
     }
     /**
+     * Mark an import before its first save, even if a later association
+     * write fails. The marker is internal and never changes an existing row.
+     *
+     * @return void
+     */
+    public function markImportedOrigin(): void
+    {
+        $this->importedOrigin = true;
+    }
+    /**
      * Builds the DuplicateKey for a refused insert.
      *
      * The columns come from the schema manifest (no query after the failure)
@@ -1747,6 +1760,19 @@ abstract class FOGController extends FOGBase
                 $insertValues[] = $val;
 
                 $updateData[] = sprintf('%s=VALUES(%s)', $eColumn, $eColumn);
+            }
+
+            if ($isNew) {
+                $originColumns = ['hosts' => 'hostExportOrigin', 'groups' => 'groupExportOrigin'];
+                if (isset($originColumns[$this->databaseTable])) {
+                    $insertKeys[] = '`' . $originColumns[$this->databaseTable] . '`';
+                    $insertValKeys[] = ':fog_export_origin';
+                    $insertValues[] = $this->importedOrigin ? 'imported' : 'local';
+                } elseif ('inventory' === $this->databaseTable) {
+                    $insertKeys[] = '`iObservedAt`';
+                    $insertValKeys[] = ':fog_observed_at';
+                    $insertValues[] = self::storageNow();
+                }
             }
 
             if (count($conflicts) > 0) {

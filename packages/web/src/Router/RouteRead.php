@@ -534,7 +534,7 @@ final class RouteRead extends FOGBase
             }
 
             if (null !== $v2List) {
-                $columns = self::_modelColumns($classVars);
+                $columns = $v2List['columns'] ?? self::_modelColumns($classVars);
                 $tableID = $classVars['databaseFields']['id'];
             } else {
                 $columns = self::_listColumns(
@@ -615,6 +615,7 @@ final class RouteRead extends FOGBase
             // v2 also bounds the classes that name no owner in a column.
             if (null !== $v2List) {
                 $scopeWhere = RouteQuery::_andWhere($scopeWhere, V2Scope::where($classname));
+                $scopeWhere = RouteQuery::_andWhere($scopeWhere, $v2List['where'] ?? null);
             }
             $data = FOGManagerController::complex(
                 null !== $pass_vars ? $pass_vars : '',
@@ -635,21 +636,23 @@ final class RouteRead extends FOGBase
             if (null !== $cursorPlan) {
                 $data = RouteQuery::_cursorTrim($data, $cursorPlan);
             }
-            self::$HookManager->processEvent(
-                'API_MASSDATA_MAPPING',
-                [
-                    'data' => &$data,
-                    'pass_vars' => &$pass_vars,
-                    'table' => &$table,
-                    'tableID' => &$tableID,
-                    'columns' => &$columns,
-                    'sqlstr' => &$sqlstr,
-                    'fltrstr' => &$fltrstr,
-                    'ttlstr' => &$ttlstr,
-                    'classname' => &$classname,
-                    'classman' => &$classman
-                ]
-            );
+            if (!isset($v2List['columns'])) {
+                self::$HookManager->processEvent(
+                    'API_MASSDATA_MAPPING',
+                    [
+                        'data' => &$data,
+                        'pass_vars' => &$pass_vars,
+                        'table' => &$table,
+                        'tableID' => &$tableID,
+                        'columns' => &$columns,
+                        'sqlstr' => &$sqlstr,
+                        'fltrstr' => &$fltrstr,
+                        'ttlstr' => &$ttlstr,
+                        'classname' => &$classname,
+                        'classman' => &$classman
+                    ]
+                );
+            }
             $data = RouteQuery::_applySiteScope($classname, $data);
             $data = self::_applySettingValueScope(
                 $data,
@@ -659,7 +662,7 @@ final class RouteRead extends FOGBase
             );
             $data['_lang'] = $classname;
             // A group's member count counts only the caller's hosts (#2725).
-            if ('group' === $classname) {
+            if ('group' === $classname && !isset($v2List['columns'])) {
                 $data = self::_narrowGroupListCounts($scope, $data);
             }
             $data = self::_listExpandRows(

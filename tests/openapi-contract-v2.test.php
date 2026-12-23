@@ -130,6 +130,9 @@ $canaries = cfxCanaries($pdo);
 // image as missing on every version, so give it one.
 $pdo->exec('UPDATE `images` SET `imageOSID` = (SELECT MIN(`osID`) FROM `os`) WHERE `imageOSID` IS NULL');
 v2fSeed($pdo);
+$pdo->prepare('INSERT INTO `peerExportIdentity` VALUES (1, ?)')->execute([bin2hex(random_bytes(16))]);
+$pdo->exec("UPDATE `hosts` SET `hostExportOrigin` = 'local'");
+$pdo->exec("UPDATE `groups` SET `groupExportOrigin` = 'local'");
 // The walk sends more requests a minute than one client may.
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '100000' WHERE `settingKey` = 'FOG_API_RATE_LIMIT_PER_MINUTE'");
 $timing = ['n' => 0, 'ms' => 0.0];
@@ -461,6 +464,9 @@ $tasks = static function () use ($send, $note, $pdo, $doc) {
 };
 /** The other actions, and the object that is not a class. */
 $actions = static function () use ($send, $note) {
+    foreach (\FOG\Router\V2PeerExport::COLLECTIONS as $collection) {
+        yield from $send('GET', '/remote-export/v1/' . $collection);
+    }
     $info = yield from $send('GET', '/server-information');
     if (200 !== $info['status'] || !is_string($info['array']['version'] ?? null)) {
         $note('/server-information: ' . $info['status'] . ' ' . $info['body']);

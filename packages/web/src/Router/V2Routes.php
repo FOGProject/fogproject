@@ -442,6 +442,11 @@ final class V2Routes extends FOGBase
             self::_entry('GET', '/openapi', 'openapi', '', 'openapi', 'meta'),
             self::_entry('GET', '/server-information', 'whoami', '', 'serverInformation', 'server')
         ];
+        foreach (V2PeerExport::COLLECTIONS as $class => $collection) {
+            $routes[] = self::_entry(
+                'GET', '/remote-export/v1/' . $collection, 'list', $class, 'peerExport', 'remote-export'
+            );
+        }
         $create = Route::createEditClasses();
         $write = Route::writableClasses();
         foreach (self::groups() as $group => $classes) {

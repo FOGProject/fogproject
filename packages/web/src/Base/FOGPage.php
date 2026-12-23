@@ -7247,6 +7247,9 @@ abstract class FOGPage extends FOGBase
                         // owned primary does; addMAC() would move it.
                         $Item->assertMacsFree((array)$macs, 'macs');
                     }
+                    if ($isHost || $isGroup) {
+                        $Item->markImportedOrigin();
+                    }
                     if ($Item->save()) {
                         $rowSaved = true;
                         $Item->load();

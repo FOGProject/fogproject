@@ -1141,6 +1141,11 @@ list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $members = $inGroup('lab');
 $t->check('pull group imports the group and its hosts, as members: ' . json_encode([$status, $body, $members]), 202 === $status && ['pc1', 'pc2'] === $members && 2 === $count('hosts'));
 $t->check(
+    'pull group marks the new group and hosts as imported without changing the import result',
+    'imported' === $pdo->query("SELECT `groupExportOrigin` FROM `groups` WHERE `groupName` = 'lab'")->fetchColumn()
+    && ['imported', 'imported'] === $pdo->query('SELECT `hostExportOrigin` FROM `hosts` ORDER BY `hostID`')->fetchAll(\PDO::FETCH_COLUMN)
+);
+$t->check(
     'pull group does not warn that the hosts it imported are unknown',
     false === strpos((string)($body['msg'] ?? ''), 'Skipped unknown hosts')
 );
@@ -1243,7 +1248,7 @@ $t->check('a group the source does not have imports nothing', 404 === $status &&
 
 // A new group must get members from host rows that were imported. A name
 // match in the group export must not enroll an existing, different host.
-$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`) VALUES (81, 'pc1', 'receiver host')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`, `hostExportOrigin`) VALUES (81, 'pc1', 'receiver host', 'local')");
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (81, '02:00:00:00:89:02', 1)");
 $pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (81, 72)");
 $world->exports = $exported;
@@ -1252,6 +1257,8 @@ $t->check(
     'pull group only associates newly imported hosts, preserving the existing host membership',
     202 === $status && ['pc2'] === $inGroup('lab') && ['pc1'] === $inGroup('lab2')
 );
+$t->check('a pull conflict does not change the existing host origin',
+    'local' === $pdo->query('SELECT `hostExportOrigin` FROM `hosts` WHERE `hostID` = 81')->fetchColumn());
 $pdo->exec('DELETE FROM `groupMembers`');
 $pdo->exec('DELETE FROM `hostMAC`');
 $pdo->exec('DELETE FROM `hosts`');
