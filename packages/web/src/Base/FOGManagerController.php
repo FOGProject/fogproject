@@ -2687,7 +2687,7 @@ abstract class FOGManagerController extends FOGBase
                     $Item->name . ' - (' . $Item->id . ')'
                 )
                 . '</option>';
-            $listed[(string)$Item->{$useKey}] = true;
+            $listed[] = (string)$Item->{$useKey};
             unset($Item);
         }
         // An image the user may not see stays selected, as a disabled item
@@ -2697,7 +2697,7 @@ abstract class FOGManagerController extends FOGBase
             'image' === strtolower($this->childClass)
             && 'id' === $useKey
             && is_numeric($matchID)
-            && !isset($listed[(string)(int)$matchID])
+            && !in_array((string)(int)$matchID, $listed, true)
             && !Authorization::objectInScope('image', $matchID)
         ) {
             $hidden = \Initiator::e(

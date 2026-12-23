@@ -288,9 +288,9 @@ class Route extends FOGBase
      * group id in value.
      *
      * Core does not scope images; a plugin can. An image is what a row uses,
-     * not its owner, so it is judged only when a body names it. It never
-     * hides a row that stores it (_ownerScopeWhere(),
-     * _assertReadRowInScope()).
+     * not its owner, so a row's stored image is checked only when a write
+     * changes the storage groups of that image. It never hides a row that
+     * stores it (_ownerScopeWhere(), _assertReadRowInScope()).
      */
     const REFERENCE_SCOPE_FIELDS = [
         'hostID' => 'host',
@@ -11769,12 +11769,16 @@ class Route extends FOGBase
         // A change to a row of a host out of scope is refused (#2708).
         self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
         // A new image or storage group takes the stored image out of its
-        // group, so that image is checked as for a delete of the row.
+        // group, and primary moves its primary group, so that image is
+        // checked as for a delete of the row.
         if ('imageassociation' === $classname) {
-            foreach (['imageID', 'storagegroupID'] as $key) {
-                if (isset($vars->$key)
-                    && !(is_scalar($vars->$key)
-                    && (string)$vars->$key === (string)$class->get($key))
+            foreach (['imageID', 'storagegroupID', 'primary'] as $key) {
+                $val = $vars->$key ?? null;
+                // JSON false is 0, not ''.
+                $val = is_bool($val) ? (int)$val : $val;
+                if (null !== $val
+                    && !(is_scalar($val)
+                    && (string)$val === (string)$class->get($key))
                 ) {
                     self::_assertReferencesInScope('image', [$class->get('imageID')]);
                 }

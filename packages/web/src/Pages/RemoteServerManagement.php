@@ -878,7 +878,8 @@ class RemoteServerManagement extends FOGPage
             // them, but a database without the key (an unreconciled one)
             // would keep them. Its images stay local. The links and the
             // server go in one transaction: a destroy that fails throws and
-            // rolls the links back.
+            // rolls the links back. The images are not checked, as
+            // _linkRow() does: this is an action on the server.
             self::$DB->transaction(
                 function () use ($row) {
                     foreach (RemotePull::rows(

@@ -288,7 +288,6 @@ foreach ([
     'scheduled task edit' => ['/fog/scheduledtask/931', ['imageID' => 951, 'name' => 'changed'], 'SELECT `stName` FROM `scheduledTasks`'],
     'multicast session edit' => ['/fog/multicastsession/932', ['image' => 951, 'name' => 'changed'], 'SELECT `msName` FROM `multicastSessions`'],
     'task edit' => ['/fog/task/933', ['imageID' => 951, 'name' => 'changed'], 'SELECT `taskName` FROM `tasks`'],
-    'image association edit' => ['/fog/imageassociation/3', ['imageID' => 951, 'primary' => 1], 'SELECT IF(`igaPrimary` = 1, \'changed\', \'no\') FROM `imageGroupAssoc` WHERE `igaID` = 3'],
 ] as $what => list($uri, $body, $sql)) {
     irsSeed($pdo, 951);
     $r = wsafeRequest(__FILE__, $db, 'PUT', $uri, (string)json_encode($body), $limited);
@@ -405,6 +404,56 @@ $t->check(
     'image association: an image out of scope is not replaced: ' . $show($r, $one($row)),
     404 === $r['status'] && '951/961' === $one($row)
 );
+
+// ------------------------------------- the primary storage group of an image
+// Row 2 is the primary of image 951, row 3 is not; row 1 is image 950.
+$row = 'SELECT GROUP_CONCAT(CONCAT(`igaID`, \':\', `igaPrimary`) ORDER BY `igaID`) FROM `imageGroupAssoc`';
+foreach ([
+    'PUT, set' => ['PUT', '/3', '{"primary":1}'],
+    'PUT, clear' => ['PUT', '/2', '{"primary":0}'],
+    'PUT, clear with false' => ['PUT', '/2', '{"primary":false}'],
+    'PATCH, set' => ['PATCH', '/3', '{"primary":1}'],
+    'PATCH, clear' => ['PATCH', '/2', '{"primary":0}'],
+    'bulk edit, set' => ['PUT', '/join', '{"ids":[1,3],"primary":1}'],
+    'bulk edit, clear' => ['PUT', '/join', '{"ids":[1,2],"primary":0}'],
+] as $what => list($method, $path, $body)) {
+    foreach ($plugins as $plugin => $env) {
+        irsSeed($pdo, 951);
+        $r = wsafeRequest(__FILE__, $db, $method, '/fog/imageassociation' . $path, $body, $env);
+        $t->check(
+            "$plugin, image association primary, $what: an image out of scope is a 404 and stays: " . $show($r, $one($row)),
+            404 === $r['status'] && '1:1,2:1,3:0' === $one($row)
+        );
+    }
+    irsSeed($pdo, 951);
+    $r = wsafeRequest(__FILE__, $db, $method, '/fog/imageassociation' . $path, $body);
+    $t->check(
+        "image association primary, $what: a * user is accepted: " . $show($r, $one($row)),
+        $r['status'] < 300 && '1:1,2:1,3:0' !== $one($row)
+    );
+}
+foreach (['{"primary":0}' => [1, '1:0,2:1,3:0'], '{"primary":1}' => [3, '1:1,2:1,3:1']] as $body => list($id, $leaves)) {
+    irsSeed($pdo, 950);
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "/fog/imageassociation/$id", $body, $limited);
+    $t->check(
+        "image association $body: an image in scope is accepted: " . $show($r, $one($row)),
+        $r['status'] < 300 && $leaves === $one($row)
+    );
+}
+// An edit that changes nothing is accepted.
+foreach ([
+    ['/3', '{"imageID":951,"storagegroupID":961,"primary":0}'],
+    ['/3', '{"primary":false}'],
+    ['/2', '{"imageID":"951","storagegroupID":"960","primary":true}'],
+    ['/join', '{"ids":[2],"primary":1}'],
+] as list($path, $body)) {
+    irsSeed($pdo, 951);
+    $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/imageassociation' . $path, $body, $limited);
+    $t->check(
+        "image association $path $body: no change is accepted: " . $show($r, $one($row)),
+        $r['status'] < 300 && '1:1,2:1,3:0' === $one($row)
+    );
+}
 
 // ------------------------------------------- the quick registration group
 $row = 'SELECT CONCAT(`settingValue`, \'/\', `settingDesc`) FROM `globalSettings` WHERE `settingID` = 936';

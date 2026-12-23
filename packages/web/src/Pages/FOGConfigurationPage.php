@@ -2401,6 +2401,8 @@ class FOGConfigurationPage extends FOGPage
     public function getOSID()
     {
         $imageid = (int)filter_input(INPUT_POST, 'image_id');
+        // Checked like the image page.
+        Authorization::requirePageObjectScope('image', $imageid);
         $osname = (new Image($imageid))->getOS()->get('name');
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($osname ? $osname : _('No Image specified')));
     }
@@ -3505,6 +3507,13 @@ class FOGConfigurationPage extends FOGPage
                 $val = trim($Setting->value);
                 if ($val && $val == ($set ?? '')) {
                     continue;
+                }
+                // A new image or group is checked like its own page. Before
+                // the range check, whose list a plugin can shorten.
+                if ('FOG_QUICKREG_IMG_ID' === $name) {
+                    Authorization::requirePageObjectScope('image', (int)($set ?? 0));
+                } elseif ('FOG_QUICKREG_GROUP_ASSOC' === $name) {
+                    Authorization::requirePageObjectScope('group', (int)($set ?? 0));
                 }
                 if (isset($checkbox[$name])) {
                     $set = intval($set) < 1 ? 0 : 1;

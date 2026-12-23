@@ -3036,8 +3036,7 @@ class Authorization extends FOGBase
             return false;
         }
         return null !== self::scopedObjectIDs($node, $userID)
-            || (self::$HookManager
-            && self::$HookManager->hasListeners('OBJECT_SCOPE_CHECK'));
+            || self::$HookManager->hasListeners('OBJECT_SCOPE_CHECK');
     }
     /**
      * Is a specific object within the acting user's object scope?

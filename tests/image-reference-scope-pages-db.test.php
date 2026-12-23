@@ -63,7 +63,10 @@ class IrpObjectScope extends IrpImageScope
 {
     public function processEvent($event, $arguments = [])
     {
-        if ('OBJECT_SCOPE_CHECK' === $event && 'image' === $arguments['node'] && 1 !== $arguments['id']) {
+        if ('OBJECT_SCOPE_CHECK' === $event
+            && in_array($arguments['node'], ['image', 'group'], true)
+            && 1 !== $arguments['id']
+        ) {
             $arguments['allowed'] = false;
         }
         return $this;
@@ -250,7 +253,7 @@ function irpSeed(\PDO $pdo, $stored)
             . "VALUES (1, 'irp', 2, '1', '1', '192.0.2.1', '/images', '/images', 'fog', 'x', 10, 'lo')",
         "INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`, `hostImage`, `hostPending`) VALUES (1, 'irp-1', 'd', $image, '0'), (2, 'irp-2', 'd', $image, '0')",
         "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (1, '00:11:22:33:44:01', '1'), (2, '00:11:22:33:44:02', '1')",
-        "INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'irp')",
+        "INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'irp'), (2, 'irp-g2')",
         'INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 1), (2, 1)',
         'INSERT INTO `regProfiles` (`rpID`, `rpName`, `rpSlug`, `rpDesc`, `rpMask`, `rpNextNumber`, `rpImageID`)'
             . " VALUES (1, 'irp', 'irp', 'd', 'IRP-**', 1, $image)",
@@ -258,7 +261,7 @@ function irpSeed(\PDO $pdo, $stored)
         'INSERT INTO `remoteImages` (`riID`, `riRemoteServerID`, `riRemoteImageID`, `riRemoteName`, `riLocalImageID`, `riState`)'
             . " VALUES (1, 1, 11, 'irp-a', 1, 'idle'), (2, 1, 12, 'irp-b', 2, 'idle')",
         'INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`)'
-            . " VALUES (1, 'FOG_QUICKREG_IMG_ID', '', '" . (string)$stored . "', 'x')",
+            . " VALUES (1, 'FOG_QUICKREG_IMG_ID', '', '" . (string)$stored . "', 'x'), (2, 'FOG_QUICKREG_GROUP_ASSOC', '', '" . (string)$stored . "', 'x')",
     ] as $sql) {
         $pdo->exec($sql);
     }
@@ -456,6 +459,32 @@ foreach ([
     );
 }
 
+// The primary storage group of images this group already holds.
+$row = 'SELECT GROUP_CONCAT(CONCAT(`igaImageID`, \':\', `igaPrimary`) ORDER BY `igaImageID`) FROM `imageGroupAssoc`';
+foreach ([
+    'make primary' => ['confirmaddprimary', 'additems', 0, '1:0,2:0', '1:1,2:0', '1:0,2:1'],
+    'unset primary' => ['confirmdelprimary', 'remitems', 1, '1:1,2:1', '1:0,2:1', '1:1,2:0'],
+] as $what => list($button, $list, $primary, $before, $one1, $one2)) {
+    $case = [
+        'node' => 'storagegroup', 'method' => 'editPost', 'tab' => 'storagegroup-image', 'id' => 2,
+        'post' => [$button => '1', $list => ['IMG']],
+    ];
+    foreach ([
+        'an image out of scope' => [2, $limited, [], 403, $before],
+        'an image out of scope, OBJECT_SCOPE_CHECK alone' => [2, $limited, ['object' => 1], 403, $before],
+        'an image in scope' => [1, $limited, [], 202, $one1],
+        'a * user, any image' => [2, ['*'], [], 202, $one2],
+    ] as $who => list($image, $perms, $plugin, $status, $leaves)) {
+        irpSeed($pdo, null);
+        $pdo->exec("UPDATE `imageGroupAssoc` SET `igaPrimary` = '$primary'");
+        $r = $post($plugin + $case, $image, $perms);
+        $t->check(
+            "storage group, $what, $who: {$r['status']}, left '{$one($row)}' " . substr($r['body'], 0, 300),
+            $status === $r['status'] && $leaves === $one($row)
+        );
+    }
+}
+
 // The actions on a linked image. An accepted accept is a 409 here: the image
 // has no verified file list.
 $row = 'SELECT CONCAT_WS(\'/\', `riID`, `riAuto`, `riPullRequested`, `riState`) FROM `remoteImages` ORDER BY `riID`';
@@ -521,13 +550,42 @@ $r = $post(
 );
 $t->check('host General tab form: no image, no added option', 200 === $r['status'] && false === strpos($r['body'], 'not visible'));
 
-// The settings page accepts the stored image it rendered.
-irpSeed($pdo, 2);
-$r = $post(['node' => 'about', 'method' => 'settingsPost', 'post' => ['1' => 'IMG']], 2, $limited);
-$got = $one('SELECT `settingValue` FROM `globalSettings` WHERE `settingID` = 1');
-$t->check(
-    "settings page, the stored image: {$r['status']}, '$got' " . substr($r['body'], 0, 300),
-    202 === $r['status'] && '2' === $got
-);
+// The settings page checks a new image or group (setting 1 and 2), not the
+// stored one it rendered.
+foreach ([
+    'a new image out of scope' => ['1', 0, 2, $limited, [], 403, '0'],
+    'a new image out of scope, OBJECT_SCOPE_CHECK alone' => ['1', 0, 2, $limited, ['object' => 1], 403, '0'],
+    'a new image in scope' => ['1', 0, 1, $limited, [], 202, '1'],
+    'the stored image' => ['1', 2, 2, $limited, [], 202, '2'],
+    'no image' => ['1', 2, 0, $limited, [], 202, '0'],
+    'a * user, any image' => ['1', 0, 2, ['*'], [], 202, '2'],
+    'a * user, an unknown image' => ['1', 0, 99, ['*'], [], 400, '0'],
+    'a new group out of scope' => ['2', 0, 2, $limited, ['object' => 1], 403, '0'],
+    'a new group in scope' => ['2', 0, 1, $limited, ['object' => 1], 202, '1'],
+    'the stored group' => ['2', 2, 2, $limited, ['object' => 1], 202, '2'],
+    'no group' => ['2', 2, 0, $limited, ['object' => 1], 202, '0'],
+    'a * user, any group' => ['2', 0, 2, ['*'], ['object' => 1], 202, '2'],
+    'an unknown group, no limits on groups' => ['2', 0, 99, $limited, [], 400, '0'],
+] as $what => list($id, $stored, $value, $perms, $plugin, $status, $leaves)) {
+    irpSeed($pdo, $stored);
+    $r = $post(['node' => 'about', 'method' => 'settingsPost', 'post' => [$id => 'IMG']] + $plugin, $value, $perms);
+    $got = $one("SELECT `settingValue` FROM `globalSettings` WHERE `settingID` = $id");
+    $t->check(
+        "settings page, $what: {$r['status']}, '$got' " . substr($r['body'], 0, 300),
+        $status === $r['status'] && $leaves === $got
+    );
+}
+
+// The OS name of an image.
+foreach ([
+    'an image out of scope' => [2, $limited, [], 403],
+    'an image out of scope, OBJECT_SCOPE_CHECK alone' => [2, $limited, ['object' => 1], 403],
+    'an image in scope' => [1, $limited, [], 200],
+    'a * user, any image' => [2, ['*'], [], 200],
+] as $what => list($image, $perms, $plugin, $status)) {
+    irpSeed($pdo, null);
+    $r = $post(['node' => 'about', 'method' => 'getOSID', 'post' => ['image_id' => 'IMG']] + $plugin, $image, $perms);
+    $t->check("OS name, $what: {$r['status']} " . substr($r['body'], 0, 300), $status === $r['status']);
+}
 
 $t->finish();

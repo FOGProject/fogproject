@@ -508,7 +508,9 @@ class StorageGroupManagement extends FOGPage
                     ]
                 ]
             );
-            $images = $images['remitems'];
+            $images = array_map('intval', (array)$images['remitems']);
+            // Checked like "make primary" above.
+            Authorization::requirePageObjectScopeMass('image', $images);
             if (count($images ?: []) > 0) {
                 (new ImageAssociationManager())->update(
                     [
