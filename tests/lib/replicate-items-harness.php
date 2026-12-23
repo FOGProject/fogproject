@@ -103,6 +103,7 @@ final class ReplicateItemsHarness
             '_symlinkBelow',
             '_probeList',
             '_readFolder',
+            'exists',
             '_listName',
             '_listParts',
         ] as $method) {

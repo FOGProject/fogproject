@@ -126,8 +126,8 @@ foreach ($realpaths as $path) {
     );
 }
 /*
- * A name that is not UTF-8 has no form in JSON, and one such name made
- * json_encode() answer nothing at all. It is left out, not written with a
+ * A name that is not UTF-8 has no form in JSON, and one such name makes
+ * json_encode() answer nothing. It is left out, not written with a
  * replacement character: the reader offers these names as snapin files and
  * looks an image up by them, and the changed name is another file's (#3475).
  */

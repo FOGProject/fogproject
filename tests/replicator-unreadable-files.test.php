@@ -7,6 +7,9 @@
  *    another file starts one: lftp removes a larger target file before it
  *    opens the source.
  *  - The names 01, 1, 1e3, 1000 and 0 are five files.
+ *  - A single file that the target has under a name with a # is found there,
+ *    and one that the include of lftp does not match keeps its copy.
+ *  - A value that lftp cannot get is refused before a file is deleted.
  *  - A target folder that cannot be listed deletes nothing and sends nothing.
  *    An empty folder and a folder that is not there yet are no failure.
  *  - A symlink whose target cannot be read is logged by its name.
@@ -44,6 +47,8 @@ ReplicateItemsHarness::load(
     // Folders the server cannot open, and folders whose LIST fails.
     public static $closed = [];
     public static $broken = [];
+    // A folder whose LIST fails after this many good answers.
+    public static $breakAfter = [];
     // Passwords the server refuses.
     public static $refused = [];
     // What size() answers in place of the size.
@@ -69,6 +74,7 @@ ReplicateItemsHarness::load(
         $all = 0 === strpos($arg, '-a ');
         $dir = $all ? substr($arg, 3) : $arg;
         if (in_array($dir, self::$broken, true)) { return false; }
+        if ([] !== self::$breakAfter && $dir === self::$breakAfter[0] && 0 > --self::$breakAfter[1]) { return false; }
         if (in_array($dir, self::$closed, true)) {
             return ['d---------    1 ' . self::$owner . '        2 Dec 23 12:34 ' . basename($dir)];
         }
@@ -106,9 +112,11 @@ function fread($h, $n) {
     return in_array(stream_get_meta_data($h)['uri'], Disk::$noRead, true) ? false : \fread($h, $n);
 }
 // The hash of a target file, read over ftp:// in production. PHP cuts the
-// name at a # or a ?, and does not decode it.
+// name at a # or a ?, writes _ for a control character, and does not decode it.
 function hash_file($algo, $p) {
-    $p = preg_replace(['~^ftp://[^/]*~', '~[#?].*~s'], '', $p);
+    if (0 === strpos($p, 'ftp://')) {
+        $p = preg_replace(['~^ftp://[^/]*~', '~[#?].*~s', '~[\x00-\x1F\x7F]~'], ['', '', '_'], $p);
+    }
     return in_array($p, Disk::$noHash, true) ? false : @\hash_file($algo, $p);
 }
 function scandir($p) { return in_array($p, Disk::$noScan, true) ? false : \scandir($p); }
@@ -133,12 +141,13 @@ register_shutdown_function(function () use ($work) {
  * @param array         $here  The files of this node, name => bytes.
  * @param array|null    $there The files of the target; null for no folder.
  * @param callable|null $extra Changes the two folders before the run.
- * @param string        $type  Image or SyncPath.
+ * @param string        $type  Image, SyncPath or Snapin.
  * @param bool          $delete Delete a file that only the target has.
+ * @param array         $fields Fields of the item in place of the usual ones.
  *
  * @return array starts, deleted, missing, log, stdin, ftp, state, error
  */
-function runPair(array $here, $there, $extra = null, $type = 'Image', $delete = true)
+function runPair(array $here, $there, $extra = null, $type = 'Image', $delete = true, array $fields = [])
 {
     global $mdir, $tdir;
     foreach ([$mdir => $here, $tdir => $there] as $root => $files) {
@@ -152,7 +161,7 @@ function runPair(array $here, $there, $extra = null, $type = 'Image', $delete = 
     }
     FileHashFakes::$rows = [];
     Disk::$noOpen = Disk::$noRead = Disk::$noScan = Disk::$noHash = [];
-    Ftp::$closed = Ftp::$broken = Ftp::$refused = [];
+    Ftp::$closed = Ftp::$broken = Ftp::$refused = Ftp::$breakAfter = [];
     Ftp::$size = null;
     Svc::$accountUnreadable = [];
     Svc::$accountAsked = [];
@@ -166,7 +175,7 @@ function runPair(array $here, $there, $extra = null, $type = 'Image', $delete = 
             'id' => $id, 'name' => "node$id", 'ip' => "10.0.0.$id",
             'online' => true, 'isMaster' => $master, 'storagegroupID' => 1,
             'ftpport' => 0, 'bandwidth' => 0, 'user' => 'u', 'pass' => 'p',
-            'ftppath' => $path, 'snapinpath' => $path
+            'ftppath' => $path, 'snapinpath' => "$path/img1"
         ];
     };
     \FOGTest\Route::$nodes = [1 => $mk(1, true, $mdir), 2 => $mk(2, false, $tdir)];
@@ -177,7 +186,7 @@ function runPair(array $here, $there, $extra = null, $type = 'Image', $delete = 
     Svc::$syncCalls = 0;
     \FOGTest\SyncStateManager::$rows = [];
     $svc = new Svc();
-    $item = new \FOGTest\Item($type, ['id' => 7, 'name' => 'img1', 'path' => 'img1']);
+    $item = new \FOGTest\Item($type, $fields + ['id' => 7, 'name' => 'img1', 'path' => 'img1']);
     $error = '';
     try {
         @$svc->replicateItems(1, 1, $item, false, $delete);
@@ -262,7 +271,7 @@ $r = runPair(
 $excludes = lftpExcludes($r['stdin']);
 $matches = function ($name) use (&$excludes) {
     foreach ($excludes as $regex) {
-        if (preg_match('~' . $regex . '~s', $name)) {
+        if (preg_match('~' . str_replace('~', '\\~', $regex) . '~s', $name)) {
             return true;
         }
     }
@@ -284,7 +293,7 @@ $near = [
 ];
 foreach ($near as $bad => $good) {
     $r = runPair(
-        [$bad => 'bbbb', $good => 'new!'],
+        [$bad => 'bbbb', $good => 'new!!'],
         [$bad => 'BBBBBBBB', $good => 'old!'],
         function ($here) use ($bad) {
             Disk::$noOpen = ["$here/$bad"];
@@ -297,6 +306,20 @@ foreach ($near as $bad => $good) {
         1 === $r['starts'] && [$good] === $r['deleted'] && $matches($bad) && !$matches($good)
     );
 }
+// lftp puts ./ before a name that starts with ~, at the top of the item.
+$r = runPair(
+    ['~$doc.docx' => 'bbbb', 'a.img' => 'new!'],
+    ['~$doc.docx' => 'BBBBBBBB', 'a.img' => 'aaaa'],
+    function ($here) {
+        Disk::$noOpen = ["$here/~\$doc.docx"];
+    }
+);
+$excludes = lftpExcludes($r['stdin']);
+$t->check(
+    'an unreadable ~$doc.docx: lftp leaves it out by the name it uses, ./~$doc.docx',
+    1 === $r['starts'] && ['a.img'] === $r['deleted'] && $matches('./~$doc.docx')
+        && $matches('~$doc.docx') && !$matches('x/~$doc.docx')
+);
 $t->check(
     'lftp writes the bytes of a name as they are, to a UTF-8 server too',
     false !== strpos($r['stdin'], 'set ftp:use-utf8 no;')
@@ -336,6 +359,175 @@ foreach (['a#b', 'a?b', 'a#b/c.img'] as $name) {
         0 === $r['starts'] && [] === $r['deleted'] && !$r['synced']
     );
 }
+foreach (["c\td", "c\x7fd", "d\te/f.img"] as $name) {
+    $other = preg_replace('/[\t\x7f]/', '_', $name);
+    $r = runPair([$other => 'aaaa', $name => 'bbbb'], [$other => 'aaaa', $name => 'bbbb']);
+    $t->check(
+        addcslashes($name, "\0..\37\177") . " is not compared with the file $other: nothing deleted or sent",
+        '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted'] && !$r['synced']
+            && false !== strpos($r['log'], '1 file not yet confirmed')
+    );
+}
+// ---------------------------------------------------------------------------
+// An item that is one file.
+// ---------------------------------------------------------------------------
+$one = function ($name, $there, $extra = null) {
+    return runPair(
+        [$name => 'new!'],
+        null === $there ? [] : [$name => $there],
+        $extra,
+        'Snapin',
+        true,
+        ['file' => $name, 'storagegroups' => [1]]
+    );
+};
+$includes = function ($stdin, $name) {
+    return 1 === preg_match('/ -i "((?:[^"\\\\]|\\\\.)*)" /', $stdin, $m)
+        && 1 === preg_match('~' . str_replace('~', '\\~', stripslashes($m[1])) . '~D', $name);
+};
+$r = $one('~snap.exe', 'old!');
+$t->check(
+    'the snapin ~snap.exe: lftp includes it by the name it uses, ./~snap.exe, and no other file',
+    1 === $r['starts'] && ['~snap.exe'] === $r['deleted'] && $includes($r['stdin'], './~snap.exe')
+        && !$includes($r['stdin'], 'x~snap.exe') && !$includes($r['stdin'], '~snap.exe.bak')
+        && !$includes($r['stdin'], './~snapxexe')
+);
+foreach (['s#1.exe', 's?1.exe'] as $name) {
+    $r = $one($name, 'new!');
+    $t->check(
+        "the snapin $name that is on the target is not sent again",
+        '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted'] && [] === $r['missing']
+    );
+    $r = $one($name, null);
+    $t->check("the snapin $name that is not on the target is sent", 1 === $r['starts'] && [$name] === $r['missing']);
+}
+$r = $one('s.exe', 'new!');
+$t->check('a snapin that is the same on the target is in sync', $r['synced'] && 0 === $r['starts']);
+// The symlink check lists the folder first and passes; the next listing fails.
+$r = $one('s.exe', 'new!', function ($h, $target) {
+    Ftp::$breakAfter = [$target, 1];
+    Ftp::$size = false;
+});
+$t->check(
+    'a snapin folder whose listing fails: nothing deleted or sent, and the reason is logged',
+    '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted']
+        && false !== strpos($r['log'], 'nothing is deleted or copied on node2')
+);
+// The include of an image that is one file is its bare name, as a regex.
+$r = runPair(
+    [],
+    [],
+    function ($h, $target) {
+        rmdir($h);
+        rmdir($target);
+        file_put_contents($h, 'new!');
+        file_put_contents($target, 'older');
+    }
+);
+$t->check(
+    'an image that is one file is replaced',
+    1 === $r['starts'] && 1 === count($r['deleted']) && $includes($r['stdin'], 'img1')
+);
+$r = runPair(
+    [],
+    [],
+    function ($h, $target) {
+        file_put_contents(dirname($h) . '/i+1', 'new!');
+        file_put_contents(dirname($target) . '/i+1', 'older');
+    },
+    'Image',
+    true,
+    ['path' => 'i+1']
+);
+$t->check(
+    'an image that is one file, which its include does not match: its copy on the target stays',
+    '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted'] && !$r['synced']
+        && 1 === substr_count($r['log'], 'the transfer leaves out i+1;')
+);
+
+// ---------------------------------------------------------------------------
+// A value that lftp cannot get is refused before a file is deleted.
+// ---------------------------------------------------------------------------
+$r = runPair(['a.img' => 'new!'], ['a.img' => 'aaaa'], null, 'Image', true, ['name' => "im\ng"]);
+$t->check(
+    'a control character in the log name: refused, and nothing is deleted',
+    '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted']
+        && 1 === substr_count($r['log'], 'has a control character, so it is not sent')
+);
+$r = runPair(
+    [],
+    [],
+    function ($h, $target) {
+        foreach ([$h => 'new!', $target => 'aaaa'] as $dir => $bytes) {
+            mkdir(dirname($dir) . "/i\tm");
+            file_put_contents(dirname($dir) . "/i\tm/a.img", $bytes);
+        }
+    },
+    'Image',
+    true,
+    ['path' => "i\tm"]
+);
+$t->check(
+    'a control character in the item path: refused, and nothing is deleted',
+    '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted']
+        && 1 === substr_count($r['log'], 'has a control character, so it is not sent')
+);
+Svc::$isNode = true;
+NodeCredsCache::$renewed = [2 => ['user' => 'u2', 'pass' => "new\tpass"]];
+$r = runPair(
+    ['a.img' => 'new!'],
+    ['a.img' => 'aaaa'],
+    function () {
+        Ftp::$refused = ['p'];
+    }
+);
+Svc::$isNode = false;
+$t->check(
+    'a control character in the login: refused, nothing is deleted, and no line has the login',
+    '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted']
+        && 1 === substr_count($r['log'], 'has a control character, so it is not sent')
+        && false === strpos($r['log'], "new\tpass") && false === strpos($r['log'], 'new\\tpass')
+);
+$r = runPair(["x\tsrvprivate" => 'aaaa', 'b' => 'b'], ["x\tsrvprivate" => 'BB', 'b' => 'b']);
+$t->check(
+    'the line of a file the transfer leaves out has its name escaped',
+    [] === $r['deleted'] && 1 === substr_count($r['log'], 'leaves out x\\tsrvprivate;')
+);
+
+// ---------------------------------------------------------------------------
+// The skip checks cost one lookup for each file, not one for each pair.
+// ---------------------------------------------------------------------------
+$closed = [];
+for ($n = 0; $n < 20000; $n++) {
+    $closed[] = "sub/f$n";
+}
+$many = [];
+for ($n = 0; $n < 1000; $n++) {
+    $closed[] = "c$n";
+    $many["c$n"] = 'BB';
+    $many["old$n"] = 'x';
+}
+// The processor time of this process, not the time on the clock: other tests
+// run beside this one.
+$cpu = function () {
+    $used = getrusage();
+    return $used['ru_utime.tv_sec'] + $used['ru_utime.tv_usec'] / 1000000;
+};
+$began = $cpu();
+$r = runPair(
+    ['a.img' => 'aaaa'] + array_fill_keys(array_slice($closed, 20000), 'bbb'),
+    ['a.img' => 'aaaa'] + $many,
+    function () use ($closed) {
+        Svc::$accountUnreadable = $closed;
+    }
+);
+$took = $cpu() - $began;
+$t->check(
+    sprintf('21,000 unreadable files and 2,000 files to decide: under 5 processor seconds (%.2f)', $took),
+    '' === $r['error'] && 0 === $r['starts'] && 1000 === count($r['deleted'])
+        && 1000 === substr_count($r['log'], 'the storage account cannot read c') && $took < 5
+);
+
 $r = runPair([' lead' => 'x', 'lead' => 'y'], [' lead' => 'x', 'lead' => 'y']);
 $t->check('a name with a leading space is in sync', $r['synced'] && [] === $r['deleted']);
 

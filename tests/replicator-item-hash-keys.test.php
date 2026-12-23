@@ -84,17 +84,6 @@ ReplicateItemsHarness::load(
     }
 PHP
 );
-// The single-file branch asks file_exists() for the target file over ftp://.
-// The target is a real folder here, so the URL path is the answer.
-eval(
-    "namespace FOGTest;\n"
-    . "function file_exists(\$p) {\n"
-    . "    if (0 === strpos((string)\$p, 'ftp://')) {\n"
-    . "        return \\file_exists((string)parse_url(\$p, PHP_URL_PATH));\n"
-    . "    }\n"
-    . "    return \\file_exists(\$p);\n"
-    . "}\n"
-);
 
 $work = realpath(sys_get_temp_dir()) . '/fog-rihk-' . getmypid();
 $ftp = $work . '/ftp';

@@ -440,7 +440,8 @@ class FOGFTP
         $components = explode('/', trim((string)$rel, '/'));
         $last = count($components) - 1;
         foreach ($components as $index => $component) {
-            $type = $this->_probeList($dir)[$component] ?? null;
+            // _probeList() drops a leading space, so this drops it too.
+            $type = $this->_probeList($dir)[ltrim($component)] ?? null;
             if ('l' === $type) {
                 return true;
             }
@@ -655,19 +656,8 @@ class FOGFTP
      */
     public function exists($path)
     {
-        return self::_inListing($path, $this->rawlist('-a ' . dirname($path)));
-    }
-    /**
-     * Whether a listing of its folder has a path.
-     *
-     * @param string      $path       The path to test.
-     * @param array|false $rawlisting What rawlist() gave for its folder.
-     *
-     * @return bool
-     */
-    private static function _inListing($path, $rawlisting)
-    {
         $tmppath = dirname($path);
+        $rawlisting = $this->rawlist("-a $tmppath");
         $dirlisting = [];
         foreach ((array)$rawlisting as &$file) {
             $name = self::_listName($file);

@@ -1359,21 +1359,62 @@ abstract class FOGService extends FOGBase
         };
         $myAddItem = false;
         // What the storage account cannot read below the item, asked once for
-        // all targets: null before the first, false when it is not known.
+        // all targets, as name => true: null before the first, false when it is
+        // not known.
         $accountUnreadable = null;
         // The files FTP cannot carry, logged once for all targets.
         $unsentLogged = [];
-        // The regex that matches one name, and the same name with the slash
-        // that lftp puts after a folder. lftp and the guard below both use
-        // it. lftp runs in the C locale, so each byte stands for itself. A
-        // newline ends an lftp command even in quotes, so a newline and a
-        // carriage return are written as "no other byte" (#3475).
-        $excludeRegex = function ($name) {
-            return '' === $name ? '^' : '^' . str_replace(
+        // The regex that matches one name. lftp puts ./ before a name that
+        // starts with ~, at the top of the item only. It runs in the C locale,
+        // so each byte stands for itself. A newline ends an lftp command even
+        // in quotes, so a newline and a carriage return are written as "no
+        // other byte" (#3475).
+        $nameRegex = function ($name) {
+            return '^(\./)?' . str_replace(
                 ["\n", "\r"],
                 ["[^\x01-\x09\x0B-\xFF]", "[^\x01-\x0C\x0E-\xFF]"],
                 preg_replace('/[.\[\](){}*+?|^$\\\\]/', '\\\\$0', $name)
-            ) . '/?$';
+            );
+        };
+        // Whether a set, as name => true, has a file or a folder it is in.
+        // The name '' stands for the whole item.
+        $within = function ($filename, array $names) {
+            if ([] === $names || isset($names[''])) {
+                return [] !== $names;
+            }
+            for ($at = strlen($filename); false !== $at; $at = strrpos($filename, '/')) {
+                $filename = substr($filename, 0, $at);
+                if (isset($names[$filename])) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        // Not known is not "not there" (#3475): nothing is deleted and
+        // nothing is sent.
+        $notKnown = function ($nodeID, $nodename, $reason) use ($shownName, $recordState) {
+            self::outall(
+                ' | ' . sprintf(
+                    _('%1$s: nothing is deleted or copied on %2$s in this pass: %3$s'),
+                    $shownName,
+                    $nodename,
+                    $reason
+                )
+            );
+            $recordState($nodeID, 'failed', $reason);
+        };
+        // A value of the lftp commands has a control character.
+        $refuseValue = function ($nodeID, $nodename, $reason) use ($objType, $shownName, $recordState) {
+            self::outall(
+                ' * ' . sprintf(
+                    _('Not syncing %1$s %2$s to %3$s: %4$s'),
+                    $objType,
+                    $shownName,
+                    addcslashes($nodename, "\0..\37\177"),
+                    $reason
+                )
+            );
+            $recordState($nodeID, 'refused', $reason);
         };
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
@@ -1848,10 +1889,13 @@ abstract class FOGService extends FOGBase
             $notFiles = [];
             // True when the folder on this node could not be read in full.
             $incomplete = false;
-            // The files the source has and cannot read, relative to the item.
+            // The files the source has and cannot read, relative to the item,
+            // as name => true.
             $unreadable = [];
-            // The files the transfer leaves out, relative to the item.
+            // The files the transfer leaves out, in the same form.
             $unsent = [];
+            $remItem = '';
+            $includeFile = '';
             // True when the item is one file (a snapin): its hash key has no
             // file part below the item.
             $singleFile = false;
@@ -1877,18 +1921,25 @@ abstract class FOGService extends FOGBase
                 // would also send every file whose name contains it. A snapin
                 // gets the whole name, with each regex metacharacter escaped.
                 if ($isSnapin) {
-                    $includeFile = '^' . preg_replace(
-                        '/[.\[\](){}*+?|^$\\\\]/',
-                        '\\\\$0',
-                        $includeFile
-                    ) . '$';
+                    $includeFile = $nameRegex($includeFile) . '$';
                 }
                 if (!$myAddItem) {
                     $myAddItem = dirname($srcAdd);
                 }
                 $localfilescheck[0] = $srcAdd;
-                if (file_exists($ftpstart.$remItem.'/'.$removeFile)) {
+                // The listing, not an ftp:// URL: PHP cuts a URL at a # or a ?.
+                if (self::$FOGFTP->exists($remItem . '/' . $removeFile)) {
                     $remotefilescheck[0] = $remItem . '/' . $removeFile;
+                } elseif (false === self::$FOGFTP->size($remItem . '/' . $removeFile)) {
+                    $notKnown(
+                        $StorageNode->id,
+                        $nodename,
+                        sprintf(
+                            _('The folder %s cannot be listed.'),
+                            addcslashes($remItem, "\0..\37\177")
+                        )
+                    );
+                    continue;
                 }
             } elseif (!$isSnapin && is_dir($myAdd)) {
                 // A snapin is a regular file (rule D), so it never takes
@@ -1959,18 +2010,11 @@ abstract class FOGService extends FOGBase
                         $isSyncItem
                     );
                 } catch (\RuntimeException $e) {
-                    // Not known is not "not there" (#3475): nothing is
-                    // deleted and nothing is sent.
-                    $reason = addcslashes($e->getMessage(), "\0..\37\177");
-                    self::outall(
-                        ' | ' . sprintf(
-                            _('%1$s: nothing is deleted or copied on %2$s in this pass: %3$s'),
-                            $shownName,
-                            $nodename,
-                            $reason
-                        )
+                    $notKnown(
+                        $StorageNode->id,
+                        $nodename,
+                        addcslashes($e->getMessage(), "\0..\37\177")
                     );
-                    $recordState($StorageNode->id, 'failed', $reason);
                     continue;
                 }
                 // A sync folder with no file at all is what a missing mount
@@ -2004,7 +2048,6 @@ abstract class FOGService extends FOGBase
                     self::outall(' | ' . $keepReason);
                 }
                 $opts = '-R';
-                $includeFile = '';
                 if (!$myAddItem) {
                     $myAddItem = $isSyncItem ? $realAdd : $myAdd;
                 }
@@ -2029,7 +2072,7 @@ abstract class FOGService extends FOGBase
                     continue;
                 }
                 unset($localfilescheck[$lin]);
-                $unsent[] = $entry;
+                $unsent[$entry] = true;
                 // What the target lists for a copy that is there: the name,
                 // or its first line. It stays.
                 $notFiles[] = $entry;
@@ -2069,37 +2112,27 @@ abstract class FOGService extends FOGBase
                     $runAs,
                     $setpriv
                 );
+                if (is_array($accountUnreadable)) {
+                    $accountUnreadable = array_fill_keys($accountUnreadable, true);
+                }
             }
             if (false === $accountUnreadable) {
-                $reason = _('it is not known which files the storage account can read on this node');
-                self::outall(
-                    ' | ' . sprintf(
-                        _('%1$s: nothing is deleted or copied on %2$s in this pass: %3$s'),
-                        $shownName,
-                        $nodename,
-                        $reason
-                    )
+                $notKnown(
+                    $StorageNode->id,
+                    $nodename,
+                    _('it is not known which files the storage account can read on this node')
                 );
-                $recordState($StorageNode->id, 'failed', $reason);
                 continue;
             }
-            $accountCannotRead = function ($filename) use ($accountUnreadable) {
-                foreach ($accountUnreadable ?? [] as $entry) {
-                    if ('' === $entry || 0 === strpos("$filename/", "$entry/")) {
-                        return true;
-                    }
-                }
-                return false;
-            };
             // Whether the source cannot read a file: its hash is empty, or
             // the storage account cannot read it. Such a file is skipped, and
             // its copy on the target stays (#3475).
-            $skipUnreadable = function ($filename, $localhash) use (&$unreadable, $accountCannotRead, $shownName, $nodename) {
+            $skipUnreadable = function ($filename, $localhash) use (&$unreadable, $accountUnreadable, $within, $shownName, $nodename) {
                 $byAccount = '' !== $localhash;
-                if ($byAccount && !$accountCannotRead($filename)) {
+                if ($byAccount && !$within($filename, $accountUnreadable ?? [])) {
                     return false;
                 }
-                $unreadable[] = $filename;
+                $unreadable[$filename] = true;
                 self::outall(
                     ' | ' . sprintf(
                         $byAccount
@@ -2113,39 +2146,51 @@ abstract class FOGService extends FOGBase
                 return true;
             };
             // Whether an --exclude of the transfer matches a file, or a folder
-            // it is in. lftp would not send such a file, so its copy on the
-            // target is never deleted, whatever the compare says.
-            $lftpSkips = function ($filename) use (&$unreadable, &$unsent, $accountUnreadable, $excludeRegex) {
-                $regexes = array_merge(
-                    ['.srvprivate'],
-                    array_map($excludeRegex, array_merge($unreadable, $unsent, $accountUnreadable ?? []))
-                );
-                $paths = [$filename];
-                for ($at = 0; false !== ($at = strpos($filename, '/', $at)); $at++) {
-                    $paths[] = substr($filename, 0, $at + 1);
-                }
-                foreach ($regexes as $regex) {
-                    if ([] !== preg_grep('~' . str_replace('~', '\\~', $regex) . '~sD', $paths)) {
-                        return true;
-                    }
-                }
-                return false;
+            // it is in, or the -i of a single file does not match it. lftp
+            // would not send such a file, so its copy on the target is never
+            // deleted, whatever the compare says.
+            $lftpSkips = function ($filename) use (&$unreadable, &$unsent, $accountUnreadable, $within, $includeFile) {
+                return $within($filename, $unreadable)
+                    || $within($filename, $unsent)
+                    || $within($filename, $accountUnreadable ?? [])
+                    || 1 === preg_match('~' . SyncPath::EXCLUDED_REGEX . '~', $filename)
+                    || ('' !== $includeFile
+                        && 1 !== @preg_match('~' . str_replace('~', '\\~', $includeFile) . '~D', $filename));
             };
             $keepUnsent = function ($filename) use (&$unsent, $lftpSkips, $shownName, $nodename) {
                 if (!$lftpSkips($filename)) {
                     return false;
                 }
-                $unsent[] = $filename;
+                $unsent[$filename] = true;
                 self::outall(
                     ' | ' . sprintf(
                         _('%1$s: the transfer leaves out %2$s; a copy on %3$s stays as it is'),
                         $shownName,
-                        $filename,
+                        addcslashes($filename, "\0..\37\177"),
                         $nodename
                     )
                 );
                 return true;
             };
+            $logname = self::_transferLogName(
+                empty($this->transferLogPath) ?
+                static::$log :
+                $this->transferLogPath,
+                $objType,
+                $name,
+                $nodename
+            );
+            // Every value lftp gets, before a file is deleted: a value with a
+            // control character is refused, and lftp then sends nothing.
+            try {
+                array_map(
+                    [self::class, '_lftpQuote'],
+                    [$logname, $includeFile, $myAddItem ?? '', $remItem, "{$username},{$password}", $ip]
+                );
+            } catch (\InvalidArgumentException $e) {
+                $refuseValue($StorageNode->id, $nodename, $e->getMessage());
+                continue;
+            }
             $testavail = -1;
             $testavail = array_filter(
                 self::$FOGURLRequests->isAvailable($ip, 1, 80, 'tcp')
@@ -2406,12 +2451,13 @@ abstract class FOGService extends FOGBase
                     }
                     if (is_null($remotehash)) {
                         if ($partialIsFull) {
-                            // PHP cuts the name at a # or a ?, and does not
-                            // decode a name that is encoded, so such a name
-                            // reads another file or none. A hash that cannot
-                            // be read is not a mismatch (#3475). The @: the
-                            // warning would print the URL with the login.
-                            $remotehash = false === strpbrk($remotefilename, '#?')
+                            // PHP cuts the name at a # or a ?, writes _ for a
+                            // control character, and does not decode a name
+                            // that is encoded, so such a name reads another
+                            // file or none. A hash that cannot be read is not
+                            // a mismatch (#3475). The @: the warning would
+                            // print the URL with the login.
+                            $remotehash = 0 === preg_match('/[\x00-\x1F\x7F#?]/', $remotefilename)
                                 ? @hash_file('sha256', $ftpstart.$remotefilename)
                                 : false;
                             $unconfirmed = false === $remotehash;
@@ -2629,14 +2675,6 @@ abstract class FOGService extends FOGBase
                 }
                 continue;
             }
-            $logname = self::_transferLogName(
-                empty($this->transferLogPath) ?
-                static::$log :
-                $this->transferLogPath,
-                $objType,
-                $name,
-                $nodename
-            );
             if (!$i) {
                 self::outall(
                     ' * ' . _('Starting Sync Actions')
@@ -2679,9 +2717,8 @@ abstract class FOGService extends FOGBase
             try {
                 $script = 'set xfer:log 1; set xfer:log-file '
                     . self::_lftpQuote($logname) . ';';
-                // use-utf8 is off: in the C locale lftp has no text for a byte
-                // that is not ASCII, and wrote such a name to a UTF-8 server
-                // with a ? for each byte. Off, the bytes go as they are.
+                // use-utf8 is off: in the C locale lftp writes each non-ASCII
+                // byte of a name as ? to a UTF-8 server.
                 $script .= "set ftp:list-options -a;set ftp:use-utf8 no;set net:max-retries ";
                 $script .= "10;set net:timeout 30;$limit mirror -c --parallel=20 ";
                 $script .= "$opts ";
@@ -2697,10 +2734,12 @@ abstract class FOGService extends FOGBase
                 // carry. The answer of the storage account has names the
                 // compare does not list, such as a hidden file. The quoting
                 // is that of _lftpQuote(), which refuses each control
-                // character: $excludeRegex leaves no newline here, and any
-                // other one is plain text in lftp's quotes.
-                foreach (array_unique(array_merge($unreadable, $unsent, $accountUnreadable ?? []), SORT_STRING) as $entry) {
-                    $script .= '--exclude "' . addcslashes($excludeRegex($entry), '"\\') . '" ';
+                // character: $nameRegex leaves no newline here, and any other
+                // one is plain text in lftp's quotes. lftp puts a slash after
+                // the name of a folder.
+                foreach ($unreadable + $unsent + ($accountUnreadable ?? []) as $entry => $true) {
+                    $regex = '' === $entry ? '^' : $nameRegex((string)$entry) . '/?$';
+                    $script .= '--exclude "' . addcslashes($regex, '"\\') . '" ';
                 }
                 // A sync item or a snapin never copies a symlink. The master's
                 // ssl/CA holds links into /opt/fog/pki. A sync item also
@@ -2733,17 +2772,7 @@ abstract class FOGService extends FOGBase
                     . self::_lftpQuote($ip) . "\n"
                     . $script . "\n";
             } catch (\InvalidArgumentException $e) {
-                // The value has a control character, so print it escaped.
-                self::outall(
-                    ' * ' . sprintf(
-                        _('Not syncing %1$s %2$s to %3$s: %4$s'),
-                        $objType,
-                        $shownName,
-                        $nodename,
-                        $e->getMessage()
-                    )
-                );
-                $recordState($StorageNode->id, 'refused', $e->getMessage());
+                $refuseValue($StorageNode->id, $nodename, $e->getMessage());
                 continue;
             }
             // Rule D again, just before lftp starts. The compare loop above

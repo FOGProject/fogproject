@@ -60,6 +60,7 @@ require_once $root . '/Service/FileHashCache.php';
 
 $harness = "namespace FOGTest;\n"
     . "use FOG\\Service\\FileHashCache;\n"
+    . "class SyncPath { const EXCLUDED_REGEX = '.srvprivate'; }\n"
     . "class Route {\n"
     . "    public static \$nodes = [];\n"
     . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
