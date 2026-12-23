@@ -68,9 +68,11 @@ $cfg = $GLOBALS['cfg'];
 /**
  * The child calls this before the request (tests/lib/api-route-cgi.php).
  *
- * LoadGlobals builds FOGURLRequests on a live server. A storage node read
- * asks it whether the node is online: no network here, so it answers "no" at
- * once. Without it the read ends in a fatal on null.
+ * LoadGlobals builds FOGURLRequests and FOGSSH on a live server. A storage
+ * node read asks the first whether the node is online: no network here, so it
+ * answers "no" at once. Without it the read ends in a fatal on null. The
+ * second goes to the TFTP host when an edit ends a task (#3409): here it
+ * cannot connect. Without it the child logs a warning.
  *
  * @param object $db The fake database, unused: this child is on a real one.
  *
@@ -79,6 +81,16 @@ $cfg = $GLOBALS['cfg'];
 function apiRouteRigHook($db)
 {
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class extends \FOG\Net\FOGSSH {
+        public function connect(
+            $host = '',
+            $port = 0,
+            $autologin = true,
+            $connectmethod = 'ssh2_connect'
+        ) {
+            throw new \Exception('the walk has no TFTP host');
+        }
+    });
     // GET /bandwidth/{dev} reads one fixed path, /sys/class/net: the child
     // points it at the fake interface the parent made.
     if ('' !== (string)getenv('CFW_SYSNET')) {
