@@ -54,8 +54,8 @@ foreach (['host', 'group', 'inventory', 'groupassociation'] as $class) {
 $scoped = ['SNAP_PERMS' => implode(',', $perms)];
 $rows = static function () use ($pdo) {
     return json_encode([
-        $pdo->query('SELECT * FROM `inventory` ORDER BY `iID`')->fetchAll(PDO::FETCH_NUM),
-        $pdo->query('SELECT * FROM `groupMembers` ORDER BY `gmID`')->fetchAll(PDO::FETCH_NUM),
+        $pdo->query('SELECT * FROM `inventory` ORDER BY `iID`')->fetchAll(\PDO::FETCH_NUM),
+        $pdo->query('SELECT * FROM `groupMembers` ORDER BY `gmID`')->fetchAll(\PDO::FETCH_NUM),
     ]);
 };
 $before = $rows();

@@ -2166,7 +2166,8 @@ class Route extends FOGBase
      * in-process read of the same class while serving the request -- a
      * group's member check, the bundle lock's grantor count -- must still
      * see every row, or the check that counts rows outside the caller's
-     * sites would never find one.
+     * sites would never find one. _assertTargetVisible() applies the same
+     * boundary to the row that an update or a delete names.
      *
      * @var string|null
      */
@@ -2185,9 +2186,9 @@ class Route extends FOGBase
      * narrowed for a bounded caller through count() and listem(), with or
      * without this flag, and no site check uses it.)
      *
-     * Only listem(), indiv() and listemGrid() set it, because only they
-     * build a payload with related rows. The other two _takeOwnerScopeRead() callers, ids()
-     * and names(), return flat lists of the class's own ids and names and
+     * Only listem(), indiv(), listemGrid() and _answerWritten() set it,
+     * because only they build a payload with related rows. The other two
+     * _takeOwnerScopeRead() callers, ids() and names(), return flat lists of the class's own ids and names and
      * have no relation or count to narrow. The row-owner boundary they
      * apply is separate.
      *
@@ -2275,8 +2276,8 @@ class Route extends FOGBase
      *
      * A relation to a site-scoped node (host, group, user, user group,
      * task) keeps only the ids in the caller's scope. A relation to any
-     * other node, an in-process read other than listemGrid()'s, a '*'
-     * holder and an install with no sites are unchanged.
+     * other node, an in-process read other than listemGrid()'s and
+     * _answerWritten()'s, a '*' holder and an install with no sites are unchanged.
      *
      * @param string $node The related node's class.
      * @param array  $ids  The related ids.
@@ -2469,8 +2470,8 @@ class Route extends FOGBase
         return sprintf('(%s) AND (%s)', $first, $second);
     }
     /**
-     * Answers a single-row read of a row whose stored owner is outside the
-     * caller's scope with 404 (#2719).
+     * Answers a single-row read, update or delete of a row whose stored owner
+     * is outside the caller's scope with 404 (#2719).
      *
      * The single-row form of _ownerScopeWhere(): the same fields, the same
      * hop, the same group scheduled task rule. The same body
