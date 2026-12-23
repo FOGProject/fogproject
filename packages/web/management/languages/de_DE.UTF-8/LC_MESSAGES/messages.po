@@ -42,7 +42,7 @@ msgid " * Sync path replication is globally disabled"
 msgstr "* Snapin Replikation ist global deaktiviert"
 
 msgid " * Task Scheduler is globally disabled"
-msgstr "* Taskplaner ist global deaktiviert"
+msgstr " * Auftragsplaner ist global deaktiviert"
 
 #, fuzzy
 msgid " | This is not a storage node"
@@ -2260,7 +2260,7 @@ msgid "Add image failed!"
 msgstr "Image konnte nicht hinzugefügt werden!"
 
 msgid "Add location failed!"
-msgstr "Standort konnte nicht hinzugefügt werden!"
+msgstr "Imaging-Standort konnte nicht hinzugefügt werden!"
 
 msgid "Add manufacturer failed!"
 msgstr "Hersteller konnte nicht hinzugefügt werden!"
@@ -2682,7 +2682,7 @@ msgid "Allowed Networks"
 msgstr "zugeordneter Host"
 
 msgid "Allows editing/creating of Task States fog currently has."
-msgstr "Ermöglicht das Bearbeiten / Erstellen von Taskstatus, die FOG zurzeit hat."
+msgstr "Erlaubt das Anlegen und Bearbeiten von Auftragsstatus in FOG."
 
 msgid "Allows editing/creating of Task Types fog currently has."
 msgstr "Erlaubt das Anlegen und Bearbeiten von Auftragstypen in FOG."
@@ -5443,7 +5443,7 @@ msgid "Create New Scheduled"
 msgstr "Neuen Schlüssel erstellen"
 
 msgid "Create New Site"
-msgstr "Neue Sites erstellen"
+msgstr "Standort anlegen"
 
 #, fuzzy
 msgid "Create New Slack Account"
@@ -5457,7 +5457,7 @@ msgid "Create New Software"
 msgstr "Neue Sites erstellen"
 
 msgid "Create New Storage Group"
-msgstr "Neue Storage Group erstellen"
+msgstr "Speichergruppe anlegen"
 
 msgid "Create New Storage Node"
 msgstr "Speicherknoten anlegen"
@@ -9458,7 +9458,7 @@ msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "Das Image ist mit diesem Host nicht kompatibel: Das Image verwendet %1$s, der Host %2$s"
 
 msgid "Image is not enabled"
-msgstr "Abbild ist nicht aktiv"
+msgstr "Das Image ist nicht aktiviert"
 
 msgid "Image is not replicated to this storage group"
 msgstr "Das Image wird nicht in diese Speichergruppe repliziert"
@@ -10068,7 +10068,7 @@ msgid "Invalid Snapin"
 msgstr "Ungültiges Snapin"
 
 msgid "Invalid Snapin Tasking"
-msgstr "Ungültiges Snapin-Tasking"
+msgstr "Ungültiger Snapin-Auftrag"
 
 #, fuzzy
 msgid "Invalid Snapin Tasking object"
@@ -10642,7 +10642,7 @@ msgid "Last Deploy"
 msgstr "Zuletzt verteilt"
 
 msgid "Last Deployed"
-msgstr "Zuletzt verteilt"
+msgstr "Zuletzt bereitgestellt"
 
 #, fuzzy
 msgid "Last Duration (ms)"
@@ -11061,7 +11061,7 @@ msgid "List All Roles"
 msgstr "Alle Rollennames auflisten"
 
 msgid "List All Sites"
-msgstr "Alle Sitess auflisten"
+msgstr "Alle Standorte auflisten"
 
 #, fuzzy
 msgid "List All Slack Accounts"
@@ -11075,7 +11075,7 @@ msgid "List All Software"
 msgstr "Alle Sitess auflisten"
 
 msgid "List All Storage Groups"
-msgstr "Alle Storage Groups auflisten"
+msgstr "Alle Speichergruppen auflisten"
 
 msgid "List All Storage Nodes"
 msgstr "Alle Speicherknoten auflisten"
@@ -11274,7 +11274,7 @@ msgid "Location could not count its host links, so nothing was removed."
 msgstr "Die Host-Zuordnungen des Imaging-Standorts konnten nicht gezählt werden. Es wurde nichts entfernt."
 
 msgid "Location is a plugin that allows your FOG Server"
-msgstr "Mit dem Location-Plugin kann Ihr FOG-Server"
+msgstr "Location ist ein Plugin, mit dem Ihr FOG-Server"
 
 msgid "Location is retired in FOG 1.8. Network scopes now do its job by address:"
 msgstr "Das Location-Plugin wird seit FOG 1.8 abgelöst. Netzwerkbereiche übernehmen seine Aufgabe anhand der Adressen:"
@@ -16981,7 +16981,7 @@ msgid "Select a valid archive generation for an instant unicast deploy"
 msgstr "Wählen Sie für die sofortige Unicast-Bereitstellung eine gültige archivierte Generation aus"
 
 msgid "Select a valid image"
-msgstr "Wählen Sie ein gültiges Abbild"
+msgstr "Wählen Sie ein gültiges Image"
 
 msgid "Select a version to compare it with the editor."
 msgstr "Wählen Sie eine Version aus, um sie mit dem Inhalt des Editors zu vergleichen."
@@ -22340,7 +22340,7 @@ msgid "There is a certificate in that directory, but no private key that matches
 msgstr ""
 
 msgid "There is a host in a tasking"
-msgstr "Es gibt einen Host in einer Aufgabe"
+msgstr "Für mindestens einen Host ist ein Auftrag vorhanden"
 
 #, fuzzy
 msgid "There is no filter to save"
@@ -25624,7 +25624,7 @@ msgid "delivered"
 msgstr "Registriert"
 
 msgid "deploy task occurs for it"
-msgstr "ein Bereitstellungsauftrag dafür erstellt wird."
+msgstr "ein Bereitstellungsauftrag dafür erstellt wird"
 
 msgid "derived"
 msgstr ""
@@ -26055,7 +26055,7 @@ msgid "limit is a whole number from 1 to %d."
 msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
 
 msgid "location url based on the host that checks in"
-msgstr "der Standort-URL basierend auf dem Host, der eincheckt."
+msgstr "der URL des Imaging-Standorts basierend auf dem Host, der eincheckt"
 
 #, fuzzy
 msgid "logout"
@@ -26537,7 +26537,7 @@ msgid "the group has no enabled master node"
 msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
 
 msgid "the host defined location where available"
-msgstr "Speicherort herunterzuladen, sofern verfügbar."
+msgstr "Imaging-Standort herunterzuladen, sofern verfügbar"
 
 msgid "the initrd (initial ramdisk) which is alongside the"
 msgstr ""
