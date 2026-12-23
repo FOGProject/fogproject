@@ -26,6 +26,9 @@
  *   /api/v1 spelling of a public one are still redirected, so the switch
  *   still does its job.
  *
+ * The same routes while a schema update is pending (#3547): a public sign-in
+ * page is served, and every other plugin route answers 503.
+ *
  * The request statics are preset rather than fed through a CGI environment.
  * Route's dispatcher reads REQUEST_METHOD through filter_input(), which the
  * CLI SAPI leaves empty, so no route matches and enroll's handler is never
@@ -60,13 +63,15 @@ if (null !== $childCase) {
  * and child(). Unprefixed, phpstan read this file's calls against those
  * declarations and failed the CI job.
  *
- * @param string $case "<FOG_API_ENABLED> <request uri>"
+ * @param string $case "<FOG_API_ENABLED><p when a schema update is pending> <request uri>"
  *
  * @return void
  */
 function apiSwitchRunChild($case)
 {
     list($flag, $uri) = explode(' ', $case, 2);
+    $pending = 'p' === substr($flag, 1);
+    $flag = $flag[0];
     FogTestHarness::boot('agent-routes-ignore-api-switch');
     $db = FogTestHarness::fakeDb();
     $db->responder = function ($sql) use ($flag) {
@@ -81,6 +86,8 @@ function apiSwitchRunChild($case)
     };
     foreach (
         [
+            'mySchema' => FOG_SCHEMA,
+            '_schemaCurrent' => !$pending,
             '_initialized' => true,
             'requesturi' => $uri,
             'reqmethod' => 'POST',
@@ -125,7 +132,7 @@ function apiSwitchRunChild($case)
 /**
  * Run one request in a child process.
  *
- * @param string $flag FOG_API_ENABLED
+ * @param string $flag FOG_API_ENABLED, then p when a schema update is pending
  * @param string $uri  the request uri
  *
  * @return array [int status (0 when the child printed nothing), string body]
@@ -198,5 +205,47 @@ foreach ($closed as $what => $uri) {
     list($code) = apiSwitchChild('0', $uri);
     $t->check("$what is still redirected with the API off (got $code)", 308 === $code);
 }
+
+// ------------------------------------------------- a schema update is pending
+foreach (['0p', '1p'] as $flag) {
+    foreach (['/fog/ext/demo/start', '/fog/ext/demo/start?provider=1'] as $uri) {
+        list($code, $body) = apiSwitchChild($flag, $uri);
+        $t->check("update pending ($flag): a public plugin route is served: $uri (got $code $body)", 200 === $code);
+    }
+}
+foreach ($closed as $what => $uri) {
+    list($code, $body) = apiSwitchChild('1p', $uri);
+    $t->check(
+        "update pending: $what answers 503 with the reason (got $code $body)",
+        503 === $code && false !== strpos($body, 'update is pending')
+    );
+}
+// A v2 answer keeps the reason in the server log.
+foreach (['/fog/api/v2/ext/demo', '/fog/api/v2/ext/demo/1', '/fog/api/v2/hosts/ext/start'] as $uri) {
+    list($code, $body) = apiSwitchChild('1p', $uri);
+    $t->check("update pending: v2 has no open path: $uri (got $code $body)", 503 === $code && false !== strpos($body, 'server.unavailable'));
+    list($code) = apiSwitchChild('1', $uri);
+    $t->check("no update pending: v2 asks for a token: $uri (got $code)", in_array($code, [401, 403], true));
+}
+list($code) = apiSwitchChild('1', '/fog/ext/demo/data');
+$t->check("no update pending: a plugin route that needs a login asks for it (got $code)", 401 === $code);
+
+// DatabaseManager lets only the API router have them.
+FogTestHarness::boot('agent-routes-ignore-api-switch');
+foreach ([
+    ['/fog/api/index.php', '/fog/ext/oidc/start', true],
+    ['/api/index.php', '/ext/oidc/callback', true],
+    ['/fog/api/index.php', '/fog/host', false],
+    ['/fog/management/index.php', '/fog/management/index.php/ext/oidc/start', false],
+    ['/fog/service/index.php', '/fog/ext/oidc/start', false],
+] as list($script, $path, $want)) {
+    $t->check("the boot redirect lets it through: $script $path", $want === FOG\Db\DatabaseManager::isPluginRoute($script, $path));
+}
+$source = (string)file_get_contents(__DIR__ . '/../packages/web/src/Db/DatabaseManager.php');
+$t->check(
+    'and the redirect asks that rule, only with a database that answers',
+    1 === preg_match('/\$isPluginRoute = self::isPluginRoute\(.*\)\s+&& self::\$mySchema > 0;/', $source)
+        && 1 === preg_match('/&& !\$isPluginRoute\s+\) \{/', $source)
+);
 
 $t->finish();

@@ -666,7 +666,9 @@ final class RouteTasking extends FOGBase
      * the caller's scope (and a plugin's API_SCOPE_WHERE), which could drop
      * another site's task and leave nothing to refuse, as _hopHostIDs()
      * explains. A session with no task host, or a read that fails, names
-     * UNPROVABLE_HOST.
+     * UNPROVABLE_HOST. The exception is a session of one of the acting user's
+     * sites (#3535, MulticastSession::userSiteHosts()): its hosts in no site
+     * are left out, and it may name nothing at all, so nothing refuses.
      *
      * @param int $sessionID the multicast session
      *
@@ -689,6 +691,10 @@ final class RouteTasking extends FOGBase
             if ((int)($row['hid'] ?? 0) > 0) {
                 $hosts[] = (int)$row['hid'];
             }
+        }
+        $own = MulticastSession::userSiteHosts((int)$sessionID, $hosts);
+        if (null !== $own) {
+            return $own;
         }
         return count($hosts) > 0 ? $hosts : [Route::UNPROVABLE_HOST];
     }

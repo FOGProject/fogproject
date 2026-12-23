@@ -11,6 +11,9 @@
  * run. A deploy of a protected image is not affected, and a capture that is
  * already queued keeps its task.
  *
+ * The same check refuses a capture of an image whose folder holds the folder
+ * of another image (#3531), where a capture of it can land.
+ *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  *
  * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/protected-image-capture-db.test.php
@@ -102,6 +105,35 @@ foreach (['/fog/host/1/task', '/fog/group/1/task', '/fog/api/v1/host/1/task', '/
 }
 $pdo->exec('UPDATE `images` SET `imageProtect` = 1');
 $t->check('a capture that is queued when the flag is set keeps its task', '1:2' === $tasks());
+
+// --- REST: the folder of image 2 is in the folder of image 1 (#3531) ----------
+$nested = 'The folder of image img1 contains the folder of image img2, so a capture of img1 would remove the files of img2.';
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    foreach (['host', 'group'] as $kind) {
+        $seed(false);
+        $pdo->exec("UPDATE `images` SET `imagePath` = '/IMG1//inner/' WHERE `imageID` = 2");
+        $r = wsafeRequest(__FILE__, $db, 'POST', "$base/$kind/1/task", json_encode(['taskTypeID' => 2]));
+        $t->check(
+            "POST $base/$kind/1/task: a capture around another image is 400 and makes no task, got " . $r['status'] . ' ' . substr($r['body'], 0, 300),
+            400 === $r['status'] && false !== strpos($r['body'], $nested) && '' === $tasks()
+        );
+        $r = wsafeRequest(__FILE__, $db, 'POST', "$base/$kind/1/task", json_encode(['taskTypeID' => 1]));
+        $t->check("POST $base/$kind/1/task: a deploy of it makes its task, got " . $r['status'], '1:1' === $tasks());
+        $pdo->exec('DELETE FROM `tasks`');
+        // Image 2 on a group with no node at the place of image 1.
+        $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (2, 'far')");
+        $pdo->exec('UPDATE `imageGroupAssoc` SET `igaStorageGroupID` = 2 WHERE `igaImageID` = 2');
+        $r = wsafeRequest(__FILE__, $db, 'POST', "$base/$kind/1/task", json_encode(['taskTypeID' => 2]));
+        $t->check(
+            "POST $base/$kind/1/task: an image inside that is in another place stops no task, got " . $r['status'] . ' ' . substr($r['body'], 0, 300),
+            '1:2' === $tasks()
+        );
+    }
+    $seed(false);
+    $pdo->exec("UPDATE `images` SET `imagePath` = 'img1/inner' WHERE `imageID` = 2");
+    $r = wsafeRequest(__FILE__, $db, 'POST', "$base/host/2/task", json_encode(['taskTypeID' => 2]));
+    $t->check("POST $base/host/2/task: the inner image can be captured, got " . $r['status'], '2:2' === $tasks());
+}
 
 // --- REST edits of a task ------------------------------------------------------
 // Task 1: host 1, a deploy of the protected image 1. Task 2: host 2, a capture

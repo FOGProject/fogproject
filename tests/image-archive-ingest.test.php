@@ -1917,6 +1917,7 @@ eval(
     . "    public static function hasRequestParam(\$k) { return true; }\n"
     . "    public static function requestParam(\$k) { return 'aa:bb:cc:dd:ee:ff'; }\n"
     . "    public static function niceDate() { return new \\DateTime('2030-01-01 10:00:00'); }\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_connectNode') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_moveUpload') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_asideGeneration') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_keptCopies') . "\n"

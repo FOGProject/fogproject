@@ -16,6 +16,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\AgentEnrollment;
+use FOG\Items\MulticastSession;
 use FOG\Managers\BootPinManager;
 use FOG\Webhook\Endpoints;
 
@@ -58,17 +59,21 @@ class V2Scope extends FOGBase
             case 'multicastsession':
                 // One host in the caller's sites is enough to see it. A
                 // write still needs every host (RouteTasking::_rowHosts()).
+                // A session of one of the caller's sites shows with no host,
+                // so its creator can see and cancel it (#3535).
                 $hosts = Authorization::scopedObjectWhere('host', '`st`.`taskHostID`');
                 if (null === $hosts) {
                     return null;
                 }
+                $own = MulticastSession::ownSiteWhere();
 
                 return '(`multicastSessions`.`msID` IN ('
                     . 'SELECT `st`.`taskMulticastSessionID` FROM `tasks` `st`'
                     . " WHERE `st`.`taskMulticastSessionID` IS NOT NULL AND $hosts)"
                     . ' OR `multicastSessions`.`msID` IN ('
                     . 'SELECT `sa`.`msID` FROM `multicastSessionsAssoc` `sa`'
-                    . " INNER JOIN `tasks` `st` ON `st`.`taskID` = `sa`.`tID` WHERE $hosts))";
+                    . " INNER JOIN `tasks` `st` ON `st`.`taskID` = `sa`.`tID` WHERE $hosts)"
+                    . (null === $own ? '' : " OR $own") . ')';
             case 'history':
                 return self::_history();
             case 'webhookendpoint':

@@ -1190,6 +1190,9 @@ msgstr ""
 msgid "A database read failed"
 msgstr "Database update failed"
 
+msgid "A database update is pending. Try again when it is done."
+msgstr ""
+
 #, fuzzy
 msgid "A database write failed"
 msgstr "Database update failed"
@@ -4623,6 +4626,10 @@ msgstr ""
 
 msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
+
+#, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "Could not read temp file"
 
 #, fuzzy
 msgid "Choose a group"
