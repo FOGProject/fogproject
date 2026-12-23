@@ -72,12 +72,24 @@ class StaysEndedLink
     /** @var bool what connect() answers */
     public $answer = false;
 
+    /** @var int connects that work before the second process has its turn */
+    public $before = 0;
+
     public function connect()
     {
+        if ($this->before > 0) {
+            --$this->before;
+            return true;
+        }
         if (null !== $this->rival) {
             ($this->rival)();
         }
         return $this->answer;
+    }
+
+    public function isGone($path)
+    {
+        return true;
     }
 
     public function __call($name, $arguments)
@@ -705,6 +717,9 @@ $other->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPri
 $_POST['mac'] = 'aa:bb:cc:dd:ee:ff';
 $capture = static function ($id, $rival) use ($ssh) {
     $ssh->rival = $rival;
+    // The first session is the look into the image folder before the task is
+    // completed (#3531). The move opens the second one.
+    $ssh->before = 1;
     FogTestHarness::setStatic('FOGBase', 'Host', new Host($id));
     $queue = (new \ReflectionClass(\FOG\TaskHandling\TaskQueue::class))->newInstanceWithoutConstructor();
     foreach (['Task' => new Task($id), 'Image' => new Image(1), 'StorageNode' => new StorageNode(1)] as $name => $value) {
