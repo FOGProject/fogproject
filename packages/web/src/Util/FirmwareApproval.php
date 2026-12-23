@@ -169,6 +169,7 @@ class FirmwareApproval extends FOGBase
      *
      * Host::createImagePackage() and Group::createImagePackage() ask this for
      * each task row, so every path that creates a deploy follows the setting.
+     * The setting leaves out a debug task, as it leaves out Deploy - Debug.
      * The setting skips a WIM image, so it never refuses a deploy. A request
      * for the flag on a WIM image is refused before this, by
      * ImagingEngine::taskRefusal().
@@ -176,13 +177,15 @@ class FirmwareApproval extends FOGBase
      * @param bool $asked   whether the person asked for firmware first
      * @param int  $typeID  the task type id
      * @param int  $imageID the image the task deploys
+     * @param bool $debug   whether it is a debug task
      *
      * @return array firmwareFirst and firmwareBySetting, each 0 or 1
      */
-    public static function flagsFor(bool $asked, int $typeID, int $imageID): array
+    public static function flagsFor(bool $asked, int $typeID, int $imageID, bool $debug = false): array
     {
         $asked = $asked && self::DEPLOY_TASK === $typeID;
         $bySetting = !$asked
+            && !$debug
             && self::DEPLOY_TASK === $typeID
             && self::beforeEveryDeploy()
             && self::settingMayFlag($typeID, $imageID);
