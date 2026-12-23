@@ -247,6 +247,25 @@ $t->check('a host that joined gets no second firmware step' . $say($out), '##@GO
 $out = $checkIn($a);
 $t->check('and cannot join again' . $say($out), false !== strpos($out, 'cannot rejoin') && 2 === $mc($ms)[0]);
 
+// ------------------------------------------- the wrong runner updates nothing
+
+$set('before');
+$other->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState) VALUES (1, 1, 0, 1, 'archived')");
+foreach (['the current image' => null, 'an archived generation' => 0] as $what => $generation) {
+    list($ms, $a) = $session(1);
+    if (null !== $generation) {
+        $other->exec("UPDATE multicastSessions SET msArchiveGeneration = $generation WHERE msID = $ms");
+        $other->exec("INSERT INTO imageDeploySources (idsArchiveID, idsOwnerType, idsOwnerID, idsRoot, idsSettings)
+            VALUES (1, 'session', $ms, '/images', '{\"engine\":\"partclone\"}')");
+    }
+    $_POST += ['engine' => 'wim', 'winpever' => \FOG\Util\ImagingEngine::WINPE_PROTOCOLS[0]];
+    $out = $checkIn($a, true);
+    unset($_POST['engine'], $_POST['winpever']);
+    $t->check("$what: WinPE is refused before the step" . $say($out), 0 !== strpos($out, '##@GO') && [1, 1, 1, 0] === $task($a));
+    $out = $checkIn($a, true);
+    $t->check("$what: FOS gets the step" . $say($out), '##@GO' === $out && [3, 1, 1, 1] === $task($a));
+}
+
 // ----------------------------------------------------- the window and the limit
 
 list($ms, $a, $b) = $session(2);
