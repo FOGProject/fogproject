@@ -14,6 +14,7 @@
 namespace FOG\Client;
 
 use FOG\Agent\Snapins;
+use FOG\Audit\Audit;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\UbootTftpSync;
 use FOG\Items\Host;
@@ -364,7 +365,7 @@ class SnapinClient extends FOGClient
                     }
                     // With its snapin tasks and the task of the host, which
                     // has nothing else to run (#3447).
-                    (new SnapinJobManager())->cancel([$jobID]);
+                    (new SnapinJobManager())->cancel([$jobID], Audit::SOURCE_ANONYMOUS);
                     return ['error' => _('No valid tasks found')];
                 }
                 return $info;

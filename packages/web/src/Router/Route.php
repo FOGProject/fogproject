@@ -13916,15 +13916,17 @@ class Route extends FOGBase
      * Canceled or Failed also gets its webhook event, in the transaction of
      * the save (ADR 0051 section 6, #3409).
      *
-     * An object of _stateColumns() that has ended does not change its
-     * state: 409 (#3448). The same state, or no state, is not a change.
+     * An object of _stateColumns() that is Complete, Canceled or Failed does
+     * not change its state: 409 (#3448). The same state, or no state, is not
+     * a change. A state that an administrator added is not an end state.
      *
      * Only the task row is written, as before: its snapin job and its
      * multicast session are not touched. The cancel route does that.
      *
      * @param object $class       The edited object.
-     * @param array  $endedTasks  Takes the host id of each task that moved,
-     *                            by task id, for _finishEndedTasks().
+     * @param array  $endedTasks  Takes the host id and the new state of each
+     *                            task that moved, by task id, for
+     *                            _finishEndedTasks().
      * @param int    $stateBefore The _editState() before the edit's fields.
      *
      * @throws DuplicateKey when a unique value is taken, as save() does
@@ -13952,7 +13954,7 @@ class Route extends FOGBase
         };
         try {
             $saved = self::$DB->transaction(
-                static function () use ($class, $columns, $wire, $stateID, $save, &$moved) {
+                static function () use ($class, $columns, $wires, $wire, $stateID, $save, &$moved) {
                     // The stored state, locked: another process can have
                     // ended the task since the edit loaded it.
                     list($table, $idColumn, $stateColumn) = $columns;
@@ -13966,9 +13968,7 @@ class Route extends FOGBase
                     if ($stateID === (int)($stored[0] ?? 0)) {
                         return $save();
                     }
-                    if (isset($stored[0])
-                        && !in_array((int)$stored[0], array_map('intval', self::getLiveStates()), true)
-                    ) {
+                    if (isset($stored[0], $wires[(int)$stored[0]])) {
                         // Ends the request, which rolls back the edit.
                         self::setErrorMessage(
                             _('It has ended, so its state cannot change. Create a new task instead.'),
@@ -13992,22 +13992,31 @@ class Route extends FOGBase
             $saved = false;
         }
         if ($saved && $moved) {
-            $endedTasks[(int)$class->get('id')] = (int)$class->get('hostID');
+            $endedTasks[(int)$class->get('id')] = [(int)$class->get('hostID'), $stateID];
         }
         return $saved;
     }
     /**
-     * Writes the log row of each task an edit ended, and refreshes the
-     * U-Boot files of their hosts. Call it after the COMMIT.
+     * Writes the log row of each task an edit ended, and the audit row of
+     * each one it canceled (#3465), and refreshes the U-Boot files of their
+     * hosts. Call it after the COMMIT.
      *
-     * @param array $endedTasks The host ids by task id, of _saveEdited().
+     * @param array $endedTasks [host id, state id] by task id, of
+     *                          _saveEdited().
      *
      * @return void
      */
     private static function _finishEndedTasks(array $endedTasks)
     {
         TaskLog::recordStates(array_keys($endedTasks));
-        UbootTftpSync::removeMany(array_values($endedTasks));
+        $canceled = array_filter(
+            $endedTasks,
+            static function ($ended) {
+                return (int)self::getCancelledState() === $ended[1];
+            }
+        );
+        (new TaskManager())->auditCancel(array_keys($canceled));
+        UbootTftpSync::removeMany(array_column($endedTasks, 0));
     }
     /**
      * Generates our task element.

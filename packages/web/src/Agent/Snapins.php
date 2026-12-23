@@ -920,7 +920,7 @@ class Snapins extends FOGBase
                 // for the listeners below; the row is already written.
                 $TaskManager = new TaskManager();
                 $ended = $abortedOnFailure
-                    ? $TaskManager->cancelTaskRows($Task->get('id'), $fileHosts)
+                    ? $TaskManager->cancelTaskRows($Task->get('id'), $fileHosts, Audit::SOURCE_ANONYMOUS)
                     : $TaskManager->completeTaskRows($Task->get('id'), $fileHosts);
                 if (!$ended) {
                     // The job stays open with its task (#3409).

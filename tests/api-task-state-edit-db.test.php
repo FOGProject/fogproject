@@ -150,7 +150,8 @@ $t->check(
 
 // ------------------------------------------------- what has ended (#3448)
 
-$pdo->exec("INSERT INTO taskStates (tsID, tsName) VALUES (7, 'No Report')");
+// 9 is a state that an administrator added (the taskstateedit plugin).
+$pdo->exec("INSERT INTO taskStates (tsID, tsName) VALUES (7, 'No Report'), (9, 'On Hold')");
 $send = static function ($verb, $uri, array $body) use ($db) {
     return wsafeRequest(__FILE__, $db, $verb, $uri, json_encode($body));
 };
@@ -166,7 +167,23 @@ $others = [
 ];
 $pdo->exec("INSERT IGNORE INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
 foreach (['/fog', '/fog/api/v1'] as $base) {
-    foreach ([[4, 1], [5, 3], [6, 2], [7, 1], [4, 5], [5, 4]] as $move) {
+    // A state that is not Complete, Canceled or Failed is not an end state.
+    foreach ([[9, 1], [1, 9], [7, 1]] as $move) {
+        list($from, $to) = $move;
+        $id = $task($from);
+        $r = $send('PUT', "$base/task/$id", ['stateID' => $to]);
+        $t->check(
+            "PUT $base/task/{id} from state $from to $to works (" . $r['status'] . ')',
+            200 === $r['status'] && [$to, [], []] === $has($id)
+        );
+    }
+    $ids = [$task(9), $task(1)];
+    $r = $send('PUT', "$base/task/join", ['ids' => $ids, 'stateID' => 3]);
+    $t->check(
+        "PUT $base/task/join from an added state works (" . $r['status'] . ')',
+        202 === $r['status'] && [[3, [], []], [3, [], []]] === array_map($has, $ids)
+    );
+    foreach ([[4, 1], [5, 3], [6, 2], [4, 9], [4, 5], [5, 4]] as $move) {
         list($from, $to) = $move;
         $id = $task($from);
         $before = $name($id);
@@ -244,7 +261,7 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         foreach (['/{id}' => ['put', 'patch'], '/join' => ['put']] as $path => $verbs) {
             foreach ($verbs as $verb) {
                 $text = $doc['paths']["/$class$path"][$verb]['responses']['409']['description'] ?? '';
-                $documented += (int)(false !== strpos($text, 'out of an end state'));
+                $documented += (int)(false !== strpos($text, 'out of an end state (complete, canceled or failed)'));
             }
         }
         $t->check("the document of $base says so for $class ($documented of 3)", 3 === $documented);
@@ -282,6 +299,12 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         $t->check("PUT $base/$class/join answers 409 and moves none", 409 === $r['status'] && [1, 5] === array_map($stored, $ids));
         $r = $send('PUT', "$base/$class/$ids[0]", ['stateID' => 4]);
         $t->check('and a live one still moves', 200 === $r['status'] && 4 === $stored($ids[0]));
+        $id = $row(9);
+        $r = $send('PUT', "$base/$class/$id", ['stateID' => 1]);
+        $t->check(
+            "PUT $base/$class/{id} from an added state works (" . $r['status'] . ')',
+            200 === $r['status'] && 1 === $stored($id)
+        );
     }
 }
 

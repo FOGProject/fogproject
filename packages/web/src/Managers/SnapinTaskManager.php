@@ -158,11 +158,12 @@ class SnapinTaskManager extends FOGManagerController
      *
      * A snapin task or a job that had already ended keeps its state (#3447).
      *
-     * @param mixed $snapintaskids the ids to cancel
+     * @param mixed       $snapintaskids the ids to cancel
+     * @param string|null $authSource    As for TaskManager::auditCancel().
      *
      * @return bool
      */
-    public function cancel($snapintaskids)
+    public function cancel($snapintaskids, $authSource = null)
     {
         /**
          * Setup our finders
@@ -236,7 +237,8 @@ class SnapinTaskManager extends FOGManagerController
         $fileHosts = [];
         if (!(new TaskManager())->cancelTaskRows(
             $hostTasksToCancel,
-            $fileHosts
+            $fileHosts,
+            $authSource
         )) {
             return false;
         }

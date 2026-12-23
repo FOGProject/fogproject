@@ -253,13 +253,14 @@ class TaskManager extends FOGManagerController
      * UbootTftpSync::removeMany() after its own save: a TFTP host that does
      * not answer can end the request there (#3409).
      *
-     * @param array      $taskIDs   The tasks to cancel.
-     * @param array|null $fileHosts Takes the hosts whose U-Boot file the
-     *                              caller refreshes. Null: done here.
+     * @param array       $taskIDs    The tasks to cancel.
+     * @param array|null  $fileHosts  Takes the hosts whose U-Boot file the
+     *                                caller refreshes. Null: done here.
+     * @param string|null $authSource As for auditCancel().
      *
      * @return bool False when the write failed and a task is still active.
      */
-    public function cancelTaskRows($taskIDs, &$fileHosts = null)
+    public function cancelTaskRows($taskIDs, &$fileHosts = null, $authSource = null)
     {
         // Not the caller's null: _endTaskRows() would then refresh the U-Boot
         // files, and a TFTP host that does not answer can end the request
@@ -273,7 +274,7 @@ class TaskManager extends FOGManagerController
             $hostIDs,
             $canceled
         );
-        $this->auditCancel($canceled);
+        $this->auditCancel($canceled, $authSource);
         if (is_array($fileHosts)) {
             $fileHosts = self::fastmerge($fileHosts, $hostIDs);
         } else {
@@ -287,11 +288,15 @@ class TaskManager extends FOGManagerController
      * One batched INSERT for all of them. Pass only the tasks this request
      * moved: a task that had already ended gets no row.
      *
-     * @param array $taskIDs The tasks.
+     * @param array       $taskIDs    The tasks.
+     * @param string|null $authSource Audit::SOURCE_ANONYMOUS for a cancel that
+     *                                the client of the task caused, as
+     *                                task.start stores. Null: the source of
+     *                                the request.
      *
      * @return void
      */
-    public function auditCancel($taskIDs)
+    public function auditCancel($taskIDs, $authSource = null)
     {
         $taskIDs = self::positiveIntIds($taskIDs);
         if (count($taskIDs) < 1) {
@@ -313,7 +318,7 @@ class TaskManager extends FOGManagerController
                     ? (string)$row['hostName']
                     : BootToken::hostlessLabel((string)$row['taskMAC']),
                 'renderable' => 1
-            ];
+            ] + (null === $authSource ? [] : ['authSource' => $authSource]);
         }
         Audit::recordMany($audit);
     }

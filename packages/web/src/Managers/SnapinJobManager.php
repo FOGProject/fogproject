@@ -58,11 +58,12 @@ class SnapinJobManager extends FOGManagerController
      *
      * Refs https://github.com/FOGProject/fogproject/issues/885
      *
-     * @param array $snapinjobids The jobs to cancel.
+     * @param array       $snapinjobids The jobs to cancel.
+     * @param string|null $authSource   As for TaskManager::auditCancel().
      *
      * @return bool
      */
-    public function cancel($snapinjobids)
+    public function cancel($snapinjobids, $authSource = null)
     {
         $snapinjobids = array_filter((array) $snapinjobids);
         if (!count($snapinjobids)) {
@@ -81,7 +82,7 @@ class SnapinJobManager extends FOGManagerController
         );
         if (count($snapintaskids ?: [])) {
             (new SnapinTaskManager())
-                ->cancel($snapintaskids);
+                ->cancel($snapintaskids, $authSource);
         }
         // Only jobs still queued or running, so a job that already finished is
         // not rewritten to Canceled after the fact.
@@ -120,7 +121,7 @@ class SnapinJobManager extends FOGManagerController
         // Before the jobs, so that a job stays open while its task could not
         // be canceled (#3409).
         $fileHosts = [];
-        if (!(new TaskManager())->cancelTaskRows($hostTasks, $fileHosts)) {
+        if (!(new TaskManager())->cancelTaskRows($hostTasks, $fileHosts, $authSource)) {
             return false;
         }
         $saved = $this->update(

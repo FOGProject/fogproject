@@ -421,6 +421,18 @@ $written = array_map('intval', $other->query(
     . " (SELECT COUNT(*) FROM webhookEvents WHERE wevTaskID = $id AND wevWireName = 'task.canceled')"
 )->fetch(\PDO::FETCH_NUM));
 $t->check('with one audit row, one log row and one event', [1, 1, 1] === $written);
+$source = static function ($id) use ($other) {
+    return $other->query(
+        "SELECT alCreatedBy, alAuthSource FROM auditLog WHERE alType = 'task.cancel' AND alSubjectID = $id"
+    )->fetchAll(\PDO::FETCH_NUM);
+};
+$t->check('the audit row is anonymous, as the one of task.start', [['(system)', 'anonymous']] === $source($id));
+
+$id = $run();
+$other->exec("UPDATE snapinJobs SET sjAbortOnFail = 1 WHERE sjID = $id");
+Snapins::close($loaded($id), new SnapinTask($id * 10), 1, 'failed');
+$t->check('an abort on fail cancels the task of the host', [5, 5, 4, 5] === $states($id));
+$t->check('and its audit row is anonymous too', [['(system)', 'anonymous']] === $source($id));
 
 // ---------------------------------------------- a capture that cannot be moved
 

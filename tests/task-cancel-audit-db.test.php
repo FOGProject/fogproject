@@ -8,7 +8,8 @@
  *   - one row per task, with the task, its machine and the user;
  *   - none for a task that had already ended, and none for a completion;
  *   - from each path: one task, the bulk cancel, a multicast session, the
- *     snapin tasks, and the REST API, for one task and for a group;
+ *     snapin tasks, and the REST API, for one task and for a group, also
+ *     when an edit sets the state;
  *   - one INSERT for many tasks, and the header row of the request stays;
  *   - an audit write that fails does not stop the cancel.
  *
@@ -191,6 +192,29 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         "DELETE $base/group/{id}/cancel writes one row for each host (" . $r['status'] . ')',
         $r['status'] < 300 && $has($ids, $ids)
     );
+    $sources = $pdo->query(
+        "SELECT COUNT(*) FROM auditLog WHERE alType = 'task.cancel' AND alAuthSource = 'anonymous'"
+    )->fetchColumn();
+    $t->check('and none of them is anonymous', 0 === (int)$sources);
+    foreach (['PUT', 'PATCH'] as $verb) {
+        $id = $task(3);
+        $r = wsafeRequest(__FILE__, $db, $verb, "$base/task/$id", '{"stateID": 5}');
+        $t->check(
+            "$verb $base/task/{id} to Canceled writes one row (" . $r['status'] . ')',
+            200 === $r['status'] && 5 === $state($id) && $has([$id], [$id])
+        );
+        wsafeRequest(__FILE__, $db, $verb, "$base/task/$id", '{"stateID": 5, "name": "again"}');
+        $t->check('and the same edit again writes none', $has([$id], [$id]));
+    }
+    $ids = [$task(1), $task(5), $task(3)];
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "$base/task/join", json_encode(['ids' => $ids, 'stateID' => 5]));
+    $t->check(
+        "PUT $base/task/join to Canceled writes one row for each task it moved (" . $r['status'] . ')',
+        202 === $r['status'] && $has($ids, [$ids[0], $ids[2]])
+    );
+    $id = $task(3);
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "$base/task/$id", '{"stateID": 4}');
+    $t->check('and an edit to Complete writes none', 200 === $r['status'] && $has([$id], []));
 }
 
 // ------------------------------------------------------- a refused audit row

@@ -1277,7 +1277,7 @@ $moved = [];
 $ssh->forget();
 $t->check('an edit to Complete is saved', true === $edit(new Task(1122), 4, $moved));
 $t->check('with its event row', [4, 1, 0, 0] === $ended(1122));
-$t->check('and no file work yet', 0 === $ssh->connects() && [1122 => 122] === $moved);
+$t->check('and no file work yet', 0 === $ssh->connects() && [1122 => [122, 4]] === $moved);
 $finish->invoke(null, $moved);
 $t->check(
     'the log row and the U-Boot file follow',
