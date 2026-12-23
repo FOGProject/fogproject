@@ -967,12 +967,20 @@ class RoleManagement extends FOGPage
      */
     public function roleSites()
     {
-        $this->renderAssocTab(
-            'role-site',
-            _('Sites This Role Grants'),
-            _('Site Name'),
-            'site'
-        );
+        $draw = function () {
+            $this->renderAssocTab(
+                'role-site',
+                _('Sites This Role Grants'),
+                _('Site Name'),
+                'site'
+            );
+        };
+        // The post takes site.edit, not only this page's own edit right.
+        if (Authorization::can('site.edit')) {
+            $draw();
+        } else {
+            self::drawEditLocked($draw);
+        }
     }
     /**
      * Update the sites this role grants.
@@ -1027,7 +1035,8 @@ class RoleManagement extends FOGPage
                     'db' => 'roleAssoc',
                     'dt' => 'association',
                     'removeFromQuery' => true
-                ]
+                ],
+                self::siteLockColumn()
             ]
         );
     }

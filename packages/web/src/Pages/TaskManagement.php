@@ -180,6 +180,30 @@ class TaskManagement extends FOGPage
         return array_map('intval', TaskState::getQueuedStates());
     }
     /**
+     * May the user act on a multicast session? The Boot PIN, Start Now and
+     * shutdown posts check the task right and the Multi-Cast task type.
+     *
+     * @return bool
+     */
+    private static function _mayTaskMulticast()
+    {
+        return Authorization::can('task.task')
+            && Authorization::canTaskType(TaskType::MULTICAST);
+    }
+    /**
+     * May the user act on a task of at least one of these types? For a
+     * control whose post checks the type of the tasks the user selects.
+     *
+     * @param array $types The task type ids.
+     *
+     * @return bool
+     */
+    private static function _mayTaskAny(array $types)
+    {
+        return Authorization::can('task.task')
+            && count(array_filter($types, [Authorization::class, 'canTaskType'])) > 0;
+    }
+    /**
      * Renders the single tabbed task page.
      *
      * @param string $initialTab The tab pane id to pre-select client side.
@@ -274,13 +298,21 @@ class TaskManagement extends FOGPage
             '',
             'success'
         );
-        if (Authorization::can('task.task')) {
+        if (self::_mayTaskMulticast()) {
             echo $this->_bootPinModal();
+        }
+        if (Authorization::can('task.task')) {
             // What the Active Tasks Force start column needs from the
             // server: which types and states it applies to, and its
             // translated text, so the JS carries no English and no ids.
             echo '<input type="hidden" id="force-start-config"'
-                . ' data-types="' . implode(',', self::FORCEABLE_TYPES) . '"'
+                . ' data-types="' . implode(
+                    ',',
+                    array_filter(
+                        self::FORCEABLE_TYPES,
+                        [Authorization::class, 'canTaskType']
+                    )
+                ) . '"'
                 . ' data-states="' . implode(
                     ',',
                     self::_forceableStates()
@@ -312,12 +344,15 @@ class TaskManagement extends FOGPage
             . '../management/index.php?node=task&sub='
             . $sub
             . '" ';
-        $buttons = self::makeButton(
-            'cancel-selected-' . $suffix,
-            _('Cancel Selected'),
-            'btn btn-danger cancel-selected float-start',
-            $props
-        );
+        $buttons = '';
+        if (self::mayPost('task', $sub)) {
+            $buttons .= self::makeButton(
+                'cancel-selected-' . $suffix,
+                _('Cancel Selected'),
+                'btn btn-danger cancel-selected float-start',
+                $props
+            );
+        }
         // One self-relabeling toggle, not a pause/resume pair -- pausing the
         // auto-refresh destroys nothing so it never belonged on the left with
         // Cancel Selected, and only ever one of the two was pressable. It is
@@ -329,8 +364,13 @@ class TaskManagement extends FOGPage
         // Shutdown after deploy for the selected unicast tasks (#2286). Two
         // supporting buttons, so both are secondary: the reload toggle
         // stays the one primary. In this block container the first float-end
-        // button lands rightmost, so they follow the toggle.
-        if ('active' === $sub && Authorization::can('task.task')) {
+        // button lands rightmost, so they follow the toggle. The types are the
+        // ones TaskManager::setShutdown() changes.
+        if ('active' === $sub
+            && self::_mayTaskAny(
+                array_merge(TaskType::DEPLOYTASKS, TaskType::CAPTURETASKS)
+            )
+        ) {
             $shutdownProps = ' method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
             $buttons .= self::makeButton(
@@ -412,10 +452,10 @@ class TaskManagement extends FOGPage
             []
         ];
         // Request PIN (#2213): a PIN is a multicast join without a password,
-        // so the column and its modal exist only for a user who may task.
-        // The JS adds the matching column when it finds the modal, which
+        // so the column and its modal exist only for a user who may start
+        // one. The JS adds the matching column when it finds the modal, which
         // _tabbed() emits under the same test.
-        if (Authorization::can('task.task')) {
+        if (self::_mayTaskMulticast()) {
             $this->headerData[] = _('Boot PIN');
             $this->attributes[] = [];
         }
@@ -637,10 +677,10 @@ class TaskManagement extends FOGPage
             ],
             [
                 _('Shutdown after deploy'),
-                // A user who may task sees a Yes/No switch (#2286). It
+                // A user who may change it sees a Yes/No switch (#2286). It
                 // posts like the buttons above: method and action are on
                 // the control. Others see the value.
-                $canTask
+                self::_mayTaskMulticast()
                     ? '<div class="form-check form-switch">'
                     . '<input type="checkbox" class="form-check-input" '
                     . 'role="switch" id="multicast-session-shutdown-switch" '
@@ -707,28 +747,34 @@ class TaskManagement extends FOGPage
             // destroy, so it is success, and the one right-side button. The
             // footer is a block container, so float-end places it. Enabled
             // only while the session still waits for hosts.
-            echo self::makeButton(
-                'multicast-session-startnow',
-                _('Start Now'),
-                'btn btn-success float-end',
-                'type="button" method="post" action="'
-                . '../management/index.php?node=task&amp;sub=startnow"'
-                . ($info['waiting'] ? '' : ' disabled')
-            );
+            if (self::_mayTaskMulticast()) {
+                echo self::makeButton(
+                    'multicast-session-startnow',
+                    _('Start Now'),
+                    'btn btn-success float-end',
+                    'type="button" method="post" action="'
+                    . '../management/index.php?node=task&amp;sub=startnow"'
+                    . ($info['waiting'] ? '' : ' disabled')
+                );
+            }
             // Retry incomplete hosts (#2259) is a genuinely different
             // operation from Start Now, and neither is the card's primary
             // commit, so it is warning beside Start Now's success rather than
             // a second blue. Emitted after Start Now: the footer is a block
             // container, so the first float-end lands rightmost and this one
             // sits to its left. Enabled only while a host can be retried.
-            echo self::makeButton(
-                'multicast-session-retry',
-                _('Retry incomplete hosts'),
-                'btn btn-warning float-end',
-                'type="button" method="post" action="'
-                . '../management/index.php?node=task&amp;sub=retryhosts"'
-                . ($data['retryable'] > 0 ? '' : ' disabled')
-            );
+            // One host makes a Deploy task and more make a Multi-Cast session,
+            // so either type is enough to show it.
+            if (self::_mayTaskAny([TaskType::MULTICAST, TaskType::DEPLOY])) {
+                echo self::makeButton(
+                    'multicast-session-retry',
+                    _('Retry incomplete hosts'),
+                    'btn btn-warning float-end',
+                    'type="button" method="post" action="'
+                    . '../management/index.php?node=task&amp;sub=retryhosts"'
+                    . ($data['retryable'] > 0 ? '' : ' disabled')
+                );
+            }
             echo '</div>';
         }
         echo '</div>';

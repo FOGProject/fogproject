@@ -393,9 +393,11 @@ $t->check(
     false !== strpos(methodBody($taskSrc, 'requestpinPost'), 'BootPin::issueForSession(')
 );
 $t->check(
-    'the column and the modal are both gated on task.task',
-    false !== strpos(methodBody($taskSrc, '_multicastPane'), "Authorization::can('task.task')")
-    && false !== strpos(methodBody($taskSrc, '_tabbed'), "Authorization::can('task.task')")
+    'the column and the modal are both gated on task.task and the Multi-Cast type',
+    false !== strpos(methodBody($taskSrc, '_multicastPane'), 'if (self::_mayTaskMulticast()) {')
+    && false !== strpos(methodBody($taskSrc, '_tabbed'), "if (self::_mayTaskMulticast()) {\n            echo \$this->_bootPinModal();")
+    && false !== strpos(methodBody($taskSrc, '_mayTaskMulticast'), "Authorization::can('task.task')")
+    && false !== strpos(methodBody($taskSrc, '_mayTaskMulticast'), 'Authorization::canTaskType(TaskType::MULTICAST)')
 );
 $t->check(
     'the JS adds the column only when the modal is on the page',
