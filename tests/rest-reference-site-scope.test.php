@@ -128,7 +128,7 @@ $t->check(
 );
 
 // The create path, through the real field loop.
-$classVars = FogTestHarness::callStatic('Route', '_classVars', ['GroupAssociation']);
+$classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['GroupAssociation']);
 $t->check(
     'POST groupassociation with another site\'s hostID is refused',
     refRefused(asUser($scoped, '_applyCreateFields', [
@@ -138,7 +138,8 @@ $t->check(
 );
 $t->check(
     'POST groupassociation with an in-scope hostID goes through',
-    null === asUser($scoped, '_applyCreateFields', [
+    // No exception, and no field refused (#3294).
+    [] === asUser($scoped, '_applyCreateFields', [
         new GroupAssociation(), 'groupassociation', $classVars,
         (object)['hostID' => 1, 'groupID' => 0],
     ])
@@ -182,7 +183,7 @@ $t->check(
 
 // A scheduled task: flipping isGroupTask turns the stored hostID into a
 // host reference without sending hostID. Stored: group task on id 9.
-$stClassVars = FogTestHarness::callStatic('Route', '_classVars', ['ScheduledTask']);
+$stClassVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['ScheduledTask']);
 $stored = (new ScheduledTask())->set('id', 6)->set('isGroupTask', 1)->set('hostID', 9);
 $t->check(
     'flipping isGroupTask onto another site\'s host is refused',

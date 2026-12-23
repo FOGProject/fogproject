@@ -203,6 +203,38 @@ class EntityEvents extends FOGBase
     }
 
     /**
+     * Reports an object put back from Recently Deleted (#3158, D11).
+     *
+     * A restore creates the object again, so it sends `<class>.created`,
+     * with `restored: true` in the data so a receiver can tell it from a
+     * new object. A class with no events sends nothing.
+     *
+     * @param string $class The type, such as host.
+     * @param int    $id    The restored id.
+     *
+     * @throws \PDOException when the write lost a deadlock
+     *
+     * @return void
+     */
+    public static function restored($class, $id)
+    {
+        try {
+            $class = strtolower((string)$class);
+            if (!isset(self::CLASSES[$class])) {
+                return;
+            }
+            self::_write($class . '.created', $class, self::_ids([$id]), null, null, ['restored' => true]);
+        } catch (\Throwable $e) {
+            // A deadlock rolled back the whole restore, not only this row.
+            // To go on would delete the entry of an object that is not back.
+            if ($e instanceof \PDOException && 1213 === (int)($e->errorInfo[1] ?? 0)) {
+                throw $e;
+            }
+            self::_fault('restored', $e);
+        }
+    }
+
+    /**
      * Who could see each object now, before a delete removes it.
      *
      * The object is gone when the sender runs, so a site-limited owner can
@@ -529,6 +561,7 @@ class EntityEvents extends FOGBase
      * @param array|null $fields The changed property names for an update.
      * @param array|null $audience For a delete: [id => owner ids]. Null for
      *                             any other event, which stores no audience.
+     * @param array      $more     More data keys, such as restored.
      *
      * @return void
      */
@@ -537,7 +570,8 @@ class EntityEvents extends FOGBase
         $class,
         array $ids,
         $fields,
-        $audience = null
+        $audience = null,
+        array $more = []
     ) {
         if ([] === $ids) {
             return;
@@ -548,7 +582,7 @@ class EntityEvents extends FOGBase
             $params = [];
             foreach ($chunk as $i => $id) {
                 $uuid = Outbox::uuid();
-                $data = [$class . 'ID' => $id];
+                $data = [$class . 'ID' => $id] + $more;
                 if (null !== $fields) {
                     $data['fields'] = $fields;
                 }

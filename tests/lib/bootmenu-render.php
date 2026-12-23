@@ -25,6 +25,9 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.ph
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ArchiveUnicast.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGManagerController.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Managers/ImageVerificationManager.php';
 // service/hostinfo.php's merge block calls ContentToken::forTask() (ADR 0046).
 // A task here has no node with serveHttps set, so no query or write runs. It
 // extends the stub FOGBase, so it loads after stub-buckets.php too.
@@ -47,6 +50,7 @@ use FOG\Base\FOGBase;
 use FOG\Router\Route;
 use FOG\StubHookManager;
 use FOG\StubHost;
+use FOG\StubTask;
 
 $scenario = json_decode($argv[1] ?? '{}', true);
 $classFile = $argv[2] ?? '';
@@ -59,6 +63,7 @@ if (!is_file($classFile)) {
     fwrite(STDERR, "render: no such class file: $classFile\n");
     exit(2);
 }
+StubTask::$saveResult = empty($scenario['taskSaveFails']);
 // #2959: the stub host is a FOG\Items\Host, so the `?Host` type hints of the
 // site node code take it and a host's site scope pin (`siteScopeID` in the
 // scenario's host) is read.
@@ -148,6 +153,8 @@ FOGBase::$settings = array_merge(
             : 'off',
         // The validity period (schema 524): off, as a fresh install has it.
         'IMAGEVERIFYVALIDDAYS' => '0',
+        'IMAGEVERIFYGLOBALENABLED' => '1',
+        'IMAGEVERIFYSLEEPTIME' => '3600',
         'FOG_IPXE_BG_FILE' => 'bg.png',
         'FOG_IPXE_HOST_CPAIRS' => "cpair --foreground 1 1 ||\n"
             . "cpair --foreground 0 3 ||\ncpair --foreground 4 4 ||",
@@ -268,6 +275,7 @@ Route::$rows = [
             'path' => '/images/',
             'isEnabled' => 1,
             'isMaster' => 1,
+            'tlsPin' => $scenario['storageNodePin'] ?? '',
             // The group of the node: the kernel line gives it to FOS as
             // fosscripts=, for the scripts it fetches from the FOG server.
             'storagegroupID' => 1,
@@ -359,6 +367,16 @@ if (isset($scenario['storageNodeGroup']) && !empty(Route::$rows['storagenode']))
 }
 
 /*
+ * More fields of the default storage node, for a WIM task's transport guard
+ * (#3029 U2): serveHttps, acceptUpload, ftppath, tlsPin, webroot.
+ */
+if (isset($scenario['storageNodeFields']) && !empty(Route::$rows['storagenode'])) {
+    foreach ((array)$scenario['storageNodeFields'] as $field => $value) {
+        Route::$rows['storagenode'][0]->{$field} = $value;
+    }
+}
+
+/*
  * An install with no enabled storage node at all. Rare but reachable -- a
  * half-finished install, or every node disabled -- and it used to decide
  * whether the constructor emitted its header, '#!ipxe' included.
@@ -375,6 +393,10 @@ foreach ((array)($scenario['extraStorageNodes'] ?? []) as $node) {
     Route::$rows['storagenode'][] = (object)$node;
 }
 \FOG\StorageGroup::$overflowTo = $scenario['overflowTo'] ?? null;
+// 'groupRefusal' makes the group's deploy pick refuse, as Require Verified
+// does with no verified node (#3323); 'groupDeployNodes' are its nodes.
+\FOG\StorageGroup::$optimalRefusal = $scenario['groupRefusal'] ?? null;
+\FOG\StorageGroup::$deployNodes = (array)($scenario['groupDeployNodes'] ?? [1]);
 // The node ids with a verified copy: the one data source of the real deploy
 // policy (#2429). The mode is the IMAGEVERIFYDEPLOYPOLICY setting above.
 // Reflection: the real FOGBase::$DB is protected, which is all PHPStan knows.
@@ -384,6 +406,10 @@ if (PHP_VERSION_ID < 80100) {
 }
 $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 \FOG\VerifyDb::$verified = (array)($scenario['verifiedNodes'] ?? []);
+// 'verifyReadThrows' makes ContentToken::nodeOffer()'s verified-copy read
+// fail (#3029 U2).
+\FOG\VerifyDb::$offerThrows = !empty($scenario['verifyReadThrows']);
+\FOG\VerifyDb::$openVerifyNodes = (array)($scenario['openVerifyNodes'] ?? []);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 // The firmware policy of the host's hardware model (#2651, ADR 0057): a
@@ -516,12 +542,13 @@ foreach ((array)($scenario['menuRows'] ?? []) as $extraRow) {
         ]
     );
 }
-// 'winpeMedia' adds WinPE media rows (#2914): [id => [name, complete]]. A
+// 'winpeMedia' adds rows: [id => [name, complete, wimImaging]]. A
 // menu row names one with `winpeID`.
 Route::$rows['winpemedia'] = [];
 foreach ((array)($scenario['winpeMedia'] ?? []) as $mediaID => $media) {
     Route::$rows['winpemedia'][] = (object)[
         'id' => (int)$mediaID, 'name' => $media[0], 'complete' => (bool)$media[1],
+        'wimImaging' => (bool)($media[2] ?? false),
     ];
 }
 // Menu passwords (#2254). 'menuPasswords' is [item id => the password that
@@ -599,6 +626,11 @@ if (is_file($baseFile)) {
 $pinFile = dirname($classFile) . '/FosTlsPin.php';
 if (is_file($pinFile)) {
     require_once $pinFile;
+}
+// The WIM task boot strips the pin with WinpeConfig::barePin() (#3029).
+$winpeConfigFile = dirname($classFile) . '/WinpeConfig.php';
+if (is_file($winpeConfigFile)) {
+    require_once $winpeConfigFile;
 }
 /*
  * IpxeBootMenu writes each item label through IpxeScriptCheck::menuLabel(),
@@ -686,8 +718,25 @@ register_shutdown_function(
                 echo "harness: hostinfo node block not found\n";
                 return;
             }
+            // The script's engine admission (#3029): from the image read to
+            // the init block. It runs before the node block, as in the script.
+            $admitAnchor = "    \$TaskType = \$Task->getTaskType();\n    \$Image = \$Task->getImage();\n";
+            $admitFrom = strpos($source, $admitAnchor);
+            $admitTo = false === $admitFrom
+                ? false
+                : strpos($source, "    if (\$TaskType->isInitNeededTasking()) {", $admitFrom);
+            if (false === $admitFrom || false === $admitTo) {
+                echo "harness: hostinfo admission block not found\n";
+                return;
+            }
+            $admitFrom += strlen($admitAnchor);
             if (!empty($scenario['hostinfoTaskinfo'])) {
                 $_GET['taskinfo'] = '1';
+            }
+            // The POST body of the hostinfo.php request, apart from the
+            // menu's own request: the WinPE runner is declared by POST only.
+            if (isset($scenario['hostinfoPost'])) {
+                $_POST = (array)$scenario['hostinfoPost'];
             }
             $Host = FOGBase::$Host;
             $Task = $Host->get('task');
@@ -755,24 +804,44 @@ register_shutdown_function(
                     $mergeBlock
                 );
             }
-            eval(
-                "namespace FOG\\HostinfoParity;\n"
-                . "use FOG\\Base\\FOGBase as FOGCore;\n"
-                . "use FOG\\Boot\\BootMenuBase;\n"
-                . "use FOG\\Items\\MulticastSession;\n"
-                . "use FOG\\Net\\ContentToken;\n"
-                . "use FOG\\Net\\FirmwareCache;\n"
-                . "use FOG\\Net\\ReportToken;\n"
-                . "use FOG\\Net\\TaskBootArm;\n"
-                . "use FOG\\Net\\UploadToken;\n"
-                . "use FOG\\Router\\Route;\n"
-                . "use FOG\\Util\\DebugSshKeys;\n"
-                . "use FOG\\Util\\DeployPolicy;\n"
-                . "use FOG\\Util\\FirmwareApproval;\n"
-                . "use FOG\\Util\\ImagingEngine;\n"
-                . $initBlock
-                . $mergeBlock
-            );
+            // A refusal is the text the script's catch block prints, so it is
+            // reported here, with the task's token hashes either way.
+            try {
+                eval(
+                    "namespace FOG\\HostinfoParity;\n"
+                    . "use FOG\\Base\\FOGBase as FOGCore;\n"
+                    . "use FOG\\Boot\\BootMenuBase;\n"
+                    . "use FOG\\Items\\MulticastSession;\n"
+                    . "use FOG\\Net\\ContentToken;\n"
+                    . "use FOG\\Net\\FirmwareCache;\n"
+                    . "use FOG\\Net\\ReportToken;\n"
+                    . "use FOG\\Net\\TaskBootArm;\n"
+                    . "use FOG\\Net\\UploadToken;\n"
+                    . "use FOG\\Router\\Route;\n"
+                    . "use FOG\\Util\\DebugSshKeys;\n"
+                    . "use FOG\\Util\\ArchiveUnicast;\n"
+                    . "use FOG\\Util\\DeployPolicy;\n"
+                    . "use FOG\\Util\\FirmwareApproval;\n"
+                    . "use FOG\\Util\\ImagingEngine;\n"
+                    . substr($source, $admitFrom, $admitTo - $admitFrom)
+                    . $initBlock
+                    . $mergeBlock
+                );
+            } catch (\Exception $e) {
+                echo '#hostinfo-refused ', json_encode($e->getMessage()), "\n";
+                $repFields = null;
+            }
+            // Opt-in, so no other scenario's bytes change.
+            if (!empty($scenario['printHostinfoHashes'])) {
+                echo '#hostinfo-hashes ', json_encode([
+                    'readTokenHash' => $Task->get('readTokenHash'),
+                    'reportTokenHash' => $Task->get('reportTokenHash'),
+                    'uploadTokenHash' => $Task->get('uploadTokenHash'),
+                ]), "\n";
+            }
+            if (null === $repFields) {
+                return;
+            }
             echo '#hostinfo-fields ', json_encode($repFields), "\n";
             echo '#task-keys ', json_encode(\FOG\Boot\BootMenuBase::TASK_KEYS), "\n";
         }
@@ -916,10 +985,12 @@ if ($falseTasking) {
     // declared in the harness, so only a call site INSIDE the harness
     // resolves to the stub -- from here the name reaches the real model.
     $falseImage = (new \FOG\StubTask(['image' => $falseTasking]))->getImage();
-    // The menu user's login. Set here, after the constructor, because a
+    // The account that signed in. Set here, after the constructor, because a
     // 'username' in the request would send the constructor to verifyCreds().
     if (isset($scenario['falseTaskingUser'])) {
-        $_GET['username'] = $scenario['falseTaskingUser'];
+        $signedIn = new \ReflectionProperty($menu, '_signedInName');
+        $signedIn->setAccessible(true);
+        $signedIn->setValue($menu, $scenario['falseTaskingUser']);
     }
     // A session join of an unregistered host passes the session instead
     // (multijoin()). The session streams the scenario's image.

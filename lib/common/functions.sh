@@ -1472,6 +1472,8 @@ registerStorageNode() {
     # ${DB_password}.)
     storageNodeExists=$(_nodeExistsReply)
     echo "Done"
+    local filesystemUUID=
+    filesystemUUID=$(findmnt -rn -o UUID --target "$STORAGE_image_share_path" 2>/dev/null) || filesystemUUID=
     if [[ $storageNodeExists != exists ]]; then
         [[ -z $maxClients ]] && maxClients=10
         # See _nodeRegistrationName: registering under a hostname rather than an
@@ -1496,7 +1498,7 @@ registerStorageNode() {
         local groupArg=()
         [[ -n ${nodeGroupID} ]] && groupArg=(--storagegroupID="${nodeGroupID}")
         # The password goes on stdin (--pass=-), not in the argument list.
-        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=1 --webroot="${WEB_root}")
+        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=1 --webroot="${WEB_root}" --filesystemUUID="$filesystemUUID")
         regstatus=$?
         # A failed registration sets _nodeRegisterFailed, so the credential
         # update that follows skips itself: with no node record there is
@@ -1510,6 +1512,14 @@ registerStorageNode() {
         fi
     else
         echo " * Node is registered"
+        if [[ -n $filesystemUUID ]]; then
+            dots "Recording the node's image filesystem UUID"
+            if regbody=$(_runMaintenanceScript create_update_node.php newNode --ip="$NET_fog_server_ip" --path="$STORAGE_image_share_path" --filesystemUUID="$filesystemUUID"); then
+                echo "Done"
+            else
+                _reportNodeStepFailure 1 "$regbody" "the image filesystem UUID was not recorded"
+            fi
+        fi
     fi
 }
 updateStorageNodeCredentials() {
@@ -1762,8 +1772,17 @@ checkServerAddress() {
 # GH-2529: run as the web user, not posted over HTTP -- see
 # _runMaintenanceScript. Not fatal, like the other node calls: say what failed
 # and how to recover by hand, then carry on.
+#
+# #3353: the old address can be only a guess, from a first install or a
+# --no-upgrade run with --server-ip. Then no record holds it and there is
+# nothing to move, but the move would be refused and reported as Failed. So ask
+# first. Only a clean "no node there" skips the move: a lookup that failed goes
+# on to the move, which reports what is wrong.
 updateStorageNodeAddress() {
+    local atOld
     [[ -n $serverIpWas ]] || return 0
+    atOld=$(_runMaintenanceScript check_node_exists.php --ip="${serverIpWas}") \
+        && [[ -z $atOld ]] && return 0
     dots "Moving this node's record from ${serverIpWas} to ${NET_fog_server_ip}"
     movebody=$(_runMaintenanceScript create_update_node.php nodeIp --oldip="${serverIpWas}" --ip="${NET_fog_server_ip}" --interface="${NET_interface}")
     movestatus=$?
@@ -3434,22 +3453,27 @@ fogstorageStaleGrantRevokes() {
     done
 }
 validip() {
-    local ip=$1
     local stat=1
-    if [[ $ip =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
-        OIFS=$IFS
-        IFS='.'
-        ip=($ip)
-        IFS=$OIFS
-        [[ ${ip[0]} -le 255 && ${ip[1]} -le 255 && ${ip[2]} -le 255 && ${ip[3]} -le 255 ]]
-        stat=$?
-    fi
+    _isIp4 "$1" && stat=0
     echo $stat
+}
+# validip as an exit status. A reader that checks thousands of lines calls this:
+# $(validip ...) starts a subshell for each one.
+_isIp4() {
+    [[ $1 =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] || return 1
+    [[ ${BASH_REMATCH[1]} -le 255 && ${BASH_REMATCH[2]} -le 255 \
+        && ${BASH_REMATCH[3]} -le 255 && ${BASH_REMATCH[4]} -le 255 ]]
 }
 # Same calling convention as validip(): echo 0 for a valid IPv6 literal, 1
 # otherwise. Hex groups of at most four digits, eight of them, or fewer with one
 # "::". No zone id, no brackets, no embedded IPv4.
 validip6() {
+    local stat=1
+    _isIp6 "$1" && stat=0
+    echo $stat
+}
+# validip6 as an exit status, for the same reason as _isIp4.
+_isIp6() {
     local ip=$1 stat=1 g n=0 bad=0
     local -a groups=()
     if [[ $ip =~ ^[0-9A-Fa-f:]+$ && $ip != *:::* && $ip != *::*::* \
@@ -3467,7 +3491,7 @@ validip6() {
         fi
         [[ $bad -eq 0 ]] && stat=0
     fi
-    echo $stat
+    return $stat
 }
 # Same calling convention as validip(): echo 0/1, checked via
 # [[ $(validhostname "$x") -ne 0 ]]. RFC-1123-ish: dot-separated labels of
@@ -8189,6 +8213,10 @@ configureMySql() {
 
         echo "OK"
 
+        # The services stop here too, so that they start again with the new
+        # code: startInitScript leaves a running service alone.
+        stopInitScript
+
         # Return early to skip local DB configuration, preserving existing logic
         return 0
     fi
@@ -8371,7 +8399,13 @@ configureMySql() {
                 echo "   you save the following password in an appropriate place as"
                 echo "   the installer won't store it for you."
                 echo
-                echo "   Database root password: $snmysqlrootpass"
+                # Nothing stores this password, so without a terminal it goes
+                # into a file that only root can read.
+                if ! { : >/dev/tty; } 2>/dev/null; then
+                    (umask 077; printf '%s\n' "$snmysqlrootpass" >/root/fog-database-root-password)
+                fi
+                _showPasswordLine "   Database root password: $snmysqlrootpass" \
+                    "   Database root password: see /root/fog-database-root-password"
                 echo
                 echo "   Press [Enter] to procede..."
                 read -rs procede
@@ -8505,7 +8539,8 @@ configureMySql() {
         echo "   on all your storage nodes' $fogprogramdir/.fogsettings configuration"
         echo "   files and re-run (!) the FOG installer:"
         echo "   DB_user='fogstorage'"
-        echo "   DB_password='${snmysqlstoragepass}'"
+        _showPasswordLine "   DB_password='${snmysqlstoragepass}'" \
+            "   DB_password: see FOG_STORAGENODE_MYSQLPASS in FOG Settings"
         echo
         if [[ -z $autoaccept ]]; then
             echo "   Press [Enter] to proceed after you noted down the credentials."
@@ -8675,6 +8710,253 @@ _stripFogExportsFrom() {
     }
     return 0
 }
+# One plan line from create_update_node.php poolPlan: a pool ID and an
+# absolute path with the characters that script accepts. Any other line is
+# refused, so an empty or stray line can never render an export of "/dev".
+_storagePoolPlanLineValid() {
+    local id="$1" path="$2"
+    [[ $id =~ ^[1-9][0-9]*$ ]] || return 1
+    [[ $path =~ ^(/[A-Za-z0-9._\ -]+)+$ ]] || return 1
+    [[ /$path/ != */./* && /$path/ != */../* ]]
+}
+# Render extra pools separately from the legacy export pair. Keep the IDs in
+# the previous managed file and reserve IDs named by the administrator.
+renderStoragePoolExports() {
+    local plan="$1" old="$2" id path escaped offset fsid
+    shift 2
+    local -A used=([0]=1 [1]=1) previous=() adminPaths=()
+    local input
+    for input in "$@"; do
+        [[ -f $input && $input != "$old" ]] || continue
+        while IFS=$'\t' read -r path fsid; do
+            if [[ -n $path ]]; then adminPaths[$path]=1; fi
+            if [[ -n $fsid ]]; then used[$fsid]=1; fi
+        done < <(awk '
+            /^[[:space:]]*($|#)/ { next }
+            {
+                path = $1
+                if ($0 ~ /^[[:space:]]*"/) {
+                    split($0, quoted, "\"")
+                    path = quoted[2]
+                }
+                gsub(/\\040/, " ", path)
+                sub(/\/+$/, "", path)
+                if (path != "") printf "%s\t\n", path
+                sub(/#.*/, "", $0)
+                while (match($0, /fsid=[0-9]+/)) {
+                    printf "%s\t%d\n", path, substr($0,RSTART+5,RLENGTH-5)+0
+                    $0=substr($0,RSTART+RLENGTH)
+                }
+            }
+        ' "$input")
+    done
+    if [[ -f $old ]]; then
+        while IFS=$'\t' read -r path fsid; do
+            previous[$path]=$fsid
+        done < <(awk '!/^#/ && match($0, /fsid=[0-9]+/) { printf "%s\t%s\n", $1, substr($0,RSTART+5,RLENGTH-5)+0 }' "$old")
+    fi
+    # Reserve existing IDs before allocating new ones, even if a new path
+    # happens to come first in the database order.
+    local -A kept=()
+    for path in "${!previous[@]}"; do
+        fsid=${previous[$path]}
+        if [[ ! ${used[$fsid]+set} ]]; then
+            kept[$path]=$fsid
+            used[$fsid]=1
+        fi
+    done
+    local uid gid
+    uid=$(id -u "$SVC_user") && gid=$(id -g "$SVC_user") || return 1
+    printf '# Written by the FOG installer for additional storage pools.\n'
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        if ! _storagePoolPlanLineValid "$id" "$path"; then
+            printf 'Refused storage pool plan line: %q %q\n' "$id" "$path" >&2
+            return 1
+        fi
+        escaped=${path// /\\040}
+        if [[ ${adminPaths[$path]+set} || ${adminPaths[$path/dev]+set} ]]; then
+            printf 'An existing NFS export already uses storage pool %s\n' "$path" >&2
+            return 1
+        fi
+        for offset in root dev; do
+            local opts='ro,sync,no_wdelay,subtree_check,insecure_locks,all_squash'
+            local exportpath="$escaped"
+            if [[ $offset == dev ]]; then
+                exportpath+=/dev
+                opts='rw,async,no_wdelay,subtree_check,all_squash'
+            fi
+            if [[ ${kept[$exportpath]+set} ]]; then
+                fsid=${kept[$exportpath]}
+            else
+                fsid=2
+                while [[ ${used[$fsid]+set} ]]; do ((fsid+=1)); done
+                used[$fsid]=1
+            fi
+            printf '%s *(%s,anonuid=%s,anongid=%s,fsid=%s)\n' "$exportpath" "$opts" "$uid" "$gid" "$fsid"
+        done
+    done <<< "$plan"
+}
+
+# These fragments are included by the regular installer-generated vhost.
+# PHP receives only paths the same installer has given to the web server.
+renderStoragePoolSend() {
+    local plan="$1" nginxLocations="$2" nginxPhp="$3" apache="$4"
+    local id path encoded entries=''
+    while IFS=$'\t' read -r id path; do
+        [[ -n $id ]] || continue
+        _storagePoolPlanLineValid "$id" "$path" || return 1
+        encoded=$(printf '%s' "$path" | base64 | tr -d '\n') || return 1
+        entries+="${entries:+,}$id:$encoded"
+        printf 'location ^~ /fog-internal-images-%s/ {\n    internal;\n    alias "%s/";\n}\n' "$id" "$path" >> "$nginxLocations" || return 1
+        printf 'XSendFilePath "%s"\n' "$path" >> "$apache" || return 1
+    done <<< "$plan"
+    if [[ -n $entries ]]; then
+        printf 'fastcgi_param FOG_SEND_POOLS %s;\n' "$entries" >> "$nginxPhp" || return 1
+        printf 'SetEnv FOG_SEND_POOLS %s\n' "$entries" >> "$apache" || return 1
+    fi
+}
+
+# Refresh only installer-owned additional-pool fragments. A failed parse or
+# service reload restores the previous fragments before reapplying them.
+configureStoragePools() {
+    local plan="$1" dir="${2:-/etc/fog}"
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    local oldExports="$exports"
+    _installerOwnsPoolExports "$exports.inactive" && oldExports="$exports.inactive"
+    local -a files=("$exports" "$dir/fog-pools-nginx-location.conf" "$dir/fog-pools-nginx-php.conf" "$dir/fog-pools-apache.conf")
+    [[ -n $plan || -e $oldExports ]] || return 0
+    if [[ -e $exports ]] && ! _installerOwnsPoolExports "$exports"; then
+        printf 'Additional storage pool exports are managed by the administrator.\n' >> "$error_log"
+        return 1
+    fi
+    if [[ -n $plan && ${novhost,,} == y* ]]; then
+        printf 'Additional image storage pools require the installer-managed web configuration.\n' >> "$error_log"
+        return 1
+    fi
+    local service="${WEB_server_engine}" check i rc=0
+    case $service in
+        nginx) check=nginx ;;
+        *)
+            check=$(command -v apache2ctl || command -v apachectl || command -v httpd) || return 1
+            [[ ${FOG_os_id} == 4 ]] && service=httpd
+            ;;
+    esac
+    mkdir -p "$(dirname "$exports")" "$dir" || return 1
+    local -a next=() previous=() installed=()
+    for i in "${!files[@]}"; do
+        next[i]=$(mktemp "${files[i]}.tmp.XXXXXX") || { rc=1; break; }
+        if [[ -f ${files[i]} ]]; then
+            previous[i]=$(mktemp "${files[i]}.old.XXXXXX") && cp -p "${files[i]}" "${previous[i]}" || { rc=1; break; }
+        fi
+    done
+    if [[ $rc -eq 0 ]]; then
+        renderStoragePoolExports "$plan" "$oldExports" "$nfsconfig" "$(dirname "$exports")"/*.exports > "${next[0]}" &&
+            renderStoragePoolSend "$plan" "${next[1]}" "${next[2]}" "${next[3]}" || rc=1
+    fi
+    if [[ $rc -eq 0 ]]; then
+        for i in "${!files[@]}"; do
+            if chmod 644 "${next[i]}" && mv -f "${next[i]}" "${files[i]}"; then
+                installed+=("$i")
+                # As configureNFS does for fog.exports: give the new file the
+                # SELinux label of its neighbors so mountd and the web server
+                # can read it. A no-op where restorecon is absent.
+                command -v restorecon >/dev/null 2>&1 && restorecon -F "${files[i]}" >>"$error_log" 2>&1
+            else
+                rc=1
+                break
+            fi
+        done
+    fi
+    if [[ $rc -eq 0 ]]; then
+        "$check" -t && exportfs -ra && _reloadStoragePoolWeb "$service" || rc=1
+    fi >> "$error_log" 2>&1
+    if [[ $rc -ne 0 && ${#installed[@]} -gt 0 ]]; then
+        for i in "${installed[@]}"; do
+            if [[ ${previous[i]+set} ]]; then
+                mv -f "${previous[i]}" "${files[i]}"
+            else
+                rm -f "${files[i]}"
+            fi
+        done
+        exportfs -ra >> "$error_log" 2>&1
+        _reloadStoragePoolWeb "$service" >> "$error_log" 2>&1
+    fi
+    rm -f "${next[@]}" "${previous[@]}"
+    if [[ $rc -eq 0 && $oldExports != "$exports" ]]; then
+        rm -f "$oldExports"
+    fi
+    return "$rc"
+}
+
+_reloadStoragePoolWeb() {
+    case ${FOG_os_id} in
+        3) rc-service "$1" reload ;;
+        *) systemctl reload "$1" ;;
+    esac
+}
+
+_installerOwnsPoolExports() {
+    [[ -f $1 && ! -L $1 ]] &&
+        grep -qxF '# Written by the FOG installer for additional storage pools.' "$1"
+}
+
+# The legacy NFS setup restarts mountd. Hold the previous generated pool file
+# outside the exports glob until the additional filesystems are verified.
+# Its previous IDs are reused on a successful run.
+suspendManagedStoragePoolExports() {
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 0
+    _installerOwnsPoolExports "$exports" || return 0
+    if { [[ -e $exports.inactive || -L $exports.inactive ]] && ! _installerOwnsPoolExports "$exports.inactive"; } ||
+        ! mv -f "$exports" "$exports.inactive" >> "$error_log" 2>&1; then
+        printf 'Warning: could not set aside the previous additional storage pool exports.\n'
+    fi
+    return 0
+}
+
+# True when suspendManagedStoragePoolExports set the previous pool exports file
+# aside: the set-aside copy is installer-written and the live file is gone.
+_storagePoolExportsWithdrawn() {
+    local exports="${nfsfogexports%.exports}-pools.exports"
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || return 1
+    [[ ! -e $exports && ! -L $exports ]] && _installerOwnsPoolExports "$exports.inactive"
+}
+
+configureAdditionalStoragePools() {
+    local plan id path paths='' mode=auto
+    [[ ${STORAGE_rebuild_nfs_exports} == yes ]] || mode=manual
+    if ! plan=$(_runMaintenanceScript create_update_node.php poolPlan --ip="${NET_fog_server_ip}" --mode="$mode"); then
+        if _storagePoolExportsWithdrawn; then
+            printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan"
+            printf 'Additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. %s\n' "$plan" >> "$error_log"
+            return 0
+        fi
+        printf 'Warning: additional storage pool provisioning skipped. %s\n' "$plan"
+        printf 'Additional storage pool provisioning skipped. %s\n' "$plan" >> "$error_log"
+        return 0
+    fi
+    if [[ $mode == manual ]]; then
+        while IFS=$'\t' read -r id path; do
+            [[ -n $id ]] || continue
+            _storagePoolPlanLineValid "$id" "$path" || continue
+            printf -v paths '%s %q' "$paths" "$path"
+        done <<< "$plan"
+        if [[ -n $paths ]]; then
+            printf 'Manually export the root and dev directory for these additional pools:%s\n' "$paths"
+        fi
+        return 0
+    fi
+    if ! configureStoragePools "$plan"; then
+        if _storagePoolExportsWithdrawn; then
+            printf 'Warning: additional storage pool exports were withdrawn. The /images export is unaffected. Fix the cause and run the installer again. See %s.\n' "$error_log"
+        else
+            printf 'Warning: additional storage pool provisioning failed. See %s.\n' "$error_log"
+        fi
+    fi
+    return 0
+}
+
 configureNFS() {
     dots "Setting up NFS configuration file"
     if [[ -f "/etc/nfs.conf" ]]; then
@@ -10657,6 +10939,38 @@ EOF
     unset cnt
     unset ret
 }
+# Show a line that holds a password on the terminal only.
+#
+#   _showPasswordLine <line> <line without a terminal>
+#
+# installfog.sh and updatefog.sh copy what the installer prints into
+# error_logs/, and people attach those logs when they ask for help. /dev/tty
+# goes past the copy. Without a terminal, print the second line, which says
+# where the value is.
+_showPasswordLine() {
+    # The lines before this one go through tee: let them reach the screen.
+    sleep 1
+    if { printf '%s\n' "$1" >/dev/tty; } 2>/dev/null; then
+        echo "   (The password is on the screen only, not in the install log.)"
+    else
+        printf '%s\n' "$2"
+    fi
+}
+# Remove the passwords that an earlier install wrote to a log.
+#
+# Rewrites the file in place: updatefog.sh can have its log open, and a new
+# file would take the rest of the log away from it.
+_scrubLoggedPasswords() {
+    local file text
+    local lines='^( +(Management Password: |Database root password: |DB_password=))[^ ]+$'
+    for file in "$@"; do
+        [[ -f $file && ! -L $file ]] || continue
+        grep -qaE "$lines" "$file" || continue
+        text=$(sed -E "s/$lines/\\1(removed)/" "$file") || continue
+        printf '%s\n' "$text" >"$file"
+    done
+    return 0
+}
 # _warnSshPasswordAuth -- warn when sshd refuses password login to the service
 # account (GH-1945).
 #
@@ -11136,7 +11450,7 @@ _ip4ListValid() { _listValid _ip4Item 4 "$1"; }
 # Succeeds when $1 is 1 to 6 domains, comma separated, each as the single
 # domain rule below (DHCP_dnsmasq_domain). No empty entry and no repeat.
 _domainListValid() { _listValid _domainItem 6 "$1"; }
-_ip4Item() { [[ $(validip "$1" 2>/dev/null) -eq 0 ]]; }
+_ip4Item() { _isIp4 "$1" 2>/dev/null; }
 _domainItem() { [[ ${#1} -le 253 && $1 != *[!a-z0-9.-]* && $(validhostname "$1") -eq 0 ]]; }
 # The one list check: $3 is 1 to $2 comma separated items, each passing the
 # function named by $1. No empty entry (",a", "a,", "a,,b") and no repeat.
@@ -11186,18 +11500,18 @@ _networkValueValid() {
         yesno)   [[ -z $val || $val == yes || $val == no ]] ;;
         engine)  [[ -z $val || $val == isc || $val == kea || $val == dnsmasq ]] ;;
         service) [[ -z $val || $val =~ $reService ]] ;;
-        ip4)     [[ -z $val ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        ip4)     [[ -z $val ]] || _isIp4 "$val" 2>/dev/null ;;
         # The "#   No router address added" placeholder is a state, not an
         # address: it records that the admin declined, so the installer does not
         # ask again. Letters, digits and spaces after the #, nothing else.
-        ip4note) [[ -z $val || $val =~ $reNote ]] || [[ $(validip "$val" 2>/dev/null) -eq 0 ]] ;;
+        ip4note) [[ -z $val || $val =~ $reNote ]] || _isIp4 "$val" 2>/dev/null ;;
         # The placeholder alone, or 1 to 4 addresses. Never both: the
         # placeholder fails _ip4ListValid and an address fails $reNote.
         ip4notelist) [[ -z $val || $val =~ $reNote ]] || _ip4ListValid "$val" ;;
         ip4list)     [[ -z $val ]] || _ip4ListValid "$val" ;;
         domainlist)  [[ -z $val ]] || _domainListValid "$val" ;;
         seconds)     [[ -z $val ]] || _leaseTimeValid "$val" ;;
-        ip6)     [[ -z $val ]] || [[ $(validip6 "$val") -eq 0 ]] ;;
+        ip6)     [[ -z $val ]] || _isIp6 "$val" ;;
         ip6list)
             [[ -z $val ]] && return 0
             # The same shape --dhcp6-dns accepts. read -a drops an empty field,
@@ -11205,7 +11519,7 @@ _networkValueValid() {
             [[ $val != ,* && $val != *, && $val != *,,* ]] || return 1
             IFS=, read -ra list <<< "$val"
             for item in "${list[@]}"; do
-                [[ $(validip6 "$item") -eq 0 ]] || return 1
+                _isIp6 "$item" || return 1
             done
             ;;
         ra)      [[ -z $val || $val == prefix || $val == router ]] ;;
@@ -11375,9 +11689,9 @@ loadReservations() {
         addr="${BASH_REMATCH[3]}"
         host="${BASH_REMATCH[4]}"
         if [[ $fam == v4 ]]; then
-            [[ $client =~ $reMac && $addr =~ $reIp4 && $(validip "$addr" 2>/dev/null) -eq 0 ]] || client=""
+            [[ $client =~ $reMac && $addr =~ $reIp4 ]] && _isIp4 "$addr" || client=""
         else
-            [[ $client =~ $reDuid && $addr =~ ^[0-9a-f:]+$ && $(validip6 "$addr") -eq 0 ]] || client=""
+            [[ $client =~ $reDuid && $addr =~ ^[0-9a-f:]+$ ]] && _isIp6 "$addr" || client=""
         fi
         [[ -n $client && ( $host == - || ( $host =~ $reHost && $host != ignore && $host != infinite ) ) ]] || {
             echo " * Warning: ${file} line ${n} is not a valid reservation; skipped."
@@ -11450,8 +11764,8 @@ loadDnsRecords() {
             host)
                 # Both addresses are fields: "-" is none, and one is needed.
                 if _dnsRecNameValid "$a" && [[ -n $c && ( $b != - || $c != - ) ]]; then
-                    [[ $b == - || ( $b =~ $reIp4 && $(validip "$b" 2>/dev/null) -eq 0 ) ]] \
-                        && [[ $c == - || ( $c =~ $reIp6 && $(validip6 "$c") -eq 0 ) ]] && ok=1
+                    { [[ $b == - ]] || { [[ $b =~ $reIp4 ]] && _isIp4 "$b"; }; } \
+                        && { [[ $c == - ]] || { [[ $c =~ $reIp6 ]] && _isIp6 "$c"; }; } && ok=1
                 fi
                 ;;
             cname)
@@ -11459,8 +11773,8 @@ loadDnsRecords() {
                 ;;
             forward)
                 if [[ -z $c ]] && _dnsRecNameValid "$a"; then
-                    [[ $b =~ $reIp4 && $(validip "$b" 2>/dev/null) -eq 0 ]] && ok=1
-                    [[ $b =~ $reIp6 && $(validip6 "$b") -eq 0 ]] && ok=1
+                    [[ $b =~ $reIp4 ]] && _isIp4 "$b" && ok=1
+                    [[ $b =~ $reIp6 ]] && _isIp6 "$b" && ok=1
                 fi
                 ;;
         esac
@@ -11758,7 +12072,7 @@ _scopeRowOk() {
     # The id plus 1 is the Kea subnet id, so the id stays well under 2^32.
     [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx =~ ^[1-9][0-9]?$ && $pfx -ge 8 && $pfx -le 30 ]] || return 1
     for item in "$net" "$start" "$end"; do
-        [[ $item =~ $reIp4 && $(validip "$item" 2>/dev/null) -eq 0 ]] || return 1
+        { [[ $item =~ $reIp4 ]] && _isIp4 "$item"; } || return 1
     done
     m=$(( (0xFFFFFFFF << (32 - pfx)) & 0xFFFFFFFF ))
     n=$(_resIp4Int "$net")
@@ -11770,7 +12084,7 @@ _scopeRowOk() {
     [[ $(( n & m )) -eq $n ]] || return 1
     [[ $(( s & m )) -eq $n && $(( e & m )) -eq $n && $s -gt $n && $e -lt $bc && $s -le $e ]] || return 1
     if [[ $router != - ]]; then
-        [[ $router =~ $reIp4 && $(validip "$router" 2>/dev/null) -eq 0 ]] || return 1
+        { [[ $router =~ $reIp4 ]] && _isIp4 "$router"; } || return 1
         r=$(_resIp4Int "$router")
         [[ $(( r & m )) -eq $n && $r -gt $n && $r -lt $bc ]] || return 1
     fi
@@ -11785,7 +12099,7 @@ _scopeRowOk() {
     [[ $iface == - || $iface =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || return 1
     return 0
 }
-_ip6Item() { [[ $(validip6 "$1") -eq 0 ]]; }
+_ip6Item() { _isIp6 "$1"; }
 # The low 64 bits of IPv6 address $1 as 16 lower case hex digits. Two of them
 # compare as text, which a 64 bit number in bash does not (it is signed).
 _ip6Low64() {
@@ -11808,7 +12122,7 @@ _scopeRowOk6() {
     local item lo hi
     [[ $id =~ ^[1-9][0-9]{0,8}$ && $pfx == 64 ]] || return 1
     for item in "$net" "$start" "$end"; do
-        [[ $item =~ ^[0-9A-Fa-f:]{2,39}$ && $(validip6 "$item") -eq 0 ]] || return 1
+        { [[ $item =~ ^[0-9A-Fa-f:]{2,39}$ ]] && _isIp6 "$item"; } || return 1
     done
     # The network has no host bits. The range is inside it and in order.
     [[ $(_ip6Low64 "$net") == 0000000000000000 ]] || return 1
@@ -13405,6 +13719,7 @@ emitNginxPhpBody() {
     if [[ -n $(_sendRoot) ]]; then
         echo "    fastcgi_param FOG_SEND_HEADER X-Accel-Redirect;" >> "$1"
         echo "    fastcgi_param FOG_SEND_ROOT $(_sendRoot);" >> "$1"
+        echo '    include /etc/fog/fog-pools-nginx-php[.]conf;' >> "$1"
     fi
     echo "    fastcgi_buffers 16 16k;" >> "$1"
     echo "    fastcgi_buffer_size 32k;" >> "$1"
@@ -13430,6 +13745,7 @@ emitNginxSendLocation() {
     echo "        internal;" >> "$1"
     echo "        alias $(_sendRoot)/;" >> "$1"
     echo "    }" >> "$1"
+    echo '    include /etc/fog/fog-pools-nginx-location[.]conf;' >> "$1"
 }
 # The Apache half of the send path. mod_proxy_fcgi passes SetEnv values to
 # PHP in $_SERVER. The guard keeps Apache starting when mod_xsendfile is
@@ -13442,6 +13758,7 @@ emitApacheSendFile() {
     echo "        XSendFilePath $(_sendRoot)" >> "$1"
     echo "        SetEnv FOG_SEND_HEADER X-Sendfile" >> "$1"
     echo "        SetEnv FOG_SEND_ROOT $(_sendRoot)" >> "$1"
+    echo '        IncludeOptional /etc/fog/fog-pools-apache.conf' >> "$1"
     echo "    </IfModule>" >> "$1"
 }
 # The body cap of service/content.php on Apache (#3028): a capture upload sends

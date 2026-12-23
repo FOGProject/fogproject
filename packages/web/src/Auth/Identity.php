@@ -366,16 +366,19 @@ class Identity extends FOGBase
         if (in_array('*', $realPerms, true)) {
             return '';
         }
-        $target = self::expandPermissions(
-            Authorization::getPermissions($targetID)
-        );
-        if (in_array('*', Authorization::getPermissions($targetID), true)) {
-            return 'target holds full access and the impersonator does not';
+        // Read once: a second read that works would hide that this one failed.
+        $theirs = Authorization::getPermissions($targetID);
+        if (Authorization::permissionsUnreadable($targetID)) {
+            return 'the permissions of the target could not be read';
+        }
+        $target = self::expandPermissions($theirs);
+        if (in_array('*', $theirs, true)) {
+            return 'target holds full access and the caller does not';
         }
         $mine = self::expandPermissions($realPerms);
         $extra = array_diff_key($target, $mine);
         if (count($extra)) {
-            return 'target holds permissions the impersonator does not: '
+            return 'target holds permissions the caller does not: '
                 . implode(',', array_slice(array_keys($extra), 0, 10));
         }
 
@@ -459,7 +462,7 @@ class Identity extends FOGBase
             return '';
         }
         if (SiteScope::isUnscoped($targetID)) {
-            return 'target is in a catch-all site and the impersonator is not';
+            return 'target is in a catch-all site and the caller is not';
         }
         $extra = array_diff(
             SiteScope::userSiteIDs($targetID),
@@ -473,7 +476,7 @@ class Identity extends FOGBase
             return 'the sites of an account could not be read';
         }
         if (count($extra)) {
-            return 'target reaches sites the impersonator does not: '
+            return 'target reaches sites the caller does not: '
                 . implode(',', $extra);
         }
 
@@ -582,6 +585,21 @@ class Identity extends FOGBase
         $target = new User($targetID);
         if ($target->isValid() && $target->isAPIOnly()) {
             return 'target is an API-only account and cannot hold a session';
+        }
+        /*
+         * A disabled account has no way in (#3158 U5a), and impersonation
+         * is one: becoming the account would act as it. A disabled
+         * administrator may not start or keep a span either. LoadGlobals
+         * already drops that session, so this is the engine's own answer,
+         * not the only one. bind() asks on every request, so a disable ends
+         * an open span on the next click, from either side.
+         */
+        if ($target->isValid() && $target->isDisabled()) {
+            return 'target account is disabled';
+        }
+        $real = new User($realID);
+        if ($real->isValid() && $real->isDisabled()) {
+            return 'impersonator account is disabled';
         }
         $why = self::permissionRefusal($realID, $targetID);
         if ('' !== $why) {

@@ -291,6 +291,20 @@ class Role extends FOGController
             self::normalizeNetworks($this->get('allowednetworks'))
         );
         $this->_assertNetworksKeepActingUser();
+        // Before the row is written, so a refusal changes nothing.
+        if (count($this->assocAdded('RoleUser', 'user'))
+            || count($this->assocAdded('RoleUserGroup', 'usergroup'))
+        ) {
+            Authorization::assertCanAssignRoles([$this->get('id')]);
+        }
+        if ($this->isDirty('permissions')) {
+            $isNew = (int)$this->get('id') < 1;
+            $this->_assertCanGrant(
+                $isNew
+                    ? self::normalizePermissions($this->get('permissions'))
+                    : $this->_permissionDelta()['add']
+            );
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
@@ -506,7 +520,7 @@ class Role extends FOGController
                     );
                 }
                 $result = self::_keepUntouchedNodes(
-                    self::_collapsePermissions($result, $registry),
+                    self::_collapsePermissions($result, $registry, $cur),
                     $cur,
                     array_merge($removed, array_diff($ePosted, $eBase))
                 );
@@ -542,10 +556,9 @@ class Role extends FOGController
         $out = [];
         foreach ($list as $perm) {
             $perm = (string)$perm;
-            $pos = strrpos($perm, '.');
-            $node = false === $pos ? '' : substr($perm, 0, $pos);
-            if (false !== $pos
-                && '*' === substr($perm, $pos + 1)
+            // At the first dot: an action may hold one ('system.metrics.view').
+            list($node, $action) = Authorization::splitPermission($perm) ?? ['', ''];
+            if ('*' === $action
                 && isset($registry[$node])
                 && count((array)$registry[$node])
             ) {
@@ -570,12 +583,16 @@ class Role extends FOGController
      * 'tasktype.*' itself is in the list, it is stored alone, as the tab
      * stores it.
      *
+     * A node also stays as its actions when the caller may grant each action
+     * but not '<node>.*', which covers actions a later release adds.
+     *
      * @param array $list     an expanded list
      * @param array $registry node => actions
+     * @param array $cur      the rows stored now
      *
      * @return array
      */
-    private static function _collapsePermissions(array $list, array $registry)
+    private static function _collapsePermissions(array $list, array $registry, array $cur)
     {
         foreach ($registry as $node => $actions) {
             $actions = (array)$actions;
@@ -586,7 +603,9 @@ class Role extends FOGController
             foreach ($actions as $action) {
                 $names[] = "{$node}.{$action}";
             }
-            if (count(array_diff($names, $list))) {
+            if (count(array_diff($names, $list))
+                || !Authorization::mayGrant("{$node}.*", $cur)
+            ) {
                 continue;
             }
             $list = array_merge(array_diff($list, $names), ["{$node}.*"]);
@@ -623,9 +642,7 @@ class Role extends FOGController
         array $changed
     ) {
         $nodeOf = function ($perm) {
-            $pos = strrpos((string)$perm, '.');
-
-            return false === $pos ? (string)$perm : substr((string)$perm, 0, $pos);
+            return (Authorization::splitPermission($perm) ?? [(string)$perm])[0];
         };
         $touched = array_unique(array_map($nodeOf, $changed));
         $out = [];
@@ -724,6 +741,28 @@ class Role extends FOGController
         return $keyOk || is_array($lists['permissions'] ?? null);
     }
     /**
+     * Refuses new permission rows the caller may not grant.
+     *
+     * save() asks before it writes the role, so a refusal changes nothing.
+     * _syncPermissions() asks again beside the write itself.
+     *
+     * @param array $add the permissions to add
+     *
+     * @throws \Exception when one may not be granted
+     *
+     * @return void
+     */
+    private function _assertCanGrant(array $add)
+    {
+        if (!count($add)) {
+            return;
+        }
+        $have = RolePermission::storedNames($this->get('id'));
+        foreach ($add as $permission) {
+            Authorization::assertCanGrant($permission, $have);
+        }
+    }
+    /**
      * Sync the rolePermissions rows to the in-memory permission list.
      *
      * Permission rows carry payload strings ('host.edit', 'image.*', '*'),
@@ -758,9 +797,7 @@ class Role extends FOGController
         // deleted, so a refused grant changes nothing. It used to run after
         // the deletes, and a refused '*' left the role with its removals
         // applied and nothing added.
-        foreach ($add as $permission) {
-            Authorization::assertCanGrant($permission);
-        }
+        $this->_assertCanGrant($add);
         if (count($rem ?: [])) {
             Route::deletemass(
                 'rolepermission',
@@ -807,22 +844,5 @@ class Role extends FOGController
         }
 
         return $written;
-    }
-    /**
-     * Destroy this role.
-     *
-     * @param string $key the key to destroy for match
-     *
-     * @return bool
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel cleanup through the cascade authority (the role case in
-        // Route::deletemass removes the rolePermissions and roleUserAssoc
-        // rows). Members lose whatever this role granted them; the
-        // last-administrator guard in Route::deletemass is what keeps that
-        // from locking the install out.
-        Route::deletemass('role', ['id' => $this->get('id')]);
-        return parent::destroy($key);
     }
 }

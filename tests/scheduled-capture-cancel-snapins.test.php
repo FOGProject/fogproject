@@ -258,7 +258,10 @@ function writesTo(array $list, $table)
 
 // ---- 1. cancelSnapins = 1: the snapins are canceled, the capture starts ---
 
+FogTestHarness::setStatic('SiteScope', '_userSites', [7 => [1]]);
 $log = runPass(1);
+check('a pass drops the site memberships the last one read',
+    !isset(FogTestHarness::getStatic('SiteScope', '_userSites')[7]), $fails, $checks);
 check('fixture: the scheduled capture was found and run',
     false !== strpos($log, 'Found a scheduled task that should run'), $fails, $checks);
 check('cancelSnapins=1: the queued snapin job is canceled',
@@ -305,9 +308,8 @@ foreach (['HostManagement', 'GroupManagement'] as $page) {
     check("$page passes it on the instant path (15th argument)",
         // The multicast IP family (#2152) may follow it as the 16th, and the
         // picked image (#2213) as the 17th, then the replace pair (#2213).
-        // The single-host form ends 0, 0, $diskSelect (#2419), $firmwareFirst
-        // (#2457).
-        (bool)preg_match('/\$snapinAbortOnFailure,\s*0,\s*0,\s*\$cancelSnapins\s*(,\s*\$family\s*(,\s*0\s*,\s*0\s*,\s*\$diskSelect\s*(,\s*\$firmwareFirst\s*)?|,\s*\$imageID\s*(,\s*\$replaceTaskIDs\s*,\s*\$leftOutIDs\s*(,[^;]*?)?\s*)?)?)?\)/', $src), $fails, $checks);
+        // The single-host form ends with its image, disk, firmware and archive options.
+        (bool)preg_match('/\$snapinAbortOnFailure,\s*0,\s*0,\s*\$cancelSnapins\s*(,\s*\$family\s*(,\s*0\s*,\s*0\s*,\s*\$diskSelect\s*(,\s*\$firmwareFirst\s*(,\s*\$archiveGeneration\s*)?)?|,\s*\$imageID\s*(,\s*\$replaceTaskIDs\s*,\s*\$leftOutIDs\s*(,[^;]*?)?\s*)?)?)?\)/', $src), $fails, $checks);
 }
 
 $schema = (string)file_get_contents("$web/commons/schema.php");

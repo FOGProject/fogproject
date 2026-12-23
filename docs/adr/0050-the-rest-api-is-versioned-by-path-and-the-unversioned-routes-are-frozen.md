@@ -22,6 +22,485 @@ The fixture was captured again with `--capture`.
 Amended 2026-12-21 (#3216): the alias spellings of a route are deprecated,
 and so is the unversioned prefix on every scheme. See the amendments below.
 
+Amended 2026-12-22: `/api/v2` is a version of the PHP API. It ships in a 1.x
+release, as a preview from 1.9. This replaces section 8 and the v2 parts of
+section 6. See the next section.
+
+## Amended 2026-12-22 — the gaps before the v2 freeze
+
+This closes the open points of the v2 preview, amended below on the same day.
+It does not freeze v2. A preview may change, so this section removes routes
+and writes from v2. v1 does not change.
+
+One rule decides each doubtful case: **narrow now, widen later.** After a
+freeze a new route or a new writable field is additive. The removal of one is
+a break.
+
+### Every v1 route has a decision
+
+A v1 route is one of: a v2 resource, an action with its reason in
+`V2Routes::ACTIONS`, covered by a v2 rule, or v1 only. The test
+`tests/api-v2-routes.test.php` holds the list by route name and fails on a v1
+route that is not in it.
+
+**New in v2**
+
+| v1 route | v2 |
+|---|---|
+| `GET /webhook`, `/webhook/{id}` | `GET /webhooks`, `/webhooks/{id}` |
+| `POST /webhook` | `POST /webhooks`, which answers the signing secret once. `apiVersion` is `v2` when the body has none (ADR 0051) |
+| `POST /webhook/{id}/rotate` | `POST /webhooks/{id}/actions/rotate-secret` |
+| `POST /image/{id}/pin`, `POST /multicastsession/{id}/pin` | `POST /boot-pins` with one of `imageId` and `multicastSessionId`. v1 has no read of a PIN, so v2 has none |
+| `DELETE /bootpin/{id}` | `DELETE /boot-pins/{id}` |
+| `GET /agent/tokens`, `POST /agent/token`, `DELETE /agent/token/{id}` | `GET`, `POST /agent-tokens`, `DELETE /agent-tokens/{id}` |
+| `GET /agent/enrollments` | `GET /agent-enrollments`: the pending ones |
+| `POST /agent/enrollment/{id}/{action}` | `POST /agent-enrollments/{id}/actions/approve` and `/actions/deny` |
+| `POST /host/{id}/seat/remove` | `POST /hosts/{id}/actions/remove-agent-seat` |
+| `PUT`, `PATCH`, `DELETE /webhook/{id}` | The same on `/webhooks/{id}` |
+| `POST /webhook/{id}/test` | `POST /webhooks/{id}/actions/test` |
+| `GET /webhook/{id}/deliveries` | `/webhook-deliveries?filter[endpointId]=`, `/webhook-attempts?filter[deliveryId]=` and `/webhook-events` |
+| `POST /webhook/delivery/{id}/redeliver` | `POST /webhook-deliveries/{id}/actions/redeliver` |
+| `GET /image/{id}/generations` | `/image-generations?filter[imageId]=` and `/image-restores?filter[sourceImageId]=` |
+| `PATCH`, `DELETE /image/{id}/generations/{gen}` | `PUT`, `PATCH`, `DELETE /image-generations/{id}` |
+| `POST /image/{id}/generations/{gen}/restore` | `POST /image-restores` with `sourceImageId` and `generation`. A restore is a row, so it is a resource and not an action |
+| `GET /image/{id}/integrity` | `/image-verifications?filter[imageId]=`. A node with no row was never verified |
+| `POST /image/{id}/verify` | `POST /images/{id}/actions/verify` |
+| `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
+| `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
+| `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract |
+
+**Covered by a v2 rule**
+
+| v1 route | v2 |
+|---|---|
+| `/{class}/count` | `page.total` of a list with `limit=1` |
+| `/{class}/names`, `/{class}/ids` | `fields=id,name`, `fields=id` |
+| `/{class}/search/{item}` | `filter[name][like]=*x*`. v1 also matches the id, and the MAC addresses of a host: `/hosts/{id}` and `/mac-address-associations?filter[mac]=`. It also matches the value and category of a setting and the host name of a storage node, which are filters of `/settings` and `/storage-nodes` |
+| `/{class}/current`, `/{class}/active` | A filter on the field that says it: `stateId`, `isActive`, or `action` with `onDemand` |
+| `DELETE /scheduledtask/{id}/cancel` | `DELETE /scheduled-tasks/{id}`. Both remove the row. v1 has the two paths with two permissions, and v2 keeps the one of the delete |
+| `/pendingmacs` | `/mac-address-associations?filter[pending]=true` |
+| `POST /snapin/createwithfile` | The upload, then `POST /snapins` |
+| `/{class}/join` | The list of ids on the parent, and `/module-associations` for the modules of a host. A bulk change of many parents is one request for each. The image of a group is not a value of the group: it is `imageId` of each host |
+| `/swagger.json`, `/system/openapi` | `/openapi` |
+
+**Not in v2**
+
+| v1 route | Why it stays on v1 |
+|---|---|
+| `/system/export` | A dump of the database, credentials included. It streams to the client |
+| `/agent/v1/*`, `/fos/v1/*` | They carry their own version and their own sign-in |
+| `/imagetransfer`, `/peerversioninformation`, `/imagetransfer/settings`, the agent peer approval | Two servers pair on v1 (ADR 0055) |
+| `/system/metrics` | A scrape format with its own token rule (ADR 0067) |
+| `/oauth/token` | v2 takes the tokens it issues. A second endpoint is a new way to get a credential |
+| `/system/userprefs`, `/system/userpref/{key}`, `/system/savedfilters`, `/system/savedfilter/{id}`, `/system/savedfiltertargets` | The state of the grids of the web interface. Another client has no use for it |
+| `/unisearch` | One search box over many classes. The answer holds translated labels, and plugins shape it for the page. A client filters the resource it wants |
+| `/settings/cache`, `/flush`, `/refresh` | A cache inside this PHP server. The contract is for any server, so it cannot name one |
+| `/bandwidth/{dev}` | A 0.2 second sample of one node's network card, for the dashboard. It is public on v1; v2 has no open route |
+| `/logfiles/{id}` | The files the log viewer page can open |
+| `/availablekernels`, `/availableinitrds` | A relay of GitHub releases that answers HTML and links into the web interface |
+| `/network/leases/import` | A push from a script on a DHCP server, with a size limit before the parse. No API route reads the rows back |
+| `/{class}/export`, `/{class}/import` | The CSV format of the web interface. v2 reads and writes the same objects as JSON |
+| `/system/openapi/ui` | The v1 document in the form its page draws |
+| `/ext/*` routes a plugin registers | The plugin owns their format |
+
+### Routes that give or end a credential
+
+The maintainer approved three groups for v2 on 2026-12-22, with the v1
+permissions: the create and the rotation of a webhook, the boot PINs, and the
+sign-up of agents (tokens, enrollments and the removal of a seat). The page
+that shows a stored PIN again and `/oauth/token` are not in that decision.
+
+- **No new access.** Each operation has the route permission, the token scope
+  and the site scope of its v1 route, and calls the same service. The checks
+  inside the v1 service (the task type of a PIN, the image or session behind
+  it, the host of an enrollment) run there. A test sends each v2 route and its
+  v1 route with the same callers and compares the outcomes.
+- **A secret is in one answer, once.** The schema of that answer is
+  `<Noun>Issued`. The schema of the object never has the secret. The answer has
+  `Cache-Control: no-store`.
+- **No `Idempotency-Key` where the answer is a secret.** `V2Routes` marks the
+  four operations. The router refuses the key with a 422
+  `idempotency.key_refused` before the replay store is read, and the document
+  does not list the header.
+- **An answer that is lost** cannot be asked for again:
+
+  | Operation | What to do |
+  |---|---|
+  | `POST /webhooks` | Find the webhook by its `url`, delete it, make it again |
+  | `POST /agent-tokens` | Find the token by its `name`, delete it, make it again |
+  | `POST /boot-pins` | Revoke the PIN on the web page, or let it end. No list has it |
+  | `rotate-secret` | Do not send it again without a check. A second rotation drops the secret that the receiver holds, and ends the 24 hours in which the old one works |
+
+- **The bodies differ from v1 in three points.** `expires` is `expiresTime`, with a zone in
+  both directions. `uses` of a token is null for no limit, and the -1 of v1 is
+  refused. A field of a body that is wrong is a 422 with its name.
+- **`GET /agent-enrollments` shows less than v1.** A request whose host is
+  outside the sites of the caller is not shown and not counted. A request with
+  no host is shown. `conflictHosts` leaves out a host the caller may not see.
+- An id in a body that the caller may not see is the 422 of an id that is not
+  there. The text is the same.
+
+### Classes that v1 serves by fixed routes
+
+Webhooks, image generations, boot PINs, agent tokens and agent enrollments have
+a model and a table, but v1 has no generic routes for them. v2 describes them
+from the same field table as every other class, and gives each one only the
+operations it needs: a boot PIN has no list and no read, and an agent token and
+an agent enrollment have a list but no read of one. A **service class** is in
+`V2Routes::SERVICES`, with the v1 route name of each operation, so its
+permission is the v1 permission. Its writes go through the service v1 uses.
+They do not go through the generic edit.
+
+- **Who sees a webhook** is the owner rule of `FOG\Webhook\Endpoints`: a holder
+  of `*` sees all, another caller sees their own. `V2Scope` applies it to the
+  endpoints, the deliveries, the attempts and the events.
+- **A webhook with `apiVersion: v2` gets event bodies with the v2 names**
+  (ADR 0051). The `webhooks` section of the v2 document describes only those.
+- **An image generation, restore or verification** is as visible as its image.
+- **Each service class lists the fields v2 shows.** A column that is not in
+  that list is not in the document, so a new or internal column stays inside:
+  a stored secret, the payload of an event, the path of a pending capture.
+- The `response` and `error` of an attempt are null without `webhook.edit`. No
+  caller can filter or sort by them, because the count of the rows would then
+  show the text.
+- The `state` of a verification is the one v1 computes. A row whose image has a
+  newer generation is `stale`, and an old one is `expired`. The stored text is
+  not that value, so a filter or a sort by `state` is refused.
+- `events` of a webhook is an array. `failures` of a verification is an object:
+  `items` has the first 200 files and `count` has the number of all of them, so
+  the cut is not silent.
+- `taskId` of a test event is null. The stored number is random and names no
+  task, so no filter or sort can use the field.
+- **`DELETE /image-generations/{id}` answers 202**, not 204. The image service
+  removes the files later, and the row stays with the state `deleting` until
+  then. A 204 would say it is gone.
+
+### One way to write a relation
+
+v2 had two writers for one relation: a list of ids on the parent, and the join
+table as a resource. Now each relation has one.
+
+**A join row that holds only its two ids is not a resource.** The list on one
+parent writes it.
+
+| Join table | Data of its own | Where v2 writes it |
+|---|---|---|
+| `groupassociation` | none | `hostIds` of a group |
+| `usergroupmember` | none: `name` is empty in every row | `userIds` of a user group |
+| `roleusergroupassociation` | none: the same | `roleIds` of a user group |
+| `roleuserassociation` | none: the same | `userIds` of a role |
+| `multicastsessionassociation` | none | Nowhere. A task start makes the row. `taskIds` of a session shows it |
+
+- The snapins, printers and modules a group grants are `snapinIds`, `printerIds`
+  and `moduleIds` of the group. v1 writes them and never shows them. Their join
+  tables have no v1 route, so they are no v2 resource. The run order and the
+  default printer of a group stay in the web interface, as on v1.
+- `groupIds` of a host is read-only. It is the other side of `hostIds`.
+- **A user, group or role list has the rules of the v1 join routes.** Each added
+  id is a create of the join row and each removed id is a delete of it, through
+  the v1 services. So an added id also needs `create` on the node, and a removed
+  one needs `delete`. The site scope, the audit row and the guard of the last
+  administrator are the v1 ones. The whole write is one transaction. The new
+  members go in first, so one administrator can replace another.
+- A member the caller may not see is not shown, and a write keeps it. This is
+  true of every id list, and of a boundary that a plugin gives only as SQL
+  (`API_SCOPE_WHERE`), which is the form the plugin guide prefers.
+- v1 keeps its refusal of `users` on a role.
+
+**A join row with data of its own stays a resource.**
+
+| Join table | Its data | Writer of the link |
+|---|---|---|
+| `macaddressassociation` | description, pending, ignore flags | `macs` of a host. The first one is the primary, so `primary` of the row is read-only |
+| `snapinassociation` | sequence | `snapinIds` of a host |
+| `printerassociation` | default, applied time, error | `printerIds` of a host. `isDefault` of a row sets the default printer, and clears it on the other rows |
+| `imageassociation` | primary, newest | `storageGroupIds` of an image. `primary` of a row works as `isDefault` above |
+| `snapingroupassociation` | primary | `storageGroupIds` of a snapin. The same for `primary` |
+| `moduleassociation` | state | The resource. A row can say off, and a list cannot, so `moduleIds` of a host is read-only |
+| `softwareassociation`, `groupsoftwareassociation` | sequence, state | The resource: no parent has a list |
+| `bundleitem`, `bundleassociation`, `groupbundleassociation` | sequence or type | The resource |
+| `hardwaremodelbundleassociation` | operating system | The resource |
+| `syncpathassociation` | primary | Read-only, as on v1 |
+| `rolepermission` | The permission is text and not an id | The resource |
+
+Where the list of the parent writes the link, the resource has no `POST` and no
+`DELETE`, and its two ids are read-only. `PUT` and `PATCH` write only its own
+data. The create of a host, an image or a snapin then stays one request.
+
+### Plugin paths and names
+
+- A plugin class is at `/ext/` and the plural of its name in kebab-case. The
+  words come from the class itself, not from its lowercased route name:
+  `LocationAssociation` is `/ext/location-associations`.
+- A plugin can declare the segment when the default reads badly. It adds
+  `v2Path` to its entry in `API_CLASS_POLICY`.
+- A segment is kebab-case and unique. A declared segment that is not kebab-case,
+  or that another class has, is logged and the default is used. A default is
+  never lost to a declaration. If two defaults are equal, the first class by name
+  keeps it, and the other gets its lowercased class name.
+- A field of a plugin follows `V2Name`. A run-together name has no word breaks to
+  find, so a plugin can declare `v2Fields`: the model's key and the same letters
+  with the breaks. A declaration that changes a letter is logged and not used,
+  because the name is not a translation.
+
+### The values of a field
+
+The column of some fields holds a text that a client cannot read without the
+source. v2 answers a value that says what it is. The stored values do not
+change, and v1 answers them as before.
+
+- **A flag is a boolean.** `V2Entity::FLAGS` lists the text columns that hold
+  on or off. The empty text, `0` and `NULL` are `false`, and any other text is
+  `true`. A write stores `1` or `0`, as the web form does. A filter finds every
+  stored spelling of a value.
+- **A code has a name.** `V2Entity::NAMED` lists the fields.
+
+  | Field | Stored | v2 |
+  |---|---|---|
+  | `format` of an image | `NULL`, empty or `0` | `partclone-gzip` |
+  | | `1` | `partimage` |
+  | | `2` | `partclone-gzip-split` |
+  | | `3` | `partclone-uncompressed` |
+  | | `4` | `partclone-uncompressed-split` |
+  | | `5` | `partclone-zstd` |
+  | | `6` | `partclone-zstd-split` |
+  | `firmwarePolicy` of a hardware model | empty | `inherit` |
+
+- **A column that no code reads is not in v2** (`V2Entity::HIDDEN`): `pAnon5` of
+  a plugin and the `NFSFailures` column of a task.
+- **A value set is closed for a write and open for a read.** A value that is not
+  in the set of the document is a 422 `validation.invalid` that names the field.
+  A stored value outside the set is answered as it is, and a `PUT` can send it
+  back.
+- **A filter takes the operators that have a meaning for its type.** A boolean
+  and a named value take the equal test and `ne`. A field that holds a day takes
+  `YYYY-MM-DD` and has a `DayFilter`.
+- **A not-found code has the noun of the path**, in snake_case:
+  `/image-generations` answers `image_generation.not_found`. A plugin class
+  starts with `ext_`. A `plugin.<name>.` code that a plugin declares does not
+  change.
+- **An upload takes `snapinFiles[]` for several files, or `snapinFiles` for
+  one.** PHP keeps only the last part of a repeated name with no brackets, and
+  the server cannot see that there were more. The document says so.
+
+### Route matching
+
+The table is built once for each request and is compiled with FastRoute, as on
+v1. FastRoute groups its patterns, so the number of classes adds little to a
+match. The table is built again when a plugin hook is registered later in the
+request.
+
+## Amended 2026-12-22 — v2 ships in the PHP server, as a preview from 1.9
+
+The maintainer directed this change on 2026-12-22.
+
+**v2 no longer waits for a rewrite.** Section 8 gave `/api/v2` to a 2.0 server
+in another language. Now `/api/v2` is a version of the PHP API, beside v1, in a
+1.x release. The API version is independent of the FOG version. Any future
+server, in any language, implements the v2 contract.
+
+**v1 stays frozen and supported.** Sections 5 and 9 still govern it. No sunset
+date is decided. v2 adds no `Deprecation` header to a v1 answer.
+
+### Stability
+
+- v2 is a **preview**. Every v2 answer sends `FOG-API-Stability: preview`, and
+  the v2 document sets `x-fog-stability: preview` in `info`.
+- A preview can change with no deprecation period. Section 5 does not apply to
+  it.
+- **The freeze rule.** v2 is frozen only when its contract walk covers every
+  resource group, and the maintainer approves the freeze. Both are needed. The
+  groups are the ones `V2Routes` names. The walk fails on a route it does not
+  walk.
+- If 1.9 ships before the freeze, 1.9 ships v2 as a preview.
+
+### The rules of v2
+
+Each rule breaks a v1 client, so none of them can go into v1.
+
+| Subject | v2 |
+|---|---|
+| Lists | Cursor pages only. `limit` is 100 by default and 1000 at most. A larger `limit` is a 422, not a silent cut. `start` and `length` do not exist |
+| List body | `{"data": [...], "page": {"limit", "returned", "total", "nextCursor", "prevCursor"}, "links": {"next", "prev"}}` |
+| Order | By `id`, unless `sort` says otherwise. A cursor needs a column that is never null and is not a text or enum type, so only those fields can be sorted |
+| Credentials | A `fog_` API token, or a token from OAuth client credentials, as `Authorization: Bearer`. No password, no `fog-api-token` pair, no session cookie |
+| Paths | One path for each operation. Plural nouns in kebab-case (`/storage-groups`). Filter, sort and fields are in the query, never in the path |
+| Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |
+| Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
+| `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it |
+| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too |
+| Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
+| Request id | `FOG-Request-Id` on every answer. An inbound `traceparent` or `X-Request-Id` is echoed as on v1 |
+
+**`PUT` names every field it replaces.** Each field of a v2 schema is writable,
+read-only or write-only.
+
+- A `PUT` body must hold every writable field, the lists of related ids
+  included. A missing one is a 422 `validation.required` that names it. The
+  other reading of "full replace" resets a missing field to its default. That
+  turns a forgotten `macs` into a host with no MAC address.
+- A write-only field (a password, a product key) can be left out and is then
+  kept, because no client can read it back.
+- A read-only field is accepted when it holds the value the object has, so a
+  client can send back what it read. Any other value is a 422.
+- A field whose value did not change is not written.
+- A related object outside the caller's sites is not shown, and a replace keeps
+  it, as on v1.
+- After the freeze, a new writable field is optional in `PUT`, and a `PUT` that
+  leaves it out keeps its value. Without that rule each new field would break
+  every client.
+
+**References.** An id of an object that does not exist is a 422 that names the
+field. v1 answers 500 there. An id of an object outside the caller's sites gets the
+same answer, so it does not show that the object exists. A row that records
+what happened (a task log, a node failure) can name an object that is gone, so
+its ids are not checked.
+
+**Rows that name no host.** A site, a multicast session and a history row have
+no owner in a column, so v1 lists all of them. v2 shows a caller who is limited
+to sites only these:
+
+- A site the caller reaches.
+- A session with at least one host in the caller's sites. A write still needs
+  every host in it. A session with no host is not shown.
+- A history row about a host, group, user, user group, task or site the caller
+  may see. A row about anything else, or about an object that is gone, is not
+  shown.
+
+`V2Scope` holds the rule. The list, its total, a single read and a write use it,
+and a hidden row reads as one that does not exist.
+
+**Explicit `null`.** `null` clears a nullable field. v1 ignores it. On any other
+field, a password or a list included, `null` is a 422 before any other check.
+
+### Names
+
+- A JSON field is camelCase. An acronym is a word: `imageId`, `adDomain`,
+  `nfsLastMemberId`, `computerDn`.
+- A run-together v1 name is split at its words: `storagegroupID` is
+  `storageGroupId`, `lastcheckin` is `lastCheckin`.
+- The name changes in case and word breaks only. It is not a translation of
+  the v1 name, so a reader can map one to the other.
+- A list of ids of a related resource ends in `Ids`: `snapinIds`.
+- A path segment is the plural noun in kebab-case.
+- An enum value keeps its spelling, except in the two fields that "The values of
+  a field" names.
+- `FOG\Router\V2Name` holds the rule and the exceptions. A test pins every name
+  and fails on a new model field until its v2 name is added to the pinned list.
+
+**Plugin classes** follow the same rule and are under `/ext/`. A plugin class
+gets a typed schema from its model and its table. v2 has no untyped
+`pluginItems` object: a client reads the plugin's own resource and filters it
+(`/ext/location-associations?filter[hostId]=1`).
+
+### An action sub-resource
+
+A path under `/actions/` exists only where no resource fits. Each one is listed
+in `V2Routes::ACTIONS` with its reason, and a test compares that list with the
+route table.
+
+### How it is built
+
+- v2 is a handler layer over the services of ADR 0066. It has its own route
+  table, dispatcher, list envelope and document.
+- **The v2 path is never rewritten to a v1 path.** v1 strips its prefix, then
+  tests the rest against the public routes and the agent gate. A v2 path keeps
+  its prefix, so no v1 path test can match it. v2 has no open route.
+- **v2 has its own opener.** `RouteAuth::_openV2()` runs before any v1 path
+  test. It refuses a credential over plain HTTP, applies the rate limits, tests
+  the Bearer token and applies the role's network restriction. It calls the v1
+  methods for each. A request with no Bearer token is a 401.
+- **A session cookie is dropped, not only ignored.** On v1 a valid session skips
+  the token test, so a narrow token sent with a cookie runs with the rights of
+  the user. v2 discards the session identity before it reads the token.
+- **The API switch.** When the API is off, v1 redirects to the web interface. v2
+  answers 503 `server.unavailable`.
+- **The gates are the v1 gates.** A v2 route names the v1 route it replaces. The
+  v2 dispatcher passes that name, the class and the id to
+  `Authorization::requireApiPermission()` and then to
+  `requireApiObjectScope()`, in the order `Route::runMatches()` uses. The token
+  scopes follow from the permission. A v2 route cannot hold a weaker rule than
+  its v1 route.
+- **The class rules are the v1 rules.** The write routes come from
+  `Route::createEditClasses()` and `Route::writableClasses()`. A class that v1
+  does not create (`task`, `hostdirectory`) has no v2 create.
+- **An explicit mode.** `FOG\Router\ApiVersion` holds the version of the
+  request. `Problem::$strict` keeps its meaning: v1. A rule for every versioned
+  prefix asks `ApiVersion::typed()`, which is true on v1 and on v2:
+
+  | Reader | Rule |
+  |---|---|
+  | `Problem::build()` | 406 is a 422, `validation.*` is a 422, and an object out of scope is a 404 |
+  | `Problem::contentType()` | Always `application/problem+json` |
+  | `RouteProblem::caught()` | A database or PHP error is a 500, not a 406 |
+
+  The other readers of `Problem::$strict` stay v1-only. v2 does not reach them,
+  or converts the value before it calls the service:
+
+  | Reader | What v2 does |
+  |---|---|
+  | `RoutePrefixShim` (`_armV1`, `_v1Shape`, `_v1NormalizeBody`) | `V2Entity` types and names each value, in and out |
+  | `RouteQuery` (three date filter rules) | `V2Handler` converts each filter value first |
+  | `RouteFieldPolicy::_refuseServerOwned()` | `V2Entity` refuses a read-only field first |
+  | `RouteEntityWrite::_idempotencyBegin()`, `assertCreatable()` | The v2 dispatcher begins the key; the route table leaves the creates out |
+  | `RouteWebhooks`, `RoutePreferences`, `RouteImages`, `RouteRead::getter()` | Read by fixed resources. A v2 route that needs one names it when it is added |
+  | `Route` (four handlers), `OpenAPI::document()` | v2 has its own handlers and document |
+
+  A test lists every reader and fails on a new one.
+- **Refusals.** Sign-in, rate limit, idempotency and permission refusals leave
+  through `RouteResponse::sendResponse()`. It asks for the v2 problem body on a
+  v2 request, so no refusal has a second format. `RouteAuth::_openV2()` sets
+  `FOG-API-Stability` first, before any gate can answer. A model that prints
+  its own refusal on v1 (`Host::createImagePackage()`) throws on v2.
+- **Writes.** A `PUT` or `PATCH` holds the lock of the object from the check to
+  the answer. Only a changed field is written. A `PUT` then compares the stored
+  object with its body and writes what another writer changed in between.
+- **Metrics.** The route label of a v2 request is `v2.` and the route name, so
+  its counts are apart from v1.
+- **Read scope.** The v2 handler makes its own `ReadScope` with
+  `ReadScope::forRoute()` and the v1 route name. Only that call arms the
+  row-owner boundary (#2719), so a scope made any other way would show rows of
+  another site's hosts.
+- **Nested reads.** A service that calls `Route::getIds()`, `getList()`,
+  `getItem()` or `getCount()` uses the `ReadScope` that `Route` holds. On v2 that
+  scope never begins a route, so it holds no owner class, no expansion and no v1
+  shape. That is correct for v2: a nested read has no row-owner boundary on v1
+  either. The site boundary of a site class still applies, because it comes from
+  the acting user.
+- **The document is generated.** `V2OpenAPI` builds it from the route table,
+  the models and the column types. No v2 path or entity schema is written by
+  hand. The one exception is a computed value whose column does not say its
+  type: `V2Service::computed()` holds that field's schema. It is OpenAPI 3.1 and is served at `/api/v2/openapi`.
+
+### Operation and schema names
+
+SDK generators build their types and methods from these names, so they are part
+of the contract.
+
+- Each resource has a noun, made from its path segment: the last word made
+  singular, every word capitalized. `/mac-address-associations` is
+  `MacAddressAssociation`. A plugin class starts with `Ext`
+  (`/ext/location-associations` is `ExtLocationAssociation`), so it never takes
+  a core noun.
+- The v1 class names are not used. They have no word breaks
+  (`Macaddressassociation`), and a generator cannot find them again.
+- A schema is the noun, or the noun and `List`, `Create`, `Replace`, `Patch` or
+  `TaskStart`.
+- An `operationId` is `<Noun>_<Action>`, as in the v1 document. A generator
+  splits it at the underscore: the noun names the group of commands and the
+  action names the command. The action of an `/actions/` path is its last
+  segment (`Host_CancelTask`).
+- Every body and every enum is a named component. A field enum is
+  `<Noun><Field>`. `ProblemCode` holds the codes of `ProblemCode::all()`. The
+  list is open: a client accepts a code it does not know.
+- The document has no extension of one generator. Every `x-` key is `x-fog-`.
+- `tests/fixtures/api-v2-operations.txt` pins the core operations, so a rename
+  shows in a diff.
+
+### Not in v2
+
+See the list in the amendment above.
+
 ## Amended 2026-12-21 — `Idempotency-Key` on every state-changing POST (#3216)
 
 Section 9 gave `Idempotency-Key` to the generic create and the task create.
@@ -253,6 +732,11 @@ version and does not nest.
   nothing is written. Before, the join re-created the row, or overwrote
   another row that held the body's unique value, and answered 202 (#2929,
   scorecard row 77).
+- Approved for 1.8: Tom approved on 2026-12-22 that a create, edit or bulk
+  edit answers 400 `validation.invalid` (422 on v1) when the body names a list
+  of links the generic routes do not write, an empty or null list included
+  (#3365). Before, the routes answered 200 and wrote no link. The lists are in
+  `RouteEntityWrite::$_unwrittenLists`.
 
 ### 3. What `v1` adds over the unversioned routes
 
@@ -316,7 +800,7 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
   as an annotation, because fog-sdk reads it to build PowerShell parameter
   aliases (fog-sdk `spec/tools/Build-FogApiSpec.ps1:242`). Its description
   says it is informational.
-- **v2:** `x-fog-column` is absent. A body key that is not a property
+- **v2** (amended 2026-12-22, above)**:** `x-fog-column` is absent. A body key that is not a property
   answers 422 `validation.unknown_field`.
 - **The PHP model layer keeps both spellings.** Plugins call
   `$host->get('hostName')` in-process. That is the plugin ABI, not the
@@ -352,6 +836,9 @@ OpenAPI text claiming otherwise (`OpenAPI.php:289-292`) is wrong.
   for browser integration and verification.
 
 ### 8. The 2.0 stance
+
+Superseded 2026-12-22. See "v2 ships in the PHP server" above. The text below
+is the record of the first decision.
 
 The 2.0 server (Node.js) serves `/api/v2` natively. **It also serves
 `/api/v1` for the generic class routes and task create and cancel.** It
@@ -403,7 +890,7 @@ under the section 5 rules, the same as the unversioned routes.
   every timestamp, boolean and empty string itself, and must strip the
   DataTables keys. A generated client fails first: the document declares
   `format: date-time`, and a value with no zone is not valid RFC 3339.
-- Section 8 commits 2.0 to serve v1. The corrected shapes are the ones a
+- Section 8 committed 2.0 to serve v1 (superseded 2026-12-22). The corrected shapes are the ones a
   new server emits with no extra work. The translation layer then maps
   less. (Judgment, not measured: the 2.0 model is not sized yet.)
 
@@ -615,7 +1102,7 @@ are the fixes of #2740 and #2741.
 - **Date versions.** Need one operator who keeps every past transform.
   FOG has no such operator.
 - **`/fog/v1/` with no `api/` segment.** Shorter, but `api/` names the
-  surface, and the 2.0 server will want one prefix to proxy.
+  surface, and one prefix is easy to proxy.
 - **Deprecate the unversioned routes now.** Every existing call would
   carry a warning that its author cannot act on until v1 has been out for
   a release.
@@ -625,7 +1112,7 @@ are the fixes of #2740 and #2741.
 | Question | Provisional call |
 |---|---|
 | When do the unversioned routes get a `Deprecation` header? | ~~With the first 2.0 beta, never in 1.x~~ Answered 2026-12-21 (#3216): now, on every scheme, with no Sunset |
-| Does 2.0 serve v1? | Yes, the generic classes and task create and cancel; size it first |
+| Does 2.0 serve v1? | ~~Yes, the generic classes and task create and cancel; size it first~~ Withdrawn 2026-12-22: v2 is a PHP API version, and v1 stays beside it |
 | `info.version` 1.0.0, or start at the FOG minor (1.6.0)? | 1.0.0: the contract and the release move independently |
 | Should `servers[0]` be v1, which moves regenerated fog-sdk clients to the new status codes? | Yes. fog-sdk is for new integrations |
 | Does v2 reject unknown body keys, or only column-spelled ones? | All unknown keys, 422 |

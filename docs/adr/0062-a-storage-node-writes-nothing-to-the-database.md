@@ -65,12 +65,18 @@ and fail on a node: see "Known gaps".
 - **D3. The main server accepts a row only when the key may write it.** The
   acting set N is the node records the key is bound to.
   - The target rule, for a row about node T and the item it is about
-    (`verify`, `hashStore`, `hashForget`, `syncState`): T is in N, or a node of
-    N is the enabled master of a group that holds T, or T is the enabled master
-    of a group the item belongs to. `hashStore` and `hashForget` have no item,
-    so the third part never applies to them.
-  - `cacheNode` and `syncCycle` accept nodes of N only. `verify scheduled`
-    names nodes of N only.
+    (`verify due`, `verify repairing`, `hashStore`, `hashForget`, `syncState`):
+    T is in N, or a node of N is the enabled master of a group that holds T, or
+    T is the enabled master of a group the item belongs to and a node of N is
+    the enabled master of another group of the item. `hashStore` and
+    `hashForget` have no item, so the third part never applies to them.
+    The replicator is the one caller that reports for a node outside N. Its
+    node pass copies to the nodes of a group it masters (the second part). Its
+    group pass copies an item of its own group to the masters of the item's
+    other groups (the third part). This is the rule since 2026-12-22.
+  - `verify record`, `demote`, `clearRequested` and `scheduled` accept nodes of
+    N only: a node reads its own files (Image Verify, and the HTTPS pull).
+  - `cacheNode` and `syncCycle` accept nodes of N only.
   - A multicast session is writable when its sender node is in N, or it has no
     sender and is pinned to a node of N. A session with no sender and no pin
     is nobody's: only `mcClaim` takes it. `mcClaim` is the conditional
@@ -179,7 +185,10 @@ and fail on a node: see "Known gaps".
 A stolen node can still:
 
 - report a false verification result for its own copies;
-- write hash and sync rows for its targets (the target rule above);
+- write hash and sync rows for its targets, and mark an image copy on a target
+  as due for a check or as being repaired (the target rule above). A target is
+  a node of a group it masters, or the master of another group of an item its
+  own group holds;
 - cancel and complete its own multicast sessions;
 - bind an active task to itself, arm the boot of a task it serves, and record
   an architecture, a Secure Boot word, an iPXE product record, a mok-pending

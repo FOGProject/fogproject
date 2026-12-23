@@ -167,9 +167,9 @@ class HardwareModel extends FOGController
      * host a person pinned to the model would hold "no model, never
      * automatic". A deleted model is not a choice of "none", so the flag is
      * cleared. It runs after the delete, and only for the hosts that now hold
-     * no model: if the delete fails, no host changes. Route::deletemass() and
-     * destroy() both call this, so the REST delete and the model delete hold
-     * the same rule.
+     * no model: if the delete fails, no host changes. Route::deletemass()
+     * calls this, and the REST delete and the model destroy() both reach it
+     * (#3158), so both hold the same rule.
      *
      * It also sends the `host.updated` events of the delete (#3216). The
      * foreign key cleared hardwareModelID on every host of $clearedIDs.
@@ -233,29 +233,6 @@ class HardwareModel extends FOGController
         EntityEvents::updatedEach('host', $fields);
     }
     /**
-     * Removes the model. Its rules and bundle grants go with it, and the
-     * hosts that held it return to automatic once the delete has landed.
-     *
-     * @param string $key the key to match on
-     *
-     * @return object|bool
-     */
-    public function destroy($key = 'id')
-    {
-        HardwareModelBundleAssociation::assertModelsDeletable(
-            [(int)$this->get('id')]
-        );
-        $pinned = self::pinnedHostIDs([(int)$this->get('id')]);
-        $cleared = self::modelHostIDs([(int)$this->get('id')]);
-        $result = parent::destroy($key);
-        // FOGController::destroy() answers false for a delete that failed.
-        if (false !== $result) {
-            self::releaseHosts($pinned, $cleared);
-            self::dropOrphanRules();
-        }
-        return $result;
-    }
-    /**
      * Removes the rules and bundle grants whose model is gone.
      *
      * The hwrModelID and hmbaModelID foreign keys (ON DELETE CASCADE) remove
@@ -264,20 +241,34 @@ class HardwareModel extends FOGController
      * removes them once the model delete has landed. With the key it finds
      * nothing.
      *
+     * Only the rows of the deleted models (#3327). The sweep runs in the
+     * delete transaction, after plain reads. A sweep of the whole table
+     * locks every row, and on MariaDB 11.6+ a row that another connection
+     * changed since raises error 1020.
+     *
+     * @param array $modelIDs the ids of the deleted models
+     *
      * @return void
      */
-    public static function dropOrphanRules()
+    public static function dropOrphanRules(array $modelIDs)
     {
-        self::$DB->link()->exec(
+        $modelIDs = HardwareModelMatcher::positiveIDs($modelIDs);
+        if (!count($modelIDs)) {
+            return;
+        }
+        $marks = implode(',', array_fill(0, count($modelIDs), '?'));
+        foreach ([
             'DELETE `r` FROM `hardwareModelRules` `r` '
             . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `r`.`hwrModelID` '
-            . 'WHERE `m`.`hwmID` IS NULL'
-        );
-        // The bundle grants of a deleted model (#3178), likewise.
-        self::$DB->link()->exec(
+            . 'WHERE `r`.`hwrModelID` IN (' . $marks . ') AND `m`.`hwmID` IS NULL',
+            // The bundle grants of a deleted model (#3178), likewise.
             'DELETE `a` FROM `hardwareModelBundleAssoc` `a` '
             . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `a`.`hmbaModelID` '
-            . 'WHERE `m`.`hwmID` IS NULL'
-        );
+            . 'WHERE `a`.`hmbaModelID` IN (' . $marks . ') AND `m`.`hwmID` IS NULL'
+        ] as $sql) {
+            $q = self::$DB->link()->prepare($sql);
+            $q->execute($modelIDs);
+            $q->closeCursor();
+        }
     }
 }

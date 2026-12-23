@@ -12,6 +12,11 @@
  *  - a search finds a host by any of its host columns, also by a string that
  *    the inventory endpoint stored HTML-escaped, and counts only the found
  *    rows as filtered; a LIKE wildcard in the search is plain text;
+ *  - the Filter button (SearchBuilder) and the column boxes are applied in
+ *    SQL with the page and the filtered count (#3324), on the text as the
+ *    page shows it; a rule on a column the grid does not allow (Why no
+ *    model, a table column, a name built to break out of the identifier) is
+ *    dropped; the payload types the five host columns for the picker;
  *  - the matcher still names the reason of each row of the page;
  *  - a user bounded to a site sees only the hosts of that site in the total,
  *    the filtered count and the page, whatever the page or the search.
@@ -88,24 +93,29 @@ FogTestHarness::setStatic('Authorization', '_permCache', [
 /**
  * Asks the list as DataTables does and returns [status, body].
  */
-$ask = static function ($start = 0, $length = 25, $text = '', $col = 0, $dir = 'asc', $names = null) {
+$ask = static function ($start = 0, $length = 25, $text = '', $col = 0, $dir = 'asc', $names = null, $builder = null, $boxes = []) {
     // The columns of the grid, by data name. A test can reorder them, as a
-    // user does with a dragged column.
+    // user does with a dragged column. $boxes holds the text of a column
+    // box by data name; $builder is a SearchBuilder payload (#3324).
     $names = $names ?? ['name', 'sysman', 'sysproduct', 'sysversion', 'mbproductname', 'reason'];
-    efdRequest(
-        'hardwaremodel',
-        '',
-        [
-            'draw' => 7,
-            'start' => $start,
-            'length' => $length,
-            'search' => ['value' => $text],
-            'columns' => array_map(static function ($n) {
-                return ['data' => $n];
-            }, $names),
-            'order' => [['column' => $col, 'dir' => $dir]],
-        ]
-    );
+    $post = [
+        'draw' => 7,
+        'start' => $start,
+        'length' => $length,
+        'search' => ['value' => $text],
+        'columns' => array_map(static function ($n) use ($boxes) {
+            return [
+                'data' => $n,
+                'searchable' => 'reason' === $n ? 'false' : 'true',
+                'search' => ['value' => $boxes[$n] ?? ''],
+            ];
+        }, $names),
+        'order' => [['column' => $col, 'dir' => $dir]],
+    ];
+    if (null !== $builder) {
+        $post['searchBuilder'] = $builder;
+    }
+    efdRequest('hardwaremodel', '', $post);
     $GLOBALS['sub'] = 'list';
     $page = new HmpPage();
     try {
@@ -223,6 +233,51 @@ $t->check('search plus page: the second of two, filtered 2, got ' . json_encode(
 list($status, $body) = $ask(0, 25, 'lenovo', 3, 'desc');
 $t->check('search plus order: hosts 5 (T580) after 6 (T590) when desc, got ' . json_encode($ids($body)), [6, 5] === $ids($body));
 
+// ---- The Filter button (SearchBuilder) and the column boxes (#3324).
+$rule = static function ($data, $condition, $value) {
+    return ['origData' => $data, 'condition' => $condition, 'value' => [$value], 'type' => 'string'];
+};
+$sb = static function (array $criteria, $logic = 'AND') {
+    return ['logic' => $logic, 'criteria' => $criteria];
+};
+list($status, $body) = $ask();
+$t->check(
+    'the payload types the five host columns as strings for the Filter button, and not Why no model, got ' . json_encode($body['_searchtypes'] ?? null),
+    ['name' => 'string', 'sysman' => 'string', 'sysproduct' => 'string', 'sysversion' => 'string', 'mbproductname' => 'string']
+        === ($body['_searchtypes'] ?? null)
+);
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule('sysman', '=', 'Dell Inc.')]));
+$t->check('filter manufacturer = Dell Inc.: hosts 1, 4, filtered 2 of 6, got ' . json_encode([$ids($body), $counts($body)]), [1, 4] === $ids($body) && [6, 2] === $counts($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule('name', 'starts', 'pg-e')]));
+$t->check('filter host starts pg-e: host 5, got ' . json_encode($ids($body)), [5] === $ids($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule('sysman', '=', 'Acme&Co')]));
+$t->check('filter matches the shown text of a stored escape (Acme&Co), got ' . json_encode($ids($body)), [3] === $ids($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule('sysman', '=', 'HP'), $rule('sysproduct', 'starts', 'Lat')], 'OR'));
+$t->check('filter OR group: hosts 2, 4, filtered 2, got ' . json_encode([$ids($body), $counts($body)]), [2, 4] === $ids($body) && [6, 2] === $counts($body));
+list($status, $body) = $ask(1, 1, '', 0, 'asc', null, $sb([$rule('sysman', '=', 'Lenovo')]));
+$t->check('filter plus page: the second of two, filtered 2, got ' . json_encode([$ids($body), $counts($body)]), [6] === $ids($body) && [6, 2] === $counts($body));
+list($status, $body) = $ask(0, 25, 'dell', 0, 'asc', null, $sb([$rule('sysproduct', '=', 'Latitude')]));
+$t->check('filter AND the search: host 4, filtered 1, got ' . json_encode([$ids($body), $counts($body)]), [4] === $ids($body) && [6, 1] === $counts($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule('sysman', 'contains', '%')]));
+$t->check('filter value % is plain text, got ' . json_encode([$ids($body), $counts($body)]), [] === $ids($body) && [6, 0] === $counts($body));
+// A rule on a column the grid does not allow is dropped: Why no model (the
+// matcher computes it), a table column the grid does not show, and a name
+// built to break out of the identifier. The valid rule beside them still
+// applies.
+foreach (['reason', 'hostID', 'iSysman', 'name` OR 1=1 OR `x'] as $bad) {
+    list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule($bad, '=', 'x')]));
+    $t->check(
+        'filter on unknown column ' . json_encode($bad) . ' is ignored: 200, all 6, got ' . json_encode([$status, $ids($body), $counts($body)]),
+        200 === $status && [1, 2, 3, 4, 5, 6] === $ids($body) && [6, 6] === $counts($body)
+    );
+}
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule('hostID', '=', '1'), $rule('sysman', '=', 'HP')]));
+$t->check('an unknown column beside a valid rule: only the valid rule applies, host 2, got ' . json_encode($ids($body)), [2] === $ids($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, null, ['sysman' => 'lenovo']);
+$t->check('column box manufacturer lenovo: hosts 5, 6, filtered 2, got ' . json_encode([$ids($body), $counts($body)]), [5, 6] === $ids($body) && [6, 2] === $counts($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, null, ['reason' => 'x']);
+$t->check('column box on Why no model is ignored, got ' . json_encode($counts($body)), [6, 6] === $counts($body));
+
 // ---- A user bounded to site 10: hosts 1, 2, 3 and 6 only.
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(2));
 
@@ -239,5 +294,11 @@ list($status, $body) = $ask(0, 25, '', 1, 'desc');
 $t->check('scoped order manufacturer desc: hosts 6, 2, 1, 3, got ' . json_encode($ids($body)), [6, 2, 1, 3] === $ids($body));
 list($status, $body) = $ask(0, -1);
 $t->check('scoped length -1: only the four hosts of the site, got ' . json_encode($ids($body)), [1, 2, 3, 6] === $ids($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule('sysman', '=', 'Dell Inc.')]));
+$t->check('scoped filter Dell Inc.: host 1 only (host 4 is site 11), got ' . json_encode([$ids($body), $counts($body)]), [1] === $ids($body) && [4, 1] === $counts($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, $sb([$rule('name', '=', 'pg-echo'), $rule('sysman', '=', 'HP')], 'OR'));
+$t->check('scoped filter OR with an out-of-scope host: host 2 only, got ' . json_encode([$ids($body), $counts($body)]), [2] === $ids($body) && [4, 1] === $counts($body));
+list($status, $body) = $ask(0, 25, '', 0, 'asc', null, null, ['sysproduct' => 'latitude']);
+$t->check('scoped column box for an out-of-scope host: nothing, got ' . json_encode([$ids($body), $counts($body)]), [] === $ids($body) && [4, 0] === $counts($body));
 
 $t->finish();

@@ -44,6 +44,13 @@ class Scenario
     public static $files = [];
     public static $dir = '';
     public static $out = [];
+    // The remote-master pass (#3259): the master node ids, the node records
+    // by id, the item ids of each group by group id (itemIDs when a group
+    // has none), and the item ids whose remote read throws.
+    public static $masterIDs = [];
+    public static $remoteNodes = [];
+    public static $groupItems = [];
+    public static $throwFor = [];
 }
 
 /**
@@ -77,11 +84,11 @@ class Route
      */
     public static function getIds($class, $find = [], $field = '')
     {
-        // The remote-master pass asks for the master node ids. This
+        // The remote-master pass asks for the master node ids. The default
         // transcript has no remote master, so it answers none and logs
         // nothing: the item transcript stays what it was.
         if ('storagenode' === $class) {
-            return [];
+            return Scenario::$masterIDs;
         }
         Scenario::$out[] = sprintf(
             '[getIds %s field=%s find=%s]',
@@ -89,6 +96,13 @@ class Route
             $field === '' ? '-' : $field,
             json_encode($find)
         );
+        if (Scenario::$groupItems) {
+            // The association lookup names a group; the item lookup after it
+            // names the ids that lookup answered.
+            return isset($find['storagegroupID'])
+                ? Scenario::$groupItems[$find['storagegroupID']]
+                : $find['id'];
+        }
         return Scenario::$itemIDs;
     }
     /**
@@ -103,7 +117,8 @@ class Route
     {
         Scenario::$out[] = sprintf('[getList %s]', $class);
         $rows = [];
-        foreach (Scenario::$itemIDs as $id) {
+        $ids = Scenario::$groupItems ? $find['id'] : Scenario::$itemIDs;
+        foreach ($ids as $id) {
             $rows[] = (object)[
                 'id' => $id,
                 'name' => 'item' . $id,
@@ -118,37 +133,20 @@ class Route
 }
 
 /**
- * Stands in for the newest-copy rules of an image (#2961). With no scenario
- * state every item's source is the group asked, and no item is flagged, so
- * the transcript is the one before the rules existed. The SQL runs in
- * tests/image-source-db.test.php.
+ * Stands in for the source rule of an image (#2961). It gives the scenario's
+ * list. The SQL runs in tests/primary-group-read-only-db.test.php.
  */
 class ImageSourceStub
 {
-    /** @var int[] Image ids whose source is another group. */
-    public static $elsewhere = [];
-    /** @var int[] Image ids flagged in this group. */
-    public static $flagged = [];
-
-    /**
-     * @param int $groupID The group.
-     * @param int $imageID The image.
-     *
-     * @return bool
-     */
-    public static function isSource($groupID, $imageID)
-    {
-        return !in_array($imageID, self::$elsewhere, true);
-    }
-
     /**
      * @param int $groupID The group.
      *
      * @return int[]
      */
-    public static function flaggedImageIDs($groupID)
+    public static function sourceImageIDs($groupID)
     {
-        return self::$flagged;
+        Scenario::$out[] = sprintf('[sourceImageIDs %d]', $groupID);
+        return Scenario::$groupItems[$groupID] ?? Scenario::$itemIDs;
     }
 }
 class_alias(ImageSourceStub::class, 'FOG\\Util\\ImageSource');
@@ -223,6 +221,76 @@ class Image extends ModelStub
  */
 class Snapin extends ModelStub
 {
+    /**
+     * Gives the scenario's list.
+     *
+     * @param int $groupID The group.
+     *
+     * @return int[]
+     */
+    public static function primarySnapinIDs($groupID)
+    {
+        Scenario::$out[] = sprintf('[primarySnapinIDs %d]', $groupID);
+        return Scenario::$groupItems[$groupID] ?? Scenario::$itemIDs;
+    }
+}
+
+/**
+ * Stands in for the model of a remote master node.
+ */
+class RemoteNodeStub
+{
+    private $_id = 0;
+    /**
+     * Builds the stub.
+     *
+     * @param int $id The node.
+     */
+    public function __construct($id)
+    {
+        $this->_id = (int)$id;
+    }
+    /**
+     * A field of the scenario's node record.
+     *
+     * @param string $key The field.
+     *
+     * @return mixed
+     */
+    public function get($key)
+    {
+        return Scenario::$remoteNodes[$this->_id][$key];
+    }
+    /**
+     * Always connects.
+     *
+     * @param object $ssh The connection.
+     *
+     * @return bool
+     */
+    public function sftpConnect($ssh)
+    {
+        return true;
+    }
+}
+// Aliased by name, as ImageSource is above: a flat FOG\StorageNode would
+// collide with the other harnesses' stubs under PHPStan.
+class_alias(RemoteNodeStub::class, 'FOG\\Items\\StorageNode');
+
+/**
+ * Stands in for the shared SFTP connection.
+ */
+class SshStub
+{
+    /**
+     * Records the disconnect.
+     *
+     * @return void
+     */
+    public function disconnect()
+    {
+        Scenario::$out[] = '[disconnect]';
+    }
 }
 
 /**
@@ -230,6 +298,7 @@ class Snapin extends ModelStub
  */
 abstract class FOGService
 {
+    public static $FOGSSH;
     public static $sleeptime = '';
     public static $logpath = '/var/log/fogcustom/';
     public static $log = '';
@@ -240,6 +309,26 @@ abstract class FOGService
      */
     public function __construct()
     {
+        self::$FOGSSH = new SshStub();
+    }
+    /**
+     * The stub host has no addresses to read.
+     *
+     * @return void
+     */
+    protected static function getIPAddress()
+    {
+    }
+    /**
+     * No remote master of a scenario is this machine.
+     *
+     * @param int $id The node.
+     *
+     * @return bool
+     */
+    protected static function isLocalNode($id)
+    {
+        return false;
     }
     /**
      * Returns fixture settings.
@@ -359,6 +448,32 @@ if (is_readable($dir . '/' . $class . '.php')) {
     require_once $dir . '/' . strtolower($class) . '.class.php';
 }
 
+if ('SnapinHash' === $class) {
+    /**
+     * SnapinHash with the remote read replaced by a record of the call, so a
+     * scenario with a remote master shows which items the pass hands on.
+     */
+    class RemoteReadSpy extends \FOG\Service\SnapinHash
+    {
+        /**
+         * Records the call, and throws for the scenario's ids.
+         *
+         * @param object $ssh         The connection.
+         * @param object $StorageNode The remote master node.
+         * @param object $item        The item row.
+         *
+         * @return void
+         */
+        protected function updateItemRemote($ssh, $StorageNode, $item)
+        {
+            Scenario::$out[] = sprintf('[updateItemRemote #%d]', $item->id);
+            if (in_array($item->id, Scenario::$throwFor, true)) {
+                throw new \Exception('read failed');
+            }
+        }
+    }
+}
+
 // One file that is really there and one that is not. The missing one is the
 // whole point: SnapinHash used to hash_file() it, get false, and save false.
 $tmp = sys_get_temp_dir() . '/fog-scanner-' . getmypid();
@@ -382,9 +497,9 @@ $scenarios = [
     ]
 ];
 
-// A fourth argument, a JSON scenario, runs that one scenario only. The
-// newest-copy test (tests/image-size-newest-copy.test.php) uses it; the
-// default transcript above is unchanged.
+// A fourth argument, a JSON scenario, runs that one scenario only
+// (tests/snapin-hash-remote-master.test.php). The default transcript above is
+// unchanged.
 if (isset($argv[3])) {
     $scenarios = ['custom' => json_decode($argv[3], true)];
 }
@@ -395,13 +510,11 @@ foreach ($scenarios as $name => $state) {
     Scenario::$itemIDs = [];
     Scenario::$files = [];
     Scenario::$out = [];
-    ImageSourceStub::$elsewhere = [];
-    ImageSourceStub::$flagged = [];
+    Scenario::$masterIDs = [];
+    Scenario::$remoteNodes = [];
+    Scenario::$groupItems = [];
+    Scenario::$throwFor = [];
     foreach ($state as $key => $value) {
-        if ('elsewhere' === $key || 'flagged' === $key) {
-            ImageSourceStub::${$key} = $value;
-            continue;
-        }
         Scenario::${$key} = $value;
     }
     // Bucketed first, flat as the fallback: Move 2 put the daemons in
@@ -410,6 +523,9 @@ foreach ($scenarios as $name => $state) {
     $fqcn = 'FOG\\Service\\' . $class;
     if (!class_exists($fqcn, false)) {
         $fqcn = __NAMESPACE__ . '\\' . $class;
+    }
+    if (isset($state['masterIDs'])) {
+        $fqcn = RemoteReadSpy::class;
     }
     $svc = new $fqcn();
     printf("=== %s :: %s ===\n", $class, $name);

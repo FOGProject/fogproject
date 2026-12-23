@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DuplicateKey;
@@ -139,6 +140,72 @@ class MulticastSession extends FOGController
     public function getTaskState()
     {
         return new TaskState($this->get('stateID'));
+    }
+    /**
+     * The host of every task a session ever had.
+     *
+     * Read with plain SQL. A scoped read would leave out another site's
+     * task, and the callers decide by the hosts they are given.
+     *
+     * @param int $sessionID The session.
+     *
+     * @return int[]|null The host ids, or null when the read failed.
+     */
+    public static function taskHostIDs(int $sessionID): ?array
+    {
+        $res = self::$DB->query(
+            'SELECT DISTINCT `taskHostID` AS `hid` FROM `tasks` '
+            . 'WHERE `taskMulticastSessionID` = :ms OR `taskID` IN ('
+            . 'SELECT `tID` FROM `multicastSessionsAssoc` WHERE `msID` = :ms2)',
+            [],
+            ['ms' => $sessionID, 'ms2' => $sessionID]
+        );
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : false;
+        if (!is_array($rows)) {
+            return null;
+        }
+        return array_values(array_filter(array_map('intval', array_column($rows, 'hid'))));
+    }
+    /**
+     * The sessions a host may join without being asked to.
+     *
+     * A multicast task joins a waiting session of its image by itself
+     * (Host::reuseSessionFilter()). A user who is limited to sites manages a
+     * session only when every host in it is in their sites
+     * (BootPin::requireSession()). So a host of another site would take the
+     * session away from the users who started it, whoever added the host.
+     *
+     * When sites are in use, every host of the session must be in the same
+     * sites as this one. The hosts decide, not the acting user: the scheduler
+     * has none. A session with no host was made to be joined by name or by
+     * PIN, and nothing says whose it is, so no host joins it by itself.
+     *
+     * @param array $sessions The sessions, as Route::getList() answers them.
+     * @param int   $hostID   The host that needs one.
+     *
+     * @return array
+     */
+    public static function joinableBySite(array $sessions, int $hostID): array
+    {
+        $sessions = array_filter($sessions);
+        if (!$sessions || !SiteScope::sitesInUse()) {
+            return $sessions;
+        }
+        return array_filter(
+            $sessions,
+            static function ($session) use ($hostID) {
+                $hosts = self::taskHostIDs((int)$session->id);
+                // No host, or a read that failed: not joined. A session of
+                // its own is always correct.
+                $sites = $hosts
+                    ? SiteScope::sitesOfHosts(array_merge($hosts, [$hostID]))
+                    : null;
+                return null !== $sites
+                    && 1 === count(array_unique(array_map('json_encode', $sites)));
+            }
+        );
     }
     /**
      * The states in which a session is considered to be occupying capacity.
@@ -993,6 +1060,10 @@ class MulticastSession extends FOGController
      * second GET_LOCK() on the connection, because MySQL before 5.7.5 and
      * MariaDB before 10.0.2 release the first lock when it does.
      *
+     * The U-Boot boot files that $fn changes are written after the lock is
+     * released, also when $fn throws. A slow TFTP server would otherwise keep
+     * the lock, and the next session create would answer 503 (#3413).
+     *
      * @param callable $fn The work. Its return value is returned.
      *
      * @throws \Exception With code PORT_LOCK_BUSY when no lock came in time.
@@ -1030,6 +1101,7 @@ class MulticastSession extends FOGController
                 self::PORT_LOCK_BUSY
             );
         }
+        UbootTftpSync::hold();
         try {
             return $fn();
         } finally {
@@ -1041,6 +1113,7 @@ class MulticastSession extends FOGController
                 // The lock goes with the connection.
                 unset($e);
             }
+            UbootTftpSync::release();
         }
     }
     /**
@@ -1368,7 +1441,8 @@ class MulticastSession extends FOGController
      * still holds the start, up to --max-wait.
      *
      * @throws \Exception 404 for no such session, 409 when the session has
-     *                    started, is not active, or no host has joined.
+     *                    started, is not active, or no host has joined, 500
+     *                    when a task could not be canceled.
      *
      * @return int How many tasks were canceled.
      */
@@ -1434,8 +1508,13 @@ class MulticastSession extends FOGController
             }
             $unarrived[] = $queuedID;
         }
-        if (count($unarrived)) {
-            (new TaskManager())->cancel($unarrived);
+        // Before sessclients is lowered, so the session does not start with a
+        // task that is still active.
+        if (count($unarrived) && !(new TaskManager())->cancel($unarrived)) {
+            throw new \Exception(
+                _('The cancel did not finish. Try again.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
         }
         // A session joined by name expects machines that have no task, so
         // the cancel above did not lower sessclients far enough. Written
@@ -1644,8 +1723,8 @@ class MulticastSession extends FOGController
      * The acting user's change of Shutdown after deploy for a session.
      *
      * The checks of startnowPost(), kept with the work so a test can drive
-     * them: a session outside the user's site scope is not found, and the
-     * user must be allowed to start multicast tasks (#2286).
+     * them: a session with a host outside the user's sites is not found,
+     * and the user must be allowed to start multicast tasks (#2286).
      *
      * @param int  $sessionID The session.
      * @param bool $shutdown  Shut the hosts down after the deploy.
@@ -1656,12 +1735,7 @@ class MulticastSession extends FOGController
      */
     public static function changeShutdown(int $sessionID, bool $shutdown): int
     {
-        if (!BootPin::sessionInScope($sessionID)) {
-            throw new \Exception(
-                _('No such multicast session.'),
-                HTTPResponseCodes::HTTP_NOT_FOUND
-            );
-        }
+        BootPin::requireSession($sessionID);
         Authorization::assertTaskType(
             TaskType::MULTICAST,
             'multicastsession',
@@ -1971,7 +2045,9 @@ class MulticastSession extends FOGController
     /**
      * Cancels this particular session.
      *
-     * @return bool|object What save() returns: false on a failed save.
+     * @return bool|object What save() returns: false on a failed save. False
+     *                     too when a task could not be ended: the session is
+     *                     then left open.
      */
     public function cancel()
     {
@@ -1981,25 +2057,24 @@ class MulticastSession extends FOGController
             $find,
             'taskID'
         );
-        (new TaskManager())->update(
-            ['id' => $taskIDs],
-            '',
-            [
-                'stateID' => self::getCancelledState(),
-                'stateChangedTime' => self::niceDate()->format('Y-m-d H:i:s')
-            ]
-        );
+        // A session whose tasks could not be canceled stays open (#3409).
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
+            return false;
+        }
         Route::deletemass(
             'multicastsessionassociation',
             ['msID' => $this->get('id')]
         );
         $this->_rereadShutdown();
-        return $this
+        $saved = $this
             ->set('stateID', self::getCancelledState())
             ->set('name', '')
             ->set('clients', 0)
             ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
             ->save();
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
     /**
      * Completes this particular session.
@@ -2018,13 +2093,16 @@ class MulticastSession extends FOGController
      *
      * @param bool $awaitCheckout leave received tasks for the client.
      *
-     * @return bool|object What save() returns: false on a failed save.
+     * @return bool|object What save() returns: false on a failed save. False
+     *                     too when a task could not be ended: the session is
+     *                     then left open.
      */
     public function complete($awaitCheckout = false)
     {
         $taskIDs = $this->getAssociatedTaskIDs();
         $awaiting = [];
-        $now = self::niceDate()->format('Y-m-d H:i:s');
+        $ended = true;
+        $fileHosts = [];
         // An association row is not proof the host ever received anything.
         // A task that never even checked in was never on the wire, so
         // completing it reports a deployment that did not happen.
@@ -2064,25 +2142,21 @@ class MulticastSession extends FOGController
                     ]
                 );
             } elseif (count($received)) {
-                (new TaskManager())->update(
-                    ['id' => $received],
-                    '',
-                    [
-                        'stateID' => self::getCompleteState(),
-                        'stateChangedTime' => $now
-                    ]
+                // Only a live task moves: one that already ended keeps its
+                // state (#3409).
+                $ended = (new TaskManager())->completeTaskRows(
+                    $received,
+                    $fileHosts
                 );
             }
-            if (count($neverStarted)) {
-                (new TaskManager())->update(
-                    ['id' => $neverStarted],
-                    '',
-                    [
-                        'stateID' => self::getCancelledState(),
-                        'stateChangedTime' => $now
-                    ]
-                );
-            }
+            $ended = (new TaskManager())->cancelTaskRows(
+                $neverStarted,
+                $fileHosts
+            ) && $ended;
+        }
+        if (!$ended) {
+            UbootTftpSync::removeMany($fileHosts);
+            return false;
         }
         $find = ['msID' => $this->get('id')];
         if (count($awaiting)) {
@@ -2092,11 +2166,13 @@ class MulticastSession extends FOGController
             Route::deletemass('multicastsessionassociation', $find);
         }
         $this->_rereadShutdown();
-        return $this
+        $saved = $this
             ->set('stateID', self::getCompleteState())
             ->set('name', '')
             ->set('clients', 0)
             ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
             ->save();
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
 }

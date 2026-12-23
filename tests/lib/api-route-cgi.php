@@ -80,7 +80,16 @@ class ApiRouteSlowPdo extends \PDO
                 $raced = true;
                 if ('1' === (string)getenv('SNAP_RACE_OWN_CONN')) {
                     $rival = new \PDO(...$this->_connArgs);
-                    $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                    $rival->exec('SET SESSION innodb_lock_wait_timeout = 2');
+                    try {
+                        $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                    } catch (\PDOException $e) {
+                        // The request holds the row in a transaction, so the
+                        // rival cannot write between: it comes after.
+                        if (1205 !== (int)($e->errorInfo[1] ?? 0)) {
+                            throw $e;
+                        }
+                    }
                 } else {
                     $this->exec((string)getenv('SNAP_RACE_SQL'));
                 }
@@ -157,7 +166,8 @@ function apiRouteChild()
     $userRow['uName'] = 'snapshot';
     $userRow['uAllowAPI'] = 1;
     $userRow['uAPIToken'] = 'sha256:' . hash('sha256', 'usertoken');
-    // SNAP_ROLE_ROW=1: a role 1 exists, for the role edit cases.
+    // SNAP_ROLE_ROW=1: a role 1, a user 1 and a user group 1 exist, for the
+    // role edit cases.
     $roleVars = \FOG\Base\FOGCore::getClass('Role', '', true);
     $roleRow = [];
     foreach ($roleVars['databaseFields'] as $column) {
@@ -166,6 +176,9 @@ function apiRouteChild()
     $roleRow['rID'] = 1;
     $roleRow['rName'] = 'before';
     $withRoleRow = '1' === (string)getenv('SNAP_ROLE_ROW');
+    $groupVars = \FOG\Base\FOGCore::getClass('UserGroup', '', true);
+    $groupRow = ['ugID' => 1, 'ugName' => 'before']
+        + array_fill_keys(array_values($groupVars['databaseFields']), '');
     $osVars = \FOG\Base\FOGCore::getClass('OS', '', true);
     $osRow = [];
     foreach ($osVars['databaseFields'] as $column) {
@@ -187,7 +200,7 @@ function apiRouteChild()
         // the node answers (StorageNode::loadOnline()).
         FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
     }
-    $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $roleRow, $withRoleRow, $apiEnabled, $webroot) {
+    $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $roleRow, $groupRow, $withRoleRow, $apiEnabled, $webroot) {
         if (false !== strpos($sql, 'globalSettings')) {
             return [
                 ['settingKey' => 'FOG_API_ENABLED', 'settingValue' => $apiEnabled],
@@ -204,6 +217,14 @@ function apiRouteChild()
         }
         if ($withRoleRow && false !== strpos($sql, '`roles`') && false !== strpos($sql, 'WHERE `rID`')) {
             return $roleRow;
+        }
+        if ($withRoleRow) {
+            if (false !== strpos($sql, 'WHERE `uId`')) {
+                return $userRow;
+            }
+            if (false !== strpos($sql, 'WHERE `ugID`')) {
+                return $groupRow;
+            }
         }
 
         return null;

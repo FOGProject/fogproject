@@ -14,7 +14,6 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
-use FOG\Router\Route;
 use FOG\Util\FOGCron;
 use FOG\Util\ImagingEngine;
 use FOG\Util\Timer;
@@ -30,6 +29,10 @@ use FOG\Util\Timer;
  */
 class ScheduledTask extends FOGController
 {
+    /**
+     * The schedule types: S is once (delayed), C is cron.
+     */
+    const TYPES = ['S', 'C'];
     /**
      * The scheduled task table.
      *
@@ -120,21 +123,25 @@ class ScheduledTask extends FOGController
         if (!$type->isImagingTask() && !$type->isMulticast()) {
             return parent::save();
         }
-        $imageID = (int)$this->get('imageID');
-        if ($imageID > 0) {
-            ImagingEngine::assertAllowed(new Image($imageID), $type->isMulticast());
-        }
-        if ($imageID < 1 || $type->isCapture()) {
-            if ($this->isGroupBased()) {
-                $hosts = (array)$this->getGroup()->get('hosts');
-                if ($hosts) {
-                    $imageID = self::minId(Route::getIds('host', ['id' => $hosts], 'imageID'));
-                    ImagingEngine::assertAllowed(new Image($imageID), $type->isMulticast());
-                }
-            } else {
-                $imageID = (int)$this->getHost()->get('imageID');
-                ImagingEngine::assertAllowed(new Image($imageID), $type->isMulticast());
-            }
+        // The task the schedule creates must pass the creation rule (#3029
+        // U5): a WIM image needs a registered host. Judge the image the
+        // scheduler's task will carry: a group deploy takes the picked
+        // image (Group::createImagePackage()); a host task and a group
+        // capture take each host's own image.
+        if ($this->isGroupBased()) {
+            Group::assertTaskImagesAllowed(
+                array_map('intval', (array)$this->getGroup()->get('hosts')),
+                $type,
+                $type->isDeploy() ? (int)$this->get('imageID') : 0
+            );
+        } else {
+            $Host = $this->getHost();
+            ImagingEngine::assertTaskAllowed(
+                new Image((int)$Host->get('imageID')),
+                (int)$type->get('id'),
+                (bool)$type->isMulticast(),
+                $Host->isValid() && !$Host->get('pending')
+            );
         }
         return parent::save();
     }

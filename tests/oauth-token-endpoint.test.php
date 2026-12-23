@@ -723,7 +723,7 @@ if ('' === $python || '' === $curl) {
 } else {
     $pipes = [];
     $bridge = proc_open(
-        [$python, __DIR__ . '/lib/oauth-cgi-bridge.py', __FILE__, $db],
+        array_merge([$python, __DIR__ . '/lib/oauth-cgi-bridge.py', __FILE__, $db], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,

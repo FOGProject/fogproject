@@ -259,7 +259,7 @@ if ($unresolved) {
 
 /*
  * ------------------------------------------------------------------
- * 4. Route instantiates its entities through Route::_newEntity().
+ * 4. Route instantiates its entities through RouteRead::_newEntity().
  *
  * The router binds `:class` from a URL segment matched against
  * $validClasses, so a bare lowercase name reaches indiv(), edit(), task(),
@@ -290,7 +290,7 @@ foreach (fogRouteFiles() as $routeFile) {
             if (preg_match('/^\s*(?:public|protected|private)\s.*function\s/', $routeLines[$j])) {
                 break;
             }
-            if (preg_match('/\$' . $var . '\s*=\s*(new\s|(?:self|Route)::_newEntity\()/', $routeLines[$j])) {
+            if (preg_match('/\$' . $var . '\s*=\s*(new\s|(?:self|RouteRead)::_newEntity\()/', $routeLines[$j])) {
                 $origin = 'object';
                 break;
             }
@@ -299,7 +299,7 @@ foreach (fogRouteFiles() as $routeFile) {
             $fails[] = sprintf(
                 '%s:%d instantiates $%s directly from the bare '
                 . 'route name. Bare names resolve only through the compatibility '
-                . 'alias -- use self::_newEntity($%s[, $id])',
+                . 'alias -- use RouteRead::_newEntity($%s[, $id])',
                 $routeRel,
                 $i + 1,
                 $var,

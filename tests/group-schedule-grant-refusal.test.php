@@ -52,6 +52,7 @@ use FOG\Pages\GroupManagement;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 
@@ -83,6 +84,31 @@ function installResponder($db, array &$world, array &$calls)
 {
     $db->responder = function ($sql, $params) use (&$calls, &$world) {
         $calls[] = [preg_replace('/\s+/', ' ', trim($sql)), $params];
+        // The check that each id a body names has a row (#3392): every one
+        // does here.
+        if (false !== strpos($sql, 'IN (:ref_0')) {
+            return array_values($params);
+        }
+        // A bulk update's row query: every scheduled task it names, and every
+        // named group the site holds that is not deleted.
+        $ids = fogFakeJoinIds($sql, $params, 'scheduledTasks', 'stID');
+        if (null !== $ids) {
+            return array_map(function ($id) {
+                return ['stID' => $id];
+            }, $ids);
+        }
+        $ids = fogFakeJoinIds($sql, $params, 'groups', 'groupID');
+        if (null !== $ids) {
+            $held = array_diff(
+                array_intersect($ids, [1, 2, 3, 9, 10]),
+                $world['groupMissing'] ?? []
+            );
+            $out = [];
+            foreach ($held as $id) {
+                $out[] = ['groupID' => $id];
+            }
+            return $out;
+        }
         // The host list's group names (not the group itself). Before the
         // scope answers: its own scope clause carries AS `oid`.
         if (0 === strpos($sql, 'SELECT `groupID`,`groupName` FROM `groups`')) {
@@ -113,8 +139,8 @@ function installResponder($db, array &$world, array &$calls)
         if (false !== strpos($sql, 'FROM `siteUserMembers` WHERE')) {
             return [['siteID' => 7]];
         }
-        // The site's groups are 1, 2, 3, 9 and 10 (the fake PDO lists three
-        // default groups, 1 to 3, for a join); its hosts are $world[members].
+        // The site's groups are 1, 2, 3, 9 and 10 (a join body names groups
+        // 1 to 3); its hosts are $world[members].
         $scopeIDs = false !== strpos($sql, 'siteGroupMembers')
             ? [1, 2, 3, 9, 10]
             : $world['members'];
@@ -338,7 +364,7 @@ function restCall($call, $cls, $id, $method, array $body, array $world = [])
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'gsgr-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -1084,7 +1110,7 @@ $t->check(
 
 // --- caller: REST PUT /group/join ------------------------------------------
 
-// The fake PDO lists three groups (1 to 3) for a join. Group 1 is all in
+// The body names three groups (1 to 3). Group 1 is all in
 // scope, group 2 is mixed. The grant is refused for group 2 and must not
 // have been written for group 1 first.
 list($line, $writes) = restCall(

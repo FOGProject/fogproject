@@ -1162,6 +1162,7 @@ resolvedfoggitpath="${FOG_git_path}"
 #clearScreen
 if [[ -z $* || $* != +(-h|-?|--help|--uninstall) ]]; then
     echo > "$workingdir/error_logs/foginstall.log"
+    _scrubLoggedPasswords "$workingdir"/error_logs/*.log
     exec &> >(tee -a "$workingdir/error_logs/foginstall.log")
 fi
 displayBanner
@@ -1903,6 +1904,11 @@ while [[ -z $blGo ]]; do
                     # never loads there and the task is pointed back at the
                     # image's primary group (forum 18301).
                     downloadplugins
+                    # A running service keeps the code it started with, and
+                    # startInitScript leaves a running service alone. A full
+                    # server stops them in configureMySql; a node has no such
+                    # step, so they stop here, before the web root changes.
+                    stopInitScript
                     configureMinHttpd
                     # GH-1580: configureMinHttpd calls configureHttpd, so the
                     # rm -rf $webdirdest applies to a storage node as well --
@@ -1933,6 +1939,7 @@ while [[ -z $blGo ]]; do
                     installInitScript
                     installFOGServices
                     configureFOGService
+                    suspendManagedStoragePoolExports
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -1961,6 +1968,7 @@ while [[ -z $blGo ]]; do
                     # instead of registering a duplicate.
                     updateStorageNodeAddress
                     registerStorageNode
+                    configureAdditionalStoragePools
                     updateStorageNodeCredentials
                     # AFTER registration: the master only issues to a node it
                     # already knows, and this is the first point on a node's
@@ -2004,7 +2012,8 @@ while [[ -z $blGo ]]; do
                     echo "   IP Address:          ${NET_fog_server_ip}"
                     echo "   Interface:           ${NET_interface}"
                     echo "   Management Username: ${SVC_user}"
-                    echo "   Management Password: ${SVC_password}"
+                    _showPasswordLine "   Management Password: ${SVC_password}" \
+                        "   Management Password: see SVC_password in ${fogpriorconfig}"
                     echo
                     _reportWebCertificateSpki "${NET_hostname:-$NET_fog_server_ip}"
                     echo
@@ -2182,6 +2191,7 @@ while [[ -z $blGo ]]; do
                     configureUDPCast
                     installInitScript
                     configureFOGService
+                    suspendManagedStoragePoolExports
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -2200,6 +2210,7 @@ while [[ -z $blGo ]]; do
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    configureAdditionalStoragePools
                     # Master only: the scripts FOS runs as root live on the
                     # FOG server, never on a share. The folder is made after
                     # configureHttpd (the web user and the web root exist)

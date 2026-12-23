@@ -72,7 +72,7 @@ Schema::$namedFile = null;
 $sink = new NamedErrorSink();
 $exec = namedExecutor($sink);
 foreach (Schema::namedSteps() as $step) {
-    if (in_array($step['id'], ['gh2914-winpe-media', 'gh2914-pxemenu-winpe'], true)) {
+    if (in_array($step['id'], ['gh2914-winpe-media', 'gh2914-pxemenu-winpe', 'gh3029-winpe-wim-imaging'], true)) {
         FOG\Db\DatabaseManager::forgetTableColumns();
         $statements = $step['run']();
         foreach ($statements as $statement) {

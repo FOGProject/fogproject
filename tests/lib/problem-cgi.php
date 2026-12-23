@@ -25,6 +25,41 @@ function problemCgiBinary()
 }
 
 /**
+ * The options that let php-cgi children share compiled source on disk.
+ *
+ * Each request is a new process, and compiling FOG is most of its CPU time.
+ * opcache checks the time stamp of every file it reuses and does not store a
+ * file changed in the last two seconds, so an edit is always seen. With no
+ * opcache extension the options do nothing.
+ *
+ * @return string[]
+ */
+function problemCgiCacheOptions()
+{
+    $dir = sys_get_temp_dir() . '/fog-test-opcache-' . getmyuid();
+    if (function_exists('posix_geteuid')) {
+        $dir = sys_get_temp_dir() . '/fog-test-opcache-' . posix_geteuid();
+    }
+    // Two tests can both create it. Never one that another user made.
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0700);
+    }
+    clearstatcache();
+    if (!is_dir($dir) || is_link($dir) || !is_writable($dir)
+        || (function_exists('posix_geteuid') && fileowner($dir) !== posix_geteuid())
+    ) {
+        return [];
+    }
+    return [
+        '-d', 'opcache.enable=1',
+        '-d', 'opcache.file_cache=' . $dir,
+        '-d', 'opcache.file_cache_only=1',
+        '-d', 'opcache.validate_timestamps=1',
+        '-d', 'opcache.file_update_protection=2',
+    ];
+}
+
+/**
  * Runs one case of a test file in a php-cgi child.
  *
  * @param string $script The test file, which must run the case when it is
@@ -56,7 +91,7 @@ function problemCgi($script, $case, array $env = [], $body = '')
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'pcgi-err-');
     $proc = proc_open(
-        [problemCgiBinary(), '-q', '-d', 'error_log=' . $log, '-d', 'log_errors=1', '-d', 'display_errors=0'],
+        array_merge([problemCgiBinary(), '-q', '-d', 'error_log=' . $log, '-d', 'log_errors=1', '-d', 'display_errors=0'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

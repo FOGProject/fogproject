@@ -136,15 +136,16 @@ class ImageVerificationManager extends FOGManagerController
      * @param int $imageID The image.
      * @param int $nodeID  The storage node.
      *
-     * @return array|null state, generation, repairAt (null when no repair
+     * @return array|null state, generation, requested (0, or a constant of
+     *                    ImageIntegrity), lastSuccessGeneration, repairAt (null when no repair
      *                    window was opened) and repairAttempts; null when
      *                    there is no row
      */
     public function currentRow($imageID, $nodeID)
     {
         $st = self::$DB->link()->prepare(
-            'SELECT `ivState`, `ivGeneration`, `ivRepairAt`,'
-            . ' `ivRepairAttempts`'
+            'SELECT `ivState`, `ivGeneration`, `ivRequested`, `ivRepairAt`,'
+            . ' `ivRepairAttempts`, `ivLastSuccessGeneration`'
             . ' FROM `imageVerifications`'
             . ' WHERE `ivImageID` = ? AND `ivNodeID` = ?'
         );
@@ -156,6 +157,8 @@ class ImageVerificationManager extends FOGManagerController
         return [
             'state' => (string)$row['ivState'],
             'generation' => (int)$row['ivGeneration'],
+            'requested' => (int)$row['ivRequested'],
+            'lastSuccessGeneration' => (int)$row['ivLastSuccessGeneration'],
             'repairAt' => $row['ivRepairAt'],
             'repairAttempts' => (int)$row['ivRepairAttempts']
         ];
@@ -327,6 +330,55 @@ class ImageVerificationManager extends FOGManagerController
             . ' OR (`ivRequested` = ' . ImageIntegrity::SCHEDULED
             . ' AND `ivRequestedAt` > NOW() - INTERVAL '
             . self::SCHEDULED_DAYS . ' DAY))';
+    }
+    /**
+     * Whether the verifier has work for the copy a WIM task would use.
+     *
+     * Capture checkout marks the copy due after saving the new generation.
+     * markDue() retains the previous result, including its generation. The
+     * verifier serves an open flag by reading the files on disk, and it
+     * records the result at the image's current generation. So an open flag
+     * on a row whose generation is below the image's is work for the current
+     * copy. A terminal result for the current generation takes precedence
+     * over an open flag.
+     *
+     * The test uses the generation, not a time. imageLastDeploy is not the
+     * capture time: every deploy completion writes it too. Also, ivRequestedAt
+     * is the database clock and imageLastDeploy is the PHP clock, which can
+     * be in different time zones.
+     *
+     * @param int      $imageID    The image.
+     * @param int      $nodeID     The selected storage node.
+     * @param int      $generation The image generation the boot saw.
+     * @param callable $rows       The database reader used by the boot guard.
+     *
+     * @return bool
+     */
+    public static function hasOpenRequestForCopy(
+        int $imageID,
+        int $nodeID,
+        int $generation,
+        callable $rows
+    ): bool {
+        if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1) {
+            return false;
+        }
+        // Same full-pass interval and default as ImageVerify::_serveRequests().
+        $dueSeconds = (int)self::getSetting('IMAGEVERIFYSLEEPTIME') ?: 3600;
+        return [] !== $rows(
+            'SELECT `ivID` FROM `imageVerifications` JOIN `images` ON `imageID` = `ivImageID`'
+            . ' WHERE `ivImageID` = :image AND `ivNodeID` = :node AND `imageGeneration` = :gen'
+            . ' AND ' . self::_openFlagSql($dueSeconds)
+            . ' AND ((`ivGeneration` = `imageGeneration` AND `ivState` IN (:pending, :notVerified))'
+            . ' OR `ivGeneration` < `imageGeneration`)',
+            [
+                ':image' => $imageID,
+                ':node' => $nodeID,
+                ':gen' => $generation,
+                ':pending' => ImageIntegrity::PENDING,
+                ':notVerified' => ImageIntegrity::NOT_VERIFIED,
+            ]
+        );
     }
     /**
      * Is any verify request open, on any node?

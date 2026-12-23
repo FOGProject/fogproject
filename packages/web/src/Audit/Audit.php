@@ -16,6 +16,7 @@ namespace FOG\Audit;
 use FOG\Auth\Identity;
 use FOG\Auth\Redaction;
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\User;
@@ -356,7 +357,36 @@ class Audit extends FOGBase
             return false;
         }
 
+        $before = self::$_current;
         self::$_current = $audit;
+        if (self::DENIED === (string)($row['outcome'] ?? '')) {
+            // A refusal inside a transaction throws, and the rollback would
+            // take this row with it. Write it again after the rollback.
+            PDODB::afterRollback(static function () use ($row, $audit) {
+                $again = self::recordAside($row);
+                // If the rolled-back row was the request's header, the copy
+                // becomes the header. Otherwise a later identify() writes
+                // the gone row again under its old id, a second DENIED row.
+                // A change row then points at an id that does not exist.
+                if (self::$_current === $audit) {
+                    self::$_current = $again ?: null;
+                }
+            });
+        }
+
+        // A rollback takes the row with it. Give the header back to the row
+        // that is still stored (#3392). A refusal is written again, here or in
+        // identify(), and stays the header.
+        PDODB::afterTransaction(
+            static function ($committed) use ($audit, $before) {
+                if (!$committed
+                    && self::$_current === $audit
+                    && self::DENIED !== (string)$audit->get('outcome')
+                ) {
+                    self::$_current = $before;
+                }
+            }
+        );
 
         return $audit;
     }
@@ -503,6 +533,21 @@ class Audit extends FOGBase
                 self::$_current->set('text', self::_trim($detail));
             }
             self::$_current->save();
+            if (self::DENIED === (string)$outcome) {
+                // A refusal inside a transaction rolls this UPDATE back, and
+                // the router does not mark a 403, so the header would read
+                // allowed. Save it again after the rollback. record() made
+                // the header and never loaded it, so save() writes the whole
+                // row: the denial, and the row itself if the rollback took it.
+                $header = self::$_current;
+                PDODB::afterRollback(static function () use ($header) {
+                    try {
+                        $header->save();
+                    } catch (\Exception $e) {
+                        self::_writeFailed((string)$e->getMessage());
+                    }
+                });
+            }
         } catch (\Exception $e) {
             self::_writeFailed((string)$e->getMessage());
         }

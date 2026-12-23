@@ -12,6 +12,8 @@
  */
 namespace FOG\Service;
 
+use FOG\Util\ImageSource;
+
 /**
  * Image size service for images.
  *
@@ -56,9 +58,6 @@ class ImageSize extends FOGItemScanner
             'dev' => '/dev/tty3',
             'zzz' => 3600,
             'route' => 'image',
-            'assocRoute' => 'imageassociation',
-            'assocField' => 'imageID',
-            'newestSource' => true,
             'model' => 'Image',
             'nodePathField' => 'path',
             'itemFileField' => 'path',
@@ -74,6 +73,18 @@ class ImageSize extends FOGItemScanner
                 'getting' => _('Getting image size for')
             ]
         ];
+    }
+    /**
+     * The images whose newest copy is in this group (#2961): the group a
+     * capture landed in, else the primary group.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int[]
+     */
+    protected function sourceItemIDs(int $groupID): array
+    {
+        return ImageSource::sourceImageIDs($groupID);
     }
     /**
      * Records the size of the image file.
@@ -101,9 +112,7 @@ class ImageSize extends FOGItemScanner
      * Images are also measured on a master that is another machine.
      *
      * A group mastered by a separate storage node or a NAS never has its
-     * srvsize re-measured otherwise: only a fresh capture sets it. Snapin
-     * hashes stay local, because a remote sha512 reads whole files over the
-     * network every pass.
+     * srvsize re-measured otherwise: only a fresh capture sets it.
      *
      * @return bool
      */

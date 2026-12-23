@@ -76,6 +76,18 @@
     stateSaveParams: function(settings, data) {
       data.fogDateSort = 1;
     },
+    initComplete: function() {
+      // The shared initializer loads table preferences asynchronously.
+      // DataTables cannot draw until it has created the table body.
+      var catalogTable = this.api();
+      function reloadCatalog() {
+        loadCatalog(catalogTable);
+      }
+      if (document.body.contains(channel[0])) {
+        channel.on('change', reloadCatalog);
+        Pace.track(reloadCatalog);
+      }
+    },
     rowId: 'download',
     buttons: [],
     rowGroup: {dataSrc: 'date'}
@@ -85,7 +97,7 @@
     onSelect(table.rows({selected: true}));
   });
 
-  function loadCatalog() {
+  function loadCatalog(table) {
     if (request) {
       request.abort();
     }
@@ -214,7 +226,4 @@
       });
     })(0);
   });
-
-  channel.on('change', loadCatalog);
-  Pace.track(loadCatalog);
 })(jQuery);

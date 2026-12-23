@@ -60,6 +60,8 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
+require_once __DIR__ . '/lib/read-scope.php';
 require_once __DIR__ . '/lib/route-source.php';
 
 // ---------------------------------------------------------------------------
@@ -293,7 +295,7 @@ function child($case, $body)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'rrpg-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -494,14 +496,12 @@ foreach ([['host', $hostBlocked], ['user', $userBlocked]] as list($class, $block
  * 42, and a hand-thrown Exception defaults to 0 -- either one reaching
  * breakHead() as a status is a worse answer than the catch-all it replaced.
  */
-$sendCaught = new \ReflectionMethod('FOG\Router\RouteResponse', '_sendCaught');
-$sendCaught->setAccessible(true);
 foreach ([['42S22', 406], [0, 406], [399, 406], [404, 404], [600, 406]] as list($raised, $want)) {
     $got = null;
     try {
         Route::asValue(
-            function () use ($sendCaught, $raised) {
-                $sendCaught->invoke(null, new \Exception('probe', (int)$raised));
+            function () use ($raised) {
+                fogSendCaught(new \Exception('probe', (int)$raised));
             }
         );
     } catch (\RuntimeException $e) {
@@ -509,7 +509,7 @@ foreach ([['42S22', 406], [0, 406], [399, 406], [404, 404], [600, 406]] as list(
     }
     Route::$data = [];
     $t->check(
-        "_sendCaught() maps an inner code of " . var_export($raised, true)
+        "RouteProblem::caught() maps an inner code of " . var_export($raised, true)
         . " to $want",
         $want === $got
     );
@@ -702,12 +702,8 @@ $t->check(
 // made Route::getItem() hand redacted objects to internal callers while
 // Route::getList() handed whole ones. See
 // tests/api-nested-secret-strip.test.php for the full set.
-$nestedProp = new \ReflectionProperty('FOG\\Router\\Route', 'nestedClasses');
-$nestedProp->setAccessible(true);
-$nestedProp->setValue(null, ['task' => ['storagenode' => 'storagenode']]);
-$emitClass = new \ReflectionProperty('FOG\\Router\\Route', 'emitClassname');
-$emitClass->setAccessible(true);
-$emitClass->setValue(null, 'task');
+fogScopeSet('nestedClasses', ['task' => ['storagenode' => 'storagenode']]);
+fogScopeSet('emitClass', 'task');
 
 $nestedOut = Route::stripSensitivePayload(
     [
@@ -735,8 +731,8 @@ $t->check(
 // The tier-1 carve-out must NOT follow the nesting. A host reached through
 // GET /host/{id} keeps its tier-1 fields; the same host reached as
 // task.host is a different request and keeps nothing.
-$nestedProp->setValue(null, ['task' => ['host' => 'host']]);
-$emitClass->setValue(null, 'task');
+fogScopeSet('nestedClasses', ['task' => ['host' => 'host']]);
+fogScopeSet('emitClass', 'task');
 $nestedHost = Route::stripSensitivePayload(
     [
         'id' => 1,
@@ -748,8 +744,8 @@ $t->check(
     'tier 1 does NOT survive in a nested position (task.host.sec_time)',
     !array_key_exists('sec_time', $nestedHost['host'])
 );
-$nestedProp->setValue(null, []);
-$emitClass->setValue(null, '');
+fogScopeSet('nestedClasses', []);
+fogScopeSet('emitClass', '');
 
 // The always-only pass drops tier 2 and leaves tier 1. Tier 1 is list-only
 // state (sec_time), not a secret. ADPass is tier 2 now: no client reads it
@@ -810,7 +806,7 @@ $t->check('list payload drops a plugin tier-2 field', !isset($row['biosexit']));
  * host.view (GHSA-q38j-qx5x-w25v). Pinned as a REQUIREMENT rather than
  * left as whatever falls out.
  */
-FogTestHarness::setStatic('Route', 'emitClassname', 'host');
+fogScopeSet('emitClass', 'host');
 $single = Route::stripSensitivePayload(
     [
         'id' => 1,
@@ -825,7 +821,7 @@ $t->check('single-entity payload keeps tier 1', isset($single['sec_time']));
 $t->check('single-entity payload drops host ADPass', !isset($single['ADPass']));
 $t->check('single-entity payload keeps a plugin tier-1 field', isset($single['kernelArgs']));
 $t->check('single-entity payload drops tier 2', !isset($single['biosexit']));
-FogTestHarness::setStatic('Route', 'emitClassname', '');
+fogScopeSet('emitClass', '');
 
 /*
  * And the EMITTER actually calls it. Everything above pins what
@@ -1240,14 +1236,11 @@ $t->check(
  */
 $payload = ['data' => [['id' => 1], ['id' => 2]], 'recordsTotal' => 2, 'recordsFiltered' => 2];
 siteScenario($db, ['siteCount' => 2, 'catchAll' => [], 'userSites' => [7 => []]], [7 => ['*']]);
-Route::$data = $payload;
-FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host']);
-$t->check('_applySiteScope leaves a null scope byte-identical', Route::$data === $payload);
+$kept = FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host', $payload]);
+$t->check('_applySiteScope leaves a null scope byte-identical', $kept === $payload);
 siteScenario($db, ['siteCount' => 2, 'catchAll' => [], 'userSites' => [7 => []]], [7 => ['host.view']]);
-Route::$data = $payload;
-FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host']);
-$t->check('_applySiteScope empties an [] scope', Route::$data['data'] === []);
-Route::$data = [];
+$kept = FogTestHarness::callStatic('RouteQuery', '_applySiteScope', ['host', $payload]);
+$t->check('_applySiteScope empties an [] scope', $kept['data'] === []);
 
 /*
  * ===========================================================================
@@ -1331,40 +1324,36 @@ $settingRows = [
     'recordsFiltered' => 2,
 ];
 
-Route::$data = $settingRows;
-FogTestHarness::callStatic('Route', '_applySettingValueScope', ['setting', []]);
+$kept = FogTestHarness::callStatic('RouteRead', '_applySettingValueScope', [$settingRows, 'setting', []]);
 $t->check(
     'with NO search term nothing is dropped',
-    count(Route::$data['data']) === 2
+    count($kept['data']) === 2
 );
 
-Route::$data = $settingRows;
-FogTestHarness::callStatic(
-    'Route',
+$kept = FogTestHarness::callStatic(
+    'RouteRead',
     '_applySettingValueScope',
-    ['setting', ['search' => ['value' => 'hunter2']]]
+    [$settingRows, 'setting', ['search' => ['value' => 'hunter2']]]
 );
 $t->check(
     'a credential row matched only on its value is dropped',
-    count(Route::$data['data']) === 1
-    && 'FOG_TFTP_PXE_KERNEL' === Route::$data['data'][0]['name']
+    count($kept['data']) === 1
+    && 'FOG_TFTP_PXE_KERNEL' === $kept['data'][0]['name']
 );
 $t->check(
     'and the counts are rewritten with it',
-    1 === Route::$data['recordsTotal'] && 1 === Route::$data['recordsFiltered']
+    1 === $kept['recordsTotal'] && 1 === $kept['recordsFiltered']
 );
 
-Route::$data = $settingRows;
-FogTestHarness::callStatic(
-    'Route',
+$kept = FogTestHarness::callStatic(
+    'RouteRead',
     '_applySettingValueScope',
-    ['setting', ['search' => ['value' => 'PASSWORD']]]
+    [$settingRows, 'setting', ['search' => ['value' => 'PASSWORD']]]
 );
 $t->check(
     'a credential row matched on its KEY is kept',
-    count(Route::$data['data']) === 2
+    count($kept['data']) === 2
 );
-Route::$data = [];
 
 /*
  * ===========================================================================

@@ -849,6 +849,19 @@ var fogFormulaSafeExport = {
   }
 };
 
+// The Excel file name of an export page: the browser title, with the page's own
+// part replaced by data-export-file. Elsewhere '*', the DataTables default,
+// which is the browser title.
+function fogExcelFilename() {
+  var name = $('[data-export-file]').attr('data-export-file');
+  if (!name) {
+    return '*';
+  }
+  return document.title.replace(/^.*?(?= \| |$)/, function() {
+    return name;
+  });
+}
+
 var deleteConfirmModal,
   deleteConfirmButton,
   deleteLang,
@@ -992,7 +1005,8 @@ var deleteConfirmModal,
     },
     {
       extend: 'excel',
-      text: '<i class="far fa-file-excel"></i> Excel'
+      text: '<i class="far fa-file-excel"></i> Excel',
+      filename: fogExcelFilename
     },
     {
       extend: 'print',
@@ -2231,6 +2245,10 @@ $.deleteSelected = function(table, cb, opts) {
         }
       },
       error: function(res) {
+        // A server fault can come after the items are gone.
+        if (res.status >= 500 && table !== undefined) {
+          table.draw(false);
+        }
         $.finishConfirmDelete(opts.modal || deleteConfirmModal);
         $.notifyFromAPI(res.responseJSON, res);
         if (cb && typeof(cb) === 'function') {
@@ -3061,8 +3079,13 @@ function wireCreateModal(slug, opts) {
         // life of the page, so its ids can collide -- the group form's
         // kernel/init/dev are also host fields -- and a duplicate id silently
         // steals the host page's own selectors. Only id/for are rewritten;
-        // name is what the POST reads and must not change.
-        form.attr('id', slug + '-create-realform');
+        // name is what the POST reads and must not change. The form carries
+        // the prefix, so a data-show-when rule still finds its controller
+        // (fog.conditional.fields.js).
+        form.attr({
+          'id': slug + '-create-realform',
+          'data-id-prefix': slug + '-create-'
+        });
         form.find('[id]').each(function() {
           var el = $(this),
             oldId = el.attr('id'),
@@ -4771,7 +4794,10 @@ function fogToastContainer() {
   return el;
 }
 
-$.notify = function(title, body, type) {
+//
+// `stay` keeps the toast until the user closes it, for a note that is too long
+// to read before the countdown ends.
+$.notify = function(title, body, type, stay) {
   type = TOAST_TYPES[type] ? type : 'success';
   // De-dupe identical, still-visible notices. Repeated identical actions
   // (clicking a button several times, or several genuine updates in a row)
@@ -4826,6 +4852,9 @@ $.notify = function(title, body, type) {
 
   var el = document.createElement('div');
   el.className = 'toast fog-toast';
+  // Bootstrap's toast is part transparent, so the page behind it runs through
+  // the text. Inline for the same reason as the closer filter below.
+  el.style.setProperty('--bs-toast-bg', 'var(--bs-body-bg)');
   el.setAttribute('role', urgent ? 'alert' : 'status');
   el.setAttribute('aria-live', urgent ? 'assertive' : 'polite');
   el.setAttribute('aria-atomic', 'true');
@@ -4874,6 +4903,9 @@ $.notify = function(title, body, type) {
   // and still collapses other whitespace. Inline for the same reason as the
   // closer filter above.
   bodyEl.style.whiteSpace = 'pre-line';
+  // A note taller than the window scrolls, so its end can always be read.
+  bodyEl.style.maxHeight = '60vh';
+  bodyEl.style.overflowY = 'auto';
 
   el.appendChild(header);
   el.appendChild(bodyEl);
@@ -4899,7 +4931,7 @@ $.notify = function(title, body, type) {
     el.remove();
   });
 
-  var toast = new bootstrap.Toast(el, {delay: TOAST_DELAY});
+  var toast = new bootstrap.Toast(el, {delay: TOAST_DELAY, autohide: !stay});
   active[key] = {toast: toast, el: el, titleEl: titleEl, count: 1};
   toast.show();
   return toast;
@@ -5090,11 +5122,8 @@ $.validateForm = function(form, input) {
 //
 // opts.packHide      - also toggle .packhide with the template class (edit form
 //                      only; add / list-create have no .packhide elements).
-// opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Note the snapin
-//                      LIST page's create modal does not pass this even though
-//                      _addFields() does render packTypes there, so its "Snapin
-//                      Pack Template" select goes unwired. Left as-is rather
-//                      than changed on the way past.
+// opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Every caller sets
+//                      it.
 $.fn.initSnapinCommandUI = function(opts) {
   opts = opts || {};
   var root = this,
@@ -5198,6 +5227,26 @@ $.fn.initSnapinCommandUI = function(opts) {
   });
   root.find('.cmdlet3').on('change blur', function() {
     updateCmdStore();
+  });
+  return this;
+};
+/**
+ * Image create-form UI, shared by the image add page and the image list
+ * page's create modal.
+ *
+ * The fields declare which engine they apply to (FOGPageRender::fieldWhen()),
+ * and a hidden field keeps its value. Allow remote pull is the exception: a
+ * WIM image cannot be offered for remote pull, and Image::save() refuses it.
+ * Matched on [name] inside the root, as initPrinterFormUI() does.
+ *
+ * @return {jQuery} this
+ */
+$.fn.initImageFormUI = function() {
+  var root = this;
+  root.find('[name="engine"]').on('change', function() {
+    if ('wim' === $(this).val()) {
+      root.find('[name="allowRemotePull"]').prop('checked', false);
+    }
   });
   return this;
 };

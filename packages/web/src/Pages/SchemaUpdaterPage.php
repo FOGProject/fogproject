@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
 use FOG\Db\NodeReadSchema;
+use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
 use FOG\Items\Schema;
 use FOG\Router\HTTPResponseCodes;
@@ -191,6 +192,41 @@ class SchemaUpdaterPage extends FOGPage
         }
         // Same as indexPost(): nobody reads the file back without root.
         self::_lockErrorLog();
+    }
+    /**
+     * Save the positional steps a run finished before it lost its connection,
+     * so the next run does not repeat them.
+     *
+     * Only transaction() replaces a dead connection, so this opens a new one.
+     * Another updater can hold the lock by now. This needs no lock: it only
+     * moves the version forward, over steps that this run finished, and stores
+     * the hashes only when it moved it. A failure here is logged, and the lost
+     * connection stays the error of the update.
+     *
+     * @param int   $lastApplied The last positional step that was applied.
+     * @param array $applied     Label => hash of the steps this run applied.
+     *
+     * @return void
+     */
+    private static function _keepProgress(int $lastApplied, array $applied): void
+    {
+        try {
+            PDODB::disconnect();
+            self::$DB->link();
+            $res = self::$DB->query(
+                sprintf(
+                    'UPDATE `schemaVersion` SET `vValue` = %1$d WHERE `vValue` < %1$d',
+                    $lastApplied
+                )
+            );
+            if (false !== $res->error) {
+                error_log('The schema version could not be stored');
+            } elseif (0 < $res->affectedRows()) {
+                self::_recordSteps($applied);
+            }
+        } catch (\Throwable $e) {
+            error_log('The schema version could not be stored: ' . $e->getMessage());
+        }
     }
     /**
      * Store step hashes. A failure is logged and never fails the update.
@@ -558,6 +594,11 @@ class SchemaUpdaterPage extends FOGPage
                         break 2;
                     }
                 }
+                // A callable can hide that its connection died. Then the step
+                // did not run, so it must not count as applied.
+                if (null !== Schema::updateLockLost()) {
+                    break;
+                }
                 $newSchema->set('version', $version + 1);
                 $lastApplied = $version + 1;
             }
@@ -603,6 +644,35 @@ class SchemaUpdaterPage extends FOGPage
                 self::schemaIsCurrent(true);
             }
             $namedCheck = Schema::namedCheckLine(Schema::namedStatus());
+            // The hash of each label this run applied
+            // ($start < label <= $lastApplied).
+            $applied = [];
+            foreach ($check['current'] as $label => $hash) {
+                if ($label > $start && $label <= $lastApplied) {
+                    $applied[$label] = $hash;
+                }
+            }
+            // Without the update lock nothing below may run: another updater
+            // may be at work, and the relaxed sql_mode is gone too.
+            $stopIfLockLost = function () use (
+                $lastApplied,
+                $start,
+                $applied,
+                &$serverFault
+            ) {
+                $lost = Schema::updateLockLost();
+                if (null === $lost) {
+                    return;
+                }
+                if ($lastApplied > $start) {
+                    self::_keepProgress($lastApplied, $applied);
+                }
+                self::_updateLog($lost);
+                error_log($lost);
+                $serverFault = true;
+                throw new \Exception($lost);
+            };
+            $stopIfLockLost();
             // Structural reconcile, after every update run.
             //
             // Deliberately NOT an indexed step. vValue is a count of applied
@@ -640,17 +710,10 @@ class SchemaUpdaterPage extends FOGPage
                     sprintf('%s: %s', _('Schema reconcile'), $reconcile)
                 );
             }
-            // Store the hash of each label this run applied
-            // ($start < label <= $lastApplied), and of each label reported as
-            // changed. The table exists by now on an upgrade that ran step
-            // 495. Storing must never fail an update.
-            $recorded = $check['changed'];
-            foreach ($check['current'] as $label => $hash) {
-                if ($label > $start && $label <= $lastApplied) {
-                    $recorded[$label] = $hash;
-                }
-            }
-            self::_recordSteps($recorded);
+            // Also the hash of each label reported as changed. The table exists
+            // by now on an upgrade that ran step 495. Storing must never fail
+            // an update.
+            self::_recordSteps($applied + $check['changed']);
             // Before the row seed: the relaxed mode is for ALTERs on legacy
             // tables, not for writes.
             self::_restoreSqlMode($sqlMode);
@@ -693,6 +756,8 @@ class SchemaUpdaterPage extends FOGPage
             // Stored secrets (#3156), sealed after the columns are widened
             // and the plugins' tables exist. It never fails the deploy.
             StoredSecret::sweepQuietly(self::$DB->link());
+            // The connection can also drop in the repairs above.
+            $stopIfLockLost();
             if (!$newSchema->save()
                 || count($errors) > 0
             ) {

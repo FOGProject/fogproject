@@ -327,6 +327,43 @@ class SiteScope extends FOGBase
         );
     }
     /**
+     * The sites of each host.
+     *
+     * The catch-all is left out: every host is in it by meaning, listed or
+     * not, so it does not set one host apart from another. The ids are not
+     * scoped here.
+     *
+     * @param int[] $hostIDs the host ids
+     *
+     * @return array|null host id => its site ids in order, an empty list for
+     *                    a host in no site; null when the read failed
+     */
+    public static function sitesOfHosts(array $hostIDs)
+    {
+        $hostIDs = array_values(array_unique(array_filter(array_map('intval', $hostIDs))));
+        if (!$hostIDs) {
+            return [];
+        }
+        $res = self::$DB->query(
+            'SELECT `shmHostID`, `shmSiteID` FROM `siteHostMembers` '
+            . 'INNER JOIN `sites` ON `siteID` = `shmSiteID` '
+            . 'WHERE `siteCatchAll` IS NULL '
+            . 'AND `shmHostID` IN (' . implode(',', $hostIDs) . ') '
+            . 'ORDER BY `shmSiteID`'
+        );
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : false;
+        if (!is_array($rows)) {
+            return null;
+        }
+        $sites = array_fill_keys($hostIDs, []);
+        foreach ($rows as $row) {
+            $sites[(int)$row['shmHostID']][] = (int)$row['shmSiteID'];
+        }
+        return $sites;
+    }
+    /**
      * Is this user a member of a catch-all site?
      *
      * @param int $userID the acting user id
@@ -506,6 +543,20 @@ class SiteScope extends FOGBase
             'SELECT `taskHostID` AS `cnt` FROM `tasks` WHERE `taskID` = :tid',
             ['tid' => (int)$id]
         );
+    }
+    /**
+     * The membership table of a site-scoped node, for a reader that has the
+     * rows in hand rather than in the database: Recently Deleted keeps them
+     * in a snapshot (#3158).
+     *
+     * @param string $node the node
+     *
+     * @return array|null [table, site column, object column], or null when
+     *                    the node has no membership table
+     */
+    public static function membership($node)
+    {
+        return self::$_nodes[strtolower(trim((string)$node))] ?? null;
     }
     /**
      * Is this node subject to a site boundary at all?

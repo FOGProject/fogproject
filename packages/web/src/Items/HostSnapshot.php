@@ -155,8 +155,11 @@ class HostSnapshot extends FOGBase
     public static function inScope(array $snapshot)
     {
         $id = (int)($snapshot['root']['row']['hostID'] ?? 0);
-        $sites = array_column((array)($snapshot['tables']['siteHostMembers'] ?? []), 'shmSiteID');
-        return $id > 0 && Authorization::archivedHostInScope($id, $sites);
+        return $id > 0 && Authorization::archivedObjectInScope(
+            'host',
+            $id,
+            RecyclePolicy::membershipSites('host', $snapshot)
+        );
     }
 
     /** Restores the host and those links whose other parent is still usable. */

@@ -6239,6 +6239,12 @@ abstract class FOGBase
         if ($host === '') {
             return '';
         }
+        // parse_url() keeps the brackets on an IPv6 literal, and a node row
+        // normally has none, so both forms are asked for (#3295).
+        $bare = trim($host, '[]');
+        if (!self::isIPv6($bare)) {
+            $bare = $host;
+        }
         // fetch_all rather than fetch()->get('ngmKey'): on a host that
         // matches no node the single-row form hands back the empty result
         // set itself, which casts to the string 'Array' -- a non-empty
@@ -6248,8 +6254,9 @@ abstract class FOGBase
         $rows = self::$DB->query(
             sprintf(
                 'SELECT `ngmKey` FROM `nfsGroupMembers` '
-                . 'WHERE `ngmHostname` = %s AND `ngmKey` <> %s LIMIT 1',
+                . 'WHERE `ngmHostname` IN (%s, %s) AND `ngmKey` <> %s LIMIT 1',
                 self::$DB->escape($host),
+                self::$DB->escape($bare),
                 self::$DB->escape('')
             )
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();

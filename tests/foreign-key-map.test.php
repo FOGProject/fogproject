@@ -369,6 +369,10 @@ $expected = [
     'softwareStatus.sstHostID',
     'softwareStatus.sstSoftwareID',
     'installedSoftwareMappings.ismSoftwareID',
+    'storageNodePaths.snpNodeID',
+    'imageOnNode.ionImageID',
+    'imageOnNode.ionNodeID',
+    'imageOnNode.ionPathID',
     'softwareCache.scSoftwareID',
     // Group 10 -- modules, the third declarative grant. Same CASCADE
     // reasoning as group 9.
@@ -452,6 +456,7 @@ $expected = [
     // to its image and to the node that holds the archive.
     'imageArchive.iaImageID',
     'imageArchive.iaNodeID',
+    'imageDeploySources.idsArchiveID',
     // The snapins a software entry runs (schema 559, #2793). config, SET
     // NULL: the entry stays when a snapin is deleted.
     'software.swInstallSnapinID',
@@ -493,6 +498,9 @@ $expected = [
     'hardwareModelBundleAssoc.hmbaModelID',
     'hardwareModelBundleAssoc.hmbaBundleID',
     'hardwareModelBundleAssoc.hmbaOSID',
+    // A file delete that Recently Deleted holds (named step
+    // gh3158-held-file-deletes, #3158). SET NULL: the entry going releases it.
+    'fileDeleteQueue.fdqHoldDoID',
     'hosts.hostSiteScopeID',
     // The storage group a site scope takes its nodes from (#2960). SET NULL.
     'networkScopes.nsStorageGroupID',
@@ -578,6 +586,8 @@ $expected = [
     'ldapGroupUserGroupAssoc.lgugGroupID',
     'ldapGroupUserGroupAssoc.lgugUserGroupID',
     'ldapUserGrant.lugUserID',
+    'ldapIdentity.liServerID',
+    'ldapIdentity.liUserID',
     // Group 'oidc'
     'OIDCGroups.ogProviderID',
     'oidcIdentity.oiProviderID',

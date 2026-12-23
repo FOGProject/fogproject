@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Db\NodeReadSchema;
 use FOG\Router\Route;
@@ -551,6 +552,21 @@ class Plugin extends FOGController
         return rtrim(FOG_CACHE_DIR, DS) . DS . 'plugin-staging' . DS;
     }
     /**
+     * Refuses a plugin upload by anyone without full access: the archive is
+     * PHP code, and both upload steps run its manifest.
+     *
+     * @throws \Exception code 403
+     *
+     * @return void
+     */
+    private static function _assertMayUpload()
+    {
+        Authorization::assertPermission(
+            '*',
+            _('Only a user with full access can upload a plugin.')
+        );
+    }
+    /**
      * Unpacks an uploaded archive into staging and describes what is in it.
      *
      * Two passes, and the order matters. The archive's entry list is checked
@@ -561,17 +577,20 @@ class Plugin extends FOGController
      *
      * Reading the manifest means `include`ing PHP out of the archive, which
      * is why extraction lands in staging rather than the plugin root: the code
-     * runs either way (the caller holds plugin.install, whose entire meaning
-     * is "may introduce executable code"), but a refused install leaves
-     * nothing behind where the autoloader would find it.
+     * runs either way, so the caller needs full access, checked first, but a
+     * refused install leaves nothing behind where the autoloader would find
+     * it.
      *
      * @param string $file path to the uploaded temporary file
      * @param string $name the client-supplied file name, for the error text
+     *
+     * @throws \Exception code 403 when the caller has no full access
      *
      * @return array ['error' => string] or a description of the staged plugin
      */
     public static function stageArchive($file, $name = '')
     {
+        self::_assertMayUpload();
         self::purgeStaging();
         // $dir is captured by reference so every failure below cleans up the
         // staging directory without each return having to remember to. Before
@@ -784,10 +803,13 @@ class Plugin extends FOGController
      *
      * @param string $token the staging token from stageArchive()
      *
+     * @throws \Exception code 403 when the caller has no full access
+     *
      * @return array ['error' => string] or ['name' => string]
      */
     public static function commitStaged($token)
     {
+        self::_assertMayUpload();
         // Hex only. The token names a directory, so anything else is a path
         // traversal attempt rather than a typo.
         if (!preg_match('#^[a-f0-9]{32}$#', (string)$token)) {
@@ -1023,6 +1045,34 @@ class Plugin extends FOGController
         }
 
         return $blockers;
+    }
+    /**
+     * The icon a plugin declares, from the HTML getPlugins() stores for it.
+     *
+     * @param string $stored The stored icon.
+     *
+     * @return string|null The icon classes or the image address, or null when
+     *                     there is none or it is neither of them.
+     */
+    public static function declaredIcon($stored)
+    {
+        $stored = trim((string)$stored);
+        $icon = $stored;
+        if (preg_match('#^<i\s[^>]*?class="([^"]*)"#', $stored, $match)) {
+            $icon = trim((string)preg_replace('#\sfa-2x$#', '', $match[1]));
+        } elseif (preg_match('#^<img\s[^>]*?src="([^"]*)"#', $stored, $match)) {
+            $icon = trim($match[1]);
+        } elseif (false !== strpos($stored, '<')) {
+            $icon = '';
+        }
+
+        // The plugin writes the text, so only what an icon can be goes out:
+        // classes, or an address that is relative or http(s) and has no
+        // character that HTML gives a meaning.
+        $classes = '#^[\w -]+$#D';
+        $address = '#^(?:https?://|(?!//)(?![a-z][a-z0-9+.-]*:))(?!.*&[\#\w]+;)[^\s<>"\'`]+$#Di';
+
+        return preg_match($classes, $icon) || preg_match($address, $icon) ? $icon : null;
     }
     /**
      * Gets plugins.

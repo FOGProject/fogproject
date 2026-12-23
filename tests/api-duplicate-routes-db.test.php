@@ -554,11 +554,11 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
 // that a snapin row names in that place is refused 409 before any node call,
 // and a batch with one such file writes none. A file that no row names is
 // still overwritten.
-$multiFiles = static function (array $files) {
+$multiFiles = static function (array $files, $field = 'snapinfiles', $brackets = '[]') {
     $boundary = '----fogup' . bin2hex(random_bytes(6));
     $body = '';
     foreach ($files as $fileName => $content) {
-        $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"snapinfiles[]\"; filename=\"$fileName\"\r\n"
+        $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"{$field}{$brackets}\"; filename=\"$fileName\"\r\n"
             . "Content-Type: application/octet-stream\r\n\r\n$content\r\n";
     }
     $body .= "--$boundary--\r\n";
@@ -572,6 +572,51 @@ $uploadFiles = static function ($prefix, $group, array $files, $env = []) use ($
 
     return $req('POST', $prefix . '/storagegroup/' . (int)$group . '/uploadsnapinfiles', $body, $headers);
 };
+// v2 (ADR 0050): the same service, with the field in v2 spelling.
+$pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`, `sArgs`) VALUES (78, 'v2 owner', 'v2-owned.bin', '')");
+$pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (78, 1, 1)');
+$v2Upload = static function ($name, $bytes, $field = 'snapinFiles', array $env = [], $brackets = '[]') use ($req, $multiFiles, $setFiles, $sshLog, $sshFs) {
+    $setFiles([]);
+    file_put_contents($sshLog, '');
+    list($type, $body) = $multiFiles([$name => $bytes], $field, $brackets);
+    $r = $req('POST', '/fog/api/v2/storage-groups/1/snapin-files', $body, $env + [
+        'CONTENT_TYPE' => $type,
+        'SNAP_SSH_LOG' => $sshLog,
+        'SNAP_SSH_FS' => $sshFs,
+        'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER,
+        'HTTPS' => 'on',
+    ]);
+    $r['json'] = json_decode($r['body'], true) ?: [];
+
+    return $r;
+};
+$key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-upload'];
+$r = $v2Upload('v2-new.bin', 'V2-BYTES', 'snapinFiles', $key);
+$t->check('v2 snapin-files: a file is uploaded (204) [' . $r['status'] . ' ' . $r['body'] . ']', 204 === $r['status'] && '' === $r['body']);
+$t->check('v2 snapin-files: its bytes are on the node', ['/opt/fog/snapin/v2-new.bin' => 'V2-BYTES'] === $getFiles());
+$r = $v2Upload('v2-new.bin', 'V2-BYTES', 'snapinFiles', $key);
+$t->check('v2 snapin-files: the same key and file runs once [' . $r['status'] . ']', 204 === $r['status'] && [] === $getFiles());
+$r = $v2Upload('v2-new.bin', 'OTHER-BYTES', 'snapinFiles', $key);
+$t->check('v2 snapin-files: the same key and another file is refused', 422 === $r['status'] && 'idempotency.key_reused' === ($r['json']['code'] ?? ''));
+$r = $v2Upload('v2-owned.bin', 'NEW');
+$t->check(
+    'v2 snapin-files: a file a snapin names answers 409 on snapinFiles [' . $r['status'] . ' ' . $r['body'] . ']',
+    409 === $r['status'] && 'resource.duplicate' === ($r['json']['code'] ?? '') && ['snapinFiles'] === $fieldsOf($r['json']) && [] === $getFiles()
+);
+$r = $v2Upload('v2-new.bin', 'V2-BYTES', 'snapinfiles');
+$t->check('v2 snapin-files: the v1 field is not read', 422 === $r['status'] && ['snapinFiles'] === $fieldsOf($r['json']) && [] === $getFiles());
+$r = $v2Upload('v2-new.bin', 'V2-BYTES', 'snapinFiles', ['SNAP_PERMS' => 'snapin.view,storagegroup.edit']);
+$t->check('v2 snapin-files: it needs snapin.create', 403 === $r['status'] && [] === $getFiles());
+// One file with no [], as a client that knows only the field name sends it.
+$key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-upload-one'];
+$r = $v2Upload('v2-one.bin', 'V2-ONE', 'snapinFiles', $key, '');
+$t->check('v2 snapin-files: one file with no brackets is uploaded (204) [' . $r['status'] . ' ' . $r['body'] . ']', 204 === $r['status']);
+$t->check('v2 snapin-files: and its bytes are on the node', ['/opt/fog/snapin/v2-one.bin' => 'V2-ONE'] === $getFiles());
+$r = $v2Upload('v2-one.bin', 'V2-TWO', 'snapinFiles', $key, '');
+$t->check('v2 snapin-files: its key and another file is refused', 422 === $r['status'] && 'idempotency.key_reused' === ($r['json']['code'] ?? ''));
+$r = $v2Upload('v2-owned.bin', 'NEW', 'snapinFiles', [], '');
+$t->check('v2 snapin-files: a file a snapin names answers 409 here too', 409 === $r['status'] && ['snapinFiles'] === $fieldsOf($r['json']) && [] === $getFiles());
+
 foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $label = $v1 ? 'v1' : 'unversioned';
     $pdo->exec('DELETE FROM `snapins`');
@@ -687,6 +732,9 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $prefix => $v1) {
     $raced = $random('race-');
     $r = $req('POST', $prefix . '/group/join', json_encode(['names' => [$raced], 'hosts' => []]), [
         'SNAP_RACE_MATCH' => '/^\s*INSERT INTO `groups`/',
+        // The join is one transaction (#3392): a rival on the route's own
+        // connection would be rolled back with it.
+        'SNAP_RACE_OWN_CONN' => '1',
         'SNAP_RACE_SQL' => 'INSERT INTO `groups` (`groupName`, `groupDesc`) VALUES (' . $pdo->quote($raced) . ", 'rival')",
     ]);
     $body = json_decode($r['body'], true) ?: [];

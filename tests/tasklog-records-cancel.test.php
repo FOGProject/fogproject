@@ -22,7 +22,8 @@
  *
  *   Task::cancel()         DRIVEN. It is reachable with a stub task, so what is
  *                          asserted is the INSERT that comes out.
- *   TaskManager::cancel()  SOURCE. It is a bulk UPDATE whose correctness is an
+ *   TaskManager::cancel()  SOURCE. Its cancelTaskRows() (#3406) is a bulk
+ *                          UPDATE whose correctness is an
  *                          ORDERING -- the ids have to be collected before the
  *                          update, because the WHERE selects on the states
  *                          being canceled out of and matches nothing after.
@@ -135,10 +136,9 @@ if ($t->check('Task::cancel() is found', '' !== $cancelBody)) {
         'Task::cancel() records it only if the save succeeded',
         (bool)preg_match(
             // The save is inside Outbox::transition() since ADR 0051
-            // section 6, so the row is conditioned on its answer.
-            '#if\s*\(\s*(?:\$this->set\(\s*.stateID.*?->save\(\)'
-            . '|Outbox::transition\(.*?return \$this->save\(\);\s*\}\s*\))'
-            . '\s*\)#s',
+            // section 6. A failed one returns before the row (#3409).
+            '#if\s*\(\s*!Outbox::transition\(.*?return \$this->save\(\);\s*\}\s*\)'
+            . '\s*\)\s*\{\s*return false;\s*\}.*?TaskLog::recordState\(\$this\);#s',
             $cancelBody
         )
     );
@@ -358,10 +358,32 @@ if (preg_match(
     $bulkBody = $m[0];
 }
 
-if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)) {
+// The write itself is _endTaskRows(), which cancelTaskRows() (#3406) and
+// completeTaskRows() (#3409) share. It enumerates the live ids among the ones
+// it was given.
+$rowsBody = '';
+if (preg_match(
+    '#private function _endTaskRows\(.*?\n    \}\n#s',
+    $manager,
+    $m
+)) {
+    $rowsBody = $m[0];
+}
+$t->check(
+    'cancelTaskRows() hands its tasks to _endTaskRows() as Canceled',
+    1 === preg_match(
+        '#public function cancelTaskRows\(\$taskIDs, &\$fileHosts = null\)\s*\{\s*return \$this->_endTaskRows\(\s*'
+        . '\$taskIDs,\s*\(int\)self::getCancelledState\(\),\s*Outbox::TASK_CANCELED,\s*\$fileHosts\s*\);\s*\}#',
+        $manager
+    )
+);
+
+if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
+    && $t->check('TaskManager::_endTaskRows() is found', '' !== $rowsBody)
+) {
     $t->check(
-        'TaskManager::cancel() records the state',
-        false !== strpos($bulkBody, 'TaskLog::recordStates(')
+        'the cancel records the state',
+        false !== strpos($rowsBody, 'TaskLog::recordStates(')
     );
 
     // The bulk path must stay bulk. Rebuilding a Task per id to write its row
@@ -370,28 +392,53 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)) {
     // once, which is what recordStates() exists to avoid.
     $t->check(
         'it does not rebuild a Task per canceled id',
-        false === strpos($bulkBody, 'TaskLog::recordState(new Task')
+        false === strpos($bulkBody . $rowsBody, 'TaskLog::recordState(new Task')
     );
 
     // The ids of the tasks being canceled have to be read while the WHERE
     // still matches them. Positions, because this is the whole correctness
-    // argument: getIds -> update -> recordStates, in that order.
+    // argument: select -> update -> recordStates, in that order, all in
+    // _endTaskRows(). The select is plain SQL, so no site scope drops a
+    // hostless task.
     //
     // Anchored on the ids reaching recordStates() rather than on a variable
-    // spelling, so renaming a local does not fail this file. It cannot anchor
-    // on Route::getIds('task', ...) alone: the method already collects hostIDs
-    // that way BEFORE the update, so a looser match would satisfy the ordering
-    // below without the task ids being collected at all.
-    $recordAt = strpos($bulkBody, 'TaskLog::recordStates(');
+    // spelling, so renaming a local does not fail this file.
+    $recordAt = strpos($rowsBody, 'TaskLog::recordStates(');
     $idsVar = '';
-    if (preg_match('#TaskLog::recordStates\(\s*(\$\w+)#', $bulkBody, $m)) {
+    if (preg_match('#TaskLog::recordStates\(\s*(\$\w+)#', $rowsBody, $m)) {
         $idsVar = $m[1];
     }
-    $idsAt = ('' === $idsVar)
-        ? false
-        : strpos($bulkBody, $idsVar . ' = Route::getIds(');
-    $updateAt = strpos($bulkBody, '$this->update(');
+    $idsAt = false;
+    // Read under a lock in the update's own transaction (#3409), so the rows
+    // that reach recordStates() are the ones this call moved.
+    if ('' !== $idsVar
+        && preg_match(
+            '#\$findLive = .SELECT `taskID`, `taskHostID` FROM `tasks`.'
+            . '.{0,300}?`taskStateID` IN #s',
+            $rowsBody
+        )
+        && preg_match(
+            '#' . preg_quote($idsVar, '#')
+            . ' = self::positiveIntIds\(array_column\(\$rows, .taskID.\)\);#',
+            $rowsBody
+        )
+        && preg_match(
+            '#\$move = function \(\) use \([^)]*\) \{.*?'
+            . '(\$rows = \(array\)self::\$DB->query\(\$findLive \. . FOR UPDATE.\))'
+            . '.*?\n        \};\n.*?self::\$DB->retryTransaction\(\$move\)#s',
+            $rowsBody,
+            $m,
+            PREG_OFFSET_CAPTURE
+        )
+    ) {
+        $idsAt = $m[1][1];
+    }
+    $updateAt = strpos($rowsBody, '$this->update(');
 
+    $t->check(
+        'cancel() hands its tasks to cancelTaskRows()',
+        false !== strpos($bulkBody, '$this->cancelTaskRows($taskids')
+    );
     $t->check(
         'it records the ids it enumerated, not a fresh query',
         '' !== $idsVar
@@ -413,9 +460,11 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)) {
     $t->check(
         'it records only if the update succeeded',
         (bool)preg_match(
-            '#(\$\w+)\s*=\s*(?:\$this->update|Outbox::transitionMany)\('
-            . '.*?if\s*\(\s*\1\s*\)#s',
-            $bulkBody
+            '#\$move = function \(\).*?return Outbox::transitionMany\('
+            . '.*?(\$\w+)\s*=\s*self::\$DB->retryTransaction\(\$move\)'
+            . '.*?if\s*\(\s*!\1\s*\)\s*\{[^}]*?return [^;]+;\s*\}'
+            . '.*?TaskLog::recordStates\(#s',
+            $rowsBody
         )
     );
 }

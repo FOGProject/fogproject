@@ -104,6 +104,8 @@ $t->check('only create and rotate answer a secret', 2 === preg_match_all("/'secr
 $t->check('the page reads its rows from the service, which lists an owner\'s endpoints', false !== strpos((string)$body('webhooklistPost'), 'Endpoints::rows(') && false !== strpos((string)$body('webhookdeliveriesPost'), 'Endpoints::deliveries('));
 $t->check('the sender last run line has an unknown fallback', false !== strpos((string)$body('webhooks'), "Endpoints::senderLastRun()") && false !== strpos((string)$body('webhooks'), "_('unknown')"));
 
+$t->check('a busy webhook answers its own status and the plain message', 1 === preg_match('/instanceof RouteProblem\) \{.*?getCode\(\);\s*\$message = \$e->text\(\);/s', (string)$body('_webhookFail')));
+
 // The script.
 $t->check('the script posts to every mutating sub and reads both lists', (function () use ($js, $mutating) {
     foreach (array_merge($mutating, ['webhooklist', 'webhookdeliveries']) as $sub) {
@@ -144,6 +146,14 @@ foreach (['webhook', 'webhookfailed', 'timecol', 'statuscol', 'durationcol', 'er
 }
 $t->check('the delivery log expands a row into its attempts, all escaped', false !== strpos($js, 'row.child(attemptsHtml(') && false === strpos($js, "+ a.error") && false !== strpos($js, '$.escapeHtml(String(a.error))'));
 $t->check('the grid column is the attempt count, not the attempts array', false !== strpos($js, "{data: 'attemptCount'}") && false === strpos($js, "{data: 'attempts'}"));
+
+// The data format (ADR 0051): both forms send it, and the create form starts
+// at v1. The grid shows it, and folds it before every column but the URL.
+foreach (['list' => $listJs, 'edit' => $editJs] as $which => $source) {
+    $t->check("the $which script reads and fills the data format", 1 === preg_match("/apiVersion: \\$\\('#(?:' \\+ prefix \\+ '|webhook-edit)-api-version'\\)\\.val\\(\\)/", $source) && 1 === preg_match("/-api-version'\\)\\.val\\(row\\.apiVersion\\)/", $source));
+}
+$t->check('the create form starts at v1', false !== strpos($listJs, "apiVersion: 'v1'"));
+$t->check('the grid shows it', false !== strpos($listJs, "\$.escapedColumn('apiVersion')") && false !== strpos((string)$body('webhooklistPost'), "'apiVersion' =>") && 1 === preg_match('/responsivePriority:\s*7,\s*targets:\s*6\}/', $listJs));
 
 // The menu.
 // Webhooks is its own sidebar node now, in the live menu and in no copy of

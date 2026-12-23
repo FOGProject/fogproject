@@ -30,6 +30,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/api-route-cgi.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
     // The SQL the request ran, for the parent to read after the exit.
@@ -288,17 +289,17 @@ $t->check('a minus is not a direction in fields', 400 === $r['status'] && 'valid
 // a rethrow depth is set, which is how the emitted JSON is read back.
 FogTestHarness::fakeDb();
 $_SERVER['QUERY_STRING'] = 'fields=name&expand=groups';
-FogTestHarness::setStatic(
-    'Route',
+fogScopeSet(
     'relCache',
     ['host:1' => (new \FOG\Items\Host())->set('id', 1)->set('name', 'h')]
 );
 FogTestHarness::callStatic('Route', 'parseExpand');
-FogTestHarness::callStatic('RoutePrefixShim', '_armFields', ['host', 'list']);
+FogTestHarness::callStatic('RoutePrefixShim', '_armFields', [fogRequestScope(), 'host', 'list']);
 $payload = FogTestHarness::callStatic(
-    'Route',
+    'RouteRead',
     '_listExpandRows',
     [
+        fogRequestScope(),
         [
             'recordsTotal' => 1, '_lang' => 'host',
             // The row already has `groups`, as a host row does, and carries
@@ -333,7 +334,7 @@ $_SERVER['QUERY_STRING'] = '';
 
 // An error body is never trimmed: fields armed, then a 400 emitted.
 $_SERVER['QUERY_STRING'] = 'fields=name';
-FogTestHarness::callStatic('RoutePrefixShim', '_armFields', ['os', 'single']);
+FogTestHarness::callStatic('RoutePrefixShim', '_armFields', [fogRequestScope(), 'os', 'single']);
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $emitted = null;
 try {
@@ -354,7 +355,7 @@ $r = $run('/fog/os?filter=' . rawurlencode('pluginItems=x'));
 $t->check('filter=pluginItems is unknown', 400 === $r['status'] && 'request.unknown_filter' === ($r['json']['code'] ?? null));
 FogTestHarness::fakeDb();
 $_SERVER['QUERY_STRING'] = 'fields=name,pluginItems';
-FogTestHarness::callStatic('RoutePrefixShim', '_armFields', ['host', 'list']);
+FogTestHarness::callStatic('RoutePrefixShim', '_armFields', [fogRequestScope(), 'host', 'list']);
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $emitted = null;
 try {

@@ -151,6 +151,13 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_web;
     /**
+     * The kernel line's web= address and bare pin, from FosTlsPin::kernelWeb()
+     * (#2906). A WIM task's transport guard reads them (#3029).
+     *
+     * @var array [string web, string pin]
+     */
+    private $_kernelWeb = ['', ''];
+    /**
      * The default choice
      *
      * @var string
@@ -216,6 +223,15 @@ class IpxeBootMenu extends BootMenuBase
      * @var array
      */
     private $_notices = [];
+    /**
+     * The name of the FOG account that signed in on this request, '' when
+     * nobody did. The posted username does not say it: a directory plugin can
+     * sign a person in to an account that has another name. The name of a task
+     * creator is also an address for mail and a link to the account.
+     *
+     * @var string
+     */
+    private $_signedInName = '';
     /**
      * The menu items that have a password (#2254), read once per request.
      * Null until _protectedIDs() reads it.
@@ -908,10 +924,10 @@ class IpxeBootMenu extends BootMenuBase
          */
         $webroot = $bootroot;
         // An IPv6 literal is bracketed where it is the host part of a URL.
-        $this->_web = sprintf(
-            '%s://%s%s',
-            self::$httpproto,
-            self::urlHost($webserver),
+        // service/winpe/config.php builds the same address (#3029).
+        $this->_web = WinpeConfig::webUrl(
+            (string)self::$httpproto,
+            $webserver,
             $curroot
         );
         /**
@@ -1191,6 +1207,8 @@ class IpxeBootMenu extends BootMenuBase
         // renders this menu over http gives FOS https and the main server's
         // stored pin for the web host. _web, boot-url and fog-ip stay as is.
         list($kernelWeb, $kernelPin) = FosTlsPin::kernelWeb($this->_web);
+        // A WIM task's transport guard reads the same pair (#3029).
+        $this->_kernelWeb = [$kernelWeb, WinpeConfig::barePin((string)$kernelPin)];
         // On a site node, the kernel is fetched under the name fogkern, from
         // the node first and then, if the node does not answer, from this
         // server. `kernel fogkern` then selects the image just fetched. The
@@ -1775,6 +1793,14 @@ class IpxeBootMenu extends BootMenuBase
         );
         $this->printDefault();
     }
+
+    /**
+     * Retry the registered host's task after a short preparation interval.
+     */
+    protected function _printArchivePreparing($reason)
+    {
+        $this->_say('archivepreparing', ['echo ' . self::_setSafe($reason)], 15);
+    }
     /**
      * Prints a memtest tasking for the host
      *
@@ -1789,6 +1815,75 @@ class IpxeBootMenu extends BootMenuBase
         $Send = [];
         $Send['memtest'] = $this->_memtestChoice('');
         $this->_parseMe($Send);
+    }
+
+    /**
+     * Prepare the native WinPE loader for an eligible live task.
+     *
+     * @return callable|null
+     */
+    protected function _winpeTaskRenderer(): ?callable
+    {
+        $media = WinpeMedia::forWimTask(self::_arch()['isArm'], self::_isEfi32());
+        if (null === $media || !self::_isPinnedWinpeBoot()) {
+            return null;
+        }
+        $mediaID = (int)$media->get('id');
+        return function (bool $verificationPending = false) use ($mediaID): void {
+            if ($verificationPending) {
+                $this->_printWimVerificationWait();
+                return;
+            }
+            // The files the FOG WinPE script needs (#3029 U2): the script
+            // (U4), the winpeshl.ini that starts it, and fog.ini
+            // (service/winpe/config.php). From the pinned https origin, as
+            // `initrd -n`: on UEFI the trailing name of `initrd <url> <name>`
+            // does not rename a file, and WinPE then stops with 0xc000000f.
+            $lines = $this->_winpeLines($mediaID, true, [
+                'fogwinpe.ps1' => "$this->_booturl/winpe/fogwinpe.ps1",
+                'winpeshl.ini' => "$this->_booturl/winpe/winpeshl.ini",
+                'fog.ini' => "$this->_booturl/winpe/config.php",
+            ]);
+            $lines[] = 'boot';
+            $lines = array_map(static function (string $line): string {
+                return $line . ' || goto winpetaskfailed';
+            }, $lines);
+            $lines[] = ':winpetaskfailed';
+            $lines[] = 'echo ' . self::_setSafe(_('Could not boot the WinPE task media.'));
+            $lines[] = 'sleep 15';
+            $lines[] = 'exit';
+            $this->_parseMe(['winpetask' => $lines]);
+        };
+    }
+    /**
+     * Wait for the selected copy to verify. Retry runs the live task lookup
+     * again, including storage selection and all WinPE boot checks.
+     *
+     * @return void
+     */
+    private function _printWimVerificationWait(): void
+    {
+        $lines = [
+            'menu ' . self::_setSafe(_('Waiting for WIM image verification')),
+            'item --key r wimverifyretry ' . self::_setSafe(_('Retry deployment')),
+            'item --key x wimverifyexit ' . self::_setSafe(_('Exit iPXE')),
+            // An unattended deploy has nobody to choose: after the timeout
+            // the default retries, so the boot checks again on its own.
+            // 15 seconds, as the deploy refusal screen waits.
+            'choose --default wimverifyretry --timeout 15000 wimverifychoice'
+            . ' || goto wimverifyexit',
+            'goto ${wimverifychoice}',
+            ':wimverifyretry',
+        ];
+        $retry = $this->_chainParams([], true, true);
+        $retry[count($retry) - 1] .= ' || goto wimverifyerror';
+        $this->_parseMe(['wimverifywait' => array_merge($lines, $retry, [
+            ':wimverifyerror',
+            'echo ' . self::_setSafe(_('Could not contact the FOG server to retry the deployment.')),
+            'sleep 15',
+            ':wimverifyexit',
+            'exit',
+        ])]);
     }
     /**
      * Prints the current tasking for the host
@@ -2117,7 +2212,7 @@ class IpxeBootMenu extends BootMenuBase
             $isdebug,
             -1,
             false,
-            (string)IpxeForm::param('username', ''),
+            $this->_signedInName,
             '',
             true,
             true,
@@ -2262,6 +2357,19 @@ class IpxeBootMenu extends BootMenuBase
         // counted as a wrong PIN: the technician typed the right digits.
         list($row, $mac) = $found;
         list($requester, $session) = $this->_pinParties($row);
+        // A PIN acts with its requester's authority, so a disabled
+        // requester's PIN stops with the account (#3158 U5a). The
+        // technician reads the message a lost permission shows.
+        if ($requester->isValid() && $requester->isDisabled()) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'requester account is disabled',
+                'The account that requested this PIN may no longer start '
+                . 'multicast tasks.'
+            );
+            return;
+        }
         if (!$requester->isValid()
             || $requester->isAPIOnly()
             || !$requester->can('task.task')
@@ -2553,6 +2661,18 @@ class IpxeBootMenu extends BootMenuBase
         // counted as a wrong PIN.
         list($row, $mac) = $found;
         list($requester, $image) = $this->_pinImageParties($row);
+        // A disabled requester's PIN stops with the account (#3158 U5a).
+        if ($requester->isValid() && $requester->isDisabled()) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'requester account is disabled',
+                'The account that requested this PIN may no longer start '
+                . 'deploy tasks.',
+                BootPin::SCOPE_IMAGE
+            );
+            return;
+        }
         if (!$requester->isValid()
             || $requester->isAPIOnly()
             || !$requester->can('task.task')
@@ -2824,9 +2944,9 @@ class IpxeBootMenu extends BootMenuBase
      * @param mixed       $mc       If the task is a multicast or not
      * @param mixed       $Image    The image to use for this false tasking
      * @param string|null $username Who the task is for. Null takes the
-     *                              username the menu posted. A deploy by
-     *                              boot PIN posts none, and passes the
-     *                              account that requested the PIN.
+     *                              account that signed in at the menu. A boot
+     *                              PIN has no sign-in, and passes the account
+     *                              that requested the PIN.
      * @param bool        $askDisk  false for an unattended Boot PIN: the
      *                              deploy never asks for the target disk
      *                              (#2640)
@@ -2851,7 +2971,14 @@ class IpxeBootMenu extends BootMenuBase
             $TaskType = new TaskType(8);
             $shutdown = (bool)$mc->get('shutdown');
         }
-        $reason = ImagingEngine::refusal($Image, (bool)$mc);
+        // A hostless or boot PIN deploy has no registered host, so the
+        // creation rule refuses a WIM image here, by name (#3029 U5).
+        $reason = ImagingEngine::taskRefusal(
+            $Image,
+            (int)$TaskType->get('id'),
+            (bool)$mc,
+            false
+        );
         if ('' !== $reason) {
             $this->_printDeployRefused($reason);
             return;
@@ -3007,7 +3134,7 @@ class IpxeBootMenu extends BootMenuBase
             $StorageNode,
             $mac,
             null === $username
-                ? (string)IpxeForm::param('username', '')
+                ? $this->_signedInName
                 : (string)$username,
             $mc ?: null,
             // The first IP that boots the task owns its FOS secrets (#2607).
@@ -3133,8 +3260,8 @@ class IpxeBootMenu extends BootMenuBase
             );
             // Only the images the account may deploy, by the same rule
             // setTasking() refuses with. scopedObjectIDs() does not read
-            // OBJECT_SCOPE_CHECK or API_SCOPE_WHERE, so it could list an
-            // image the deploy then refuses.
+            // OBJECT_SCOPE_CHECK, so it could list an image the deploy then
+            // refuses.
             if (null !== $userID) {
                 $Images = array_values(
                     array_filter(
@@ -3231,9 +3358,9 @@ class IpxeBootMenu extends BootMenuBase
      *
      * @param int    $msid     the session to join
      * @param string $username who the tasking is for. Null takes the
-     *                         username the menu posted. A join by boot PIN
-     *                         posts none, and passes the account that
-     *                         requested the PIN.
+     *                         account that signed in at the menu. A join by
+     *                         boot PIN has no sign-in, and passes the account
+     *                         that requested the PIN.
      * @param int|null $userID The account that signed in at the menu, whose
      *                         site scope the session's image has to be in
      *                         (#2641). A join by boot PIN passes the account
@@ -3249,8 +3376,9 @@ class IpxeBootMenu extends BootMenuBase
         }
         $msImage = $MultiSess->getImage()->get('id');
         // Before the host is changed and before any task, for a registered
-        // host and for falseTasking() alike. The join goes by name, so every
-        // session with this name is checked, not only this one.
+        // host and for falseTasking() alike. A host served from another storage
+        // group joins by name, so every session with this name is checked,
+        // not only this one.
         if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
             return;
         }
@@ -3282,15 +3410,15 @@ class IpxeBootMenu extends BootMenuBase
                 -1,
                 false,
                 null === $username
-                    ? (string)IpxeForm::param('username', '')
+                    ? $this->_signedInName
                     : (string)$username,
                 '',
-                true,
+                $MultiSess,
                 true
             );
             $this->_chainBoot(false, true);
         } else {
-            $this->falseTasking($MultiSess);
+            $this->falseTasking($MultiSess, false, $username);
         }
     }
     /**
@@ -3648,7 +3776,7 @@ class IpxeBootMenu extends BootMenuBase
                 false,
                 -1,
                 false,
-                (string)IpxeForm::param('username', '')
+                $this->_signedInName
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
@@ -3698,6 +3826,7 @@ class IpxeBootMenu extends BootMenuBase
             IpxeForm::param('password', '')
         );
         if ($tmpUser->isValid()) {
+            $this->_signedInName = (string)$tmpUser->get('name');
             self::$HookManager
                 ->processEvent('ALTERNATE_LOGIN_BOOT_MENU_PARAMS');
             if ($advLogin && self::hasRequestParam('advLog') && self::requestParam('advLog')) {
@@ -3878,7 +4007,7 @@ class IpxeBootMenu extends BootMenuBase
                 $isdebug,
                 -1,
                 false,
-                (string)IpxeForm::param('username', ''),
+                $this->_signedInName,
                 '',
                 false,
                 false,
@@ -4041,32 +4170,13 @@ class IpxeBootMenu extends BootMenuBase
         // A WinPE entry (#2914) boots wimboot with the media's three files;
         // its Parameters are not used. _filterMenus() has already dropped an
         // entry whose media is missing or incomplete, and every ARM entry.
-        // The initrd names are wimboot's: `initrd <url> <name>` puts the
-        // file in the WIM's virtual disk under that name.
+        // The initrd names are wimboot's. On UEFI the trailing `<name>` does
+        // not rename a file (#3029 U0): the media lines work because each
+        // URL already ends in that name, and wimboot matches names without
+        // case. An injected file with another URL name needs `initrd -n`.
         $winpeID = (int)($option->winpeID ?? 0);
         if ($winpeID > 0) {
-            $base = "$this->_booturl/ipxe/winpe/$winpeID";
-            $site = $this->_winpeSite($winpeID);
-            $lines = ["kernel $this->_booturl/ipxe/wimboot"];
-            // A site node that the master proved holds all three files
-            // serves them first (#2914). The master URL is the fallback
-            // when the node does not answer, like the kernel and init
-            // lines. wimboot itself stays on the master.
-            foreach (['bcd' => 'BCD', 'sdi' => 'boot.sdi', 'wim' => 'boot.wim'] as $key => $name) {
-                $master = "$base/" . WinpeStore::FILENAMES[$key];
-                if (null === $site) {
-                    $lines[] = "initrd $master $name";
-                    continue;
-                }
-                $lines[] = sprintf(
-                    'initrd --timeout 10000 %s%s %s || initrd %s %s',
-                    $site['base'],
-                    SiteBootFiles::urlPath(SiteBootFiles::winpeFileName($winpeID, $key)),
-                    $name,
-                    $master,
-                    $name
-                );
-            }
+            $lines = $this->_winpeLines($winpeID);
             $lines[] = 'boot || goto MENU';
             return self::fastmerge($Send, $lines);
         }
@@ -4529,14 +4639,12 @@ class IpxeBootMenu extends BootMenuBase
          * it does for an iPXE binary that does not post buildarch.
          */
         $hideIDs = [];
-        $efi32 = 'efi' === strtolower(trim((string)self::requestParam('platform', '')))
-            && 'i386' === strtolower(trim((string)self::requestParam('buildarch', '')));
         foreach ((array)$Menus as $Menu) {
             $winpeID = (int)($Menu->winpeID ?? 0);
             if ($winpeID < 1) {
                 continue;
             }
-            if (self::_arch()['isArm'] || $efi32
+            if (self::_arch()['isArm'] || self::_isEfi32()
                 || !self::_winpeUsable($winpeID)
             ) {
                 $hideIDs[(int)$Menu->id] = true;
@@ -4555,6 +4663,107 @@ class IpxeBootMenu extends BootMenuBase
                 }
             )
         );
+    }
+
+    /**
+     * Why this client cannot boot WinPE for a WIM task, '' when it can.
+     *
+     * wimboot runs on x86_64 BIOS and 64-bit UEFI only, the same test that
+     * hides a WinPE menu entry. The boot origin must be https with a pin,
+     * because the injected files carry the pin and the script that wipes
+     * the disk.
+     *
+     * @return string
+     */
+    protected function _winpeClientRefusal(): string
+    {
+        if (self::_arch()['isArm'] || self::_isEfi32()) {
+            return parent::_winpeClientRefusal();
+        }
+        if (!$this->_isPinnedWinpeBoot()) {
+            return _('WIM imaging needs an https boot address with a TLS pin for the FOG server.');
+        }
+        return '';
+    }
+
+    /**
+     * The web address and bare pin this boot gives WinPE: the kernel line's
+     * web= and fogpin=, which service/winpe/config.php also serves.
+     *
+     * @return array [string web, string pin]
+     */
+    protected function _winpeWeb(): array
+    {
+        return $this->_kernelWeb;
+    }
+
+    /**
+     * Whether this client is 32-bit UEFI, which wimboot does not run on.
+     *
+     * @return bool
+     */
+    private static function _isEfi32(): bool
+    {
+        return 'efi' === strtolower(trim((string)self::requestParam('platform', '')))
+            && 'i386' === strtolower(trim((string)self::requestParam('buildarch', '')));
+    }
+
+    /**
+     * Require a native TLS pin for the actual HTTPS boot origin.
+     *
+     * @return bool
+     */
+    private function _isPinnedWinpeBoot(): bool
+    {
+        if ('https' !== parse_url($this->_booturl, PHP_URL_SCHEME)) {
+            return false;
+        }
+        list($url, $pinArg) = FosTlsPin::kernelWeb($this->_booturl);
+        $prefix = ' fogpin=';
+        return $url === $this->_booturl
+            && 0 === strpos($pinArg, $prefix)
+            && FosTlsPin::isPin(substr($pinArg, strlen($prefix)));
+    }
+
+    /**
+     * The native wimboot payload, shared by a menu item and a host task.
+     *
+     * @param int   $mediaID    The selected media
+     * @param bool  $forWimTask Keep task assets on the admitted HTTPS origin
+     * @param array $inject     name => URL of the files to inject, each
+     *                          fetched as `initrd -n <name> <url>`
+     *
+     * @return array
+     */
+    private function _winpeLines(int $mediaID, bool $forWimTask = false, array $inject = []): array
+    {
+        $base = "$this->_booturl/ipxe/winpe/$mediaID";
+        $site = $forWimTask ? null : $this->_winpeSite($mediaID);
+        $lines = ["kernel $this->_booturl/ipxe/wimboot"];
+        // Prefer a site node whose media the master verified (#2914).
+        foreach (['bcd' => 'BCD', 'sdi' => 'boot.sdi', 'wim' => 'boot.wim'] as $key => $name) {
+            $master = "$base/" . WinpeStore::FILENAMES[$key];
+            if (null === $site) {
+                $lines[] = "initrd $master $name";
+                continue;
+            }
+            $lines[] = sprintf(
+                'initrd --timeout 10000 %s%s %s || initrd %s %s',
+                $site['base'],
+                SiteBootFiles::urlPath(SiteBootFiles::winpeFileName($mediaID, $key)),
+                $name,
+                $master,
+                $name
+            );
+        }
+        // -n names the file for UEFI, which ignores the trailing name. The
+        // trailing name is the CPIO name on BIOS, where iPXE wraps an
+        // initrd in a CPIO header only when it has one; without it wimboot
+        // stops with "Bad CPIO magic" (#3029 U4 lab).
+        foreach ($inject as $name => $url) {
+            $lines[] = "initrd -n $name $url $name";
+        }
+        return $lines;
     }
     /**
      * The site node that serves one WinPE media to this client, or null.

@@ -17,6 +17,7 @@
 namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
+use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Bundle;
@@ -1504,6 +1505,8 @@ class HardwareModelManagement extends FOGPage
      * and the page are SQL, and the matcher runs for the rows of the current
      * page only. The host columns are orderable and searchable; Why no model
      * is neither, because the matcher computes it after the page is cut.
+     * The column boxes and the Filter button (SearchBuilder) are SQL too,
+     * through FOGManagerController::filter() (#3324).
      *
      * @return void
      */
@@ -1573,39 +1576,97 @@ class HardwareModelManagement extends FOGPage
             . 'AND `hostHardwareModelManual` = 0'
             . (null === $scope ? '' : ' AND (' . $scope . ')')
             . ' GROUP BY `hostID`, `hostName`, `hostHardwareModelManual`';
-        // One row per host, with the inventory strings as stored.
+        // One row per host, with the inventory strings as stored, and each
+        // string again as the page shows it, under the data name of its
+        // grid column. The inventory endpoint stores the strings
+        // HTML-escaped, so the entities are undone in SQL (&amp; last). The
+        // old FILTER_SANITIZE_STRING rows hold &#39; and &#34;, which the
+        // grid also decodes. Every filter (the search, a column box and
+        // SearchBuilder) matches the shown text: A&B finds the stored
+        // A&amp;B, amp does not, and a stored &amp;#39; stays the text &#39;.
+        $shown = static function ($col, $as) {
+            return 'REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE('
+                . 'REPLACE(MIN(' . $col . ')'
+                . ", '&lt;', '<'), '&gt;', '>'), '&quot;', '\"'), "
+                . "'&#039;', CHAR(39)), '&#39;', CHAR(39)), "
+                . "'&#34;', '\"'), '&amp;', '&') AS `" . $as . '`';
+        };
         $grouped = 'SELECT `hostID`, `hostName`, `hostHardwareModelManual`, '
             . 'MIN(`iSysman`) AS `iSysman`, '
             . 'MIN(`iSysproduct`) AS `iSysproduct`, '
             . 'MIN(`iSysversion`) AS `iSysversion`, '
-            . 'MIN(`iMbproductname`) AS `iMbproductname` ' . $base;
-        $where = '';
-        $params = [];
+            . 'MIN(`iMbproductname`) AS `iMbproductname`, '
+            . $shown('`iSysman`', 'sysman') . ', '
+            . $shown('`iSysproduct`', 'sysproduct') . ', '
+            . $shown('`iSysversion`', 'sysversion') . ', '
+            . $shown('`iMbproductname`', 'mbproductname') . ' ' . $base;
+        // The grid columns the filters may name: the allowlist of the column
+        // boxes and of SearchBuilder (#3324). A rule on any other column,
+        // Why no model included, is dropped by FOGManagerController::filter().
+        // The column type is read for the hosts table: hostName is a
+        // varchar there, and the shown strings are no column of it, so they
+        // are strings too.
+        $gridColumns = [
+            ['dt' => 'name', 'db' => 'hostName'],
+            ['dt' => 'sysman', 'db' => 'sysman'],
+            ['dt' => 'sysproduct', 'db' => 'sysproduct'],
+            ['dt' => 'sysversion', 'db' => 'sysversion'],
+            ['dt' => 'mbproductname', 'db' => 'mbproductname']
+        ];
+        $bindings = [];
+        $parts = [];
         if ('' !== $search) {
-            // The inventory endpoint stores the strings HTML-escaped. The
-            // search runs on the text as the page shows it, so the entities
-            // are undone in SQL (&amp; last). The old FILTER_SANITIZE_STRING
-            // rows hold &#39; and &#34;, which the grid also decodes. A
-            // search for A&B finds the stored A&amp;B, and a search for amp
-            // does not. A stored &amp;#39; stays the text &#39;.
+            // A LIKE wildcard in the search is plain text.
             $like = '%' . addcslashes($search, '\\%_') . '%';
-            $parts = [];
-            foreach ($by as $name => $col) {
-                $parts[] = 'name' === $name
-                    ? $col . ' LIKE ?'
-                    : 'REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE('
-                        . 'REPLACE(' . $col
-                        . ", '&lt;', '<'), '&gt;', '>'), '&quot;', '\"'), "
-                        . "'&#039;', CHAR(39)), '&#39;', CHAR(39)), "
-                        . "'&#34;', '\"'), '&amp;', '&') LIKE ?";
-                $params[] = $like;
+            $any = [];
+            foreach ($gridColumns as $column) {
+                $any[] = '`' . $column['db'] . '` LIKE '
+                    . FOGManagerController::bind(
+                        $bindings,
+                        $like,
+                        \PDO::PARAM_STR
+                    );
             }
-            $where = ' WHERE (' . implode(' OR ', $parts) . ')';
+            $parts[] = '(' . implode(' OR ', $any) . ')';
+        }
+        // The column boxes and SearchBuilder (#3324), through the shared
+        // filter. The global search is left out of the request, because it
+        // is built above with its wildcards escaped. A column the request
+        // sends without its search keys is read as not searched.
+        $request = ['columns' => []];
+        foreach (is_array($columns) ? $columns : [] as $column) {
+            $column = is_array($column) ? $column : [];
+            $box = is_array($column['search'] ?? null)
+                ? $column['search']
+                : [];
+            $request['columns'][] = [
+                'data' => (string)($column['data'] ?? ''),
+                'searchable' => (string)($column['searchable'] ?? 'false'),
+                'search' => ['value' => (string)($box['value'] ?? '')]
+            ];
+        }
+        $builder = self::requestParam('searchBuilder', []);
+        if (is_array($builder)) {
+            $request['searchBuilder'] = $builder;
+        }
+        $shared = FOGManagerController::filter(
+            $request,
+            $gridColumns,
+            $bindings,
+            'hosts'
+        );
+        if ('' !== $shared) {
+            $parts[] = '(' . preg_replace('/^WHERE /', '', $shared) . ')';
+        }
+        $where = $parts ? ' WHERE ' . implode(' AND ', $parts) : '';
+        $params = [];
+        foreach ($bindings as $binding) {
+            $params[$binding['key']] = $binding['val'];
         }
         $total = (int)(HardwareCatalogJson::rows(
             'SELECT COUNT(*) AS `n` FROM (' . $grouped . ') `g`'
         )[0]['n'] ?? 0);
-        $filtered = '' === $search ? $total : (int)(HardwareCatalogJson::rows(
+        $filtered = '' === $where ? $total : (int)(HardwareCatalogJson::rows(
             'SELECT COUNT(*) AS `n` FROM (' . $grouped . ') `g`' . $where,
             $params
         )[0]['n'] ?? 0);
@@ -1647,7 +1708,14 @@ class HardwareModelManagement extends FOGPage
                     'draw' => $draw,
                     'recordsTotal' => $total,
                     'recordsFiltered' => $filtered,
-                    'data' => $data
+                    'data' => $data,
+                    // The column types for the Filter button and the column
+                    // boxes, as complex() sends them (#3324). Why no model
+                    // is absent, so the picker does not offer it.
+                    '_searchtypes' => FOGManagerController::searchTypes(
+                        'hosts',
+                        $gridColumns
+                    )
                 ],
                 JSON_INVALID_UTF8_SUBSTITUTE
             )

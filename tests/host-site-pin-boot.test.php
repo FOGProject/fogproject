@@ -554,6 +554,7 @@ $t->check(
 );
 
 // --- D3: the firmware cache node follows the pin --------------------------
+FogTestHarness::fakeDb();
 $fwTask = new class (TaskType::FIRMWARE_UPDATE) {
     private $_type;
 
@@ -617,7 +618,11 @@ $t->check(
 $pin = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCde=';
 $tls = ['serveHttps' => 1, 'tlsPin' => $pin, 'webroot' => '/fog'];
 $fw = [
-    'settings' => ['FOG_FIRMWARE_APPROVAL' => 'required', 'FOG_FIRMWARECACHE_NODES' => '1'],
+    'settings' => [
+        'FOG_FIRMWARE_APPROVAL' => 'required',
+        'FOG_FIRMWARECACHE_NODES' => '1',
+        'FOG_FIRMWARECACHE_OFFLINE' => '0',
+    ],
     'extraStorageNodes' => [$node(2) + $tls, $node(3) + $tls, $node(4) + $tls],
     'scopes' => $scopes,
     'siteNodes' => $base['siteNodes'],

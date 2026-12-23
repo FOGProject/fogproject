@@ -887,12 +887,14 @@
     // The form is a GET, so the ids ride in the request line, and Apache
     // refuses a line over 8190 bytes with a 414 (a few hundred ids). Above
     // this many hosts none are sent: nothing is preselected and the admin
-    // picks the image. Other task types never need the ids.
+    // picks the image. The unicast form uses a bounded sample to offer the
+    // archive choices. The submit validates the whole selection again.
     var PRESELECT_ID_CAP = 200;
 
     function loadQueueTask(type, taskName, access) {
         var hosts = $.getSelectedIds(table),
-            sendIds = access === 'group' && hosts.length <= PRESELECT_ID_CAP;
+            previewIds = access === 'group' && hosts.length > PRESELECT_ID_CAP
+                ? [] : hosts.slice(0, PRESELECT_ID_CAP);
 
         if (hosts.length < 1) {
             return;
@@ -910,7 +912,7 @@
                 url: '../management/index.php?node=host&sub=deployMulti'
                     + '&type=' + encodeURIComponent(type)
                     + '&count=' + encodeURIComponent(hosts.length),
-                data: sendIds ? {hosts: hosts} : {},
+                data: previewIds.length ? {hosts: previewIds} : {},
                 dataType: 'json',
                 success: function(data) {
                     $('#queueTaskModal .modal-dialog').setLoading(false);

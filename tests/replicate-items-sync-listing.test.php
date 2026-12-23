@@ -44,7 +44,8 @@ ReplicateItemsHarness::load(
     . "    public function connect() { \$this->_link = \$this; return true; }\n"
     . "    public function lastFailure() { return ''; }\n"
     . "    public function size(\$p) { return 99; }\n"
-    . "    public function delete(\$p) { }\n"
+    . "    public \$deleted = [];\n"
+    . "    public function delete(\$p) { \$this->deleted[] = \$p; }\n"
     // No folder of this target is a symlink: PWD reads back the path.
     . "    public function chdirStub(\$p) { \$this->cwd = \$p; return true; }\n"
     . "    public function pwdStub() { return \$this->cwd; }\n"
@@ -85,7 +86,10 @@ $dirs = [
     'msnap' => $work . '/m-snap',
     'tsnap' => $work . '/t-snap',
 ];
-foreach (['/m-ftp/ssl/CA/sub', '/m-ftp/img', '/elsewhere'] as $d) {
+foreach ([
+    '/m-ftp/ssl/CA/sub', '/m-ftp/img', '/elsewhere',
+    '/m-ftp/full', '/m-ftp/bare/void', '/m-ftp/stale/mnt',
+] as $d) {
     if (!is_dir($work . $d) && !mkdir($work . $d, 0777, true)) {
         fwrite(STDERR, "cannot create $work$d\n");
         exit(1);
@@ -97,12 +101,18 @@ file_put_contents($ca . '/x.key', 'x');
 file_put_contents($ca . '/.srvprivate.crt', 'x');
 file_put_contents($ca . '/sub/.sub.pem', 'x');
 file_put_contents($ca . '/sub/y.key', 'x');
+file_put_contents($work . '/m-ftp/full/a', 'x');
+file_put_contents($work . '/m-ftp/stale/a', 'x');
 // A folder that cannot be read. root reads everything, so it is skipped there.
 $isRoot = 0 === posix_geteuid();
 if (!$isRoot) {
     mkdir($ca . '/sub/locked');
     file_put_contents($ca . '/sub/locked/.hidden.pem', 'x');
     chmod($ca . '/sub/locked', 0000);
+    // A folder that lists its names and answers nothing about them, as a
+    // mount that is gone does.
+    mkdir($work . '/m-ftp/stale/mnt/share');
+    chmod($work . '/m-ftp/stale/mnt', 0444);
 }
 file_put_contents($work . '/elsewhere/outside.key', 'secret');
 file_put_contents($work . '/elsewhere/outside.pem', 'x');
@@ -121,6 +131,7 @@ file_put_contents($work . '/m-ftp/img/.hidden', 'x');
 symlink($work . '/elsewhere/outside.pem', $work . '/m-ftp/img/ln.img');
 register_shutdown_function(function () use ($work, $ca) {
     @chmod($ca . '/sub/locked', 0755);
+    @chmod($work . '/m-ftp/stale/mnt', 0755);
     // unlink() a symlink and a file, rmdir() a directory; a link is not entered.
     $tree = new \RecursiveIteratorIterator(
         new \RecursiveDirectoryIterator($work, \FilesystemIterator::SKIP_DOTS),
@@ -141,10 +152,11 @@ register_shutdown_function(function () use ($work, $ca) {
  *
  * @param object $item The item.
  * @param array  $tree The target's tree, see the Ftp stub.
+ * @param bool   $delete The item's "delete on target" option.
  *
  * @return array [started lftp commands, log lines, the FTP stub]
  */
-function runItem($item, $tree = [])
+function runItem($item, $tree = [], $delete = false)
 {
     global $dirs;
     $mk = function ($id, $master, $ftp, $snap) {
@@ -168,7 +180,7 @@ function runItem($item, $tree = [])
     $svc = new \FOGTest\Svc();
     \FOGTest\Svc::$syncCalls = 0;
     try {
-        @$svc->replicateItems(1, 1, $item, false, false);
+        @$svc->replicateItems(1, 1, $item, false, $delete);
     } catch (\Throwable $e) {
         \FOGTest\Svc::$out[] = 'EXCEPTION: ' . $e->getMessage();
     }
@@ -294,6 +306,116 @@ $t->check(
     'ssl/CA: the two real files are compared and nothing is missing',
     [] === missing($out)
         && 2 === count(preg_grep('/File size mismatch/', $out))
+);
+
+// ---------------------------------------------------------------------------
+// "Delete on target": a normal delete still replicates. A source that cannot
+// be read in full, or holds no file, deletes nothing.
+// ---------------------------------------------------------------------------
+$gone = function ($ftp, $item) use ($dirs) {
+    $names = [];
+    foreach ($ftp->deleted as $path) {
+        $names[] = substr($path, strlen($dirs['tftp'] . "/$item/"));
+    }
+    sort($names);
+    return $names;
+};
+$state = function () {
+    return end(\FOGTest\SyncStateManager::$rows);
+};
+// Every target size reads 99, so the same-named file is always replaced.
+$target = [
+    '' => [['a', '-', 99], ['b', '-', 5], ['old', 'd', 4096]],
+    'old' => [['x', '-', 5]],
+];
+list($started, $out, $ftp) = runItem($sp('full'), $target, true);
+$t->check(
+    'delete on: a deleted file and a deleted subfolder replicate while other files remain',
+    ['a', 'b', 'old/x'] === $gone($ftp, 'full') && 1 === count($started)
+);
+foreach ([true, false] as $delete) {
+    $on = $delete ? 'on' : 'off';
+    \FOGTest\SyncStateManager::$rows = [];
+    list($started, $out, $ftp) = runItem($sp('bare'), $target, $delete);
+    $t->check(
+        "delete $on: a source with no file (one empty subfolder) keeps every file of the target, says so once and records Pending",
+        [] === $ftp->deleted && [] === $started
+            && 1 === count(preg_grep('/bare: the folder on this node holds no file; the files on node2 stay as they are/', $out))
+            && ['pending', 'The source folder holds no file'] === $state()
+    );
+}
+\FOGTest\SyncStateManager::$rows = [];
+list($started, $out) = runItem($sp('bare'), [], true);
+$t->check(
+    'a source and a target with no file are in sync, and nothing is logged about it',
+    [] === $started && [] === preg_grep('/holds no file/', $out) && 'insync' === $state()[0]
+);
+if (!$isRoot) {
+    $locked = $tree;
+    $locked[''][] = ['gone.pem', '-', 5];
+    $locked['sub'][] = ['locked', 'd', 4096];
+    $locked['sub/locked'] = [['.hidden.pem', '-', 1]];
+    $partLog = '/a part of the folder on this node could not be read; no file that exists only on node2 is deleted in this pass/';
+    list($started, $out, $ftp) = runItem($sp('ssl/CA'), $locked, true);
+    $t->check(
+        'delete on, one folder cannot be read: no target-only file is deleted, and the copy goes on',
+        ['.fogCA.pem', 'sub/.sub.pem'] === $gone($ftp, 'ssl/CA') && 1 === count($started)
+            && 1 === count(preg_grep($partLog, $out))
+    );
+    list($started, $out, $ftp) = runItem($sp('stale'), $target, true);
+    $t->check(
+        'delete on, a name in the source answers nothing: the same',
+        ['a'] === $gone($ftp, 'stale') && 1 === count(preg_grep($partLog, $out))
+    );
+}
+
+// The same rule for an image: its listing is the glob, which does not say what
+// it could not read.
+if (!$isRoot) {
+    $imgItem = function ($path) {
+        return new \FOGTest\Item('Image', [
+            'id' => 5, 'name' => $path, 'path' => $path, 'storagegroups' => [1, 2]
+        ]);
+    };
+    list($started, $out, $ftp) = runItem($imgItem('stale'), $target, true);
+    $t->check(
+        'an image with an entry that answers nothing: no target-only file is deleted, the copy goes on, one line says so',
+        ['a'] === $gone($ftp, 'stale') && 1 === count($started) && 1 === count(preg_grep($partLog, $out))
+    );
+    chmod($work . '/m-ftp/stale/mnt', 0000);
+    list($started, $out, $ftp) = runItem($imgItem('stale'), $target, true);
+    $t->check(
+        'an image with a subfolder that cannot be read: the same',
+        ['a'] === $gone($ftp, 'stale') && 1 === count($started) && 1 === count(preg_grep($partLog, $out))
+            && 1 === count(preg_grep('/Cannot read the folder .*stale\/mnt/', $out))
+    );
+    list($started, $out, $ftp) = runItem($imgItem('full'), $target, true);
+    $t->check(
+        'control, an image that can be read in full: a target-only file and subfolder are deleted',
+        ['a', 'b', 'old/x'] === $gone($ftp, 'full') && [] === preg_grep($partLog, $out)
+    );
+}
+
+// A snapin is one named file, never a folder listing, so neither case can
+// delete a file of the target's snapin folder.
+$snapin = new \FOGTest\Item('Snapin', [
+    'id' => 3, 'name' => 'App', 'file' => 'app.exe', 'storagegroups' => [1, 2]
+]);
+foreach (['/m-snap', '/t-snap'] as $d) {
+    is_dir($work . $d) || mkdir($work . $d);
+}
+file_put_contents($dirs['tsnap'] . '/app.exe', 'x');
+file_put_contents($dirs['tsnap'] . '/other.exe', 'x');
+list($started, $out, $ftp) = runItem($snapin, [], true);
+$t->check(
+    'a snapin whose source folder is empty: no delete and no transfer',
+    [] === $ftp->deleted && [] === $started && [] !== preg_grep('/Not syncing/', $out)
+);
+file_put_contents($dirs['msnap'] . '/app.exe', 'x');
+list($started, $out, $ftp) = runItem($snapin, [], true);
+$t->check(
+    'a snapin sends its own file and deletes no other file of the target',
+    [] === array_diff($ftp->deleted, [$dirs['tsnap'] . '/app.exe']) && 1 === count($started)
 );
 
 // ---------------------------------------------------------------------------

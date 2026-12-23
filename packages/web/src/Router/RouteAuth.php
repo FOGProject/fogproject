@@ -179,9 +179,8 @@ final class RouteAuth extends FOGBase
                                 'status' => HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                                 'detail' => $generic,
                                 'instance' => 'urn:fog:request:' . Problem::requestId(),
-                                'code' => 'server.internal',
-                                'error' => $generic
-                            ] + ('' !== Problem::traceId() ? ['traceId' => Problem::traceId()] : [])
+                                'code' => 'server.internal'
+                            ] + (ApiVersion::isV2() ? [] : ['error' => $generic]) + ('' !== Problem::traceId() ? ['traceId' => Problem::traceId()] : [])
                         ),
                         Problem::contentType()
                     );
@@ -229,8 +228,16 @@ final class RouteAuth extends FOGBase
          * list names, and a test that read the raw path for one check and
          * the logical one for another could let a prefix skip a gate.
          */
+        $rawPath = (string)strtok((string)self::$requesturi, '?');
+        if (ApiVersion::pathIsV2($rawPath, $webrootbase)) {
+            // The prefix stays on the path, so none of the path tests below
+            // can match a v2 request (ADR 0050).
+            Route::$_logicalRequestPath = $rawPath;
+            self::_openV2((string)$trustedProxies, (string)$allowHttp);
+            return;
+        }
         list($apiVersion, $requripath) = RoutePrefixShim::_logicalPath(
-            strtok((string)self::$requesturi, '?'),
+            $rawPath,
             $webrootbase
         );
         Route::$_logicalRequestPath = $requripath;
@@ -279,6 +286,13 @@ final class RouteAuth extends FOGBase
          * enroll or poll (forum topic 18241). The agent routes keep their
          * own gate below: enroll issues nothing without an approval, and
          * everything else needs a certificate bound to a host.
+         *
+         * Not a plugin route that declares itself public either. Those are
+         * the pages a browser signs in through (OpenID Connect, Kerberos),
+         * so the switch must not take the sign-in with it. The exact path
+         * only, and not its /api/v1 spelling. A plugin route that needs a
+         * login stays behind the switch. The plugins are asked last, so a
+         * request with the API on runs none of their code here.
          */
         $isAgentRoute = 0 === strpos(
             $requripath,
@@ -295,7 +309,12 @@ final class RouteAuth extends FOGBase
         // The emitter keeps the agent body shape for exactly this test, and
         // not for a path that merely contains the segment (ADR 0049 s3).
         Problem::setAgentRoute($isAgentRoute);
-        if (!self::$ajax && !self::$_enabled && !$isAgentRoute && !$isFosRoute) {
+        if (!self::$ajax
+            && !self::$_enabled
+            && !$isAgentRoute
+            && !$isFosRoute
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
             header(
                 sprintf(
                     'Location: %s://%s%smanagement/index.php',
@@ -426,12 +445,7 @@ final class RouteAuth extends FOGBase
          * carries no permission, so nothing in FOG's data is reachable
          * through it that the plugin did not deliberately expose.
          */
-        foreach (Route::pluginRoutes() as $pluginRoute) {
-            if ('public' !== $pluginRoute['auth']) {
-                continue;
-            }
-            $unauthexact[] = $webrootbase . ltrim($pluginRoute['path'], '/');
-        }
+        $unauthexact = array_merge($unauthexact, self::_publicPluginPaths());
         $requribase = dirname($requripath);
         $isunauth = in_array($requribase, $unauthprefixes)
             || in_array(rtrim($requripath, '/'), $unauthexact);
@@ -543,31 +557,7 @@ final class RouteAuth extends FOGBase
              * has bound the acting user or ended the request. REMOTE_ADDR
              * only; see User::requestAddress().
              */
-            if (self::$FOGUser->isValid()
-                && !self::$FOGUser->networkAllows(User::requestAddress())
-            ) {
-                Audit::record(
-                    [
-                        'type' => Audit::API_DENIED,
-                        'outcome' => Audit::DENIED,
-                        'subjectType' => 'user',
-                        'subjectID' => (int)self::$FOGUser->get('id'),
-                        'subjectLabel' => (string)self::$FOGUser->get('name'),
-                        'createdBy' => (string)self::$FOGUser->get('name'),
-                        'authSource' => 'network',
-                        'renderable' => 1
-                    ]
-                );
-                RouteResponse::sendResponse(
-                    HTTPResponseCodes::HTTP_FORBIDDEN,
-                    json_encode(
-                        [
-                            'error' => _('Your role does not allow API access from this network.'),
-                            'code' => 'auth.network_denied'
-                        ]
-                    )
-                );
-            }
+            self::_requireNetwork();
             // The caller is signed in: one request on its own bucket. A
             // Bearer token has its own bucket; a user has one for the legacy
             // headers and basic auth.
@@ -589,6 +579,100 @@ final class RouteAuth extends FOGBase
         if ($sessionAuthed) {
             CSRF::requireForStateChanging();
         }
+    }
+    /**
+     * Refuses a signed-in caller whose role does not allow this network.
+     *
+     * @return void
+     */
+    private static function _requireNetwork()
+    {
+        if (!self::$FOGUser->isValid()
+            || self::$FOGUser->networkAllows(User::requestAddress())
+        ) {
+            return;
+        }
+        Audit::record(
+            [
+                'type' => Audit::API_DENIED,
+                'outcome' => Audit::DENIED,
+                'subjectType' => 'user',
+                'subjectID' => (int)self::$FOGUser->get('id'),
+                'subjectLabel' => (string)self::$FOGUser->get('name'),
+                'createdBy' => (string)self::$FOGUser->get('name'),
+                'authSource' => 'network',
+                'renderable' => 1
+            ]
+        );
+        RouteResponse::sendResponse(
+            HTTPResponseCodes::HTTP_FORBIDDEN,
+            json_encode(
+                [
+                    'error' => _('Your role does not allow API access from this network.'),
+                    'code' => 'auth.network_denied'
+                ]
+            )
+        );
+    }
+    /**
+     * Opens a request on /api/v2 and signs its caller in, or answers it.
+     *
+     * A Bearer token is the only credential (ADR 0050). No path is open, so
+     * there is no list of public paths to match.
+     *
+     * @param string $trustedProxies FOG_API_TRUSTED_PROXIES.
+     * @param string $allowHttp      FOG_API_ALLOW_HTTP.
+     *
+     * @return void
+     */
+    private static function _openV2($trustedProxies, $allowHttp)
+    {
+        ApiVersion::setV2(true);
+        if (!headers_sent()) {
+            header('FOG-API-Stability: ' . ApiVersion::V2_STABILITY);
+        }
+        // Drop the session identity before the token is read. A valid session
+        // would otherwise carry the full rights of its user past a narrow
+        // token. session_abort() leaves the stored session as it was.
+        if (PHP_SESSION_ACTIVE === session_status()) {
+            session_abort();
+        }
+        self::$FOGUser = new User();
+        if (!self::$_enabled) {
+            RouteResponse::refuse(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                'server.unavailable',
+                _('The API is turned off on this server.')
+            );
+        }
+        if ('1' !== $allowHttp
+            && self::_presentsApiCredential()
+            && !HttpsOnly::requestIsHttps($_SERVER, $trustedProxies)
+        ) {
+            RouteResponse::refuse(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                'auth.tls_required',
+                _('An API credential is accepted over HTTPS only.')
+            );
+        }
+        self::$_identities = self::_presentedIdentities();
+        RateLimit::refuseBlockedSource(
+            User::requestAddress(),
+            array_values(self::$_identities)
+        );
+        // _testBearer() ends the request on a token that is not valid.
+        if (!self::_testBearer() || !self::$FOGUser->isValid()) {
+            RouteResponse::refuse(
+                HTTPResponseCodes::HTTP_UNAUTHORIZED,
+                self::_presentsLegacyCredential()
+                    ? 'auth.bearer_required'
+                    : 'auth.unauthenticated',
+                _('Send an API token as Authorization: Bearer. Version 2 takes no other credential.'),
+                ['WWW-Authenticate: Bearer']
+            );
+        }
+        self::_requireNetwork();
+        RateLimit::countPrincipal(self::$_bearerPrincipal);
     }
     /**
      * Test token information.
@@ -1080,6 +1164,10 @@ final class RouteAuth extends FOGBase
         // failed sign-in limit -- the rule _testToken() applies to an absent
         // header. Auditing it would let one IP add audit rows without limit,
         // because nothing counts it toward the 429.
+        //
+        // A token whose owner is disabled says so in the row's text, and
+        // nowhere else: the answer below is the one an unknown token gets
+        // (#3158 U5a).
         if ('' !== $token) {
             Audit::record(
                 [
@@ -1087,6 +1175,7 @@ final class RouteAuth extends FOGBase
                     'outcome' => Audit::DENIED,
                     'subjectType' => 'user',
                     'authSource' => 'bearer',
+                    'text' => 'disabled' === $reason ? User::DISABLED_REASON : '',
                     'renderable' => 1
                 ]
             );
@@ -1126,7 +1215,10 @@ final class RouteAuth extends FOGBase
         $pwtoken = (new User())
             ->set('token', $usertoken)
             ->load('token');
-        if ($pwtoken->isValid() && $pwtoken->get('api')) {
+        // A disabled account's token is refused like a wrong one (#3158
+        // U5a): it falls through to basic auth and gets the same 401.
+        $userDisabled = $pwtoken->isValid() && $pwtoken->isDisabled();
+        if ($pwtoken->isValid() && $pwtoken->get('api') && !$userDisabled) {
             // Bind the token's owner as the acting user so role-based
             // authorization applies to token-authenticated requests.
             self::$FOGUser = $pwtoken;
@@ -1150,6 +1242,7 @@ final class RouteAuth extends FOGBase
                     'subjectID' => (int)$pwtoken->get('id'),
                     'subjectLabel' => (string)$pwtoken->get('name'),
                     'authSource' => 'user-token',
+                    'text' => $userDisabled ? User::DISABLED_REASON : '',
                     'renderable' => 1
                 ]
             );
@@ -1204,8 +1297,8 @@ final class RouteAuth extends FOGBase
                     'outcome' => Audit::DENIED,
                     'subjectType' => 'user',
                     'subjectID' => (int)$apiUser->get('id'),
-                    'subjectLabel' => (string)$authUser,
-                    'createdBy' => (string)$authUser,
+                    'subjectLabel' => (string)self::$FOGUser->get('name'),
+                    'createdBy' => (string)self::$FOGUser->get('name'),
                     'authSource' => 'basic',
                     'renderable' => 1
                 ]
@@ -1338,5 +1431,20 @@ final class RouteAuth extends FOGBase
         // in-memory host.
         \FOG\Agent\Seat::load($Host, $rows[0]);
         return $Host;
+    }
+    /**
+     * The request paths of the plugin routes that declare themselves public.
+     *
+     * @return string[]
+     */
+    private static function _publicPluginPaths()
+    {
+        $paths = [];
+        foreach (Route::pluginRoutes() as $route) {
+            if ('public' === $route['auth']) {
+                $paths[] = Route::$_webrootbase . ltrim($route['path'], '/');
+            }
+        }
+        return $paths;
     }
 }

@@ -233,13 +233,12 @@ class ETag extends FOGBase
         return strlen($name) > 64 ? 'fog_etag_' . md5($name) : $name;
     }
     /**
-     * Takes the object lock, or answers 503.
-     *
-     * Answers through Route::sendResponse(), which ends the request, so this
-     * either returns the lock name or does not return.
+     * Takes the object lock, or throws a 503.
      *
      * @param string $table The table of the class.
      * @param int    $id    The object id.
+     *
+     * @throws RouteProblem 503 when the lock stays busy.
      *
      * @return string The lock name, for unlock().
      */
@@ -258,7 +257,7 @@ class ETag extends FOGBase
         if ('1' !== (string)$got) {
             // 0 is a timeout, NULL (or a thrown error) is a database that
             // cannot lock. Either way the caller may retry.
-            Route::refuse(
+            throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
                 'server.busy',
                 _('The object is being changed by another request. Try again.'),

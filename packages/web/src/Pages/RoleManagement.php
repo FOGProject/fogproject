@@ -434,6 +434,12 @@ class RoleManagement extends FOGPage
         echo '</tbody>';
         echo '</table>';
         echo '</div>';
+        if (in_array('export', (array)($registry['system'] ?? []), true)) {
+            echo '<p class="text-muted">'
+                . _('System: Export downloads the whole database, with password hashes and tokens. '
+                    . 'Give it only to people you trust with full access.')
+                . '</p>';
+        }
         echo '</div>';
         echo '<div class="card-footer">';
         echo self::makeButton(
@@ -466,12 +472,13 @@ class RoleManagement extends FOGPage
             );
             $valid = [];
             foreach ((array)($posted['permission'] ?? []) as $perm) {
-                $perm = trim((string)$perm);
-                $rnode = strstr($perm, '.', true);
-                if (false === $rnode || !isset($registry[$rnode])) {
+                // At the first dot: an action may hold one
+                // ('system.metrics.view').
+                $parts = Authorization::splitPermission(trim((string)$perm));
+                if (null === $parts || !isset($registry[$parts[0]])) {
                     continue;
                 }
-                $action = substr((string)strrchr($perm, '.'), 1);
+                list($rnode, $action) = $parts;
                 if (!in_array($action, (array)$registry[$rnode], true)) {
                     continue;
                 }

@@ -375,6 +375,9 @@ final class TokenIssueForm
         );
         $html .= '<small class="form-text text-muted d-block">'
             . _('Full access acts with all of the owner\'s permissions. '
+                . 'If you issue it for another user and do not have full '
+                . 'access yourself, it is limited to the permissions you '
+                . 'hold now. '
                 . 'Read-only keeps only the view permissions the owner '
                 . 'holds. Custom keeps the permissions you pick, and never '
                 . 'more than the owner holds. The agent.* scopes are for '

@@ -77,7 +77,7 @@ $t->check('imageEnabled set to 0: written', false !== strpos(insertColumns($db),
 // The API path: a user created without "api" keeps the old 0.
 $apply = new \ReflectionMethod('FOG\Router\RouteEntityWrite', '_applyCreateFields');
 $apply->setAccessible(true);
-$classVars = new \ReflectionMethod(Route::class, '_classVars');
+$classVars = new \ReflectionMethod(\FOG\Router\RouteRead::class, '_classVars');
 $classVars->setAccessible(true);
 $user = new User();
 $apply->invoke(null, $user, 'user', $classVars->invoke(null, 'User'), (object)['name' => 'x']);
@@ -95,6 +95,17 @@ foreach ([$apply, $edit] as $entry) {
             $refused = $e->getCode() === 400;
         }
         $t->check($entry->getName() . ' rejects invalid engine ' . json_encode($invalid), $refused);
+    }
+}
+foreach ([$apply, $edit] as $entry) {
+    foreach (['', null, 0, ['fast'], 'FAST', 'lzms'] as $invalid) {
+        $refused = false;
+        try {
+            $entry->invoke(null, new Image(), 'image', $imageVars, (object)['wimCompress' => $invalid]);
+        } catch (\InvalidArgumentException $e) {
+            $refused = $e->getCode() === 400;
+        }
+        $t->check($entry->getName() . ' rejects invalid wimCompress ' . json_encode($invalid), $refused);
     }
 }
 $image = new Image();

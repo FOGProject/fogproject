@@ -194,6 +194,92 @@ class RateLimit extends FOGBase
         return (int)$value;
     }
     /**
+     * The requests over the limit in the current minute, for the metrics
+     * (ADR 0067 D5). Reads only.
+     *
+     * A bucket counts the requests that were refused as well, so what is above
+     * the limit is what was refused.
+     *
+     * @param int $now The time.
+     *
+     * @throws \PDOException when the table cannot be read. Unlike the gates,
+     *                       this does not fail open: a 0 would be false.
+     *
+     * @return int 0 when the limits are off.
+     */
+    public static function overLimitTotal($now)
+    {
+        $settings = self::_settings();
+        $limits = array_filter(
+            [
+                'p' => $settings['perMinute'] ?? 0,
+                'i' => $settings['anonPerMinute'] ?? 0
+            ]
+        );
+        if ([] === $limits) {
+            return 0;
+        }
+        $over = [];
+        $ranges = [];
+        foreach ($limits as $kind => $limit) {
+            // ';' is the byte after ':', so this holds each key of the kind.
+            $range = "`rlKey` >= '$kind:' AND `rlKey` < '$kind;' AND `rlCount` > " . (int)$limit;
+            $over[] = "WHEN $range THEN `rlCount` - " . (int)$limit;
+            $ranges[] = "($range)";
+        }
+
+        return self::_total(
+            'SUM(CASE ' . implode(' ', $over) . ' ELSE 0 END)',
+            '(' . implode(' OR ', $ranges) . ')',
+            self::_windowStart($now, self::MINUTE)
+        );
+    }
+    /**
+     * The failed sign-ins in the current failure window, for the metrics
+     * (ADR 0067 D5). Reads only.
+     *
+     * @param int $now The time.
+     *
+     * @throws \PDOException when the table cannot be read.
+     *
+     * @return int 0 when the limit is off.
+     */
+    public static function failedSignInTotal($now)
+    {
+        $settings = self::_settings();
+        if (null === $settings || $settings['failLimit'] < 1) {
+            return 0;
+        }
+
+        return self::_total(
+            'SUM(`rlCount`)',
+            "`rlKey` >= 'f:' AND `rlKey` < 'f;'",
+            self::_windowStart($now, $settings['failWindow'])
+        );
+    }
+    /**
+     * One sum over the buckets of one window.
+     *
+     * @param string $sum   The sum, built here from fixed text and numbers.
+     * @param string $where The keys, built the same way.
+     * @param int    $start The start of the window.
+     *
+     * @throws \PDOException when the table cannot be read.
+     *
+     * @return int
+     */
+    private static function _total($sum, $where, $start)
+    {
+        $statement = self::$DB->link()->prepare(
+            "SELECT $sum FROM `apiRateLimits` WHERE $where AND `rlWindow` = :start"
+        );
+        $statement->execute([':start' => $start]);
+        $total = (int)$statement->fetchColumn();
+        $statement->closeCursor();
+
+        return $total;
+    }
+    /**
      * Logs a failure of the limiter once per request, then lets the request
      * through (see FAIL OPEN).
      *

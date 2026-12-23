@@ -106,16 +106,20 @@ function eapRender($class, $node, $method, $admin = false, array $args = [])
 const PINNED = [
     'printer add' => '5b2f582a5ba6be3944d3b1b629bab32aa6443be7:6294:0',
     'printer addModal' => 'dea669cf8d75bad64fc4216e9016f5631131722f:5959:0',
-    // Both create views now include the imaging engine row, locked to
-    // Partclone until WIM imaging runs (#3029).
-    'image add' => 'cd2cc2153a6fed173a88e1235b959317327b0853:6525:0',
-    'image addModal' => '4a3bbf18ea09d4810e27f4c7ba091aacf8a8bdac:6196:0',
+    // Both create views include the imaging engine row: Partclone or WIM
+    // (WinPE) since WIM tasks can be created (#3029 U5), and the WIM
+    // Compression row (#3384). Re-pinned for the data-show-when attribute of
+    // the six fields that one engine uses (#3385), the only change.
+    'image add' => '22b03b2332d7b427c5d04f6971cd65a6f17cfa53:7087:0',
+    'image addModal' => 'ffe6a2314f0c9a71099f5ff761df5b8c2fb1df2e:6758:0',
     'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
     'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
-    // the only change: a select with a (none) option and its help text.
-    'ipxe add' => 'd64a05539f238a2ec315450355f4fe907bef5d5f:6094:0',
-    'ipxe addModal' => '0c67dbcf52a5ac7aff5078a0141ed31ea010f229:5763:0',
+    // the only change: a select with a (none) option and its help text; and
+    // again for the ids and names in its options, which the fake rows did not
+    // carry before (#3293).
+    'ipxe add' => '930b7e483736d6aec15ca539d2be41568c8688dd:6121:0',
+    'ipxe addModal' => 'a37c35004fe5153cc577e7bff8b0a90958ccfc7f:5790:0',
     // Both create views now include the External storage checkbox (#3257).
     'storagenode add' => '31146ab577d0812864191b674cd55a3fc5be50a7:8178:0',
     'storagenode addModal' => '3eb7a8cbd3ff7773b6a93dcd6bd181d864802e7c:7830:0',

@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
@@ -32,6 +33,18 @@ use FOG\Util\WebLogo;
  */
 class Setting extends FOGController
 {
+    /**
+     * The boot exit types, BIOS and EFI.
+     */
+    const EXIT_TYPES = [
+        'sanboot',
+        'grub',
+        'grub_first_hdd',
+        'grub_first_cdrom',
+        'grub_first_found_windows',
+        'refind_efi',
+        'exit',
+    ];
     /**
      * The setting table name.
      *
@@ -92,6 +105,7 @@ class Setting extends FOGController
      */
     public function save()
     {
+        $this->assertAssignable();
         $id = (int)$this->get('id');
         // The stored row, read from the table: this object already holds the
         // new name and value. A rename changes which row is the key setting,
@@ -219,6 +233,56 @@ class Setting extends FOGController
         return $saved;
     }
     /**
+     * Refuses a role setting that grants more than the caller holds.
+     *
+     * The bulk edit asks this before its transaction, so the audit row of a
+     * refusal is kept (Route::_joiningUpdate()).
+     *
+     * @throws \Exception code 403 when the caller may not assign the role
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        $id = (int)$this->get('id');
+        $stored = $id > 0 ? new self($id) : null;
+        $name = trim((string)$this->get('name'));
+        self::assertRoleSetting(
+            $name,
+            $this->get('value'),
+            null !== $stored && $name === (string)$stored->get('name')
+                ? $stored->get('value')
+                : ''
+        );
+    }
+    /**
+     * Refuses a new value of a setting that gives users a role.
+     *
+     * The LDAP plugin gives the role named in FOG_PLUGIN_LDAP_ADMIN_ROLE,
+     * _USER_ROLE or _NOMATCH_ROLE to users as they sign in. So storing one is
+     * a role assignment. The rule goes by the shape of the name, because core
+     * does not know which plugins are installed: a plugin setting that holds
+     * a role id is named FOG_PLUGIN_<name>_ROLE.
+     *
+     * @param string $name  the setting name
+     * @param mixed  $value the new value
+     * @param mixed  $old   the stored value; the same value grants nothing new
+     *
+     * @throws \Exception code 403 when the caller may not assign the role
+     *
+     * @return void
+     */
+    public static function assertRoleSetting($name, $value, $old)
+    {
+        // Without regard to case: the settingKey collation ignores it, so a
+        // row created as fog_plugin_..._role lands on the real one.
+        if (preg_match('/^FOG_PLUGIN_\w+_ROLE$/i', $name)
+            && (int)$value !== (int)$old
+        ) {
+            Authorization::assertCanAssignRoles([(int)$value]);
+        }
+    }
+    /**
      * The debug SSH keys the key row holds now.
      *
      * The SQL name filter only narrows the candidates: the column collation
@@ -268,15 +332,7 @@ class Setting extends FOGController
         $id = '',
         $extra = ''
     ) {
-        $types = [
-            'sanboot',
-            'grub',
-            'grub_first_hdd',
-            'grub_first_cdrom',
-            'grub_first_found_windows',
-            'refind_efi',
-            'exit',
-        ];
+        $types = self::EXIT_TYPES;
         if ($nullField) {
             array_unshift(
                 $types,
