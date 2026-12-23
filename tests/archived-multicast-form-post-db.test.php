@@ -99,7 +99,7 @@ if ('cgi-fcgi' === PHP_SAPI) {
         }
     });
     $GLOBALS['tab'] = filter_input(INPUT_GET, 'tab');
-    webPageFormDispatch(new User(2), [
+    webPageFormDispatch(new User(2), '1' === (string)getenv('MC_FORM_FULL_ACCESS') ? ['*'] : [
         'host.view', 'host.task', 'group.view', 'group.task', 'image.view', 'image.edit', 'image.task', 'tasktype.8',
     ]);
     exit;
@@ -415,11 +415,17 @@ $checks->check('bulk host form: a busy port lock answers 503 with Retry-After' .
     503 === $result['status'] && false !== stripos(json_encode($result['headers']), 'retry-after') && '0,0,0' === $written());
 $clear();
 $fixture = ['MC_FORM_HIDE_IMAGE' => '10'];
-$result = $forms['named session form']('archive:0');
-$checks->check('named session form: an archived generation of an image out of scope is refused' . $told($result),
-    403 === $result['status'] && '0,0,0' === $written());
+$archived = $forms['named session form']('archive:0');
+$checks->check('named session form: an archived generation of an image out of scope is refused' . $told($archived),
+    403 === $archived['status'] && '0,0,0' === $written());
 $result = $forms['named session form']('current');
-$checks->check('named session form: Current is not changed by that check' . $told($result), 201 === $result['status']);
+$checks->check('named session form: Current of that image is refused with the same status and text' . $told($result) . ' ' . $written(),
+    403 === $result['status'] && $archived['body'] === $result['body'] && '0,0,0' === $written());
+$clear();
+$fixture['MC_FORM_FULL_ACCESS'] = '1';
+$result = $forms['named session form']('current');
+$checks->check('named session form: a user with full access still starts Current' . $told($result) . ' ' . $written(),
+    201 === $result['status'] && '1,0,0' === $written());
 $clear();
 $fixture = ['MC_FORM_SHORT_WAIT' => '1'];
 // A checkout locks the host before the task (#3436), so an archived deploy
@@ -1147,6 +1153,17 @@ $sized($sessionRow('lab', null));
 $said = $menu(['sessname' => 'lab'], 0, $noWake());
 $checks->check("menu: a wake that fails after the join of a typed name is not shown; got '" . $joinedRow() . "' $said",
     0 === strpos($joinedRow(), 'joined ') && false === strpos($said, 'The wake fails') && false === strpos($said, 'sleep 15'));
+$clear();
+// A session created at the menu: the boot script is what tells it apart.
+$script = FOGBase::$scriptname;
+FOGBase::$scriptname = '/fog/service/ipxe/boot.php';
+$said = $menu(['sessname' => 'new lab', 'sessclients' => '2', 'sessminutes' => '5'], 0, $noWake());
+FOGBase::$scriptname = $script;
+$checks->check("menu: a wake that fails after a session is created is not shown, and the host boots its task; got '" . $joinedRow() . "' $said",
+    0 === strpos($joinedRow(), 'joined ') && 1 === $sessions() && 1 === $tasks()
+    && '1' === (string)$db->query('SELECT taskWOL FROM tasks')->fetchColumn()
+    && false === strpos($said, 'The wake fails') && false === strpos($said, 'sleep 15')
+    && false === strpos($said, '[thrown]') && false !== strpos($said, 'chain -ar '));
 $clear();
 foreach (['a Current' => null, 'an archived' => 0] as $what => $generation) {
     null === $generation ? $sessionRow('lab', null) : $nearArchive('lab');

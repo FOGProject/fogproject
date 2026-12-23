@@ -1952,9 +1952,11 @@ class Host extends FOGController
                 . ' '
                 . self::niceDate()->format('Y-m-d H:i:s');
         }
+        $isBootMenu = 1 === preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname);
         // Read here, because a join by name finds its session below. Only the
-        // boot menu knows the session itself.
-        $menuJoin = $sessionjoin instanceof MulticastSession;
+        // boot menu knows the session itself, or creates one on its own page.
+        $menuJoin = $sessionjoin instanceof MulticastSession
+            || ($sessionjoin && $isBootMenu);
         // A throw that sets this also has the code 500, or is a ServerFault,
         // for isRefusal().
         $serverFault = false;
@@ -2677,8 +2679,9 @@ class Host extends FOGController
                 try {
                     $this->wakeOnLAN();
                 } catch (\Throwable $e) {
-                    // The host has joined, and it is awake: it asked for this
-                    // at the boot menu. Any other caller still gets the error.
+                    // The host has its task, and it is awake: it asked for
+                    // this at the boot menu, by a join or a new session. Any
+                    // other caller still gets the error.
                     if (!$menuJoin) {
                         throw $e;
                     }
@@ -2743,9 +2746,7 @@ class Host extends FOGController
             // Rethrow for the iPXE boot script, and for any CLI caller:
             // FOGTaskScheduler wraps this call in try/catch and skips the one
             // scheduled task, but the exit below would end the whole daemon.
-            if (preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname)
-                || PHP_SAPI === 'cli'
-            ) {
+            if ($isBootMenu || PHP_SAPI === 'cli') {
                 // The boot menu asks DeployRefused::isRefusal() what $e was.
                 throw new \Exception($message, 0, $e);
             }

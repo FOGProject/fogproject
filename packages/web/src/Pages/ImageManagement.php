@@ -3348,14 +3348,14 @@ class ImageManagement extends FOGPage
             );
         }
         $generation = HostManagement::archiveGenerationFor(self::requestParam('archiveGeneration', 'current'), false, true);
+        // For Current and for an archived generation: the user must be able to
+        // see the image the session sends.
+        Authorization::requirePageObjectScope('image', $image);
         if (null === $generation) {
             ImagingEngine::assertAllowed($Image, true);
-        } else {
+        } elseif (!$Image->get('isEnabled')) {
             // As the host and group forms do for an archived generation.
-            Authorization::requirePageObjectScope('image', $image);
-            if (!$Image->get('isEnabled')) {
-                throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
-            }
+            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
         }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
