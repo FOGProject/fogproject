@@ -48,24 +48,60 @@ class JoinNameOnline
     }
 }
 
+/** A plugin that limits every account to image 950. */
+class JoinNameImageScope
+{
+    public function processEvent($event, $arguments = [])
+    {
+        if ('API_SCOPE_WHERE' === $event && 'image' === $arguments['classname']) {
+            $arguments['where'] = '`images`.`imageID` = 950';
+        }
+        return $this;
+    }
+
+    public function listenerCount($event)
+    {
+        return 0;
+    }
+}
+
 // Child: one boot menu step for host 911. argv is --menu, the database, the
-// method, and its argument (a session id, or the typed name).
+// method, its argument (a session id, or the typed name), and the account:
+// '' for none, 'limited' for one that may use image 950 only, 'pending' for
+// that account at a pending host.
 if ('--menu' === ($argv[1] ?? '')) {
     FogTestHarness::boot('multicast-join-by-name');
     apiRouteBindRealDb($argv[2]);
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new JoinNameOnline());
     FogTestHarness::setStatic('FOGBase', 'Host', new FOG\Items\Host(911));
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new FOG\Items\User(1));
+    $account = null;
+    if ('' !== ($argv[5] ?? '')) {
+        $account = 1;
+        FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['task.task', 'tasktype.8', 'host.view']]);
+        FogTestHarness::setStatic('FOGBase', 'HookManager', new JoinNameImageScope());
+        // Nobody is signed in at the menu; the account comes as an argument.
+        FogTestHarness::setStatic('FOGBase', 'FOGUser', new FOG\Items\User(0));
+        FogTestHarness::setStatic(
+            'FOGBase',
+            'Host',
+            (new FOG\Items\Host(911))->set('pending', 'pending' === $argv[5] ? 1 : 0)
+        );
+    }
     $menu = (new \ReflectionClass(FOG\Boot\IpxeBootMenu::class))->newInstanceWithoutConstructor();
     if ('multijoin' === $argv[3]) {
-        $menu->multijoin((int)$argv[4], 'tester');
+        $menu->multijoin((int)$argv[4], 'tester', $account);
     } else {
         $body = (string)tempnam(sys_get_temp_dir(), 'fog-join-name-');
         file_put_contents($body, 'sessname=' . rawurlencode($argv[4]));
         $_SERVER['REQUEST_METHOD'] = 'POST';
         $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
         FOG\Boot\IpxeForm::$source = $body;
-        $menu->sesscheck();
+        if ('sesscreate' === $argv[3]) {
+            $_POST['sessclients'] = '2';
+            $_POST['sessminutes'] = '1';
+        }
+        $menu->sesscheck($account);
         unlink($body);
     }
     FogTestHarness::verdict(0);
@@ -236,10 +272,10 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
 }
 
 // ------------------------------------------------------------- the boot menu
-$menu = static function ($method, $argument) use ($db, $pdo) {
+$menu = static function ($method, $argument, $account = '') use ($db, $pdo) {
     $errFile = (string)tempnam(sys_get_temp_dir(), 'fog-join-name-err-');
     $proc = proc_open(
-        [PHP_BINARY, __FILE__, '--menu', $db, $method, (string)$argument],
+        [PHP_BINARY, __FILE__, '--menu', $db, $method, (string)$argument, $account],
         [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes
     );
@@ -293,6 +329,17 @@ $cases = [
     'a typed name, the second session has started: the open one' => [
         [920 => ['dup', 951], 921 => ['dup', 951, 960, true]], 'sesscheck', 'dup', 920
     ],
+    'a typed name, open in the group of the host and first in another: its own group' => [
+        [920 => ['dup', 950, 962], 921 => ['dup', 951]], 'sesscheck', 'dup', 921
+    ],
+    'a typed name, started in the group of the host and open in another: refused' => [
+        [920 => ['dup', 951, 960, true], 921 => ['dup', 951, 962]], 'sesscheck', 'dup', 'none',
+        'echo That session has already started'
+    ],
+    'the chosen session is in another group, its namesake has started: refused on the screen' => [
+        [920 => ['dup', 951, 962], 921 => ['dup', 951, 960, true]], 'multijoin', 920, 'none',
+        'echo That session has already started'
+    ],
     'a typed name, every session has started: refused' => [
         [920 => ['dup', 951, 960, true], 921 => ['dup', 951, 960, true]], 'sesscheck', 'dup', 'none',
         'That session has already started'
@@ -307,6 +354,31 @@ foreach ($cases as $what => $case) {
     $t->check(
         "menu, $what: " . json_encode($got) . ' [' . substr($out, -500) . ']',
         $joins === $got && ('none' !== $joins || false !== strpos($out, $says))
+    );
+}
+
+// An account that may use image 950 only. The image the host would receive
+// decides, whatever the name is. what => [sessions, method, argument,
+// account, what it joined]; 'none' is a refusal for the image.
+$refusal = "session's image is not in a site this account manages";
+$cases = [];
+foreach (['lab', 'lab 5%', 'lab\\%5', 'A\\b 100%', 'A\\b', 'lab% '] as $name) {
+    $what = json_encode($name);
+    $cases["$what, chosen"] = [[920 => [$name, 951]], 'multijoin', 920, 'limited', 'none'];
+    $cases["$what, chosen, image in scope"] = [[920 => [$name, 950]], 'multijoin', 920, 'limited', 920];
+    $cases["$what, chosen in another group"] = [[920 => [$name, 951, 962]], 'multijoin', 920, 'limited', 'none'];
+    $cases["$what, pending host"] = [[920 => [$name, 951]], 'multijoin', 920, 'pending', 'none'];
+    $cases["$what, typed"] = [[920 => [$name, 951]], 'sesscheck', $name, 'limited', 'none'];
+    $cases["$what, typed, image in scope"] = [[920 => [$name, 950]], 'sesscheck', $name, 'limited', 920];
+}
+foreach ($cases as $what => list($sessions, $method, $argument, $account, $joins)) {
+    joinSessions($pdo, $sessions + $over);
+    $pdo->exec('UPDATE `multicastSessions` SET `msState` = 5 WHERE `msID` = 930');
+    list($got, $out) = $menu($method, $argument, $account);
+    $refused = false !== strpos($out, $refusal);
+    $t->check(
+        "image scope, $what: " . json_encode($got) . ' [' . substr($out, -300) . ']',
+        $joins === $got && $refused === ('none' === $joins) && false === strpos($out, 'img=')
     );
 }
 

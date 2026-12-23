@@ -1914,24 +1914,24 @@ class IpxeBootMenu extends BootMenuBase
             'multicastsession',
             $findWhere
         );
-        $MulticastSessionID = 0;
-        foreach ($Sessions as &$MulticastSession) {
-            if ($MulticastSession->sessclients < 1) {
-                unset($MulticastSession);
+        $MulticastSession = new MulticastSession(0);
+        $best = 4;
+        foreach ($Sessions as $Found) {
+            if ($Found->sessclients < 1) {
                 continue;
             }
-            // Two sessions can have this name. Take the first open one; a
-            // started one is kept only for the refusal below (#3431).
-            $open = (new MulticastSession($MulticastSession->id))->isJoinable();
-            if ($open || $MulticastSessionID < 1) {
-                $MulticastSessionID = $MulticastSession->id;
-            }
-            unset($MulticastSession);
-            if ($open) {
-                break;
+            // Several sessions can have this name (#3431). One in the storage
+            // group this host is served from comes first, because the join
+            // looks there. Then an open one: a started one is kept only for
+            // the refusal below.
+            $Session = new MulticastSession($Found->id);
+            $rank = ($this->_servesHost($Session) ? 0 : 2)
+                + ($Session->isJoinable() ? 0 : 1);
+            if ($rank < $best) {
+                $best = $rank;
+                $MulticastSession = $Session;
             }
         }
-        $MulticastSession = new MulticastSession($MulticastSessionID);
         if (!$MulticastSession->isValid()) {
             // No such session. Rather than dumping the operator back out,
             // offer to create it -- but only with a size and a wait, since
@@ -1964,6 +1964,50 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         $this->multijoin($MulticastSession->get('id'), null, $userID);
+    }
+    /**
+     * Is a session in the storage group that serves this host its image?
+     *
+     * @param MulticastSession $Session the session
+     *
+     * @return bool true for a host that is not registered too: it takes the
+     *              session itself, whatever the group is
+     */
+    private function _servesHost(MulticastSession $Session)
+    {
+        if (!self::$Host->isValid() || self::$Host->get('pending')) {
+            return true;
+        }
+        $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
+        if (!$tasktype) {
+            return false;
+        }
+        try {
+            $target = self::$Host->resolveStorageTarget(
+                $Session->getImage(),
+                $tasktype,
+                true
+            );
+        } catch (\Exception $e) {
+            // No group serves the host this image.
+            return false;
+        }
+        return (int)$target['node']->get('storagegroupID')
+            === (int)$Session->get('storagegroupID');
+    }
+    /**
+     * Shows why a session was not joined or created, and returns to the menu.
+     *
+     * @param \Exception $e what createImagePackage() refused with
+     *
+     * @return void
+     */
+    private function _sessFailed(\Exception $e)
+    {
+        $this->_say(
+            'sessfail',
+            [sprintf('echo %s', self::_setSafe($e->getMessage()))]
+        );
     }
     /**
      * Builds and sends an iPXE chain back into the session join flow.
@@ -2125,22 +2169,27 @@ class IpxeBootMenu extends BootMenuBase
             $this->_noTaskType(TaskType::MULTICAST);
             return;
         }
-        self::$Host->createImagePackage(
-            $tasktype,
-            $sessname,
-            $shutdown,
-            $isdebug,
-            -1,
-            false,
-            $this->_signedInName,
-            '',
-            true,
-            true,
-            false,
-            false,
-            $expected,
-            $minutes * 60
-        );
+        try {
+            self::$Host->createImagePackage(
+                $tasktype,
+                $sessname,
+                $shutdown,
+                $isdebug,
+                -1,
+                false,
+                $this->_signedInName,
+                '',
+                true,
+                true,
+                false,
+                false,
+                $expected,
+                $minutes * 60
+            );
+        } catch (\Exception $e) {
+            $this->_sessFailed($e);
+            return;
+        }
         $this->_chainBoot(false, true);
     }
     /**
@@ -2154,10 +2203,11 @@ class IpxeBootMenu extends BootMenuBase
      *
      * @param string   $name   the session name the join uses
      * @param int|null $userID the signed-in account; null skips the check
+     * @param int      $image  the image of the chosen session, checked too
      *
      * @return bool true when refused; the refusal is already printed
      */
-    private function _refuseSessionNameOutOfScope($name, $userID)
+    private function _refuseSessionNameOutOfScope($name, $userID, $image = 0)
     {
         if (null === $userID) {
             return false;
@@ -2165,17 +2215,21 @@ class IpxeBootMenu extends BootMenuBase
         $Sessions = Route::getList(
             'multicastsession',
             [
-                'name' => $name,
+                // In a list: a '%' in a plain value is a wildcard (#3431).
+                'name' => [(string)$name],
                 'stateID' => self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
                 ),
             ]
         );
+        $imageIDs = [$image];
         foreach ((array)$Sessions as $Session) {
-            $imageID = (int)(new MulticastSession($Session->id))
+            $imageIDs[] = (int)(new MulticastSession($Session->id))
                 ->getImage()
                 ->get('id');
+        }
+        foreach (array_unique($imageIDs) as $imageID) {
             if ($imageID >= 1 && !BootPin::imageInScope($imageID, $userID)) {
                 $this->_say(
                     'sessimageoutofscope',
@@ -3262,7 +3316,7 @@ class IpxeBootMenu extends BootMenuBase
         // host and for falseTasking() alike. A host served from another storage
         // group joins by name, so every session with this name is checked,
         // not only this one.
-        if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
+        if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID, (int)$msImage)) {
             return;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
@@ -3285,20 +3339,25 @@ class IpxeBootMenu extends BootMenuBase
                 $this->_noTaskType(TaskType::MULTICAST);
                 return;
             }
-            self::$Host->createImagePackage(
-                $tasktype,
-                $MultiSess->get('name'),
-                $shutdown,
-                $isdebug,
-                -1,
-                false,
-                null === $username
-                    ? $this->_signedInName
-                    : (string)$username,
-                '',
-                $MultiSess,
-                true
-            );
+            try {
+                self::$Host->createImagePackage(
+                    $tasktype,
+                    $MultiSess->get('name'),
+                    $shutdown,
+                    $isdebug,
+                    -1,
+                    false,
+                    null === $username
+                        ? $this->_signedInName
+                        : (string)$username,
+                    '',
+                    $MultiSess,
+                    true
+                );
+            } catch (\Exception $e) {
+                $this->_sessFailed($e);
+                return;
+            }
             $this->_chainBoot(false, true);
         } else {
             $this->falseTasking($MultiSess, false, $username);
