@@ -360,9 +360,18 @@ class Image extends FOGController
         // files of the sync item. Checked only for a new or a changed path,
         // so an unrelated save of an image never reads the sync items.
         $path = (string)$this->get('path');
+        $stored = $this->original['path'] ?? null;
+        if (null === $stored && (int)$this->get('id') > 0) {
+            // An image that came with its task (Task::getImage()) has no
+            // original values: setQuery() does not set them (#3494).
+            $query = self::$DB->link()->prepare('SELECT `imagePath` FROM `images` WHERE `imageID` = ?');
+            $query->execute([(int)$this->get('id')]);
+            $stored = $query->fetchColumn();
+        }
         if ((int)$this->get('id') < 1
-            || !array_key_exists('path', $this->original)
-            || (string)$this->original['path'] !== $path
+            || null === $stored
+            || false === $stored
+            || (string)$stored !== $path
         ) {
             // The path reaches the lftp script too: no control character.
             if (SyncPathRules::hasControlChar($path)) {
@@ -655,7 +664,9 @@ class Image extends FOGController
     /**
      * Reads the name of a copy that a capture kept beside an image (#3494):
      *
-     * - <image>.movetmp: the replaced copy while the new one lands.
+     * - <image>.movetmp: the replaced copy while the new one lands. It names
+     *   no image. When a request ends there and another image takes the path,
+     *   the next capture of that image takes the copy for its own.
      * - <image>.movetmp.img<ID>.gen<G>, or .gen<G>.<n> when that name was
      *   taken: the copy of generation G of the image with that ID, which the
      *   archive could not take. The ID stays right when the image gets

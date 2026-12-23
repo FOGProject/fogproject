@@ -826,6 +826,16 @@ $t->check(
     'the history already has the generation: its row is not written over, and the copy is put back and kept',
     keptAt($error, $own, 'the history already has this generation')
 );
+// The insert fails and the copy cannot be put back: in the pending folder the
+// row of the other copy would make the sweep take this one for settled.
+\FOGTest\ImageArchiveManager::$has = [2];
+$error = runArchive(2, [], ['taken', 'renameBack', 'renameBack']);
+\FOGTest\ImageArchiveManager::$has = [];
+$t->check(
+    'the history has the generation: the copy is not moved into the pending folder at all',
+    keptAt($error, $own, 'the history already has this generation')
+        && [] === preg_grep('#-> .*/pending/#', \FOGTest\Ssh::$log)
+);
 $room = \FOG\Items\ImageArchive::PENDING_PATH_LENGTH - strlen('.chunks/fog-test-uuid/pending/' . '.img7.gen2');
 foreach ([0 => true, 1 => false] as $over => $fits) {
     $path = str_repeat('é', $room + $over);
@@ -836,7 +846,8 @@ foreach ([0 => true, 1 => false] as $over => $fits) {
             ? 1 === count(\FOGTest\ImageArchive::$rows) && [] === \FOGTest\Audit::$outcomes
             : [] === \FOGTest\ImageArchive::$rows && [] === preg_grep('#-> .*/pending/#', \FOGTest\Ssh::$log)
                 && 'the previous copy' === (\FOGTest\Ssh::$paths["/images/$path.movetmp.img7.gen2"] ?? '')
-                && onePartial(['is kept at', 'too long for the history']))
+                && onePartial(['is kept at', 'too long for the history. Shorten the image path, or set Generations to keep to 0'])
+                && false === strpos(\FOGTest\Audit::$outcomes[0][1], 'tries again'))
     );
 }
 
@@ -1033,20 +1044,23 @@ $t->check(
     '...and a copy that an ended request left goes too',
     '' === $error && ["/images/$long" => 'z'] === \FOGTest\Ssh::$paths
 );
-list($one, $two) = $twice(2, ['rename']);
+list($one) = $twice(2, ['rename']);
+$start = $one[2] + [$src => 'capture 3'];
+$error = runArchive(2, [], [], null, 'test-uuid', null, $long, $start);
 $t->check(
-    'the same name, keep 2, the archive refuses: the first copy stays at .movetmp, the next capture lands and says why that copy went',
+    'the same name, keep 2, the archive refuses: the copy stays at .movetmp, and the next capture stops before it moves anything',
     '' === $one[0] && 'capture 1' === ($one[2]["/images/$long.movetmp"] ?? '')
-        && false !== strpos($one[1], "is kept at /images/$long.movetmp: the copy could not be moved")
-        && '' === $two[0] && 'capture 3' === ($two[2]["/images/$long"] ?? '') && 'capture 2' === ($two[2]["/images/$long.movetmp"] ?? '')
-        && false !== strpos($two[1], 'an older copy was deleted, because the folder name of the image is too long')
+        && false !== strpos(
+            $one[1],
+            "is kept at /images/$long.movetmp: the copy could not be moved. Shorten the image path, or set Generations to keep to 0"
+        )
+        && false !== strpos($error, "/images/$long.movetmp is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0.")
+        && $start === \FOGTest\Ssh::$paths && [] === preg_grep('/^(delete|rename)/', \FOGTest\Ssh::$log)
 );
-$error = runArchive(2, [], [], null, 'test-uuid', null, $long, $one[2] + [$src => 'capture 3']);
+$error = runArchive(2, [], [], null, 'test-uuid', 0, $long, $start);
 $t->check(
-    '...and when the archive works again, that copy goes in and nothing is deleted',
-    '' === $error && 'capture 1' === (\FOGTest\Ssh::$paths["/images/.chunks/fog-test-uuid/pending/$long.img7.gen1"] ?? '')
-        && 'capture 2' === (\FOGTest\Ssh::$paths["/images/.chunks/fog-test-uuid/pending/$long.img7.gen2"] ?? '')
-        && [] === preg_grep('/^delete/', \FOGTest\Ssh::$log)
+    '...and with Generations to keep at 0 the retry of that capture lands',
+    '' === $error && ["/images/$long" => 'capture 3'] === array_diff_key(\FOGTest\Ssh::$paths, ['/images/.chunks/fog-test-uuid/pending' => 1])
 );
 // The bound: no room for the other name, so the row goes before the folder.
 \FOGTest\ImageArchiveManager::$old = [
