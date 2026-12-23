@@ -185,7 +185,13 @@ class UbootTftpSync extends FOGBase
     private static function _pxeFileNames(Host $Host)
     {
         $names = [];
-        foreach ((array)$Host->getMyMacs() as $rawMac) {
+        $macs = (array)$Host->getMyMacs();
+        // A failed query also answers an empty list. Read as "this host has
+        // no file", that would cost a host its file.
+        if (false !== self::$DB->error) {
+            throw new \Exception(_('Unable to list the MAC addresses of a host'));
+        }
+        foreach ($macs as $rawMac) {
             $mac = new MACAddress($rawMac);
             if (!$mac->isValid()) {
                 continue;
@@ -467,8 +473,11 @@ class UbootTftpSync extends FOGBase
         }
         try {
             $dir = self::_connect();
+            // Every read comes before the first delete: a failed one must
+            // not cost a host with a live task its file.
+            $names = [];
             foreach ($hostIDs as $hostID) {
-                self::_clear($dir, self::_pxeFileNames(new Host($hostID)));
+                $names[] = self::_pxeFileNames(new Host($hostID));
             }
             // Plain SQL: Route::getIds() would add the caller's site scope.
             $live = self::$DB->query(
@@ -487,6 +496,10 @@ class UbootTftpSync extends FOGBase
                     )
                 ) . ')'
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            if (false !== self::$DB->error) {
+                throw new \Exception(_('Unable to list the active tasks'));
+            }
+            self::_clear($dir, array_merge(...$names));
             foreach (array_column((array)$live, 'taskHostID') as $hostID) {
                 self::_syncOrClear($dir, $hostID, 'removeMany');
             }
@@ -533,18 +546,27 @@ class UbootTftpSync extends FOGBase
             }
             $keep = [];
             foreach ($activeHostIDs as $hostID) {
+                // Outside the per-host catch: without this host's file names
+                // the cleanup below cannot tell which files to leave.
+                $Host = new Host($hostID);
+                $names = self::_pxeFileNames($Host);
+                if (!$names) {
+                    continue;
+                }
                 // One host that cannot be rendered must not cost the others
                 // their file (#3413). Its own is not in $keep, so the
                 // cleanup below deletes it.
                 try {
-                    $Host = new Host($hostID);
-                    $names = self::_pxeFileNames($Host);
-                    if (!$names) {
-                        continue;
-                    }
                     // Render-only: the task keeps its recorded node (#2991).
                     $built = UbootBootMenu::buildForHost($Host, true, true);
-                    self::_stageBootFiles(dirname($dir), $built['files']);
+                    try {
+                        self::_stageBootFiles(dirname($dir), $built['files']);
+                    } catch (\Throwable $e) {
+                        // The kernel is shared, so this fails for every host
+                        // at once. The files already there still boot.
+                        $keep += array_fill_keys($names, true);
+                        throw $e;
+                    }
                     foreach ($names as $name) {
                         self::_write($dir . '/' . $name, $built['content']);
                         $keep[$name] = true;

@@ -15,7 +15,10 @@
  *    fault log names the host and the reason;
  *  - a failed upload counts as a failed host;
  *  - reconcile() still deletes the file of an ended task;
- *  - when the task listing itself fails, reconcile() deletes nothing;
+ *  - when the task listing or a MAC listing fails, reconcile() and
+ *    removeMany() delete nothing;
+ *  - a boot kernel that is missing on the server costs no host the file it
+ *    already has;
  *  - hold() keeps both batch methods off the TFTP server until release().
  *
  * Usage: php tests/uboot-tftp-sync-per-host.test.php
@@ -40,13 +43,16 @@ class PerHostMenuStub
     /** @var int[] hosts whose render throws */
     public static $broken = [];
 
+    /** @var string[] the kernel files every menu names */
+    public static $kernels = [];
+
     public static function buildForHost($Host, $tftp = false, $renderOnly = false)
     {
         $id = (int)$Host->get('id');
         if (in_array($id, self::$broken, true)) {
             throw new \Exception('No nodes available');
         }
-        return ['content' => 'boot host ' . $id, 'files' => []];
+        return ['content' => 'boot host ' . $id, 'files' => self::$kernels];
     }
 }
 class_alias('PerHostMenuStub', 'FOG\Boot\UbootBootMenu');
@@ -179,6 +185,7 @@ function perHostFile($id)
 
 // Hosts 1, 2 and 3 each have one live task: task 10 + the host id.
 $GLOBALS['listFails'] = false;
+$GLOBALS['macFails'] = 0;
 $db->responder = function ($sql, $params) use ($db) {
     $db->error = false;
     if (false !== strpos($sql, 'FROM `globalSettings`')) {
@@ -198,6 +205,10 @@ $db->responder = function ($sql, $params) use ($db) {
             'taskHostID' => $id - 10, 'taskTypeID' => 1, 'taskStateID' => 1]);
     }
     if (false !== strpos($sql, 'SELECT `hmMAC` FROM `hostMAC`')) {
+        if ($GLOBALS['macFails'] && (int)reset($params) === $GLOBALS['macFails']) {
+            $db->error = 'server has gone away';
+            return [];
+        }
         return [['hmMAC' => sprintf('02:00:00:00:00:%02x', (int)reset($params))]];
     }
     // The tasks of one host: Host::loadTask().
@@ -283,6 +294,33 @@ $t->check(
 $t->check(
     'and says so in the fault log',
     false !== strpos($faults(), 'UbootTftpSync::reconcile: Unable to list the active tasks')
+);
+// removeMany() reads the same list. The failure must come before a delete.
+$GLOBALS['listFails'] = true;
+UbootTftpSync::removeMany([2, 9]);
+$GLOBALS['listFails'] = false;
+$t->check('removeMany(): a failed task listing deletes nothing', $sorted === $tftp->files());
+
+$GLOBALS['macFails'] = 2;
+UbootTftpSync::reconcile();
+$t->check(
+    'reconcile(): a failed MAC listing deletes nothing',
+    isset($tftp->files()[perHostFile(2)], $tftp->files()[perHostFile(9)])
+);
+$tftp->reset($old);
+UbootTftpSync::removeMany([9, 2]);
+$t->check('removeMany(): a failed MAC listing deletes nothing', $sorted === $tftp->files());
+$GLOBALS['macFails'] = 0;
+
+PerHostMenuStub::$kernels = ['arm_Image_that_is_not_here'];
+$tftp->reset($old);
+UbootTftpSync::reconcile();
+PerHostMenuStub::$kernels = [];
+$expect = [perHostFile(2) => 'old 2', 'default' => 'not ours'];
+ksort($expect);
+$t->check(
+    'reconcile(): a missing kernel keeps the file of a live host, and still removes an old one',
+    $expect === $tftp->files()
 );
 
 $tftp->reset($old);
