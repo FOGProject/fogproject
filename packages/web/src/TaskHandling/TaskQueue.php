@@ -17,6 +17,7 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
@@ -189,6 +190,21 @@ class TaskQueue extends TaskingElement
         header('X-FOG-Shutdown: ' . ($flag ? '1' : '0'));
     }
     /**
+     * The answer for a check-in whose task ended while the request ran, by a
+     * cancel for example (#3436). FOS waits on it, as it does when it checks
+     * in after the cancel.
+     *
+     * @return \Exception
+     */
+    private function _taskEnded()
+    {
+        $hostless = $this->Task->isHostless();
+        return self::noActiveTask(
+            $hostless ? '' : self::$Host->get('name'),
+            $hostless ? $this->Task->get('mac') : self::$Host->get('mac')
+        );
+    }
+    /**
      * Handles task checkin
      *
      * @throws Exception
@@ -252,7 +268,9 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
-            $this->Task->taskCheckIn();
+            if (false === $this->Task->taskCheckIn()) {
+                throw $this->_taskEnded();
+            }
             // The firmware hold (#2457). After taskCheckIn(), so a held task
             // stays checked in, as a queued imaging task does. A task that
             // was already in progress (a host that rebooted mid-flash) is
@@ -262,6 +280,7 @@ class TaskQueue extends TaskingElement
             ) {
                 FirmwareHold::assertMayStart($this->Task);
             }
+            $fields = [];
             if ($this->imagingTask) {
                 if ($this->Task->isCapture()) {
                     $this->Task->getImage()->set('size', '')->save();
@@ -303,17 +322,7 @@ class TaskQueue extends TaskingElement
                             _('This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished.')
                         );
                     }
-                    if ($MulticastSession->get('clients') < 0) {
-                        $clients = 1;
-                    } else {
-                        $clients = $MulticastSession->get('clients') + 1;
-                    }
-                    $MulticastSession
-                        ->set('clients', $clients)
-                        ->set('stateID', self::getProgressState());
-                    if (!$MulticastSession->save()) {
-                        throw new \Exception(_('Failed to update Session'));
-                    }
+                    // The session takes this host with the last save below.
                     // The host keeps its own assigned image; the task and the
                     // session carry the image (#2213).
                 } elseif ($this->Task->isForced()) {
@@ -427,8 +436,8 @@ class TaskQueue extends TaskingElement
                     // hold the deploy (#2506).
                     $this->_holdForBudget($MyLineTime);
                 }
-                $this->Task
-                    ->set('storagenodeID', $this->StorageNode->get('id'));
+                $fields['storagenodeID'] = $this->StorageNode->get('id');
+                $this->Task->set('storagenodeID', $fields['storagenodeID']);
                 // The Warn line (#2429). Here, where the task starts, so a
                 // host that waits in the queue does not write one on every
                 // poll. Every unicast deploy, a boot-token deploy included,
@@ -454,12 +463,45 @@ class TaskQueue extends TaskingElement
                 'subjectLabel' => BootToken::label($this->Task, self::$Host),
                 'renderable' => 1
             ]);
-            $this->Task
-                ->set('stateID', self::getProgressState())
-                ->set('checkInTime', self::niceDate()->format('Y-m-d H:i:s'));
-            if (!$this->Task->save()) {
+            $fields['stateID'] = self::getProgressState();
+            $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
+            // In the transaction of the task, whose row a cancel must take
+            // first: the host joins its session before a cancel or not at
+            // all. A canceled session stays canceled (#3436). A completed one
+            // starts again: its host booted before its checkout, and needs a
+            // new stream.
+            $join = null === $MulticastSession
+                ? null
+                : static function () use ($MulticastSession) {
+                    self::$DB->query(
+                        'UPDATE `multicastSessions` SET'
+                        . ' `msClients` = IF(`msClients` < 0, 1, `msClients` + 1),'
+                        . ' `msState` = :progress'
+                        . ' WHERE `msID` = :id AND `msState` <> :canceled',
+                        [],
+                        [
+                            ':progress' => (int)self::getProgressState(),
+                            ':canceled' => (int)self::getCancelledState(),
+                            ':id' => (int)$MulticastSession->get('id')
+                        ]
+                    );
+                    // No sender starts for that session, so the host must not
+                    // start either. The throw takes the task save back.
+                    if (self::$DB->affectedRows() < 1) {
+                        throw new \PDOException('the multicast session is canceled or gone');
+                    }
+                };
+            $saved = $this->Task->saveLive($fields, $join);
+            if (null === $saved) {
                 Audit::markOutcome(Audit::FAILED, 'task save failed');
                 throw new \Exception(_('Failed to update Task'));
+            }
+            if (!$saved) {
+                Audit::markOutcome(
+                    Audit::FAILED,
+                    'The task had already ended; it was not started'
+                );
+                throw $this->_taskEnded();
             }
             if (!$this->taskLog()) {
                 throw new \Exception(_('Failed to update/create task log'));
@@ -506,8 +548,9 @@ class TaskQueue extends TaskingElement
             if ($this->imagingTask
                 && !$this->Task->isMulticast()
                 && !$this->Task->isCapture()
+                && false === $this->Task->saveLive(['stateID' => self::getQueuedState()])
             ) {
-                $this->Task->set('stateID', self::getQueuedState())->save();
+                $e = $this->_taskEnded();
             }
             echo \Initiator::e($e->getMessage());
         } catch (\Exception $e) {
@@ -1445,47 +1488,100 @@ class TaskQueue extends TaskingElement
             $previousState = $this->Task->get('stateID');
             $previousPct = $this->Task->get('pct');
             $previousPercent = $this->Task->get('percent');
-            $this->Task
-                ->set('pct', 100)
-                ->set('percent', 100)
-                ->set('stateID', self::getCompleteState());
             // The commit. Nothing that a retry would repeat has run, so a
             // throw from here to the end of this block leaves FOS to try
             // again from a clean start.
-            if (!$hostless) {
-                $updatedHost = (new HostManager())->update(
-                    ['id' => self::$Host->get('id')],
-                    '',
-                    $updateFields
-                );
-                if (!$updatedHost) {
-                    throw new \Exception(_('Failed to update host'));
+            //
+            // The host update, the task save and the task.completed webhook
+            // event are one transaction (ADR 0051 section 6): a crash cannot
+            // lose the event or announce a save that did not happen. A
+            // refused event insert is logged and never fails the task.
+            $commit = function () use (
+                $hostless,
+                $updateFields,
+                $isCapture,
+                $landGroup,
+                &$promoted
+            ) {
+                // The host row is locked before the task row, the order of
+                // DirectoryOperation::claim() and of a host delete, so that
+                // these cannot wait for each other.
+                if (!$hostless) {
+                    self::$DB->query(
+                        'SELECT `hostID` FROM `hosts` WHERE `hostID` = :id FOR UPDATE',
+                        [],
+                        [':id' => (int)self::$Host->get('id')]
+                    )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
                 }
-            }
-            // The task save and the task.completed webhook event are one
-            // transaction (ADR 0051 section 6): a crash cannot lose the
-            // event or announce a save that did not happen. A refused event
-            // insert is logged and never fails the task.
-            if (!Outbox::transition(
-                $this->Task,
-                Outbox::TASK_COMPLETED,
-                function () use ($isCapture, $landGroup, &$promoted) {
-                    $saved = $this->Task->save();
-                    // The newest-copy flag is written in the transaction that
-                    // completes the capture task, so a task is never Complete
-                    // with the flag missing, and a flag is never written for a
-                    // task that did not complete (#2961). A throw rolls both
-                    // back.
-                    if ($saved && $isCapture) {
-                        $promoted = ImageSource::promote(
-                            (int)$this->Image->get('id'),
-                            $landGroup
-                        );
+                $ended = $this->Task->endOnce(
+                    self::getCompleteState(),
+                    Outbox::TASK_COMPLETED,
+                    ['pct' => 100, 'percent' => 100],
+                    function () use ($isCapture, $landGroup, &$promoted) {
+                        // The newest-copy flag is written in the transaction
+                        // that completes the capture task, so a task is never
+                        // Complete with the flag missing, and a flag is never
+                        // written for a task that did not complete (#2961). A
+                        // throw rolls both back.
+                        if ($isCapture) {
+                            $promoted = ImageSource::promote(
+                                (int)$this->Image->get('id'),
+                                $landGroup
+                            );
+                        }
                     }
-                    return $saved;
+                );
+                if (null === $ended) {
+                    throw new \Exception(_('Failed to update Task'));
                 }
-            )) {
+                // Also for a task that was canceled first: the disk is
+                // written, so the client on it needs new keys (#3436).
+                $canceled = !$ended
+                    && (int)$this->Task->get('stateID') === (int)self::getCancelledState();
+                if (($ended || $canceled) && !$hostless) {
+                    try {
+                        $updatedHost = (new HostManager())->update(
+                            ['id' => self::$Host->get('id')],
+                            '',
+                            $updateFields
+                        );
+                    } catch (\PDOException $e) {
+                        if (PDODB::askedToRestart($e)) {
+                            throw $e;
+                        }
+                        $updatedHost = false;
+                    }
+                    if (!$updatedHost) {
+                        throw new \Exception(_('Failed to update host'));
+                    }
+                }
+                return $ended;
+            };
+            try {
+                $ended = self::$DB->retryTransaction($commit);
+            } catch (\PDOException $e) {
+                self::logFault(
+                    sprintf(
+                        'Task %d was not completed: %s',
+                        (int)$this->Task->get('id'),
+                        $e->getMessage()
+                    )
+                );
                 throw new \Exception(_('Failed to update Task'));
+            }
+            // Another request ended the task after this one loaded it: a
+            // cancel, or an earlier try of FOS whose answer was lost. The task
+            // is not changed. FOS gets the answer it got before (#3436).
+            if (!$ended) {
+                Audit::markOutcome(
+                    Audit::FAILED,
+                    // Untranslated: an audit row stays in one language (ADR
+                    // 0021).
+                    'The task had already ended; this completion did not change it'
+                );
+                self::_sendShutdownHeader($this->Task);
+                echo '##';
+                return;
             }
             // A capture moves its upload only now: the move cannot be run
             // twice (the retry would find dev/<mac> gone, push the image

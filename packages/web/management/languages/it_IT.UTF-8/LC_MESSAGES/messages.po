@@ -7690,9 +7690,6 @@ msgstr "Connessione fallita"
 msgid "Failed to update "
 msgstr "Impossibile aggiornare Task"
 
-msgid "Failed to update Session"
-msgstr "Impossibile aggiornare Session"
-
 msgid "Failed to update Task"
 msgstr "Impossibile aggiornare Task"
 
@@ -27283,6 +27280,9 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "Impossibile creare Session"
+
+#~ msgid "Failed to update Session"
+#~ msgstr "Impossibile aggiornare Session"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Impossibile aggiornare / creare log immagine"

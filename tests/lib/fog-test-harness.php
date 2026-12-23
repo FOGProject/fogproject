@@ -434,7 +434,8 @@ class FogFakeDb
     /**
      * PDODB::transaction(), recorded in ->log: START TRANSACTION, then
      * COMMIT, or ROLLBACK when $work throws. The real one is driven against
-     * a server in tests/pdodb-transaction-and-faults-db.test.php.
+     * a server in tests/pdodb-transaction-and-faults-db.test.php. A call
+     * inside another is part of the outer one, as in PDODB.
      *
      * @param callable $work the writes
      *
@@ -442,6 +443,9 @@ class FogFakeDb
      */
     public function transaction(callable $work)
     {
+        if ($this->_throwing) {
+            return $work();
+        }
         $this->query('START TRANSACTION');
         // As in PDODB, a refused statement inside throws.
         $this->_throwing = true;

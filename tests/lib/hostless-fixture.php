@@ -133,6 +133,28 @@ function hostlessResponder(array &$tasks, array &$seen)
             return $out;
         }
 
+        // TaskManager::lockLive(): the tasks that have not ended (#3436).
+        if (preg_match(
+            '/^SELECT `taskID`, `taskHostID` FROM `tasks` WHERE `taskID` IN'
+            . ' \(([0-9,]+)\) AND `taskStateID` IN \(([0-9,]+)\) FOR UPDATE$/',
+            $sql,
+            $m
+        )) {
+            $out = [];
+            foreach (explode(',', $m[1]) as $id) {
+                $row = $tasks[(int)$id] ?? null;
+                if (null !== $row
+                    && in_array((string)$row['taskStateID'], explode(',', $m[2]), true)
+                ) {
+                    $out[] = [
+                        'taskID' => $row['taskID'],
+                        'taskHostID' => $row['taskHostID']
+                    ];
+                }
+            }
+            return $out;
+        }
+
         // Task::load(): the joined row of one task.
         if (0 === strpos($sql, 'SELECT `tasks`.*')
             && false !== strpos($sql, 'WHERE `taskID`=:id')

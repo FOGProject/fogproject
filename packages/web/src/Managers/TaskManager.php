@@ -98,6 +98,10 @@ class TaskManager extends FOGManagerController
     /**
      * Cancels the specified tasks.
      *
+     * Only a task that this call moved gets its host token reset and its
+     * snapin job canceled. A task that ended first, by its checkout for
+     * example, keeps both, and its place in its session (#3436).
+     *
      * @param array $taskids The tasks to cancel.
      *
      * @return bool False when a task, or the snapin job or the session it
@@ -106,29 +110,21 @@ class TaskManager extends FOGManagerController
      */
     public function cancel($taskids)
     {
-        $notComplete = self::fastmerge(
-            (array)self::getQueuedStates(),
-            (array)self::getProgressState()
-        );
-        $findWhere = [
-            'id' => (array)$taskids,
-            'stateID' => $notComplete
-        ];
-        $hostIDs = Route::getIds(
-            'task',
-            $findWhere,
-            'hostID'
-        );
-        // A hostless task has no host: its taskHostID is NULL and comes back
-        // as a NULL entry, which has no host to reset and no PXE file.
-        $hostIDs = array_values(
-            array_filter(
-                (array)$hostIDs,
-                function ($hostID) {
-                    return (int)$hostID > 0;
-                }
-            )
-        );
+        $notComplete = self::_liveStates();
+        // A task that could not be canceled keeps its snapin job and its
+        // session, so the next cancel finds all of them (#3409).
+        // $hostIDs takes the hosts of the tasks this call moved. A hostless
+        // task has none: no host to reset and no PXE file.
+        $hostIDs = [];
+        if (!$this->cancelTaskRows($taskids, $hostIDs)) {
+            return false;
+        }
+        // A task an earlier call canceled is taken again here: the end of its
+        // session can have failed then (#3409).
+        $taskids = $this->_canceledAmong($taskids);
+        if (count($taskids) < 1) {
+            return true;
+        }
         $updateFields = [];
         foreach ($hostIDs as $hostID) {
             $updateFields[] = [
@@ -141,17 +137,24 @@ class TaskManager extends FOGManagerController
         // a host: with none (every canceled task hostless) the update would
         // be `UPDATE hosts SET  WHERE hostID=''`, a statement with no SET.
         if (count($hostIDs) > 0) {
-            (new HostManager())->update(
-                ['id' => $hostIDs],
-                '',
-                $updateFields
+            // The tasks are canceled by now, so a refused reset does not fail
+            // the cancel. The log names the hosts (#3436).
+            $fault = sprintf(
+                'The host token was not reset after a cancel, host %s',
+                implode(', ', $hostIDs)
             );
-        }
-        // A task that could not be canceled keeps its snapin job and its
-        // session, so the next cancel finds all of them (#3409).
-        $fileHosts = [];
-        if (!$this->cancelTaskRows($taskids, $fileHosts)) {
-            return false;
+            try {
+                if (!(new HostManager())->update(
+                    ['id' => $hostIDs],
+                    '',
+                    $updateFields
+                )) {
+                    self::logFault($fault);
+                }
+            } catch (\PDOException $e) {
+                // update() throws only inside a caller's transaction.
+                Outbox::notSaved($e, $fault);
+            }
         }
         $findWhere = [
             'hostID' => $hostIDs,
@@ -233,7 +236,7 @@ class TaskManager extends FOGManagerController
         if (count($emptied)) {
             $done = (new MulticastSessionManager())->cancel($emptied) && $done;
         }
-        self::_removeFiles($fileHosts);
+        self::_removeFiles($hostIDs);
         return $done;
     }
     /**
@@ -303,39 +306,102 @@ class TaskManager extends FOGManagerController
         );
     }
     /**
+     * The states a task can still end from: queued and in progress.
+     *
+     * @return array
+     */
+    private static function _liveStates()
+    {
+        return self::fastmerge(
+            (array)self::getQueuedStates(),
+            (array)self::getProgressState()
+        );
+    }
+    /**
+     * The canceled tasks among $taskIDs. Plain SQL, as _liveSql() is.
+     *
+     * @param mixed $taskIDs The task ids.
+     *
+     * @return int[]
+     */
+    private function _canceledAmong($taskIDs)
+    {
+        $taskIDs = self::positiveIntIds($taskIDs);
+        if (count($taskIDs) < 1) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `taskID` FROM `tasks`'
+            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
+            . ' AND `taskStateID` = ' . (int)self::getCancelledState()
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return self::positiveIntIds(array_column((array)$rows, 'taskID'));
+    }
+    /**
+     * The query for the live tasks among $taskIDs.
+     *
+     * Plain SQL, not Route::getIds(): that adds the caller's site scope,
+     * which never matches a hostless task, and a session cancel must reach
+     * that one too. Who may do this is the caller's check.
+     *
+     * @param int[] $taskIDs The task ids, never empty.
+     *
+     * @return string
+     */
+    private static function _liveSql(array $taskIDs)
+    {
+        return 'SELECT `taskID`, `taskHostID` FROM `tasks`'
+            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
+            . ' AND `taskStateID` IN ('
+            . implode(',', array_map('intval', self::_liveStates())) . ')';
+    }
+    /**
+     * Reads and locks the live tasks among $taskIDs. Call it in the
+     * transaction that writes them.
+     *
+     * FOR UPDATE: of two processes that end one task, the second waits here
+     * and then finds it ended, so only the first ends it (#3409, #3436).
+     *
+     * @param mixed $taskIDs The task ids.
+     *
+     * @return array One row per live task: taskID and taskHostID.
+     */
+    public function lockLive($taskIDs)
+    {
+        $taskIDs = self::positiveIntIds($taskIDs);
+        if (count($taskIDs) < 1) {
+            return [];
+        }
+        return (array)self::$DB->query(self::_liveSql($taskIDs) . ' FOR UPDATE')
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+            ->get();
+    }
+    /**
      * Moves the live tasks among $taskIDs to an end state, for
-     * cancelTaskRows() and completeTaskRows().
+     * cancelTaskRows(), completeTaskRows() and reapUnrunnable().
      *
      * @param array      $taskIDs   The tasks to end.
      * @param int        $stateID   The state they move to.
      * @param string     $wire      The Outbox wire name of that move.
      * @param array|null $fileHosts As for cancelTaskRows().
+     * @param array      $moved     Takes the ids of the tasks this call moved.
      *
      * @return bool False when the write failed and a task is still active.
      */
-    private function _endTaskRows($taskIDs, $stateID, $wire, &$fileHosts)
+    private function _endTaskRows($taskIDs, $stateID, $wire, &$fileHosts, &$moved = [])
     {
+        $moved = [];
         $taskIDs = self::positiveIntIds($taskIDs);
         // An empty id list is never passed to a filter.
         if (count($taskIDs) < 1) {
             return true;
         }
-        $notComplete = self::fastmerge(
-            (array)self::getQueuedStates(),
-            (array)self::getProgressState()
-        );
-        // Plain SQL, not Route::getIds(): that adds the caller's site
-        // scope, which never matches a hostless task, and a session cancel
-        // must reach that one too. Who may do this is the caller's check.
-        $findLive = 'SELECT `taskID`, `taskHostID` FROM `tasks`'
-            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
-            . ' AND `taskStateID` IN ('
-            . implode(',', array_map('intval', $notComplete)) . ')';
+        $notComplete = self::_liveStates();
         $rows = [];
         // One transaction with one event row per task moved (ADR 0051
-        // section 6), as Task::cancel() writes for one task.
+        // section 6), as Task::endOnce() writes for one task.
         $move = function () use (
-            $findLive,
+            $taskIDs,
             $notComplete,
             $stateID,
             $wire,
@@ -343,12 +409,8 @@ class TaskManager extends FOGManagerController
         ) {
             // Read BEFORE the update, because the update selects on
             // the states being moved out of and matches nothing once
-            // they are gone. FOR UPDATE: of two processes that end
-            // one task, the second waits here and then finds it
-            // ended, so only the first logs it (#3409).
-            $rows = (array)self::$DB->query($findLive . ' FOR UPDATE')
-                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-                ->get();
+            // they are gone.
+            $rows = $this->lockLive($taskIDs);
             $live = self::positiveIntIds(
                 array_column($rows, 'taskID')
             );
@@ -386,7 +448,7 @@ class TaskManager extends FOGManagerController
         }
         if (!$updated) {
             // Another process can have ended them all in the meantime.
-            $left = self::$DB->query($findLive)
+            $left = self::$DB->query(self::_liveSql($taskIDs))
                 ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
                 ->get();
             return !self::$DB->error && count((array)$left) < 1;
@@ -395,6 +457,7 @@ class TaskManager extends FOGManagerController
         if (count($taskIDs) < 1) {
             return true;
         }
+        $moved = $taskIDs;
         $hostIDs = self::positiveIntIds(array_column($rows, 'taskHostID'));
         // Read back from `tasks` after the update, so each row records the
         // state the task is now in rather than the one it was moved out
@@ -601,30 +664,29 @@ class TaskManager extends FOGManagerController
             ];
         }
 
-        // One transaction with one task.failed event row per task moved
-        // (ADR 0051 section 6).
-        $updated = Outbox::transitionMany(
+        // Only the tasks still live move, each with one task.failed event row
+        // and one state row: a task that ended after the SELECT keeps its
+        // state and gets no reason (#3436). A reap removes no U-Boot file; the
+        // empty array stops _endTaskRows() from doing it.
+        $fileHosts = [];
+        $moved = [];
+        $this->_endTaskRows(
             array_keys($reasons),
+            $failed,
             Outbox::TASK_FAILED,
-            function () use ($reasons, $failed, $now) {
-                return $this->update(
-                    ['id' => array_keys($reasons)],
-                    '',
-                    [
-                        'stateID' => $failed,
-                        'stateChangedTime' => $now
-                    ]
-                );
-            },
-            (int)$failed
+            $fileHosts,
+            $moved
         );
-        if (!$updated) {
+        if (count($moved) < 1) {
             return [];
         }
-        // The state row, so Task Management's state pane shows the transition
-        // like every other one. Read back from `tasks` after the update, as
-        // cancel() does, so what is recorded is what the row says now.
-        TaskLog::recordStates(array_keys($reasons));
+        $reasons = array_intersect_key($reasons, array_flip($moved));
+        $logRows = array_values(array_filter(
+            $logRows,
+            function ($logRow) use ($moved) {
+                return in_array($logRow[0], $moved, true);
+            }
+        ));
         /*
          * Caught, because the reap has already happened. insertBatch() THROWS
          * where save() returns false, and losing the reason is not worth

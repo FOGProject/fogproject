@@ -7277,9 +7277,6 @@ msgstr "アンインストールに失敗しました: "
 msgid "Failed to update "
 msgstr "更新に失敗しました: "
 
-msgid "Failed to update Session"
-msgstr "セッションの更新に失敗しました"
-
 msgid "Failed to update Task"
 msgstr "タスクの更新に失敗しました"
 
@@ -26311,6 +26308,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Failed to start tasking type"
 #~ msgstr "タスクタイプの開始に失敗しました"
+
+#~ msgid "Failed to update Session"
+#~ msgstr "セッションの更新に失敗しました"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "イメージログの更新または作成に失敗しました"

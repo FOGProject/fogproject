@@ -7305,9 +7305,6 @@ msgstr "Nie udało się odinstalować "
 msgid "Failed to update "
 msgstr "Nie udało się zaktualizować "
 
-msgid "Failed to update Session"
-msgstr "Nie udało się zaktualizować sesji"
-
 msgid "Failed to update Task"
 msgstr "Nie udało się zaktualizować: zadanie"
 
@@ -25721,6 +25718,9 @@ msgstr[2] "Problem"
 #, fuzzy
 #~ msgid "Failed to record the imaging rate"
 #~ msgstr "Nie udało się zapisać zmian stanu zadania"
+
+#~ msgid "Failed to update Session"
+#~ msgstr "Nie udało się zaktualizować sesji"
 
 #~ msgid "Fields withheld from list responses are returned here."
 #~ msgstr "Pola ukryte w odpowiedziach listy są tutaj zwracane."
