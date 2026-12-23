@@ -6915,6 +6915,10 @@ msgstr ""
 msgid "Error"
 msgstr "Error"
 
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "errores"
+
 #, fuzzy
 msgid "Error Code"
 msgstr "Error"
@@ -22879,6 +22883,10 @@ msgid "These hosts have an inventory and no model. Select a host and press Creat
 msgstr ""
 
 msgid "These identities can sign in to this FOG account."
+msgstr ""
+
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
 msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."

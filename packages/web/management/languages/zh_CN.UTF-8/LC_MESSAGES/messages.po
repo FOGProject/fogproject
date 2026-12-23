@@ -6899,6 +6899,10 @@ msgstr ""
 msgid "Error"
 msgstr "错误"
 
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "错误"
+
 msgid "Error Code"
 msgstr "错误代码"
 
@@ -22780,6 +22784,10 @@ msgid "These hosts have an inventory and no model. Select a host and press Creat
 msgstr ""
 
 msgid "These identities can sign in to this FOG account."
+msgstr ""
+
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
 msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."

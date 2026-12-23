@@ -6513,6 +6513,10 @@ msgstr "Odpowiada zapisaniu pustej wartości."
 msgid "Error"
 msgstr "Błąd"
 
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "Błędy"
+
 msgid "Error Code"
 msgstr "Kod błędu"
 
@@ -21334,6 +21338,10 @@ msgstr ""
 #, fuzzy
 msgid "These identities can sign in to this FOG account."
 msgstr "Ta tożsamość jest połączona z więcej niż jednym kontem FOG"
+
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
+msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
