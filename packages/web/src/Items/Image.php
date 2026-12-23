@@ -941,16 +941,16 @@ class Image extends FOGController
      * The pattern of what keptName() reads after the image folder. lftp gets
      * it too, so it has only what a POSIX extended regex knows.
      *
-     * @param int $imageID an image, for the names with that ID only (#3549);
-     *                     0 for every name
+     * @param int $imageID an image, for the names with that ID and those with
+     *                     no ID (#3549): while a capture lands, the copy with
+     *                     no ID can be the only old one. 0 for every name
      *
      * @return string without anchors, for a regex between two slashes
      */
     public static function keptPattern(int $imageID = 0): string
     {
         return preg_quote(self::ASIDE, '/')
-            . '(\.img(' . ($imageID > 0 ? $imageID : '[0-9]+') . ')\.gen([0-9]+)(\.([0-9]+))?)'
-            . ($imageID > 0 ? '' : '?')
+            . '(\.img(' . ($imageID > 0 ? $imageID : '[0-9]+') . ')\.gen([0-9]+)(\.([0-9]+))?)?'
             . '(' . preg_quote(ImageArchiveStore::DROP, '/') . ')?';
     }
     /**

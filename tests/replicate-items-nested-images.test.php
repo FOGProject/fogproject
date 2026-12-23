@@ -235,7 +235,10 @@ $t->check(
 $kept = [
     'win11.movetmp.img11.gen3/d1.img' => 'k3',
     'win11.movetmp.img11.gen12.2/deep/d2.img' => 'k12',
-    'win11.movetmp.img11.gen4.drop/d1.img' => 'k4'
+    'win11.movetmp.img11.gen4.drop/d1.img' => 'k4',
+    // The copy while a new one lands: it names no image.
+    'win11.movetmp/d1.img' => 'k5',
+    'win11.movetmp.drop/deep/d2.img' => 'k6'
 ];
 $t->check(
     'the kept copies are only on the target: nothing is deleted, and lab is in sync',
@@ -262,8 +265,20 @@ $got = push($lab + $kept + $alike, $lab, $inner);
 $t->check(
     'and it is sent, and lftp leaves out the kept copies only: ' . json_encode($got),
     [1, [], $names] === array_slice($got, 0, 3)
-        && ['win11/', 'win11.movetmp.img11.gen3/', 'win11.movetmp.img11.gen99.1.drop/'] === left($got[3], [
+        && [
             'win11/',
+            'win11.movetmp/',
+            'win11.movetmp.drop/',
+            'win11.movetmp.img11.gen3/',
+            'win11.movetmp.img11.gen99.1.drop/'
+        ] === left($got[3], [
+            'win11/',
+            'win11.movetmp/',
+            'win11.movetmp.drop/',
+            'win11.movetmp2/',
+            'win11.movetmp.dropx/',
+            'xwin11.movetmp/',
+            'sub/win11.movetmp/',
             'win11.movetmp.img11.gen3/',
             'win11.movetmp.img11.gen99.1.drop/',
             'win11.movetmp.img11.gen3x/',
@@ -282,7 +297,7 @@ foreach (['', '.movetmp', '.MOVETMP.img11.gen1'] as $start) {
         foreach (['', '.drop', '.dropx', 'x'] as $end) {
             $name = 'win11' . $start . $middle . $end;
             $copy = \FOGTest\Image::keptName($name, 'win11');
-            $is = 'win11' === $name || ($copy && 11 === $copy['image']);
+            $is = 'win11' === $name || ($copy && in_array($copy['image'], [0, 11], true));
             if ($is !== (null !== \FOGTest\Image::insideFolder($name . '/f', [11 => ['name' => 'i', 'below' => 'win11']]))) {
                 $differ[] = $name;
             }

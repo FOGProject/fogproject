@@ -406,10 +406,11 @@ $verify = function ($imageID, $canBuild, array $folders) use ($lab, $work, &$mf)
     }
     return ImageVerify::verifyFolder(1, $imageID, 1, $lab, $work, false, $canBuild, $mf, null, false, $nested);
 };
-// Two copies a capture kept beside the inner image, 11, and one of image 12.
-foreach (['img11.gen3', 'img11.gen4.1', 'img12.gen3'] as $copy) {
-    mkdir($lab . '/win11.movetmp.' . $copy, 0777);
-    put($lab . '/win11.movetmp.' . $copy . '/k.img', 'kkkk', $old);
+// Four copies a capture kept beside the inner image, 11, two of them with no
+// ID in the name, and one of image 12.
+foreach (['', '.drop', '.img11.gen3', '.img11.gen4.1', '.img12.gen3'] as $copy) {
+    mkdir($lab . '/win11.movetmp' . $copy, 0777);
+    put($lab . '/win11.movetmp' . $copy . '/k.img', 'kkkk', $old);
 }
 $mf = new FakeManifests();
 $r = $verify(18, true, ['win11']);
@@ -427,7 +428,7 @@ $t->check(
     'failed' === $r['state']
     && [['path' => 'win11.movetmp.img12.gen3/k.img', 'problem' => 'missing']] === $r['failures']
 );
-exec('rm -rf ' . escapeshellarg($lab) . '/win11.movetmp.*');
+exec('rm -rf ' . escapeshellarg($lab) . '/win11.movetmp*');
 $mf = new FakeManifests();
 $r = $verify(19, true, ['Win11']);
 $t->check(

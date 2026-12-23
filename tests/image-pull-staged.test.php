@@ -839,7 +839,10 @@ $t->check(
 $copies = [
     'lab.movetmp.img11.gen3/i.img' => 'K3',
     'lab.movetmp.img11.gen12.2/deep/j.img' => 'K12',
-    'a/b.movetmp.img12.gen1.drop/k.img' => 'K1'
+    'a/b.movetmp.img12.gen1.drop/k.img' => 'K1',
+    // The copy while a new one lands: it names no image.
+    'lab.movetmp/deep/j.img' => 'K5',
+    'a/b.movetmp.drop/k.img' => 'K6'
 ];
 $alike = [
     'lab.movetmp.img12.gen3/o.img' => 'O1',
@@ -860,8 +863,12 @@ $t->check(
     [4] === array_column($kinds($r['msgs'], 'ready'), 'extra')
 );
 StagedPull::$nested = [11 => ['name' => 'Lab', 'below' => 'lab']];
-$here = ['lab.movetmp.img11.gen3/i.img' => 'K3'];
-$scene($old + $here, $new + ['lab.movetmp.img11.gen2/i.img' => 'FROM-THE-MASTER'] + $alike);
+$here = ['lab.movetmp.img11.gen3/i.img' => 'K3', 'lab.movetmp/i.img' => 'K5'];
+$scene($old + $here, $new + [
+    'lab.movetmp.img11.gen2/i.img' => 'FROM-THE-MASTER',
+    'lab.movetmp/more.img' => 'FROM-THE-MASTER',
+    'lab.movetmp.drop/i.img' => 'FROM-THE-MASTER'
+] + $alike);
 $newPull()->run([$node]);
 $t->check(
     'the pull: the kept copies of the inner image are neither deleted nor written; names that only look alike are pulled',
