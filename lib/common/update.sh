@@ -30,6 +30,23 @@
 # reading the FOG_IPXE_BG_FILE setting whose entire purpose is renaming that
 # file.
 
+# Checks out branch $1 in ${FOG_git_path}, creating it from origin when it is
+# new here. $2 can be --force, which discards local changes.
+#
+# Plain checkout and --track both refuse a branch that is outside the clone's
+# fetch settings, as in a single-branch clone (GH-3449). The two config lines
+# are what --track writes, so git pull works on the new branch.
+checkoutUpdateBranch() {
+    local branch="$1" force="${2:-}"
+    if repoGit "${FOG_git_path}" show-ref --verify --quiet "refs/heads/${branch}"; then
+        repoGit "${FOG_git_path}" checkout ${force:+"$force"} "$branch" >>$error_log 2>&1
+        return
+    fi
+    repoGit "${FOG_git_path}" checkout ${force:+"$force"} --no-track -b "$branch" "origin/${branch}" >>$error_log 2>&1 \
+        && repoGit "${FOG_git_path}" config "branch.${branch}.remote" origin >>$error_log 2>&1 \
+        && repoGit "${FOG_git_path}" config "branch.${branch}.merge" "refs/heads/${branch}" >>$error_log 2>&1
+}
+
 # Fetches, checks out, and hard-resets ${FOG_git_path} to $1 (a branch name --
 # the caller has already resolved this from either ${FOG_update_channel} via
 # channelToBranch, or a one-off --branch override).
@@ -41,7 +58,7 @@
 # actually INSTALLED cleanly rather than merely the last one checked out. Kept
 # because it costs one cheap call and is what a caller would reach for.
 gitUpdateToBranch() {
-    local branch="$1" st
+    local branch="$1" st switched
     # The reads here go through repoGit (GH-2563): under su - root cannot read
     # a clone it does not own. The writes (fetch, checkout, merge, reset) go
     # through repoGit too (GH-2584). Nothing here passes safe.directory, so plain
@@ -52,7 +69,10 @@ gitUpdateToBranch() {
     # fetched any other remote an admin had added, and one that needs
     # credentials stopped the update at a username prompt, or failed it
     # outright under fog-update.service, where there is no terminal.
-    repoGit "${FOG_git_path}" fetch origin >>$error_log 2>&1
+    #
+    # The branch is named, because a single-branch clone fetches only the
+    # branch it was made from, and fails when that branch is gone (GH-3449).
+    repoGit "${FOG_git_path}" fetch origin "+refs/heads/${branch}:refs/remotes/origin/${branch}" >>$error_log 2>&1
     st=$?
     errorStat $st
     [[ $st -ne 0 ]] && return 1
@@ -85,8 +105,9 @@ gitUpdateToBranch() {
     fi
 
     dots "Checking out ${branch}"
-    repoGit "${FOG_git_path}" checkout "$branch" >>$error_log 2>&1
+    checkoutUpdateBranch "$branch"
     st=$?
+    switched=$st
     errorStat $st
     if [[ $st -ne 0 && -z $dirty ]]; then
         # A clean tree that will not check out is not the case reset --hard
@@ -134,6 +155,15 @@ gitUpdateToBranch() {
         echo " | The full list is in $error_log."
         printf '%s
 ' "$dirty" >> "$error_log"
+        # The changes blocked the checkout above. A reset alone would move the
+        # old branch onto the new code, and leave the server on the old name.
+        if [[ $switched -ne 0 ]]; then
+            dots "Checking out ${branch} without the changes"
+            checkoutUpdateBranch "$branch" --force
+            st=$?
+            errorStat $st
+            [[ $st -ne 0 ]] && return 1
+        fi
     fi
 
     dots "Resetting to origin/${branch}"
