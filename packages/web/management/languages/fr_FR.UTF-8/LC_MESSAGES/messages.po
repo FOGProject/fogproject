@@ -19686,6 +19686,9 @@ msgstr "Cet hôte a terminé le déploiement de l'image %s."
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "Cet hôte ne possède pas de magasin de certificats de confiance système reconnu par FOG, de sorte qu'une racine importée est enregistrée et réappliquée, mais n'atteint jamais les clients HTTPS de l'hôte."
 
+msgid "This host has none of the selected schedules."
+msgstr ""
+
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""
 

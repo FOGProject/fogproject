@@ -20830,6 +20830,9 @@ msgstr ""
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr ""
 
+msgid "This host has none of the selected schedules."
+msgstr ""
+
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""
 

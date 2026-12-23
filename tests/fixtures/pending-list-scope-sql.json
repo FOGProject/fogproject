@@ -296,6 +296,7 @@
         "SELECT `powerManagement`.* FROM `powerManagement` WHERE `pmID`=:id",
         "SELECT `powerManagement`.* FROM `powerManagement` WHERE `pmID`=:id",
         "SELECT `pmID` FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC",
+        "SELECT `pmID` FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC",
         "DELETE FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC"
     ],
     "admin: approve a missing MAC": [
@@ -392,6 +393,7 @@
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
         "SELECT `powerManagement`.* FROM `powerManagement` WHERE `pmID`=:id",
         "SELECT `powerManagement`.* FROM `powerManagement` WHERE `pmID`=:id",
+        "SELECT `pmID` FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC",
         "SELECT `pmID` FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC",
         "DELETE FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC"
     ],

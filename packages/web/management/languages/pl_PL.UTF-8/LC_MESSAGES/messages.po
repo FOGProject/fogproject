@@ -19599,6 +19599,9 @@ msgstr "Komputer zakończył wdrażanie obrazu %s."
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "Na tym komputerze nie rozpoznano systemowego magazynu zaufania, dlatego zaimportowany certyfikat główny jest zapisany i ponownie stosowany, ale nie trafia do lokalnych klientów HTTPS."
 
+msgid "This host has none of the selected schedules."
+msgstr ""
+
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr "Ten komputer działa w trybie wyłącznym, dlatego pakiet, który nie jest mu już przypisany, zostaje odinstalowany."
 

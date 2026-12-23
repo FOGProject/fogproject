@@ -5871,14 +5871,15 @@ class HostManagement extends FOGPage
             );
             $pmid = (array)$pmid['rempowermanagements'];
             Route::assertRowsVisible('powermanagement', $pmid);
-            // Only the schedules of the host this page edits.
-            Route::deletemass(
-                'powermanagement',
-                [
-                    'id' => $pmid,
-                    'hostID' => $this->obj->get('id')
-                ]
-            );
+            // Only the schedules of the host this page edits (#3485).
+            $own = [
+                'id' => $pmid,
+                'hostID' => $this->obj->get('id')
+            ];
+            if (!Route::getIds('powermanagement', $own)) {
+                throw new \Exception(_('This host has none of the selected schedules.'));
+            }
+            Route::deletemass('powermanagement', $own);
         }
     }
     /**

@@ -255,7 +255,10 @@ foreach (['admin' => true, 'nosites' => false] as $who => $sites) {
     $sameSql($who, 'approve all', $got['sql']);
 }
 $got = $act(2, $actions['delete power schedules'][0]([3]));
-$t->check('the page of host 1 deletes no schedule of host 3, got ' . json_encode($got['changed']), [] === $got['changed']);
+$t->check(
+    "the page of host 1 deletes no schedule of host 3 and says so, got " . json_encode($got['changed']) . substr($got['body'], 0, 90),
+    false !== strpos($got['body'], 'This host has none of the selected schedules.') && [] === $got['changed']
+);
 // The enrollment row records the removed key.
 foreach ([1 => [200, ['hostAgents:1', 'agentEnrollment:4']], 2 => [404, []]] as $hostID => list($status, $changed)) {
     $got = $act(2, $page(HostManagement::class, 'removeAgentSeatAjax', ['get' => ['id' => $hostID], 'post' => ['os' => 'linux']]));
