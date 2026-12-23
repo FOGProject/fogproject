@@ -139,6 +139,8 @@ try {
 
             $MulticastSession = new MulticastSession(FOGCore::maxId($msIDs));
             if (!$MulticastSession->isValid()) {
+                // With no session there is no archived snapshot to apply.
+                ImagingEngine::assertAllowed($Image, true, $runner);
                 throw new \Exception(_('Invalid Multicast Session'));
             }
             // The same image the boot menu names: the stream's. The helper
