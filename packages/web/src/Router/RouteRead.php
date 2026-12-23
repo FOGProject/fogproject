@@ -603,10 +603,10 @@ final class RouteRead extends FOGBase
                 $classname,
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
-            // The REST list also hides rows on another site's host or
-            // group (#2719). Not an in-process list: see ReadScope::takeOwnerRead().
+            // A list a person sees also hides rows on another site's host or
+            // group (#2719, #3414). An internal read opts out by name.
             // V2Scope alone holds the rule of a v2 service class.
-            if ($ownerScope && (null === $v2List || !isset(V2Routes::SERVICES[$classname]))) {
+            if ($scope->ownerRuleOn($ownerScope) && (null === $v2List || !isset(V2Routes::SERVICES[$classname]))) {
                 $scopeWhere = RouteQuery::_andWhere(
                     $scopeWhere,
                     RouteQuery::_ownerScopeWhere($classname, $classVars, $table)
@@ -3161,9 +3161,9 @@ final class RouteRead extends FOGBase
                     $classname,
                     '`' . $classVars['databaseFields']['id'] . '`'
                 ),
-                // The /ids route only (#2719). Qualified, so a hop
+                // Not for getIds() (#2719, #3414). Qualified, so a hop
                 // subquery cannot bind the column to its own table.
-                $ownerScope
+                $scope->ownerRuleOn($ownerScope)
                     ? RouteQuery::_ownerScopeWhere(
                         $classname,
                         $classVars,
@@ -4183,8 +4183,8 @@ final class RouteRead extends FOGBase
                     $classname,
                     '`' . $classVars['databaseFields']['id'] . '`'
                 ),
-                // The /names route only (#2719). Qualified, as in ids().
-                $ownerScope
+                // Not for getNames() (#2719, #3414). Qualified, as in ids().
+                $scope->ownerRuleOn($ownerScope)
                     ? RouteQuery::_ownerScopeWhere(
                         $classname,
                         $classVars,

@@ -2950,9 +2950,29 @@ msgstr "Una imagen ya existe con este nombre!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Se requiere un nombre de imagen!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Sesión con ese nombre ya existe"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Sistema operativo"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Se requiere un nombre de imagen!"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "%s se requiere"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Añadir fallidos SNAPin!"
 
 msgid "An image was changed. `data.fields` names what changed."
 msgstr ""
@@ -3001,6 +3021,9 @@ msgstr ""
 #, fuzzy
 msgid "An issuer URL is required"
 msgstr "%s se requiere"
+
+msgid "An item in this request was not found. Nothing was changed."
+msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr ""
@@ -6144,6 +6167,10 @@ msgid "Delete Generation Failed"
 msgstr "Lista de host"
 
 #, fuzzy
+msgid "Delete Host Fail"
+msgstr "Eliminar los datos del archivo"
+
+#, fuzzy
 msgid "Delete MAC Fail"
 msgstr "Eliminar los datos del archivo"
 
@@ -7052,9 +7079,6 @@ msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
-msgstr ""
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
@@ -20720,6 +20744,9 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr ""
 
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr ""
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -21889,6 +21916,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr "no ha logrado ahorrar"
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 #, fuzzy
@@ -23363,6 +23393,10 @@ msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr ""
+
+#, fuzzy
+msgid "This host has none of the selected schedules."
+msgstr "Impresora ya existe"
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""

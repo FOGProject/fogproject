@@ -465,7 +465,7 @@ final class V2Entity extends FOGBase
         $row = RouteRead::_newEntity($class, $id);
         $classVars = RouteRead::_classVars($class);
         try {
-            RouteQuery::_assertReadRowInScope($row, $class, $classVars);
+            RouteQuery::_assertReadRowInScope($row, $class, $classVars, true);
         } catch (RouteProblem $e) {
             return false;
         }
