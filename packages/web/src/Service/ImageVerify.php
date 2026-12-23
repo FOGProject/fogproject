@@ -216,6 +216,15 @@ class ImageVerify extends FOGService
      */
     protected $archiveKept = [];
     /**
+     * The archived generations whose manifest _archiveManifests() could not
+     * record (#3525): "<image>/<generation>" => true. In memory only, so each
+     * is tried and logged once per service run, and cannot keep the others
+     * from their turn.
+     *
+     * @var bool[]
+     */
+    protected $archiveNoManifest = [];
+    /**
      * The inputs of the last archive sweep started per ftppath: ftppath =>
      * [hash of its keep list, hash of its pending folders to delete]. A
      * sweep with the same keep list, and no folder to delete or the same
@@ -1410,6 +1419,11 @@ class ImageVerify extends FOGService
                     array_merge(...array_values($paths))
                 );
                 $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                // The main server takes a manifest from a storage node only for
+                // the current generation, and these are older (ADR 0059).
+                if (!static::isStorageNodeInstall()) {
+                    $this->_archiveManifests($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                }
                 // The restart rules (S3): only with no child running, so
                 // no live job can be mistaken for a dead one.
                 if (null === $this->chunkIndexProc) {
@@ -1520,6 +1534,12 @@ class ImageVerify extends FOGService
                     || null !== ImageArchiveStore::claimedBy($path, $serverDir, $machine)
                 ) {
                     throw new \RuntimeException(_('The archived deployment storage is unavailable'));
+                }
+                // A generation that was archived before Image Verify recorded
+                // its files has no manifest yet (#3525). A storage node cannot
+                // record it: see _archivePass().
+                if (!static::isStorageNodeInstall()) {
+                    $this->_archiveManifest($path, $serverDir, [$nodeID], $imageID, $generation);
                 }
                 $manifest = (new ImageManifestFileManager())->forGeneration($imageID, $generation);
                 if (!$manifest) {
@@ -1865,6 +1885,123 @@ class ImageVerify extends FOGService
             );
         }
         $writes->flush();
+    }
+    /**
+     * Records the manifest of the archived generations that have none (#3525),
+     * the highest generation number first: those the pass has just archived,
+     * and those archived by an earlier release. At most
+     * ImageArchiveStore::MANIFESTS_PER_PASS of them, so a long history cannot
+     * hold up the pass. Only the main server runs this.
+     *
+     * @param ImageArchiveManager $archives  The rows.
+     * @param string              $ftppath   The ftppath.
+     * @param string              $serverDir The per-server archive folder.
+     * @param int[]               $nodeIDs   Its nodes on this machine.
+     *
+     * @return void
+     */
+    private function _archiveManifests($archives, $ftppath, $serverDir, array $nodeIDs)
+    {
+        $manifests = new ImageManifestFileManager();
+        $left = ImageArchiveStore::MANIFESTS_PER_PASS;
+        foreach (array_reverse($archives->rowsInState($nodeIDs, 'archived')) as $row) {
+            $key = $row['imageID'] . '/' . $row['generation'];
+            if (isset($this->archiveNoManifest[$key])
+                || $manifests->hasGeneration($row['imageID'], $row['generation'])
+            ) {
+                continue;
+            }
+            if (--$left < 0) {
+                return;
+            }
+            try {
+                $this->_archiveManifest($ftppath, $serverDir, $nodeIDs, $row['imageID'], $row['generation']);
+            } catch (\Throwable $e) {
+                // Not fatal: a restore uses the .done, and a deployment of
+                // the generation tries again.
+                $this->archiveNoManifest[$key] = true;
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('The checksums of archived generation %1$d of image ID %2$d on %3$s are not recorded: %4$s'),
+                            $row['generation'],
+                            $row['imageID'],
+                            addcslashes($ftppath, "\0..\37\177"),
+                            addcslashes($e->getMessage(), "\0..\37\177")
+                        )
+                    )
+                );
+            }
+        }
+    }
+    /**
+     * Records the manifest of one archived generation from its archive, when
+     * it has none (#3525): the checksums of the .done and the sizes of the
+     * recipes. Image Verify may never have read the generation: it was
+     * replaced too soon after its capture, or it is older than Image Verify.
+     * A deployment and the HTTPS content need these rows. They are as good as
+     * Image Verify's own first manifest: both hash the stored files after the
+     * capture.
+     *
+     * Rows that exist are never replaced. Only the main server runs this.
+     *
+     * @param string $ftppath    The ftppath.
+     * @param string $serverDir  The per-server archive folder.
+     * @param int[]  $nodeIDs    Its nodes on this machine.
+     * @param int    $imageID    The image.
+     * @param int    $generation The generation, in the state `archived`.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException when it has no manifest and none was recorded
+     */
+    private function _archiveManifest($ftppath, $serverDir, array $nodeIDs, $imageID, $generation)
+    {
+        $nodeID = (int)min($nodeIDs);
+        $manifests = static::archiveWrites($nodeIDs)->manifests($nodeID);
+        if ($manifests->hasGeneration($imageID, $generation)) {
+            return;
+        }
+        $done = ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation);
+        if (null === $done || !$done['files']) {
+            throw new \RuntimeException(_('Nothing to check against'));
+        }
+        foreach (array_keys($done['files']) as $name) {
+            if (!FileHashManager::storablePath($name)) {
+                throw new \RuntimeException(
+                    sprintf(_('FOG cannot record the file name %s'), self::shownName((string)$name))
+                );
+            }
+        }
+        $files = ImageArchiveStore::doneManifest($ftppath, $serverDir, $imageID, $generation, $done);
+        // The recipes take time to read. Look at both sides again, so the rows
+        // never mix two archives and never replace a manifest.
+        if ($manifests->hasGeneration($imageID, $generation)) {
+            return;
+        }
+        if ($done !== ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation)) {
+            throw new \RuntimeException(_('The archived generation changed while its checksums were read'));
+        }
+        $manifests->replace($imageID, $generation, $files);
+        self::auditBaseline(
+            $imageID,
+            (string)(new Image($imageID))->get('name'),
+            $generation,
+            $nodeID,
+            (string)(new StorageNode($nodeID))->get('name')
+        );
+        self::outall(
+            sprintf(
+                ' * %s',
+                sprintf(
+                    _('Recorded the checksums of archived generation %1$d of image ID %2$d on %3$s'),
+                    $generation,
+                    $imageID,
+                    addcslashes((string)$ftppath, "\0..\37\177")
+                )
+            )
+        );
     }
     /**
      * Starts one archive child for an ftppath, if one is due: the ingest of

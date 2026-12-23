@@ -24,6 +24,7 @@ use FOG\Exception\DuplicateKey;
 use FOG\Exception\ServerFault;
 use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
 use FOG\Managers\SnapinAssociationManager;
@@ -31,6 +32,7 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
+use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -2519,6 +2521,18 @@ class Host extends FOGController
                             ? new Architecture((int)$settings['archID'])
                             : $Image->get('arch');
                         $this->_assertCanRunArch((string)$imageArch->get('name'));
+                        // A deployment is checked against the manifest. The
+                        // main server records a missing one from the archive,
+                        // but takes none for an older generation from a
+                        // storage node, which has a key of its own (ADR 0059).
+                        // There the task could only fail later (#3525).
+                        if ('none' !== NodeIdentity::stateOf($sourceNodeID)['state']
+                            && !(new ImageManifestFileManager())->hasGeneration($sourceImageID, $archiveGeneration)
+                        ) {
+                            throw new DeployRefused(
+                                _('FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image.')
+                            );
+                        }
                         $cancelPrior();
                         if (!$Task->save()) {
                             $serverFault = true;
