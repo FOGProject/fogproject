@@ -938,6 +938,20 @@ foreach ([
             && count($want) === (int)($list['recordsFiltered'] ?? -1)
             && in_array('bcs-two', array_column((array)$list['data'], 'imagename'), true)
     );
+    // #3548: the list names the site, and never a site that is not the user's.
+    $sites = array_column((array)($list['data'] ?? []), 'sitename', 'id');
+    $name10 = (string)$pdo->query('SELECT `siteName` FROM `sites` WHERE `siteID` = 10')->fetchColumn();
+    $name11 = (string)$pdo->query('SELECT `siteName` FROM `sites` WHERE `siteID` = 11')->fetchColumn();
+    $expect = [];
+    foreach ($want as $id) {
+        $site = [3 => 10, 9 => 10, 10 => 10, 6 => 11][$id] ?? 0;
+        $expect[$id] = $site ? ($site === 10 ? $name10 : $name11) : 'All sites';
+        if (4 === $user && 10 === $site) {
+            $expect[$id] = '';
+        }
+    }
+    ksort($sites);
+    $t->check("getSessionsList: $who reads the site names " . json_encode($sites), '' !== $name10 && $expect == $sites);
 }
 
 // A plugin can deny a host with no site in use.

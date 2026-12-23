@@ -3131,6 +3131,10 @@ class ImageManagement extends FOGPage
             ['width' => 5],
             []
         ];
+        if (SiteScope::sitesInUse()) {
+            $this->headerData[] = _('Site');
+            $this->attributes[] = [];
+        }
 
         echo '<!-- Create New Multicast Session -->';
         echo '<div id="multicastsessions">';
@@ -3434,8 +3438,11 @@ class ImageManagement extends FOGPage
         global $tab;
 
         $serverFault = false;
+        $titleFail = _('Multicast Session Fail');
         try {
             switch ($tab) {
+                default:
+                    throw new \Exception(_('The request names no action.'));
                 case 'session-create':
                     $msgSuccess = _('Session created!');
                     $titleSuccess = _('Session Create Success');
@@ -3590,6 +3597,21 @@ class ImageManagement extends FOGPage
                 'dt' => 'imagename'
             ]
         ];
+        if (SiteScope::sitesInUse()) {
+            // A user limited to sites reads the name of their own sites only.
+            $names = MulticastSession::siteNames();
+            $mine = MulticastSession::limitedSites();
+            if (null !== $mine) {
+                $names = array_intersect_key($names, array_flip($mine));
+            }
+            $columns[] = [
+                'db' => 'msSiteID',
+                'dt' => 'sitename',
+                'formatter' => function ($siteID) use ($names) {
+                    return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
+                }
+            ];
+        }
 
         return $this->obj->getItemsList(
             'multicastsession',

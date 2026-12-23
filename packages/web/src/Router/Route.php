@@ -1781,6 +1781,25 @@ class Route extends FOGBase
             exit;
         }
         /**
+         * DatabaseManager lets a plugin route through while a schema update is
+         * pending, so that a sign-in page works (#3547). Only an exact path
+         * that the plugin declares public goes on, and not its /api/v1
+         * spelling. The database is not ready for the others.
+         */
+        if (false !== strpos($requripath, self::PLUGIN_ROUTE_PREFIX)
+            && !self::schemaIsCurrent()
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
+            // Not sendResponse(): it replaces the text of a 503.
+            HTTPResponseCodes::breakHead(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                json_encode([
+                    'status' => 'schema_update_pending',
+                    'error' => _('A database update is pending. Try again when it is done.')
+                ])
+            );
+        }
+        /**
          * RFC 6749 section 3.2: a token and its secret must not cross the
          * network in clear text. The test reads the connection only, never a
          * credential, and runs before _presentedIdentities(), RateLimit and

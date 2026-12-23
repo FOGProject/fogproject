@@ -39,6 +39,7 @@ use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\HostPerfTest;
 use FOG\Items\Image;
+use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
@@ -6007,10 +6008,7 @@ class HostManagement extends FOGPage
         $casever = $Inv->get('casever');
         $caseser = $Inv->get('caseserial');
         $caseast = $Inv->get('caseasset');
-        $gpuvendors = $Inv->get('gpuvendors');
-        $gpuproducts = $Inv->get('gpuproducts');
-        $gpuvendorsArray = explode(',', $gpuvendors);
-        $gpuproductsArray = explode(',', $gpuproducts);
+        $gpus = Inventory::getGpus($Inv->get('gpuvendors'), $Inv->get('gpuproducts'));
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -6557,7 +6555,7 @@ class HostManagement extends FOGPage
                     true
                 )
             ];
-            for ($i = 0; $i < count($gpuvendorsArray); $i++) {
+            foreach ($gpus as $i => list($gpuVendor, $gpuProduct)) {
                 $fields[
                     self::makeLabel(
                         $labelClass,
@@ -6570,7 +6568,7 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     '',
-                    $gpuvendorsArray[$i],
+                    $gpuVendor,
                     false,
                     false,
                     -1,
@@ -6590,7 +6588,7 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     '',
-                    $gpuproductsArray[$i],
+                    $gpuProduct,
                     false,
                     false,
                     -1,

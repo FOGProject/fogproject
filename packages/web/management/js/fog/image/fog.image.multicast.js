@@ -75,16 +75,26 @@
         sessionTableButtons(disabled);
     }
 
+    var sessionColumns = [
+        {data: 'name'},
+        {data: 'image'},
+        {data: 'clients'},
+        {data: 'percent'}
+    ];
+    // The page draws the Site column only when the server has sites.
+    if (sessionTable.find('thead th').length > sessionColumns.length) {
+        sessionColumns.push({
+            data: 'sitename',
+            orderable: false,
+            searchable: false,
+            render: $.fn.dataTable.render.text()
+        });
+    }
     var sessionsTable = sessionTable.registerTable(onSessionSelect, {
         order: [
             [0, 'asc']
         ],
-        columns: [
-            {data: 'name'},
-            {data: 'image'},
-            {data: 'clients'},
-            {data: 'percent'}
-        ],
+        columns: sessionColumns,
         rowId: 'id',
         columnDefs: [
             {
