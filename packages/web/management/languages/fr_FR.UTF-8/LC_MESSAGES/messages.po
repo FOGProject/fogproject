@@ -2525,6 +2525,10 @@ msgstr ""
 msgid "An issuer URL is required"
 msgstr "Une URL d'émetteur est requise."
 
+#, fuzzy
+msgid "An item in this request was not found. Nothing was changed."
+msgstr "Le signataire est indisponible ; rien n'a changé."
+
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr "Une dernière colonne facultative peut lister les associations à créer, au format « étiquette:valeur|valeur;étiquette:valeur ». Les valeurs peuvent être des identifiants ou des noms ; les références inconnues sont ignorées avec un avertissement plutôt que de faire échouer la ligne."
 
@@ -5155,6 +5159,10 @@ msgstr "Enregistrement de l'hôte"
 msgid "Delete Generation Failed"
 msgstr "Enregistrement de l'hôte"
 
+#, fuzzy
+msgid "Delete Host Fail"
+msgstr "Échec de la suppression"
+
 msgid "Delete MAC Fail"
 msgstr "Échec de la suppression de l’adresse MAC"
 
@@ -5967,9 +5975,6 @@ msgstr ""
 
 msgid "Every configured multicast port is already in use"
 msgstr "Chaque port multicast configuré est déjà utilisé"
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "Toutes les demandes d’enrôlement encore en attente d’une décision, sans la demande de signature de certificat (CSR). Données affichées sur la page « Agents en attente »."
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr "Chaque jeton d'inscription, avec son nombre d'utilisations restantes et sa date d'expiration, jamais le jeton lui-même. Voici ce que l'on peut lire sur la page « Jetons d'agent »."
@@ -17590,6 +17595,10 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr "L'inscription n'est plus en attente."
 
+#, fuzzy
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr "Toutes les demandes d’enrôlement encore en attente d’une décision, sans la demande de signature de certificat (CSR). Données affichées sur la page « Agents en attente »."
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -18579,6 +18588,9 @@ msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
 
 msgid "The payload bytes."
 msgstr "Les octets de la charge utile."
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -19709,6 +19721,9 @@ msgstr "Cet hôte a terminé le déploiement de l'image %s."
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "Cet hôte ne possède pas de magasin de certificats de confiance système reconnu par FOG, de sorte qu'une racine importée est enregistrée et réappliquée, mais n'atteint jamais les clients HTTPS de l'hôte."
+
+msgid "This host has none of the selected schedules."
+msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""

@@ -2529,6 +2529,10 @@ msgstr ""
 msgid "An issuer URL is required"
 msgstr "Wymagany jest adres URL wystawcy"
 
+#, fuzzy
+msgid "An item in this request was not found. Nothing was changed."
+msgstr "Usługa podpisująca jest niedostępna; niczego nie zmieniono."
+
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr "Opcjonalna ostatnia kolumna może zawierać relacje do utworzenia, w formacie „label:value|value;label:value”. Wartości mogą być identyfikatorami lub nazwami; nieznane odwołania zostaną pominięte z ostrzeżeniem, bez przerywania importu wiersza."
 
@@ -5145,6 +5149,10 @@ msgstr "Wdróż po rejestracji"
 msgid "Delete Generation Failed"
 msgstr "Wdróż po rejestracji"
 
+#, fuzzy
+msgid "Delete Host Fail"
+msgstr "Błąd usuwania"
+
 msgid "Delete MAC Fail"
 msgstr "Nie udało się usunąć adresu MAC"
 
@@ -5957,9 +5965,6 @@ msgstr ""
 
 msgid "Every configured multicast port is already in use"
 msgstr "Wszystkie skonfigurowane porty multicast są już używane"
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "Wszystkie rejestracje oczekujące na decyzję, bez CSR. Te dane odczytuje strona oczekujących agentów."
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr "Wszystkie tokeny rejestracyjne wraz z liczbą pozostałych użyć i terminem ważności, bez ujawniania samych tokenów. Dane odczytywane na stronie tokenów agentów."
@@ -17511,6 +17516,10 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr "Rejestracja nie jest już oczekująca."
 
+#, fuzzy
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr "Wszystkie rejestracje oczekujące na decyzję, bez CSR. Te dane odczytuje strona oczekujących agentów."
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -18493,6 +18502,9 @@ msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
 msgid "The payload bytes."
 msgstr "Bajty danych."
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -19622,6 +19634,9 @@ msgstr "Komputer zakończył wdrażanie obrazu %s."
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "Na tym komputerze nie rozpoznano systemowego magazynu zaufania, dlatego zaimportowany certyfikat główny jest zapisany i ponownie stosowany, ale nie trafia do lokalnych klientów HTTPS."
+
+msgid "This host has none of the selected schedules."
+msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr "Ten komputer działa w trybie wyłącznym, dlatego pakiet, który nie jest mu już przypisany, zostaje odinstalowany."

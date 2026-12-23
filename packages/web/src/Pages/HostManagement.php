@@ -947,10 +947,19 @@ class HostManagement extends FOGPage
         // separate blocks, ahead of the delete and the approve below, so that
         // a delete cannot run before the approve ids are judged.
         if (isset($_POST['confirmdel'])) {
-            Authorization::requirePageObjectScopeMass('host', (array)$remitems);
+            // The route needs host.edit. A delete needs host.delete too.
+            try {
+                Authorization::assertPermission(
+                    'host.delete',
+                    _('You do not have permission to delete hosts. Nothing was deleted.')
+                );
+            } catch (\Exception $e) {
+                self::sendFail($e, _('Delete Host Fail'), HTTPResponseCodes::HTTP_FORBIDDEN, Audit::DENIED);
+            }
+            Route::assertRowsVisible('host', (array)$remitems);
         }
         if (isset($_POST['approvepending'])) {
-            Authorization::requirePageObjectScopeMass('host', (array)$pending);
+            Route::assertRowsVisible('host', (array)$pending);
         }
         if (isset($_POST['confirmdel'])) {
             Route::deletemass(
@@ -1132,10 +1141,7 @@ class HostManagement extends FOGPage
                     ['removing' => &$remitems]
                 );
                 // A MAC is judged by its host, one id out of scope refuses all.
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('macaddressassociation', (array)$remitems)
-                );
+                Route::assertRowsVisible('macaddressassociation', (array)$remitems);
                 Route::deletemass(
                     'macaddressassociation',
                     [
@@ -1153,10 +1159,7 @@ class HostManagement extends FOGPage
             }
             if (isset($_POST['approvepending'])) {
                 $errt = _('Approve MAC Fail');
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('macaddressassociation', (array)$pending)
-                );
+                Route::assertRowsVisible('macaddressassociation', (array)$pending);
                 (new MACAddressAssociationManager())->update(
                     [
                         'id' => $pending,
@@ -1183,7 +1186,14 @@ class HostManagement extends FOGPage
                 // anything past the cap stays pending for the next click.
                 Route::listem('macaddressassociation', ['pending' => 1]);
                 $listed = json_decode(Route::getData(), true);
-                $ids = array_column($listed['data'] ?? [], 'id');
+                // A plugin can refuse a host that the list shows, as for a
+                // selected MAC. That MAC stays pending (#3414).
+                $ids = [];
+                foreach ($listed['data'] ?? [] as $row) {
+                    if (Authorization::objectInScope('host', $row['hostID'] ?? 0)) {
+                        $ids[] = $row['id'];
+                    }
+                }
                 if (count($ids) > 0) {
                     (new MACAddressAssociationManager())->update(
                         [
@@ -1359,10 +1369,7 @@ class HostManagement extends FOGPage
         $pending = array_map('intval', (array)($items['pending'] ?? []));
         // An enrollment is bound to a host. Every row first: one host out of
         // scope refuses the request, before any approve or deny.
-        Authorization::requirePageObjectScopeMass(
-            'host',
-            Route::rowHostIDs('agentenrollment', $pending)
-        );
+        Route::assertRowsVisible('agentenrollment', $pending);
         $by = (string)self::$FOGUser->get('name');
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
@@ -1438,7 +1445,7 @@ class HostManagement extends FOGPage
             self::methodNotAllowed();
         }
         $hostID = (int)filter_input(INPUT_GET, 'id');
-        Authorization::requirePageObjectScope('host', $hostID);
+        Route::assertRowsVisible('host', [$hostID]);
         // The OS must be sent, as a string. An empty string names the seat a
         // migration left blank. A missing key, or an array, is refused.
         $os = filter_input(INPUT_POST, 'os');
@@ -5893,8 +5900,17 @@ class HostManagement extends FOGPage
                 INPUT_POST,
                 ['rempowermanagements' => $flags]
             );
-            $pmid = $pmid['rempowermanagements'];
-            Route::deletemass('powermanagement', ['id' => $pmid]);
+            $pmid = (array)$pmid['rempowermanagements'];
+            Route::assertRowsVisible('powermanagement', $pmid);
+            // Only the schedules of the host this page edits (#3485).
+            $own = [
+                'id' => $pmid,
+                'hostID' => $this->obj->get('id')
+            ];
+            if (!Route::getIds('powermanagement', $own)) {
+                throw new \Exception(_('This host has none of the selected schedules.'));
+            }
+            Route::deletemass('powermanagement', $own);
         }
     }
     /**
@@ -9369,7 +9385,8 @@ class HostManagement extends FOGPage
      *
      * listem() counts the whole table in recordsTotal, so the grid said that
      * its rows were "filtered from" every host. Here the total is the pending
-     * rows too, before the search of the grid (#3486).
+     * rows too, before the search of the grid (#3486), and only those that
+     * the person can see.
      *
      * @param string $class host or macaddressassociation
      *
@@ -9380,7 +9397,7 @@ class HostManagement extends FOGPage
         Route::listem($class, ['pending' => 1]);
         $listed = json_decode((string)Route::getData());
         if (is_object($listed)) {
-            $listed->recordsTotal = Route::getCount($class, ['pending' => 1]);
+            $listed->recordsTotal = Route::getVisibleCount($class, ['pending' => 1]);
         }
         return (string)json_encode($listed, JSON_UNESCAPED_UNICODE);
     }
