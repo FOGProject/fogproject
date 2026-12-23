@@ -3004,7 +3004,7 @@ msgid "Archive file does not match the expected one"
 msgstr "Método no existe"
 
 #, php-format
-msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+msgid "Archive folder cannot be claimed on %s; the line before this one says why. Replaced copies wait there until it is claimed."
 msgstr ""
 
 #, fuzzy, php-format
@@ -3026,6 +3026,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Archive folder claimed on %s"
 msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
+msgid "Archive found no file in the folder"
+msgstr "No se pudo leer el archivo tmp."
 
 #, fuzzy
 msgid "Archive has a recipe that is not expected"
@@ -3055,6 +3059,10 @@ msgstr ""
 #, fuzzy
 msgid "Archive recipe is missing"
 msgstr "actualización de la impresora ha fallado!"
+
+#, fuzzy
+msgid "Archive refuses a special file"
+msgstr "No se pudo leer el archivo tmp."
 
 msgid "Archive restore folder is missing or not rebuilt"
 msgstr ""
@@ -3787,6 +3795,10 @@ msgid "Cannot filter setting ids on: value"
 msgstr ""
 
 #, php-format
+msgid "Cannot list %1$s on %2$s, so FOG cannot tell whether older copies of the image are there. Will retry on the next cycle."
+msgstr ""
+
+#, php-format
 msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
 msgstr ""
 
@@ -3847,6 +3859,9 @@ msgstr "Registro no encontrado, error: %s"
 #, fuzzy
 msgid "Cannot task pending hosts"
 msgstr "No se puede establecer taskings de pendiente o elementos no válidos"
+
+msgid "Cannot tell whether the path is gone"
+msgstr ""
 
 #, fuzzy
 msgid "Cannot write"
@@ -4635,6 +4650,10 @@ msgid "Copy"
 msgstr ""
 
 msgid "Copy already running"
+msgstr ""
+
+#, php-format
+msgid "Copy archived, but its history entry is marked broken: %s"
 msgstr ""
 
 msgid "Copy failed: select the text and copy it"
@@ -7138,6 +7157,10 @@ msgstr "No se ha podido destruir"
 msgid "Failed to remove File Path from Storage Node Named"
 msgstr "No se ha podido destruir nodo de almacenamiento"
 
+#, php-format
+msgid "Failed to remove an older copy of the image from %1$s: %2$s. Will retry on the next cycle."
+msgstr ""
+
 #, fuzzy
 msgid "Failed to remove hosts"
 msgstr "No se pudo crear la tarea"
@@ -7636,6 +7659,10 @@ msgstr ""
 #, fuzzy
 msgid "Generation"
 msgstr "Lista de host"
+
+#, php-format
+msgid "Generation %1$d of image ID %2$d on %3$s was archived after all: its history entry is pending again"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "Generation %d updated."
@@ -13039,6 +13066,10 @@ msgid "Old key must be a string"
 msgstr "Evento debe ser una cadena"
 
 #, php-format
+msgid "Older copy of the image removed from %1$s: %2$s"
+msgstr ""
+
+#, php-format
 msgid "Older than %d days"
 msgstr ""
 
@@ -15098,6 +15129,14 @@ msgstr ""
 #, fuzzy
 msgid "Replace value"
 msgstr "Valor"
+
+#, php-format
+msgid "Replaced copy kept, it can belong to another FOG server: %s"
+msgstr ""
+
+#, php-format
+msgid "Replaced copy kept, no history entry names it: %s"
+msgstr ""
 
 msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate of yours -- is a migration rather than a setting. It changes the certificate every registered fog-client pins, so every one of them stops authenticating until it is re-pinned. That is not something a web form should be able to do in one click, so it is not on this page."
 msgstr ""
@@ -19290,6 +19329,10 @@ msgstr ""
 msgid "The folder %s cannot be listed."
 msgstr "No se pudo leer el archivo temporal"
 
+#, php-format
+msgid "The folder name of the image is too long to keep a second replaced copy beside it, and %s is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder."
+msgstr ""
+
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
@@ -19496,6 +19539,10 @@ msgstr ""
 msgid "The image path %s has a control character."
 msgstr "está protegido, no se permite la eliminación"
 
+#, fuzzy, php-format
+msgid "The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp."
+msgstr "está protegido, no se permite la eliminación"
+
 msgid "The image path .chunks is reserved for the chunk index"
 msgstr ""
 
@@ -19655,6 +19702,10 @@ msgid "The landing is not stuck any more. Nothing changed."
 msgstr ""
 
 msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
+msgstr ""
+
+#, php-format
+msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
 msgid "The leaf followed by the agent CA, PEM."
@@ -20111,6 +20162,9 @@ msgstr ""
 #, fuzzy
 msgid "The path is empty."
 msgstr "tipo de tarea no es válida"
+
+msgid "The path is too long, so its files cannot be queued for deletion. Delete the item without its files, then remove them on the storage node."
+msgstr ""
 
 #, fuzzy
 msgid "The path of a built-in sync item cannot be changed."
@@ -20929,6 +20983,10 @@ msgid "The version data lists no version"
 msgstr ""
 
 msgid "The version of the stored object: a quoted 32 character hex string made from the stored row, not from the response body. Send it back in `If-Match` on a PUT or a DELETE to change the object only if nobody changed it since, or in `If-None-Match` on a GET to get a 304 when it has not changed."
+msgstr ""
+
+#, php-format
+msgid "The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again"
 msgstr ""
 
 msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
@@ -22082,6 +22140,10 @@ msgid "Unable to create association"
 msgstr "No se pudo crear Sesión"
 
 #, fuzzy
+msgid "Unable to delete an older kept copy of the image"
+msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
 msgid "Unable to determine the suspected true host"
 msgstr "No se pudo crear la tarea"
 
@@ -22997,6 +23059,18 @@ msgid "Wait time has changed to"
 msgstr "Tipo de impresora cambia a"
 
 msgid "Waiting"
+msgstr ""
+
+#, php-format
+msgid "Waiting copy kept, its history entry is marked broken: %s"
+msgstr ""
+
+#, php-format
+msgid "Waiting copy of another node left alone, its time is not that of its history entry: %s"
+msgstr ""
+
+#, php-format
+msgid "Waiting copy of node ID %1$d is in this archive folder, node ID %2$d takes it: %3$s"
 msgstr ""
 
 msgid "Waiting for a hash check"
