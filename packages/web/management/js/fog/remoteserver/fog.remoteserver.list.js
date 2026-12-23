@@ -298,14 +298,15 @@
         });
       });
       box.html(html);
-      // The test can clear an old error, so show the status it left.
+      // The test can clear an old error, so show the status it left. The
+      // cards can be drawn again meanwhile, so the card is looked up.
       get('getRemoteServerList', function(err, list) {
         if (err) {
           return;
         }
         $.each(list.data || [], function(i, s) {
           if (String(s.id) === String(card.data('id'))) {
-            card.find('.remoteserver-status').replaceWith(status(s));
+            root.find('.remoteserver-card[data-id="' + Number(s.id) + '"] .remoteserver-status').replaceWith(status(s));
           }
         });
       });

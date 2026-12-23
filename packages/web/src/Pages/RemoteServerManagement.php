@@ -1125,7 +1125,12 @@ class RemoteServerManagement extends FOGPage
             if ($reachable && null !== $token) {
                 try {
                     $listed = self::_list($row, $token);
-                    RemotePull::recordContact((int)$row['rsID']);
+                    try {
+                        RemotePull::recordContact((int)$row['rsID']);
+                    } catch (\PDOException $e) {
+                        // A fault here, not at the source.
+                        self::logFault('Remote server contact not recorded: ' . $e->getMessage());
+                    }
                     $ready = count(array_filter(array_column($listed, 'transferable')));
                     $message = sprintf(
                         _('The source accepts the token. It offers %1$d images, %2$d ready to pull.'),
