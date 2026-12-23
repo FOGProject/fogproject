@@ -675,13 +675,6 @@ final class V2Service extends FOGBase
 
                 return self::_delivery($delivery);
             case 'rotateSecret':
-                // It takes no field, so a body is empty or an empty object.
-                if ('' !== trim(RouteRequest::_rawRequestBody())) {
-                    $errors = self::_closedBody(RouteRequest::_requestObject(), []);
-                    if (count($errors)) {
-                        throw V2Entity::refuse($errors);
-                    }
-                }
                 $secret = self::_webhook(static function () use ($id) {
                     return Endpoints::rotate($id);
                 })[1];

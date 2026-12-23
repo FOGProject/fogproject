@@ -424,7 +424,7 @@ final class V2OpenAPI extends FOGBase
                 $out = isset(V2Routes::SERVICES[$class]['deletesLater'])
                     ? ['202' => ['description' => 'The server removes the files later. Until then the object stays, with the state `deleting`.', 'content' => $ref($name)]]
                     : ['204' => ['description' => 'Deleted.']];
-                array_push($errors, '404', '412', ...($read ? ['409'] : []));
+                array_push($errors, '400', '404', '412', ...($read ? ['409'] : []));
                 break;
             case 'startTask':
                 $out = [

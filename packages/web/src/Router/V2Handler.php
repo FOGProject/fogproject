@@ -43,6 +43,11 @@ final class V2Handler extends FOGBase
         'get' => ['fields'],
     ];
     /**
+     * The operations that take a body. Any other one refuses a body that is
+     * more than an empty object, so a new action does too.
+     */
+    const WITH_BODY = ['create', 'replace', 'patch', 'startTask', 'removeAgentSeat', 'uploadSnapinFiles'];
+    /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
      * are for a group only.
      */
@@ -83,6 +88,10 @@ final class V2Handler extends FOGBase
     public static function handle(ReadScope $scope, array $route, $id)
     {
         $query = self::_query($route['op']);
+        // A GET has no use for a body, so it ignores one, as HTTP says.
+        if ('GET' !== $route['method'] && !in_array($route['op'], self::WITH_BODY, true)) {
+            self::_refuseBody();
+        }
         $class = $route['class'];
         switch ($route['op']) {
             case 'openapi':
@@ -131,6 +140,29 @@ final class V2Handler extends FOGBase
         }
 
         return V2Service::action($route['op'], self::_load($class, $id));
+    }
+    /**
+     * Refuses the body of an operation that takes none: 400 when it is not an
+     * object, 422 for each field. No body and an empty object are the same.
+     *
+     * @throws RouteProblem 400 or 422.
+     *
+     * @return void
+     */
+    private static function _refuseBody()
+    {
+        // PHP gives php://input no bytes of a multipart form. That form is no
+        // object, and _requestObject() refuses the empty text.
+        if ('' === trim(RouteRequest::_rawRequestBody()) && empty($_POST) && empty($_FILES)) {
+            return;
+        }
+        $errors = [];
+        foreach (array_keys(get_object_vars(RouteRequest::_requestObject())) as $name) {
+            $errors[] = V2Entity::fieldError((string)$name, 'validation.unknown_field', _('There is no such field.'));
+        }
+        if (count($errors)) {
+            throw V2Entity::refuse($errors);
+        }
     }
     /**
      * Deletes an object of a service class, under its lock.

@@ -14,6 +14,9 @@
  * - PATCH with a stale If-Match answers 412, and with an unknown field 422;
  * - DELETE, then 404, then POST of the same values.
  *
+ * Every operation that can carry a body and has none in the document refuses
+ * one, after the check of the permission.
+ *
  * A task start and each cancel run on their own with a task type that needs no
  * image.
  *
@@ -519,11 +522,48 @@ $secrets = static function () use ($send, $note, $pdo) {
     $answered('no seat', yield from $send('POST', $seat, 1, '', ['os' => 'cfwos']), 422);
     $answered('a seat with no os', yield from $send('POST', $seat, 1, '', new \stdClass()), 422);
 };
+/**
+ * An operation the document gives no body: a field is a 422 that names it, a
+ * body that is no object a 400, and an empty object is no body. The object is
+ * a missing one, so an answer other than 404 comes from the check of the body.
+ */
+$bodyless = static function ($method, $template) use ($send, $note) {
+    $problem = static function ($r) {
+        return $r['status'] . ' ' . ($r['array']['code'] ?? '') . ' ' . ($r['array']['errors'][0]['field'] ?? '');
+    };
+    foreach (
+        [
+            'a field' => [['noSuchField' => 1], [], '422 validation.unknown_field noSuchField'],
+            'a list' => [[1], [], '400 request.body_not_object '],
+            'an empty list' => [[], [], '400 request.body_not_object '],
+            'a field and no permission' => [['noSuchField' => 1], ['SNAP_PERMS' => 'walk.none'], '403 auth.forbidden '],
+        ] as $what => list($body, $env, $want)
+    ) {
+        $got = $problem(yield from $send($method, $template, 999999, '', $body, $env));
+        if ($want !== $got) {
+            $note("$method $template with $what answered $got, not $want");
+        }
+    }
+    foreach (['no body' => null, 'an empty object' => new \stdClass()] as $what => $body) {
+        $r = yield from $send($method, $template, 999999, '', $body);
+        if (404 !== $r['status']) {
+            $note("$method $template with $what answered " . $problem($r) . ', not 404');
+        }
+    }
+};
+$bodylessCount = 0;
 $readJobs = [];
 $keepJobs = [$tasks(), $actions(), $secrets()];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
-    if ('_List' === substr((string)($item['get']['operationId'] ?? ''), -5)) {
+    // Before the writes, and beside the reads: none of these changes a row.
+    foreach (array_diff(array_keys($item), ['get']) as $verb) {
+        if (!isset($item[$verb]['requestBody'])) {
+            $readJobs[] = $bodyless(strtoupper($verb), $template);
+            $bodylessCount++;
+        }
+    }
+    if ('_List' ===substr((string)($item['get']['operationId'] ?? ''), -5)) {
         $class = substr($item['get']['responses']['200']['content']['application/json']['schema']['$ref'], strlen('#/components/schemas/'), -strlen('List'));
         $verbs = array_merge(array_keys($item), array_keys($doc['paths'][$template . '/{id}'] ?? []));
         $readJobs[] = $reads($template, $class);
@@ -573,5 +613,6 @@ foreach ($doc['paths'] as $template => $item) {
 foreach (array_keys($findings) as $finding) {
     $t->check($finding, false);
 }
+$t->check("the operations with no body were found: $bodylessCount", 0 < $bodylessCount);
 $t->check('every walked answer matches the document (' . count($walked) . ' operations, ' . $timing['n'] . ' requests)', 0 === count($findings));
 $t->finish();

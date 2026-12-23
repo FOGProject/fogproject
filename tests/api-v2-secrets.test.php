@@ -619,6 +619,25 @@ $t->check('a page is full of rows the caller may see', [701, 703] === $ids($r) &
 $r = $v2('GET', '/agent-enrollments', null, ['SNAP_HIDE' => 'host:912'] + $bound);
 $t->check('a plugin boundary too', [] === ($byId($r)[705]['conflictHosts'] ?? null));
 
+// ---- an action with no documented body, on a row it could change.
+// tests/openapi-contract-v2.test.php sends the same to every such operation.
+$state = json_encode($pdo->query('SELECT * FROM `agentEnrollment` ORDER BY 1')->fetchAll(\PDO::FETCH_ASSOC));
+$refused('a denial with a field', $v2('POST', '/agent-enrollments/701/actions/deny', ['reason' => 'x']), 422, 'validation.unknown_field', 'reason');
+$refused('a denial with a list', $v2('POST', '/agent-enrollments/701/actions/deny', [1]), 400, 'request.body_not_object');
+// PHP gives php://input no bytes of a form, so it looks like no body.
+$form = wsafeRequest(
+    __FILE__,
+    $db,
+    'POST',
+    '/fog/api/v2/agent-enrollments/701/actions/deny',
+    "--walk\r\nContent-Disposition: form-data; name=\"reason\"\r\n\r\nx\r\n--walk--\r\n",
+    ['CONTENT_TYPE' => 'multipart/form-data; boundary=walk', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER, 'CFW_PKI' => $work . '/pki', 'CFW_BASE' => $work . '/base'],
+    false
+);
+$form['code'] = (string)(json_decode($form['body'], true)['code'] ?? '');
+$refused('a denial with a form', $form, 400, 'request.body_not_object');
+$t->check('no refusal decided it', $state === json_encode($pdo->query('SELECT * FROM `agentEnrollment` ORDER BY 1')->fetchAll(\PDO::FETCH_ASSOC)));
+
 // ---- the decisions. They answer no secret, so they take the key.
 $keyed = ['HTTP_IDEMPOTENCY_KEY' => 'v2-deny'];
 $r = $v2('POST', '/agent-enrollments/701/actions/deny', null, $keyed);
