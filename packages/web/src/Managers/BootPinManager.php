@@ -213,7 +213,9 @@ class BootPinManager extends FOGManagerController
             // A scope this code does not know is not one it can vouch for.
             return false;
         }
-        return self::_isOwn($row) || $this->sessionVisible((int)$row['bpTargetID']);
+        // A plugin that hides the session hides the own PIN too, as in listing().
+        return $this->sessionVisible((int)$row['bpTargetID'])
+            || (self::_isOwn($row) && BootPin::sessionInScope((int)$row['bpTargetID']));
     }
 
     /**
