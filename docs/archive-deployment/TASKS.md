@@ -11,7 +11,7 @@
 | T07 Web UI | Unicast and multicast merged | Single-host, bulk and multicast selectors default to Current. | `RouteImages` owns the API generation catalog. Native Web forms own selection. |
 | T08 PXE | Merged in #3555 | Both native entries use the opt-in selector and existing authorization, native preparation and fail-closed boot. Both physical PXE runs remain open on Beta. | `RouteImages` retains PIN management. The native PXE handlers own both deploy entries. |
 | T09 History and audit | Ready for review in #3563 | Task History and the native audit trail retain the source and generation from the successful check-in and checkout. Existing rows without an observed source remain readable. | Native `TaskLog` and `Audit` writers. Archive bindings on active tasks remain internal. |
-| T10 Qualification | Open | Each slice needs its guards, CI and applicable LAB runs. | Exercise dispatch to `RouteTasking`, `RouteImages` and `RouteEntityDelete`, plus the native delivery handlers. |
+| T10 Qualification | Automated checks and unicast LAB passed | T19 tracks the physical multicast and PXE cases on the Beta line after merge. | Guard regressions cover the delivery handlers and dispatch to `RouteTasking`, `RouteImages` and `RouteEntityDelete`. |
 | T11 PR A handoff | Complete | Maintainer approved `4c53670201`. Upstream merged it as `36eb5cf90a`. Nested plugin deletes remain a nonblocking follow-up. | Existing core image and node delete guards are covered. |
 | T12 PR B qualification | Complete | B was synchronized with `working-1.9` after A merged. The B-only diff passed local tests and applicable CI. The maintainer approved and merged #3325 after the review handoff. | Native worker, integrity, cancellation, reconciliation, signed node reports and cleanup. |
 | T13 Web Unicast delivery | Merged in C | #3332 includes immediate single-host and host-list bulk Web Unicast. #3408 completes the three #3402 follow-ups. | Host-list bulk applies site selection per host and rolls back the entire selection on admission failure. T14 tracks physical delivery. |
@@ -20,7 +20,7 @@
 
 ## Maintainer findings
 
-The numbers match the original review. Design is recorded for all twelve. The implementation and evidence remain open until the indicated PR supplies them. The guard IDs link to the [test matrix](TEST-PLAN.md#guard-matrix).
+The numbers match the original review. The references below record the implementation and evidence for each finding. The guard IDs link to the [test matrix](TEST-PLAN.md#guard-matrix).
 
 | Finding | PR | Acceptance criterion | Tests |
 |---|---|---|---|
@@ -52,7 +52,7 @@ The numbers match the original review. Design is recorded for all twelve. The im
 
 #3408 uses the archive's recorded architecture when available, defers task-cancel events and U-Boot file removal until commit, and surfaces unusable storage paths as a deployment refusal. Its PR records the database regression tests and both PHPStan passes.
 
-The Phase E overlap review at #3407 head `1401ec8dae57` identified shared boot rendering, hostless task creation and archive admission code. The Phase E draft now builds directly on the #3407 merge. It reuses native unicast preparation and the existing Ready checks. [Maintainer review and handoff](https://github.com/FOGProject/fogproject/pull/3407#issuecomment-7985075621)
+Phase E was aligned after #3407 merged. It reused native unicast preparation and the existing Ready checks, and retained the shared boot and hostless task code. [Maintainer review and handoff](https://github.com/FOGProject/fogproject/pull/3407#issuecomment-7985075621)
 
 The LAB-MCAST-2 run checks two physical clients against Current and one archived generation on a Beta containing the merge of #3407. Record the actual sender and a single verified tree. Verify that the source and hold survive sender exit until the final client completes, then verify cleanup and the unchanged Current checksums. The existing read-only FOS inventory precedes the write run. Match each target to its recorded release. [Maintainer approval](https://github.com/FOGProject/fogproject/pull/3407#pullrequestreview-6485413704)
 
@@ -61,7 +61,7 @@ The LAB-MCAST-2 run checks two physical clients against Current and one archived
 | T16 Upstream alignment | Complete. E builds on `810a73300f`, preserves the merged D behavior and includes maintainer commits `d59a73fa7e` and `939fc846d2`. |
 | T17 PXE selection | Implemented. Default-off `FOG_PXE_ARCHIVE_DEPLOY`, Current default, authorized login and PIN paths, registered and hostless admission, native worker and historical settings. |
 | T18 PXE review and CI | #3555 passed all ten executed jobs on `939fc846d2`, including 1,486 PHP 7.4 test files, PHPStan, schema planning, both upgrade paths and the three database legs. Regeneration, vendor lock comparison, release-pin resolution and Auto-merge were skipped. The PR subsequently merged. [Tests](https://github.com/FOGProject/fogproject/actions/runs/51423231608) · [Auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51423230973) |
-| T19 Shared Beta and LAB | Common candidate `1.9.0-beta.1610` (`706a7e362b`) contains D and E. The master still reports `1.9.0-beta.1543` and retains the existing read-only PXE probe. The separate lab node remains unreachable. The shared upgrade, LAB-MCAST-2 and both native PXE runs remain open. [Beta candidate CI](https://github.com/FOGProject/fogproject/actions/runs/51432258066) |
+| T19 Shared Beta and LAB | Common candidate `1.9.0-beta.1610` (`706a7e362b`) contains D and E. At the last check, the master reported `1.9.0-beta.1543` and retained the existing read-only PXE probe. The separate lab node was unreachable. The shared upgrade, LAB-MCAST-2 and both native PXE runs remain open after merge. [Beta candidate CI](https://github.com/FOGProject/fogproject/actions/runs/51432258066) |
 | T20 Phase F | #3563 is Ready for review. The 23-check database suite passed and reported seven expected failures on the unchanged code. The maintainer preserved the native activity sentence, translated the history detail and corrected the hostless fixture. GitHub passed all ten executed jobs on `61b5d3a3a7`, including 1,494 PHP 7.4 test files, PHPStan, both schema upgrades and all three database legs. Regeneration, vendor lock comparison, release-pin resolution and Auto-merge were skipped. [Review](https://github.com/FOGProject/fogproject/pull/3563#issuecomment-8008363310) · [Tests](https://github.com/FOGProject/fogproject/actions/runs/51435131413) · [Auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51435130694) |
 
 The hostless integration tests cover the MAC-bound token, a timed retry on the same Preparing task, the verified FOS boot line when Ready, the boot-time disk, manifest refusal and rollback on a source write fault. The PIN test checks that the archive form submits to the main server even when a location hook changed the boot URL.
@@ -72,7 +72,22 @@ Local qualification on `939fc846d2` passed 726 focused assertions and both node 
 
 The Phase F review head `61b5d3a3a7` passed targeted activity-viewer, hostless, multicast rejoin and API contract tests and prepush. An isolated merge with upstream `706a7e362b` passed 679 checks covering native history, archived unicast and multicast, PXE, the activity viewer and hostless tasking. The user documentation follow-up covers Task Management history details, the Image Archive cross-link and the `task.deploy.source` audit event. [Documentation scope in #3563](https://github.com/FOGProject/fogproject/pull/3563)
 
-The earlier [ADR 0066 documentation run](https://github.com/FOGProject/fogproject/actions/runs/50917773868) passed the PHP 7.4 documentation subset. PHPStan and schema, database and upgrade execution were skipped. Earlier local router and schema baselines remain in the project history. Feature evidence will be recorded against each implementation head.
+## User documentation and ownership
+
+- Tom Elliott's merged user docs cover [Web unicast and archive selection](https://github.com/FOGProject/fog-docs/pull/784), [archived multicast](https://github.com/FOGProject/fog-docs/pull/802), and [PXE selection and the default-off setting](https://github.com/FOGProject/fog-docs/pull/819). Tom took responsibility for multicast UI screenshots. [Multicast handoff](https://github.com/FOGProject/fogproject/pull/3407#issuecomment-7985075621)
+- The Phase F user docs owner is to be confirmed in the Phase F handoff. The outstanding material is the completed deploy's generation in Task Management, the Image Archive cross-link, and the `task.deploy.source` event in the audit log. Cover Current, archive generation 0 and older rows with an unspecified source. [Phase F docs scope](https://github.com/FOGProject/fogproject/pull/3563)
+- `placix` tracks LAB-MCAST-2 and both native PXE cases under T19. Run these on the Beta line after merge. [Maintainer qualification policy](https://github.com/FOGProject/fogproject/pull/3407#pullrequestreview-6485413704)
+
+## Nonblocking engineering follow-ups
+
+- Review the scope of archive protection for nested plugin-driven image and storage-node deletes.
+- Review the existing HTTP 500 response to a delete deadlock.
+
+The Phase A approval records both as deferred. [Maintainer approval](https://github.com/FOGProject/fogproject/pull/3320#pullrequestreview-6458800786)
+
+## Historical qualification evidence
+
+The earlier [ADR 0066 documentation run](https://github.com/FOGProject/fogproject/actions/runs/50917773868) passed the PHP 7.4 documentation subset. PHPStan and schema, database and upgrade execution were skipped. Earlier local router and schema baselines remain in the project history.
 
 The [approved architecture documentation run](https://github.com/FOGProject/fogproject/actions/runs/50924378322) passed the documentation subset. PHPStan and database execution were skipped.
 
@@ -107,8 +122,8 @@ For B, the unchanged A base failed four assertions for signed result handling an
 - The maintainer briefly enabled Auto-merge after the handoff and disabled it again at 11:26 UTC. GitHub confirmed that A remained Ready for review and Auto-merge was disabled on both A and B. [Follow-up](https://github.com/FOGProject/fogproject/pull/3320#issuecomment-7948632282)
 - B at `3d01bda687` passed all ten executed CI jobs. Regenerate, release pin resolution, Composer vendor lock comparison and Auto-merge were skipped. [Maintainer review](https://github.com/FOGProject/fogproject/pull/3325#issuecomment-7948017435) · [CI at `3d01bda687`](https://github.com/FOGProject/fogproject/actions/runs/51039599377) · [Auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51039598865)
 - Carry the reviewed A/B settings contract into C. B at `2c887190c7` passes every stored integer through, including format 0 and compression -1. JSON null uses the native default. Local worker and native rebuild tests passed 91 and 15 checks. All ten executed GitHub jobs passed. Regenerate, release pin resolution, Composer vendor lock comparison and Auto-merge were skipped. [B settings follow-up](https://github.com/FOGProject/fogproject/pull/3325#issuecomment-7948491717) · [B CI](https://github.com/FOGProject/fogproject/actions/runs/51042818412)
-- A at `4c53670201` applies site-aware visibility to the conflict message. All 74 local recycle-bin and delete checks and the GitHub CI run passed. Nested parent deletion remains under review in A. Check the reviewed prerequisite heads before activating the delivery callers. [Site visibility](https://github.com/FOGProject/fogproject/pull/3320#issuecomment-7948672863) · [A follow-up CI](https://github.com/FOGProject/fogproject/actions/runs/51043991183) · [Nested delete](https://github.com/FOGProject/fogproject/pull/3320#issuecomment-7947624184)
-- C preparation covers native Web task admission, boot and check-in, and existing NFS and HTTPS delivery. The LAB-NFS and LAB-HTTPS procedures include one Current control per transport, archive payload identification and Current integrity checks. LAB execution and FOS evidence remain open. [Test plan](TEST-PLAN.md#named-lab-runs)
+- A at `4c53670201` applied site-aware visibility to the conflict message. All 74 local recycle-bin and delete checks and the GitHub CI run passed. The nested-delete follow-up was deferred at approval. [Site visibility](https://github.com/FOGProject/fogproject/pull/3320#issuecomment-7948672863) · [A follow-up CI](https://github.com/FOGProject/fogproject/actions/runs/51043991183)
+- C qualified native Web task admission, boot and check-in, and existing NFS and HTTPS delivery. The LAB-NFS and LAB-HTTPS runs included one Current control per transport, archive payload identification and Current integrity checks. [LAB evidence](TEST-PLAN.md#completed-lab-evidence)
 
 ## T11–T15 qualification
 
@@ -120,7 +135,7 @@ For B, the unchanged A base failed four assertions for signed result handling an
 - C was initially stacked on B. C uses the installed send configuration for the resolved archive pool and keeps the archive binding internal. The current comparison starts at the merged upstream revision. [C-only changes](https://github.com/placix/fogproject/compare/b2235c6157580f42a77eb9013dc60509ec28c302...2d344649716a5222c05cc1e1be2e89749f472fe1)
 - The maintainer's `bbcbfa78c0` fix applies the native `osid=0` when the archive snapshot contains a null OS. On the synchronized head, the archived source and kernel regression passes 13 checks. The unversioned and v1 OpenAPI walks passed 39 and 45 local checks. The API v2 naming check passed 1,705 checks and confirms the binding is hidden. Prepush, content sender and content endpoint checks passed locally. [C review](https://github.com/FOGProject/fogproject/pull/3332#issuecomment-7950420843)
 - Earlier C runs exposed a missing classmap entry and API contract fixture regressions. The synchronized branch corrects those cases. [Previous API fixture run](https://github.com/FOGProject/fogproject/actions/runs/51053226856)
-- Open LAB evidence covers seven runs: Current NFS, archived NFS, Current HTTPS, archived HTTPS, cancel and cleanup, missing or invalid generation, and insufficient space. Record the Core commit, FOS build, serving role, generation, client result and unchanged Current evidence per run. Maintainer LAB qualification is tracked separately.
+- C's four physical delivery runs and server-side guard evidence are recorded with their tested revisions. [LAB evidence](TEST-PLAN.md#completed-lab-evidence)
 
 ## PR C review follow-up
 
@@ -151,9 +166,3 @@ For B, the unchanged A base failed four assertions for signed result handling an
 - The form suite on `eecaf82976` reproduced HTTP 400 for a task write failure. On `2d34464971` the same failure returns HTTP 500 and leaves no new tasks, sources, or holds. Both PHPStan configurations, prepush and the targeted local regressions passed.
 - Passed on `2d34464971` — 11 jobs, including PHP 7.4, PHPStan, vendor verification, both upgrades, schema plan, MariaDB 10.5, MariaDB 11.8, MySQL 8.0.13 and the database summary. Each database leg ran the new form suite. [GitHub CI](https://github.com/FOGProject/fogproject/actions/runs/51126793794)
 - Skipped on `2d34464971` — regenerate, release pin resolution and the separate Auto-merge workflow. [GitHub CI](https://github.com/FOGProject/fogproject/actions/runs/51126793794) · [Auto-merge](https://github.com/FOGProject/fogproject/actions/runs/51126792687)
-
-### Open physical qualification
-
-- The four unicast NFS and HTTPS runs passed under T14. LAB-MCAST-2 and both native PXE generation-selection runs remain open under T19. [PR C qualification CI](https://github.com/FOGProject/fogproject/actions/runs/51191042952)
-- Physical NFS deployment tests.
-- Physical HTTPS deployment tests.

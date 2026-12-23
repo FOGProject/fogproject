@@ -18,19 +18,30 @@ Use synthetic images with distinct generation settings and hashes. Exercise the 
 | G10 Abort and teardown (B, C, D) | Authorized cancel stops the child and ends its hold. Denied cancel keeps the active source. | Cancel against Ready publication and multiple owners of the same generation. | Cleaner retries owned leftovers after restart. A failed cleanup cannot admit a stale source. | SIGTERM during rebuild, missing row, terminal task, terminal session and unchanged Restore namespace. |
 | G11 History and audit (F) | Existing report and audit access checks apply. | Simultaneous Current and archived runs record their own source. | Canceled/failed attempts cannot be recorded as completed deployments. | Generation 0, archive pruning, generation snapshot fallback and historical rows. |
 
-## Named LAB runs
+## Completed LAB evidence
+
+The four physical unicast runs used Core `c46cf01ee12846f3f3bf6cacfb46fbaf67f92588` and FOS `20261222-174005` (`e0a1b912ae9b316407125af6a9b35da9fd5edee8`). The serving role was the LAB master. Current files retained their checksums after every run.
+
+| Run | Result |
+|---|---|
+| LAB-NFS · Current generation 1 | Passed. The client received the Current payload over NFS. |
+| LAB-NFS · archived generation 0 | Passed. The client received the archive payload. The source reached Ready, the hold was released at completion and the temporary tree was removed. |
+| LAB-HTTPS · Current generation 1 | Passed. The manifest and all four files were served over HTTPS. The client received the Current payload. |
+| LAB-HTTPS · archived generation 0 | Passed. The manifest and all four archive files were served over HTTPS. The source reached Ready, the hold was released at completion and the temporary tree was removed. |
+
+Server-side LAB checks on Core `c7ac68eca13cfcf528f802d5a10626f5ba200973` passed for cancel and cleanup, bad manifest refusal, inadequate space, active holds and orphan reconciliation. The worker used disposable fixtures and the Current marker retained its bytes. [Phase C qualification CI](https://github.com/FOGProject/fogproject/actions/runs/51191042952)
+
+## Pending Beta hardware runs
+
+The common candidate `1.9.0-beta.1610` (`706a7e362b`) contains the multicast and PXE merges. The shared upgrade is pending. The separate lab node was unreachable at the last check. These physical runs follow review and merge on the Beta line. [Maintainer qualification policy](https://github.com/FOGProject/fogproject/pull/3407#pullrequestreview-6485413704) · [Beta candidate CI](https://github.com/FOGProject/fogproject/actions/runs/51432258066)
 
 | Run | Slice | Expected result |
 |---|---|---|
-| LAB-NFS | C | Native unicast deploys the selected archived generation over NFS. |
-| LAB-HTTPS | C | Native unicast deploys the selected archived generation over HTTPS under the existing task read token. |
 | LAB-MCAST-2 | D | Two clients use the same verified tree from the actual sender and finish within native admission rules. |
 | LAB-PXE-LOGIN | E | Deploy Image honors menu authorization and deploys an archived generation with the setting enabled. |
 | LAB-PXE-PIN | E | Deploy Image using PIN honors the image PIN and deploys the selected archive with the setting enabled. |
-| LAB-CANCEL | C and repeat on affected delivery slices | Cancel during rebuild stops preparation and removes its staging tree. The client never begins imaging. |
-| LAB-SPACE | C and repeat on affected delivery slices | A low-space refusal reports required size and the client never begins imaging. |
 
-Use the existing lab with specifically assigned disposable target disks. Record Core SHA, FOS build, transport, serving role, client outcome, evidence of the current image remaining intact, and pass/fail for each run. Include the maintainer's equivalent lab evidence where available, with its own Core and FOS versions. Record absent or skipped runs explicitly. No delivery slice is qualified by baseline CI alone.
+Use the existing lab with specifically assigned disposable target disks. Record Core SHA, FOS build, transport, serving role, client outcome, evidence of the current image remaining intact, and pass/fail for each run. Include the maintainer's equivalent lab evidence where available, with its own Core and FOS versions. Record absent or skipped runs explicitly. Review and applicable CI qualify the PRs for merge. Record a defect reproduced on Beta in a separate fix PR.
 
 ## Phase F history and audit regressions
 
