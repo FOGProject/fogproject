@@ -48,9 +48,9 @@ $put = static function ($file, $text) {
     touch($file, time() - 3600);
 };
 // An administrator's request for image $id at generation 1.
-$serve = static function ($id, $folder) use ($pdo, $root) {
+$serve = static function ($id, $folder, $generation = 1, $flag = 1, $tick = false) use ($pdo, $root) {
     $pdo->exec("DELETE FROM `imageVerifications` WHERE `ivImageID` = $id");
-    $pdo->exec("INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivRequested`) VALUES ($id, 1, 'pending', 1)");
+    $pdo->exec("INSERT INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivState`, `ivRequested`) VALUES ($id, 1, 'pending', $flag)");
     $thrown = '';
     try {
         ob_start();
@@ -60,14 +60,14 @@ $serve = static function ($id, $folder) use ($pdo, $root) {
             1,
             $id,
             "img$id",
-            1,
+            $generation,
             $folder,
             $root,
             true,
             static function () {
                 return true;
             },
-            false,
+            $tick,
             'node1'
         );
     } catch (\Throwable $e) {
@@ -93,6 +93,17 @@ foreach (["not UTF-8" => "caf\xE9n.img", 'above U+FFFF' => "disk\u{1F600}.img"] 
         'unavailable' === $state && false !== strpos($message, '.img') && false !== strpos($message, 'Rename')
         && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = $id")->fetchColumn()
     );
+
+    // An image from before FOG kept manifests: the request of an administrator,
+    // then the full pass, which has no flag. And a scheduled look (3).
+    foreach (['a request' => [0, 1, false], 'the full pass' => [0, 0, false], 'a scheduled look' => [1, 3, true]] as $pass => $how) {
+        list($state, $message, , $thrown) = $serve($id, $folder, ...$how);
+        $t->check(
+            "$what: $pass names the file and is recorded, got $state: $message $thrown",
+            'unavailable' === $state && false !== strpos($message, 'Rename')
+            && 0 === (int)$pdo->query("SELECT `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = $id")->fetchColumn()
+        );
+    }
 
     // The file arrives after the manifest was recorded.
     $id++;

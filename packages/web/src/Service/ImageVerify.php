@@ -548,6 +548,21 @@ class ImageVerify extends FOGService
         // True when this pass wrote the manifest: serveImage() audits it
         // (image.baseline.created, #2429).
         $built = false;
+        // One name that the database cannot hold means no manifest, so the
+        // result names the file (#3469). It is final: to wait does not help.
+        foreach ($has || !$canBuild ? [] : array_keys($actual) as $rel) {
+            if (!FileHashManager::storablePath($rel)) {
+                return [
+                    'state' => ImageIntegrity::UNAVAILABLE,
+                    'final' => true,
+                    'failures' => [],
+                    'message' => sprintf(
+                        _('FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again.'),
+                        mb_substr(self::shownName((string)$rel), 0, 500)
+                    )
+                ];
+            }
+        }
         // Generation 0 was captured before this existed: the first manifest
         // is recorded only when $baseline allows it (see the docblock).
         if (!$has && $canBuild && count($actual) > 0
@@ -562,21 +577,6 @@ class ImageVerify extends FOGService
                     'message' => '',
                     'superseded' => true
                 ];
-            }
-            // One name that the database cannot hold means no manifest, so
-            // the result names the file (#3469).
-            foreach (array_keys($actual) as $rel) {
-                if (!FileHashManager::storablePath($rel)) {
-                    return [
-                        'state' => ImageIntegrity::UNAVAILABLE,
-                        'read' => count($actual),
-                        'failures' => [],
-                        'message' => sprintf(
-                            _('FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again.'),
-                            mb_substr(self::shownName((string)$rel), 0, 500)
-                        )
-                    ];
-                }
             }
             $manifests->replace($imageID, $generation, $actual);
             // A node's report can be refused: then nothing was written, and
@@ -1031,7 +1031,10 @@ class ImageVerify extends FOGService
                 return;
             }
             $served[$next] = ($served[$next] ?? 0) + 1;
-            $this->_verifyImage($StorageNode, $next, true);
+            if (false === $this->_verifyImage($StorageNode, $next, true)) {
+                // An error is not tried again in this look.
+                $served[$next] = self::MAX_SERVES_PER_LOOK;
+            }
         }
     }
     /**
@@ -2669,13 +2672,13 @@ class ImageVerify extends FOGService
      * @param int    $imageID     The image.
      * @param bool   $tick        True from the 60 second look.
      *
-     * @return void
+     * @return bool False after an error that was logged
      */
     protected function _verifyImage($StorageNode, $imageID, $tick = false)
     {
         $Image = new Image($imageID);
         if (!$Image->isValid()) {
-            return;
+            return true;
         }
         $name = (string)$Image->get('name');
         $generation = (int)$Image->get('generation');
@@ -2694,7 +2697,7 @@ class ImageVerify extends FOGService
             self::outall(
                 sprintf(' | %s: %s', $name, _('A capture is queued or running'))
             );
-            return;
+            return true;
         }
         $folder = self::imageFolder(
             (string)$StorageNode->ftppath,
@@ -2762,8 +2765,10 @@ class ImageVerify extends FOGService
             // still verified (#3469).
             if (ApiArchiveWrites::E_UNAVAILABLE !== $e->getCode()) {
                 self::outall(sprintf(' | %s: %s', $name, $e->getMessage()));
+                return false;
             }
         }
+        return true;
     }
     /**
      * A file name as a text column can hold it.
@@ -2936,6 +2941,7 @@ class ImageVerify extends FOGService
         // just recopied). A real Failed result from a scheduled pass is
         // recorded. The flag stays, so the look retries the young file.
         if ($tick
+            && empty($result['final'])
             && (
                 (ImageIntegrity::DUE === $flag
                     && ImageIntegrity::VERIFIED !== $result['state'])
@@ -2974,6 +2980,7 @@ class ImageVerify extends FOGService
         // asked for the truth, and a withheld forced pass would read every
         // file again on each 60 second look for the whole window.
         if (ImageIntegrity::VERIFIED !== $result['state']
+            && empty($result['final'])
             && ImageIntegrity::REQUESTED !== $flag
             && static::_repairEnabled('Image')
             && $verifications->repairWindowOpen(
