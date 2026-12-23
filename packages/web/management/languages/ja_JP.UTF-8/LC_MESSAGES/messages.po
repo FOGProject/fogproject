@@ -5801,6 +5801,10 @@ msgstr "空の値を保存することと同じです。"
 msgid "Error"
 msgstr "エラー"
 
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "エラー"
+
 msgid "Error Code"
 msgstr "エラーコード"
 

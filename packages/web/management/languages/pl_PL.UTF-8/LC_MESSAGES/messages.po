@@ -5807,6 +5807,10 @@ msgstr "Odpowiada zapisaniu pustej wartości."
 msgid "Error"
 msgstr "Błąd"
 
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "Błędy"
+
 msgid "Error Code"
 msgstr "Kod błędu"
 

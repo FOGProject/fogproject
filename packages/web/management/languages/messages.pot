@@ -5478,6 +5478,10 @@ msgstr ""
 msgid "Error"
 msgstr ""
 
+#, php-format
+msgid "Error %d"
+msgstr ""
+
 msgid "Error Code"
 msgstr ""
 
