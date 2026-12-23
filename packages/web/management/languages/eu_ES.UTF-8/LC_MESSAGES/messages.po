@@ -987,6 +987,9 @@ msgstr "Ein Windows-Schlüssel mit diesem Namen ist bereits vorhanden!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "Ein Windows-Schlüssel mit diesem Namen ist bereits vorhanden!"
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 #, fuzzy
 msgid "A broadcast already exists with this name!"
 msgstr "Ein Broadcast mit diesem Namen ist bereits vorhanden!"
@@ -5095,6 +5098,9 @@ msgstr "Benutzer erfolgreich erstellt"
 #, fuzzy, php-format
 msgid "Create a %s"
 msgstr "Neue %s erstellen"
+
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
 
 msgid "Create a snapin and upload its file"
 msgstr ""
@@ -9786,6 +9792,13 @@ msgid "It can no longer be joined"
 msgstr ""
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."

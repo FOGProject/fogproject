@@ -54,4 +54,29 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
 }
 $t->check('no call made a task', 1 === $count());
 
+// An All Snapins tasking of a group makes a task for the hosts that have a
+// snapin, and names only those: a task with no job would stay queued (#3447).
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`) VALUES (12, 'All Snapins', 'x', 'fog')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (902, 'none'), (903, 'has')");
+$pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (901, 'g')");
+$pdo->exec('INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (902, 901), (903, 901)');
+$pdo->exec('INSERT INTO `snapinAssoc` (`saHostID`, `saSnapinID`) VALUES (903, 901)');
+$r = wsafeRequest(
+    __FILE__,
+    $db,
+    'POST',
+    '/fog/api/v1/group/901/task',
+    '{"taskTypeID":12,"deploySnapins":true,"wol":0}'
+);
+$tasked = $pdo->query('SELECT `taskHostID` FROM `tasks` WHERE `taskID` <> 901')->fetchAll(\PDO::FETCH_COLUMN);
+$jobs = $pdo->query('SELECT `sjHostID` FROM `snapinJobs` WHERE `sjID` <> 901')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'a group snapin tasking tasks only the host with a snapin: ' . implode(',', $tasked) . ' ' . $r['body'],
+    [903] === array_map('intval', $tasked) && [903] === array_map('intval', $jobs)
+);
+$t->check(
+    'and the answer names one task: ' . $r['status'],
+    201 === $r['status'] && 1 === count(json_decode((string)$r['body'], true)['tasks'] ?? [])
+);
+
 $t->finish();

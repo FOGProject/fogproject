@@ -951,6 +951,9 @@ msgstr "この名前の Windows キーは既に存在します！"
 msgid "A Windows Key already exists with this product key!"
 msgstr "このプロダクトキーを持つ Windows キーは既に存在します！"
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 msgid "A broadcast already exists with this name!"
 msgstr "この名前のブロードキャストは既に存在します！"
 
@@ -4777,6 +4780,9 @@ msgstr "%2$s に対して %1$s タスクを作成しますか？"
 #, php-format
 msgid "Create a %s"
 msgstr "%s を作成"
+
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
 
 msgid "Create a snapin and upload its file"
 msgstr "スナップインを作成し、ファイルをアップロード"
@@ -9047,6 +9053,13 @@ msgid "It can no longer be joined"
 msgstr "これ以上参加できません"
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr "ファイルまたはパスにアクセスできません"
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."

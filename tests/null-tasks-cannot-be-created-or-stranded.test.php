@@ -309,7 +309,7 @@ check(
  */
 check(
     'and it writes nothing unless a task already exists',
-    false !== strpos($convert, "if (!\$Task->isValid())"),
+    false !== strpos($convert, "if (!\$Task->isValid()"),
     $failures,
     $checks
 );

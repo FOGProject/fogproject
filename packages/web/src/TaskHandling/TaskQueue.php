@@ -1559,20 +1559,43 @@ class TaskQueue extends TaskingElement
                             );
                         }
                     }
-                    $this->Task
-                        ->set('pct', $previousPct)
-                        ->set('percent', $previousPercent)
-                        ->set('stateID', $previousState);
                     $restoreError = '';
                     try {
-                        if (!$this->Task->save()) {
-                            $restoreError = _('Failed to update Task');
-                        }
+                        // The row is Complete during the move. A cancel in
+                        // that window changes nothing, since it ends only an
+                        // active task, and this put-back makes the task
+                        // active again. Only while the row still holds that
+                        // Complete: another state that was stored during the
+                        // move stays (#3447).
+                        self::$DB->retryTransaction(
+                            function () use ($previousPct, $previousPercent, $previousState) {
+                                $stored = self::$DB->query(
+                                    'SELECT `taskID` FROM `tasks` WHERE `taskID` = :id'
+                                    . ' AND `taskStateID` = :state FOR UPDATE',
+                                    [],
+                                    [
+                                        ':id' => (int)$this->Task->get('id'),
+                                        ':state' => (int)self::getCompleteState()
+                                    ]
+                                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                                $this->Task->load();
+                                if (count((array)$stored) < 1) {
+                                    return;
+                                }
+                                $this->Task
+                                    ->set('pct', $previousPct)
+                                    ->set('percent', $previousPercent)
+                                    ->set('stateID', $previousState);
+                                if (!$this->Task->save()) {
+                                    throw new \Exception(_('Failed to update Task'));
+                                }
+                            }
+                        );
                     } catch (\Throwable $saveError) {
                         $restoreError = $saveError->getMessage();
                     }
                     if ('' === $restoreError) {
-                        // The task is not Complete after all, so the event
+                        // The task did not complete after all, so the event
                         // written with the save above must not stand.
                         Outbox::retract(
                             $this->Task,
