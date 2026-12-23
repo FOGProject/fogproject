@@ -170,7 +170,8 @@ class NodeRecordRules
             ->set('user', (string)($f['user'] ?? ''))
             ->set('pass', (string)($f['pass'] ?? ''))
             ->set('interface', (string)($f['interface'] ?? ''))
-            ->set('bandwidth', self::count($f['bandwidth'] ?? '', 1))
+            // 0 is no replication limit (#3443).
+            ->set('bandwidth', self::count($f['bandwidth'] ?? '', 0))
             ->set('webroot', (string)($f['webroot'] ?? '/'))
             ->set('storagegroupID', (int)$groupID)
             ->set('isEnabled', '1');

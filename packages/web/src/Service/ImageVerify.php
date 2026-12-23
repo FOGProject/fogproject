@@ -2841,8 +2841,6 @@ class ImageVerify extends FOGService
         $tick,
         $nodeName
     ) {
-        // How the node reads in an audit row.
-        $nodeLabel = self::_nodeLabel($nodeName, $nodeID);
         // The clock of the database, taken before the flag is read: a
         // request that arrives later than this keeps its flag (R6).
         $passStart = $verifications->dbNow();
@@ -2876,17 +2874,7 @@ class ImageVerify extends FOGService
         // The manifest was written, whatever becomes of the result below, so
         // the row is written here (#2429, ADR 0021).
         if (!empty($result['built'])) {
-            self::_auditImage(
-                Audit::IMAGE_BASELINE_CREATED,
-                Audit::SOURCE_IMAGE_VERIFY,
-                $imageID,
-                $name,
-                sprintf(
-                    'Baseline built for generation %d on node %s',
-                    $generation,
-                    $nodeLabel
-                )
-            );
+            self::auditBaseline($imageID, $name, $generation, $nodeID, $nodeName);
         }
         // A recapture during the pass makes every hash above the old
         // generation's. Nothing is written for the image: the next pass
@@ -3021,21 +3009,11 @@ class ImageVerify extends FOGService
         // stays Pending and DUE, and the next look reads again.
         $guarded = ImageIntegrity::VERIFIED === $result['state']
             && static::_repairEnabled('Image');
-        // The row as it is before this result replaces it (#2429, ADR 0021):
-        // a Failed result is an event only when the copy was not already
-        // Failed at this generation, and a Verified result ends a repair
-        // only when a repair was running: the row has an attempt at this
-        // generation and a window time. A distribution has no attempt, and a
-        // repair that ended in Failed after its window has no window time.
+        // The row as it is before this result replaces it (auditResult()).
         $before = (ImageIntegrity::FAILED === $result['state']
             || ImageIntegrity::VERIFIED === $result['state'])
             ? $verifications->currentRow($imageID, $nodeID)
             : null;
-        $repairEnded = ImageIntegrity::VERIFIED === $result['state']
-            && null !== $before
-            && $before['repairAttempts'] > 0
-            && (int)$generation === (int)$before['generation']
-            && null !== $before['repairAt'];
         $verifications->record(
             $imageID,
             $nodeID,
@@ -3054,40 +3032,17 @@ class ImageVerify extends FOGService
             );
             return false;
         }
-        if (ImageIntegrity::FAILED === $result['state']
-            && !(null !== $before
-                && ImageIntegrity::FAILED === $before['state']
-                && (int)$generation === (int)$before['generation'])
-        ) {
-            // The change to Failed only: a repeated Failed at this
-            // generation writes nothing. The text names the node and the
-            // first problem, never the whole list.
-            $first = $result['failures'][0] ?? ['path' => '', 'problem' => ''];
-            self::_auditImage(
-                Audit::IMAGE_VERIFY_FAILED,
-                Audit::SOURCE_IMAGE_VERIFY,
-                $imageID,
-                $name,
-                sprintf(
-                    'Verification failed on node %s: %d problem(s), first: %s %s',
-                    $nodeLabel,
-                    count($result['failures']),
-                    $first['problem'],
-                    $first['path']
-                ),
-                Audit::FAILED
-            );
-        }
-        if ($repairEnded) {
-            // The copy the replicator repaired has verified.
-            self::_auditImage(
-                Audit::IMAGE_REPAIR_SUCCEEDED,
-                Audit::SOURCE_IMAGE_VERIFY,
-                $imageID,
-                $name,
-                sprintf('Repair verified on node %s', $nodeLabel)
-            );
-        }
+        self::auditResult(
+            $before,
+            $result['state'],
+            $generation,
+            count($result['failures']),
+            $result['failures'][0] ?? null,
+            $imageID,
+            $name,
+            $nodeID,
+            $nodeName
+        );
         // Only the request this pass served: a later one keeps its flag.
         $verifications->clearRequested($imageID, $nodeID, $passStart);
         self::outall(
@@ -3099,6 +3054,114 @@ class ImageVerify extends FOGService
             )
         );
         return true;
+    }
+    /**
+     * Writes the image.baseline.created row of a manifest (#2429, ADR 0021).
+     *
+     * Public for NodeReportEndpoint: the main server writes the row when it
+     * applies the baseline report of a storage node (#3443).
+     *
+     * @param int    $imageID    The image.
+     * @param string $name       The image name.
+     * @param int    $generation The generation of the manifest.
+     * @param int    $nodeID     The node that hashed the files.
+     * @param string $nodeName   The node's name.
+     *
+     * @return void
+     */
+    public static function auditBaseline($imageID, $name, $generation, $nodeID, $nodeName)
+    {
+        self::_auditImage(
+            Audit::IMAGE_BASELINE_CREATED,
+            Audit::SOURCE_IMAGE_VERIFY,
+            $imageID,
+            $name,
+            sprintf(
+                'Baseline built for generation %d on node %s',
+                $generation,
+                self::_nodeLabel($nodeName, $nodeID)
+            )
+        );
+    }
+    /**
+     * Writes the audit row of a recorded result, when it is an event (#2429,
+     * ADR 0021).
+     *
+     * A Failed result is an event only when the copy was not already Failed
+     * at this generation. A Verified result ends a repair only when a repair
+     * was running: the row has an attempt at this generation and a window
+     * time. A distribution has no attempt, and a repair that ended in Failed
+     * after its window has no window time.
+     *
+     * Public for NodeReportOps: the main server writes the row when it
+     * applies the verify record of a storage node (#3443).
+     *
+     * @param array|null $before     ImageVerificationManager::currentRow()
+     *                               from before the result was written.
+     * @param string     $state      The result.
+     * @param int        $generation The generation of the result.
+     * @param int        $problems   The number of problems. A Failed result
+     *                               with none is a pull that stopped, not a
+     *                               check, and writes no row.
+     * @param array|null $first      The first problem: path, problem.
+     * @param int        $imageID    The image.
+     * @param string     $name       The image name.
+     * @param int        $nodeID     The node.
+     * @param string     $nodeName   The node's name.
+     *
+     * @return void
+     */
+    public static function auditResult(
+        $before,
+        $state,
+        $generation,
+        $problems,
+        $first,
+        $imageID,
+        $name,
+        $nodeID,
+        $nodeName
+    ) {
+        $sameGeneration = null !== $before
+            && (int)$generation === (int)$before['generation'];
+        if (ImageIntegrity::FAILED === $state
+            && $problems > 0
+            && !($sameGeneration && ImageIntegrity::FAILED === $before['state'])
+        ) {
+            // The text names the node and the first problem, never the whole
+            // list.
+            self::_auditImage(
+                Audit::IMAGE_VERIFY_FAILED,
+                Audit::SOURCE_IMAGE_VERIFY,
+                $imageID,
+                $name,
+                sprintf(
+                    'Verification failed on node %s: %d problem(s), first: %s %s',
+                    self::_nodeLabel($nodeName, $nodeID),
+                    $problems,
+                    $first['problem'] ?? '',
+                    $first['path'] ?? ''
+                ),
+                Audit::FAILED
+            );
+        }
+        if (ImageIntegrity::VERIFIED === $state
+            && $sameGeneration
+            && $before['repairAttempts'] > 0
+            && null !== $before['repairAt']
+        ) {
+            // The copy the replicator repaired has verified.
+            self::_auditImage(
+                Audit::IMAGE_REPAIR_SUCCEEDED,
+                Audit::SOURCE_IMAGE_VERIFY,
+                $imageID,
+                $name,
+                sprintf(
+                    'Repair verified on node %s',
+                    self::_nodeLabel($nodeName, $nodeID)
+                )
+            );
+        }
     }
     /**
      * Runs the service.

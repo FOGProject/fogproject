@@ -125,7 +125,7 @@
     if (s.lastError) {
       parts.push(e(t('last-error')) + ' ' + e(s.lastError));
     }
-    return '<p class="text-muted">' + parts.join(' &middot; ') + '</p>';
+    return '<p class="text-muted remoteserver-status">' + parts.join(' &middot; ') + '</p>';
   }
 
   function draw(servers) {
@@ -298,6 +298,18 @@
         });
       });
       box.html(html);
+      // The test can clear an old error, so show the status it left. The
+      // cards can be drawn again meanwhile, so the card is looked up.
+      get('getRemoteServerList', function(err, list) {
+        if (err) {
+          return;
+        }
+        $.each(list.data || [], function(i, s) {
+          if (String(s.id) === String(card.data('id'))) {
+            root.find('.remoteserver-card[data-id="' + Number(s.id) + '"] .remoteserver-status').replaceWith(status(s));
+          }
+        });
+      });
     });
   });
 
