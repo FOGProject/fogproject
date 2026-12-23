@@ -143,13 +143,16 @@ abstract class FOGPage extends FOGBase
     private static $_editLocked = false;
     /**
      * The buttons of an edit tab that post to sub=edit, or open the form that
-     * does, and whose id does not end in -send, -save or -remove.
+     * does, and whose id does not end in -send, -save or -remove. The node
+     * pin and report key buttons post to their own subs, which also need edit.
      *
      * @var array
      */
     const EDIT_LOCKED_BUTTONS = [
         'ad-clear',
+        'approve-report-key',
         'clear-node-key',
+        'confirm-node-pin',
         'deletepowermanagementConfirm',
         'macaddress-add',
         'macaddress-table-delete',
@@ -157,6 +160,7 @@ abstract class FOGPage extends FOGBase
         'ondemandCreateBtn',
         'pm-delete',
         'powermanagement-delete',
+        'read-node-pin',
         'regenerate-node-key',
         'scheduleBtn',
         'scheduleCreateBtn',
@@ -2410,7 +2414,7 @@ abstract class FOGPage extends FOGBase
     {
         // Hidden, not left out: the tab scripts read the post's action and
         // method from these buttons.
-        if (self::_isEditLocked($id)) {
+        if (self::_isEditLocked($id) || self::_isDeleteRefused($id)) {
             $class .= ' d-none';
         }
         ob_start();
@@ -2432,6 +2436,24 @@ abstract class FOGPage extends FOGBase
         echo $text;
         echo '</button>';
         return ob_get_clean();
+    }
+    /**
+     * Whether this is an edit page's Delete for a user whom its post refuses.
+     *
+     * general-delete posts to sub=delete, which needs the delete permission,
+     * not edit. It is checked here so that plugin pages are covered too.
+     *
+     * @param string $id The id of the button.
+     *
+     * @return bool
+     */
+    private static function _isDeleteRefused($id)
+    {
+        global $node;
+        return 'general-delete' === $id
+            && !Authorization::can(
+                Authorization::resolvePagePermission($node, 'delete', true)
+            );
     }
     /**
      * Whether the edit lock hides this button. See $_editLocked.

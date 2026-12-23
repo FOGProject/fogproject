@@ -213,7 +213,8 @@ trait FOGPageRender
      * appears.
      *
      * ACCESS CONTROL: the button and modal are suppressed unless the acting user
-     * holds the target node's create permission. This is presentation only and
+     * holds the target node's create permission, and may edit the page that
+     * holds the tab. This is presentation only and
      * grants nothing -- the create still POSTs to the real endpoint, which is
      * gated by Authorization::requirePagePermission() exactly as before. It is
      * here so a user who cannot create groups is not shown a form that would
@@ -246,7 +247,14 @@ trait FOGPageRender
         $ownerId,
         $noun = ''
     ) {
-        if (!Authorization::can($createNode . '.create')) {
+        // Associating the new item posts to the edit of the page that holds
+        // the tab, so that post must be accepted too.
+        global $node;
+        if (!Authorization::can($createNode . '.create')
+            || !Authorization::can(
+                Authorization::resolvePagePermission($node, 'edit', true)
+            )
+        ) {
             return '';
         }
         $label = _('Create New') . ' '

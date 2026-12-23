@@ -804,20 +804,29 @@ class HardwareModelManagement extends FOGPage
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header"><h4 class="card-title">'
-            . _('Add a rule') . '</h4></div>';
-        echo '<div class="card-body" id="hardwaremodel-rule-form">';
-        echo self::_ruleFields('hwm-rule', (string)$this->obj->get('id'));
-        echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
-            'hardwaremodel-rule-add',
-            _('Add rule'),
-            'btn btn-primary float-end'
-        );
-        echo '</div>';
-        echo '</div>';
+        // Add rule posts to sub=addrule, which needs create, not edit.
+        if (Authorization::can(
+            Authorization::resolvePagePermission(
+                'hardwaremodel',
+                'addrule',
+                true
+            )
+        )) {
+            echo '<div class="card card-primary card-outline">';
+            echo '<div class="card-header"><h4 class="card-title">'
+                . _('Add a rule') . '</h4></div>';
+            echo '<div class="card-body" id="hardwaremodel-rule-form">';
+            echo self::_ruleFields('hwm-rule', (string)$this->obj->get('id'));
+            echo '</div>';
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'hardwaremodel-rule-add',
+                _('Add rule'),
+                'btn btn-primary float-end'
+            );
+            echo '</div>';
+            echo '</div>';
+        }
         echo '</div>';
     }
     /**

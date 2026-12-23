@@ -33,7 +33,10 @@ $commit = [
     'host-snapin-order-save',
     // Commit buttons of edit tabs that the suffix does not find.
     'ad-clear',
+    'approve-report-key',
     'clear-node-key',
+    'confirm-node-pin',
+    'read-node-pin',
     'deletepowermanagementConfirm',
     'macaddress-add',
     'macaddress-table-delete',
@@ -51,7 +54,6 @@ $split = ['macaddress-table-update-image', 'scheduleBtn'];
 // tasking-send posts to sub=deploy, which needs the task permission.
 $other = [
     'tasking-send',
-    'general-delete',
     'host-group-create',
     'host-group-create-send',
     'host-group-create-cancel',

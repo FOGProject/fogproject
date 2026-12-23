@@ -14,6 +14,7 @@
 namespace FOG\Pages;
 
 use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\FosSecret;
@@ -123,16 +124,26 @@ class FosSecretManagement extends FOGPage
                 'spellcheck="false"'
             )
         ];
-        $addButtons = self::makeButton(
-            'fossecret-add',
-            _('Add secret'),
-            'btn btn-primary float-end'
-        );
-        $addButtons .= self::makeButton(
-            'fossecret-replace',
-            _('Replace value'),
-            'btn btn-secondary float-end'
-        );
+        // Add secret posts to sub=addsecret, Replace value to sub=editsecret.
+        $addButtons = '';
+        if (Authorization::can(
+            Authorization::resolvePagePermission($this->node, 'addsecret', true)
+        )) {
+            $addButtons .= self::makeButton(
+                'fossecret-add',
+                _('Add secret'),
+                'btn btn-primary float-end'
+            );
+        }
+        if (Authorization::can(
+            Authorization::resolvePagePermission($this->node, 'editsecret', true)
+        )) {
+            $addButtons .= self::makeButton(
+                'fossecret-replace',
+                _('Replace value'),
+                'btn btn-secondary float-end'
+            );
+        }
         // With no allowed source the endpoint sends nothing, so say so.
         if ('' === trim((string)self::getSetting('FOG_HOSTKEY_ALLOWED_SOURCES'))) {
             echo '<div class="alert alert-warning" role="alert" '
@@ -150,29 +161,32 @@ class FosSecretManagement extends FOGPage
                 )
                 . '</div>';
         }
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">' . _('Save a secret') . '</h4>';
-        echo '</div>';
-        echo '<div class="card-body" id="fossecret-form">';
-        echo '<p>'
-            . \Initiator::e(
-                _(
-                    'A script names a secret as $FOGSECRET_ followed by the '
-                    . 'secret name. FOS gets the value only for a task that '
-                    . 'runs with its task token, and only when '
-                    . 'FOG_HOSTKEY_ALLOWED_SOURCES is set and the FOS '
-                    . 'machine is inside it. A boot with no task gets no '
-                    . 'secret. A name starts with a capital letter and holds '
-                    . 'only capital letters, digits and underscores, up to '
-                    . '64 characters.'
+        // A user who can do neither gets no form.
+        if ('' !== $addButtons) {
+            echo '<div class="card card-primary card-outline">';
+            echo '<div class="card-header">';
+            echo '<h4 class="card-title">' . _('Save a secret') . '</h4>';
+            echo '</div>';
+            echo '<div class="card-body" id="fossecret-form">';
+            echo '<p>'
+                . \Initiator::e(
+                    _(
+                        'A script names a secret as $FOGSECRET_ followed by the '
+                        . 'secret name. FOS gets the value only for a task that '
+                        . 'runs with its task token, and only when '
+                        . 'FOG_HOSTKEY_ALLOWED_SOURCES is set and the FOS '
+                        . 'machine is inside it. A boot with no task gets no '
+                        . 'secret. A name starts with a capital letter and holds '
+                        . 'only capital letters, digits and underscores, up to '
+                        . '64 characters.'
+                    )
                 )
-            )
-            . '</p>';
-        echo self::formFields($fields);
-        echo '</div>';
-        echo '<div class="card-footer">' . $addButtons . '</div>';
-        echo '</div>';
+                . '</p>';
+            echo self::formFields($fields);
+            echo '</div>';
+            echo '<div class="card-footer">' . $addButtons . '</div>';
+            echo '</div>';
+        }
         echo self::makeFormTag(
             '',
             'fossecret-list-form',

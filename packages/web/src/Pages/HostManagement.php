@@ -838,16 +838,26 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'delete',
-            _('Delete selected'),
-            'btn btn-danger float-start'
-        );
+        // Approve posts to sub=pending, Delete selected to sub=deletemulti.
+        $buttons = '';
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'pending', true)
+        )) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+        }
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'deletemulti', true)
+        )) {
+            $buttons .= self::makeButton(
+                'delete',
+                _('Delete selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
@@ -1001,23 +1011,29 @@ class HostManagement extends FOGPage
             ['headerData' => &$this->headerData]
         );
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        // Select All can only select the page the browser holds; this
-        // approves every row matching the grid's filter, on the server.
-        $buttons .= self::makeButton(
-            'approveAll',
-            _('Approve all matching'),
-            'btn btn-secondary float-end'
-        );
-        $buttons .= self::makeButton(
-            'delete',
-            _('Delete selected'),
-            'btn btn-danger float-start'
-        );
+        // All three post to sub=pendingMacs.
+        $buttons = '';
+        if (Authorization::can(
+            Authorization::resolvePagePermission('host', 'pendingMacs', true)
+        )) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+            // Select All can only select the page the browser holds; this
+            // approves every row matching the grid's filter, on the server.
+            $buttons .= self::makeButton(
+                'approveAll',
+                _('Approve all matching'),
+                'btn btn-secondary float-end'
+            );
+            $buttons .= self::makeButton(
+                'delete',
+                _('Delete selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
