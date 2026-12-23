@@ -794,6 +794,10 @@ msgstr ""
 msgid "%s: a deploy is running; replication waits"
 msgstr ""
 
+#, php-format
+msgid "%s: not replicated: its image path names no folder of its own in the image store. Nothing is deleted or copied. Change the image path to a folder name."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s: run did not return a list"
 msgstr "La recherche DN n'a renvoyé aucun résultat"
@@ -18137,6 +18141,10 @@ msgid "The image or the generation changed while the request ran. Nothing was re
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
 #, php-format
+msgid "The image path \"%s\" names no folder, so it is the whole image store. A capture or a delete of this image would remove the files of every image. Use a folder name."
+msgstr ""
+
+#, php-format
 msgid "The image path %1$s contains %2$s, the folder of image %3$s. A capture or a delete of this image would remove the files of that one. Use another path."
 msgstr ""
 
@@ -18435,7 +18443,7 @@ msgstr "Le manifeste de la version est illisible"
 msgid "The manifest names a path that is not safe"
 msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
-msgid "The manifest names only files of other images, whose folders are inside the folder of this image"
+msgid "The manifest names no file of this image, only files of other images or of kept copies inside its folder"
 msgstr ""
 
 #, fuzzy
