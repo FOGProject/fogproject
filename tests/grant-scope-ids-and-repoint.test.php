@@ -88,7 +88,7 @@ function grantSpecs()
  * A group-keyed row 70 belongs to group 10 (all members in the site) and row
  * 71 to group 9 (mixed); both hold item 5. A host-keyed row 80 belongs to
  * host 5 (another site) and row 81 to host 1; both hold item 5. Rows 1 to 3
- * are the ones a join loads (the fake database lists ids 1, 2 and 3): the
+ * are the ones a join loads (the bodies name ids 1, 2 and 3): the
  * second row is the one a scoped user may not change.
  *
  * @return array
@@ -217,9 +217,9 @@ function grantStoredRows()
 function grantInstallResponder($db, array &$calls)
 {
     $rows = grantStoredRows();
-    // who=hidden: the scoped user, with every group-keyed row a join lists
-    // (ids 1 to 3) stored on hidden group 11 (#2727). The fake database lists
-    // fixed ids for a join, so the rows are moved instead of asked for.
+    // who=hidden: the scoped user, with every group-keyed row a join loads
+    // (ids 1 to 3) stored on hidden group 11 (#2727). The bodies name ids 1
+    // to 3, so the rows are moved instead of asked for.
     if ('hidden' === ($_GET['who'] ?? '')) {
         foreach (grantSpecs() as $hs) {
             if ('groupID' === $hs[5]) {
@@ -231,6 +231,23 @@ function grantInstallResponder($db, array &$calls)
     }
     $db->responder = function ($sql, $params) use (&$calls, $rows) {
         $calls[] = [preg_replace('/\s+/', ' ', trim($sql)), $params];
+        // A bulk update's row query: the stored rows with an id it names. The
+        // site clause is not applied, so the per-row refusals are what these
+        // cases test.
+        foreach ($rows as $table => $byId) {
+            $column = array_key_first(reset($byId));
+            $asked = fogFakeJoinIds($sql, $params, $table, $column);
+            if (null === $asked) {
+                continue;
+            }
+            $out = [];
+            foreach ($byId as $id => $row) {
+                if (in_array($id, $asked, true)) {
+                    $out[] = [$column => $id];
+                }
+            }
+            return $out;
+        }
         // A read of a task or a snapin job that carries the request's site
         // scope fragment finds nothing, as the real database does for another
         // site's row: the hop read must carry none (#2708).

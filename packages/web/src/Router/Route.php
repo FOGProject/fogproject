@@ -2170,8 +2170,8 @@ class Route extends FOGBase
      * group's member check, the bundle lock's grantor count -- must still
      * see every row, or the check that counts rows outside the caller's
      * sites would never find one. _assertTargetVisible() applies the same
-     * boundary to the row that a write names, and _joiningUpdate() sets this
-     * for the rows of a bulk update.
+     * boundary to the row that a write names, and _joinRows() to the rows of a
+     * bulk update.
      *
      * @var string|null
      */
@@ -20230,13 +20230,58 @@ class Route extends FOGBase
         return $ids;
     }
     /**
+     * The rows a bulk update writes: the named ids that a GET of the list
+     * shows the caller, with the same two site rules (#3427).
+     *
+     * Its own query and not listem(): a list takes ?start= and ?length= from
+     * the request, so a write left rows out, and it builds every column of
+     * every row, so many ids ran out of memory (#3434).
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     * @param int[]  $ids       The ids the body names.
+     *
+     * @return object `data`: one object with an `id` for each row
+     */
+    private static function _joinRows($classname, $classVars, array $ids)
+    {
+        $table = $classVars['databaseTable'];
+        $column = $classVars['databaseFields']['id'];
+        $rows = [];
+        // An id named twice is one row, also when a chunk lies between.
+        foreach (array_chunk(array_unique($ids), 1000) as $chunk) {
+            $sql = self::_buildSql(
+                sprintf('SELECT `%s` FROM `%s`', $column, $table),
+                $classVars,
+                ['id' => $chunk],
+                false,
+                'AND',
+                'id',
+                self::_andWhere(
+                    self::_requestScopeWhere($classname, "`$column`"),
+                    self::_ownerScopeWhere($classname, $classVars, $table)
+                )
+            );
+            $res = self::$DB->query($sql['sql'], [], $sql['params']);
+            // No rows would answer 202 for a write that did nothing.
+            if (false !== $res->error) {
+                throw new \RuntimeException('bulk update: the row query failed');
+            }
+            foreach ((array)$res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get() as $row) {
+                $rows[] = (object)['id' => (int)$row[$column]];
+            }
+        }
+
+        return (object)['data' => $rows];
+    }
+    /**
      * Applies one PUT body to every item the join names.
      *
-     * The bulk half of joining(): re-reads the named ids through listem()
+     * The bulk half of joining(): re-reads the named ids through _joinRows()
      * rather than loading them directly, then copies the body onto each and
-     * saves it. That indirection is load-bearing -- listem() runs
-     * _applySiteScope(), so a PUT naming an id outside the caller's site
-     * scope simply gets a shorter list back rather than writing to it.
+     * saves it. That indirection is load-bearing -- _joinRows() applies the
+     * site rules, so a PUT naming an id outside the caller's site scope
+     * simply gets a shorter list back rather than writing to it.
      *
      * Each object then goes through the same guards and field copy as
      * edit(), in the same order: the name check, the task-type check on
@@ -20265,15 +20310,7 @@ class Route extends FOGBase
         self::_assertGrantIdsWhole($classname, $vars);
         // Every id looked up before anything is written (#3392).
         self::_assertListIdsExist($classname, $vars);
-        // Only the rows a GET of the list shows the caller (#3427).
-        self::$_ownerScopeClass = $classname;
-        Route::listem(
-            $classname,
-            ['id' => $ids]
-        );
-        $classes = json_decode(
-            Route::getData()
-        );
+        $classes = self::_joinRows($classname, $classVars, $ids);
         // One MAC belongs to one host: a MAC list for two or more hosts
         // would give the same MAC to each, moving it from the first to the
         // next. Refused before any write (#2763).
@@ -20288,7 +20325,7 @@ class Route extends FOGBase
         // manage is refused once, for every site the loop below will save,
         // before the first one is saved: Site::save() would refuse the second
         // site only after the first was renamed (#2748). It checks the ids
-        // listem() resolved, not the raw body ids. The body ids are whole
+        // _joinRows() found, not the raw body ids. The body ids are whole
         // numbers (_joinIds()), so they no longer resolve to many sites.
         if ('site' === $classname
             && (isset($vars->name) || isset($vars->description))
@@ -20302,7 +20339,7 @@ class Route extends FOGBase
         // refusal on the second object must not leave the first changed.
         foreach ($classes->data as $row) {
             $copy = self::getClass($classname, $row->id);
-            // A row deleted since listem() answers 404 before anything is
+            // A row deleted since _joinRows() answers 404 before anything is
             // written (#2929).
             self::_requireFound($copy);
             self::_assertEditReferences(
@@ -20425,7 +20462,7 @@ class Route extends FOGBase
                 ) {
                     foreach ($classes->data as &$c) {
                         $c = self::getClass($classname, $c->id);
-                        // A row deleted after listem() is not found here, and
+                        // A row deleted after _joinRows() is not found here, and
                         // save() would re-create it, or overwrite another row
                         // that holds the body's unique value. Answer 404
                         // instead; sendResponse() rolls back every row, as

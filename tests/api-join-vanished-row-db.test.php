@@ -3,7 +3,7 @@
  * Bulk PUT /{class}/join answers 404 when a matched row was deleted
  * (scorecard row 77, #2929).
  *
- * Before: Route::_joiningUpdate() listed the ids with listem(), then loaded
+ * Before: Route::_joiningUpdate() listed the ids, then loaded
  * each row again. A row deleted between the two was not found, and save()
  * took the upsert arm: it re-created the row, or, on a class with one unique
  * key, overwrote a different row that held the body's unique value. The answer
