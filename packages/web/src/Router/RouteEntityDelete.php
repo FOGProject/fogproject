@@ -671,6 +671,16 @@ final class RouteEntityDelete extends FOGBase
                     ]
                 );
                 if (count($activeImageTaskIDs ?: [])) {
+                    $taskHostIDs = self::positiveIntIds(
+                        Route::getIds('task', ['id' => $activeImageTaskIDs], 'hostID')
+                    );
+                    if ($taskHostIDs && self::$DB->hasActiveTransaction()) {
+                        // Host before task, the order of a checkout (#3436).
+                        self::$DB->query(
+                            'SELECT `hostID` FROM `hosts` WHERE `hostID` IN ('
+                            . implode(',', $taskHostIDs) . ') ORDER BY `hostID` FOR UPDATE'
+                        );
+                    }
                     (new TaskManager())
                         ->cancel($activeImageTaskIDs);
                 }

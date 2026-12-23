@@ -128,6 +128,10 @@ final class V2OpenAPI extends FOGBase
         'agentenrolltoken' => 'The token. It is shown once, in this answer only.',
     ];
     /**
+     * The format of every text that is a secret: a client hides it.
+     */
+    const SECRET_FORMAT = 'password';
+    /**
      * What each event body says about the webhooks that get another one.
      */
     const V1_BODY = ' This is the body for a webhook with `apiVersion: v2`. A webhook with '
@@ -234,7 +238,9 @@ final class V2OpenAPI extends FOGBase
         } elseif ('get' === $op) {
             $parameters[] = 'IfNoneMatch';
         } elseif (in_array($op, ['replace', 'patch', 'delete'], true)) {
-            $parameters[] = 'IfMatch';
+            if (V2Routes::hasTag($class)) {
+                $parameters[] = 'IfMatch';
+            }
         } elseif ('POST' === $route['method'] && !$route['secret']) {
             $parameters[] = 'IdempotencyKey';
         }
@@ -364,6 +370,37 @@ final class V2OpenAPI extends FOGBase
         return $texts[$op];
     }
     /**
+     * What a 400 of an operation can mean. A value of a field that is not
+     * valid is a 422, but a rule of a model can refuse the write with a 400.
+     *
+     * @param array $route The entry of V2Routes::all().
+     *
+     * @return string
+     */
+    private static function _badRequest(array $route)
+    {
+        $op = $route['op'];
+        $texts = [];
+        if (!in_array($op, V2Handler::WITH_BODY, true)) {
+            $texts[] = 'The request has a body that is not a JSON object. The operation takes no body.';
+        } elseif ('uploadSnapinFiles' !== $op) {
+            // The body of an upload is a form.
+            $texts[] = 'The body is not a JSON object.';
+        }
+        if ('POST' === $route['method'] && !$route['secret']) {
+            $texts[] = 'The Idempotency-Key is not valid.';
+        }
+        // V2Service turns a rule of these two classes into a 422.
+        $ruled = in_array($op, ['create', 'replace', 'patch'], true)
+            && !$route['secret']
+            && !in_array($route['class'], ['webhookendpoint', 'imagearchive'], true);
+        if ($ruled || 'startTask' === $op || ('delete' === $op && 'setting' === $route['class'])) {
+            $texts[] = 'A rule of the server refuses the request, and `detail` says why.';
+        }
+
+        return implode(' Or: ', $texts);
+    }
+    /**
      * The responses of an operation.
      *
      * @param array  $route The entry of V2Routes::all().
@@ -375,7 +412,7 @@ final class V2OpenAPI extends FOGBase
     {
         $op = $route['op'];
         $class = $route['class'];
-        $read = in_array('get', V2Routes::operations($class), true);
+        $read = V2Routes::hasTag($class);
         // Idempotency works on every POST but the ones that answer a secret.
         $keyed = 'POST' === $route['method'] && !$route['secret'];
         $ref = static function ($schema) {
@@ -428,7 +465,7 @@ final class V2OpenAPI extends FOGBase
                 $out = isset(V2Routes::SERVICES[$class]['deletesLater'])
                     ? ['202' => ['description' => 'The server removes the files later. Until then the object stays, with the state `deleting`.', 'content' => $ref($name)]]
                     : ['204' => ['description' => 'Deleted.']];
-                array_push($errors, '400', '404', '412', ...($read ? ['409'] : []));
+                array_push($errors, '400', '404', ...($read ? ['409', '412'] : []));
                 break;
             case 'startTask':
                 $out = [
@@ -465,7 +502,7 @@ final class V2OpenAPI extends FOGBase
                 array_push($errors, '400', '404', '409');
         }
         $texts = [
-            '400' => 'The body is not a JSON object, or the Idempotency-Key is not valid.',
+            '400' => self::_badRequest($route),
             '401' => 'No Bearer token, or a bad one.',
             '403' => 'The role, the token scope or the network does not allow it, or the request is plain HTTP.',
             '404' => 'No such object, or it is outside the caller\'s sites.',
@@ -477,9 +514,11 @@ final class V2OpenAPI extends FOGBase
             '503' => 'The API is off, or the server is busy.',
         ];
         if ($route['secret']) {
-            $texts['400'] = 'The body is not a JSON object.';
             $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
                 . 'request has an Idempotency-Key (`idempotency.key_refused`).';
+        } elseif ('delete' === $op && !$read) {
+            $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
+                . 'request has an If-Match (`request.if_match_refused`): no operation gives the tag of this object.';
         }
         foreach ($errors as $status) {
             $out[$status] = [
@@ -793,6 +832,9 @@ final class V2OpenAPI extends FOGBase
                 // Only a secret is write-only, and no answer holds one.
                 $schema['x-fog-sensitive'] = 'always';
                 $schema['description'] = 'Never returned by the API.';
+                if ('string' === ($schema['type'] ?? '')) {
+                    $schema['format'] = self::SECRET_FORMAT;
+                }
                 $create[$field] = $update[$field] = $schema;
                 continue;
             }
@@ -888,7 +930,13 @@ final class V2OpenAPI extends FOGBase
         $secret = V2Service::SECRETS[$class];
 
         return self::_object(
-            $read + [$secret => ['type' => 'string', 'description' => self::SECRET_TEXTS[$class]]],
+            $read + [
+                $secret => [
+                    'type' => 'string',
+                    'format' => self::SECRET_FORMAT,
+                    'description' => self::SECRET_TEXTS[$class],
+                ],
+            ],
             ['id', $secret]
         ) + ['description' => 'This answer holds every property.'];
     }

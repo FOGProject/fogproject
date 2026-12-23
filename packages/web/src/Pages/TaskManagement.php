@@ -1501,13 +1501,15 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
+            $serverFault = false;
+            $error = self::taskFailureText($e, $serverFault);
             $code = (int)$e->getCode();
             if ($code < 400 || $code > 599) {
-                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+                $code = self::failureCode($e, $serverFault);
             }
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Retry Failed')
                 ]
             );
@@ -1815,6 +1817,10 @@ class TaskManagement extends FOGPage
      * `reportType` resolves the stored type name back to its icon;
      * taskTypes.ttName is UNIQUE, so it matches at most one row.
      *
+     * The caller sees the rows of their sites, by the same rule as the task
+     * log list on the Activity page. It judges the stored host, not
+     * `logHostID` of this table, which is empty for a deleted host.
+     *
      * Its own method so tests/tasklog-report-retention.test.php can run the
      * real statement rather than a copy of it that drifts.
      *
@@ -1822,6 +1828,11 @@ class TaskManagement extends FOGPage
      */
     private static function _logQueryFrom()
     {
+        $visible = Route::visibleWhere('tasklog');
+        // The result is a sprintf() template.
+        $visible = null === $visible
+            ? ''
+            : ' WHERE ' . str_replace('%', '%%', $visible);
         return "FROM (
             SELECT `taskLog`.`id` AS `id`,
                 `taskLog`.`createTime` AS `logTime`,
@@ -1858,7 +1869,7 @@ class TaskManagement extends FOGPage
             ON `hosts`.`hostID` = COALESCE(
                 `taskLog`.`logHostID`,
                 `tasks`.`taskHostID`
-            )
+            )$visible
         ) AS `%s`";
     }
     /**
@@ -2326,30 +2337,25 @@ class TaskManagement extends FOGPage
         $queuedProgress[] = self::getProgressState();
         echo json_encode(
             [
-                'active' => Route::getCount(
+                'active' => Route::getVisibleCount(
                     'task',
-                    ['stateID' => $activeStates],
-                    true
+                    ['stateID' => $activeStates]
                 ),
-                'multicast' => Route::getCount(
+                'multicast' => Route::getVisibleCount(
                     'multicastsession',
-                    ['stateID' => $activeStates],
-                    true
+                    ['stateID' => $activeStates]
                 ),
-                'snapins' => Route::getCount(
+                'snapins' => Route::getVisibleCount(
                     'snapintask',
-                    ['stateID' => $queuedProgress],
-                    true
+                    ['stateID' => $queuedProgress]
                 ),
-                'scheduled' => Route::getCount(
+                'scheduled' => Route::getVisibleCount(
                     'scheduledtask',
-                    ['isActive' => 1],
-                    true
+                    ['isActive' => 1]
                 ),
-                'deletions' => Route::getCount(
+                'deletions' => Route::getVisibleCount(
                     'filedeletequeue',
-                    ['stateID' => $queuedProgress],
-                    true
+                    ['stateID' => $queuedProgress]
                 )
             ]
         );

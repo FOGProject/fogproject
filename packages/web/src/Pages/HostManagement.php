@@ -200,6 +200,7 @@ class HostManagement extends FOGPage
             $this->headerData[] = _('Ping Status');
             $this->attributes[] = ['data-col' => 'pingstatus'];
         }
+        [$otherTag1, $otherTag2] = self::otherTagLabels();
         array_push(
             $this->headerData,
             // The two halves of "when was this host last seen" (schema step
@@ -265,7 +266,10 @@ class HostManagement extends FOGPage
             // the last ring, which is the stored value, so a filter on blank
             // finds the hosts nobody has placed.
             _('Agent Update Ring'),
-            _('Description')
+            _('Description'),
+            _('Hardware Model'),
+            \Initiator::e($otherTag1),
+            \Initiator::e($otherTag2)
         );
         array_push(
             $this->attributes,
@@ -282,7 +286,10 @@ class HostManagement extends FOGPage
             ['data-col' => 'agentDesiredVersion'],
             ['data-col' => 'agentUpdateState'],
             ['data-col' => 'agentUpdateRing'],
-            ['data-col' => 'description']
+            ['data-col' => 'description'],
+            ['data-col' => 'hardwareModel'],
+            ['data-col' => 'otherTag1'],
+            ['data-col' => 'otherTag2']
         );
     }
     /**
@@ -944,10 +951,19 @@ class HostManagement extends FOGPage
         // separate blocks, ahead of the delete and the approve below, so that
         // a delete cannot run before the approve ids are judged.
         if (isset($_POST['confirmdel'])) {
-            Authorization::requirePageObjectScopeMass('host', (array)$remitems);
+            // The route needs host.edit. A delete needs host.delete too.
+            try {
+                Authorization::assertPermission(
+                    'host.delete',
+                    _('You do not have permission to delete hosts. Nothing was deleted.')
+                );
+            } catch (\Exception $e) {
+                self::sendFail($e, _('Delete Host Fail'), HTTPResponseCodes::HTTP_FORBIDDEN, Audit::DENIED);
+            }
+            Route::assertRowsVisible('host', (array)$remitems);
         }
         if (isset($_POST['approvepending'])) {
-            Authorization::requirePageObjectScopeMass('host', (array)$pending);
+            Route::assertRowsVisible('host', (array)$pending);
         }
         if (isset($_POST['confirmdel'])) {
             Route::deletemass(
@@ -1123,10 +1139,7 @@ class HostManagement extends FOGPage
                     ['removing' => &$remitems]
                 );
                 // A MAC is judged by its host, one id out of scope refuses all.
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('macaddressassociation', (array)$remitems)
-                );
+                Route::assertRowsVisible('macaddressassociation', (array)$remitems);
                 Route::deletemass(
                     'macaddressassociation',
                     [
@@ -1144,10 +1157,7 @@ class HostManagement extends FOGPage
             }
             if (isset($_POST['approvepending'])) {
                 $errt = _('Approve MAC Fail');
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('macaddressassociation', (array)$pending)
-                );
+                Route::assertRowsVisible('macaddressassociation', (array)$pending);
                 (new MACAddressAssociationManager())->update(
                     [
                         'id' => $pending,
@@ -1174,7 +1184,14 @@ class HostManagement extends FOGPage
                 // anything past the cap stays pending for the next click.
                 Route::listem('macaddressassociation', ['pending' => 1]);
                 $listed = json_decode(Route::getData(), true);
-                $ids = array_column($listed['data'] ?? [], 'id');
+                // A plugin can refuse a host that the list shows, as for a
+                // selected MAC. That MAC stays pending (#3414).
+                $ids = [];
+                foreach ($listed['data'] ?? [] as $row) {
+                    if (Authorization::objectInScope('host', $row['hostID'] ?? 0)) {
+                        $ids[] = $row['id'];
+                    }
+                }
                 if (count($ids) > 0) {
                     (new MACAddressAssociationManager())->update(
                         [
@@ -1347,10 +1364,7 @@ class HostManagement extends FOGPage
         $pending = array_map('intval', (array)($items['pending'] ?? []));
         // An enrollment is bound to a host. Every row first: one host out of
         // scope refuses the request, before any approve or deny.
-        Authorization::requirePageObjectScopeMass(
-            'host',
-            Route::rowHostIDs('agentenrollment', $pending)
-        );
+        Route::assertRowsVisible('agentenrollment', $pending);
         $by = (string)self::$FOGUser->get('name');
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
@@ -1426,7 +1440,7 @@ class HostManagement extends FOGPage
             self::methodNotAllowed();
         }
         $hostID = (int)filter_input(INPUT_GET, 'id');
-        Authorization::requirePageObjectScope('host', $hostID);
+        Route::assertRowsVisible('host', [$hostID]);
         // The OS must be sent, as a string. An empty string names the seat a
         // migration left blank. A missing key, or an array, is refused.
         $os = filter_input(INPUT_POST, 'os');
@@ -5948,8 +5962,17 @@ class HostManagement extends FOGPage
                 INPUT_POST,
                 ['rempowermanagements' => $flags]
             );
-            $pmid = $pmid['rempowermanagements'];
-            Route::deletemass('powermanagement', ['id' => $pmid]);
+            $pmid = (array)$pmid['rempowermanagements'];
+            Route::assertRowsVisible('powermanagement', $pmid);
+            // Only the schedules of the host this page edits (#3485).
+            $own = [
+                'id' => $pmid,
+                'hostID' => $this->obj->get('id')
+            ];
+            if (!Route::getIds('powermanagement', $own)) {
+                throw new \Exception(_('This host has none of the selected schedules.'));
+            }
+            Route::deletemass('powermanagement', $own);
         }
     }
     /**
@@ -9931,14 +9954,11 @@ class HostManagement extends FOGPage
      */
     public function getPendingList()
     {
-        Route::listem(
-            'host',
-            ['pending' => 1]
-        );
+        $listed = self::_pendingRows('host');
         // listem() returns host rows whole, secrets included: strip them
         // as the REST emitter does. The pending grid shows name, primac
         // and description only.
-        echo self::stripGridPayload(Route::getData());
+        echo self::stripGridPayload($listed);
         exit;
     }
     /**
@@ -9948,12 +9968,29 @@ class HostManagement extends FOGPage
      */
     public function getPendingMacList()
     {
-        Route::listem(
-            'macaddressassociation',
-            ['pending' => 1]
-        );
-        echo Route::getData();
+        echo self::_pendingRows('macaddressassociation');
         exit;
+    }
+    /**
+     * The pending rows of a class as a grid payload.
+     *
+     * listem() counts the whole table in recordsTotal, so the grid said that
+     * its rows were "filtered from" every host. Here the total is the pending
+     * rows too, before the search of the grid (#3486), and only those that
+     * the person can see.
+     *
+     * @param string $class host or macaddressassociation
+     *
+     * @return string JSON
+     */
+    private static function _pendingRows($class)
+    {
+        Route::listem($class, ['pending' => 1]);
+        $listed = json_decode((string)Route::getData());
+        if (is_object($listed)) {
+            $listed->recordsTotal = Route::getVisibleCount($class, ['pending' => 1]);
+        }
+        return (string)json_encode($listed, JSON_UNESCAPED_UNICODE);
     }
     /**
      * The pending agents grid's rows.
@@ -10900,28 +10937,16 @@ class HostManagement extends FOGPage
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
-            // 400, unlike deployPost(), except a task type the role may not
-            // start, which is 403, and the archived bulk path's database or
-            // save failure, which Host rethrows as 500. Everything else this
-            // method can refuse is a property of the REQUEST -- an empty or
-            // out-of-scope selection, a task type the selection size cannot
-            // support, hosts with no image -- and all of it is checked
-            // before anything is written. What createImagePackage() itself
-            // throws is configuration the caller has to fix as well (image
-            // not enabled, not replicated to the group). $serverFault stays
-            // in the hook payload because a listener may still set it.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $e instanceof \PDOException || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            // A refusal is a property of the request or of configuration the
+            // caller has to fix (image not enabled, not replicated to the
+            // group): 400, or 403 for a task type the role may not start.
+            // A write createImagePackage() could not make is a 500 (#3459).
+            $error = self::taskFailureText($e, $serverFault);
+            $code = self::failureCode($e, $serverFault);
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );

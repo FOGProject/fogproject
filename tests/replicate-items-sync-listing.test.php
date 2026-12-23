@@ -15,7 +15,7 @@
  *  - lftp gets --no-symlinks and --exclude-glob "*.key";
  *  - a sync path that is itself a symlink, a key file or a plain file is
  *    refused (#2336, rules A and D).
- * An image keeps the glob, the plain listing and its lftp options.
+ * An image keeps the plain listing and its lftp options.
  *
  * This runs the REAL replicateItems(), syncLocalFiles() and the FOGFTP
  * listing and probe methods, lifted out of the shipped files by
@@ -478,17 +478,17 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
-// An image behaves as before: the glob (no dotfile, and a symlink is listed),
-// the plain remote listing, and no new lftp option.
+// An image: no hidden file, a symlink is no missing file (#3443), the plain
+// remote listing, and no new lftp option.
 // ---------------------------------------------------------------------------
 $img = new \FOGTest\Item('Image', [
     'name' => 'img', 'path' => 'img', 'storagegroups' => [1, 2]
 ]);
 list($started, $out, $ftp) = runItem($img);
 $t->check(
-    'an image: the plain listing, no hidden file, and its symlink is listed as before',
+    'an image: the plain listing, no hidden file, and its symlink is not a missing file',
     [$dirs['tftp'] . '/img'] === $ftp->listArgs
-        && ['i.img', 'ln.img'] === missing($out)
+        && ['i.img'] === missing($out)
 );
 $t->check(
     'an image: lftp gets neither --no-symlinks nor --exclude-glob, and the same --exclude',

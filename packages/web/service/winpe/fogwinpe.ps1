@@ -10,6 +10,13 @@
 #     protocol=1                     the script protocol of the server
 #     ip=<address>                   the address iPXE fetched fog.ini from
 #
+# The second way it starts: the FOG agent stages the same media and files on
+# the local disk and boots WinPE with no PXE (#3388). Its fog.ini holds the
+# same keys and boot=local. No boot menu ran, so the script does not send
+# taskinfo=1 to hostinfo.php, which then chooses the storage node itself.
+# A failure before the check-in restarts the machine (the task can be gone);
+# every other failure leaves a command prompt open.
+#
 # What it does: what FOS does for a unicast task, with the same endpoints and
 # the same tokens. status/hostgetkey.php, then service/hostinfo.php (the
 # report token, and the read token or the upload token), then the
@@ -751,10 +758,11 @@ function Get-FogWimCompress {
 
 <#
 .SYNOPSIS
-The DISM /ConfigFile text that leaves the capture's own folders out.
+The DISM /ConfigFile text that leaves the capture's own folders out, and
+the folder where the FOG agent stages WinPE (#3388).
 #>
 function New-FogDismExclusion {
-    return "[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n"
+    return "[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n"
 }
 
 <#
@@ -945,11 +953,79 @@ function ConvertTo-FogForm {
     return ($parts -join '&')
 }
 
+<#
+.SYNOPSIS
+The form fields of the hostinfo.php request.
+.DESCRIPTION
+taskinfo=1 tells hostinfo.php that the boot menu already chose the storage
+node. A locally staged WinPE (fog.ini boot=local, that exact value) never
+passed the boot menu, so it leaves the field out and hostinfo.php chooses.
+content=1 and contentup=1 both: the server mints the read token only for a
+deploy and the upload token only for a capture.
+#>
+function New-FogTaskInfoFields {
+    param([string]$Macs, [string]$HostKey, [string]$Boot)
+    $fields = [ordered]@{
+        mac = $Macs
+        hosttoken = $HostKey
+    }
+    if ('local' -cne $Boot) {
+        $fields['taskinfo'] = '1'
+    }
+    $fields['report'] = '1'
+    $fields['content'] = '1'
+    $fields['contentup'] = '1'
+    $fields['engine'] = 'wim'
+    $fields['winpever'] = $script:FogProtocol
+    return $fields
+}
+
+<#
+.SYNOPSIS
+What a failed task does with the machine: 'reboot' or 'stay'.
+.DESCRIPTION
+A locally staged WinPE (fog.ini boot=local) can start with no task any more,
+for example after a cancel. Before the check-in nothing was written to a
+disk, so it reboots: the Boot Manager entry is one-time, the machine returns
+to Windows, and the agent then tries PXE. After the check-in, and for every
+PXE boot, the machine stays at a command prompt for the technician.
+#>
+function Get-FogFailAction {
+    param([string]$Boot, [bool]$CheckedIn)
+    if ('local' -ceq $Boot -and -not $CheckedIn) {
+        return 'reboot'
+    }
+    return 'stay'
+}
+
+<#
+.SYNOPSIS
+Why hostinfo.php's reply offers no HTTPS transfer for this task, or ''.
+Asked before the check-in, so a refused transport starts nothing.
+#>
+function Get-FogOfferRefusal {
+    param([string]$Type, [System.Collections.IDictionary]$Info)
+    $keys = 'fogcontenturl', 'fogcontentpin', 'fogcontenttoken', 'fogcontentmanifest', 'imgid'
+    $why = 'The server offered no HTTPS content for this task; the disk was not changed.'
+    if ('up' -eq $Type) {
+        $keys = 'fogcontentupurl', 'fogcontentuppin', 'fogcontentuptoken'
+        $why = 'The server offered no HTTPS upload for this capture; nothing was captured.'
+    }
+    foreach ($k in $keys) {
+        if ('' -eq [string]$Info[$k]) {
+            return $why
+        }
+    }
+    return ''
+}
+
 # ------------------------------------------------------------ Windows parts
 
 $script:FogLog = 'X:\fogwinpe.log'
 $script:FogWeb = $null
 $script:FogPin = ''
+$script:FogBoot = ''
+$script:FogCheckedIn = $false
 $script:FogInfo = @{}
 $script:FogExpectedPin = ''
 $script:FogPinSeen = ''
@@ -1026,7 +1102,7 @@ function Assert-FogPinSeen {
 
 <#
 .SYNOPSIS
-Sends a request and reads the answer: @{ Status; Body; Shutdown }. An HTTP
+Sends a request and reads the answer: @{ Status; Body; Shutdown; Task }. An HTTP
 error status is an answer, not an exception. A transport failure throws,
 naming a pin mismatch when that was the cause.
 #>
@@ -1059,6 +1135,7 @@ function Get-FogAnswer {
             Status = [int]$resp.StatusCode
             Body = $text
             Shutdown = [string]$resp.Headers['X-FOG-Shutdown']
+            Task = [string]$resp.Headers['X-FOG-Task']
         }
     } finally {
         $resp.Close()
@@ -1101,7 +1178,8 @@ function Invoke-FogForm {
 <#
 .SYNOPSIS
 Reports a failure to the server (taskerror.php), shows it, and opens
-cmd.exe for the technician. Never returns.
+cmd.exe for the technician. A locally staged WinPE that has not checked in
+reboots after 30 seconds instead (Get-FogFailAction). Never returns.
 #>
 function Stop-FogTask {
     param([string]$Message)
@@ -1111,15 +1189,26 @@ function Stop-FogTask {
     }
     Write-FogLog ''
     Write-FogLog "FAILED: $text"
+    $action = Get-FogFailAction $script:FogBoot $script:FogCheckedIn
     if ('' -ne $script:FogMacs -and $null -ne $script:FogWeb) {
         try {
-            $f = [ordered]@{ mac = $script:FogMacs; type = 'error'; script = 'fogwinpe'; text = $text }
+            # An error ends the host's active task. Before a reboot the task
+            # must stay, for the PXE attempt, so it is only a warning.
+            $type = 'error'
+            if ('reboot' -eq $action) { $type = 'warning' }
+            $f = [ordered]@{ mac = $script:FogMacs; type = $type; script = 'fogwinpe'; text = $text }
             [void](Invoke-FogForm 'service/taskerror.php' $f 30 2)
         } catch {
             Write-FogLog "  Could not report the failure to the server: $($_.Exception.Message)"
         }
     }
     Write-Host ''
+    if ('reboot' -eq $action) {
+        Write-FogLog 'Nothing was written to a disk; restarting in 30 seconds.'
+        Start-Sleep -Seconds 30
+        & wpeutil.exe reboot
+        exit 1
+    }
     Write-Host 'The task failed. A command prompt is open; X:\fogwinpe.log has the full log.'
     Write-Host 'Close it to restart the machine.'
     Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
@@ -1192,18 +1281,7 @@ function Get-FogTaskInfo {
             }
             Stop-FogTask "The server gave no host key: $hostKey"
         }
-        # content=1 and contentup=1 both: the server mints the read token
-        # only for a deploy and the upload token only for a capture.
-        $fields = [ordered]@{
-            mac = $script:FogMacs
-            hosttoken = $hostKey
-            taskinfo = '1'
-            report = '1'
-            content = '1'
-            contentup = '1'
-            engine = 'wim'
-            winpever = $script:FogProtocol
-        }
+        $fields = New-FogTaskInfoFields $script:FogMacs $hostKey $script:FogBoot
         $a = Invoke-FogForm 'service/hostinfo.php' $fields 120 1
         $info = ConvertFrom-FogHostInfo $a.Body
         if ($info.Count -gt 0 -and $info.ContainsKey('type')) {
@@ -1218,7 +1296,10 @@ function Get-FogTaskInfo {
 function Invoke-FogCheckIn {
     param([string]$Type)
     $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
+    # The task this script has the tokens for. The server refuses another one.
+    if ('local' -ceq $script:FogBoot) { $f['taskid'] = [string]$script:FogInfo['fogtaskid'] }
     $last = ''
+    $gone = 0
     while ($true) {
         # It waits through a transport failure, as the checkout does.
         try {
@@ -1231,6 +1312,13 @@ function Invoke-FogCheckIn {
             if ($body -ne $last) {
                 Write-FogLog "Check-in: $body"
                 $last = $body
+            }
+            # A locally staged WinPE whose task is gone restarts to
+            # Windows. Two answers in a row, because one failed query on the
+            # server also looks like no task. A PXE boot keeps waiting.
+            if ('none' -ceq $a.Task) { $gone++ } else { $gone = 0 }
+            if ('local' -ceq $script:FogBoot -and $gone -ge 2) {
+                Stop-FogTask 'The task this WinPE started with is no longer active; nothing was written to a disk.'
             }
         } catch {
             Write-FogLog "Check-in: $($_.Exception.Message)"
@@ -1513,11 +1601,6 @@ function Get-FogManifestFiles {
 # ----------------------------------------------------------------- deploy
 
 function Invoke-FogDeploy {
-    foreach ($k in 'fogcontenturl', 'fogcontentpin', 'fogcontenttoken', 'fogcontentmanifest', 'imgid') {
-        if ('' -eq [string]$script:FogInfo[$k]) {
-            Stop-FogTask 'The server offered no HTTPS content for this task; the disk was not changed.'
-        }
-    }
     $files = Get-FogManifestFiles
     Save-FogContentFile 'image.json' $files['image.json'] 'X:\fog-image.json'
     $parsed = ConvertFrom-FogImageJson ([IO.File]::ReadAllText('X:\fog-image.json'))
@@ -1693,11 +1776,6 @@ function Send-FogUploadPass {
 }
 
 function Invoke-FogCapture {
-    foreach ($k in 'fogcontentupurl', 'fogcontentuppin', 'fogcontentuptoken') {
-        if ('' -eq [string]$script:FogInfo[$k]) {
-            Stop-FogTask 'The server offered no HTTPS upload for this capture; nothing was captured.'
-        }
-    }
     $firmware = Get-FogFirmware
     $pick = Select-FogDisk @(Get-Disk) ([string]$script:FogInfo['fdrive'])
     if ('' -ne $pick.Error) { Stop-FogTask $pick.Error }
@@ -1803,13 +1881,15 @@ function Test-FogFastStartup {
 function Invoke-FogMain {
     $null = New-Item -ItemType File -Force -Path $script:FogLog
     Write-FogLog "FOG WinPE script, protocol $script:FogProtocol, PowerShell $($PSVersionTable.PSVersion)"
-    if ($null -eq (Get-Command Get-Disk -ErrorAction SilentlyContinue)) {
-        Stop-FogTask 'This WinPE media has no PowerShell storage cmdlets; add WinPE-StorageWMI.'
-    }
     $iniPath = "$env:SystemRoot\System32\fog.ini"
     $ini = @{}
     if (Test-Path -LiteralPath $iniPath) {
         $ini = ConvertFrom-FogIni ([IO.File]::ReadAllText($iniPath))
+    }
+    # Before any check that can stop the script: Stop-FogTask reads it.
+    $script:FogBoot = [string]$ini['boot']
+    if ($null -eq (Get-Command Get-Disk -ErrorAction SilentlyContinue)) {
+        Stop-FogTask 'This WinPE media has no PowerShell storage cmdlets; add WinPE-StorageWMI.'
     }
     $why = Get-FogConfigRefusal $ini
     if ('' -ne $why) {
@@ -1845,7 +1925,12 @@ function Invoke-FogMain {
         Stop-FogTask "This script runs WIM deploy and capture tasks only (type '$type')."
     }
     Write-FogLog "Task: $(@{down = 'deploy'; up = 'capture'}[$type]) of image $($script:FogInfo['imagename']) for host $($script:FogInfo['hostname'])"
+    $why = Get-FogOfferRefusal $type $script:FogInfo
+    if ('' -ne $why) {
+        Stop-FogTask $why
+    }
     Invoke-FogCheckIn $type
+    $script:FogCheckedIn = $true
     $script:FogStarted = [DateTime]::UtcNow
     if ('down' -eq $type) {
         Invoke-FogDeploy

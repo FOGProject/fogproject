@@ -149,7 +149,7 @@ function rtWriters(string $keyFile): void
     $fh = new FileHashManager();
     $fh->store(1, '/images/a', hash('sha256', '/images/a'), 1, 2, 3, str_repeat('b', 64));
     $fh->flushStores();
-    $fh->forget(1, hash('sha256', '/images/z'));
+    $fh->forget(1, hash('sha256', '/images/z'), 'image', 10);
     (new SyncStateManager())->record('syncpath', 5, 1, 'insync', 'm');
     $io = new \ReflectionMethod(SoftwareCache::class, '_mirrorIo');
     $io->setAccessible(true);
@@ -165,7 +165,7 @@ function rtWriters(string $keyFile): void
     MulticastSessionWrites::state(new MulticastSession(1), ['senderpid' => 4]);
     MulticastSessionWrites::stats(1, 40);
     MulticastSessionWrites::transferStart(1, '2030-01-01 00:00:00');
-    MulticastSessionWrites::cancelEmpty(1, 4);
+    MulticastSessionWrites::cancelEmpty(1, 4, 1);
     MulticastSessionWrites::cancel(new MulticastSession(1));
     MulticastSessionWrites::complete(new MulticastSession(1), false);
 }
@@ -174,7 +174,7 @@ $tables = ['imageVerifications', 'fileHashes', 'syncStates', 'softwareCacheNodes
 $expected = [
     'verify', 'verify', 'verify', 'verify', 'verify', 'verify',
     'hashStore', 'hashForget', 'syncState', 'cacheNode', 'cacheNode', 'syncCycle',
-    'mcClaim', 'mcRelease', 'mcState', 'mcStats', 'mcState', 'mcState', 'mcCancel', 'mcComplete',
+    'mcClaim', 'mcRelease', 'mcState', 'mcStats', 'mcState', 'mcClaim', 'mcState', 'mcRelease', 'mcCancel', 'mcComplete',
 ];
 $kinds = ['record', 'due', 'repairing', 'demote', 'scheduled', 'clearRequested'];
 
@@ -198,6 +198,13 @@ foreach ($GLOBALS['sent'] as $ops) {
     }
 }
 $t->check('the verify operations are the six kinds', $kinds === $verifyKinds);
+$forgets = array_values(array_filter(array_merge(...$GLOBALS['sent']), function ($op) {
+    return 'hashForget' === $op['op'];
+}));
+$t->check(
+    'the hashForget operation names the item (#3443)',
+    [['op' => 'hashForget', 'node' => 1, 'pathHash' => hash('sha256', '/images/z'), 'kind' => 'image', 'item' => 10]] === $forgets
+);
 foreach ($tables as $table) {
     $t->check("a node wrote no row of $table", 0 === rtRows($pdo, $table));
 }
@@ -223,6 +230,15 @@ foreach ($GLOBALS['sent'] as $ops) {
     }
 }
 $t->check('hashStore carries the rows of the node', null !== $hashOp && 1 === count($hashOp['rows']) && 1 === $hashOp['rows'][0]['node']);
+// The main server writes the audit row when it applies the operation, so the
+// node, whose account cannot write auditLog, does not try (#3443).
+$mark = new \ReflectionMethod(\FOG\Service\FOGService::class, '_markImageRepairing');
+$mark->setAccessible(true);
+$marked = false;
+$GLOBALS['sent'] = [];
+$mark->invokeArgs(null, [new \FOG\Items\Image(10), 1, &$marked, 'node1']);
+$t->check('a node sends the repair mark', 1 === count($GLOBALS['sent']) && 'repairing' === $GLOBALS['sent'][0][0]['kind']);
+$t->check('and writes no audit row of the repair', 0 === rtRows($pdo, 'auditLog'));
 
 // ---- the main server: direct writes, nothing sent -------------------------
 NodeWrites::useForTest(rtClient($keyFile), false);

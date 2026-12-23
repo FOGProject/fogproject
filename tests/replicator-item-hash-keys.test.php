@@ -259,6 +259,7 @@ $t->check(
 );
 // The target's row stays the old content; the file now differs in the middle.
 rewrite($snapFile, $flip);
+FileHashFakes::resetCounters();
 list($started, $out, $conn) = runKeyItem($snapItem);
 $t->check(
     'snapin over 10 MiB, middle byte changed, both rows fresh: a hash mismatch, deleted, transfer starts',
@@ -268,6 +269,10 @@ $t->check(
 $t->check(
     'a recopied snapin is not marked due (it has no verification row)',
     [] === \FOGTest\ImageVerificationManager::$due
+);
+$t->check(
+    'a snapin: the forget names the item, or the main server refuses it for another group (#3443)',
+    ['snapin|3'] === FileHashFakes::$forgot
 );
 rewrite($snapFile, $body);
 
@@ -297,12 +302,17 @@ $t->check(
         && [] === $conn->deleted
 );
 rewrite($syncFile, $flip);
+FileHashFakes::resetCounters();
 list($started, $out, $conn) = runKeyItem($syncItem);
 $t->check(
     'sync file over 10 MiB, middle byte changed, both rows fresh: a hash mismatch and a recopy',
     1 === count(preg_grep('/File hash mismatch - sub\/\.big\.pem/', $out))
         && [$syncFile] === $conn->deleted
         && [] === \FOGTest\ImageVerificationManager::$due
+);
+$t->check(
+    'a sync file: the forget names the item, or the main server refuses it for another group (#3443)',
+    ['syncpath|4'] === FileHashFakes::$forgot
 );
 rewrite($syncFile, $body);
 
@@ -366,18 +376,28 @@ $t->check(
         && [] === \FOGTest\ImageVerificationManager::$due
 );
 rewrite($imgFile, $flip);
+FileHashFakes::resetCounters();
 list($started, $out, $conn) = runKeyItem($imgItem);
 $t->check(
     'an image file that is recopied is marked due on the target node, once, for that image',
     [$imgFile] === $conn->deleted && [[7, 2]] === \FOGTest\ImageVerificationManager::$due
 );
+$t->check(
+    'a recopied image file: the forget names the item, or the main server refuses it for another group (#3443)',
+    ['image|7'] === FileHashFakes::$forgot
+);
 rewrite($imgFile, $body);
 FileHashFakes::$rows = [];
+FileHashFakes::resetCounters();
 $ghost = $ftp . '/img1/ghost.bin';
 list($started, $out, $conn) = runKeyItem($imgItem, true, [$ghost]);
 $t->check(
     'an image file that only the target holds is deleted, and the image is marked due',
     in_array($ghost, $conn->deleted, true) && [[7, 2]] === \FOGTest\ImageVerificationManager::$due
+);
+$t->check(
+    'an extra image file: the forget names the item, or the main server refuses it for another group (#3443)',
+    ['image|7'] === FileHashFakes::$forgot
 );
 
 // ---------------------------------------------------------------------------

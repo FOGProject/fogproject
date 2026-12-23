@@ -103,6 +103,53 @@ final class WinpeConfig
     }
 
     /**
+     * The web address this request gives kernelWeb(), from FOG_WEB_HOST and
+     * FOG_WEB_ROOT.
+     *
+     * @return string
+     */
+    public static function requestWeb(): string
+    {
+        list($webserver, $webroot) = FOGBase::getSetting(
+            ['FOG_WEB_HOST', 'FOG_WEB_ROOT']
+        );
+        return self::webUrl((string)FOGBase::$httpproto, $webserver, $webroot);
+    }
+
+    /**
+     * The checked values of fog.ini, or null when no https address with a
+     * pin can be given. body() writes them, and the agent's poll sends them
+     * to a host that stages WinPE locally (#3388).
+     *
+     * @param string $web the web address the boot menu would give FOS
+     * @param array  $io  kernelWeb() seams: isLocal, localPin, nodePins
+     *
+     * @return array|null web, pin and protocol
+     */
+    public static function values(string $web, array $io = []): ?array
+    {
+        try {
+            list($url, $arg) = FosTlsPin::kernelWeb($web, $io);
+        } catch (\Throwable $e) {
+            // Fail closed, and leave the cause where an admin can find it.
+            error_log('FOG WinPE config: ' . FOGBase::shortName($e) . ': ' . $e->getMessage());
+            return null;
+        }
+        $pin = self::barePin((string)$arg);
+        if ('https' !== strtolower((string)parse_url((string)$url, PHP_URL_SCHEME))
+            || !FosTlsPin::isPin($pin)
+            || preg_match('/[\x00-\x1F\x7F]/', (string)$url)
+        ) {
+            return null;
+        }
+        return [
+            'web' => (string)$url,
+            'pin' => $pin,
+            'protocol' => ImagingEngine::WINPE_PROTOCOLS[0]
+        ];
+    }
+
+    /**
      * The HTTP status and the body for a web address.
      *
      * ip= is the address iPXE fetched this file from (#3029 U4). WinPE
@@ -124,28 +171,17 @@ final class WinpeConfig
         // LF line ends: every machine reply passes Initiator::sanitizeOutput(),
         // which keeps one whitespace character of a run, so a CRLF would
         // arrive as LF anyway. PowerShell reads either.
-        $refused = [503, "error=no https address with a TLS pin\n"];
-        try {
-            list($url, $arg) = FosTlsPin::kernelWeb($web, $io);
-        } catch (\Throwable $e) {
-            // Fail closed, and leave the cause where an admin can find it.
-            error_log('FOG WinPE config: ' . FOGBase::shortName($e) . ': ' . $e->getMessage());
-            return $refused;
-        }
-        $pin = self::barePin((string)$arg);
-        if ('https' !== strtolower((string)parse_url((string)$url, PHP_URL_SCHEME))
-            || !FosTlsPin::isPin($pin)
-            || preg_match('/[\x00-\x1F\x7F]/', (string)$url)
-        ) {
-            return $refused;
+        $values = self::values($web, $io);
+        if (null === $values) {
+            return [503, "error=no https address with a TLS pin\n"];
         }
         $ip = self::address($addr);
         return [
             200,
             "[fog]\n"
-            . "web=$url\n"
-            . "pin=$pin\n"
-            . 'protocol=' . ImagingEngine::WINPE_PROTOCOLS[0] . "\n"
+            . "web={$values['web']}\n"
+            . "pin={$values['pin']}\n"
+            . "protocol={$values['protocol']}\n"
             . ('' === $ip ? '' : "ip=$ip\n"),
         ];
     }
@@ -157,13 +193,10 @@ final class WinpeConfig
      */
     public static function serve(): void
     {
-        list($webserver, $webroot) = FOGBase::getSetting(
-            ['FOG_WEB_HOST', 'FOG_WEB_ROOT']
-        );
         // SERVER_ADDR is the web server's own socket address, not a value
         // the caller sends.
         list($code, $body) = self::body(
-            self::webUrl((string)FOGBase::$httpproto, $webserver, $webroot),
+            self::requestWeb(),
             [],
             (string)($_SERVER['SERVER_ADDR'] ?? '')
         );

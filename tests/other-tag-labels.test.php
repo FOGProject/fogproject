@@ -9,6 +9,7 @@ require __DIR__ . '/lib/fog-test-harness.php';
 
 use FOG\Base\FOGBase;
 use FOG\Base\FOGPage;
+use FOG\Pages\HostManagement;
 use FOG\Reports\Hardware_Report;
 
 FogTestHarness::boot('other-tag-labels');
@@ -70,6 +71,11 @@ $t->check('Hardware Report escapes configured headings', strpos(
     '>Inventár &amp; &quot;B&quot; &lt;b&gt;Nord&lt;/b&gt;</th>'
 ) !== false && strpos($html, '>Inventár & "B" <b>Nord</b></th>') === false);
 $t->check('Hardware Report uses the configured heading for the first tag', strpos($html, '>0</th>') !== false);
+$hostHeader = (new HostManagement())->buildHeaderRow();
+$t->check('host grid escapes the configured headings and keeps stable keys',
+    strpos($hostHeader, 'data-col="hardwareModel"') !== false
+    && preg_match('/data-col="otherTag1"[^>]*>0<\/th>/', $hostHeader) === 1
+    && preg_match('/data-col="otherTag2"[^>]*>Inventár &amp; &quot;B&quot; &lt;b&gt;Nord&lt;\/b&gt;<\/th>/', $hostHeader) === 1);
 
 $setSettings([$first => '', $second => '']);
 $html = $renderReport();
@@ -80,5 +86,10 @@ $t->check('Hardware Report restores both original headings when cleared', strpos
     $html,
     '>' . _('Other Secondary') . '</th>'
 ) !== false);
+
+$hostHeader = (new HostManagement())->buildHeaderRow();
+$t->check('host grid restores its default tag headings when cleared',
+    strpos($hostHeader, '>' . _('Other Tag #1') . '</th>') !== false
+    && strpos($hostHeader, '>' . _('Other Tag #2') . '</th>') !== false);
 
 $t->finish();

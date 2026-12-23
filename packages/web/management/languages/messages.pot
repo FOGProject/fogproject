@@ -258,6 +258,10 @@ msgid "%1$s: %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
@@ -2681,8 +2685,23 @@ msgstr ""
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+msgid "An image name is required"
+msgstr ""
+
 #, php-format
 msgid "An image named %s exists already."
+msgstr ""
+
+msgid "An image operating system is required"
+msgstr ""
+
+msgid "An image partition type is required"
+msgstr ""
+
+msgid "An image path is required"
+msgstr ""
+
+msgid "An image type is required"
 msgstr ""
 
 msgid "An image was changed. `data.fields` names what changed."
@@ -2725,6 +2744,9 @@ msgid "An internal error. The body carries a request id, not the cause."
 msgstr ""
 
 msgid "An issuer URL is required"
+msgstr ""
+
+msgid "An item in this request was not found. Nothing was changed."
 msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
@@ -5427,6 +5449,9 @@ msgstr ""
 msgid "Delete Generation Failed"
 msgstr ""
 
+msgid "Delete Host Fail"
+msgstr ""
+
 msgid "Delete MAC Fail"
 msgstr ""
 
@@ -6216,9 +6241,6 @@ msgstr ""
 msgid "Every configured multicast port is already in use"
 msgstr ""
 
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr ""
-
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr ""
 
@@ -6858,9 +6880,6 @@ msgid "Failed to uninstall "
 msgstr ""
 
 msgid "Failed to update "
-msgstr ""
-
-msgid "Failed to update Session"
 msgstr ""
 
 msgid "Failed to update Task"
@@ -11290,6 +11309,9 @@ msgstr ""
 msgid "No open slots"
 msgstr ""
 
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
+msgstr ""
+
 msgid "No paired FOG servers."
 msgstr ""
 
@@ -15185,7 +15207,13 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 msgid "Send one or more files in this multipart field."
+msgstr ""
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
 msgstr ""
 
 msgid "Send test email"
@@ -17400,6 +17428,9 @@ msgstr ""
 msgid "The WinPE media is not valid."
 msgstr ""
 
+msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
+msgstr ""
+
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
@@ -17779,6 +17810,9 @@ msgstr ""
 msgid "The database refused the write. Nothing was restored."
 msgstr ""
 
+msgid "The database reported an error. The fault log has the details."
+msgstr ""
+
 msgid "The default item must be on the top menu."
 msgstr ""
 
@@ -17851,6 +17885,9 @@ msgid "The endpoints the caller owns. A holder of `*` sees every endpoint. The p
 msgstr ""
 
 msgid "The enrollment is no longer pending."
+msgstr ""
+
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "The event id, as in `X-FOG-Delivery`."
@@ -18009,6 +18046,9 @@ msgid "The first 1 KiB of the last answer. Only for a caller that holds webhook.
 msgstr ""
 
 msgid "The fog-export document."
+msgstr ""
+
+msgid "The fog.ini values service/winpe/config.php serves, without ip."
 msgstr ""
 
 #, php-format
@@ -18300,6 +18340,9 @@ msgid "The images."
 msgstr ""
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
 msgstr ""
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
@@ -18895,6 +18938,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr ""
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -19646,6 +19692,9 @@ msgstr ""
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr ""
 
+msgid "The task this machine started is no longer active."
+msgstr ""
+
 msgid "The task type ids that need an init image."
 msgstr ""
 
@@ -19842,6 +19891,9 @@ msgstr ""
 msgid "The webhook signing key is not available on this server."
 msgstr ""
 
+msgid "The wim, sdi and bcd files, and the FOG script and winpeshl.ini that PXE injects. Each path is relative to the FOG web root."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -19963,6 +20015,9 @@ msgstr ""
 msgid "This Idempotency-Key was used for a different request."
 msgstr ""
 
+msgid "This MAC is set to be ignored for imaging."
+msgstr ""
+
 msgid "This VLAN does not exist."
 msgstr ""
 
@@ -20076,6 +20131,9 @@ msgstr ""
 msgid "This field cannot be null."
 msgstr ""
 
+msgid "This field is for a PIN of an image only."
+msgstr ""
+
 msgid "This field is not known or cannot be set."
 msgstr ""
 
@@ -20101,6 +20159,9 @@ msgid "This field takes a number."
 msgstr ""
 
 msgid "This field takes a string."
+msgstr ""
+
+msgid "This field takes a whole number of at least 1, or null for no limit."
 msgstr ""
 
 msgid "This field takes a whole number."
@@ -20191,6 +20252,9 @@ msgid "This host has finished deploying image %s."
 msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
+msgstr ""
+
+msgid "This host has none of the selected schedules."
 msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
@@ -20418,6 +20482,15 @@ msgid "This node is this server. The server does not pin itself this way."
 msgstr ""
 
 msgid "This object is in the file twice."
+msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+msgid "This operation takes no If-Match"
 msgstr ""
 
 msgid "This page allows you to upload a CSV file into fog."

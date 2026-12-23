@@ -9,7 +9,7 @@
 - [x] T03 — Security, authorization and site scope design. Review protected boot, separate task permissions, guard points, and approval enforcement.
 - [x] T04 — Database and upgrade compatibility design. Document the ADR 0064 per-file migration format, safe defaults, constraints, and retained evidence.
 - [x] T05 — Regression and hardware qualification plan. See the [test matrix](TEST-PLAN.md).
-- [ ] T06 — Maintainer architecture review. Resolve open architecture decisions in #3146 and record the accepted design.
+- [x] T06 — Maintainer architecture review. Acceptance and final decisions recorded in #3146.
 - [x] T06a — Upstream integration and baseline revalidation. Synchronize Core, audit FOS, revalidate the native cache and local approval paths, and record baseline tests and the prior hardware evidence.
 - [ ] T07 — Temporary maintenance host implementation. Add schema, lifecycle service, native host and task integration, and hard assignment guards.
 - [ ] T08 — Firmware inventory and availability checks. Add independent menu switches and an inventory metadata-only variant with authenticated reports.
@@ -34,7 +34,7 @@ Use InnoDB transactions and the existing normalized unique MAC key for create ar
 
 ## Review and sequencing
 
-T06 remains pending explicit maintainer architecture acceptance and is the implementation gate. In the Draft PR use `Refs #3146`, keep the checklist current, and record accepted answers about site resolution, authenticated transport and reboot, menu labels, and retention. Keep the Draft through testing and hardware qualification. Leave auto-merge off. [Migration feedback](https://github.com/FOGProject/fogproject/pull/3182#issuecomment-7891703665) · [Router merge feedback](https://github.com/FOGProject/fogproject/pull/3182#issuecomment-7928240307)
+T06 was accepted with the site, native boot proof, reboot, cleanup, and audit decisions recorded in the architecture. T07 establishes the default-off reservation, native MAC arbitration, regular-assignment refusals, and expiry of idle reservations. T08 will connect the read-only menu and report flow to ADR 0044. [Maintainer decision](https://github.com/FOGProject/fogproject/issues/3146#issuecomment-7993109791)
 
 After review, sequence schema and host admission first, then read-only firmware tasks, then protected update authorization and continuation, then terminal evidence and cleanup. Integrate affected tests with each change. Keep the new settings inert until the applicable server and FOS contracts are wired end to end. Separate the FOS changes in a companion PR if needed and document which released build enables the Core switch. Older FOS remains supported for the existing behavior it already implements. Temporary operations require capability support, and an incompatible or mixed pair must refuse them before launching work. Turning flags off blocks new grants, permits authenticated recovery of in-flight results, and retains audit data. A server downgrade with live temporary records could bypass lifecycle guards. Require drained or reconciled sessions and removal of disposable hosts before a downgrade. Never drop audit as part of rollback.
 
@@ -50,7 +50,7 @@ Core `working-1.9` was audited at `6f56bc707156b3314ae14141ba9086a30e36dbea`, in
 
 The existing Core fixture suites passed on the audited upstream revision with PHP 8.2.36 and PHP CGI in Debian. The 20 suites reported 877 passing checks. [Suite breakdown](TEST-PLAN.md#t06a-baseline-results)
 
-Reuse the published #3262 hardware results as baseline evidence for registered-host behavior. T06a covers preparation while T06 remains the approval gate for T07. [Test plan](TEST-PLAN.md#hardware-qualification-after-approval)
+Reuse the published #3262 hardware results as baseline evidence for registered-host behavior. T06a evidence predates the T07 implementation and remains applicable to the native cache baseline. [Test plan](TEST-PLAN.md#hardware-qualification-after-approval)
 
 ### Previous documentation baseline
 

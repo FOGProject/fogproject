@@ -111,20 +111,27 @@ class MulticastSessionWrites
 
     /**
      * Cancels a session that has no task: only its state and its name change.
-     * The main server checks that no task is associated with it.
+     * The main server checks that no task is associated with it. It lets a
+     * storage node cancel only a session the node holds, so the node claims
+     * it first and releases it last, in one request (#3462).
      *
      * @param int $sessionID The session.
      * @param int $canceled  The canceled state id.
+     * @param int $nodeID    The node that asks.
      *
      * @return void
      */
-    public static function cancelEmpty(int $sessionID, int $canceled): void
+    public static function cancelEmpty(int $sessionID, int $canceled, int $nodeID): void
     {
-        if (!NodeWrites::route(
+        if (!NodeWrites::routeMany(
             [
-                'op' => 'mcState',
-                'session' => $sessionID,
-                'fields' => ['stateID' => $canceled, 'name' => ''],
+                ['op' => 'mcClaim', 'session' => $sessionID, 'node' => $nodeID],
+                [
+                    'op' => 'mcState',
+                    'session' => $sessionID,
+                    'fields' => ['stateID' => $canceled, 'name' => ''],
+                ],
+                ['op' => 'mcRelease', 'session' => $sessionID],
             ]
         )) {
             return;

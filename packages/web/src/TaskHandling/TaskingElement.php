@@ -67,6 +67,17 @@ abstract class TaskingElement extends FOGBase
      */
     protected $imagingTask;
     /**
+     * Whether a caller whose task is gone also gets X-FOG-Task: none
+     * (#3388). service/Pre_Stage1.php sets it: the body is translated, and
+     * the FOG WinPE script must tell a canceled task from a reason to wait.
+     * Gone means that the host is unknown or has no active task, or that its
+     * task is not the taskid the caller posts. Only a locally staged WinPE
+     * posts one, and it must not check in a task it has no tokens for.
+     *
+     * @var bool
+     */
+    public static $signalNoTask = false;
+    /**
      * Initializes the Tasking stuff
      *
      * @return void
@@ -81,6 +92,10 @@ abstract class TaskingElement extends FOGBase
             // nothing, the host flow runs exactly as it always has.
             $this->Task = BootToken::resolve();
             if (null === $this->Task) {
+                // Taken back below, once the task is known to wait.
+                if (self::$signalNoTask) {
+                    header('X-FOG-Task: none');
+                }
                 self::getHostItem(false);
                 $this->Task = self::$Host
                     ->get('task');
@@ -92,6 +107,13 @@ abstract class TaskingElement extends FOGBase
                     self::$Host->get('name'),
                     self::$Host->get('mac')
                 );
+                if (self::$signalNoTask) {
+                    $asked = (string)self::requestParam('taskid', '');
+                    if ('' !== $asked && $asked !== (string)$this->Task->get('id')) {
+                        throw new \Exception(_('The task this machine started is no longer active.'));
+                    }
+                    header_remove('X-FOG-Task');
+                }
             }
             $this->imagingTask = $this
                 ->Task
@@ -185,6 +207,25 @@ abstract class TaskingElement extends FOGBase
         }
     }
     /**
+     * The answer for a machine with no active task.
+     *
+     * @param string $name the host name.
+     * @param string $mac  the mac address of the host.
+     *
+     * @return \Exception
+     */
+    protected static function noActiveTask($name, $mac)
+    {
+        return new \Exception(
+            sprintf(
+                '%s: %s (%s)',
+                _('No Active Task found for Host'),
+                $name,
+                $mac
+            )
+        );
+    }
+    /**
      * Checks the tasking of the current task.
      *
      * @param object $Task the task to check.
@@ -201,14 +242,7 @@ abstract class TaskingElement extends FOGBase
         $mac
     ) {
         if (!$Task->isValid()) {
-            throw new \Exception(
-                sprintf(
-                    '%s: %s (%s)',
-                    _('No Active Task found for Host'),
-                    $name,
-                    $mac
-                )
-            );
+            throw self::noActiveTask($name, $mac);
         }
     }
     /**

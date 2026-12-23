@@ -226,6 +226,8 @@ foreach ([
     $p->setAccessible(true);
     $p->setValue($tq, $value);
 }
+// The join changes the session row, so the host may start (#3436).
+$db->affected = 1;
 ob_start();
 $threw = '';
 try {
@@ -235,16 +237,22 @@ try {
         . ':' . $e->getLine();
 }
 $out = ob_get_clean();
+$db->affected = 0;
 $t->check("checkIn answers '##@GO' (got: $out $threw)", '##@GO' === $out);
 $sessWrites = mcWritesTo($seen, 'multicastSessions');
-$s = $sessWrites ? mcRow($sessWrites[count($sessWrites) - 1]) : [];
+// One statement adds the client and sets the state, for a session that is not
+// canceled. tests/task-ends-once-db.test.php runs it on a real database.
+$join = $sessWrites ? $sessWrites[count($sessWrites) - 1] : ['', []];
 $t->check(
     'checkIn counts the machine as a client of the session',
-    1 === (int)($s['msClients'] ?? -1)
+    1 === count($sessWrites)
+    && false !== strpos($join[0], '`msClients` = IF(`msClients` < 0, 1, `msClients` + 1)')
+    && 9 === (int)($join[1][':id'] ?? 0)
 );
 $t->check(
     'checkIn moves the session to In-Progress',
-    TaskState::getProgressState() === (int)($s['msState'] ?? -1)
+    false !== strpos($join[0], '`msState` = :progress')
+    && TaskState::getProgressState() === (int)($join[1][':progress'] ?? -1)
 );
 $logs = array_filter(
     mcWritesTo($seen, 'taskLog'),

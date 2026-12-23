@@ -518,7 +518,8 @@ class FileDeleter extends FOGService
                     // Written as a new manager, not $queue, so the write
                     // scan in node-side-code-writes-nothing sees it.
                     (new FileDeleteQueueManager())->update(
-                        ['id' => [(int)$filedelete->id]],
+                        // One canceled during its own delete stays canceled.
+                        ['id' => [(int)$filedelete->id], 'stateID' => self::getProgressState()],
                         '',
                         ['stateID' => self::getQueuedState()]
                     );

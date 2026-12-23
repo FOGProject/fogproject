@@ -250,7 +250,8 @@ final class RouteRead extends FOGBase
         &$classname,
         &$classman,
         $tmpcolumns,
-        &$tableID
+        &$tableID,
+        bool $managementGrid = false
     ) {
         /**
          * Any custom fields that we need removed
@@ -292,6 +293,11 @@ final class RouteRead extends FOGBase
         // The column table itself: see _gridColumns(). $tableID comes
         // back by reference because a class need not have an id column.
         $columns = self::_gridColumns($scope, $classname, $tmpcolumns, $tableID);
+        if ($managementGrid && 'host' === $classname) {
+            foreach (Host::ASSET_COLUMNS as $key => $field) {
+                $columns[] = ['db' => $field, 'dt' => $key];
+            }
+        }
         self::$HookManager->processEvent(
             'CUSTOMIZE_DT_COLUMNS',
             [
@@ -429,7 +435,8 @@ final class RouteRead extends FOGBase
         $whereItems = false,
         $inputoverride = false,
         $operator = 'AND',
-        $orderby = 'name'
+        $orderby = 'name',
+        bool $managementGrid = false
     ) {
         // First, before any nested read of the same class (#2719).
         $ownerScope = $scope->takeOwnerRead($class);
@@ -468,6 +475,9 @@ final class RouteRead extends FOGBase
             $sqlstr = $classman->getQueryStr();
             $fltrstr = $classman->getFilterStr();
             $ttlstr = $classman->getTotalStr();
+            if ($managementGrid && 'host' === $classname) {
+                [$sqlstr, $fltrstr] = Host::assetListQueries();
+            }
             $tmpcolumns = $classman->getColumns();
             if ('task' === $classname) {
                 unset($tmpcolumns['archiveGeneration']);
@@ -532,7 +542,8 @@ final class RouteRead extends FOGBase
                     $classname,
                     $classman,
                     $tmpcolumns,
-                    $tableID
+                    $tableID,
+                    $managementGrid
                 );
             }
             if ('setting' === $classname) {
@@ -592,10 +603,10 @@ final class RouteRead extends FOGBase
                 $classname,
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
-            // The REST list also hides rows on another site's host or
-            // group (#2719). Not an in-process list: see ReadScope::takeOwnerRead().
+            // A list a person sees also hides rows on another site's host or
+            // group (#2719, #3414). An internal read opts out by name.
             // V2Scope alone holds the rule of a v2 service class.
-            if ($ownerScope && (null === $v2List || !isset(V2Routes::SERVICES[$classname]))) {
+            if ($scope->ownerRuleOn($ownerScope) && (null === $v2List || !isset(V2Routes::SERVICES[$classname]))) {
                 $scopeWhere = RouteQuery::_andWhere(
                     $scopeWhere,
                     RouteQuery::_ownerScopeWhere($classname, $classVars, $table)
@@ -3150,9 +3161,9 @@ final class RouteRead extends FOGBase
                     $classname,
                     '`' . $classVars['databaseFields']['id'] . '`'
                 ),
-                // The /ids route only (#2719). Qualified, so a hop
+                // Not for getIds() (#2719, #3414). Qualified, so a hop
                 // subquery cannot bind the column to its own table.
-                $ownerScope
+                $scope->ownerRuleOn($ownerScope)
                     ? RouteQuery::_ownerScopeWhere(
                         $classname,
                         $classVars,
@@ -4172,8 +4183,8 @@ final class RouteRead extends FOGBase
                     $classname,
                     '`' . $classVars['databaseFields']['id'] . '`'
                 ),
-                // The /names route only (#2719). Qualified, as in ids().
-                $ownerScope
+                // Not for getNames() (#2719, #3414). Qualified, as in ids().
+                $scope->ownerRuleOn($ownerScope)
                     ? RouteQuery::_ownerScopeWhere(
                         $classname,
                         $classVars,

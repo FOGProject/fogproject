@@ -26,12 +26,14 @@
  *
  * The read and upload tokens: an admitted WinPE call reaches
  * ContentToken::forTask() and UploadToken::forTask() with content=1 and
- * contentup=1. This harness has no HTTPS node, so each clears the hash an
- * earlier boot left, which is what proves the call was made; a refused call
- * leaves the hashes as they were. Their mint conditions are engine-blind and
- * are pinned by hostinfo-content-token.test.php (which mints a read token
- * for a WIM image) and upload-token.test.php (UploadToken takes no image);
- * this file checks that the three minting classes do not read the engine.
+ * contentup=1. The node serves HTTPS with a verified copy, so a deploy gets a
+ * read token. A capture's upload token needs a folder on the node, which this
+ * harness has not, so the upload path clears the hash an earlier boot left,
+ * which is what proves the call was made. A refused call leaves the hashes as
+ * they were. The mint conditions are engine-blind and are pinned by
+ * hostinfo-content-token.test.php and upload-token.test.php; this file checks
+ * that the three minting classes do not read the engine. The node choice of a
+ * request with no taskinfo is tests/hostinfo-local-winpe-db.test.php.
  *
  * Needs no database.
  *
@@ -68,7 +70,9 @@ $winpe = ['engine' => 'wim', 'winpever' => '1'];
  */
 function wimHostinfo(array $type, $engine, array $post, array $get = [], array $extra = [])
 {
-    $image = parityImage($extra + (null === $engine ? [] : ['engine' => $engine]));
+    $image = parityImage(
+        $extra + (null === $engine ? [] : ['engine' => $engine, 'isEnabled' => 1])
+    );
     $old = str_repeat('e', 64);
     $scenario = parityScenario(
         $type,
@@ -79,7 +83,24 @@ function wimHostinfo(array $type, $engine, array $post, array $get = [], array $
             'reportTokenHash' => $old,
             'uploadTokenHash' => $old,
         ],
-        ['hostinfoPost' => $post, 'printHostinfoHashes' => true]
+        // A node the transport check admits (#3388): a WinPE request with no
+        // taskinfo chooses its node here and is refused without one.
+        [
+            'hostinfoPost' => $post,
+            'printHostinfoHashes' => true,
+            'httpproto' => 'https',
+            'settings' => ['FOG_WEB_HOST' => '192.0.2.7'],
+            'storageNodeIp' => '192.0.2.7',
+            'storageNodeFields' => [
+                'tlsPin' => str_repeat('A', 43) . '=',
+                'serveHttps' => 1,
+                'acceptUpload' => 1,
+                'path' => '/images',
+                'ftppath' => '/images',
+                'webroot' => 'fog',
+            ],
+            'verifiedNodes' => [1],
+        ]
     );
     $scenario['request'] = array_merge(
         $scenario['request'],
@@ -143,11 +164,11 @@ $t->check(
     null === $refused && $tokenOk($fields, $hashes)
 );
 $t->check(
-    'WinPE: the WIM deploy reply carries the read token fields, and the read path ran (it cleared the old hash)',
+    'WinPE: the WIM deploy reply carries a read token whose hash the task stores',
     is_array($fields)
-    && array_key_exists('fogcontenttoken', $fields)
-    && array_key_exists('fogcontenturl', $fields)
-    && '' === ($hashes['readTokenHash'] ?? null)
+    && 'https://192.0.2.7/fog/service/content.php' === ($fields['fogcontenturl'] ?? null)
+    && 1 === preg_match('/\A[0-9a-f]{64}\z/', (string)($fields['fogcontenttoken'] ?? ''))
+    && hash('sha256', $fields['fogcontenttoken']) === ($hashes['readTokenHash'] ?? null)
 );
 list($fields, $refused, $hashes) = wimHostinfo(PARITY_CAPTURE, 'wim', $winpe);
 $t->check(

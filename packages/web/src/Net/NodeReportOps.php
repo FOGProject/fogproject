@@ -24,8 +24,10 @@ use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\Ipxe;
 use FOG\Items\MulticastSession;
+use FOG\Items\Snapin;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageNode;
+use FOG\Items\SyncPath;
 use FOG\Items\TaskType;
 use FOG\Managers\FileHashManager;
 use FOG\Managers\HostManager;
@@ -33,6 +35,9 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\SyncStateManager;
 use FOG\Router\Route;
+use FOG\Service\FileHashCache;
+use FOG\Service\FOGService;
+use FOG\Service\ImageVerify;
 use FOG\Service\MulticastSessionWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\ImageIntegrity;
@@ -53,8 +58,10 @@ use FOG\Util\ImageIntegrity;
  *    replicator changes (target rule, the item is the image).
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
- *  - hashStore(rows), hashForget(node, pathHash): fileHashes rows of a node T
- *    (target rule with no item).
+ *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
+ *  - hashForget(node, pathHash, kind, item): one of those rows (target rule).
+ *    kind and item are optional. For the last part of the rule the stored
+ *    path must also be one of the item.
  *  - syncState(kind, item, node, state, message): a syncStates row (target
  *    rule, the item is the sync path or the snapin).
  *  - cacheNode{record,restamp}: a softwareCacheNodes row of a node of N.
@@ -906,7 +913,28 @@ class NodeReportOps extends FOGBase
                 if (null === $values || (null !== $unless && null === self::_time($unless))) {
                     return self::no();
                 }
-                return self::_wrote($manager->record($image, $node, $values, $unless));
+                $before = $manager->currentRow($image, $node);
+                $wrote = $manager->record($image, $node, $values, $unless);
+                // A result that the repair mark withheld is no event.
+                if (false !== $wrote
+                    && (null === $unless || !$manager->repairedAfter($image, $node, $unless))
+                ) {
+                    // The node cannot write the audit row, so the main server
+                    // writes it (#3443).
+                    list($problems, $items) = ImageIntegrity::decodeFailures($values['failures'] ?? '');
+                    ImageVerify::auditResult(
+                        $before,
+                        $values['state'] ?? '',
+                        $values['generation'] ?? 0,
+                        $problems,
+                        $items[0] ?? null,
+                        $image,
+                        (string)(new Image($image))->get('name'),
+                        $node,
+                        (string)(new StorageNode($node))->get('name')
+                    );
+                }
+                return self::_wrote($wrote);
             case 'due':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
                     return self::no();
@@ -920,7 +948,17 @@ class NodeReportOps extends FOGBase
                 ) {
                     return self::no();
                 }
-                return self::yes(true, ['repair' => (bool)$manager->markRepairing($image, $node, $generation)]);
+                $repair = (bool)$manager->markRepairing($image, $node, $generation);
+                if ($repair) {
+                    // As for a record: the main server writes the row (#3443).
+                    FOGService::auditRepairStarted(
+                        $image,
+                        (string)(new Image($image))->get('name'),
+                        $node,
+                        (string)(new StorageNode($node))->get('name')
+                    );
+                }
+                return self::yes(true, ['repair' => $repair]);
             case 'demote':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
                     return self::no();
@@ -1052,6 +1090,10 @@ class NodeReportOps extends FOGBase
     /**
      * Operation hashForget.
      *
+     * The node may name the item that the file belongs to (#3443). The
+     * replicator needs that for the master of another group of the item. On
+     * such a node only a hash of a file of that item may go.
+     *
      * @param array $op    The operation.
      * @param int[] $nodes N.
      *
@@ -1061,12 +1103,75 @@ class NodeReportOps extends FOGBase
     {
         $node = self::int($op['node'] ?? null, 1);
         $hash = (string)($op['pathHash'] ?? '');
-        if (!self::_only($op, ['op', 'node', 'pathHash']) || null === $node
-            || 1 !== preg_match('/^[0-9a-f]{64}$/', $hash) || !self::_mayTarget($nodes, $node)
+        if (!self::_only($op, ['op', 'node', 'pathHash', 'kind', 'item']) || null === $node
+            || 1 !== preg_match('/^[0-9a-f]{64}$/', $hash)
+        ) {
+            return self::no();
+        }
+        // Both fields or neither.
+        $kind = $op['kind'] ?? null;
+        $item = self::int($op['item'] ?? null, 1);
+        $named = is_string($kind) && isset(self::ITEMS[$kind]) && null !== $item;
+        if (!$named && (isset($op['kind']) || isset($op['item']))) {
+            return self::no();
+        }
+        if (!self::_mayTarget($nodes, $node)
+            && !($named
+                && self::_mayTarget($nodes, $node, $kind, $item)
+                && self::_hashIsOfItem($node, $hash, $kind, $item))
         ) {
             return self::no();
         }
         return self::_wrote((new FileHashManager())->forget($node, $hash));
+    }
+
+    /**
+     * Is the stored hash one of a file of the item? True when no row is
+     * stored: there is nothing to delete.
+     *
+     * An image file is below the node's ftppath and the image path, as the
+     * replicator builds it. A snapin is one file, so the path ends in its
+     * name. The base of a sync item is the real path on that node, which the
+     * main server does not know, so its path may stand anywhere in the text.
+     *
+     * @param int    $node The storage node of the row.
+     * @param string $hash The sha256 of the path text.
+     * @param string $kind A key of ITEMS.
+     * @param int    $item The item.
+     *
+     * @return bool
+     */
+    private static function _hashIsOfItem(int $node, string $hash, string $kind, int $item): bool
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `fhPath` FROM `fileHashes` WHERE `fhNodeID` = ? AND `fhPathHash` = ?'
+        );
+        $st->execute([$node, $hash]);
+        $stored = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $stored) {
+            return true;
+        }
+        $path = '';
+        if ('image' === $kind) {
+            $path = (new Image($item))->get('path');
+        } elseif ('snapin' === $kind) {
+            $path = (new Snapin($item))->get('file');
+        } elseif ('syncpath' === $kind) {
+            $path = (new SyncPath($item))->get('path');
+        }
+        $path = trim(FileHashCache::normalizePath((string)$path), '/');
+        if ('' === $path) {
+            return false;
+        }
+        if ('image' === $kind) {
+            $base = (new StorageNode($node))->get('ftppath');
+            return 0 === strpos($stored, FileHashCache::remoteKey($base, $path) . '/');
+        }
+        if ('snapin' === $kind) {
+            return substr($stored, -strlen($path) - 1) === '/' . $path;
+        }
+        return false !== strpos($stored, '/' . $path . '/');
     }
 
     /**

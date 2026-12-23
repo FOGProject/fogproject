@@ -87,6 +87,9 @@ class ProblemCode extends FOGBase
                 // rate limits. The server.busy code is a 503 that carries
                 // Retry-After: the object lock was not free in time.
                 'request.precondition_failed' => [412, _('The object changed since you read it')],
+                // The object has no ETag to compare (ADR 0050). Only v2
+                // answers it.
+                'request.if_match_refused' => [422, _('This operation takes no If-Match')],
                 'idempotency.key_invalid' => [400, _('The Idempotency-Key header is not valid')],
                 'idempotency.key_reused' => [422, _('The Idempotency-Key was used for a different request')],
                 // The answer of the operation holds a secret (ADR 0050). Only

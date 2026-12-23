@@ -28,6 +28,8 @@ final class FileHashFakes
     public static $stores = 0;
     /** @var int How many times forget() ran. */
     public static $forgets = 0;
+    /** @var string[] The item each forget() named, as "kind|id". */
+    public static $forgot = [];
 
     /**
      * Zeroes the two counters.
@@ -38,6 +40,7 @@ final class FileHashFakes
     {
         self::$stores = 0;
         self::$forgets = 0;
+        self::$forgot = [];
     }
 
     /**
@@ -57,7 +60,8 @@ final class FileHashFakes
             . '    $k = (int)$nodeID . "|" . $pathHash;'
             . '    return \\FileHashFakes::$rows[$k] ?? null;'
             . '  }'
-            . '  public function forget($nodeID, $pathHash) {'
+            . '  public function forget($nodeID, $pathHash, $kind = \'\', $itemID = 0) {'
+            . '    \\FileHashFakes::$forgot[] = $kind . \'|\' . $itemID;'
             . '    \\FileHashFakes::$forgets++;'
             . '    unset(\\FileHashFakes::$rows[(int)$nodeID . "|" . $pathHash]);'
             . '  }'

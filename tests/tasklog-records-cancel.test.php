@@ -86,7 +86,14 @@ $task
     ->set('stateID', 3)
     ->set('createdBy', 'fog');
 
+// The locked read of TaskManager::lockLive(): the task is still active.
+$db->responder = static function ($sql) {
+    return ' FOR UPDATE' === substr($sql, -11)
+        ? [['taskID' => 7, 'taskHostID' => 42]]
+        : null;
+};
 $task->cancel();
+$db->responder = null;
 
 $inserts = [];
 foreach ($db->log as $sql) {
@@ -135,10 +142,10 @@ if ($t->check('Task::cancel() is found', '' !== $cancelBody)) {
     $t->check(
         'Task::cancel() records it only if the save succeeded',
         (bool)preg_match(
-            // The save is inside Outbox::transition() since ADR 0051
-            // section 6. A failed one returns before the row (#3409).
-            '#if\s*\(\s*!Outbox::transition\(.*?return \$this->save\(\);\s*\}\s*\)'
-            . '\s*\)\s*\{\s*return false;\s*\}.*?TaskLog::recordState\(\$this\);#s',
+            // The save is in endOnce() since #3436. A failed one, and a task
+            // that had already ended, return before the row.
+            '#\$ended = \$this->endOnce\([^;]*;\s*if\s*\(\s*true !== \$ended\s*\)'
+            . '\s*\{\s*return [^;]*;\s*\}.*?TaskLog::recordState\(\$this\);#s',
             $cancelBody
         )
     );
@@ -413,9 +420,10 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
     // that reach recordStates() are the ones this call moved.
     if ('' !== $idsVar
         && preg_match(
-            '#\$findLive = .SELECT `taskID`, `taskHostID` FROM `tasks`.'
-            . '.{0,300}?`taskStateID` IN #s',
-            $rowsBody
+            '#function _liveSql\(.{0,80}?return .SELECT `taskID`, `taskHostID` FROM `tasks`.'
+            . '.{0,300}?`taskStateID` IN .*?function lockLive\('
+            . '.{0,300}?self::\$DB->query\(self::_liveSql\(\$taskIDs\) \. . FOR UPDATE.\)#s',
+            $manager
         )
         && preg_match(
             '#' . preg_quote($idsVar, '#')
@@ -424,7 +432,7 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
         )
         && preg_match(
             '#\$move = function \(\) use \([^)]*\) \{.*?'
-            . '(\$rows = \(array\)self::\$DB->query\(\$findLive \. . FOR UPDATE.\))'
+            . '(\$rows = \$this->lockLive\(\$taskIDs\);)'
             . '.*?\n        \};\n.*?self::\$DB->retryTransaction\(\$move\)#s',
             $rowsBody,
             $m,

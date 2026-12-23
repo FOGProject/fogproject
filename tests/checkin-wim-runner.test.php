@@ -127,6 +127,7 @@ namespace {
         public function taskCheckIn()
         {
             $this->checkedIn = true;
+            return true;
         }
         public function isCapture($nums = false)
         {
@@ -139,6 +140,11 @@ namespace {
         public function isForced()
         {
             return true;
+        }
+        public function saveLive(array $fields, ?callable $also = null)
+        {
+            $this->fields = $fields + $this->fields;
+            return $this->save();
         }
         public function save()
         {
