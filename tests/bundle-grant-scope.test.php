@@ -48,6 +48,7 @@ use FOG\Items\Software;
 use FOG\Items\User;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/fake-table-filter.php';
 
 const BUNDLE_REFUSAL_MSG = 'A group or host that grants this bundle is outside '
@@ -111,6 +112,16 @@ function worldWith(array $over = [])
                     'gbaSequence' => 1]
             ],
             'bundleAssoc' => [],
+            // Snapin 6, unprotected: Snapin::destroy() deletes through
+            // Route::deletemass(), which reads the row first (#3158).
+            'snapins' => [
+                ['sID' => 6, 'sName' => 'six', 'snapinProtect' => 0]
+            ],
+            // Software 5: its delete goes to Recently Deleted, which locks
+            // and copies the row first (#3158, unit 2).
+            'software' => [
+                ['swID' => 5, 'swName' => 'five', 'swPackage' => 'five']
+            ],
             'groupMembers' => [
                 ['gmID' => 1, 'gmHostID' => 1, 'gmGroupID' => 1],
                 ['gmID' => 2, 'gmHostID' => 1, 'gmGroupID' => 9],
@@ -135,12 +146,12 @@ function worldWith(array $over = [])
  */
 function installResponder($db, array &$world, array &$calls)
 {
-    // A listing (Route::listem(), getList()) reads through the PDO, which
+    // A listing (getList()) reads through the PDO, which
     // answers rows by the columns it was asked for. Serve the fixture's own
     // rows, in table order, to the table those columns belong to.
     $db->pdo->rowCount = 50;
     $db->pdo->rowFactory = function ($columns, $n) use (&$world) {
-        if ($n > (int)($world['rowLimit'] ?? 50)) {
+        if ($n > 50) {
             return null;
         }
         // selectedColumns() leaves the last name's closing quote and the
@@ -178,6 +189,23 @@ function installResponder($db, array &$world, array &$calls)
             return in_array((int)($bare['id'] ?? 0), [3, 5], true)
                 ? ['pID' => (int)$bare['id']]
                 : [];
+        }
+        // A bulk update's row query: the fixture rows with an id it names.
+        // The site clause is not applied, so the per-row refusals are what
+        // these cases test.
+        foreach ($world['t'] as $table => $rows) {
+            $column = isset($rows[0]) ? array_key_first($rows[0]) : '';
+            $asked = fogFakeJoinIds($sql, $params, $table, $column);
+            if (null === $asked) {
+                continue;
+            }
+            $out = [];
+            foreach ($rows as $row) {
+                if (in_array((int)$row[$column], $asked, true)) {
+                    $out[] = [$column => $row[$column]];
+                }
+            }
+            return $out;
         }
         // The scope: SiteScope's own queries.
         if (false !== strpos($sql, 'IS NOT NULL AND `s`.`siteID` IN (')) {
@@ -218,6 +246,9 @@ function installResponder($db, array &$world, array &$calls)
                 }
             }
             $ids = $ids ?: [9];
+            // A group delete goes to Recently Deleted (#3158, unit 3). Its
+            // locking read wants a list of rows, even for one id.
+            $locking = false !== strpos($sql, 'FOR UPDATE');
             $out = [];
             foreach ($ids as $id) {
                 $out[] = [
@@ -230,7 +261,7 @@ function installResponder($db, array &$world, array &$calls)
                     'groupPrimaryDisk' => ''
                 ];
             }
-            return count($out) > 1 ? $out : $out[0];
+            return count($out) > 1 || $locking ? $out : $out[0];
         }
         // A table of the fixture: the rows its own WHERE keeps.
         if (0 === strpos(ltrim($sql), 'SELECT')
@@ -344,7 +375,7 @@ function restCall($call, $cls, $id, $method, array $body, array $world = [])
     // pipe-user-pages-soft pressure a new pipe holds only 4 KB.
     $errFile = tempnam(sys_get_temp_dir(), 'bgs-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -1043,8 +1074,7 @@ list($line, $writes) = restCall(
     'bundleitem',
     0,
     'PUT',
-    ['ids' => [1, 2], 'itemID' => 9],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'itemID' => 9]
 );
 $t->check(
     'PUT bundleitem/join refused on the second row: neither is saved',
@@ -1056,8 +1086,7 @@ list($line, $writes) = restCall(
     'bundleitem',
     0,
     'PUT',
-    ['ids' => [1, 2], 'sequence' => 5],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'sequence' => 5]
 );
 $t->check(
     'PUT bundleitem/join of a sequence on a mixed bundle: refused, neither saved',
@@ -1070,7 +1099,7 @@ list($line, $writes) = restCall(
     0,
     'PUT',
     ['ids' => [1, 2], 'sequence' => 5],
-    ['rowLimit' => 2, 'members' => [1, 2, 3, 4]]
+    ['members' => [1, 2, 3, 4]]
 );
 $t->check(
     'PUT bundleitem/join of a sequence with every grantor in scope saves both (control)',
@@ -1143,8 +1172,7 @@ list($line, $writes) = restCall(
     'groupbundleassociation',
     0,
     'PUT',
-    ['ids' => [1, 2], 'bundleID' => 11],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'bundleID' => 11]
 );
 $t->check(
     'PUT groupbundleassociation/join refused on the second row: none saved',
@@ -1156,8 +1184,7 @@ list($line, $writes) = restCall(
     'groupbundleassociation',
     0,
     'PUT',
-    ['ids' => [1, 2], 'sequence' => 7],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'sequence' => 7]
 );
 $t->check(
     'PUT groupbundleassociation/join of a sequence saves both (control)',
@@ -1288,8 +1315,7 @@ list($line, $writes) = restCall(
     'bundleitem',
     0,
     'PUT',
-    ['ids' => [1, 2], 'itemID' => '5.6'],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'itemID' => '5.6']
 );
 $t->check(
     'PUT bundleitem/join itemID "5.6" for a bounded caller: 400, none saved',
@@ -1316,17 +1342,20 @@ list($line, $writes) = restCall(
     ['groupID' => 1, 'bundleID' => '2.5'],
     ['perms' => ['*']]
 );
+// The scope rule does not refuse it: save() does, and the API answers that as
+// a bad reference (#3392).
 $t->check(
-    "POST groupbundleassociation bundleID \"2.5\" for a '*' holder: as today",
-    500 === markerStatus($line) && 0 === writesTo($writes, 'groupBundleAssoc')
+    "POST groupbundleassociation bundleID \"2.5\" for a '*' holder: no whole-number refusal",
+    400 === markerStatus($line)
+    && !refusedStatus($line, 400, WHOLE_ID_MSG)
+    && 0 === writesTo($writes, 'groupBundleAssoc')
 );
 list($line, $writes) = restCall(
     'joining',
     'groupbundleassociation',
     0,
     'PUT',
-    ['ids' => [1, 2], 'bundleID' => '2.5'],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'bundleID' => '2.5']
 );
 $t->check(
     'PUT groupbundleassociation/join bundleID "2.5" for a bounded caller: 400',
@@ -1407,7 +1436,7 @@ list($line, $writes) = restCall(
     0,
     'PUT',
     ['ids' => [1, 2], 'bundleID' => 11],
-    ['rowLimit' => 2] + $assocWorld
+    $assocWorld
 );
 $t->check(
     'PUT bundleassociation/join on an out-of-site host row: 404, none saved',
@@ -1439,8 +1468,8 @@ $t->check(
     404 !== markerStatus($line) && 1 === writesTo($writes, 'bundleAssoc')
 );
 
-// Software::destroy() and Snapin::destroy() delete bundle items at depth 0,
-// after other rows. Bundle 4 is shared with a mixed group; the caller's own
+// A software or snapin destroy() deletes bundle items through the cascade
+// map of its deletemass(). Bundle 4 is shared with a mixed group; the caller's own
 // delete permission governs, so every row must still go (no partial delete).
 perms(['software.view', 'software.delete', 'snapin.view', 'snapin.delete']);
 $mark = count($calls);
@@ -1451,7 +1480,7 @@ list($msg) = modelCall(
     'bundleItems'
 );
 $t->check(
-    'Software::destroy of an item in a shared bundle deletes fully',
+    'Software::destroy of an item in a shared bundle deletes fully (' . $msg . ')',
     '' === $msg
     && 1 <= statementCount($mark, 'DELETE FROM `softwareAssoc`')
     && 1 <= statementCount($mark, 'DELETE FROM `bundleItems`')
@@ -1641,8 +1670,7 @@ list($line, $writes) = restCall(
     'groupbundleassociation',
     0,
     'PUT',
-    ['ids' => [1, 2], 'groupID' => 3],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'groupID' => 3]
 );
 $t->check(
     'PUT groupbundleassociation/join re-pointing groupID off a mixed group: none saved',
@@ -1835,7 +1863,7 @@ $t->check(
 );
 list($line, $writes) = restCall('delete', 'group', 1, 'DELETE', [], $ownWorld);
 $t->check(
-    'DELETE group/{id} of a group wholly in the sites deletes the bundle grant',
+    'DELETE group/{id} of a group wholly in the sites deletes the bundle grant (' . $line . ')',
     403 !== markerStatus($line) && 404 !== markerStatus($line)
     && 1 <= deletesFrom($writes, 'groupBundleAssoc')
     && 1 <= deletesFrom($writes, 'groups')

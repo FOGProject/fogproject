@@ -213,6 +213,9 @@ class APIToken extends FOGController
      * gets more than the owner holds, more than the token this request came
      * in on holds, or more than the issuer holds (#2737).
      *
+     * With no scope list, and an issuer who is not the owner and has no full
+     * access, the token stores the issuer's own permissions as its scopes.
+     *
      * @param int         $userID   The owner.
      * @param string      $name     What the token is for.
      * @param array|null  $scopes   The scope list; null for full access.
@@ -263,9 +266,8 @@ class APIToken extends FOGController
         // a caller that does not. The owner may always issue their own. It
         // runs after the scope check, so a scope the issuer lacks keeps its
         // more specific SCOPE_NOT_HELD answer. Nothing is written before it.
-        if (null !== $issuerID
-            && 0 !== (int)$issuerID
-            && (int)$issuerID !== $userID
+        $forAnother = 0 !== (int)$issuerID && (int)$issuerID !== $userID;
+        if ($forAnother
             && '' !== Identity::subsetRefusal((int)$issuerID, $userID)
         ) {
             return self::SUBSET_NOT_HELD;
@@ -273,6 +275,18 @@ class APIToken extends FOGController
         $expires = self::_checkExpiry($expires);
         if (self::INVALID_EXPIRY === $expires) {
             return self::INVALID_EXPIRY;
+        }
+        // The owner may gain permissions later. Without a list the token
+        // would follow them past what its issuer could give.
+        if (null === $scopes && $forAnother) {
+            $held = Authorization::getPermissions((int)$issuerID);
+            if (!in_array('*', $held, true)) {
+                // A permission that is not a valid scope is left out.
+                $scopes = array_filter(
+                    self::normalizeScopes($held),
+                    [self::class, 'scopeParses']
+                );
+            }
         }
         // 512 bits, the same generator users.uAPIToken uses. The prefix is
         // part of the token and therefore part of what gets hashed.
@@ -929,8 +943,13 @@ class APIToken extends FOGController
      * token that is both disabled and expired says 'invalid' and the expiry
      * reason is only given for a token that would otherwise work.
      *
+     * 'disabled' is a token whose owner is disabled (#3158 U5a). It exists
+     * for the audit row only: a caller answers it exactly as it answers
+     * 'invalid', so the answer does not say the account exists.
+     *
      * @param string      $token  The presented token, exactly as sent.
-     * @param string|null $reason Set to 'invalid' or 'expired' on a refusal.
+     * @param string|null $reason Set to 'invalid', 'disabled' or 'expired' on
+     *                            a refusal.
      *
      * @return APIToken|null The row, or null when the token is unusable.
      */
@@ -962,9 +981,11 @@ class APIToken extends FOGController
      * row, a disabled token and a token whose owner is gone all answer
      * 'invalid'. Expiry is checked LAST, so a token that is both disabled and
      * expired says 'invalid' and the expiry reason is only given for a token
-     * that would otherwise work.
+     * that would otherwise work. A token whose owner is disabled answers
+     * 'disabled', after the token's own checks and before expiry, and every
+     * caller answers that as it answers 'invalid' (#3158 U5a).
      *
-     * @return string|null 'invalid', 'expired', or null.
+     * @return string|null 'invalid', 'disabled', 'expired', or null.
      */
     public function refusal()
     {
@@ -983,6 +1004,12 @@ class APIToken extends FOGController
             // as nobody, so a missed cascade fails closed instead of leaving
             // a working ownerless credential.
             return 'invalid';
+        }
+        // A disabled owner's tokens stop with the account, and work again
+        // when it is enabled. Read from the row loaded above, on this
+        // request, so a disable takes effect on the token's next use.
+        if ($user->isDisabled()) {
+            return 'disabled';
         }
         // ADR 0054 D6, the fail-closed net behind the disable, delete and
         // rotate transactions. A token an OAuth client issued stops working
@@ -1022,7 +1049,7 @@ class APIToken extends FOGController
         // sql_mode stores it as 0000-00-00, which would make "never used"
         // indistinguishable from "used at the epoch" -- the fact this column
         // exists to record.
-        if ('' !== $last && strtotime($last) > (time() - self::LAST_USED_TTL)) {
+        if ('' !== $last && self::niceDate($last)->getTimestamp() > time() - self::LAST_USED_TTL) {
             return;
         }
         $this

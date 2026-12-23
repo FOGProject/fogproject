@@ -245,6 +245,24 @@ $db->responder = function ($sql, $params) use ($fixture, $leftoverRows, &$insert
         // ImageSource::activeCapture() (#2961): no other capture of the image.
         return [];
     }
+    // TaskManager::cancelTaskRows() reads the live rows of the ids it was
+    // given with plain SQL, whichever pool a task is in.
+    if (preg_match(
+        '/^SELECT `taskID`, `taskHostID` FROM `tasks` WHERE `taskID` IN \(([\d,]+)\)'
+        . ' AND `taskStateID` IN \(([\d,]+)\)(?: FOR UPDATE)?$/',
+        $sql,
+        $q
+    )) {
+        $ids = array_map('intval', explode(',', $q[1]));
+        $states = array_map('intval', explode(',', $q[2]));
+        return array_values(array_filter(
+            array_merge($GLOBALS['activeTasks'], $GLOBALS['snapinTaskRows']),
+            function ($r) use ($ids, $states) {
+                return in_array((int)$r['taskID'], $ids, true)
+                    && in_array((int)$r['taskStateID'], $states, true);
+            }
+        ));
+    }
     if ('tasks' === $table) {
         // Active tasks come from two pools. A query for the snapin task
         // types (12, 13) gets the snapin pool; everything else -- the init
@@ -613,6 +631,110 @@ $db->affected = 0;
 check('group multicast deploy throws nothing (got: ' . $error . ')', '' === $error, $fails, $checks);
 check('group multicast deploy cancels the leftover snapin job', count(updatesTo('snapinJobs')) >= 1, $fails, $checks);
 check('group multicast deploy still inserts its task row', 1 === count(taskRows($inserts)), $fails, $checks);
+
+// 14b. The boot file work of the tasks a multicast cancels runs after the
+//      port lock is released (#3413), or a slow TFTP server keeps the lock
+//      and the next session create answers 503. Driven through the real
+//      callers, on success and when the session create fails after the
+//      cancel. The spy notes each TFTP connect beside the lock statements.
+class PortLockTftpSpy
+{
+    private $_db;
+
+    public function __construct($db)
+    {
+        $this->_db = $db;
+    }
+
+    public function __set($name, $value)
+    {
+    }
+
+    public function connect()
+    {
+        $this->_db->pdo->log[] = 'TFTP connect';
+        return false;
+    }
+}
+/**
+ * The order of the lock statements and the TFTP connects of one call.
+ */
+function lockOrder($db, callable $call)
+{
+    $before = count($db->pdo->log);
+    $call();
+    $order = [];
+    foreach (array_slice($db->pdo->log, $before) as $line) {
+        foreach (['GET_LOCK' => 'lock', 'RELEASE_LOCK' => 'unlock', 'TFTP connect' => 'tftp'] as $what => $name) {
+            if (false !== strpos($line, $what)) {
+                $order[] = $name;
+            }
+        }
+    }
+    return implode(' ', $order);
+}
+/**
+ * A session whose retry plan is given: hosts 1 and 2, as multicast.
+ */
+class PortLockRetrySession extends \FOG\Items\MulticastSession
+{
+    public function retryPlan(array $hostIDs): array
+    {
+        return ['mode' => 'multicast', 'hostIDs' => $hostIDs,
+            'names' => [1 => 'host1', 2 => 'host2'], 'leftOut' => []];
+    }
+}
+$savedSsh = FogTestHarness::getStatic('FOGBase', 'FOGSSH');
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', new PortLockTftpSpy($db));
+$snapinTask = [row('Task', ['taskID' => 77, 'taskHostID' => 1,
+    'taskTypeID' => 12, 'taskStateID' => 1])];
+$replaced = [array_merge($fixture['taskTypes'][0], row('Task', ['taskID' => 90,
+    'taskHostID' => 1, 'taskTypeID' => 1, 'taskStateID' => 1]))];
+$retry = function () {
+    $error = '';
+    try {
+        (new PortLockRetrySession())
+            ->set('id', 10)
+            ->set('name', 'lab')
+            ->set('image', 7)
+            ->set('storagegroupID', 3)
+            ->retryHosts([1, 2], 'tester');
+    } catch (\Exception $e) {
+        $error = $e->getMessage();
+    }
+    return $error;
+};
+foreach ([
+    'group multicast over a leftover snapin task' => [$snapinTask, [], 1, function () use ($multicast) {
+        return taskSelection([1], $multicast);
+    }],
+    'group multicast that replaces a queued task' => [[], $replaced, 1, function () use ($multicast) {
+        $left = null;
+        return taskReplacing([1], $multicast, [90], $left);
+    }],
+    'retry incomplete hosts' => [$snapinTask, [], 2, $retry],
+] as $what => $case) {
+    list($GLOBALS['snapinTaskRows'], $GLOBALS['activeTasks'], $rowsMade, $call) = $case;
+    foreach ([$rowsMade => false, 0 => true] as $affected => $fails14) {
+        $db->affected = $affected;
+        $error = null;
+        $order = lockOrder($db, function () use ($call, &$error) {
+            $error = $call();
+        });
+        $label = $what . ($fails14 ? ', session create fails' : '');
+        check("$label: the outcome (got: $error)", $fails14 === ('' !== $error), $fails, $checks);
+        check(
+            "$label: the TFTP work follows the unlock (got: $order)",
+            1 === preg_match('/^lock unlock tftp( tftp)*$/', $order),
+            $fails,
+            $checks
+        );
+    }
+}
+$db->affected = 0;
+$GLOBALS['snapinTaskRows'] = [];
+$GLOBALS['activeTasks'] = [];
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $savedSsh);
 
 // 15. Group capture with the opt-in over queued snapins proceeds (and the
 //     same capture without it is refused, in case 6).

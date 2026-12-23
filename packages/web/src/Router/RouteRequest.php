@@ -30,6 +30,26 @@ use FOG\Base\FOGBase;
 final class RouteRequest extends FOGBase
 {
     /**
+     * The JSON body the services read in place of the request's own, or null.
+     *
+     * @var string|null
+     */
+    private static $_body = null;
+    /**
+     * Gives the write services a translated body.
+     *
+     * v2 checks a body in its own names and hands the services one in the
+     * model's names (ADR 0050).
+     *
+     * @param object $body The body.
+     *
+     * @return void
+     */
+    public static function useBody($body)
+    {
+        self::$_body = (string)json_encode($body);
+    }
+    /**
      * Reads one request header from the server table, trimmed.
      *
      * The one reader of the write-safety headers (If-Match, If-None-Match,
@@ -62,6 +82,9 @@ final class RouteRequest extends FOGBase
      */
     public static function _jsonBody()
     {
+        if (null !== self::$_body) {
+            return json_decode((string)self::$_body, true);
+        }
         $raw = (string)file_get_contents('php://input');
         if ('gzip' === strtolower((string)($_SERVER['HTTP_CONTENT_ENCODING'] ?? ''))
             && '' !== $raw
@@ -169,11 +192,13 @@ final class RouteRequest extends FOGBase
      * A caller that must tell an empty body from a malformed one reads this,
      * because json_decode() answers null for both.
      *
+     * After useBody() it is that body: the v2 one, in v1 names.
+     *
      * @return string
      */
     public static function _rawRequestBody()
     {
-        return (string)file_get_contents('php://input');
+        return self::$_body ?? (string)file_get_contents('php://input');
     }
     /**
      * The decoded request body, refused with a 400 unless it is an object.
@@ -183,8 +208,7 @@ final class RouteRequest extends FOGBase
      * null, which throws a TypeError the routes' \Exception catches miss, and
      * the client got a 500 with no body. GH-1952.
      *
-     * Answers through setErrorMessage(), so this either returns an object or
-     * does not return at all. Routes whose body is optional keep calling
+     * Throws the refusal, so this returns an object or does not return. Routes whose body is optional keep calling
      * _requestBody().
      *
      * @return object
@@ -193,7 +217,7 @@ final class RouteRequest extends FOGBase
     {
         $vars = self::_requestBody();
         if (!is_object($vars)) {
-            RouteResponse::setErrorMessage(
+            throw RouteProblem::message(
                 _('Request body must be a JSON object'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 ['code' => 'request.body_not_object']

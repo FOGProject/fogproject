@@ -117,15 +117,16 @@
         this.setSelectionRange(start,end);
         e.preventDefault();
     });
-    if ($('.imagepath-input').val().length <= 0) {
+    if (!$('.imagepath-input').val()) {
         $('.imagename-input').on('keyup change blur focus focusout', function(e) {
             $('.imagepath-input').val(this.value).trigger('change');
         });
     }
     $('.slider').slider();
+    $('#create-form').initImageFormUI();
     var image = $('#image'),
         path = $('#path');
-    if (path.val().length == 0 || path.val() == null) {
+    if (!path.val()) {
         $(image).mirror(path, /[^\w+\/\.-]/g);
     }
     path.on('change', function(e) {

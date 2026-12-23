@@ -17,7 +17,6 @@ use FOG\Base\FOGController;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
 use FOG\Exception\UploadException;
-use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
@@ -102,7 +101,12 @@ class Snapin extends FOGController
         'anon3' => 'sAnon3',
         // How many reboot_rerun answers the snapin may get (schema 493).
         // Last, so a headerless CSV keeps the positions it had.
-        'rerunLimit' => 'sRerunLimit'
+        'rerunLimit' => 'sRerunLimit',
+        // What the stored hash of a remote-master snapin was read from
+        // (#3259), so an unchanged file is not read again. After rerunLimit,
+        // so a headerless CSV keeps the positions it had.
+        'fileMtime' => 'sFileMtime',
+        'fileSource' => 'sFileSource'
     ];
     /**
      * The required fields.
@@ -123,67 +127,6 @@ class Snapin extends FOGController
         'storagegroups',
         'path'
     ];
-    /**
-     * Removes the item from the database.
-     *
-     * @param string $key the key to remove
-     *
-     * @throws Exception
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        $find = ['snapinID' => $this->get('id')];
-        $snapinJobIDs = Route::getIds(
-            'snapintask',
-            $find,
-            'jobID'
-        );
-        Route::deletemass(
-            'snapintask',
-            $find
-        );
-        $snapinJobIDs = Route::getIds(
-            'snapinjob',
-            [
-                'id' => $snapinJobIDs,
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                )
-            ]
-        );
-        $sjIDs = [];
-        foreach ((array)$snapinJobIDs as &$sjID) {
-            $jobCount = Route::getCount(
-                'snapintask',
-                ['jobID' => $sjID]
-            );
-            if ($jobCount > 0) {
-                continue;
-            }
-            $sjIDs[] = $sjID;
-        }
-        if (count($sjIDs ?: [])) {
-            (new SnapinJobManager())->cancel($sjIDs);
-        }
-        Route::deletemass(
-            'snapingroupassociation',
-            $find
-        );
-        Route::deletemass(
-            'snapinassociation',
-            $find
-        );
-        // Its items in bundles (#2707), by type: biItemID has no FK.
-        Route::deletemass(
-            'bundleitem',
-            ['itemID' => $this->get('id'), 'type' => BundleItem::TYPE_SNAPIN]
-        );
-
-        return parent::destroy($key);
-    }
     /**
      * Stores data into the database.
      *
@@ -255,28 +198,6 @@ class Snapin extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the snapin file.
-     *
-     * @return bool
-     */
-    public function deleteFile()
-    {
-        if ($this->get('protected')) {
-            throw new \Exception(_('Snapin is protected and cannot be deleted'));
-        }
-        foreach ($this->get('storagegroups') as $storagegroupID) {
-            (new FileDeleteQueue())
-                ->set('path', $this->get('file'))
-                ->set('pathtype', 'Snapin')
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $storagegroupID)
-                ->save();
-        }
-        return true;
-    }
-    /**
      * Loads hosts.
      *
      * @return void
@@ -332,11 +253,7 @@ class Snapin extends FOGController
             $find,
             'storagegroupID'
         );
-        if (count($groups ?: []) < 1) {
-            $groups = Route::getIds('storagegroup', false);
-            $groups = [self::minId($groups)];
-        }
-        $this->set('storagegroups', $groups);
+        $this->_holdStorageGroups((array)$groups);
     }
     /**
      * Adds groups to this object.
@@ -347,11 +264,7 @@ class Snapin extends FOGController
      */
     public function addGroup($addArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array) $addArray,
-            'merge'
-        );
+        return $this->_addStorageGroups((array)$addArray);
     }
     /**
      * Removes groups from this object.
@@ -362,11 +275,7 @@ class Snapin extends FOGController
      */
     public function removeGroup($removeArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array) $removeArray,
-            'diff'
-        );
+        return $this->_removeStorageGroups((array)$removeArray);
     }
     /**
      * Gets the storage group.
@@ -411,39 +320,40 @@ class Snapin extends FOGController
      */
     public static function getPrimaryGroup($groupID, $snapinID)
     {
-        $find = [
-            'snapinID' => $snapinID,
-            'primary' => 1
-        ];
-        $primaryCount = Route::getCount(
+        return self::_isPrimaryGroup(
+            $groupID,
+            $snapinID,
+            'snapinID',
             'snapingroupassociation',
-            $find
+            'SnapinGroupAssociation'
         );
-        if ($primaryCount < 1) {
-            unset($find['primary']);
-            $primaryCount = Route::getCount(
-                'snapingroupassociation',
-                $find
-            );
-        }
-        if ($primaryCount < 1) {
-            $groupid = Route::getIds('storagegroup', false);
-            $groupid = self::minId($groupid);
-            if ($groupid > 0) {
-                self::setPrimaryGroup($groupid, $snapinID);
-            }
-        }
-        $find = [
-            'storagegroupID' => $groupID,
-            'snapinID' => $snapinID
-        ];
-        $assocID = Route::getIds(
-            'snapingroupassociation',
-            $find
-        );
-        $assocID = self::minId($assocID);
-
-        return (new SnapinGroupAssociation($assocID))->isPrimary();
+    }
+    /**
+     * The snapins whose primary group is a group.
+     *
+     * The rule of getPrimaryGroup(), for every snapin of the group in one
+     * query: the lowest group with the primary flag, else the lowest one.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int[] Snapin ids, lowest first.
+     */
+    public static function primarySnapinIDs(int $groupID): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `a`.`sgaSnapinID` AS `sid` FROM `snapinGroupAssoc` `a` '
+            . 'WHERE `a`.`sgaStorageGroupID` = :group '
+            . 'AND `a`.`sgaStorageGroupID` = ('
+            . 'SELECT `b`.`sgaStorageGroupID` FROM `snapinGroupAssoc` `b` '
+            . 'WHERE `b`.`sgaSnapinID` = `a`.`sgaSnapinID` '
+            . 'ORDER BY (`b`.`sgaPrimary` = 1) DESC, '
+            . '`b`.`sgaStorageGroupID` ASC LIMIT 1) '
+            . 'ORDER BY `a`.`sgaSnapinID` ASC',
+            [],
+            [':group' => $groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        return is_array($rows) ? array_map('intval', array_column($rows, 'sid')) : [];
     }
     /**
      * Sets the primary group for the snapin.
@@ -451,11 +361,11 @@ class Snapin extends FOGController
      * @param int $groupID  the id to set as primary
      * @param int $snapinID the id to use with primary group
      *
-     * @return array
+     * @return bool whether every row was written
      */
     public static function setPrimaryGroup($groupID, $snapinID)
     {
-        self::_setPrimaryGroup(
+        return self::_setPrimaryGroup(
             $groupID,
             $snapinID,
             'snapinID',
@@ -855,7 +765,7 @@ class Snapin extends FOGController
      * snapin with no group row is on the lowest group id. Every snapin row
      * counts: disabled, hidden, any site. The same hash is no exemption: the
      * delete removes the shared bytes. A failed read throws, so the caller
-     * refuses (fails closed).
+     * refuses (fails closed). Letter case does not matter: see plainPath().
      *
      * @param string $file     the file the delete would remove
      * @param int    $exceptId a snapin id that does not count (the deleted
@@ -874,35 +784,13 @@ class Snapin extends FOGController
         string $ip,
         string $path
     ): ?array {
-        $lowest = '(SELECT MIN(`ngID`) FROM `nfsGroups`)';
-        $statement = self::$DB->link()->prepare(
-            'SELECT `s`.`sID`, `s`.`sName` FROM `snapins` `s` '
-            . 'LEFT JOIN `snapinGroupAssoc` `sga` '
-            . 'ON `sga`.`sgaSnapinID` = `s`.`sID` '
-            . 'WHERE `s`.`sFilePath` = :file AND `s`.`sID` <> :self '
-            . 'AND (COALESCE(`sga`.`sgaStorageGroupID`, ' . $lowest . ') = :group '
-            . 'OR EXISTS (SELECT 1 FROM `nfsGroupMembers` `n` '
-            . 'WHERE `n`.`ngmGroupID` = COALESCE(`sga`.`sgaStorageGroupID`, '
-            . $lowest . ') '
-            . 'AND `n`.`ngmHostname` = :ip '
-            . "AND TRIM(BOTH '/' FROM `n`.`ngmSnapinPath`) = :path)) "
-            . 'ORDER BY `s`.`sID` LIMIT 1'
-        );
-        $statement->execute(
-            [
-                ':file' => $file,
-                ':self' => $exceptId,
-                ':group' => $groupId,
-                ':ip' => $ip,
-                ':path' => trim($path, '/')
-            ]
-        );
-        $row = $statement->fetch(\PDO::FETCH_ASSOC);
-        $statement->closeCursor();
-        if (!$row) {
-            return null;
+        $file = StorageNode::plainPath($file);
+        foreach (StorageNode::itemsAt('snapin', $groupId, $ip, $path) as $row) {
+            if ($file === $row['path'] && $exceptId !== $row['id']) {
+                return ['id' => $row['id'], 'name' => $row['name']];
+            }
         }
-        return ['id' => (int)$row['sID'], 'name' => (string)$row['sName']];
+        return null;
     }
     /**
      * Removes the temporary file uploadAndCreate() put on a node, after its

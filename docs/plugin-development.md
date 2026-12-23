@@ -621,7 +621,7 @@ A page is a page because it is in `src/Pages/`; core lists that directory —
 buckets. Anything else you ship is simply autoloaded when something names it.
 
 Bare spellings still work wherever **core** does the resolving:
-`FOGController::getManager()`, `FOGPage::$childClass`, `Route::_newEntity()`,
+`FOGController::getManager()`, `FOGPage::$childClass`, `RouteRead::_newEntity()`,
 `Authorization`'s object-scope lookup and a variable handed to `getClass()` all
 take a short name. Core builds that map from the file *paths* now rather than
 by reading every plugin file, so you never spell the namespace out anywhere
@@ -687,7 +687,7 @@ instance.
 ### The one place a bare name still bites
 
 Core resolves a bare name wherever *it* does the resolving: `getClass()` with a
-variable, `getManager()`, discovery, `$childClass`, `Route::_newEntity()`,
+variable, `getManager()`, discovery, `$childClass`, `RouteRead::_newEntity()`,
 `Authorization`. A class name **your own code** holds in a plain string is
 resolved exactly as written, with no such mapping behind it — so a raw
 `new $someString` or `is_subclass_of($x, 'SomeClass')` naming a bare plugin
@@ -837,6 +837,7 @@ self::$HookManager->register('API_PLUGIN_ROUTES', function ($args) {
 | Route name is registered as `ext:<name>` | The name is what the permission layer keys on; without a prefix a route called `status` would inherit core's "no check" |
 | `auth` is `'public'` only when it is exactly that string | A typo, or a truthy value someone thought meant "needs auth", must not open a route |
 | A public route must be a literal path | The unauthenticated test is an exact string match, so a path with `[i:id]` in it cannot be expressed there |
+| A public route works with the REST API switched off (`FOG_API_ENABLED`) | It is a page a browser signs in through, not an API call. Its exact path only, and not the `/api/v1` spelling. Every other plugin route stays behind the switch |
 | No `permission` and not public → **403**, not 404 | The route still registers, so you get a log line telling you what to declare instead of a silent miss |
 
 Registered after every core route, so a core path always matches first.
@@ -925,6 +926,27 @@ convert on a fresh install, which is usually `fog`, is exactly the one that
 will be refused. Let the exception reach the user with your own context added;
 do not catch and continue, because continuing means reporting a sign-in that
 did not happen.
+
+Core refuses to assign a role that grants more than the signed-in user holds
+(`Authorization::assertCanAssignRoles()`, 403). It also refuses to change the
+name, password, type, API fields or `authsource` of an account that holds more
+than the signed-in user (`Authorization::assertCanChangeSignIn()`, 403). A sign-in does not act for the
+account that still holds the browser session, so both checks are off inside the
+`USER_LOGGING_IN` event and inside a route declared `'auth' => 'public'`. If
+your plugin writes an account at a sign-in anywhere else, wrap that write in
+`Authorization::asSignIn()`. Never wrap a write that a person asked for.
+
+A row that maps a directory group to a role is an assignment too. Declare a
+public `assertAssignable()` on its model that calls the same check, and call it
+from `save()`: the bulk edit asks it before its transaction. Make the check in
+the manager's `insertBatch()` too, because an association tab writes there. Name
+a setting that holds a role id `FOG_PLUGIN_<NAME>_ROLE`, and core checks it in
+FOG Settings and in the REST API. Your own page must check before it calls
+`setSetting()`, which does not ask.
+
+If only full access may add a row of your model, declare
+`protected $restoreNeedsAll = true;` on the model. A restore from Recently
+Deleted then needs full access too.
 
 **Record what you granted, or you cannot take it back.** A directory is
 authoritative and is re-read on every login, so removing somebody from a group
@@ -1046,6 +1068,10 @@ public function scopeWhere($arguments)
 and is only consulted when nothing answered the fragment event. Register both
 if you like — the fragment wins and the id list is not even asked for.
 
+Some core callers need ids and not SQL, for example the group edit that keeps
+the members its user cannot see. Core runs your fragment for them, so
+`API_SCOPE_WHERE` alone is enough.
+
 **Mind the tri-states. They are not the same tri-state.**
 
 | | means "no boundary" | means "you may see nothing" |
@@ -1088,6 +1114,7 @@ fire for page routes too: `docs/adr/0006-site-object-scope-boundary.md`.
 | `PERMISSION_REGISTRY_DATA` | register the node and its actions — **required**, see §4.5 |
 | `API_VALID_CLASSES` | expose the node over the REST API (name classes after your permission node — see §4.5) |
 | `API_CLASS_POLICY` | declare a REST class you added as admin-only (`adminOnly`) and/or without create, update, join or import routes (`readDeleteOnly`, those answer 405). Add `$arguments['policies'][$class] = ['adminOnly' => true, 'readDeleteOnly' => true]`. A class that declares nothing and matches no permission node stays admin-only and logs a warning on every request. A core class cannot be redeclared. An older core never fires the event and ignores the declaration |
+| `API_CLASS_POLICY`, for `/api/v2` | name your class and its fields in v2. The default path is `/ext/` and the kebab-case plural of the class name: `LocationAssociation` is `/ext/location-associations`. If that reads badly, add `'v2Path' => 'locations'` to the entry of the class. It must be kebab-case and no other class may have it, else core logs it and uses the default. A field follows the casing rules of v2 (`hostID` is `hostId`). For a run-together key add `'v2Fields' => ['isdefault' => 'isDefault']`: the same letters, with the word breaks. A name that changes a letter is logged and not used |
 | `API_SENSITIVE_FIELDS` | keep credential columns out of API and boot-endpoint output — see §8 |
 | `OBJECT_SCOPE_CHECK` | deny **one** object the acting user would otherwise reach — see §8a |
 | `API_SCOPE_WHERE` / `API_SCOPE_IDS` | bound a **list** to the objects the acting user may see — see §8a |
@@ -1386,9 +1413,12 @@ Two independent switches, both required:
    writable by the web server (and relabels it for SELinux). `disable` and
    `status` do what they say.
 
-The upload route also needs the **`plugin.install`** permission, which is
-deliberately *not* part of `plugin.edit`: activating a plugin that is already
-on disk and adding new executable code to the server are different authorities.
+The upload route also needs **full access** (`*`) as well as the
+**`plugin.install`** permission: an archive is PHP that the server runs, so it
+can do anything a full-access user can. With `plugin.install` alone the form
+says that full access is needed. `plugin.install` is deliberately *not* part of `plugin.edit`: activating a plugin that is
+already on disk and adding new executable code to the server are different
+authorities.
 
 > **Understand what you are turning on.** A plugin is PHP that FOG autoloads
 > and runs as the web user. Making its directory web-writable means any

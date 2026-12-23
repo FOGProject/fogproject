@@ -145,6 +145,17 @@ class ImageSource extends FOGBase
         return $flagged > 0 ? $flagged : self::_primary($rows);
     }
     /**
+     * Is the newest copy of an image still being put in place?
+     *
+     * @param int $imageID The image.
+     *
+     * @return bool
+     */
+    public static function isLanding(int $imageID): bool
+    {
+        return in_array(2, array_map('intval', array_column(self::_rows($imageID), 'newest')), true);
+    }
+    /**
      * Is a group the replication source of an image?
      *
      * @param int $groupID The storage group.
@@ -162,33 +173,33 @@ class ImageSource extends FOGBase
         return $groupID === self::sourceGroupID($imageID);
     }
     /**
-     * The images whose newest copy is in a group.
+     * The images whose replication source is a group.
      *
-     * The scanners (image size) read these as well as the images the group
-     * is primary for: a capture can land in a group that is not primary.
+     * The rule of sourceGroupID(), for every image of the group in one query:
+     * the lowest group with the newest flag, else the lowest one with the
+     * primary flag, else the lowest one.
      *
      * @param int $groupID The storage group.
      *
      * @return int[] Image ids, lowest first.
      */
-    public static function flaggedImageIDs(int $groupID): array
+    public static function sourceImageIDs(int $groupID): array
     {
         $rows = self::$DB->query(
-            'SELECT `igaImageID` AS `iid` FROM `imageGroupAssoc` '
-            . 'WHERE `igaStorageGroupID` = :group AND `igaNewest` >= 1 '
-            . 'ORDER BY `igaImageID` ASC',
+            'SELECT `a`.`igaImageID` AS `iid` FROM `imageGroupAssoc` `a` '
+            . 'WHERE `a`.`igaStorageGroupID` = :group '
+            . 'AND `a`.`igaStorageGroupID` = ('
+            . 'SELECT `b`.`igaStorageGroupID` FROM `imageGroupAssoc` `b` '
+            . 'WHERE `b`.`igaImageID` = `a`.`igaImageID` '
+            . 'ORDER BY (`b`.`igaNewest` >= 1) DESC, '
+            . '(`b`.`igaNewest` < 1 AND `b`.`igaPrimary` = 1) DESC, '
+            . '`b`.`igaStorageGroupID` ASC LIMIT 1) '
+            . 'ORDER BY `a`.`igaImageID` ASC',
             [],
             [':group' => $groupID]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        if (!is_array($rows)) {
-            return [];
-        }
-        return array_map(
-            static function ($row) {
-                return (int)$row['iid'];
-            },
-            $rows
-        );
+        // PDODB answers no rows with false.
+        return is_array($rows) ? array_map('intval', array_column($rows, 'iid')) : [];
     }
     /**
      * The states in which a capture is pending: queued, checked in and in
@@ -516,7 +527,9 @@ class ImageSource extends FOGBase
      * the flag is still on the sending group and is 1 (landed, not 2), the
      * image generation is still the one the compare saw, and no capture is
      * pending for the image. Any other state leaves the branch as the
-     * source, which is the safe side. The 1 matters: between the commit of a
+     * source, which is the safe side. Only the main server calls it: for a
+     * branch master that is a storage node, see handBackVerified(). The 1
+     * matters: between the commit of a
      * capture and the move of its upload nothing is pending and the
      * generation is unchanged, and only the 2 tells handBack() so.
      *
@@ -551,6 +564,111 @@ class ImageSource extends FOGBase
             ]
         );
         return 1 === (int)self::$DB->affectedRows();
+    }
+    /**
+     * The SQL condition "the copy of the masters of one group is verified".
+     *
+     * Every enabled master node of the group has a Verified row at the
+     * image's current generation, from a pass that ended after the newest
+     * copy landed, and no check is due on it. A group with no enabled master
+     * is not verified. The caller names the image generation table `images`
+     * and the flagged row `imageGroupAssoc`.
+     *
+     * @param string $group The column that holds the group id.
+     *
+     * @return string
+     */
+    private static function _mastersVerifiedCondition(string $group): string
+    {
+        $masters = 'SELECT 1 FROM `nfsGroupMembers` `m` ';
+        $which = 'WHERE `m`.`ngmGroupID` = ' . $group
+            . " AND `m`.`ngmIsMasterNode` = '1' AND `m`.`ngmIsEnabled` = '1'";
+        return 'EXISTS (' . $masters . $which . ') '
+            . 'AND NOT EXISTS (' . $masters . $which . ' AND NOT EXISTS ('
+            . 'SELECT 1 FROM `imageVerifications` `v` '
+            . 'WHERE `v`.`ivNodeID` = `m`.`ngmID` '
+            . 'AND `v`.`ivImageID` = `images`.`imageID` '
+            . "AND `v`.`ivState` = '" . ImageIntegrity::VERIFIED . "' "
+            . 'AND `v`.`ivGeneration` = `images`.`imageGeneration` '
+            . 'AND `v`.`ivLastSuccessGeneration` = `images`.`imageGeneration` '
+            . 'AND `v`.`ivRequested` = 0 '
+            . 'AND (`imageGroupAssoc`.`igaNewestSince` IS NULL '
+            . 'OR `v`.`ivLastSuccess` >= `imageGroupAssoc`.`igaNewestSince`)))';
+    }
+    /**
+     * Give the source back for the images whose branch copy and primary copy
+     * are both verified. The main server only.
+     *
+     * A storage node writes nothing to the database (ADR 0062), so a branch
+     * master that is a storage node cannot call handBack(). The main server
+     * decides from the verification rows instead. A generation has one
+     * manifest, and it is never replaced. Two copies that are Verified at
+     * the same generation match the same manifest, so they are equal.
+     *
+     * One conditional UPDATE for each image, with the conditions of
+     * handBack() and three more: the group is still the primary one, and the
+     * masters of both groups are verified (_mastersVerifiedCondition()). Any
+     * other state keeps the branch as the source: no Image Verify, a failed
+     * or an old result, a check that is due, or generation 0.
+     *
+     * @return string[] The names of the images handed back, by image id.
+     */
+    public static function handBackVerified(): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `imageGroupAssoc`.`igaImageID` AS `iid`, '
+            . '`imageGroupAssoc`.`igaStorageGroupID` AS `gid`, '
+            . '`images`.`imageGeneration` AS `gen`, '
+            . '`images`.`imageName` AS `name` FROM `imageGroupAssoc` '
+            . 'JOIN `images` ON `images`.`imageID` = `imageGroupAssoc`.`igaImageID` '
+            . 'WHERE `imageGroupAssoc`.`igaNewest` = 1 '
+            . 'AND `images`.`imageGeneration` > 0 '
+            . 'ORDER BY `imageGroupAssoc`.`igaImageID` ASC'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        $done = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $imageID = (int)$row['iid'];
+            $primary = self::_primary(self::_rows($imageID));
+            if ($primary < 1 || $primary === (int)$row['gid']) {
+                continue;
+            }
+            self::$DB->query(
+                'UPDATE `imageGroupAssoc` '
+                . 'JOIN `imageGroupAssoc` `hub` ON '
+                . '`hub`.`igaImageID` = `imageGroupAssoc`.`igaImageID` '
+                . 'AND `hub`.`igaStorageGroupID` = :hub '
+                . 'AND `hub`.`igaPrimary` = 1 '
+                . 'JOIN `images` ON '
+                . '`images`.`imageID` = `imageGroupAssoc`.`igaImageID` '
+                . 'SET `imageGroupAssoc`.`igaNewest` = 0, '
+                . '`imageGroupAssoc`.`igaNewestSince` = NULL '
+                . 'WHERE `imageGroupAssoc`.`igaImageID` = :image '
+                . 'AND `imageGroupAssoc`.`igaStorageGroupID` = :group '
+                . 'AND `imageGroupAssoc`.`igaNewest` = 1 '
+                . 'AND `images`.`imageGeneration` = :generation '
+                . 'AND NOT EXISTS (SELECT 1 FROM `tasks` '
+                . 'WHERE `tasks`.`taskImageID` = `images`.`imageID` AND '
+                . self::_pendingCaptureCondition() . ') '
+                . 'AND ' . self::_mastersVerifiedCondition(
+                    '`imageGroupAssoc`.`igaStorageGroupID`'
+                )
+                . ' AND ' . self::_mastersVerifiedCondition(
+                    '`hub`.`igaStorageGroupID`'
+                ),
+                [],
+                [
+                    ':hub' => $primary,
+                    ':image' => $imageID,
+                    ':group' => (int)$row['gid'],
+                    ':generation' => (int)$row['gen']
+                ]
+            );
+            if (1 === (int)self::$DB->affectedRows()) {
+                $done[$imageID] = (string)$row['name'];
+            }
+        }
+        return $done;
     }
     /**
      * The SQL condition on `imageGroupAssoc` for "the landing is stuck": the
@@ -630,11 +748,15 @@ class ImageSource extends FOGBase
         );
     }
     /**
-     * The admin confirms that the branch copy landed: 2 becomes 1.
+     * The admin confirms that the branch copy landed: 2 becomes 1, and the
+     * image gets a new generation.
      *
      * One conditional UPDATE, only while the landing is still stuck on that
      * group. The branch then hands back like any landed copy, once the
-     * primary master's copy is confirmed equal.
+     * primary master's copy is confirmed equal. A landing can be stuck
+     * because its generation was not saved. The manifest and the
+     * verifications then describe the files of before the capture, so the
+     * confirmed copy is a generation of its own.
      *
      * @param int $imageID The image.
      * @param int $groupID The group the admin saw stuck.
@@ -644,13 +766,17 @@ class ImageSource extends FOGBase
     public static function confirmLanding(int $imageID, int $groupID): bool
     {
         self::$DB->query(
-            'UPDATE `imageGroupAssoc` SET `igaNewest` = 1 '
+            'UPDATE `imageGroupAssoc` JOIN `images` ON '
+            . '`images`.`imageID` = `imageGroupAssoc`.`igaImageID` '
+            . 'SET `imageGroupAssoc`.`igaNewest` = 1, '
+            . '`images`.`imageGeneration` = `images`.`imageGeneration` + 1 '
             . 'WHERE `igaImageID` = :image AND `igaStorageGroupID` = :group '
             . 'AND ' . self::_stuckCondition(),
             [],
             [':image' => $imageID, ':group' => $groupID]
         );
-        return 1 === (int)self::$DB->affectedRows();
+        // One row of each table.
+        return 2 === (int)self::$DB->affectedRows();
     }
     /**
      * The admin drops the branch copy: the primary copy is the newest again.

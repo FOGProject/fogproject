@@ -1049,7 +1049,7 @@ class TaskManagement extends FOGPage
      * Starts a waiting multicast session with the hosts that have joined.
      *
      * The route-level permission is task.task (Authorization::SUB_OVERRIDES).
-     * The session is looked up through the site scope, and its task type is
+     * Every host of the session must be in the user's sites, and its task type is
      * checked, as BootPin::issueForSession() does. MulticastSession::startNow()
      * cancels the hosts that have not joined. Issue #2258.
      *
@@ -1063,14 +1063,9 @@ class TaskManagement extends FOGPage
             // "sessionid", not "id": on node=task the constructor reads id
             // as a Task id and 404s before this sub runs.
             $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
-            // Site scope: a session this user cannot see is one that does
-            // not exist, the same answer a PIN request gives.
-            if (!BootPin::sessionInScope($id)) {
-                throw new \Exception(
-                    _('No such multicast session.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
+            // Site scope: every host of the session must be in the user's
+            // sites, the same rule as for a PIN request.
+            BootPin::requireSession($id);
             Authorization::assertTaskType(
                 TaskType::MULTICAST,
                 'multicastsession',
@@ -1409,14 +1404,9 @@ class TaskManagement extends FOGPage
             // "sessionid", not "id": on node=task the constructor reads id
             // as a Task id and 404s before this sub runs.
             $id = (int)filter_input(INPUT_POST, 'sessionid', FILTER_VALIDATE_INT);
-            // Site scope: a session this user cannot see is one that does
-            // not exist, the same answer Start Now gives.
-            if (!BootPin::sessionInScope($id)) {
-                throw new \Exception(
-                    _('No such multicast session.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
-                );
-            }
+            // Site scope: every host of the session must be in the user's
+            // sites, the same rule as for Start Now.
+            BootPin::requireSession($id);
             $selected = filter_input(
                 INPUT_POST,
                 'hostids',
@@ -3155,7 +3145,10 @@ class TaskManagement extends FOGPage
                 $tasks = $tasks['tasks'];
                 // Every id first: one out of scope refuses the request.
                 Authorization::requirePageObjectScopeMass('task', (array)$tasks);
-                (new TaskManager())->cancel($tasks);
+                if (!(new TaskManager())->cancel($tasks)) {
+                    $serverFault = true;
+                    throw new \Exception(_('The cancel did not finish. Try again.'));
+                }
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3166,7 +3159,9 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $code = $serverFault
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [
@@ -3220,8 +3215,12 @@ class TaskManagement extends FOGPage
                     $find,
                     'taskID'
                 );
-                (new TaskManager())->cancel($tasks);
-                (new MulticastSessionManager())->cancel($mtasks);
+                if (!(new TaskManager())->cancel($tasks)
+                    || !(new MulticastSessionManager())->cancel($mtasks)
+                ) {
+                    $serverFault = true;
+                    throw new \Exception(_('The cancel did not finish. Try again.'));
+                }
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3232,7 +3231,9 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $code = $serverFault
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [
@@ -3279,7 +3280,10 @@ class TaskManagement extends FOGPage
                     'host',
                     Route::rowHostIDs('snapintask', (array)$tasks)
                 );
-                (new SnapinTaskManager())->cancel($tasks);
+                if (!(new SnapinTaskManager())->cancel($tasks)) {
+                    $serverFault = true;
+                    throw new \Exception(_('The cancel did not finish. Try again.'));
+                }
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3290,7 +3294,9 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $code = $serverFault
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [

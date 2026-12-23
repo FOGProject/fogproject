@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Boot\UbootTftpSync;
 use FOG\Items\SnapinJob;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
@@ -96,11 +97,6 @@ class SnapinJobManager extends FOGManagerController
         if (!count($toCancel ?: [])) {
             return true;
         }
-        $this->update(
-            ['id' => $toCancel],
-            '',
-            ['stateID' => $canceled]
-        );
         // A host sitting on a snapin-ONLY task has nothing left to do once its
         // job is canceled, so the task goes with it. SnapinTaskManager already
         // does this on the path where tasks exist; mirrored here for the path
@@ -134,18 +130,18 @@ class SnapinJobManager extends FOGManagerController
                 $hostTasks[] = $Task->get('id');
             }
         }
-        if (count($hostTasks ?: [])) {
-            (new TaskManager())
-                ->update(
-                    ['id' => $hostTasks],
-                    '',
-                    [
-                        'stateID' => $canceled,
-                        'stateChangedTime' => self::niceDate()
-                            ->format('Y-m-d H:i:s')
-                    ]
-                );
+        // Before the jobs, so that a job stays open while its task could not
+        // be canceled (#3409).
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($hostTasks, $fileHosts)) {
+            return false;
         }
-        return true;
+        $saved = $this->update(
+            ['id' => $toCancel],
+            '',
+            ['stateID' => $canceled]
+        );
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
 }

@@ -613,7 +613,7 @@ $t->check(
     && [] === Route::exportHeaders(false)
     && false !== strpos(
         fogRouteSource(),
-        'foreach (self::exportHeaders($truncated) as $line)'
+        'foreach (self::exportHeaders($export[\'truncated\']) as $line)'
     )
 );
 // The importer ignores the key: the same answer with and without it.

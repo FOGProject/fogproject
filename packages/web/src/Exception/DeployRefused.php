@@ -16,13 +16,12 @@ declare(strict_types=1);
 namespace FOG\Exception;
 
 /**
- * The error a deploy throws under the policy Require Verified (#2429).
+ * A deploy refusal due to policy or an ineligible archived selection.
  *
  * FOG\Util\DeployPolicy throws it when the image has no verified copy on the
- * node a deploy would use. A separate class lets a boot menu show the reason
- * to the person at the machine, where it would otherwise show a generic
- * failure. A caller that does not know the class sees an ordinary Exception
- * with the same message.
+ * node a deploy would use. Archived task admission also uses it for a
+ * known validation failure. The type lets callers distinguish a refusal
+ * from a failure while reading or writing server state.
  *
  * @category DeployRefused
  * @package  FOGProject

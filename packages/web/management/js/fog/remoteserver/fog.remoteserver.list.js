@@ -130,6 +130,29 @@
     return '<p class="text-muted">' + parts.join(' &middot; ') + '</p>';
   }
 
+  function settingsTabs(s, overview) {
+    if (!s.canCompareSettings) {
+      return overview;
+    }
+    var prefix = 'remoteserver-' + e(s.id);
+    return '<div class="nav nav-tabs mb-3" role="tablist">'
+      + '<button type="button" class="nav-link active" role="tab" data-bs-toggle="tab"'
+      + ' id="' + prefix + '-overview-tab" data-bs-target="#' + prefix + '-overview"'
+      + ' aria-controls="' + prefix + '-overview" aria-selected="true">' + e(t('settings-overview')) + '</button>'
+      + '<button type="button" class="nav-link" role="tab" data-bs-toggle="tab"'
+      + ' id="' + prefix + '-settings-tab" data-bs-target="#' + prefix + '-settings"'
+      + ' aria-controls="' + prefix + '-settings" aria-selected="false">' + e(t('settings-tab')) + '</button></div>'
+      + '<div class="tab-content">'
+      + '<div class="tab-pane active" role="tabpanel" aria-labelledby="' + prefix + '-overview-tab"'
+      + ' id="' + prefix + '-overview">' + overview + '</div>'
+      + '<div class="tab-pane remoteserver-settings" role="tabpanel"'
+      + ' aria-labelledby="' + prefix + '-settings-tab" id="' + prefix + '-settings">'
+      + '<button type="button" class="btn btn-secondary remoteserver-settings-compare">'
+      + e(t('settings-compare')) + '</button>'
+      + '<div class="remoteserver-settings-message mt-2" role="status"></div>'
+      + '<div class="remoteserver-settings-preview"></div></div></div>';
+  }
+
   function draw(servers) {
     var html = '';
     if (!servers.length) {
@@ -143,18 +166,106 @@
         + '" data-enabled="' + e(s.enabled) + '" data-peer-pull="' + e(s.peerApprovalPull)
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
-        + '<div class="card-body">' + status(s) + '<ul class="list-unstyled remoteserver-test"></ul>'
-        + stateSection(s) + '</div>'
+        + '<div class="card-body">' + settingsTabs(s,
+          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s))
+        + '</div>'
         + '<div class="card-footer">'
         + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
+        + (s.canPullFirmware
+          ? '<button class="btn btn-secondary float-end me-2 remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
+          : '')
         + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
         + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
     root.html(html);
   }
+
+  function settingValue(value) {
+    if (value === null) {
+      return '&mdash;';
+    }
+    return value === '' ? '<em>' + e(t('settings-empty')) + '</em>' : e(value);
+  }
+
+  root.on('shown.bs.tab', '.nav-link[data-bs-toggle="tab"]', function() {
+    var card = $(this).closest('.remoteserver-card');
+    card.find('.card-footer').toggleClass('d-none', $(this).attr('aria-controls') === card.find('.remoteserver-settings').attr('id'));
+  });
+
+  function drawSettings(panel, response) {
+    var html = '<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr>'
+      + '<th scope="col">' + (response.canApply ? e(t('settings-pick')) : '') + '</th>'
+      + '<th scope="col">' + e(t('settings-setting')) + '</th>'
+      + '<th scope="col">' + e(t('settings-local')) + '</th>'
+      + '<th scope="col">' + e(t('settings-source')) + '</th>'
+      + '<th scope="col">' + e(t('settings-status')) + '</th></tr></thead><tbody>';
+    $.each(response.rows, function(i, row) {
+      html += '<tr data-key="' + e(row.key) + '"><td>'
+        + (response.canApply && row.selectable
+          ? '<input type="checkbox" class="form-check-input" aria-label="'
+            + e(t('settings-pick') + ' ' + row.key) + '" value="' + e(row.key) + '">'
+          : '')
+        + '</td><th scope="row"><code>' + e(row.key) + '</code>'
+        + (row.description ? '<small class="d-block fw-normal">' + e(row.description) + '</small>' : '')
+        + '</th><td>' + settingValue(row.local) + '</td><td>' + settingValue(row.source)
+        + '</td><td class="remoteserver-settings-status">' + e(row.status) + '</td></tr>';
+    });
+    html += '</tbody></table></div>';
+    if (response.canApply) {
+      html += '<div class="clearfix"><button type="button" disabled'
+        + ' class="btn btn-primary float-end remoteserver-settings-apply">'
+        + e(t('settings-apply')) + '</button></div>';
+    }
+    panel.data('preview', response.preview).find('.remoteserver-settings-preview').html(html);
+  }
+
+  root.on('click', '.remoteserver-settings-compare', function() {
+    var button = $(this).prop('disabled', true),
+      panel = button.closest('.remoteserver-settings'),
+      id = button.closest('.remoteserver-card').data('id');
+    panel.find('.remoteserver-settings-preview, .remoteserver-settings-message').empty();
+    get('compareSharedSettings&id=' + encodeURIComponent(id), function(err, response) {
+      button.prop('disabled', false);
+      if (err) {
+        panel.find('.remoteserver-settings-message').text(response && response.error);
+        return;
+      }
+      drawSettings(panel, response);
+    });
+  });
+
+  root.on('change', '.remoteserver-settings input[type="checkbox"]', function() {
+    var panel = $(this).closest('.remoteserver-settings');
+    panel.find('.remoteserver-settings-apply').prop('disabled', !panel.find('input:checked').length);
+  });
+
+  root.on('click', '.remoteserver-settings-apply', function() {
+    var button = $(this).prop('disabled', true),
+      panel = button.closest('.remoteserver-settings'),
+      compare = panel.find('.remoteserver-settings-compare').prop('disabled', true),
+      keys = panel.find('input:checked').map(function() { return this.value; }).get();
+    panel.find('input').prop('disabled', true);
+    post('applySharedSettings', {
+      id: button.closest('.remoteserver-card').data('id'),
+      preview: panel.data('preview'),
+      keys: keys
+    }, function(err, response) {
+      compare.prop('disabled', false);
+      if (!response) {
+        return;
+      }
+      panel.find('.remoteserver-settings-message').text(err ? response.error : response.msg);
+      panel.find('tbody tr').each(function() {
+        var result = (response.results || {})[$(this).attr('data-key')];
+        if (typeof result === 'string') {
+          $(this).find('.remoteserver-settings-status').text(result);
+        }
+      });
+    });
+  });
 
   function imageRow(s, img) {
     var link = img.link, cells = '', actions = '';
@@ -252,6 +363,13 @@
       if (!err) {
         reloadCards();
       }
+    });
+  });
+
+  root.on('click', '.remoteserver-pull-firmware', function() {
+    var button = $(this).prop('disabled', true);
+    post('pullfirmware', {id: button.closest('.remoteserver-card').data('id')}, function() {
+      button.prop('disabled', false);
     });
   });
 

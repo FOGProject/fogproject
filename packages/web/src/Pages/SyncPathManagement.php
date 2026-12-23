@@ -36,7 +36,7 @@ use FOG\Util\SyncPathRules;
  * The two built-in items come from schema steps. The page shows their name
  * and path read-only and offers no delete. An administrator can also create
  * an item, and rename, re-path and delete it (#2336). SyncPath::save() checks
- * the name and the path, and SyncPath::destroy() refuses a built-in item.
+ * the name and the path, and Route::deletemass() refuses a built-in item.
  * Delete removes the row only: no file on a node is removed.
  *
  * syncpath.* equals admin: the primary group decides whose root-run scripts
@@ -61,9 +61,9 @@ class SyncPathManagement extends FOGPage
      */
     public $node = 'syncpath';
     /**
-     * This grid does not select. Delete selected stays refused, because
-     * Route::deletemass() skips SyncPath::destroy(). An item is created from
-     * the menu and deleted from its own page.
+     * This grid does not select, and Delete selected stays refused. An item
+     * is created from the menu and deleted from its own page.
+     * Route::deletemass() refuses a built-in item as well (#3158).
      *
      * @var bool
      */
@@ -272,9 +272,9 @@ class SyncPathManagement extends FOGPage
      * permission of the snapin list. requirePagePermission() refuses the
      * way every page refuses (403 JSON) and writes the audit row.
      *
-     * The Primary column shows the stored primary flag, which is what the
-     * service copies from (it asks getPrimaryGroup()/isPrimary() per group).
-     * A snapin with groups and no flag shows None. The table is read
+     * The Primary column shows the stored primary flag. A snapin with groups
+     * and no flag shows None: the service copies it from the lowest group,
+     * and the main server sets that flag on its next pass. The table is read
      * directly because Snapin::getStorageGroup() writes a row when a snapin
      * has none, and a list must not write.
      *
@@ -619,15 +619,16 @@ class SyncPathManagement extends FOGPage
     }
     /**
      * Deletes an item that an administrator added, and refuses a built-in
-     * item. FOGPage::delete() calls SyncPath::destroy(), which removes the
-     * row and its storage group rows, and no file on any node.
+     * item. FOGPage::delete() calls SyncPath::destroy(), which deletes
+     * through Route::deletemass(): the row and its storage group rows, and
+     * no file on any node.
      *
      * @return void
      */
     public function delete()
     {
-        // Duplicates SyncPath::destroy()'s guard so a built-in item gets a
-        // 405, as deletemulti does, and not the 400 of a failed destroy().
+        // Duplicates Route::deletemass()'s guard so a built-in item gets a
+        // 405, as deletemulti does, and not the 400 of a refused destroy().
         if ($this->obj->isBuiltIn()) {
             self::_refuseDelete(
                 _('A built-in sync item cannot be deleted.')
@@ -636,8 +637,8 @@ class SyncPathManagement extends FOGPage
         parent::delete();
     }
     /**
-     * Refuses a mass delete: Route::deletemass() skips SyncPath::destroy(),
-     * so it would remove a built-in item too.
+     * Refuses a mass delete. Route::deletemass() refuses a built-in item
+     * (#3158); this page keeps the mass delete off as it was.
      *
      * @return void
      */
@@ -1581,6 +1582,16 @@ class SyncPathManagement extends FOGPage
         foreach (self::_overviewQuery($sql) as $row) {
             $out[(int)$row['item']][(int)$row['grp']]
                 = '1' === (string)$row['prim'];
+        }
+        if ('snapin' === $kind) {
+            // With no flag the lowest group is the primary one, as
+            // Snapin::getPrimaryGroup() answers. A sync path has no default.
+            foreach ($out as &$groups) {
+                if (!in_array(true, $groups, true)) {
+                    $groups[min(array_keys($groups))] = true;
+                }
+            }
+            unset($groups);
         }
 
         return $out;

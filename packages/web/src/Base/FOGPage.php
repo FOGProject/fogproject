@@ -25,17 +25,18 @@ use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\PxeMenuPassword;
+use FOG\Items\RecycleBin;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Items\SyncPath;
 use FOG\Items\User;
-use FOG\Managers\FileDeleteQueueManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Router\RouteEntityDelete;
 use FOG\Util\PasswordPolicy;
 
 /**
@@ -1668,13 +1669,44 @@ abstract class FOGPage extends FOGBase
     }
 
     /**
+     * The title of this node's list page: the label of its list entry in the
+     * menu. That is a whole phrase, which a plugin sets for its own nodes
+     * with SUB_MENULINK_DATA. Never the class name with an `s`, which gave
+     * "All Oidcs" and "All Softwares".
+     *
+     * @return string
+     */
+    private function _listTitle()
+    {
+        if ('ipxe' === $this->node) {
+            return _('All Boot Menu Items');
+        }
+        return $this->_menuLabel('list') ?? (string)$this->name;
+    }
+
+    /**
+     * The label this node's menu gives one of its entries, whether or not
+     * the menu shows that entry to this user.
+     *
+     * @param string $sub the entry: list, export or import
+     *
+     * @return string|null null when the node has no such entry
+     */
+    private function _menuLabel($sub)
+    {
+        return self::_buildSubMenuItems($this->node, true)[$sub] ?? null;
+    }
+
+    /**
      * Creates the sub menu items.
      *
      * @param string $refNode The node to "append"
+     * @param bool   $all     Every entry, before the ones this user cannot
+     *                        open are dropped. For page titles, not links.
      *
      * @return array
      */
-    private static function _buildSubMenuItems($refNode = '')
+    private static function _buildSubMenuItems($refNode = '', $all = false)
     {
         $node = strtolower($refNode);
         $refNode = ucfirst($refNode);
@@ -1914,6 +1946,10 @@ abstract class FOGPage extends FOGBase
             ]
         );
 
+        if ($all) {
+            return $menu;
+        }
+
         // A node the registry knows, that declares no `create` action, has
         // nothing to create -- so it must not advertise one.
         //
@@ -2072,11 +2108,7 @@ abstract class FOGPage extends FOGBase
                 echo self::stripGridPayload($data);
                 exit;
             }
-            if ($node == 'ipxe') {
-                $this->title = _('All Boot Menu Items');
-            } else {
-                $this->title = sprintf(_('All %s'), $this->childClass . 's');
-            }
+            $this->title = $this->_listTitle();
             $this->indexDivDisplay();
         } else {
             $vals = function ($value, $key) {
@@ -2862,6 +2894,18 @@ abstract class FOGPage extends FOGBase
                                 'btn btn-secondary'
                             );
                         }
+                    }
+                    // The permission that a post of the form needs, from the
+                    // resolver that the server check uses.
+                    if (method_exists($this, 'addModal')
+                        && Authorization::can(
+                            Authorization::resolvePagePermission(
+                                $node,
+                                'add',
+                                true
+                            )
+                        )
+                    ) {
                         $actionbox .= self::makeButton(
                             'createnew',
                             _('Add'),
@@ -2943,7 +2987,12 @@ abstract class FOGPage extends FOGBase
                         _('Confirm delete'),
                         // Confirmation, not a password: the confirm button
                         // names how many items go, and that is the check.
-                        '<p>' . _('This cannot be undone.') . '</p>'
+                        // A type Recently Deleted keeps can be restored (#3158).
+                        '<p>' . (
+                            isset(RecycleBin::types()[$node])
+                                ? _('The selected items go to Recently Deleted. You can restore them from there.')
+                                : _('This cannot be undone.')
+                        ) . '</p>'
                         . (
                             in_array($node, ['snapin', 'image', 'group']) ?
                             self::makeLabel(
@@ -2970,7 +3019,7 @@ abstract class FOGPage extends FOGBase
                                 . ' '
                                 . (
                                     in_array($node, ['snapin', 'image']) ?
-                                    _('Remove associated files') :
+                                    _('Remove associated files when they leave Recently Deleted') :
                                     _('Delete associated hosts')
                                 )
                             ) :
@@ -3275,57 +3324,13 @@ abstract class FOGPage extends FOGBase
         $serverFault = false;
         try {
             $where = ['id' => $remitems];
-            if ($andfiles && in_array($this->childClass, ['Snapin', 'Image', 'snapin', 'image'])) {
-                switch ($this->childClass) {
-                    case 'Snapin':
-                    case 'snapin':
-                        $groupassoc = 'snapingroupassociation';
-                        $pathKey = 'file';
-                        break;
-                    case 'Image':
-                    case 'image':
-                        $groupassoc = 'imageassociation';
-                        $pathKey = 'path';
-                        break;
-                }
-                $insert_fields = [
-                    'path',
-                    'pathtype',
-                    'createdTime',
-                    'stateID',
-                    'createdBy',
-                    'storagegroupID'
-                ];
-                $insert_values = [];
-                $items = Route::getList(
-                    $this->childClass,
-                    $where
-                );
-                foreach ($items as $item) {
-                    $storagegroups[$item->$pathKey] = Route::getIds(
-                        $groupassoc,
-                        [strtolower($this->childClass).'ID' => $item->id],
-                        'storagegroupID'
-                    );
-                }
-                foreach ($storagegroups as $pathItem => $storagegroupIDs) {
-                    foreach ($storagegroupIDs as $storagegroupID) {
-                        $insert_values[] = [
-                            $pathItem,
-                            $this->childClass,
-                            self::storageNow(),
-                            self::getQueuedState(),
-                            self::$FOGUser->get('name'),
-                            $storagegroupID
-                        ];
-                    }
-                }
-                (new FileDeleteQueueManager())
-                    ->insertBatch(
-                        $insert_fields,
-                        $insert_values
-                    );
-            }
+            // A protected image or snapin is refused before any write.
+            // deletemass() judges the ids it locks again.
+            RouteEntityDelete::assertNoneProtected($this->childClass, (array)$remitems);
+            // The files of an image or snapin are queued by the delete
+            // itself, in its transaction, and held by the Recently Deleted
+            // entry until it is purged or ages out (#3158).
+            $andfiles = $andfiles && in_array(strtolower($this->childClass), ['snapin', 'image'], true);
             // "And hosts" on a group delete: collect the members before the
             // groups go, since deleting a group drops its membership rows.
             // Same scope rule as deletePost() (#2384): targetHostIDs().
@@ -3341,7 +3346,15 @@ abstract class FOGPage extends FOGBase
                 $ids = array_values(array_unique($targets));
                 $this->_deleteHostsByID($ids, $serverFault, (array)$remitems);
             }
-            Route::deletemass($this->childClass, $where);
+            $childClass = $this->childClass;
+            $delete = static function () use ($childClass, $where) {
+                Route::deletemass($childClass, $where);
+            };
+            if ($andfiles) {
+                RouteEntityDelete::withFileDelete($delete);
+            } else {
+                $delete();
+            }
             $msg = json_encode(
                 [
                     'msg' => _('Successfully deleted'),
@@ -4306,7 +4319,7 @@ abstract class FOGPage extends FOGBase
                     self::fogNoField()
                 )
                 . ' '
-                . _('Remove file data')
+                . _('Remove file data when it leaves Recently Deleted')
             );
         } elseif ($this->obj instanceof SyncPath) {
             // Deleting a sync item removes the row only (#2336).
@@ -4963,17 +4976,21 @@ abstract class FOGPage extends FOGBase
                     );
                 }
             }
+            $andFile = false;
             if ($this->obj instanceof Image || $this->obj instanceof Snapin) {
                 // == 1, for the reason given on andHosts above. This one
                 // queues the image or snapin file for deletion, so reading
                 // an explicit 0 as yes destroys data the operator kept.
-                if (isset($_POST['andFile']) && $_POST['andFile'] == 1) {
-                    if (!$this->obj->deleteFile()) {
-                        throw new \Exception(_('Unable to delete file data'));
-                    }
-                }
+                $andFile = isset($_POST['andFile']) && $_POST['andFile'] == 1;
             }
-            if (!$this->obj->destroy()) {
+            $obj = $this->obj;
+            $destroy = static function () use ($obj) {
+                return $obj->destroy();
+            };
+            // The delete queues the files in its transaction, held by the
+            // Recently Deleted entry (#3158).
+            $destroyed = $andFile ? RouteEntityDelete::withFileDelete($destroy) : $destroy();
+            if (!$destroyed) {
                 $serverFault = true;
                 throw new \Exception(
                     _('Failed to remove')
@@ -5041,17 +5058,14 @@ abstract class FOGPage extends FOGBase
         (new WakeOnLan(implode('|', $macs)))->send();
     }
     /**
-     * The title of the import page. A page with its own noun overrides it.
+     * The title of the import page: the label of its menu entry. A page with
+     * its own noun overrides it.
      *
      * @return string
      */
     protected function importTitle(): string
     {
-        return _('Import')
-            . ' '
-            . $this->childClass
-            . ' '
-            . _('List');
+        return $this->_menuLabel('import') ?? _('Import Items');
     }
     /**
      * Whether the import page offers the "First row is a header" box.
@@ -5345,8 +5359,8 @@ abstract class FOGPage extends FOGBase
                     'storagegroups' => [
                         'class' => 'StorageGroup',
                         'namefield' => 'name',
-                        'get' => 'storagegroups',
-                        'apply' => 'addGroup',
+                        'get' => [self::class, 'exportStorageGroupNames'],
+                        'apply' => [self::class, 'importStorageGroups'],
                     ],
                 ];
                 break;
@@ -6404,6 +6418,63 @@ abstract class FOGPage extends FOGBase
         return $fh;
     }
     /**
+     * The association that holds the storage groups of an image or a snapin.
+     *
+     * @param object $Item the item
+     *
+     * @return array [route class, item id field]; '' twice for another class
+     */
+    private static function _storageGroupAssoc($Item): array
+    {
+        if ($Item instanceof Image) {
+            return ['imageassociation', 'imageID'];
+        }
+        if ($Item instanceof Snapin) {
+            return ['snapingroupassociation', 'snapinID'];
+        }
+        return ['', ''];
+    }
+    /**
+     * The storage group names of an image or a snapin for its export cell,
+     * the primary group first (the lowest when none has the flag).
+     * importStorageGroups() reads that order.
+     *
+     * @param object $Item the item
+     *
+     * @return array
+     */
+    public static function exportStorageGroupNames($Item): array
+    {
+        list($assoc, $key) = self::_storageGroupAssoc($Item);
+        $ids = (array)$Item->get('storagegroups');
+        $primary = Route::getIds(
+            $assoc,
+            [$key => $Item->get('id'), 'primary' => 1],
+            'storagegroupID'
+        ) ?: [self::minId($ids)];
+        return self::associationIdsToNames(
+            'StorageGroup',
+            'name',
+            array_unique(array_merge(array_intersect($primary, $ids), $ids))
+        );
+    }
+    /**
+     * Puts an imported image or snapin in the storage groups its row names.
+     *
+     * The first group becomes the primary, the group that replication copies
+     * from. The caller saves the item, which adds the others.
+     *
+     * @param object $Item the saved, imported item
+     * @param array  $ids  the group ids, in the order of the row
+     *
+     * @return void
+     */
+    public static function importStorageGroups($Item, array $ids)
+    {
+        $Item::setPrimaryGroup($ids[0], $Item->get('id'));
+        $Item->addGroup($ids);
+    }
+    /**
      * Gives an imported image or snapin with no storage group this server's
      * default group, as its primary.
      *
@@ -6422,13 +6493,8 @@ abstract class FOGPage extends FOGBase
      */
     protected static function importDefaultStorageGroup($Item): string
     {
-        if ($Item instanceof Image) {
-            $assoc = 'imageassociation';
-            $key = 'imageID';
-        } elseif ($Item instanceof Snapin) {
-            $assoc = 'snapingroupassociation';
-            $key = 'snapinID';
-        } else {
+        list($assoc, $key) = self::_storageGroupAssoc($Item);
+        if ('' === $assoc) {
             return '';
         }
         $id = $Item->get('id');
@@ -6923,12 +6989,12 @@ abstract class FOGPage extends FOGBase
                                 Snapin::parseRerunLimit($rowVals[$lc])
                             );
                         } elseif ($Item instanceof Image
-                            && 'engine' === $field
+                            && in_array($field, ['engine', 'wimCompress'], true)
                             && '' === trim((string)$rowVals[$lc])
                         ) {
-                            // A file from before the engine column, or a
-                            // blank cell: the image keeps the default
-                            // (partclone). Setting '' would fail the row in
+                            // A file from before the column, or a blank
+                            // cell: the image keeps the default (partclone,
+                            // max). Setting '' would fail the row in
                             // Image::save().
                             continue;
                         } else {
@@ -9186,16 +9252,19 @@ abstract class FOGPage extends FOGBase
             $this->attributes[] = [];
         }
 
-        // iPXE is the one node whose class name (PXEMenuOptions) is not its
-        // node name, so it would read "Export Pxemenuoptionss".
-        $this->title = 'PXEMenuOptions' == $this->childClass ?
-            _('Export iPXE Menu Items') :
+        $this->title = $this->_menuLabel('export') ?? _('Export Items');
+        // The Excel button names its file after the page title. Keep the
+        // name it had before the title came from the menu.
+        $fileTitle = 'PXEMenuOptions' == $this->childClass ?
+            $this->title :
             sprintf(
                 _('Export %s'),
                 ucfirst(strtolower($this->childClass)) . 's'
             );
 
-        echo '<div class="card">';
+        echo '<div class="card" data-export-file="'
+            . \Initiator::e($fileTitle)
+            . '">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
         echo $this->title;

@@ -15,6 +15,7 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\RecycleBin;
+use FOG\Items\RecyclePolicy;
 
 /**
  * Lists and manages authorized recycle bin entries.
@@ -26,6 +27,9 @@ class RecycleBinManagement extends FOGPage
 
     /** The grid supplies its own actions, so omit the generic delete button. */
     public $selectable = false;
+
+    /** The filter value of the entries whose type FOG no longer has. */
+    const UNAVAILABLE = '_unavailable';
 
     /**
      * Initializes the Recently Deleted page.
@@ -53,11 +57,22 @@ class RecycleBinManagement extends FOGPage
         ];
         $this->attributes = array_fill(0, count($this->headerData), []);
         $options = '<option value="">' . _('All types') . '</option>';
+        // One option per type the user may view, by name.
+        $labels = [];
         foreach (RecycleBin::types() as $type => $entry) {
             if (Authorization::can($entry['node'] . '.view')) {
-                $options .= '<option value="' . \Initiator::e($type) . '">'
-                    . \Initiator::e($entry['label']) . '</option>';
+                $labels[$type] = $entry['label'];
             }
+        }
+        natcasesort($labels);
+        foreach ($labels as $type => $label) {
+            $options .= '<option value="' . \Initiator::e($type) . '">'
+                . \Initiator::e($label) . '</option>';
+        }
+        // The entries of a removed plugin are for an administrator only.
+        if (Authorization::can('*')) {
+            $options .= '<option value="' . self::UNAVAILABLE . '">'
+                . _('Unavailable types') . '</option>';
         }
         $filter = '<label for="recycleBinType">' . _('Object type') . '</label>'
             . ' <select id="recycleBinType" class="form-select form-select-sm w-auto d-inline-block">'
@@ -122,14 +137,25 @@ class RecycleBinManagement extends FOGPage
                 if ('' !== $filter && $type !== $filter) {
                     continue;
                 }
-                $restore = Authorization::can($entry['node'] . '.create');
                 $purge = Authorization::can($entry['node'] . '.delete');
                 foreach (RecycleBin::listObjects($type) as $row) {
+                    // The restore checks this permission. It is '*' for a
+                    // user, a role, a user group or a site (D3). It is also
+                    // '*' for a plugin copy with a role or user group mapping.
+                    $restore = Authorization::can($row['restorePermission']);
+                    unset($row['restorePermission']);
                     $rows[] = $row + [
                         'node' => $entry['node'],
                         'restore' => $restore,
                         'purge' => $purge
                     ];
+                }
+            }
+            // A removed plugin's entries: '*' may purge them, nobody can
+            // restore them until the plugin is back.
+            if ('' === $filter || self::UNAVAILABLE === $filter) {
+                foreach (RecycleBin::listUnavailable() as $row) {
+                    $rows[] = $row + ['node' => '*', 'restore' => false, 'purge' => true];
                 }
             }
         } catch (\Exception $e) {
@@ -236,11 +262,210 @@ class RecycleBinManagement extends FOGPage
         foreach ($report['skipped'] as $item) {
             $format = $skippedText[$item['type']][$item['reason']]
                 ?? null;
+            if (!$format && 'parent' === $item['reason']) {
+                $skipped[] = sprintf(
+                    _('A saved %1$s row (#%2$d) was not restored: the row it belongs to was not restored.'),
+                    $item['type'],
+                    $item['id']
+                );
+                continue;
+            }
             $skipped[] = $format
                 ? sprintf($format, $item['id'])
                 : sprintf(_('The %1$s dependency #%2$d was unavailable.'), $item['type'], $item['id']);
         }
-        $omitted = array_sum((array)($report['omitted'] ?? []));
+        // The generic engine (#3158): parents it cleared, rows it could not
+        // keep, and surviving rows it pointed back (D10).
+        foreach ((array)($report['nulled'] ?? []) as $item) {
+            $skipped[] = sprintf(
+                _('The %1$s #%2$d it named no longer exists or is outside your scope, so that field is now empty.'),
+                $item['type'],
+                $item['id']
+            );
+        }
+        $unrestorable = array_sum((array)($report['unrestorable'] ?? []));
+        if ($unrestorable) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d related row was not kept, because no declared key ties it to the item.',
+                    '%d related rows were not kept, because no declared key ties them to the item.',
+                    $unrestorable
+                ),
+                $unrestorable
+            );
+        }
+        $repointed = (int)($report['repointed'] ?? 0);
+        if ($repointed) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d row that named the item now names it again.',
+                    '%d rows that named the item now name it again.',
+                    $repointed
+                ),
+                $repointed
+            );
+        }
+        $notRepointed = (int)($report['notRepointed'] ?? 0);
+        if ($notRepointed) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d row that named the item was left as it is: it changed since, or it is outside your scope.',
+                    '%d rows that named the item were left as they are: they changed since, or they are outside your scope.',
+                    $notRepointed
+                ),
+                $notRepointed
+            );
+        }
+        // A registration profile makes its boot menu entry again (#3158).
+        if (!empty($report['remade'])) {
+            $skipped[] = _(
+                'The boot menu entry was made again, after Quick Registration. '
+                . 'Changes made by hand to the old entry, and its password and networks, are not kept.'
+            );
+        }
+        // An image or a snapin (#3158): the files it held, and the work its
+        // delete canceled, which a restore does not bring back.
+        $filesKept = (int)($report['filesKept'] ?? 0);
+        if ($filesKept) {
+            $skipped[] = _('FOG kept its files and canceled the file delete queued with it.');
+        }
+        $canceledText = [
+            'image' => _('Tasks and boot PINs that the delete canceled stay canceled.'),
+            'snapin' => _('Snapin tasks and jobs that the delete canceled stay canceled.')
+        ];
+        if (isset($canceledText[$report['canceledWork'] ?? ''])) {
+            $skipped[] = $canceledText[$report['canceledWork']];
+        }
+        // A user (#3158 unit 5b, D8): turned off, with no way in. One
+        // sentence per type, as for the yielded flag below.
+        // The sign-in sentence is left out when a sign-in ID did not come
+        // back: the notes below say why.
+        $noSignIn = array_sum(array_diff_key((array)($report['links'] ?? []), ['linked' => 0]))
+            + array_sum(array_intersect_key((array)($report['omitted'] ?? []), RecyclePolicy::IDENTITY_LINKS));
+        $externalText = $noSignIn
+            ? _('The user is restored and turned off, with no API token. Turn on Enabled on the General tab.')
+            : _(
+                'The user is restored and turned off, with no API token. '
+                . 'They sign in through their OIDC provider or LDAP server, as before. '
+                . 'Turn on Enabled on the General tab.'
+            );
+        $restoredAsText = [
+            'user' => !empty($report['external'])
+                ? $externalText
+                : _(
+                    'The user is restored and turned off, with no password and no API token. '
+                    . 'Set a new password, then turn on Enabled on the General tab.'
+                )
+        ];
+        if (!empty($report['restoredAs']) && isset($restoredAsText[$report['type'] ?? ''])) {
+            $skipped[] = $restoredAsText[$report['type']];
+        }
+        // A flag another row holds now stays with it (D6).
+        $yieldedText = [
+            'storagenode' => _('It is restored as a normal node, because its storage group has another master node now.'),
+            'site' => _('It is restored without the catch-all flag, because another site is the catch-all now.')
+        ];
+        if (!empty($report['yielded']) && isset($yieldedText[$report['type'] ?? ''])) {
+            $skipped[] = $yieldedText[$report['type']];
+        }
+        // The rows a snapshot never keeps: the sign-in credentials, the
+        // webhook endpoints (D7), and the runtime rows.
+        $omittedRows = (array)($report['omitted'] ?? []);
+        $hooks = (int)($omittedRows['webhookEndpoints'] ?? 0);
+        unset($omittedRows['webhookEndpoints']);
+        $credentials = array_sum(array_intersect_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES)));
+        if ($credentials) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins and boot PINs are not restored.',
+                    '%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins and boot PINs are not restored.',
+                    $credentials
+                ),
+                $credentials
+            );
+        }
+        if ($hooks) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d webhook endpoint of the user was not kept. Create it again.',
+                    '%d webhook endpoints of the user were not kept. Create them again.',
+                    $hooks
+                ),
+                $hooks
+            );
+        }
+        // The links in a copy from before FOG kept them, or of a provider
+        // with more accounts than an entry can hold.
+        $unkept = array_sum(array_intersect_key($omittedRows, RecyclePolicy::IDENTITY_LINKS))
+            + (int)($report['links']['unkept'] ?? 0);
+        if ($unkept) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was not in the saved copy, so its account cannot sign in through that OIDC provider or LDAP server.',
+                    '%d sign-in IDs were not in the saved copy, so their accounts cannot sign in through that OIDC provider or LDAP server.',
+                    $unkept
+                ),
+                $unkept
+            );
+        }
+        $noProvider = (int)($report['links']['provider'] ?? 0);
+        if ($noProvider) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was left out: its OIDC provider or LDAP server is gone, or is not the same one now.',
+                    '%d sign-in IDs were left out: their OIDC provider or LDAP server is gone, or is not the same one now.',
+                    $noProvider
+                ),
+                $noProvider
+            );
+        }
+        $noAccount = (int)($report['links']['account'] ?? 0);
+        if ($noAccount) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was left out: its account is gone, or is not the same one now.',
+                    '%d sign-in IDs were left out: their accounts are gone, or are not the same ones now.',
+                    $noAccount
+                ),
+                $noAccount
+            );
+        }
+        $linked = (int)($report['links']['linked'] ?? 0);
+        if ($linked) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was left out: its account already has one for that OIDC provider or LDAP server.',
+                    '%d sign-in IDs were left out: their accounts already have one for that OIDC provider or LDAP server.',
+                    $linked
+                ),
+                $linked
+            );
+        }
+        $moved = (int)($report['links']['moved'] ?? 0);
+        if ($moved) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID is not back yet: its account, or its OIDC provider or LDAP server, is still in Recently Deleted. It comes back when you restore that too.',
+                    '%d sign-in IDs are not back yet: their accounts, or their OIDC provider or LDAP server, are still in Recently Deleted. They come back when you restore those too.',
+                    $moved
+                ),
+                $moved
+            );
+        }
+        $taken = (int)($report['links']['taken'] ?? 0);
+        if ($taken) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d sign-in ID was left out: it belongs to another account now.',
+                    '%d sign-in IDs were left out: they belong to other accounts now.',
+                    $taken
+                ),
+                $taken
+            );
+        }
+        $omitted = array_sum(
+            array_diff_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES), RecyclePolicy::IDENTITY_LINKS)
+        );
         if ($omitted) {
             $skipped[] = sprintf(
                 ngettext('%d runtime row was left out.', '%d runtime rows were left out.', $omitted),

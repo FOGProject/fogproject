@@ -17,6 +17,7 @@ use FOG\Boot\FosTlsPin;
 use FOG\Items\RemoteImage;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
+use FOG\Net\FirmwareCache;
 use FOG\Router\Route;
 use FOG\Util\RemoteSecret;
 use FOG\Webhook\UrlGuard;
@@ -46,6 +47,12 @@ use FOG\Webhook\UrlGuard;
  */
 class RemotePull extends FOGBase
 {
+    /**
+     * The peer's firmware cache export: the manifest, or one file.
+     *
+     * @var string
+     */
+    const FIRMWARE_PATH = '/api/v1/imagetransfer/firmware';
     /**
      * The largest list body read, in bytes.
      *
@@ -231,6 +238,76 @@ class RemotePull extends FOGBase
             ];
         }
         return $options;
+    }
+
+    /**
+     * Pulls firmware on demand using the remote server pairing. Independent
+     * of the image replicator, storage groups, and image links.
+     *
+     * @param string        $url   Remote server base URL
+     * @param string        $pin   Confirmed TLS pin
+     * @param string        $token Scoped pairing Bearer token
+     * @param FirmwareCache $cache Destination cache
+     *
+     * @return int CAB count from the source
+     */
+    public static function pullFirmware(string $url, string $pin, string $token, FirmwareCache $cache): int
+    {
+        $url = rtrim(trim($url), '/');
+        $checked = self::urlAllowed($url);
+        if ($checked === null || !FosTlsPin::isPin($pin) || $token === '') {
+            throw new \RuntimeException(_('The remote firmware source does not have a valid HTTPS pairing.'), 400);
+        }
+        $endpoint = $url . self::FIRMWARE_PATH;
+        $options = self::curlOptions($pin, $checked, $token);
+        $body = '';
+        $reply = ImagePull::fetch(
+            $endpoint,
+            // The source hashes every CAB before it answers.
+            $options + [CURLOPT_TIMEOUT => ImagePull::LOW_SPEED_TIME],
+            static function (string $part, int $status) use (&$body): bool {
+                if ($status !== 200 || strlen($part) > FirmwareCache::MANIFEST_MAX - strlen($body)) {
+                    return false;
+                }
+                $body .= $part;
+                return true;
+            }
+        );
+        if ($reply['errno'] === self::CURLE_PIN) {
+            throw new \RuntimeException(_('The remote firmware source changed its TLS key.'), 502);
+        }
+        if ($reply['status'] === 404) {
+            throw new \RuntimeException(_('The source has no exportable firmware cache.'), 404);
+        }
+        if ($reply['status'] !== 200 || $reply['error'] !== '') {
+            throw new \RuntimeException(
+                sprintf(_('Unable to read the source firmware cache (HTTP %d).'), $reply['status']),
+                502
+            );
+        }
+        $manifest = json_decode($body, true, 16);
+        if (!is_array($manifest)) {
+            throw new \RuntimeException(_('The source firmware cache manifest is invalid.'), 502);
+        }
+        return $cache->publishPull(
+            $manifest,
+            static function (string $name, $out, int $size) use ($endpoint, $options): bool {
+                $remaining = $size;
+                $reply = ImagePull::fetch(
+                    $endpoint . '?file=' . rawurlencode($name),
+                    $options,
+                    static function (string $part, int $status) use ($out, &$remaining): bool {
+                        $length = strlen($part);
+                        if ($status !== 200 || $length > $remaining || fwrite($out, $part) !== $length) {
+                            return false;
+                        }
+                        $remaining -= $length;
+                        return true;
+                    }
+                );
+                return $remaining === 0 && $reply['status'] === 200 && $reply['error'] === '';
+            }
+        );
     }
     /**
      * The group's master storage node when it is on this machine.

@@ -70,6 +70,17 @@ $db->responder = function ($sql, $params) use (&$calls, &$world) {
         }
         return $rows;
     }
+    // A group delete goes to Recently Deleted (#3158, unit 3), which locks
+    // the whole rows it copies, as a host delete does.
+    if (0 === strpos($sql, 'SELECT * FROM `groups`') && false !== strpos($sql, 'FOR UPDATE')) {
+        $rows = [];
+        foreach ($params as $key => $value) {
+            if (0 === strpos(ltrim((string)$key, ':'), 'where_0') && is_numeric($value)) {
+                $rows[] = ['groupID' => (int)$value, 'groupName' => 'group-' . $value];
+            }
+        }
+        return $rows;
+    }
     if (false !== strpos($sql, 'IS NOT NULL AND `s`.`siteID` IN (')) {
         return ['cnt' => 0];
     }

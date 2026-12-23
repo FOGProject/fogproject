@@ -130,7 +130,7 @@ function bcsSeed(\PDO $pdo)
         'tasks', 'multicastSessions', 'multicastSessionsAssoc', 'snapinJobs',
         'snapinTasks', 'scheduledTasks', 'hostMAC', 'agentEnrollment', 'hosts',
         'groups', 'groupMembers', 'sites', 'siteUserMembers', 'siteHostMembers',
-        'siteGroupMembers', 'users', 'images',
+        'siteGroupMembers', 'users', 'images', 'taskLog', 'webhookEvents',
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -232,6 +232,17 @@ if (false !== getenv('BCS_CHILD_DB')) {
     efdBind($conn, (string)getenv('BCS_CHILD_DB'));
     $spec = json_decode((string)getenv('BCS_CASE'), true);
     bcsSignIn((int)$spec['user']);
+    // A listener that denies one host, as a plugin that scopes hosts does.
+    if (isset($spec['denyhost'])) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OBJECT_SCOPE_CHECK',
+            static function ($arguments) use ($spec) {
+                if ('host' === $arguments['node'] && (int)$spec['denyhost'] === (int)$arguments['id']) {
+                    $arguments['allowed'] = false;
+                }
+            }
+        );
+    }
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
     $result = ['status' => 0, 'error' => ''];
     if (0 === strpos($spec['kind'], 'rest')) {
@@ -246,17 +257,17 @@ if (false !== getenv('BCS_CHILD_DB')) {
                     'RouteEntityWrite',
                     '_assertEditReferences',
                     [
-                        FogTestHarness::callStatic('Route', '_newEntity', [$spec['class'], (int)$spec['id']]),
+                        FogTestHarness::callStatic('RouteRead', '_newEntity', [$spec['class'], (int)$spec['id']]),
                         $spec['class'],
-                        FogTestHarness::callStatic('Route', '_classVars', [$spec['class']]),
+                        FogTestHarness::callStatic('RouteRead', '_classVars', [$spec['class']]),
                         (object)$spec['body'],
                     ]
                 );
             } elseif ('restschedput' === $spec['kind']) {
                 // A scheduled task PUT: apply the body, then the group-task
                 // edit rule, as Route::edit() does.
-                $row = FogTestHarness::callStatic('Route', '_newEntity', ['scheduledtask', (int)$spec['id']]);
-                $vars = FogTestHarness::callStatic('Route', '_classVars', ['scheduledtask']);
+                $row = FogTestHarness::callStatic('RouteRead', '_newEntity', ['scheduledtask', (int)$spec['id']]);
+                $vars = FogTestHarness::callStatic('RouteRead', '_classVars', ['scheduledtask']);
                 $before = FogTestHarness::callStatic('RouteEntityWrite', '_scheduledKey', [$row, 'scheduledtask', $vars]);
                 FogTestHarness::callStatic('RouteEntityWrite', '_applyEditFields', [$row, 'scheduledtask', $vars, (object)$spec['body']]);
                 FogTestHarness::callStatic('RouteEntityWrite', '_assertScheduledEditInScope', [$row, 'scheduledtask', $vars, $before]);
@@ -307,8 +318,19 @@ function bcsRun($database, array $spec)
 {
     $env = array_merge(getenv(), ['BCS_CHILD_DB' => $database, 'BCS_CASE' => json_encode($spec)]);
     $errFile = (string)tempnam(sys_get_temp_dir(), 'bcs-err-');
+    $command = [PHP_BINARY, __FILE__];
+    // Route adds no site scope to getIds() under the CLI, so a case that
+    // depends on it runs in php-cgi, as a web request does.
+    if (!empty($spec['web'])) {
+        $command = ['php-cgi', '-q'];
+        $env += [
+            'REDIRECT_STATUS' => '200',
+            'SCRIPT_FILENAME' => __FILE__,
+            'REQUEST_METHOD' => 'GET',
+        ];
+    }
     $proc = proc_open(
-        [PHP_BINARY, __FILE__],
+        $command,
         // stderr goes to a file, not a pipe: reading stdout to the end first
         // deadlocks once the child's stderr fills a small pipe.
         [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
@@ -430,6 +452,7 @@ $cases['pendingAgentsAjax deny: unbound caller denies both'] = [
 ];
 // The REST cancel route: 404 for an out-of-scope row, nothing written.
 $rest = [
+    'task' => ['task', 1, 2],
     'scheduledtask' => ['scheduled', 1, 2],
     'snapintask' => ['snapintask', 1, 2],
     'snapinjob' => ['snapinjob', 1, 2],
@@ -655,5 +678,88 @@ $t->check(
     null === $run['result'] && false !== strpos($run['out'], 'Forbidden (invalid CSRF token)')
 );
 $t->check('sessionCancel: a POST with no CSRF token cancels nothing', $before === bcsProbe($pdo, 'session', 1));
+
+// The actions on one multicast session. Session 1 also gets the task of host 3
+// here, so it is mixed; session 2 is of host 3 only; session 3 has no host.
+$actions = [
+    'requestpinPost' => [], 'startnowPost' => [],
+    'sessionshutdownPost' => ['shutdown' => 1], 'retryhostsPost' => ['hostids' => [1]],
+];
+foreach ($actions as $method => $post) {
+    foreach (
+        [
+            'a mixed session' => [2, 1, true, true], 'a session of another site' => [2, 2, false, true],
+            'a session of the site' => [2, 1, false, false], 'a session with no host' => [2, 3, false, false],
+            'a mixed session, unbound caller' => [1, 1, true, false],
+        ] as $what => list($user, $id, $mixed, $refused)
+    ) {
+        bcsSeed($pdo);
+        if ($mixed) {
+            $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (1, 4)');
+        }
+        $run = bcsRun($database, bcsPage($user, 'task', $method, ['sessionid' => $id] + $post, []));
+        $status = $run['result']['status'] ?? null;
+        // An allowed one can still meet a later rule, such as a session that
+        // is not open. That is not a 404.
+        $t->check(
+            "$method: $what " . ($refused ? 'is not found' : 'passes the site check') . " ($status) ["
+                . trim(substr($run['out'], 0, 200)) . ']',
+            $refused ? 404 === $status : !in_array($status, [null, 404], true)
+        );
+        if ($refused) {
+            $t->check(
+                "$method: $what is unchanged",
+                ['1', '1', '0'] === [
+                    bcsProbe($pdo, 'task', 3), bcsProbe($pdo, 'task', 4),
+                    (string)$pdo->query('SELECT COUNT(*) FROM `bootPins`')->fetchColumn(),
+                ]
+            );
+        }
+    }
+}
+
+// A session with a host of the site and a hostless task (#3406). A site scope
+// never matches the hostless one, and the cancel must still reach it.
+$mixed = [
+    'REST cancel' => $restRow(2, 'rest', 'multicastsession', 1),
+    'activemulticastPost' => bcsPage(2, 'task', 'activemulticastPost', $cancel, ['tasks' => [1]]),
+    'sessionCancel' => bcsPage(2, 'image', 'sessionCancel', $cancel, ['tasks' => [1]]),
+];
+if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the hostless session cancel cases did not run');
+    echo "note: no php-cgi binary, the hostless session cancel cases did not run\n";
+    $mixed = [];
+}
+foreach ($mixed as $name => $spec) {
+    $spec['web'] = true;
+    bcsSeed($pdo);
+    $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (5, NULL, 1, 8)');
+    $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (1, 5)');
+    $run = bcsRun($database, $spec);
+    foreach ([3 => 'the host task', 5 => 'the hostless task'] as $id => $what) {
+        $got = [
+            bcsProbe($pdo, 'task', $id),
+            (int)$pdo->query("SELECT COUNT(*) FROM `webhookEvents` WHERE `wevTaskID` = $id AND `wevWireName` = 'task.canceled'")->fetchColumn(),
+            (int)$pdo->query("SELECT COUNT(*) FROM `taskLog` WHERE `taskID` = $id")->fetchColumn(),
+        ];
+        $t->check(
+            "$name, site-bound, host and hostless session: $what is Canceled with one event and one log row "
+                . json_encode($got) . ' [' . trim(substr($run['out'], 0, 160)) . ']',
+            ['5', 1, 1] === $got
+        );
+    }
+}
+
+// A plugin can deny a host with no site in use.
+foreach ([1 => true, 2 => false] as $deny => $refused) {
+    bcsSeed($pdo);
+    $pdo->exec('DELETE FROM `sites`');
+    $run = bcsRun(
+        $database,
+        ['denyhost' => $deny] + bcsPage(2, 'task', 'requestpinPost', ['sessionid' => 1], [])
+    );
+    $got = $run['result']['status'] ?? null;
+    $t->check("a plugin denies host $deny, the session holds host 1: " . json_encode($run['result']), null !== $got && $refused === (404 === $got));
+}
 
 $t->finish();

@@ -67,6 +67,7 @@ class ConstraintViolation extends FOGBase
         'location' => 'location',
         'fileDeleteQueue' => 'queued file deletion',
         'images' => 'image',
+        'imageOnNode' => 'pool image assignment',
         'tasks' => 'task',
         'scheduledTasks' => 'scheduled task',
         'snapinJobs' => 'snapin job',
@@ -89,6 +90,7 @@ class ConstraintViolation extends FOGBase
         'capone' => 'Capone rule',
         // Tables whose rows get blocked.
         'nfsGroups' => 'storage group',
+        'storageNodePaths' => 'storage pool',
         'taskStates' => 'task state',
         'taskTypes' => 'task type',
         'imageTypes' => 'image type',

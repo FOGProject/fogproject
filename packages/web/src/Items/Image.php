@@ -13,9 +13,12 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Exception\ImageProtected;
 use FOG\Managers\HostManager;
 use FOG\Managers\RemoteImageManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
@@ -96,7 +99,10 @@ class Image extends FOGController
         // history off for this image, 1 to 100 keeps that many. Last, so no
         // grid column position moves.
         'archiveKeep' => 'imageArchiveKeep',
-        'engine' => 'imageEngine'
+        'engine' => 'imageEngine',
+        // The DISM /Compress level of a WIM capture (#3384): one of
+        // ImagingEngine::WIM_COMPRESS_LEVELS. A Partclone image ignores it.
+        'wimCompress' => 'imageWimCompress'
     ];
     /**
      * The required fields
@@ -216,22 +222,98 @@ class Image extends FOGController
      *
      * @param string $key the key to remove
      *
-     * @throws Exception
-     * @return object
+     * @throws \Exception
+     * @return bool
      */
     public function destroy($key = 'id')
     {
-        // DESTROY_IMAGE is fired by Route::deletemass(), not here, for the same
-        // reason DESTROY_HOST moved: the REST delete path never builds an
-        // Image, so this override -- and the event with it -- never ran there.
-        //
-        // Funnel cleanup through the single cascade authority: the image case in
-        // Route::deletemass already resets HostManager imageID=0 and removes
-        // imageassociation rows, and fires DELETEMASS_API for plugins. deletemass
-        // also deletes the image row; the trailing parent::destroy() is a
-        // harmless no-op that preserves the audit-log/history entry.
-        Route::deletemass('image', ['id' => $this->get('id')]);
+        // Checks the raw id before the cascade clears hostImage (#3299), as
+        // Group::destroy() does. deletemass() checks again over the ids it
+        // locks.
+        self::assertDeleteInScope([$this->get('id')]);
+        // FOGController::destroy() deletes through Route::deletemass(), which
+        // removes the image, its cascade and fires DELETEMASS_API (#3158).
         return parent::destroy($key);
+    }
+    /**
+     * Refuses an image delete when a host outside the scope uses the image.
+     *
+     * Deleting an image clears hostImage on every host that uses it, and
+     * cancels its active tasks and boot PINs. Images carry no site, so a
+     * bounded caller must not delete an image that a host outside their
+     * sites uses, or that an active task on such a host uses (#3299). The
+     * refusal names only the count of distinct hosts, as #2713 does. One
+     * query reads the hosts of all the ids; the scope is compared in PHP,
+     * as Group::assertDeleteInScope() does.
+     *
+     * @param array $ids the image ids about to be deleted
+     *
+     * @throws \Exception code 409 when a host outside the scope uses an image
+     *                    or has an active task on one
+     *
+     * @return void
+     */
+    public static function assertDeleteInScope($ids)
+    {
+        $ids = self::positiveIntIds($ids);
+        if (count($ids) < 1) {
+            return;
+        }
+        $scope = Authorization::scopedObjectIDs('host');
+        if (null === $scope) {
+            return;
+        }
+        // The cascade also cancels the active tasks on the image, so a host
+        // with one counts even when its hostImage differs. The states are
+        // the ones RouteEntityDelete::_preDeleteEffectsFor() cancels: queued
+        // and in progress.
+        $states = array_values(
+            array_unique(
+                array_map(
+                    'intval',
+                    self::fastmerge(
+                        (array)self::getQueuedStates(),
+                        (array)self::getProgressState()
+                    )
+                )
+            )
+        );
+        $idMarks = implode(',', array_fill(0, count($ids), '?'));
+        $rows = self::$DB->link()->prepare(
+            'SELECT `hostID` FROM `hosts` WHERE `hostImage` IN ('
+            . $idMarks . ') UNION SELECT `h`.`hostID` FROM `tasks` `t` '
+            . 'INNER JOIN `hosts` `h` ON `h`.`hostID` = `t`.`taskHostID` '
+            . 'WHERE `t`.`taskImageID` IN (' . $idMarks . ') '
+            . 'AND `t`.`taskStateID` IN ('
+            . implode(',', array_fill(0, count($states), '?')) . ')'
+        );
+        $rows->execute(array_merge($ids, $ids, $states));
+        $hosts = array_unique(
+            array_map('intval', $rows->fetchAll(\PDO::FETCH_COLUMN))
+        );
+        $rows->closeCursor();
+        $outside = count(
+            array_diff($hosts, array_map('intval', (array)$scope))
+        );
+        if ($outside < 1) {
+            return;
+        }
+        // A mass delete of several images names them in the plural.
+        $message = count(array_unique($ids)) > 1
+            ? ngettext(
+                '%d host outside your sites uses these images.',
+                '%d hosts outside your sites use these images.',
+                $outside
+            )
+            : ngettext(
+                '%d host outside your sites uses this image.',
+                '%d hosts outside your sites use this image.',
+                $outside
+            );
+        throw new \Exception(
+            sprintf($message, $outside),
+            \FOG\Router\HTTPResponseCodes::HTTP_CONFLICT
+        );
     }
     /**
      * Stores data into the database
@@ -251,6 +333,9 @@ class Image extends FOGController
                     400
                 );
             }
+        }
+        if (array_key_exists('wimCompress', $this->dirty)) {
+            ImagingEngine::assertWimCompress($this->data['wimCompress']);
         }
         if (ImagingEngine::WIM === $this->get('engine')
             && (int)$this->get('allowRemotePull') === 1
@@ -467,26 +552,58 @@ class Image extends FOGController
         return $this->load();
     }
     /**
-     * Deletes the image file
+     * Refuses a capture of a protected image: it would replace the files.
      *
-     * @return bool
+     * Host::createImagePackage() and Group::createImagePackage() call it,
+     * so every way to start a capture has the check. Route calls it when an
+     * edit turns a task into one.
+     *
+     * @throws ImageProtected code 400
+     *
+     * @return void
      */
-    public function deleteFile()
+    public function assertCapturable()
     {
         if ($this->get('protected')) {
-            throw new \Exception(_('Image is protected and cannot be deleted'));
+            throw new ImageProtected(
+                _('Image is protected'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
         }
-        foreach ($this->get('storagegroups') as $storagegroupID) {
-            (new FileDeleteQueue())
-                ->set('path', $this->get('path'))
-                ->set('pathtype', 'Image')
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $storagegroupID)
-                ->save();
+    }
+    /**
+     * Finds an image that uses a folder at a node's location, or a folder
+     * in it.
+     *
+     * FOGFileDeleter asks this before it deletes an image folder on a node.
+     * The image can be a new one with the path of an image in Recently Deleted,
+     * or a restored one that shares the folder (#3158).
+     * StorageNode::itemsAt() says which images count: disabled ones and those
+     * of any site do. Letter case does not matter: see plainPath().
+     *
+     * @param string $folder  the folder the delete would remove
+     * @param int    $groupId the node's group
+     * @param string $ip      the node's address
+     * @param string $path    the node's image path (ftppath)
+     *
+     * @throws \Exception when the read fails, so the caller refuses
+     *
+     * @return array|null ['id' => int, 'name' => string] of the lowest match,
+     *                    or null
+     */
+    public static function folderUsedAt(
+        string $folder,
+        int $groupId,
+        string $ip,
+        string $path
+    ): ?array {
+        $folder = StorageNode::plainPath($folder) . '/';
+        foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
+            if (0 === strpos($row['path'] . '/', $folder)) {
+                return ['id' => $row['id'], 'name' => $row['name']];
+            }
         }
-        return true;
+        return null;
     }
     /**
      * Loads hosts
@@ -540,11 +657,7 @@ class Image extends FOGController
             $find,
             'storagegroupID'
         );
-        if (count($groups) < 1) {
-            $groups = Route::getIds('storagegroup', false);
-            $groups = [self::minId($groups)];
-        }
-        $this->set('storagegroups', $groups);
+        $this->_holdStorageGroups((array)$groups);
     }
     /**
      * Adds groups to this object
@@ -555,11 +668,7 @@ class Image extends FOGController
      */
     public function addGroup($addArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array)$addArray,
-            'merge'
-        );
+        return $this->_addStorageGroups((array)$addArray);
     }
     /**
      * Removes groups from this object
@@ -570,11 +679,7 @@ class Image extends FOGController
      */
     public function removeGroup($removeArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array)$removeArray,
-            'diff'
-        );
+        return $this->_removeStorageGroups((array)$removeArray);
     }
     /**
      * Gets the storage group
@@ -679,53 +784,21 @@ class Image extends FOGController
         if (!$imageID) {
             return true;
         }
-        $primaryCount = Route::getCount(
+        return self::_isPrimaryGroup(
+            $groupID,
+            $imageID,
+            'imageID',
             'imageassociation',
-            [
-                'imageID' => $imageID,
-                'primary' => 1
-            ]
+            'ImageAssociation'
         );
-        if ($primaryCount < 1) {
-            // The image has no primary group. Promote the lowest group that is
-            // already associated to primary; if none are associated at all,
-            // fall back to the lowest storage group. Mirrors
-            // Snapin::getPrimaryGroup(). The previous Route::indiv('image', ...)
-            // re-serialized this same image, which re-entered
-            // getStorageGroup()/getPrimaryGroup() and recursed until memory was
-            // exhausted for any image lacking a primary association.
-            $groupids = Route::getIds(
-                'imageassociation',
-                ['imageID' => $imageID],
-                'storagegroupID'
-            );
-            if (count($groupids) < 1) {
-                $groupids = Route::getIds('storagegroup', false);
-            }
-            $groupid = self::minId($groupids);
-            if ($groupid > 0) {
-                self::setPrimaryGroup($groupid, $imageID);
-            }
-        }
-        $find = [
-            'storagegroupID' => $groupID,
-            'imageID' => $imageID
-        ];
-        $assocID = Route::getIds(
-            'imageassociation',
-            $find
-        );
-        $assocID = self::minId($assocID);
-
-        return (new ImageAssociation($assocID))->isPrimary();
     }
     /**
      * Is a group the one replication copies this image from? (#2961)
      *
      * The group that holds the newest copy, else the primary group. The
      * replicator asks this where it used to ask getPrimaryGroup(). It runs
-     * getPrimaryGroup() first, which repairs an image with no primary group,
-     * as the replicator always did.
+     * getPrimaryGroup() first, which sets the flag of an image with no primary
+     * group (on the main server only), as the replicator always did.
      *
      * @param int $groupID the group id to check
      * @param int $imageID the image id to check
@@ -777,11 +850,11 @@ class Image extends FOGController
      * @param int $groupID the id to set as primary
      * @param int $imageID the id to use with primary group
      *
-     * @return array
+     * @return bool whether every row was written
      */
     public static function setPrimaryGroup($groupID, $imageID)
     {
-        self::_setPrimaryGroup(
+        return self::_setPrimaryGroup(
             $groupID,
             $imageID,
             'imageID',

@@ -50,6 +50,10 @@ class ImageIntegrity extends FOGBase
      */
     const MAX_FAILURES = 200;
     /**
+     * What ImageVerify finds wrong with one file.
+     */
+    const PROBLEMS = ['missing', 'size', 'checksum', 'extra'];
+    /**
      * The state of a node that has no row, and of a row the service has not
      * judged yet.
      *

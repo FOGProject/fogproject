@@ -48,6 +48,8 @@ $schema = $src('commons/schema.php');
 $menuSrc = $src('src/Boot/IpxeBootMenu.php');
 $pinSrc = $src('src/Items/BootPin.php');
 $routeSrc = fogRouteSource();
+// The handlers, which send the status. The services return the data.
+$handlerSrc = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
 $taskSrc = $src('src/Pages/TaskManagement.php');
 $confSrc = $src('src/Pages/FOGConfigurationPage.php');
 // The Boot PINs page moved to its own node; the PIN settings stayed with the
@@ -132,14 +134,14 @@ $t->check(
 $t->check(
     'the request route answers 201',
     1 === preg_match(
-        '/(?:self|Route\w*)::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
-        methodBody($routeSrc, 'multicastSessionPin')
+        '/self::printer\(\$issued, HTTPResponseCodes::HTTP_CREATED\)/',
+        methodBody($handlerSrc, 'multicastSessionPin')
     )
-    && false === strpos(methodBody($routeSrc, 'multicastSessionPin'), 'http_response_code(')
+    && false === strpos(methodBody($handlerSrc, 'multicastSessionPin'), 'http_response_code(')
 );
 $t->check(
     'and checks the object scope',
-    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), "requireApiObjectScope('multicastsession'")
+    false !== strpos(methodBody($routeSrc, 'multicastSessionPin'), "assertApiObjectScope('multicastsession'")
 );
 
 // ---------------------------------------------------------------------------
@@ -274,9 +276,13 @@ $t->check(
     1 === preg_match('/\$this->multijoin\(\s*\(int\)\$row\[\'targetID\'\],\s*\(string\)\$requester->get\(\'name\'\),\s*\(int\)\$requester->get\(\'id\'\)\s*\)/', $boot)
 );
 $t->check(
-    'multijoin() takes the owner and falls back to the posted username',
+    'multijoin() takes the owner and falls back to the account that signed in',
     false !== strpos(methodBody($menuSrc, 'multijoin'), "null === \$username")
-    && false !== strpos(methodBody($menuSrc, 'multijoin'), "IpxeForm::param('username', '')")
+    && false !== strpos(methodBody($menuSrc, 'multijoin'), '$this->_signedInName')
+);
+$t->check(
+    'multijoin() passes the owner on for a host with no record',
+    false !== strpos(methodBody($menuSrc, 'multijoin'), '$this->falseTasking($MultiSess, false, $username)')
 );
 $t->check('bootPin() audits BOOTPIN_USED', false !== strpos($boot, 'Audit::BOOTPIN_USED'));
 $t->check(
@@ -510,8 +516,8 @@ $t->check(
 
 // The site-scope check lives in one place.
 $t->check(
-    'issueForSession() checks the session is visible, answering 404',
-    false !== strpos(methodBody($pinSrc, 'issueForSession'), 'self::sessionInScope(')
+    'issueForSession() checks the session and its hosts, answering 404',
+    false !== strpos(methodBody($pinSrc, 'issueForSession'), 'self::requireSession(')
 );
 $t->check(
     'the site-scope test exists once, in BootPin::sessionInScope()',
@@ -592,14 +598,14 @@ $t->check(
 $t->check(
     'the image request route answers 201 through printer(), as the session route does',
     1 === preg_match(
-        '/(?:self|Route\w*)::printer\(\s*\[.*?\],\s*HTTPResponseCodes::HTTP_CREATED\s*\)/s',
-        methodBody($routeSrc, 'imagePin')
+        '/self::printer\(\$issued, HTTPResponseCodes::HTTP_CREATED\)/',
+        methodBody($handlerSrc, 'imagePin')
     )
-    && false === strpos(methodBody($routeSrc, 'imagePin'), 'http_response_code(')
+    && false === strpos(methodBody($handlerSrc, 'imagePin'), 'http_response_code(')
 );
 $t->check(
     'and checks the object scope, then asks BootPin::issueForImage()',
-    false !== strpos(methodBody($routeSrc, 'imagePin'), "requireApiObjectScope('image'")
+    false !== strpos(methodBody($routeSrc, 'imagePin'), "assertApiObjectScope('image'")
     && false !== strpos(methodBody($routeSrc, 'imagePin'), 'BootPin::issueForImage(')
 );
 $t->check(
@@ -711,8 +717,18 @@ $t->check(
 );
 $t->check(
     'every refusal goes through _pinRefused() in the image scope',
-    3 === substr_count($imgBoot, '_pinRefused(')
-    && 3 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+    4 === substr_count($imgBoot, '_pinRefused(')
+    && 4 === preg_match_all('/_pinRefused\([^;]*BootPin::SCOPE_IMAGE\s*\);/s', $imgBoot)
+);
+// #3158 U5a: a PIN acts with its requester's authority, so a disabled
+// requester's PIN stops, in both scopes.
+$t->check(
+    'a disabled requester is refused, in the image scope',
+    1 === preg_match("/\\\$requester->isDisabled\(\)\)\s*\{\s*\\\$this->_pinRefused\(\s*\\\$row,\s*\\\$mac,\s*'requester account is disabled'/s", $imgBoot)
+);
+$t->check(
+    'and in the session scope',
+    1 === preg_match("/\\\$requester->isDisabled\(\)\)\s*\{\s*\\\$this->_pinRefused\(\s*\\\$row,\s*\\\$mac,\s*'requester account is disabled'/s", $boot)
 );
 $t->check(
     'the host must be in the requester\'s site scope, before the confirm (#2641)',
@@ -753,13 +769,13 @@ $t->check(
     && false !== strpos($deployBody, "falseTasking('', \$Image, \$username, \$askDisk)")
 );
 $t->check(
-    'falseTasking() takes the owner, and falls back to the posted username',
+    'falseTasking() takes the owner, and falls back to the account that signed in',
     1 === preg_match(
         '/function falseTasking\(\s*\$mc = false,\s*\$Image = false,\s*\$username = null,\s*\$askDisk = true\s*\)/',
         $menuSrc
     )
     && false !== strpos(methodBody($menuSrc, 'falseTasking'), "null === \$username")
-    && false !== strpos(methodBody($menuSrc, 'falseTasking'), "IpxeForm::param('username', '')")
+    && false !== strpos(methodBody($menuSrc, 'falseTasking'), '$this->_signedInName')
 );
 $confirmImg = methodBody($menuSrc, '_pinImageConfirm');
 foreach ([
@@ -784,9 +800,9 @@ $t->check(
 
 // The host's own image is never changed by the task.
 $t->check(
-    'Host::createImagePackage() takes $taskImageID after $imageID, $diskSelect (#2419), then $firmwareFirst (#2457) last',
+    'Host::createImagePackage() keeps the image, disk and firmware parameters before the optional archive generation',
     1 === preg_match(
-        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false\s*\) \{/',
+        '/\$family = NodeAddress::FAMILY_AUTO,\s*\$imageID = 0,\s*\$taskImageID = 0,\s*\$diskSelect = false,\s*\$firmwareFirst = false,\s*\?int \$archiveGeneration = null\s*\) \{/',
         $hostSrc
     )
 );
@@ -861,16 +877,17 @@ foreach ($packageArgCounts as $file => $counts) {
     }
 }
 $t->check(
-    'and no other caller passes it: past 17 arguments only the Group page (a Group), the host list selection (a Group, #2313), the single-host Deploy form (19, #2419), the image PIN and Quick Image on the boot menu (19 each, #2640), Retry incomplete hosts (18, #2259) and the scheduler\'s group task (21, a Group, #2466) go',
+    'wide task calls keep their native argument slots, including the archived host batch',
     count($packageArgCounts) >= 6
     && [19, 19] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
     && 2 === count($wide['HostManagement.php'] ?? [])
+    && [21] === ($wide['Host.php'] ?? [])
     // The host task call in TaskScheduler stays at 17; only the $gbased
     // branch is wide (tests/multicast-auto-speed-split.test.php pins it).
     && [21] === ($wide['TaskScheduler.php'] ?? [])
-    && 5 === count($wide)
+    && 6 === count($wide)
 );
 $t->check(
     'the REST route sends $replaceTaskIDs only on the Group branch, as a spread',
@@ -1567,12 +1584,13 @@ $t->check(
     'the Boot PINs page text names an image as well as a multicast session',
     false !== strpos(methodBody($pinPage, 'index'), 'Every PIN requested for a multicast session or an image.')
 );
-// Deleting an image revokes its PINs, in the image case of the shared cascade.
+// Deleting an image revokes its PINs, in the image case of the pre-delete
+// effects (#3158), which run before the cascade map removes the rows.
 $t->check(
-    'the image delete cascade revokes the image PINs before the rows go',
+    'the image delete revokes the image PINs before the rows go',
     1 === preg_match(
-        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);.{0,300}?'imageassociation' => \\\$findWhere/s",
-        methodBody($routeSrc, '_removeItemsFor')
+        "/case 'image':.{0,4000}?BootPin::revokeForImages\\(\\(array\\)\\\$itemIDs\\);/s",
+        methodBody($routeSrc, '_preDeleteEffectsFor')
     )
 );
 

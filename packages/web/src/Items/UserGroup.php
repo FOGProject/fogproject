@@ -13,6 +13,7 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Router\Route;
 
@@ -135,6 +136,11 @@ class UserGroup extends FOGController
      */
     public function save()
     {
+        // Before the row is written, so a refusal changes nothing.
+        Authorization::assertCanAssignRoles($this->assocAdded('RoleUserGroup', 'role'));
+        if (count($this->assocAdded('UserGroupMember', 'user', true))) {
+            Authorization::assertCanJoinUserGroups([$this->get('id')]);
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
@@ -188,21 +194,5 @@ class UserGroup extends FOGController
             'roleID'
         );
         $this->set('roles', (array)$roleids);
-    }
-    /**
-     * Destroy this group.
-     *
-     * @param string $key the key to destroy for match
-     *
-     * @return bool
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel cleanup through the cascade authority (the usergroup case
-        // in Route::deletemass removes the userGroupMembers and
-        // roleUserGroupAssoc rows). Members lose only the group-sourced
-        // roles; their direct role assignments are untouched.
-        Route::deletemass('usergroup', ['id' => $this->get('id')]);
-        return parent::destroy($key);
     }
 }

@@ -23,6 +23,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 require_once __DIR__ . '/lib/pages-filter-input-fixture.php';
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 
@@ -49,6 +50,11 @@ if (isset($_GET['case'])) {
     $db->responder = function ($sql, $params) use (&$calls) {
         $sql = preg_replace('/\s+/', ' ', trim($sql));
         $calls[] = [$sql, $params];
+        // The check that each id a body names has a row (#3392): every one
+        // does here.
+        if (false !== strpos($sql, 'IN (:ref_0')) {
+            return array_values($params);
+        }
         // The create's duplicate-name check: no group of that name exists.
         // The fake's get() turns any non-empty answer into "exists", so the
         // answer is no rows at all.
@@ -125,7 +131,7 @@ function createGroupCall(array $body)
     // deadlocks once the child's stderr fills a small pipe.
     $errFile = tempnam(sys_get_temp_dir(), 'gcg-err-');
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,

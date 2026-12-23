@@ -28,7 +28,9 @@ use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\History;
 use FOG\Items\Plugin;
+use FOG\Items\RecyclePolicy;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 use FOG\Util\StoredSecret;
 use FOG\Webhook\EntityEvents;
 
@@ -90,6 +92,18 @@ abstract class FOGController extends FOGBase
      * @var array
      */
     protected $databaseFieldsRequired = [];
+    /**
+     * Fields that are required while another field has a listed value (#3385).
+     *
+     *     ['bindPass' => ['authType' => ['simple', 'ntlm']]]
+     *
+     * Friendly names on both sides. With more than one controller, all of
+     * them must match. save() refuses an empty field, on every path that
+     * saves the object: a page, the API, an import and a daemon.
+     *
+     * @var array
+     */
+    protected $databaseFieldsRequiredWhen = [];
     /**
      * Keys that end in "id" but do not hold a foreign key.
      *
@@ -1140,6 +1154,20 @@ abstract class FOGController extends FOGBase
         return false !== $hash && hash_equals((string)$base, $hash);
     }
     /**
+     * Does this key still hold what the edit page showed? save() does not
+     * write such a column.
+     *
+     * @param string $key the friendly key
+     *
+     * @return bool
+     */
+    protected function editUntouched($key)
+    {
+        return $this->found
+            && array_key_exists($key, $this->editBaseline)
+            && self::_editSame($this->get($key), $this->editBaseline[$key]);
+    }
+    /**
      * One conflicting column, for EditConflict (resolvable conflicts).
      *
      * The two hashes let the page resolve it: Keep mine sends theirsHash
@@ -1377,6 +1405,65 @@ abstract class FOGController extends FOGBase
         return new DuplicateKey($this->databaseTable, $key, $columns, $fields);
     }
     /**
+     * Is a field empty, by the rule isValid() has for a required field?
+     *
+     * @param string $key the friendly name
+     *
+     * @return bool
+     */
+    private function _isRequiredEmpty($key)
+    {
+        $key = $this->key($key);
+        $val = $this->get($key);
+        $notInt = [];
+        foreach ($this->databaseFieldsNotInt as $name) {
+            $notInt[$this->key($name)] = true;
+        }
+        // A foreign key holds an integer >= 1, unless the model says that the
+        // key is a string (GH-1153).
+        if (strtolower(substr($key, -2)) === 'id' && !isset($notInt[$key])) {
+            return false === filter_var(
+                $val,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+        }
+
+        // 0 and "0" are values.
+        return $val === null || (is_string($val) && trim($val) === '');
+    }
+    /**
+     * Refuses an empty field that $databaseFieldsRequiredWhen requires.
+     *
+     * @throws \InvalidArgumentException code 400, naming the field
+     *
+     * @return void
+     */
+    protected function assertRequiredWhen()
+    {
+        foreach ($this->databaseFieldsRequiredWhen as $field => $when) {
+            foreach ($when as $controller => $values) {
+                if (!in_array(
+                    (string)$this->get($controller),
+                    array_map('strval', (array)$values),
+                    true
+                )) {
+                    continue 2;
+                }
+            }
+            // A sealed value this server cannot open reads as '', but the
+            // field is not empty.
+            if ($this->_isRequiredEmpty($field)
+                && !$this->isSealedUnreadable($field)
+            ) {
+                throw new \InvalidArgumentException(
+                    _('Required database field is empty') . ': ' . $field,
+                    400
+                );
+            }
+        }
+    }
+    /**
      * Stores data into the database.
      *
      * An existing row is UPDATEd with the columns a caller set whose bound
@@ -1386,13 +1473,17 @@ abstract class FOGController extends FOGBase
      *
      * A unique value another row holds throws DuplicateKey on every arm:
      * the UPDATE, the plain INSERT and the upsert. An edit conflict throws
-     * EditConflict (#2693), and a subclass may throw its own refusal. Other
-     * failures return false.
+     * EditConflict (#2693), and a subclass may throw its own refusal. So does
+     * a field that $databaseFieldsRequiredWhen requires. Other failures
+     * return false.
      *
      * @return bool|object
      */
     public function save()
     {
+        // Before the try: the refusal is the caller's to answer, not a
+        // failed write to log.
+        $this->assertRequiredWhen();
         try {
             $insertKeys = [];
             $insertValKeys = [];
@@ -1951,6 +2042,12 @@ abstract class FOGController extends FOGBase
             if ($e instanceof DuplicateKey) {
                 throw $e;
             }
+            // #3437: the whole transaction is gone, not this row alone, so
+            // the error is for whoever opened it. retryTransaction() runs
+            // the work again.
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText(
                     'has failed to save',
@@ -1962,14 +2059,25 @@ abstract class FOGController extends FOGBase
                 // this is where all three are in hand. Same two fields the
                 // sentence above uses, so the row and its prose cannot
                 // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_UPDATE_FAILED,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
+                $write = function () use ($msg) {
+                    self::logHistory(
+                        $msg,
+                        [
+                            'type' => History::TYPE_UPDATE_FAILED,
+                            'subjectType' => strtolower(self::shortName($this)),
+                            'subjectID' => (int)$this->get('id'),
+                            'subjectLabel' => (string)$this->get('name')
+                        ]
+                    );
+                };
+                $write();
+                // A rollback takes the row with it. Write it again (#3392).
+                PDODB::afterTransaction(
+                    static function ($committed) use ($write) {
+                        if (!$committed) {
+                            $write();
+                        }
+                    }
                 );
             }
 
@@ -2339,6 +2447,35 @@ abstract class FOGController extends FOGBase
      */
     public function destroy($key = 'id')
     {
+        // ADR 0021 Decision 7: a delete writes a header carrying
+        // subjectType/subjectID/subjectLabel and NO auditChange rows. The
+        // header is the only record a delete leaves, so without this it says
+        // that somebody exercised host.delete and not which host -- and the
+        // row is gone, so nothing can recover it afterward. Identified here,
+        // before either path below deletes the row, while the label is in
+        // hand; it reads the same two fields the history line in
+        // _logDestroyed() does, so the two cannot disagree. A delete that is
+        // then refused or fails keeps the subject, and Audit revises the
+        // header's outcome at the response.
+        if (!$this->_isLogTable()) {
+            Audit::identify(
+                strtolower(self::shortName($this)),
+                (int)$this->get('id'),
+                (string)$this->get('name')
+            );
+        }
+        // #3158: a deletable type deletes by id through Route::deletemass(),
+        // the one path that runs the delete guards, the cascade map and
+        // DELETEMASS_API. Any other key keeps the direct DELETE below.
+        $short = strtolower(self::shortName($this));
+        $funnelKey = $key ?: 'id';
+        if ('id' === $this->key($funnelKey)
+            && self::destroysThroughDeleteMass($short)
+        ) {
+            return $this->_destroyThroughDeleteMass($short);
+        }
+        // Set when this call holds the last-administrator guard lock.
+        $adminLocked = false;
         try {
             if (empty($key)) {
                 $key = 'id';
@@ -2370,6 +2507,13 @@ abstract class FOGController extends FOGBase
             // arbitrary keys to ids here would cost a query on every
             // destroy() in the system.
             if ('id' === $key) {
+                // #3346: the guard and the DELETE below run under the same
+                // named lock as Route::deletemass(), released in the
+                // finally.
+                if (in_array($short, Authorization::ADMIN_GUARD_CLASSES, true)) {
+                    Authorization::lockAdminGuard();
+                    $adminLocked = true;
+                }
                 // Short name: the callee switches on 'user'/'role'/
                 // 'usergroup' with a `default: return;`, so a namespaced
                 // FQCN here would silently skip the lockout guard.
@@ -2427,43 +2571,10 @@ abstract class FOGController extends FOGBase
                     $explained ?? (string) self::$DB->error
                 );
             }
-            // #3216: read before any other query replaces the count. Image
-            // and Snapin delete through Route::deletemass() first and then
-            // call here, so a DELETE that removed nothing announces nothing:
-            // the event was sent once, by RouteEntityDelete::_deleteRows().
+            // #3216: read before any other query replaces the count, so a
+            // DELETE that removed nothing announces nothing.
             $removed = (int) self::$DB->affectedRows();
-            if (!$this->_isLogTable()) {
-                $msg = $this->_historyText('has been successfully destroyed');
-                // ADR 0020 phase 3: the frame beside the prose. The
-                // subject is this object -- its class, its id and its name
-                // -- and it is read here rather than at the writer because
-                // this is where all three are in hand. Same two fields the
-                // sentence above uses, so the row and its prose cannot
-                // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_DELETE,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
-                );
-                // ADR 0021 Decision 7: a delete writes a header carrying
-                // subjectType/subjectID/subjectLabel and NO auditChange rows.
-                // The header is the only record a delete leaves, so without
-                // this it says that somebody exercised host.delete and not
-                // which host -- and the row is gone, so nothing can recover
-                // it afterward. Identified here rather than at the gate
-                // because this is where the label is still in hand, and it
-                // reads the same two fields the history line above does so
-                // the two cannot disagree.
-                Audit::identify(
-                    strtolower(self::shortName($this)),
-                    (int)$this->get('id'),
-                    (string)$this->get('name')
-                );
-            }
+            $this->_logDestroyed();
             // #3216: the row is gone. Best effort: it never throws.
             if (null !== $eventKey && $removed > 0) {
                 EntityEvents::deleted(
@@ -2473,47 +2584,185 @@ abstract class FOGController extends FOGBase
                 );
             }
         } catch (\Exception $e) {
-            if (!$this->_isLogTable()) {
-                $msg = $this->_historyText(
-                    'has failed to destroy',
-                    $e->getMessage()
-                );
-                // ADR 0020 phase 3: the frame beside the prose. The
-                // subject is this object -- its class, its id and its name
-                // -- and it is read here rather than at the writer because
-                // this is where all three are in hand. Same two fields the
-                // sentence above uses, so the row and its prose cannot
-                // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_DELETE_FAILED,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
-                );
-            }
-            $msg = sprintf(
-                '%s: %s: %s, %s: %s, %s: %s, %s: %s',
-                _('Destroy failed'),
-                _('Class'),
-                self::shortName($this),
-                _('Table'),
-                $this->databaseTable,
-                _('ID'),
-                $this->get('id'),
-                _('Error'),
-                $e->getMessage()
-            );
-            self::debug($msg);
-            // Same sink as save()'s, for the same reason.
-            self::logFault($msg);
+            $this->_logDestroyFailed($e->getMessage());
 
             return false;
+        } finally {
+            if ($adminLocked) {
+                Authorization::unlockAdminGuard();
+            }
         }
 
         return $this;
+    }
+    /**
+     * The classes whose destroy() by id goes through Route::deletemass()
+     * (#3158). Host, printer and the iPXE menu item override destroy() to
+     * do the same.
+     *
+     * @var string[]
+     */
+    const DESTROY_THROUGH_DELETEMASS = [
+        'bundle',
+        'group',
+        'hardwaremanufacturer',
+        'hardwaremodel',
+        'image',
+        'module',
+        'regprofile',
+        'role',
+        'site',
+        'snapin',
+        'software',
+        'storagegroup',
+        'storagenode',
+        'syncpath',
+        'user',
+        'usergroup'
+    ];
+    /**
+     * Whether destroy() by id deletes this class through Route::deletemass()
+     * (#3158): a core class in DESTROY_THROUGH_DELETEMASS, or a plugin class
+     * that Recently Deleted keeps (RecyclePolicy::registry()).
+     *
+     * A plugin reads it to leave the cleanup of its rows to its
+     * DELETEMASS_API listener. That listener then runs inside the delete,
+     * so Recently Deleted copies the rows before they go. A core without
+     * this method deletes a plugin row directly, and the plugin keeps its
+     * own cleanup.
+     *
+     * @param string $short The lowercased class name.
+     *
+     * @return bool
+     */
+    public static function destroysThroughDeleteMass($short)
+    {
+        $short = strtolower((string)$short);
+        if (in_array($short, self::DESTROY_THROUGH_DELETEMASS, true)) {
+            return true;
+        }
+        // Only a plugin class reads the registry: a core class not in the
+        // list above keeps the direct DELETE without the cost of a lookup.
+        if (!isset(\Initiator::pluginShortMap()[$short])) {
+            return false;
+        }
+        $entry = RecyclePolicy::registry()[$short] ?? null;
+        return null !== $entry && '' !== $entry['plugin'];
+    }
+    /**
+     * Deletes this object through Route::deletemass(), at depth 0 when the
+     * caller is not itself in a delete.
+     *
+     * deletemass() deletes the row, its cascade and its plugin rows, and
+     * sends the webhook event. A refusal (a guard, a foreign key) throws
+     * with its status and sentence, as a guard in destroy() always did. A
+     * fault in the database answers false, as the direct DELETE did.
+     *
+     * @param string $short The lowercased class name.
+     *
+     * @throws \InvalidArgumentException When the delete is refused.
+     *
+     * @return bool|object false when the delete failed, $this otherwise
+     */
+    private function _destroyThroughDeleteMass($short)
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1) {
+            $this->_logDestroyFailed(_('Operation field not set') . ': id');
+            return false;
+        }
+        try {
+            // asValue(): a failure throws here rather than ending the
+            // request, so this method decides what the caller gets.
+            Route::asValue(static function () use ($short, $id) {
+                Route::deletemass($short, ['id' => [$id]]);
+            });
+        } catch (\Exception $e) {
+            // The body deletemass() would have answered. A server fault
+            // carries a `server.*` code (Problem::internalBody()).
+            $body = json_decode($e->getMessage(), true);
+            $text = is_array($body) && is_string($body['error'] ?? null)
+                ? $body['error']
+                : $e->getMessage();
+            $this->_logDestroyFailed($text);
+            if (is_array($body)
+                && 0 === strpos((string)($body['code'] ?? ''), 'server.')
+            ) {
+                return false;
+            }
+            // A refusal of the request, with the status deletemass() would
+            // have answered: the class the guards and the page handlers
+            // already treat as a client error.
+            throw new \InvalidArgumentException($text, (int)$e->getCode(), $e);
+        }
+        $this->_logDestroyed();
+
+        return $this;
+    }
+    /**
+     * Writes the History row and the audit subject of a delete that landed.
+     *
+     * @return void
+     */
+    private function _logDestroyed()
+    {
+        if ($this->_isLogTable()) {
+            return;
+        }
+        $msg = $this->_historyText('has been successfully destroyed');
+        // ADR 0020 phase 3: the frame beside the prose. The subject is this
+        // object -- its class, its id and its name -- and it is read here
+        // rather than at the writer because this is where all three are in
+        // hand. Same two fields the sentence above uses, so the row and its
+        // prose cannot disagree.
+        self::logHistory(
+            $msg,
+            [
+                'type' => History::TYPE_DELETE,
+                'subjectType' => strtolower(self::shortName($this)),
+                'subjectID' => (int)$this->get('id'),
+                'subjectLabel' => (string)$this->get('name')
+            ]
+        );
+    }
+    /**
+     * Writes the History row and the fault log of a delete that failed.
+     *
+     * @param string $error What went wrong.
+     *
+     * @return void
+     */
+    private function _logDestroyFailed($error)
+    {
+        if (!$this->_isLogTable()) {
+            $msg = $this->_historyText('has failed to destroy', $error);
+            // ADR 0020 phase 3: the frame beside the prose, as in
+            // _logDestroyed().
+            self::logHistory(
+                $msg,
+                [
+                    'type' => History::TYPE_DELETE_FAILED,
+                    'subjectType' => strtolower(self::shortName($this)),
+                    'subjectID' => (int)$this->get('id'),
+                    'subjectLabel' => (string)$this->get('name')
+                ]
+            );
+        }
+        $msg = sprintf(
+            '%s: %s: %s, %s: %s, %s: %s, %s: %s',
+            _('Destroy failed'),
+            _('Class'),
+            self::shortName($this),
+            _('Table'),
+            $this->databaseTable,
+            _('ID'),
+            $this->get('id'),
+            _('Error'),
+            $error
+        );
+        self::debug($msg);
+        // Same sink as save()'s, for the same reason.
+        self::logFault($msg);
     }
     /**
      * Get's the relevant common key if available.
@@ -2606,7 +2855,7 @@ abstract class FOGController extends FOGBase
      * @param string $assocRoute the association route to query
      * @param string $assocClass the association class name
      *
-     * @return void
+     * @return bool whether every row was written
      */
     protected static function _setPrimaryGroup(
         $groupID,
@@ -2624,21 +2873,22 @@ abstract class FOGController extends FOGBase
             $find,
             'storagegroupID'
         );
+        $made = true;
         if (count($exists) < 1) {
-            self::getClass($assocClass)
+            $made = (bool)self::getClass($assocClass)
                 ->set($field, $entityID)
                 ->set('storagegroupID', $groupID)
                 ->save();
         }
         $manager = $assocClass . 'Manager';
         // Unset all current groups to non-primary
-        self::getClass($manager)->update(
+        $cleared = self::getClass($manager)->update(
             [$field => $entityID],
             '',
             ['primary' => 0]
         );
         // Set the passed group as primary
-        self::getClass($manager)->update(
+        $marked = self::getClass($manager)->update(
             [
                 $field => $entityID,
                 'storagegroupID' => $groupID
@@ -2646,6 +2896,137 @@ abstract class FOGController extends FOGBase
             '',
             ['primary' => 1]
         );
+
+        return $made && $cleared && $marked;
+    }
+    /**
+     * Is a storage group the primary one of an image or a snapin?
+     *
+     * With no primary flag on any association row, the primary group is the
+     * lowest associated group, else the lowest group, as ImageSource reads
+     * it. The main server then sets the flag. A storage node only reads the
+     * database (NodeReadSchema), so it gives the answer and writes nothing.
+     *
+     * @param int    $groupID    the storage group id to check
+     * @param int    $entityID   the owning entity id
+     * @param string $field      the entity id field (e.g. 'imageID')
+     * @param string $assocRoute the association route to query
+     * @param string $assocClass the association class name
+     *
+     * @return bool
+     */
+    protected static function _isPrimaryGroup(
+        $groupID,
+        $entityID,
+        $field,
+        $assocRoute,
+        $assocClass
+    ) {
+        $primary = Route::getIds(
+            $assocRoute,
+            [$field => $entityID, 'primary' => 1],
+            'storagegroupID'
+        );
+        if (count($primary) < 1) {
+            $groupids = Route::getIds(
+                $assocRoute,
+                [$field => $entityID],
+                'storagegroupID'
+            );
+            if (count($groupids) < 1) {
+                $groupids = Route::getIds('storagegroup', false);
+            }
+            $primary = [self::minId($groupids)];
+            if ($primary[0] > 0 && !NodeWrites::active()) {
+                self::_setPrimaryGroup(
+                    $primary[0],
+                    $entityID,
+                    $field,
+                    $assocRoute,
+                    $assocClass
+                );
+            }
+        }
+
+        // Two flagged rows: only the lowest counts, as in ImageSource and
+        // Snapin::primarySnapinIDs().
+        return (int)$groupID > 0
+            && (int)$groupID === (int)self::minId($primary);
+    }
+    /**
+     * The storage groups this image or snapin is really in.
+     *
+     * The 'storagegroups' list of an item with no association row holds the
+     * lowest group, so that a reader always has a group to use. That group
+     * is no membership. A caller that works out which groups to add needs
+     * this list: compared with the other, the lowest group looks present
+     * and is never written.
+     *
+     * @return array
+     */
+    public function ownStorageGroups()
+    {
+        $groups = (array)$this->get('storagegroups');
+        if ($this->isDirty('storagegroups')) {
+            return $groups;
+        }
+        return $this->assocBaseline['storagegroups'] ?? $groups;
+    }
+    /**
+     * Holds the storage groups read for an image or a snapin.
+     *
+     * With no association row the list is the lowest group, for the readers,
+     * and the baseline is empty, for assocSetter(). A second read replaces
+     * the list, so it replaces the baseline too.
+     *
+     * @param array $groups the associated group ids
+     *
+     * @return void
+     */
+    protected function _holdStorageGroups(array $groups)
+    {
+        unset($this->assocBaseline['storagegroups']);
+        if (count($groups) < 1) {
+            $groups = [self::minId(Route::getIds('storagegroup', false))];
+            $this->assocBaseline['storagegroups'] = [];
+        }
+        $this->set('storagegroups', $groups);
+    }
+    /**
+     * Adds storage groups to an image or a snapin.
+     *
+     * The first groups of an item start an empty list, so the group that
+     * _holdStorageGroups() filled in is not saved with them.
+     *
+     * @param array $addArray the group ids to add
+     *
+     * @return object
+     */
+    protected function _addStorageGroups(array $addArray)
+    {
+        if (count(array_filter($addArray)) > 0
+            && [] === $this->ownStorageGroups()
+        ) {
+            $this->set('storagegroups', []);
+        }
+        return $this->addRemItem('storagegroups', $addArray, 'merge');
+    }
+    /**
+     * Removes storage groups from an image or a snapin.
+     *
+     * An item in no group has none to remove. Its list is the group that
+     * _holdStorageGroups() filled in, and an edit of that list would save it.
+     *
+     * @param array $removeArray the group ids to remove
+     *
+     * @return object
+     */
+    protected function _removeStorageGroups(array $removeArray)
+    {
+        if ([] === $this->ownStorageGroups()) {
+            return $this;
+        }
+        return $this->addRemItem('storagegroups', $removeArray, 'diff');
     }
     /**
      * Adds or removes items from key field.
@@ -2919,6 +3300,76 @@ abstract class FOGController extends FOGBase
         return new $man;
     }
     /**
+     * Will a save change one of these id fields, or make a new row?
+     *
+     * Compared by value: set() marks a field dirty even when a client sends
+     * back the value it read.
+     *
+     * @param array $fields the id fields to compare
+     *
+     * @return bool
+     */
+    protected function differsFromStored(array $fields)
+    {
+        $id = (int)$this->get('id');
+        $stored = $id > 0 ? self::getClass(self::shortName($this), $id) : null;
+        if (null === $stored || !$stored->isValid()) {
+            return true;
+        }
+        foreach ($fields as $field) {
+            if ((int)$this->get($field) !== (int)$stored->get($field)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * The links the next assocSetter() of this association will add.
+     *
+     * For a check that must refuse before save() writes the row.
+     *
+     * @param string $assocItem    the association, as for assocSetter()
+     * @param string $alterItem    the other end, as for assocSetter()
+     * @param bool   $implicitCall as for assocSetter()
+     *
+     * @return array the other end's ids; empty when the caller changed nothing
+     */
+    protected function assocAdded($assocItem, $alterItem = '', $implicitCall = false)
+    {
+        $alterItem = strtolower($alterItem ?: $assocItem);
+        $plural = "{$alterItem}s";
+        if (!$this->isDirty($plural)) {
+            return [];
+        }
+        $id = (int)$this->get('id');
+        $cur = $id < 1 ? [] : Route::getIds(
+            $implicitCall ? $assocItem : "{$assocItem}Association",
+            [strtolower(self::shortName($this)) . 'ID' => $id],
+            "{$alterItem}ID"
+        );
+
+        return $this->_assocToAdd($plural, self::positiveIntIds($this->get($plural)), $cur);
+    }
+    /**
+     * The ids to add to an association: what the caller added to the list as
+     * first read, less what the table already holds. See assocSetter().
+     *
+     * @param string $plural the association's list key
+     * @param array  $items  the list to store
+     * @param mixed  $cur    the ids the table holds
+     *
+     * @return array
+     */
+    private function _assocToAdd($plural, $items, $cur)
+    {
+        return array_diff(
+            array_key_exists($plural, $this->assocBaseline)
+                ? array_diff($items, self::positiveIntIds($this->assocBaseline[$plural]))
+                : (array)$items,
+            (array)$cur
+        );
+    }
+    /**
      * Sets values for associative fields.
      *
      * @param string $assocItem    the assoc item to work from/with
@@ -3006,10 +3457,7 @@ abstract class FOGController extends FOGBase
         }
 
         // Determine items to add (in $items but not in $cur).
-        $diff = array_diff(
-            null === $base ? (array)$items : array_diff($items, $base),
-            (array)$cur
-        );
+        $diff = $this->_assocToAdd($plural, $items, $cur);
         // The list is now what the table holds for this object's own edits.
         $this->assocBaseline[$plural] = $items;
         if (!count($diff ?: [])) {
@@ -3077,16 +3525,28 @@ abstract class FOGController extends FOGBase
         if (!count($added ?: []) && !count($removed ?: [])) {
             return $this;
         }
-        self::$HookManager->processEvent(
-            'ASSOCIATION_UPDATED',
-            [
-                'association' => $classCall,
-                'owner' => $this,
-                'item' => $alterItem,
-                'added' => array_values(array_map('intval', (array)$added)),
-                'removed' => array_values(array_map('intval', (array)$removed))
-            ]
+        $event = [
+            'association' => $classCall,
+            'owner' => $this,
+            'item' => $alterItem,
+            'added' => array_values(array_map('intval', (array)$added)),
+            'removed' => array_values(array_map('intval', (array)$removed))
+        ];
+        $fire = static function () use ($event) {
+            self::$HookManager->processEvent('ASSOCIATION_UPDATED', $event);
+        };
+        // Inside a transaction the rows can still be rolled back, so the
+        // listeners hear of them after the COMMIT, or not at all (#3392).
+        $held = PDODB::afterTransaction(
+            static function ($committed) use ($fire) {
+                if ($committed) {
+                    $fire();
+                }
+            }
         );
+        if (!$held) {
+            $fire();
+        }
         return $this;
     }
     /**

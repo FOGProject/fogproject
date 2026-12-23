@@ -201,8 +201,8 @@ $file = sprintf(
     DS,
     basename($file)
 );
-$ip = base64_decode($ip);
-$ip = FOGCore::resolveHostname($ip);
+$address = trim((string)base64_decode($ip));
+$ip = FOGCore::resolveHostname($address);
 $ip = trim($ip);
 if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
     return print json_encode(_('IP Passed is incorrect'));
@@ -229,7 +229,11 @@ if ($ip === filter_input(INPUT_SERVER, 'SERVER_ADDR')) {
 $url = sprintf(
     '%s://%s/fog/status/logtoview.php',
     FOGCore::$httpproto,
-    $ip
+    // An IPv6 address is sent as it was typed: the request is signed only
+    // when the URL host matches the stored address of the node (#3303). Test
+    // $ip, never $address: $ip has a colon only when $address is an IPv6
+    // literal, and any other text must not reach the URL.
+    FOGCore::urlHost(false === strpos($ip, ':') ? $ip : $address)
 );
 $process = [
     'ip' => base64_encode($ip),

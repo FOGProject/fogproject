@@ -86,7 +86,7 @@ class ProcessLogin extends FOGPage
             self::$HookManager->processEvent(
                 'LoginSuccess',
                 [
-                    'username' => $uname
+                    'username' => self::$FOGUser->get('name')
                 ]
             );
         } catch (\Exception $e) {

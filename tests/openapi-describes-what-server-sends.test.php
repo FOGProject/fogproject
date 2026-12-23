@@ -188,10 +188,10 @@ $enroll = $paths['/agent/v1/enroll']['get'];
 $featureHeader = $enroll['responses']['200']['headers']['X-FOG-Agent-Features'] ?? [];
 $featureHeaderSchema = $featureHeader['schema'] ?? [];
 $featureHeaderDescription = (string)($featureHeader['description'] ?? '');
-// The handler cannot run here (it sends headers and exits), so read its
-// source: it must build the header from the two FEATURE constants joined by
-// ', ', and the example must equal what that produces.
-$featuresMethod = new \ReflectionMethod(\FOG\Router\RouteAgent::class, 'agentFeatures');
+// The service names the features and the handler builds the header. The
+// handler cannot run here (it sends headers and exits), so read its source.
+$features = \FOG\Router\RouteAgent::agentFeatures();
+$featuresMethod = new \ReflectionMethod(\FOG\Router\Route::class, 'agentFeatures');
 $featuresSource = implode('', array_slice(
     file((string)$featuresMethod->getFileName()),
     $featuresMethod->getStartLine() - 1,
@@ -202,8 +202,8 @@ $advertisedFeatureHeader = implode(', ', [
     \FOG\Agent\DirectoryOperation::FEATURE
 ]);
 $t->check('enrollment feature handler builds its header from both FEATURE constants',
-    false !== strpos($featuresSource, 'MachineIdentity::FEATURE')
-    && false !== strpos($featuresSource, 'DirectoryOperation::FEATURE')
+    [\FOG\Agent\MachineIdentity::FEATURE, \FOG\Agent\DirectoryOperation::FEATURE] === $features
+    && false !== strpos($featuresSource, '$features = RouteAgent::agentFeatures();')
     && false !== strpos($featuresSource, "header('X-FOG-Agent-Features: ' . implode(', ', \$features))"));
 $t->check('enrollment feature header is a string without individual-token enum',
     ($featureHeaderSchema['type'] ?? '') === 'string' && !isset($featureHeaderSchema['enum']));

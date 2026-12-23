@@ -19,6 +19,7 @@ use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Managers\UserPrefManager;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 
 /**
@@ -35,6 +36,17 @@ class User extends FOGController
     // one (UserManagement::USERNAME_REGEX), and an account the form can
     // create must be one somebody can sign in as.
     const PATTERN = '/(?=^.{3,50}$)^(?!.*[_\s\-\.]{2,})[\w0-9][\w0-9\s\-\.@]*[\w0-9]$/i';
+    /**
+     * Says that a sign-in counts for the account that USER_LOGGING_IN gives,
+     * whatever name was typed.
+     *
+     * A directory plugin reads whether this constant exists. Without it, the
+     * plugin refuses a person whose typed name is the name of another
+     * account. Do not remove it.
+     *
+     * @var bool
+     */
+    const SIGN_IN_KEEPS_ACCOUNT = true;
     /**
      * A session established by presenting a local password.
      *
@@ -88,7 +100,10 @@ class User extends FOGController
         'authsource' => 'uAuthSource',
         // '1' = this account may hold API credentials but may not sign in.
         // See isAPIOnly() and schema step 360.
-        'apionly' => 'uAPIOnly'
+        'apionly' => 'uAPIOnly',
+        // '1' = the account is turned off: no way in accepts it. See
+        // isDisabled() and schema step gh3158-user-disabled.
+        'disabled' => 'uDisabled'
     ];
     /**
      * The required fields
@@ -189,12 +204,18 @@ class User extends FOGController
      * account resolved: an id here would assert that the attempt named a
      * real account, which is the same disclosure.
      *
+     * The one exception is a disabled account (#3158 U5a), which records
+     * $reason. An administrator turned the account off, so the row says that
+     * a turned-off account was tried. The caller still gets the answer a
+     * wrong password gets, so nothing reaches the person signing in.
+     *
      * @param string $username the name that was attempted
      * @param object $tmpUser  the account it resolved to, if any
+     * @param string $reason   the text for the row, '' for none
      *
      * @return void
      */
-    private static function _auditLoginFailure($username, $tmpUser = null)
+    private static function _auditLoginFailure($username, $tmpUser = null, $reason = '')
     {
         // No name presented is not a failed attempt, it is no attempt.
         // RouteAuth::_testAuth() calls passwordValidate() with whatever basic
@@ -219,8 +240,78 @@ class User extends FOGController
                 'authSource' => $tmpUser instanceof User
                     ? (string)$tmpUser->get('authsource')
                     : '',
+                'text' => (string)$reason,
                 'renderable' => 1
             ]
+        );
+    }
+    /**
+     * The audit text of every refusal of a disabled account.
+     *
+     * One string, so a search of the audit log for disabled accounts finds
+     * every way in that refused one.
+     */
+    const DISABLED_REASON = 'account disabled';
+    /**
+     * Whether this account is turned off (#3158 U5a).
+     *
+     * A disabled account keeps its row, its roles and its tokens, and no way
+     * in accepts it: passwordValidate() (the form, the iPXE menu, FOS, Basic),
+     * establishSession() (OIDC, LDAP Kerberos), sessionPermittedHere() (an
+     * existing session, the remember-me replay), APIToken::refusal(), the
+     * legacy fog-user-token, the OAuth token endpoint, impersonation and a
+     * boot PIN. Enabling it again gives all of them back.
+     *
+     * Reads this object's own row. Every caller tests an object it loaded
+     * on this request, so the answer is the stored one. Anything that is not
+     * a non-zero number reads as enabled: a NULL, and the absent column of a
+     * database that has not yet run gh3158-user-disabled. An upgrade must not
+     * lock everybody out before its schema step runs. A row that cannot be
+     * read at all leaves the account not valid, and every caller refuses an
+     * account that is not valid first.
+     *
+     * A new way in that holds an object it did not load itself (a hook's or
+     * a provider's) asks storedDisabled() instead.
+     *
+     * @return bool
+     */
+    public function isDisabled()
+    {
+        return 0 !== (int)$this->get('disabled');
+    }
+    /**
+     * Whether the stored account with this id is disabled.
+     *
+     * For a caller holding an object it did not load: passwordValidate()
+     * may get its account from a USER_LOGGING_IN listener, and
+     * establishSession() is handed whatever its provider built. A fresh
+     * read is the stored answer. An account that cannot be read is refused.
+     *
+     * @param int $id the account
+     *
+     * @return bool
+     */
+    public static function storedDisabled($id)
+    {
+        $account = new self((int)$id);
+        return !$account->isValid() || $account->isDisabled();
+    }
+    /**
+     * Records that a session of this disabled account was refused.
+     *
+     * For the two session gates, which refuse without a password check of
+     * their own: LoadGlobals dropping an existing session, and
+     * _isLoggedIn() refusing a remember-me replay. The same denied row as
+     * every other refusal of a disabled account.
+     *
+     * @return void
+     */
+    public function auditDisabledSession()
+    {
+        self::_auditLoginFailure(
+            (string)$this->get('name'),
+            $this,
+            self::DISABLED_REASON
         );
     }
     /**
@@ -360,14 +451,17 @@ class User extends FOGController
      *
      * The one test both session gates run: LoadGlobals for an existing
      * session and _isLoggedIn() for a remember-me replay. One method so the
-     * two can never disagree. False for an API-only account, and for an
-     * account whose roles restrict it to networks this request is not from.
+     * two can never disagree. False for a disabled account, for an API-only
+     * account, and for an account whose roles restrict it to networks this
+     * request is not from. A disabled account's session ends on its next
+     * request, because both callers test an object loaded on this request.
      *
      * @return bool
      */
     public function sessionPermittedHere()
     {
-        return !$this->isAPIOnly()
+        return !$this->isDisabled()
+            && !$this->isAPIOnly()
             && $this->networkAllows(self::requestAddress());
     }
     /**
@@ -436,14 +530,20 @@ class User extends FOGController
         // authsource stamp, so it can never be used to bypass the password
         // of a local account.
         $authenticated = false;
-        self::$HookManager->processEvent(
-            'USER_LOGGING_IN',
-            [
-                'username' => $username,
-                'password' => $password,
-                'user' => &$tmpUser,
-                'authenticated' => &$authenticated
-            ]
+        // asSignIn(): a directory plugin stores the roles the directory
+        // grants here. An account still signed in does not judge them.
+        Authorization::asSignIn(
+            static function () use ($username, $password, &$tmpUser, &$authenticated) {
+                self::$HookManager->processEvent(
+                    'USER_LOGGING_IN',
+                    [
+                        'username' => $username,
+                        'password' => $password,
+                        'user' => &$tmpUser,
+                        'authenticated' => &$authenticated
+                    ]
+                );
+            }
         );
         $typeIsValid = true;
         $ident = (int)$tmpUser->get('id');
@@ -484,14 +584,32 @@ class User extends FOGController
             self::_auditLoginFailure($username, $tmpUser);
             return false;
         }
+        /*
+         * A disabled account has no way in, whoever vouches for it (#3158
+         * U5a). Here, before the password compare and before the remember-me
+         * cookie, for the reasons the API-only refusal above gives. Read
+         * from the stored row: a USER_LOGGING_IN listener may have handed
+         * over an object it built itself. The caller gets false, which is
+         * what a wrong password gets.
+         */
+        if ($tmpUser->isValid() && self::storedDisabled($tmpUser->get('id'))) {
+            self::_auditLoginFailure($username, $tmpUser, self::DISABLED_REASON);
+            return false;
+        }
         if (!$isExternal
             && $tmpUser->isValid()
             && preg_match('#^[a-f0-9]{32}$#i', $tmpUser->get('password'))
             && md5($password) === $tmpUser->get('password')
         ) {
-            $tmpUser
-                ->set('password', $password)
-                ->save();
+            // The person who signs in changes their own row. An account that
+            // is still signed in does not judge it.
+            Authorization::asSignIn(
+                static function () use ($tmpUser, $password) {
+                    $tmpUser
+                        ->set('password', $password)
+                        ->save();
+                }
+            );
         }
         // $isExternal implies $authenticated by the guard above, which
         // returned for every other external case.
@@ -525,7 +643,9 @@ class User extends FOGController
         }
         $this
             ->set('id', $tmpUser->get('id'))
-            ->set('name', $username)
+            // Not the typed name. A directory plugin can sign a person in to
+            // an account that has another name.
+            ->set('name', $tmpUser->get('name'))
             ->set('password', '', true)
             ->set('type', $type);
         unset($tmpUser);
@@ -747,6 +867,24 @@ class User extends FOGController
                 ->set('type', $type);
         }
         /*
+         * A disabled account gets no session (#3158 U5a). After the rebind
+         * above, for the reason Gate A below gives: the id stamped into the
+         * session is the account to test. A provider that proves an identity
+         * itself (OIDC, LDAP Kerberos) reaches here without
+         * passwordValidate(). Read from the stored row, because a provider
+         * hands over an object it built. The message is the one a wrong
+         * password shows (ProcessLogin::loginPost()), so the refusal does not
+         * say the account exists.
+         */
+        if (self::storedDisabled($this->get('id'))) {
+            self::_auditLoginFailure(
+                (string)$this->get('name'),
+                $this,
+                self::DISABLED_REASON
+            );
+            throw new \Exception(_('Invalid Login'));
+        }
+        /*
          * Gate A of the role network restriction (see networkAllows()).
          * AFTER the block above, deliberately: that block can replace this
          * object's id with self::$FOGUser's, and the id written into the
@@ -950,14 +1088,18 @@ class User extends FOGController
             return false;
         }
         /*
-         * The API-only refusal and Gate B of the role network restriction,
-         * for a session this request did not create: a remember-me cookie
+         * The disabled and API-only refusals and Gate B of the role network
+         * restriction, for a session this request did not create: a
+         * remember-me cookie
          * that ProcessLogin::processMainLogin() replays without ever calling
          * establishSession(), minted before the flag was set or from another
          * address. ProcessLogin acts on this return; LoadGlobals runs the
          * same test for an existing session.
          */
         if (!$this->sessionPermittedHere()) {
+            if ($this->isDisabled()) {
+                $this->auditDisabledSession();
+            }
             return false;
         }
         $keys = [
@@ -1226,6 +1368,76 @@ class User extends FOGController
         return Authorization::can($perm, (int)$this->get('id'));
     }
     /**
+     * Refuses a save that gives access the caller does not hold.
+     *
+     * Roles and user groups are one way. The fields that decide how an
+     * account signs in are the other: whoever sets them can sign in as it.
+     *
+     * The bulk edit asks this before its transaction.
+     *
+     * @throws \Exception code 403 when the caller may not make the change
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        Authorization::assertCanAssignRoles($this->assocAdded('RoleUser', 'role'));
+        Authorization::assertCanJoinUserGroups(
+            $this->assocAdded('UserGroupMember', 'usergroup', true)
+        );
+        $id = (int)$this->get('id');
+        if ($id < 1 && !$this->plainInsertCreate) {
+            // Without plainInsert() a taken name overwrites that account.
+            // The name is trimmed, as save() stores it. A read that fails is
+            // not a free name.
+            $res = self::$DB->query(
+                'SELECT `uId` FROM `users` WHERE `uName` = :name',
+                [],
+                ['name' => trim((string)$this->get('name'))]
+            );
+            $rows = empty($res->error)
+                ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+                : [];
+            if (!empty($res->error)) {
+                throw new \Exception(
+                    _('The account could not be read.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
+            }
+            $id = (int)($rows[0]['uId'] ?? 0);
+        }
+        $stored = new self($id);
+        $differs = function ($key) use ($stored) {
+            // Off is stored as '0', '' or null. Names compare without case,
+            // as the column does.
+            $was = trim((string)$stored->get($key)) ?: '';
+            $now = trim((string)$this->get($key)) ?: '';
+            if ('name' === $key && 0 === strcasecmp($was, $now)) {
+                return false;
+            }
+            // An old edit page posts back the old value, and save() does not
+            // write it. Only for a value that is stored as it is compared.
+            if (('name' === $key || in_array((string)$this->get($key), ['0', '1'], true))
+                && $this->editUntouched($key)
+            ) {
+                return false;
+            }
+            return $was !== $now;
+        };
+        // A sign-in plugin finds its account by name and source, so these
+        // decide which person in the directory gets this account.
+        if ($differs('authsource')
+            || ($id > 0 && '' !== trim((string)$stored->get('authsource')) && $differs('name'))
+        ) {
+            Authorization::assertCanChangeSignIn($id, true);
+        }
+        if ($id > 0
+            && count(array_filter(['name', 'password', 'type', 'api', 'token', 'apionly'], $differs))
+        ) {
+            Authorization::assertCanChangeSignIn($id);
+        }
+    }
+    /**
      * Stores the user, syncing role associations when loaded.
      * assocSetter no-ops unless 'roles' has been loaded/set, so save
      * paths that never touch roles (e.g. password migration) are safe.
@@ -1251,6 +1463,9 @@ class User extends FOGController
     {
         $this->_assertAuthSourceKeepsBreakGlass();
         $this->_assertApiOnlyKeepsInteractiveLogin();
+        $this->_assertDisableAllowed();
+        // Before the row is written, so a refusal leaves no half-made user.
+        $this->assertAssignable();
         // Captured before the save, because that is what stamps the id on.
         $isNew = (int)$this->get('id') < 1;
         // Propagate a failed write rather than reporting success; the
@@ -1369,6 +1584,29 @@ class User extends FOGController
         );
     }
     /**
+     * Refuses a disable that locks someone out (#3158 U5a).
+     *
+     * On save() for the reason the two guards above are: users.uDisabled is
+     * an ordinary field, so the edit page, a REST PUT /fog/user/{id}, the CSV
+     * import and a plugin all reach it here. Authorization::assertMayDisable()
+     * refuses a user turning off their own account, and turning off the last
+     * enabled administrator.
+     *
+     * A new account cannot lock anybody out, so it may be created disabled.
+     * Enabling only ever gives a way in back.
+     *
+     * @throws \Exception when the disable is refused
+     * @return void
+     */
+    private function _assertDisableAllowed()
+    {
+        $id = (int)$this->get('id');
+        if ($id < 1 || !$this->isDirty('disabled') || !$this->isDisabled()) {
+            return;
+        }
+        Authorization::assertMayDisable($id);
+    }
+    /**
      * Adds roles to the user.
      *
      * @param array $addArray the roles to add
@@ -1459,22 +1697,5 @@ class User extends FOGController
                 'usergroupID'
             )
         );
-    }
-    /**
-     * Removes the item from the database.
-     *
-     * @param string $key the key to remove
-     *
-     * @return object
-     */
-    public function destroy($key = 'id')
-    {
-        // Funnel through the cascade authority so user-keyed associations
-        // (native roleUserAssoc, site plugin siteUserAssoc)
-        // are cleared via DELETEMASS_API on every delete path. deletemass also
-        // deletes the user row; the trailing parent::destroy() is a harmless
-        // no-op that preserves the audit-log/history entry.
-        Route::deletemass('user', ['id' => $this->get('id')]);
-        return parent::destroy($key);
     }
 }

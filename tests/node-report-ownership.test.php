@@ -44,6 +44,9 @@ require __DIR__ . '/lib/node-report-rig.php';
 
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeReportEndpoint;
+use FOG\Managers\ImageArchiveManager;
+use FOG\Service\ImageVerify;
+use FOG\Util\ImageArchiveStore;
 
 $pdo = nodeReportRigOpen('own');
 $t = new FogChecks();
@@ -98,6 +101,33 @@ function ownVal(\PDO $pdo, string $sql)
     return $pdo->query($sql)->fetchColumn();
 }
 
+final class DeploymentWorkerFixture extends ImageVerify
+{
+    public $starts = [];
+    public static $messages = [];
+
+    public static function getSetting($key): string
+    {
+        return 'FOG_UUID' === $key ? 'test-worker' : '';
+    }
+
+    protected static function isStorageNodeInstall()
+    {
+        return false;
+    }
+
+    public static function outall($string)
+    {
+        self::$messages[] = $string;
+    }
+
+    protected function startChunkIndex($ftppath, array $args, array $log, $nodeID = 0, $imageID = 0, $job = null, $stdin = null)
+    {
+        $this->starts[] = ['root' => $ftppath, 'args' => $args, 'job' => $job, 'stdin' => $stdin];
+        return true;
+    }
+}
+
 $sha = static function (string $s): string {
     return hash('sha256', $s);
 };
@@ -120,6 +150,135 @@ foreach ([[1, 10, 1, 1, 'pending'], [2, 10, 2, 1, 'pending'], [3, 10, 3, 2, 'pen
     [4, 10, 4, 1, 'deleting'], [5, 10, 5, 1, 'archived'], [6, 10, 6, 1, 'archived'],
     [7, 10, 7, 2, 'archived']] as $row) {
     $ar->execute($row);
+}
+
+$pdo->exec(
+    "INSERT INTO `imageDeploySources` (`idsID`, `idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`, `idsState`)"
+    . " VALUES (101, 5, 'task', 101, '/images', '{}', 'preparing'),"
+    . " (102, 5, 'session', 102, '/images', '{}', 'canceled'),"
+    . " (103, 5, 'task', 103, '/images', '{}', 'preparing')"
+);
+$outcome = ['op' => 'deployPrepared', 'id' => 101, 'nodeID' => 1, 'state' => 'ready'];
+$t->check('deployment result is refused from a foreign signing node', false === ownOne('B', $outcome)['ok']);
+$t->check('a key bound to its own node cannot report for an archive on another node', false === ownOne(
+    'B',
+    array_replace($outcome, ['nodeID' => 2])
+)['ok']);
+$t->check('the owning node can mark a preparing source Ready', true === ownOne('A', $outcome)['changed']);
+$t->check('Ready cannot be reopened by a report', false === ownOne('A', array_replace($outcome, ['state' => 'preparing']))['ok']);
+$t->check('canceled cannot be reopened by a late Ready report', false === ownOne('A', array_replace($outcome, ['id' => 102]))['ok']);
+$t->check('the owning node can mark a preparing source failed', true === ownOne(
+    'A',
+    array_replace($outcome, ['id' => 103, 'state' => 'failed'])
+)['changed']);
+$t->check('state changes affect only the accepted sources', ['ready', 'canceled', 'failed'] === $pdo->query(
+    'SELECT `idsState` FROM `imageDeploySources` ORDER BY `idsID`'
+)->fetchAll(\PDO::FETCH_COLUMN));
+$sources = new ImageArchiveManager();
+if ((new \ReflectionClass($sources))->hasMethod('readyDeployment')) {
+    $pdo->prepare('UPDATE `imageDeploySources` SET `idsSettings` = ? WHERE `idsID` = 101')
+        ->execute(['{"compress":null,"format":0,"osID":null,"imageTypeID":4}']);
+    $t->check('Ready lookup delivers format 0 as 0 and null as absent', [
+        'id' => 101,
+        'generation' => 5,
+        'settings' => ['compress' => null, 'format' => 0, 'osID' => null, 'imageTypeID' => 4],
+    ] === $sources->readyDeployment('task', 101, 1, '/images'));
+    // -1 is the image's own "use the global level" value, as on the native deploy path.
+    $pdo->prepare('UPDATE `imageDeploySources` SET `idsSettings` = ? WHERE `idsID` = 101')
+        ->execute(['{"compress":-1,"format":5,"osID":9}']);
+    $t->check('Ready lookup delivers compress -1 as -1 for the global level',
+        ['compress' => -1, 'format' => 5, 'osID' => 9]
+        === ($sources->readyDeployment('task', 101, 1, '/images')['settings'] ?? null));
+    $t->check('zero compression and recorded format and OS survive decoding',
+        ['compress' => 0, 'format' => 5, 'osID' => 9]
+        === ImageArchiveManager::decodeDeploymentSettings(['compress' => 0, 'format' => 5, 'osID' => 9]));
+    $t->check('Ready lookup refuses a changed root, wrong node or missing source',
+        null === $sources->readyDeployment('task', 101, 1, '/different')
+        && null === $sources->readyDeployment('task', 101, 2, '/images')
+        && null === $sources->readyDeployment('task', 999, 1, '/images'));
+    $pdo->exec(
+        "INSERT INTO `imageDeploySources` (`idsID`, `idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`, `idsState`)"
+        . " VALUES (104, 5, 'session', 104, '/images', '{}', 'preparing'),"
+        . " (105, 5, 'task', 105, '/images', '{}', 'ready')"
+    );
+    $pdo->exec("INSERT INTO `tasks` (`taskID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (105, 1, 1, 10)");
+    $t->check('reconciliation ends missing task and session sources while keeping an active owner',
+        2 === $sources->reconcileDeploymentOwners() && $sources->deploymentSourceOpen(105)
+        && !$sources->deploymentSourceOpen(101) && !$sources->deploymentSourceOpen(104));
+    $pdo->exec('UPDATE `tasks` SET `taskStateID` = 4 WHERE `taskID` = 105');
+    $t->check('terminal task reconciliation releases the hold and is idempotent',
+        1 === $sources->reconcileDeploymentOwners() && !$sources->deploymentSourceOpen(105)
+        && 0 === $sources->reconcileDeploymentOwners());
+    // The worker reads this on every look: terminal rows stay in the table,
+    // so the read returns Preparing rows only and stays bounded.
+    $t->check('the worker source read leaves out ready, failed, canceled and done rows',
+        [] === $sources->deploymentSources([1, 2]));
+    // Positive control: a Preparing row on the same nodes is returned.
+    $priorState = (string)$pdo->query('SELECT `idsState` FROM `imageDeploySources` WHERE `idsID` = 101')->fetchColumn();
+    $pdo->exec("UPDATE `imageDeploySources` SET `idsState` = 'preparing' WHERE `idsID` = 101");
+    $t->check('the worker source read returns a source set back to Preparing',
+        [101] === array_keys($sources->deploymentSources([1, 2])));
+    $pdo->prepare('UPDATE `imageDeploySources` SET `idsState` = ? WHERE `idsID` = 101')->execute([$priorState]);
+    $t->check('a late signed success cannot reopen a reconciled source', false === ownOne('A', $outcome)['ok']);
+    $pdo->exec('DELETE FROM `tasks` WHERE `taskID` = 105');
+
+    $workerRoot = $dir . '/images';
+    mkdir($workerRoot);
+    register_shutdown_function(static function () use ($dir, $workerRoot): void {
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($workerRoot, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::CHILD_FIRST
+        );
+        foreach ($files as $file) {
+            $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());
+        }
+        rmdir($workerRoot);
+        rmdir($dir);
+    });
+    touch($workerRoot . '/.mntcheck');
+    $serverDir = ImageArchiveStore::serverDir('test-worker');
+    $store = new ImageArchiveStore($workerRoot, $serverDir);
+    $store->claim('test-worker', ImageArchiveStore::localMachineId(), 'test-worker');
+    $tree = $workerRoot . '/.chunks/' . $serverDir . '/deploy';
+    mkdir($tree);
+    mkdir($tree . '/900');
+    $pdo->prepare('UPDATE nfsGroupMembers SET ngmRootPath = ?, ngmFTPPath = ? WHERE ngmID = 1')
+        ->execute([$workerRoot, $workerRoot]);
+    $pdo->exec("INSERT INTO `tasks` (`taskID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (106, 1, 1, 10)");
+    $pdo->prepare(
+        "INSERT INTO imageDeploySources (idsID,idsArchiveID,idsOwnerType,idsOwnerID,idsRoot,idsSettings,idsState)"
+        . " VALUES (106,5,'task',106,?,'{}','preparing')"
+    )->execute([$workerRoot]);
+    $pdo->prepare(
+        'INSERT INTO imageManifestFiles (imfImageID,imfGeneration,imfPath,imfSize,imfSha256,imfCreatedAt)'
+        . " VALUES (10,5,'partition.img',8,?,NOW())"
+    )->execute([$sha('archived')]);
+    $reflection = new \ReflectionClass(DeploymentWorkerFixture::class);
+    $worker = $reflection->newInstanceWithoutConstructor();
+    $tick = new \ReflectionMethod(ImageVerify::class, '_deploymentPass');
+    $completion = new \ReflectionProperty(ImageVerify::class, 'deploymentResult');
+    if (PHP_VERSION_ID < 80100) {
+        $tick->setAccessible(true);
+        $completion->setAccessible(true);
+    }
+    $nodes = [(object)['id' => 1, 'ftppath' => $workerRoot]];
+    $tick->invoke($worker, $nodes);
+    $t->check('the native worker queues preparation before orphan cleanup with the generation manifest ('
+        . implode(', ', DeploymentWorkerFixture::$messages) . ')',
+        'archive-deploy-prepare' === ($worker->starts[0]['args'][0] ?? null)
+        && $workerRoot === ($worker->starts[0]['root'] ?? null)
+        && [['path' => 'partition.img', 'size' => 8, 'sha256' => $sha('archived')]]
+            === json_decode($worker->starts[0]['stdin'] ?? '', true));
+    $completion->setValue($worker, ['id' => 106, 'nodeID' => 1, 'state' => 'ready']);
+    $tick->invoke($worker, $nodes);
+    $t->check('the worker reports Ready and queues teardown for the orphan',
+        null !== $sources->readyDeployment('task', 106, 1, $workerRoot)
+        && 'archive-deploy-drop' === ($worker->starts[1]['args'][0] ?? null)
+        && 900 === ($worker->starts[1]['args'][3] ?? null));
+    $pdo->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 5');
+    $pdo->exec('DELETE FROM tasks WHERE taskID = 106');
+} else {
+    $t->check('native Ready lookup and owner reconciliation are available', false);
 }
 
 // ---- archived, broken ------------------------------------------------------
@@ -305,7 +464,7 @@ $bl = static function (string $who, int $image, int $gen, array $f) {
     return ownOne($who, ['op' => 'baseline', 'image' => $image, 'gen' => $gen, 'files' => $f]);
 };
 $r = $bl('B', 10, 5, $base);
-$t->check('a baseline from a node that is not the master of a primary group is refused', false === $r['ok']);
+$t->check('a baseline from a node that is not the master of the source group is refused', false === $r['ok']);
 $r = $bl('A', 10, 4, $base);
 $t->check('a baseline for a generation that is not the current one is refused', false === $r['ok']);
 $r = $bl('A', 10, 5, $base);
@@ -330,6 +489,40 @@ $r = $bl('A', 99, 1, $base);
 $t->check('a baseline for an image that does not exist is refused', false === $r['ok']);
 $r = $bl('A', 10, 6, []);
 $t->check('a baseline with no files is refused', false === $r['ok']);
+
+// The source group: the newest copy, else the primary group, else the lowest.
+// Image 40 is in group 1 (master: node 1) and in group 2 (master: node 2).
+nodeReportRigImage($pdo, 40, 1, 1);
+$groups = static function (int $gen, int $primary, int $newestInTwo) use ($pdo) {
+    $pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 40');
+    $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`, `igaNewest`)'
+        . " VALUES (40, 1, $primary, 0), (40, 2, 0, $newestInTwo)");
+    $pdo->exec("UPDATE `images` SET `imageGeneration` = $gen WHERE `imageID` = 40");
+};
+$groups(1, 1, 1);
+$r = $bl('A', 40, 1, $base);
+$t->check('newest copy in group 2: the master of the primary group is refused', false === $r['ok'] && 0 === $nfiles(40, 1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = 2");
+$r = $bl('B', 40, 1, $base);
+$t->check('newest copy in group 2: a disabled master of group 2 is refused', false === $r['ok'] && 0 === $nfiles(40, 1));
+$pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = 2");
+$r = $bl('B', 40, 1, $base);
+$t->check('newest copy in group 2: the master of group 2 writes the first manifest', true === $r['ok'] && 2 === $nfiles(40, 1));
+$r = $bl('B', 40, 1, $other);
+$t->check('and it cannot replace it', false === $r['ok'] && 2 === $nfiles(40, 1));
+$groups(2, 1, 2);
+$r = $bl('B', 40, 2, $base);
+$t->check('newest copy not in place yet: refused', false === $r['ok'] && 0 === $nfiles(40, 2));
+$groups(3, 0, 0);
+$r = $bl('B', 40, 3, $base);
+$t->check('no primary flag: the master of the higher group is refused', false === $r['ok'] && 0 === $nfiles(40, 3));
+$r = $bl('A', 40, 3, $base);
+$t->check('no primary flag: the master of the lowest group writes the first manifest', true === $r['ok'] && 2 === $nfiles(40, 3));
+// An image in no group has no source group.
+$pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 40');
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 4 WHERE `imageID` = 40');
+$r = $bl('A', 40, 4, $base);
+$t->check('an image in no group: refused', false === $r['ok'] && 0 === $nfiles(40, 4));
 
 // ---- shape -----------------------------------------------------------------
 $res = ownSend('A', [['op' => 'nonsense'], 'text', ['op' => 'archived']]);

@@ -253,6 +253,25 @@ try {
     fwrite(STDERR, 'step 565: ' . $e->getMessage() . "\n");
 }
 $t->check('step 565 adds the two imageArchive columns', $ran565);
+// The manifest describes the current archive, including the named step.
+// Run its actual guarded statements against the tables set up above.
+require_once __DIR__ . '/lib/named-schema-db.php';
+require_once __DIR__ . '/lib/directory-db-connect.php';
+putenv('FOG_DIRECTORY_TEST_DB=' . $dbName);
+directoryTestBindPdodb($pdo);
+$namedSteps = array_column(\FOG\Items\Schema::namedSteps(), null, 'id');
+$archiveStep = $namedSteps['gh3129-deployment-sources'];
+$sink = new NamedErrorSink();
+$runNamed = namedExecutor($sink);
+$archiveStatements = $archiveStep['run']();
+foreach ($archiveStatements as $statement) {
+    if (!$runNamed($statement, $archiveStep['id'], $archiveStatements)) {
+        fwrite(STDERR, 'Archive source schema: ' . $sink->first() . "\n");
+        exit(1);
+    }
+}
+FogTestHarness::setStatic('FOGBase', 'DB', $fake);
+FogTestHarness::setStatic('DatabaseManager', 'DB', $fake);
 $t->check(
     'the four settings are there once, with the values the plan names',
     [
@@ -950,8 +969,8 @@ $t->check(
 // currentRow(): what the audit rows compare a result against (#2429).
 $cur = $iv->currentRow(2, 7);
 $t->check(
-    'currentRow() of a verified row: its state, its generation and no window',
-    ['state' => 'verified', 'generation' => 3, 'repairAt' => null, 'repairAttempts' => 0] === $cur
+    'currentRow() of a verified row: its state, its generation, the due mark that record() leaves, and no window',
+    ['state' => 'verified', 'generation' => 3, 'requested' => ImageIntegrity::DUE, 'lastSuccessGeneration' => 0, 'repairAt' => null, 'repairAttempts' => 0] === $cur
 );
 // Node 5 was marked for repair at generation 4 above.
 $cur = $iv->currentRow(2, 5);
@@ -960,6 +979,19 @@ $t->check(
     'pending' === $cur['state'] && 4 === $cur['generation'] && null !== $cur['repairAt']
 );
 $t->check('currentRow() of a node with no row is null', null === $iv->currentRow(2, 99));
+// "Verify now" on a verified copy: Pending and REQUESTED, and the last good
+// generation stays, which is what the replicator keeps the copy by.
+// Rolled back: the checks below count the rows of image 2.
+$pdo->beginTransaction();
+$iv->record(2, 7, ['state' => 'verified', 'generation' => 3, 'lastSuccessGeneration' => 3]);
+\FOG\Util\ImageIntegrity::request(2);
+$cur = $iv->currentRow(2, 7);
+$t->check(
+    'request() on a verified copy keeps its generation and its last good generation',
+    'pending' === $cur['state'] && ImageIntegrity::REQUESTED === $cur['requested']
+        && 3 === $cur['generation'] && 3 === $cur['lastSuccessGeneration']
+);
+$pdo->rollBack();
 // A record() that writes a new generation resets the count and the window; at
 // the same generation it keeps them (a Failed result after the window).
 // Node 7 verified at 3, so these marks are repairs that count attempts.

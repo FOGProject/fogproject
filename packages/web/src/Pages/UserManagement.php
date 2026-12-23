@@ -15,7 +15,6 @@ namespace FOG\Pages;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
-use FOG\Auth\Identity;
 use FOG\Base\FOGPage;
 use FOG\Exception\ServerFault;
 use FOG\Items\APIToken;
@@ -79,11 +78,14 @@ class UserManagement extends FOGPage
             // API-only with API? off -- a service account reachable only
             // through an issued Bearer token -- and collapsing the two into
             // one cell would make that state unreadable.
-            _('API Only?')
+            _('API Only?'),
+            // Whether the account may be used at all (#3158 U5a).
+            _('Enabled?')
         ];
         $this->attributes = [
             [],
             [],
+            ['width' => 22],
             ['width' => 22],
             ['width' => 22]
         ];
@@ -487,6 +489,43 @@ class UserManagement extends FOGPage
         ];
 
         /*
+         * Whether the account may be used at all (#3158 U5a).
+         *
+         * Shown as Enabled, the state somebody looks for, and stored as
+         * users.uDisabled, so the value is inverted before it is written and
+         * the input opts out of the field match (fogNoField()). Your own
+         * account shows the box ticked and locked: User::save() refuses to
+         * disable it, and userGeneralPost() does not write it for you.
+         */
+        $isSelf = $this->_isSelf();
+        $fields[self::makeLabel(
+            $labelClass,
+            'enabled',
+            _('Enabled')
+            . '<br/>('
+            . (
+                $isSelf
+                ? _('you cannot disable your own account')
+                : _('a disabled account cannot sign in or use the API')
+            )
+            . ')'
+        )] = self::makeInput(
+            'enabled-input',
+            'enabled',
+            '',
+            'checkbox',
+            'enabled',
+            '',
+            false,
+            false,
+            -1,
+            -1,
+            ($this->obj->isDisabled() ? '' : ' checked')
+                . ($isSelf ? ' disabled' : '')
+                . self::fogNoField()
+        );
+
+        /*
          * Whether this account may sign in at all.
          *
          * Editable here rather than read-only like the auth source below,
@@ -682,6 +721,16 @@ class UserManagement extends FOGPage
              * paths identically rather than only to this one.
              */
             ->set('apionly', (int)isset($_POST['apionly']));
+        /*
+         * The Enabled box, inverted into users.uDisabled (#3158 U5a). Not
+         * for your own account: its box is locked and posts nothing, so
+         * reading that as "untick" would disable you. User::save() refuses
+         * that anyway, and the last enabled administrator, whatever the
+         * path.
+         */
+        if (!$this->_isSelf()) {
+            $this->obj->set('disabled', isset($_POST['enabled']) ? 0 : 1);
+        }
 
         /*
          * Return the account to FOG's own password, if asked.
@@ -860,6 +909,9 @@ class UserManagement extends FOGPage
         $tokenPlaceholder = '' !== (string)$this->obj->get('token')
             ? _('Unchanged - use Reset Token to replace')
             : _('User API Token');
+        if (!$this->_mayHandToken()) {
+            $tokenPlaceholder = _('Only a user with full access can set the token of another user');
+        }
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -953,6 +1005,18 @@ class UserManagement extends FOGPage
         echo '</form>';
         $this->_userBearerTokens();
         $this->_userOAuthClients();
+    }
+    /**
+     * Whether the account on this page is the one signed in (#3158 U5a).
+     *
+     * The Enabled box's render and its post must agree on this, so both ask
+     * here.
+     *
+     * @return bool
+     */
+    private function _isSelf()
+    {
+        return (int)$this->obj->get('id') === (int)self::$FOGUser->get('id');
     }
     /**
      * The Bearer token card: issue, list, disable and delete APITokens.
@@ -2102,7 +2166,7 @@ class UserManagement extends FOGPage
         );
         // The gate runs only on a real change of another user's token. An
         // empty post, or the stored value posted back by an old cached page,
-        // changes nothing, so a toggle of apienabled alone is never refused.
+        // changes nothing here. User::save() judges a change of apienabled.
         // Every check is before any set(), so a refusal changes nothing.
         $callerID = (int)self::$FOGUser->get('id');
         $targetID = (int)$this->obj->get('id');
@@ -2110,7 +2174,7 @@ class UserManagement extends FOGPage
             && self::apiTokenHash($apitoken) !== (string)$this->obj->get('token')
             && $callerID !== $targetID
         ) {
-            $this->_assertMayHandToken($callerID, $targetID);
+            $this->_assertMayHandToken();
         }
         $this->obj->set('api', $apien);
         // Write-only (#2776): an empty field, or one that decodes to
@@ -2128,54 +2192,31 @@ class UserManagement extends FOGPage
     /**
      * Refuses (403) unless the caller may set another user's legacy token.
      *
-     * A legacy token is a working credential for that user. So the caller
-     * needs apitoken.create, and the target's permissions and sites must be
-     * inside the caller's (TokenIssueForm::subsetDenial(), the two subset
-     * checks of the impersonation gate). Authorization::refuses() writes its
-     * own DENIED row; the subset refusal writes one, with the reason.
-     *
-     * @param int $callerID the acting user
-     * @param int $targetID the user whose token would change
+     * A legacy token is a working credential for that user. It has no scope
+     * list, so it cannot keep to what the caller holds when that user gains
+     * more. assertPermission() writes the DENIED row.
      *
      * @throws \Exception 403 on a refusal.
      *
      * @return void
      */
-    private function _assertMayHandToken($callerID, $targetID)
+    private function _assertMayHandToken()
     {
-        if (Authorization::refuses('apitoken.create')) {
-            throw new \Exception(
-                TokenIssueForm::permissionMessage(),
-                HTTPResponseCodes::HTTP_FORBIDDEN
-            );
-        }
-        $message = TokenIssueForm::subsetDenial(
-            $callerID,
-            $targetID,
-            Audit::USER_TOKEN,
-            (string)$this->obj->get('name')
+        Authorization::assertPermission(
+            '*',
+            _('Only a user with full access can set the User API Token of another user. Issue a fog_ token instead.')
         );
-        if ('' !== $message) {
-            throw new \Exception($message, HTTPResponseCodes::HTTP_FORBIDDEN);
-        }
     }
     /**
-     * Whether Reset Token is offered for this user: the caller is the
-     * user, or the same checks as _assertMayHandToken() would pass. Writes
-     * no audit row.
+     * Whether Reset Token is offered for this user: the caller is the user,
+     * or _assertMayHandToken() would pass. Writes no audit row.
      *
      * @return bool
      */
     private function _mayHandToken()
     {
-        $callerID = (int)self::$FOGUser->get('id');
-        $targetID = (int)$this->obj->get('id');
-        if ($callerID === $targetID) {
-            return true;
-        }
-
-        return Authorization::can('apitoken.create')
-            && '' === Identity::subsetRefusal($callerID, $targetID);
+        return (int)self::$FOGUser->get('id') === (int)$this->obj->get('id')
+            || Authorization::can('*');
     }
     /**
      * Issues one API token and returns its plaintext, once.

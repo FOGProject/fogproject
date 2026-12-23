@@ -93,7 +93,12 @@ sed -i '/^"POT-Creation-Date: /d' "$pot"
 # msgstr per line removes the disagreement instead of arbitrating it.
 msgcat --no-wrap --sort-output -o "$pot" "$pot"
 
+# msguniq first: git can merge two branches that added the same msgid into a
+# .po with two entries for it. msgmerge, msgcat and the installer's msgfmt all
+# refuse that file, so without this step the language stays broken, and nothing
+# here repairs it.
 for PO_FILE in $(find "$langdir/" -type f -name "*.po"); do
+    msguniq --no-wrap --use-first -o "$PO_FILE" "$PO_FILE"
     msgmerge --no-wrap --update --backup=none "$PO_FILE" "$pot" 2>/dev/null >/dev/null
     msgcat --no-wrap --sort-output -o "$PO_FILE" "$PO_FILE"
 done

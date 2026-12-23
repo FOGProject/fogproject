@@ -309,6 +309,11 @@ foreach ($joinHosts as $kind => $hostSc) {
         $out
     );
 }
+// The join hands over the session itself, not only its name: two sessions can
+// have one name. In JSON the session is an object, and a join by name is true.
+$out = scopeRender(scopePost($joinPost, ['joinSession' => $joinSess, 'printPackageArgs' => true]));
+$args = 1 === preg_match('/^#package-args (.*)$/m', $out, $m) ? json_decode($m[1], true) : null;
+$check(is_array($args[0][8] ?? null), 'sessionJoin: the tasking gets the session, not only its name', $out);
 // A session whose image row is gone (id 0) has no image to scope: no site
 // refusal, the old behavior.
 $out = scopeRender(

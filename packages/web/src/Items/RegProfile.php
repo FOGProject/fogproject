@@ -176,6 +176,50 @@ class RegProfile extends FOGController
         return (int) ($rows[0]['total'] ?? 0);
     }
     /**
+     * The refusal text for a slug that breaks SLUG_PATTERN.
+     *
+     * @return string
+     */
+    public static function slugMessage()
+    {
+        return _(
+            'The slug may hold lower case letters, digits and '
+            . 'hyphens, must start with a letter or a digit, and '
+            . 'may be 64 characters at most.'
+        );
+    }
+    /**
+     * The refusal text for a mask with no * in it.
+     *
+     * @return string
+     */
+    public static function maskMessage()
+    {
+        return _(
+            'The hostname mask needs at least one * for the '
+            . 'host number.'
+        );
+    }
+    /**
+     * Every format problem in the slug and the mask, by field.
+     *
+     * The REST create reports these together with the missing required
+     * fields (#3294). save() still refuses the first one it meets.
+     *
+     * @return array field name => message
+     */
+    public function formatProblems()
+    {
+        $problems = [];
+        if (!preg_match(self::SLUG_PATTERN, (string) $this->get('slug'))) {
+            $problems['slug'] = self::slugMessage();
+        }
+        if (Registration::maskPaddingLength($this->get('mask')) < 1) {
+            $problems['mask'] = self::maskMessage();
+        }
+        return $problems;
+    }
+    /**
      * Refuses a profile registration cannot use.
      *
      * Here and not only on the page, because the REST API sets fields
@@ -191,13 +235,7 @@ class RegProfile extends FOGController
     {
         $slug = (string) $this->get('slug');
         if (!preg_match(self::SLUG_PATTERN, $slug)) {
-            throw new \InvalidArgumentException(
-                _(
-                    'The slug may hold lower case letters, digits and '
-                    . 'hyphens, must start with a letter or a digit, and '
-                    . 'may be 64 characters at most.'
-                )
-            );
+            throw new \InvalidArgumentException(self::slugMessage());
         }
         if ((new RegProfileManager())->exists(
             $slug,
@@ -209,12 +247,7 @@ class RegProfile extends FOGController
             );
         }
         if (Registration::maskPaddingLength($this->get('mask')) < 1) {
-            throw new \InvalidArgumentException(
-                _(
-                    'The hostname mask needs at least one * for the '
-                    . 'host number.'
-                )
-            );
+            throw new \InvalidArgumentException(self::maskMessage());
         }
         $next = $this->get('nextNumber');
         if ('' !== (string) $next
@@ -560,6 +593,24 @@ class RegProfile extends FOGController
         }
     }
     /**
+     * Makes the owned menu entry again for a profile that Recently Deleted
+     * restored (#3158). The delete removed the entry, and the restore saved
+     * rpMenuID empty, so this creates it as a save does. A profile that does
+     * not manage its entry gets none.
+     *
+     * @throws \Exception when the entry cannot be written
+     *
+     * @return void
+     */
+    public function remakeMenu()
+    {
+        $stored = $this->_storedState();
+        if (null === $stored) {
+            throw new \Exception(_('The profile was not restored.'));
+        }
+        $this->_syncMenu($stored);
+    }
+    /**
      * Stores the profile, writes its group links and syncs its menu entry.
      *
      * @throws \InvalidArgumentException when the profile is not usable
@@ -601,26 +652,6 @@ class RegProfile extends FOGController
             ->assocSetter('RegProfileGroup', 'group', true)
             ->load();
         $this->_syncMenu($stored);
-        return $result;
-    }
-    /**
-     * Removes the profile and the menu entry it owns.
-     *
-     * Only the entry whose id the stored profile holds. An entry made by
-     * hand, even with the same name or params, is left alone.
-     *
-     * @param string $key the key to match on
-     *
-     * @return object|bool
-     */
-    public function destroy($key = 'id')
-    {
-        $stored = $this->_storedState();
-        $result = parent::destroy($key);
-        $row = $result ? self::_menuRow((int) ($stored['menuID'] ?? 0)) : null;
-        if ($row) {
-            $row->destroyGenerated();
-        }
         return $result;
     }
 }

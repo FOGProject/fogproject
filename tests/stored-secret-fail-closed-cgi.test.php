@@ -33,6 +33,7 @@ use FOG\Base\FOGPage;
 use FOG\Util\StoredSecret;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
 
 const SFC_MARK = "\n@@SFC ";
 // Sealed in shape, and under no key this test holds.
@@ -111,7 +112,7 @@ function sfcRun(array $row, $base, $pki, array $post)
     ];
     $pipes = [];
     $proc = proc_open(
-        [$bin, '-q'],
+        array_merge([$bin, '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,

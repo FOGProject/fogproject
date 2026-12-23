@@ -10,13 +10,14 @@
 - [x] T04 — Database and upgrade compatibility design. Document the ADR 0064 per-file migration format, safe defaults, constraints, and retained evidence.
 - [x] T05 — Regression and hardware qualification plan. See the [test matrix](TEST-PLAN.md).
 - [ ] T06 — Maintainer architecture review. Resolve open architecture decisions in #3146 and record the accepted design.
+- [x] T06a — Upstream integration and baseline revalidation. Synchronize Core, audit FOS, revalidate the native cache and local approval paths, and record baseline tests and the prior hardware evidence.
 - [ ] T07 — Temporary maintenance host implementation. Add schema, lifecycle service, native host and task integration, and hard assignment guards.
 - [ ] T08 — Firmware inventory and availability checks. Add independent menu switches and an inventory metadata-only variant with authenticated reports.
 - [ ] T09 — Firmware update authorization and approvals. Wire explicit release approval, task/content authorization, capability gating, and existing safeguards.
 - [ ] T10 — Reboot persistence and task continuation. Bind staging and readback to the same attempt, with a protected resume path and no repeated write.
 - [ ] T11 — Audit persistence and abandoned session cleanup. Ship the finalizer, site-scoped audit access, and bounded cleanup with recovery for uncertain writes.
 - [ ] T12 — Automated regression tests. Exercise real callers, concurrent transitions, failure injection, and mixed-version behavior.
-- [ ] T13 — FOG-LAB hardware qualification. Run the approved matrix and record actual results with installed commits and build identity.
+- [ ] T13 — Hardware qualification. Run the approved matrix and record actual results with installed commits and build identity.
 - [ ] T14 — Documentation and final integration review. Document configuration, permissions, transport requirements, and recovery. Verify registered behavior, rebase and rerun affected checks, and keep the Draft until applicable qualification is complete.
 
 ## Database and upgrade contract
@@ -42,6 +43,16 @@ For T07 and T11, locate API-specific admission, association, and cleanup checks 
 Use source checks and targeted upstream suites, and both upstream PHPStan passes for PHP changes. For future schema changes run `tests/schema-named-file.test.php`, `tests/schema-named-self-guard-db.test.php`, and `tests/schema-local.sh` on the schema candidate. Run `tests/prepush.sh` at the upstream-required pre-push stage for the implementation. Use CI for the full suite and document upstream baseline failures separately if observed. Preserve known-current checkouts and avoid obsolete intermediate test-version migrations. Final PR documentation should provide settings and RBAC, an operator guide to session recovery and auditing, the FOS compatibility statement, the `Docs:` line, and screenshots if an operator UI changes.
 
 ## Evidence at the proposal stage
+
+### T06a upstream baseline
+
+Core `working-1.9` was audited at `6f56bc707156b3314ae14141ba9086a30e36dbea`, including #3262 and #3200. FOS `master` was audited at `1768aa95330baf7377f1c53a4a95d26ddfd4175f`. Keep the native cache service and offline mode. For T08, agree on the protected metadata-only lookup and preserve type 29's read-only contract. For T09, enforce the current serving site's local firmware and model policy and require explicit release approval on both cached and fetched content. Keep task serving separate from administrative peer pulls. Start with the serving server unless equivalent session authorization for node delivery is approved. [Cache pull and offline mode](https://github.com/FOGProject/fogproject/pull/3262) · [CAB retry protection](https://github.com/FOGProject/fogproject/pull/3200)
+
+The existing Core fixture suites passed on the audited upstream revision with PHP 8.2.36 and PHP CGI in Debian. The 20 suites reported 877 passing checks. [Suite breakdown](TEST-PLAN.md#t06a-baseline-results)
+
+Reuse the published #3262 hardware results as baseline evidence for registered-host behavior. T06a covers preparation while T06 remains the approval gate for T07. [Test plan](TEST-PLAN.md#hardware-qualification-after-approval)
+
+### Previous documentation baseline
 
 The pinned Core source and FOS reference were read and matched to the upstream audit. On maintainer merge `3e3bed171af78284bd23e89b2460e97fce148726`, GitHub's **Tests** workflow passed. Six jobs succeeded, including PHP 7.4 tests, upgrade from Stable, schema plan, and both schema database jobs. Five jobs were skipped (regenerate, PHPStan, upgrade rehearsal, vendor consistency, and release pins). The separate Auto-merge workflow was skipped. The maintainer also reported a passing pre-push check and PR-specific tests without a database. [Tests workflow](https://github.com/FOGProject/fogproject/actions/runs/50910926853) · [Auto-merge workflow](https://github.com/FOGProject/fogproject/actions/runs/50910925504) · [Maintainer report](https://github.com/FOGProject/fogproject/pull/3182#issuecomment-7928240307)
 

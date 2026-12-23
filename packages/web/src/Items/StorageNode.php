@@ -13,12 +13,17 @@
 
 namespace FOG\Items;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\Util\FOGLogPaths;
+use FOG\Util\StoragePaths;
 
 /**
  * Storage node handler class.
@@ -57,6 +62,23 @@ class StorageNode extends FOGController
      * @var int
      */
     const BUDGET_FETCH_TIMEOUT = 5;
+    /**
+     * The fields only a user with full access may set: where the root services
+     * read and write files, and the address and account they sign in with.
+     *
+     * @var string[]
+     */
+    const FULL_ACCESS_FIELDS = [
+        'path',
+        'ftppath',
+        'snapinpath',
+        'sslpath',
+        'ip',
+        'webroot',
+        'user',
+        'pass',
+        'key'
+    ];
     /**
      * Builds the request object imagingBudgetMbps() fetches with. Null builds
      * a new FOGURLRequests. A test sets a callable that returns a stub.
@@ -225,6 +247,201 @@ class StorageNode extends FOGController
         } finally {
             $this->databaseFieldsRequired = $required;
         }
+    }
+    /**
+     * Stores the node. The check is here, so the page, the REST routes, the
+     * bulk edit and the import all pass it.
+     *
+     * It also keeps an existing legacy-backed default in sync with the stored
+     * node paths. It locks the node before reading either path, as a default
+     * switch does.
+     *
+     * @throws \Exception as assertAssignable()
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        $this->assertAssignable();
+        $nodeID = (int)$this->get('id');
+        if ($nodeID < 1 || (!$this->isDirty('path') && !$this->isDirty('ftppath'))
+            || !DatabaseManager::tableColumns('storageNodePaths')
+        ) {
+            return parent::save();
+        }
+
+        // A pool update can fail after the controller marks the object clean.
+        // Preserve the pending edit so the caller can retry after rollback.
+        $state = [$this->data, $this->original, $this->dirty, $this->editWritten];
+        $saved = null;
+        try {
+            return self::$DB->transaction(function () use ($nodeID, &$saved) {
+                $paths = self::$DB->link()->prepare(
+                    'SELECT ngmRootPath, ngmFTPPath FROM nfsGroupMembers WHERE ngmID = ? FOR UPDATE'
+                );
+                $paths->execute([$nodeID]);
+                $before = $paths->fetch(\PDO::FETCH_ASSOC);
+                $paths->closeCursor();
+                $saved = parent::save();
+                if (!$saved) {
+                    throw new \RuntimeException(_('The storage node could not be saved'));
+                }
+                if ($before) {
+                    $paths->execute([$nodeID]);
+                    $after = $paths->fetch(\PDO::FETCH_ASSOC);
+                    $paths->closeCursor();
+                    if ($after) {
+                        StoragePaths::syncLegacyDefault($nodeID, $before, $after);
+                    }
+                }
+                return $saved;
+            });
+        } catch (\Throwable $e) {
+            [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+            // Inside a caller's transaction the caller's work is gone too, so
+            // the error is the caller's, which runs it again (#3437).
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            if ($e instanceof \PDOException) {
+                self::logFault($e->getMessage());
+                return false;
+            }
+            if (false === $saved) {
+                return false;
+            }
+            throw $e;
+        }
+    }
+    /**
+     * Refuses a node the caller may not store.
+     *
+     * save() calls it. The page asks it first, before it does other work.
+     *
+     * @throws \Exception code 403 when a new node, or a change of one of
+     *                    FULL_ACCESS_FIELDS, comes from a user without full
+     *                    access; code 400 for a snapin path in FOG's own
+     *                    folders
+     *
+     * @return void
+     */
+    public function assertAssignable()
+    {
+        $changed = $this->_changedFullAccessFields();
+        if (count($changed) < 1) {
+            return;
+        }
+        Authorization::assertActorPermission(
+            '*',
+            _('Only a user with full access can create a storage node or change its paths, address, web root or sign-in fields.')
+        );
+        if (in_array('snapinpath', $changed, true)
+            // The value as sent: get() reads '//' as no path.
+            && self::_isProgramPath($this->data['snapinpath'] ?? '')
+        ) {
+            throw new \Exception(
+                _('The snapin path cannot be the FOG web folder or a folder that FOG uses for its own files, such as its programs, sessions, cache or PKI. It also cannot be a folder in one or above one.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Which of FULL_ACCESS_FIELDS this save changes; all of them for a new
+     * node.
+     *
+     * '', '0' and NULL are one value here. A field the edit page sent back as
+     * it showed it is not a change: the parent's save() skips it too.
+     *
+     * @return string[]
+     */
+    private function _changedFullAccessFields()
+    {
+        $id = (int)$this->get('id');
+        $stored = $id > 0 ? new self($id) : null;
+        if (null === $stored || !$stored->isValid()) {
+            return self::FULL_ACCESS_FIELDS;
+        }
+        $text = static function ($value) {
+            $value = trim((string)$value);
+            return '0' === $value ? '' : $value;
+        };
+        $changed = [];
+        foreach (self::FULL_ACCESS_FIELDS as $field) {
+            $value = $this->get($field);
+            if ($text($value) === $text($stored->get($field))
+                || (isset($this->editBaseline[$field])
+                && self::editHashMatches($value, $this->editBaseline[$field]))
+            ) {
+                continue;
+            }
+            $changed[] = $field;
+        }
+        return $changed;
+    }
+    /**
+     * Is this path in, or above, the web root or a folder FOG uses itself?
+     *
+     * A snapin upload writes files to the snapin path, and those folders hold
+     * code that the web server or root runs. A folder above the web root can
+     * be the document root. The sessions, cache and PKI folders hold
+     * sign-ins, unpacked plugins and private keys.
+     *
+     * These are the folders of this server. A remote node's own folders are
+     * not known here, so a different layout on that node is not checked.
+     *
+     * @param string $path the path
+     *
+     * @return bool
+     */
+    private static function _isProgramPath($path)
+    {
+        if ('' === trim((string)$path)) {
+            return false;
+        }
+        $path = self::_resolvePath($path) . '/';
+        $roots = [BASEPATH, FOG_PLUGIN_DIR, FOG_SESSION_DIR, FOG_CACHE_DIR, FOG_PKI_DIR];
+        // The folders that FOG itself makes under its program folder. Not
+        // every folder there: an install may keep its snapins in its own.
+        foreach ([
+            '.fogvlans.d', 'agent', 'bin', 'customizations', 'firmware',
+            'fos-scripts', 'ipxe', 'lib', 'log', 'nodecert-staging',
+            'pkiadmin-staging', 'reporting', 'secureboot',
+            'secureboot-staging', 'service', 'softwarecache',
+            'softwarecache-work', 'utils', 'winpe'
+        ] as $dir) {
+            $roots[] = FOG_BASE_DIR . '/' . $dir;
+        }
+        foreach ($roots as $root) {
+            $root = self::_resolvePath($root) . '/';
+            if (0 === strpos($path, $root) || 0 === strpos($root, $path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * An absolute path with '.', '..' and links resolved. realpath() alone
+     * answers false for a folder that does not exist yet.
+     *
+     * @param string $path the path
+     *
+     * @return string with no trailing slash; '' for the file system root
+     */
+    private static function _resolvePath($path)
+    {
+        $real = '';
+        foreach (explode('/', trim((string)$path)) as $part) {
+            if ('' === $part || '.' === $part) {
+                continue;
+            }
+            if ('..' === $part) {
+                $real = rtrim(dirname($real), '/');
+                continue;
+            }
+            $real .= '/' . $part;
+            $real = rtrim(realpath($real) ?: $real, '/');
+        }
+        return $real;
     }
     /**
      * Gets an item from the key sent, if no key all object data is returned.
@@ -1201,5 +1418,86 @@ class StorageNode extends FOGController
             . 'AND `ngmIsEnabled` = \'1\' ORDER BY `ngmID` LIMIT 1',
             [':group' => $groupID]
         )[0] ?? null;
+    }
+    /**
+     * The storage groups at a node's location: its own group, and each group
+     * with a node at the same address and path. A failed read throws.
+     *
+     * @param string $type    'image' or 'snapin'
+     * @param int    $groupId the node's group
+     * @param string $ip      the node's address
+     * @param string $path    the node's path for the type
+     *
+     * @return int[]
+     */
+    public static function groupsAt(string $type, int $groupId, string $ip, string $path): array
+    {
+        $nodePath = 'image' === $type ? 'ngmFTPPath' : 'ngmSnapinPath';
+        $statement = self::$DB->link()->prepare(
+            'SELECT DISTINCT `ngmGroupID` FROM `nfsGroupMembers` WHERE `ngmHostname` = :ip '
+            . "AND REPLACE(TRIM(BOTH '/' FROM `$nodePath`), '//', '/') = :path"
+        );
+        $statement->execute([':ip' => $ip, ':path' => str_replace('//', '/', trim($path, '/'))]);
+        return array_values(
+            array_unique(array_merge([$groupId], array_map('intval', $statement->fetchAll(\PDO::FETCH_COLUMN))))
+        );
+    }
+    /**
+     * The images or snapins at a node's location, the lowest id first.
+     *
+     * An item is there when it is on a group of groupsAt(). An item with no group row is on the
+     * lowest group id. Every row counts: disabled, any site. A failed read
+     * throws. The caller compares the paths in PHP, as plainPath() gives them.
+     *
+     * @param string $type    'image' or 'snapin'
+     * @param int    $groupId the node's group
+     * @param string $ip      the node's address
+     * @param string $path    the node's path for the type
+     *
+     * @return array rows of ['id' => int, 'name' => string, 'path' => string],
+     *               the path as plainPath() gives it
+     */
+    public static function itemsAt(
+        string $type,
+        int $groupId,
+        string $ip,
+        string $path
+    ): array {
+        list($table, $id, $name, $file, $assoc, $item, $group) = 'image' === $type
+            ? ['images', 'imageID', 'imageName', 'imagePath', 'imageGroupAssoc', 'igaImageID', 'igaStorageGroupID']
+            : ['snapins', 'sID', 'sName', 'sFilePath', 'snapinGroupAssoc', 'sgaSnapinID', 'sgaStorageGroupID'];
+        $on = "COALESCE(`a`.`$group`, (SELECT MIN(`ngID`) FROM `nfsGroups`))";
+        $statement = self::$DB->link()->prepare(
+            "SELECT DISTINCT `o`.`$id`, `o`.`$name`, `o`.`$file` FROM `$table` `o` "
+            . "LEFT JOIN `$assoc` `a` ON `a`.`$item` = `o`.`$id` "
+            . "WHERE $on IN (" . implode(',', self::groupsAt($type, $groupId, $ip, $path)) . ') '
+            . "ORDER BY `o`.`$id`"
+        );
+        $statement->execute();
+        $rows = [];
+        foreach ($statement->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $rows[] = [
+                'id' => (int)$row[0],
+                'name' => (string)$row[1],
+                'path' => self::plainPath((string)$row[2])
+            ];
+        }
+        return $rows;
+    }
+    /**
+     * A stored or queued path in one spelling, to ask whether two paths can
+     * name the same file: no slash around it, no doubled slash, no '.' part,
+     * and in lower case. A node's disk can ignore letter case (SMB, exFAT),
+     * and a delete that keeps too much is safer than one that keeps too
+     * little. Never use the answer as a path on the disk.
+     *
+     * @param string $path the path
+     *
+     * @return string
+     */
+    public static function plainPath(string $path): string
+    {
+        $parts = explode('/', str_replace('\\', '/', trim($path)));
+        return mb_strtolower(implode('/', array_diff($parts, ['', '.'])), 'UTF-8');
     }
 }

@@ -19,6 +19,7 @@ namespace FOG\Router;
 use FOG\Auth\Redaction;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
+use FOG\Db\SchemaReconciler;
 
 /**
  * Which fields a class exposes, accepts on write and hides: the per-class field policy the read and write paths share.
@@ -245,7 +246,7 @@ final class RouteFieldPolicy extends FOGBase
         if (count($blocked) < 1) {
             return;
         }
-        RouteResponse::sendResponse(
+        throw new RouteProblem(
             HTTPResponseCodes::HTTP_BAD_REQUEST,
             json_encode(
                 [
@@ -283,11 +284,15 @@ final class RouteFieldPolicy extends FOGBase
      * with neither, so it loses only the $sensitiveAlwaysFields tier. Every
      * secret is in that tier, so a single GET carries none of them.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param mixed $data The payload about to be encoded.
+     * @param string|null $emitClass The class of a payload with no '_lang'
+     *                               stamp. Null: the class the scope's own
+     *                               read recorded.
      *
      * @return mixed
      */
-    public static function stripSensitivePayload($data)
+    public static function stripSensitivePayload(ReadScope $scope, $data, $emitClass = null)
     {
         if (!is_array($data)) {
             return $data;
@@ -300,7 +305,7 @@ final class RouteFieldPolicy extends FOGBase
         // in the sensitive map. Stripping therefore did nothing at all on
         // that path while appearing to run.
         //
-        // Falling through to $emitClassname is right for it: a multi-entity
+        // Falling through to the scope's emit class is right for it: a multi-entity
         // payload has no single classname, and guessing one would strip the
         // wrong entity's fields. What keeps that safe is upstream -- the
         // unisearch query selects exactly two columns and each row is rebuilt
@@ -308,7 +313,7 @@ final class RouteFieldPolicy extends FOGBase
         // that ever selects more, this needs a per-entity pass, not a cast.
         $classname = isset($data['_lang']) && is_scalar($data['_lang'])
             ? strtolower((string)$data['_lang'])
-            : Route::emitClass();
+            : ($emitClass ?? $scope->emitClass());
         if ('' === $classname) {
             return $data;
         }
@@ -316,18 +321,18 @@ final class RouteFieldPolicy extends FOGBase
             // List payload: both tiers, every row, and every entity nested
             // inside a row.
             foreach ($data['data'] as $i => $row) {
-                $data['data'][$i] = self::stripEntity($classname, $row, false);
+                $data['data'][$i] = self::stripEntity($scope, $classname, $row, false);
             }
             return $data;
         }
         // Single-entity payload: tier 2 at the top level. Its nested
         // entities lose both tiers -- see stripEntity().
-        return self::stripEntity($classname, $data, true);
+        return self::stripEntity($scope, $classname, $data, true);
     }
     /**
      * Strips one serialized entity, then everything nested inside it.
      *
-     * The nesting comes from Route::nestedClassMap(), which embed() and
+     * The nesting comes from ReadScope::nestedClasses(), which embed() and
      * expandRelations() fill in as they build the payload, so this knows what
      * class each nested object is without a hand-kept table to fall out of
      * date. Both the one-object and the many-objects shapes are handled: an
@@ -347,6 +352,7 @@ final class RouteFieldPolicy extends FOGBase
      * stack, and it sits well above the three levels anything reaches today
      * (task -> host -> inventory).
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string $classname  The class this data is.
      * @param mixed  $data       The serialized entity.
      * @param bool   $alwaysOnly Tier 2 only, for the top-level single GET.
@@ -355,12 +361,14 @@ final class RouteFieldPolicy extends FOGBase
      * @return mixed
      */
     protected static function stripEntity(
+        ReadScope $scope,
         $classname,
         $data,
         $alwaysOnly = false,
         $depth = 0
     ) {
         return self::_walkNested(
+            $scope,
             $classname,
             $data,
             static function ($class, $entity, $top) use ($alwaysOnly) {
@@ -372,11 +380,12 @@ final class RouteFieldPolicy extends FOGBase
     }
     /**
      * Applies one per-entity step to an entity and to the entities nested in
-     * it, as $nestedClasses records them.
+     * it, as ReadScope::nestedClasses() records them.
      *
      * The one walk behind stripEntity() and _v1Entity(): the registry lookup,
      * the list test and the depth cap live here only.
      *
+     * @param ReadScope $scope The scope of the read.
      * @param string   $classname The class this data is.
      * @param mixed    $data      The serialized entity.
      * @param callable $each      (class, entity, isTop) => the entity.
@@ -384,14 +393,14 @@ final class RouteFieldPolicy extends FOGBase
      *
      * @return mixed
      */
-    public static function _walkNested($classname, $data, $each, $depth = 0)
+    public static function _walkNested(ReadScope $scope, $classname, $data, $each, $depth = 0)
     {
         if (!is_array($data) || $depth > Route::STRIP_MAX_DEPTH) {
             return $data;
         }
         $data = $each($classname, $data, 0 === $depth);
-        $nested = (array)(Route::nestedClassMap()[strtolower((string)$classname)]
-            ?? Route::nestedClassMap()[$classname]
+        $nested = (array)($scope->nestedClasses()[strtolower((string)$classname)]
+            ?? $scope->nestedClasses()[$classname]
             ?? []);
         foreach ($nested as $key => $child) {
             if (!isset($data[$key]) || !is_array($data[$key])) {
@@ -406,6 +415,7 @@ final class RouteFieldPolicy extends FOGBase
             if ($isList) {
                 foreach ($value as $j => $item) {
                     $value[$j] = self::_walkNested(
+                        $scope,
                         $child,
                         $item,
                         $each,
@@ -415,7 +425,7 @@ final class RouteFieldPolicy extends FOGBase
                 $data[$key] = $value;
                 continue;
             }
-            $data[$key] = self::_walkNested($child, $value, $each, $depth + 1);
+            $data[$key] = self::_walkNested($scope, $child, $value, $each, $depth + 1);
         }
         return $data;
     }
@@ -535,6 +545,147 @@ final class RouteFieldPolicy extends FOGBase
             : [];
     }
     /**
+     * The body lists of link ids, by class: list field => the class each id
+     * names.
+     *
+     * @var array
+     */
+    const LIST_REFERENCES = [
+        'group' => [
+            'hosts' => 'host',
+            'modules' => 'module',
+            'printers' => 'printer',
+            'snapins' => 'snapin',
+        ],
+        'host' => [
+            'groups' => 'group',
+            'modules' => 'module',
+            'printers' => 'printer',
+            'snapins' => 'snapin',
+        ],
+        'image' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
+        'printer' => ['hosts' => 'host'],
+        'snapin' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
+    ];
+    /**
+     * Every body field of a class that answers validation.invalid when it
+     * names no object. The API document lists them.
+     *
+     * Three of them answer request.invalid instead, from a rule of their own
+     * with no field list: host.hardwareModelID, host.siteScopeID and
+     * pxemenuoptions.winpeID.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     */
+    public static function checkedReferenceFields($classname, $classVars)
+    {
+        $columns = self::_referenceColumns((string)($classVars['databaseTable'] ?? ''));
+        $server = array_merge(
+            ['id'],
+            (array)($classVars['databaseFieldsToIgnore'] ?? []),
+            self::serverOwnedFields($classname),
+            // A rule of the class answers these first, with another status.
+            [
+                'pxemenuoptions' => ['parent'],
+                'rolepermission' => ['roleID'],
+                'scheduledtask' => ['taskTypeID'],
+                'task' => ['typeID'],
+            ][$classname] ?? []
+        );
+        $fields = [];
+        foreach ((array)($classVars['databaseFields'] ?? []) as $field => $column) {
+            if (isset($columns[$column]) && !in_array($field, $server, true)) {
+                $fields[] = $field;
+            }
+        }
+        if ('scheduledtask' === $classname) {
+            $fields[] = 'hostID';
+        }
+        if ('group' === $classname) {
+            $fields[] = 'imageID';
+        }
+        return array_merge($fields, array_keys(self::LIST_REFERENCES[$classname] ?? []));
+    }
+    /**
+     * The fields of a class that are NOT NULL references (#3392).
+     *
+     * A create that leaves one out writes a 0 that no parent row has, and the
+     * foreign key answers 500. So a create requires it. Not in
+     * $databaseFieldsRequired: save() and the pages read that list too. A
+     * field the server writes is left out, because a client cannot send it.
+     * Core tables only: the manifest has no plugin table.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return string[] The field names.
+     */
+    public static function createReferenceFields($classname, $classVars)
+    {
+        $table = (string)($classVars['databaseTable'] ?? '');
+        $manifest = SchemaReconciler::manifest();
+        $columns = (array)($manifest['tables'][$table]['columns'] ?? []);
+        $references = self::_referenceColumns($table);
+        $server = array_merge(
+            ['id'],
+            (array)($classVars['databaseFieldsToIgnore'] ?? []),
+            self::serverOwnedFields($classname)
+        );
+        $fields = [];
+        foreach ((array)($classVars['databaseFields'] ?? []) as $field => $column) {
+            if (isset($references[$column])
+                && !in_array($field, $server, true)
+                && isset($columns[$column])
+                && !V1Shape::nullable($columns[$column])
+            ) {
+                $fields[] = $field;
+            }
+        }
+        return $fields;
+    }
+    /**
+     * The reference fields a row cannot do without: NOT NULL ones, and the
+     * ones the model requires.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     */
+    public static function _requiredReferenceFields($classname, $classVars)
+    {
+        $columns = self::_referenceColumns((string)$classVars['databaseTable']);
+        return array_merge(
+            self::createReferenceFields($classname, $classVars),
+            array_filter(
+                (array)$classVars['databaseFieldsRequired'],
+                function ($key) use ($classVars, $columns) {
+                    return isset($columns[$classVars['databaseFields'][$key] ?? '']);
+                }
+            )
+        );
+    }
+    /**
+     * The columns of a table that have a declared foreign key.
+     *
+     * @param string $table The database table.
+     *
+     * @return array column => true
+     */
+    private static function _referenceColumns($table)
+    {
+        $columns = [];
+        foreach (SchemaReconciler::constraints() as $key) {
+            if (!empty($key['enabled']) && $key['child'] === $table) {
+                $columns[$key['column']] = true;
+            }
+        }
+        return $columns;
+    }
+    /**
      * Refuses a write to a server-maintained field.
      *
      * Answers 400 rather than dropping the field, so a caller that meant
@@ -584,7 +735,7 @@ final class RouteFieldPolicy extends FOGBase
                         _('%s is maintained by the server and cannot be set'),
                         $key
                     );
-                    RouteResponse::setErrorMessage(
+                    throw RouteProblem::message(
                         $message,
                         HTTPResponseCodes::HTTP_BAD_REQUEST,
                         RouteEntityWrite::_fieldProblem((string)$key, 'validation.invalid', $message)
@@ -610,7 +761,7 @@ final class RouteFieldPolicy extends FOGBase
             _('%s is maintained by the server and cannot be set'),
             $key
         );
-        RouteResponse::setErrorMessage(
+        throw RouteProblem::message(
             $message,
             HTTPResponseCodes::HTTP_BAD_REQUEST,
             RouteEntityWrite::_fieldProblem((string)$key, 'validation.invalid', $message)
