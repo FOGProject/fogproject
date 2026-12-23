@@ -55,6 +55,7 @@ class BootToken extends FOGBase
      * @var string
      */
     const FIELD = 'fogtoken';
+    const NO_REPORT_AGE = '-24 hours';
     /**
      * Issues a hostless Queued task and returns the raw token.
      *

@@ -160,6 +160,14 @@ foreach (['fog.fwinventory Firmware Inventory', 'fog.fwupdate Firmware Update'] 
 }
 
 // A valid login with the permission creates the task.
+$out = fwRender(fwPost('inventory', [
+    'host' => ['id' => 1, 'name' => 'fw-reserved', 'maintenanceOnly' => 1],
+]));
+$check(
+    [] === fwTasks($out) && false !== strpos($out, 'reserved for firmware maintenance'),
+    'a temporary host cannot enter the regular firmware task path',
+    $out
+);
 $out = fwRender(fwPost('update'));
 $check(
     [[30, 'iPXE Firmware Update', 'storedname']] === fwTasks($out),

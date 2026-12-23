@@ -411,6 +411,7 @@ final class RouteEntityDelete extends FOGBase
     {
         switch ($classname) {
             case 'host':
+                \FOG\Items\Host::assertRegularAssignments((array)$itemIDs);
                 $snapinjobIDs = ['jobID' => Route::getIds('snapinjob', ['hostID' => $itemIDs])];
                 $findWhere = ['hostID' => $itemIDs];
                 $removeItems = [

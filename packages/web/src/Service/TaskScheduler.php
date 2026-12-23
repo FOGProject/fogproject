@@ -17,6 +17,7 @@ use FOG\Auth\SiteScope;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
+use FOG\Items\Host;
 use FOG\Items\NodeAddress;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
@@ -228,6 +229,7 @@ class TaskScheduler extends FOGService
                         )
                     );
                 }
+                Host::reapIdleMaintenance();
                 //check for expired check-ins on active Tasks
                 self::outall(
                     ' * '

@@ -22,6 +22,7 @@ use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
+use FOG\TaskHandling\BootToken;
 use FOG\Webhook\Outbox;
 
 /**
@@ -752,7 +753,7 @@ class TaskManager extends FOGManagerController
         if (!(new TaskState($noReport))->isValid()) {
             return [];
         }
-        $cutoff = self::niceDate('-24 hours')->format('Y-m-d H:i:s');
+        $cutoff = self::niceDate(BootToken::NO_REPORT_AGE)->format('Y-m-d H:i:s');
         $rows = self::$DB->query(
             "SELECT `tasks`.`taskID` AS `taskID`, "
             . "`tasks`.`taskCreateBy` AS `createdBy`, "

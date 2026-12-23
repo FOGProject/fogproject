@@ -1481,6 +1481,11 @@ abstract class FOGController extends FOGBase
      */
     public function save()
     {
+        if (isset($this->databaseFields['hostID'])
+            && \FOG\Items\Host::isRegularAssignmentTable($this->databaseTable)
+        ) {
+            \FOG\Items\Host::assertRegularAssignments([$this->get('hostID')]);
+        }
         // Before the try: the refusal is the caller's to answer, not a
         // failed write to log.
         $this->assertRequiredWhen();

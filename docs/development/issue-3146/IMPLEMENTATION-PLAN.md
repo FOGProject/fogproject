@@ -44,6 +44,12 @@ Use source checks and targeted upstream suites, and both upstream PHPStan passes
 
 ## Evidence at the proposal stage
 
+### T07 lifecycle
+
+Core baseline `b5a84e5024f96c2af665efb97f0ef6ea87783121`. The named migration creates an immutable maintenance marker and site snapshot on a native host. `FOG_FIRMWARE_MAINTENANCE_HOSTS` defaults to off. Where sites are active, `FOG_FIRMWARE_MAINTENANCE_SITE` names the serving site. Admission requires the technician's Inventory task permission and a free boot MAC, and refuses existing pending associations. The transaction reserves the MAC and writes the native site membership and audit record.
+
+The scheduler reuses the ADR 0044 idle deadline for reservations without a task. T08 connects the reservation to authorized read-only tasks and their boot tokens. Firmware-write authorization, post-reboot verification, and timed cleanup of started attempts follow in T09–T11. An older FOS sees the existing registered-host task protocol during T07.
+
 ### T06a upstream baseline
 
 Core `working-1.9` was audited at `6f56bc707156b3314ae14141ba9086a30e36dbea`, including #3262 and #3200. FOS `master` was audited at `1768aa95330baf7377f1c53a4a95d26ddfd4175f`. Keep the native cache service and offline mode. For T08, agree on the protected metadata-only lookup and preserve type 29's read-only contract. For T09, enforce the current serving site's local firmware and model policy and require explicit release approval on both cached and fetched content. Keep task serving separate from administrative peer pulls. Start with the serving server unless equivalent session authorization for node delivery is approved. [Cache pull and offline mode](https://github.com/FOGProject/fogproject/pull/3262) · [CAB retry protection](https://github.com/FOGProject/fogproject/pull/3200)

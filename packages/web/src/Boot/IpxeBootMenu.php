@@ -2959,6 +2959,10 @@ class IpxeBootMenu extends BootMenuBase
         $username = null,
         $askDisk = true
     ) {
+        if (self::$Host->get('maintenanceOnly')) {
+            $this->_say('maintenanceonly', ['echo This host is reserved for firmware maintenance.']);
+            return;
+        }
         $this->_kernel = str_replace(
             $this->_storage,
             '',
@@ -3794,6 +3798,10 @@ class IpxeBootMenu extends BootMenuBase
      */
     public function verifyCreds()
     {
+        if (self::$Host->get('maintenanceOnly')) {
+            $this->_say('maintenanceonly', ['echo This host is reserved for firmware maintenance.']);
+            return;
+        }
         list(
             $advLogin,
             $noMenu

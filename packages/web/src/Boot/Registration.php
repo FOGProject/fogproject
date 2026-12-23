@@ -126,6 +126,10 @@ class Registration extends FOGBase
                 true
             );
             $this->PriMAC = array_shift($this->MACs);
+            if (self::$Host->get('maintenanceOnly')) {
+                echo '##refused';
+                return;
+            }
             if (null !== $completion) {
                 echo !$check && 'sb-v1' === $completion
                     ? $this->_completeSecureBootRegistration()
