@@ -7075,10 +7075,6 @@ msgid "Failed to update "
 msgstr "No se pudo crear la tarea"
 
 #, fuzzy
-msgid "Failed to update Session"
-msgstr "No se pudo crear Sesión"
-
-#, fuzzy
 msgid "Failed to update Task"
 msgstr "No se pudo crear la tarea"
 
@@ -25387,6 +25383,10 @@ msgstr[1] "No un número"
 
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
+#~ msgstr "No se pudo crear Sesión"
+
+#, fuzzy
+#~ msgid "Failed to update Session"
 #~ msgstr "No se pudo crear Sesión"
 
 #, fuzzy
