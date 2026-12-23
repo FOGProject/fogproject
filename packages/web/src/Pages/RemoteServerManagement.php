@@ -2567,6 +2567,7 @@ class RemoteServerManagement extends FOGPage
                             (string)json_encode(
                                 ['format' => 'fog-export', 'version' => 1, 'type' => $class, 'rows' => $rows]
                             ),
+                            true,
                             true
                         );
                         if ($code >= 400) {
@@ -2677,7 +2678,7 @@ class RemoteServerManagement extends FOGPage
      *
      * @return array never returns
      */
-    public function importText(string $text, bool $isJson): array
+    public function importText(string $text, bool $isJson, bool $remote = false): array
     {
         self::_notFound();
         return [];

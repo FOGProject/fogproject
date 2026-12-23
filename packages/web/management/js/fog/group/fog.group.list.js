@@ -1,5 +1,5 @@
 (function($) {
-    $.registerListPage({
+    var table = $.registerListPage({
         order: [
             [0, 'asc']
         ],
@@ -63,4 +63,5 @@
             }
         ]
     });
+    $.registerPeerOriginConfirmation(table);
 })(jQuery);

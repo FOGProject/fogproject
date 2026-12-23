@@ -301,6 +301,8 @@ const TABLE = [
     'V2Members' => 'Router',
     'V2Name' => 'Router',
     'V2OpenAPI' => 'Router',
+    // The Remote FOG export is a read operation of the v2 router.
+    'V2PeerExport' => 'Router',
     'V2Router' => 'Router',
     'V2Routes' => 'Router',
     'V2Scope' => 'Router',
@@ -715,6 +717,7 @@ const TABLE = [
     // The key and the cipher for a remote server's API token (ADR 0055, slice
     // 3b). Static, no parent, so no RULES ancestry rule places it. Util: it
     // reads through PkiSecret as SecretBox does, and no entity owns it.
+    'PeerExportOrigin' => 'Util',
     'RemoteSecret' => 'Util',
     // Seals the stored credentials in the database under secrets/stored.key
     // (#3156). Static, no parent, so no RULES ancestry rule places it. Util:

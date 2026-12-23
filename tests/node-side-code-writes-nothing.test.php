@@ -99,6 +99,7 @@ const WIDENED = [
     'web/src/Util/StoragePaths.php' => [3, false, 'a schema step, noderegister.php and the node maintenance script, main server'],
     'web/src/Util/StoredSecret.php' => [2, false, 'the sweep: the schema updater, plugin installs and the REST API, main server'],
     'web/src/Util/HardwareModelAssignment.php' => [1, false, 'the inventory reports of FOS and the agent API, main server'],
+    'web/src/Util/PeerExportOrigin.php' => [1, true, 'admin ownership confirmation, refused when NodeWrites is active'],
     // The fog-client agent API: its server address is the main server.
     'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],
     'web/src/Agent/DirectoryJoin.php' => [2, false, 'the agent API, main server'],
