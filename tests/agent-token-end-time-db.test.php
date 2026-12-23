@@ -124,7 +124,20 @@ $t->check('the page converts the typed time before it makes the token', false !=
 
 $form = substr($page, strpos($page, "'tokenName', _('Name')") - 400, 400);
 $t->check("the form starts from the viewer's time", false !== strpos($form, "self::toDisplay()->modify('+7 days')"));
-$service = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Service/FileDeleter.php');
-$t->check("the file deleter reads the time in the zone of the list", false !== strpos($service, 'self::viewerDate($filedelete->createdTime)') && false === strpos($service, 'strtotime('));
+
+// The file deleter waits for the whole delay. [stored, shown, the right time in UTC]
+$zones('Asia/Tokyo');
+$queuedAt = new \ReflectionMethod(\FOG\Service\FileDeleter::class, '_queuedAt');
+$queuedAt->setAccessible(true);
+$utc = static function ($stored, $shown) use ($queuedAt) {
+    return $queuedAt->invoke(null, $stored, $shown)->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i');
+};
+$t->check('Tokyo: a normal row', '2026-06-01 03:00' === $utc('2026-06-01 03:00:00', '2026-06-01 12:00:00'));
+$t->check('Tokyo: a row near the epoch, which the list shows as stored', '2026-06-01 03:00' === $utc('2026-06-01 03:00:00', '2026-06-01 03:00:00'));
+$t->check('an item with no time does not wait', '2000' > $utc('0000-00-00 00:00:00', 'No Data'));
+$zones('America/Chicago');
+$t->check('Chicago: a normal row', '2026-06-01 17:00' === $utc('2026-06-01 17:00:00', '2026-06-01 12:00:00'));
+$t->check('Chicago: a row from before the epoch, in the old zone', '2026-06-01 17:00' === $utc('2026-06-01 12:00:00', '2026-06-01 12:00:00'));
+$t->check('Chicago: the hour that comes twice in autumn', '2026-11-01 07:30' === $utc('2026-11-01 07:30:00', '2026-11-01 01:30:00'));
 
 $t->finish();
