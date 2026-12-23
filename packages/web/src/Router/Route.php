@@ -2164,18 +2164,26 @@ class Route extends FOGBase
      *
      * Set by the dispatcher for the list, count, names, ids, active, search
      * and single-row GET routes, and consumed once by the first handler that reads that
-     * class. The row-owner boundary (_ownerScopeWhere(),
-     * _assertReadRowInScope()) applies only to that read. A nested,
-     * in-process read of the same class while serving the request -- a
-     * group's member check, the bundle lock's grantor count -- must still
-     * see every row, or the check that counts rows outside the caller's
-     * sites would never find one. _assertTargetVisible() applies the same
+     * class. It turns on the parts that only the route's own read has: ?sort=,
+     * ?fields=, the cursor, the v1 shape and the narrowing of related rows.
+     * The row-owner boundary (_ownerScopeWhere()) is wider: _ownerScopeOn()
+     * applies it to each read a signed-in person makes, unless the code opts
+     * out by name. A group's member check and the bundle lock's grantor count
+     * opt out, or the check that counts rows outside the caller's sites would
+     * never find one. _assertTargetVisible() applies the same
      * boundary to the row that a write names, and _joinRows() to the rows of a
      * bulk update.
      *
      * @var string|null
      */
     private static $_ownerScopeClass = null;
+    /**
+     * Nesting depth of the reads that opted out of the row-owner boundary:
+     * the every*() reads and the get*() wrappers.
+     *
+     * @var int
+     */
+    private static $_everyOwnerDepth = 0;
     /**
      * True while the dispatched REST read of listem() or indiv(), or the web
      * UI's group grid read (listemGrid()), builds its payload (#2725).
@@ -2255,6 +2263,158 @@ class Route extends FOGBase
         }
         self::$_ownerScopeClass = null;
         return true;
+    }
+    /**
+     * Whether a list read shows only the rows of the caller's sites (#3414).
+     *
+     * Yes for the dispatched REST read, and for each other read a signed-in
+     * person makes: a page list, a total, a report. No for code that opted
+     * out by name (every*(), getList(), getIds(), getNames(), getCount()),
+     * for a machine request (a daemon, FOS, iPXE, the client, the agent) and
+     * for a process with no signed-in user (the installer, a script).
+     *
+     * @param bool $ownerScope What _takeOwnerScopeRead() answered.
+     *
+     * @return bool
+     */
+    private static function _ownerScopeOn($ownerScope = false)
+    {
+        return $ownerScope
+            || (0 === self::$_everyOwnerDepth
+                && !defined('FOG_MACHINE_REQUEST')
+                && self::_actingUserID() > 0);
+    }
+    /**
+     * Runs a read that must see the rows of every owner.
+     *
+     * @param callable $read The read.
+     *
+     * @return mixed What the read returns.
+     */
+    private static function _everyOwner(callable $read)
+    {
+        self::$_everyOwnerDepth++;
+        try {
+            return $read();
+        } finally {
+            self::$_everyOwnerDepth--;
+        }
+    }
+    /**
+     * The two site rules of a class as one SQL fragment, or null for none:
+     * the object's own site, and the site of the row's owner (#3414).
+     *
+     * For a query that does not go through listem(). A '*' holder and an
+     * install with no sites get null.
+     *
+     * @param string      $class The class to read.
+     * @param string|null $table The table to qualify columns with, or null
+     *                           for the class's own table.
+     * @param bool        $write True for the rows a write changes.
+     *
+     * @return string|null
+     */
+    public static function visibleWhere($class, $table = null, $write = false)
+    {
+        $classname = strtolower((string)$class);
+        $classVars = self::_classVars($classname);
+        $table = $table ?? $classVars['databaseTable'];
+        return self::_andWhere(
+            Authorization::scopedObjectWhere(
+                $classname,
+                sprintf('`%s`.`%s`', $table, $classVars['databaseFields']['id'])
+            ),
+            self::_ownerScopeOn()
+                ? self::_ownerScopeWhere($classname, $classVars, $table, $write)
+                : null
+        );
+    }
+    /**
+     * Ends the request with a 404 unless the caller may see and change every
+     * row a bulk action names (#3414).
+     *
+     * Call it before the first write. One id that fails refuses the whole
+     * batch. A hidden id and a missing id get the same answer. A row is
+     * judged by visibleWhere() and by each host it reaches (rowHostIDs()),
+     * where a plugin's OBJECT_SCOPE_CHECK has its say too. It sends the
+     * response itself, so a page's catch cannot change the status. For a
+     * caller with no boundary, a missing id passes.
+     *
+     * @param string $class The class of the rows.
+     * @param array  $ids   The ids the request names.
+     *
+     * @return void
+     */
+    public static function assertRowsVisible($class, array $ids)
+    {
+        if (count($ids) < 1) {
+            return;
+        }
+        $where = self::visibleWhere($class, null, true);
+        $rows = self::_positiveIds(array_filter($ids, 'is_scalar'));
+        $visible = true;
+        if (null !== $where || null !== Authorization::scopedObjectWhere('host', '0')) {
+            $whole = array_filter(
+                $ids,
+                static function ($id) {
+                    return self::_isWholeId($id);
+                }
+            );
+            $visible = count($whole) === count($ids)
+                && self::_rowsMatch($class, $rows, $where);
+        }
+        if ($visible) {
+            $node = SiteScope::isScopedNode($class) ? $class : 'host';
+            $objects = $node === $class ? $rows : self::rowHostIDs($class, $rows);
+            foreach ($objects as $id) {
+                if (!Authorization::objectInScope($node, $id)) {
+                    $visible = false;
+                    break;
+                }
+            }
+        }
+        if (!$visible) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(
+                    [
+                        'error' => _('An item in this request was not found. Nothing was changed.'),
+                        'title' => _('Not found')
+                    ]
+                )
+            );
+        }
+    }
+    /**
+     * Whether each id is a row of the class that meets the fragment. A failed
+     * read answers no.
+     *
+     * @param string      $class The class of the rows.
+     * @param int[]       $ids   The row ids, each once.
+     * @param string|null $where The fragment, or null for none.
+     *
+     * @return bool
+     */
+    private static function _rowsMatch($class, array $ids, $where)
+    {
+        if (count($ids) < 1) {
+            return false;
+        }
+        $classVars = self::_classVars($class);
+        $res = self::$DB->query(
+            sprintf(
+                'SELECT COUNT(*) AS `cnt` FROM `%1$s` WHERE `%1$s`.`%2$s` IN (%3$s)%4$s',
+                $classVars['databaseTable'],
+                $classVars['databaseFields']['id'],
+                implode(',', $ids),
+                null === $where ? '' : ' AND (' . $where . ')'
+            )
+        );
+        if (false !== $res->error) {
+            return false;
+        }
+        $row = $res->fetch(\PDO::FETCH_ASSOC)->get();
+        return is_array($row) && count($ids) === (int)($row['cnt'] ?? 0);
     }
     /**
      * Starts the narrowing of the related rows a dispatched read reports
@@ -2383,17 +2543,23 @@ class Route extends FOGBase
      * already carries its own boundary and is left alone. An unset
      * reference (NULL or 0) names nothing and does not hide the row. A
      * group scheduled task keeps its group's id in hostID, so that column
-     * is judged by the row's isGroupTask flag.
+     * is judged by the row's isGroupTask flag. When a row stores a host, the
+     * host decides, and its task counts only when the host is unset: a task
+     * can go while its host stays. A row of the acting person is theirs: only
+     * a stored host can hide it, because a person who reaches a site through
+     * a role or a user group is in no site's user list. Both are rules for
+     * reads. A write is judged by every reference.
      *
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
      * @param string $table     The table to qualify columns with. Always
      *                          qualified: a hop subquery would otherwise
      *                          bind a bare column to its own table.
+     * @param bool   $write     True for the rows a write changes.
      *
      * @return string|null the WHERE fragment, or null for no boundary
      */
-    private static function _ownerScopeWhere($classname, $classVars, $table)
+    private static function _ownerScopeWhere($classname, $classVars, $table, $write = false)
     {
         if (SiteScope::isScopedNode($classname)) {
             return null;
@@ -2411,6 +2577,8 @@ class Route extends FOGBase
             return sprintf('(%1$s IS NULL OR %1$s = 0 OR %2$s)', $expr, $where);
         };
         $parts = [];
+        $others = [];
+        $own = null;
         foreach ($fields as $key => $column) {
             if ('scheduledtask' === $classname && 'hostID' === $key) {
                 $flag = $col($fields['isGroupTask'] ?? 'stIsGroup');
@@ -2431,10 +2599,25 @@ class Route extends FOGBase
                 continue;
             }
             $part = $ref($node, $col($column));
-            if (null !== $part) {
-                $parts[] = $part;
+            if (null === $part) {
+                continue;
             }
+            if ('host' === $node) {
+                $parts[] = $part;
+                continue;
+            }
+            if ('task' === $node && isset($fields['hostID']) && !$write) {
+                $part = sprintf('(%s > 0 OR %s)', $col($fields['hostID']), $part);
+            }
+            if ('user' === $node && !$write) {
+                $own = sprintf('%s = %d', $col($column), self::_actingUserID());
+            }
+            $others[] = $part;
         }
+        if (null !== $own) {
+            $others = [sprintf('(%s OR (%s))', $own, implode(' AND ', $others))];
+        }
+        $parts = array_merge($parts, $others);
         $hop = self::HOST_HOP_FIELDS[$classname] ?? null;
         if (null !== $hop && isset($fields[$hop[0]])) {
             $owner = self::_classVars($hop[1]);
@@ -2453,6 +2636,18 @@ class Route extends FOGBase
             }
         }
         return count($parts) ? implode(' AND ', $parts) : null;
+    }
+    /**
+     * The id of the acting person, or -1 when there is none, which no row
+     * holds.
+     *
+     * @return int
+     */
+    private static function _actingUserID()
+    {
+        return self::$FOGUser instanceof User && self::$FOGUser->isValid()
+            ? (int)self::$FOGUser->get('id')
+            : -1;
     }
     /**
      * Joins two optional WHERE fragments with AND; null means none.
@@ -2478,29 +2673,38 @@ class Route extends FOGBase
      * outside the caller's scope with 404 (#2719).
      *
      * The single-row form of _ownerScopeWhere(): the same fields, the same
-     * hop, the same group scheduled task rule. The same body
-     * _requireFound() sends for a missing row, so a hidden row is not
-     * confirmed to exist. An unset reference names nothing. A class that is
-     * itself a site-scoped node is already judged by the dispatcher and is
-     * left alone.
+     * hop, the same rule for a group scheduled task, and for a read the same
+     * rules for the task of a row that stores a host and for a row of the
+     * acting person. The same body _requireFound() sends for a missing row, so
+     * a hidden row is not confirmed to exist. An unset reference names nothing.
+     * A class that is itself a site-scoped node is already judged by the
+     * dispatcher and is left alone.
      *
      * @param object $class     The loaded row.
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
+     * @param bool   $write     True for a row a write changes.
      *
      * @return void
      */
-    private static function _assertReadRowInScope($class, $classname, $classVars)
+    private static function _assertReadRowInScope($class, $classname, $classVars, $write = false)
     {
         if (SiteScope::isScopedNode($classname)) {
             return;
         }
         $owners = [];
-        foreach (array_keys((array)$classVars['databaseFields']) as $key) {
+        $fields = (array)$classVars['databaseFields'];
+        foreach (array_keys($fields) as $key) {
             $node = self::_referenceNode($classname, $key, (object)[], $class);
             if (null !== $node) {
                 $owners[$node][] = $class->get($key);
             }
+        }
+        if (!$write && isset($fields['hostID']) && (int)$class->get('hostID') > 0) {
+            unset($owners['task']);
+        }
+        if (!$write && self::_actingUserID() === (int)($owners['user'][0] ?? 0)) {
+            $owners = array_intersect_key($owners, ['host' => 1]);
         }
         $hop = self::HOST_HOP_FIELDS[$classname][0] ?? null;
         if (null !== $hop) {
@@ -2521,7 +2725,8 @@ class Route extends FOGBase
     }
     /**
      * Refuses an update, a delete, a task start or a cancel of a row the
-     * caller may not see, as a GET does (#3427).
+     * caller may not see, as a GET does (#3427). A row of the acting person
+     * that names another site's object can be read, but not changed.
      *
      * The dispatcher calls it, before the object lock and the If-Match
      * compare: a wait or a 412 would show that the row exists. Not in edit()
@@ -2549,7 +2754,8 @@ class Route extends FOGBase
         self::_assertReadRowInScope(
             self::_newEntity($classname, $id),
             $classname,
-            self::_classVars($classname)
+            self::_classVars($classname),
+            true
         );
     }
     /**
@@ -6819,13 +7025,29 @@ class Route extends FOGBase
      * identity, the hostname and where the request came from, not on the
      * key bytes.
      *
+     * A request bound to a host outside the caller's sites is left out, as
+     * agentEnrollmentDecide() refuses it. A request with no host stays: no
+     * site owns it yet.
+     *
      * @return void
      */
     public static function agentEnrollments()
     {
+        $pending = array_map(
+            function ($row) {
+                return (array)$row;
+            },
+            (array)self::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id')
+        );
+        $visible = array_flip(
+            self::_visibleMembers('host', array_map('intval', array_column($pending, 'hostID')))
+        );
         $rows = [];
-        foreach ((array)self::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id') as $row) {
-            $row = (array)$row;
+        foreach ($pending as $row) {
+            $hostID = (int)($row['hostID'] ?? 0);
+            if ($hostID > 0 && !isset($visible[$hostID])) {
+                continue;
+            }
             $identity = json_decode((string)($row['identity'] ?? ''), true);
             $rows[] = [
                 'id' => (int)($row['id'] ?? 0),
@@ -6848,7 +7070,8 @@ class Route extends FOGBase
     /**
      * The other hosts an identity-conflict request names by MAC (forum
      * 18319), so the admin can see who the conflict is with before a
-     * decision. The bound host is left out: the Host column shows it.
+     * decision. The bound host is left out: the Host column shows it. So is
+     * a host outside the caller's sites.
      *
      * @param array      $row      the enrollment row
      * @param array|null $identity the decoded identity the agent sent
@@ -6863,7 +7086,11 @@ class Route extends FOGBase
         $macs = is_array($identity) ? ($identity['macs'] ?? []) : [];
         $bound = (int)($row['hostID'] ?? 0);
         $hosts = [];
-        foreach ((array)\FOG\Agent\MachineIdentity::macHostIDs($macs) as $id) {
+        $ids = self::_visibleMembers(
+            'host',
+            (array)\FOG\Agent\MachineIdentity::macHostIDs($macs)
+        );
+        foreach ($ids as $id) {
             if ($id !== $bound) {
                 $hosts[] = ['id' => $id, 'name' => (string)(new Host($id))->get('name')];
             }
@@ -9015,9 +9242,9 @@ class Route extends FOGBase
                 $classname,
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
-            // The REST list also hides rows on another site's host or
-            // group (#2719). Not an in-process list: see $_ownerScopeClass.
-            if ($ownerScope) {
+            // A list a person sees also hides rows on another site's host or
+            // group (#2719, #3414). An internal read opts out by name.
+            if (self::_ownerScopeOn($ownerScope)) {
                 $scopeWhere = self::_andWhere(
                     $scopeWhere,
                     self::_ownerScopeWhere($classname, $classVars, $table)
@@ -10578,9 +10805,56 @@ class Route extends FOGBase
     ) {
         // true, as getList() does: an internal count gets exactly the
         // filter it asked for, never one from the request body. GH-2203.
-        self::count($class, $whereItems, true, $operator, $orderby);
+        self::_everyOwner(
+            static function () use ($class, $whereItems, $operator, $orderby) {
+                self::count($class, $whereItems, true, $operator, $orderby);
+            }
+        );
         $result = json_decode(self::getData());
         return (int)($result->total ?? 0);
+    }
+    /**
+     * getCount() for a check that must count the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getCount(). Equal to
+     * getCount() for as long as getCount() opts out itself.
+     *
+     * @param string $class      The class to work with.
+     * @param mixed  $whereItems Any special things to search for.
+     * @param string $operator   The operator for the SQL. AND is default.
+     *
+     * @return int
+     */
+    public static function everyCount($class, $whereItems = false, $operator = 'AND')
+    {
+        return self::_everyOwner(
+            static function () use ($class, $whereItems, $operator) {
+                return self::getCount($class, $whereItems, true, $operator);
+            }
+        );
+    }
+    /**
+     * getCount(), without the rows of another site's host or group.
+     *
+     * For a number a user sees. getCount() counts every row, because the
+     * checks that look for rows outside the caller's sites need them. A '*'
+     * holder and an install with no sites get the same number from both.
+     *
+     * @param string $class      The class to work with.
+     * @param mixed  $whereItems Any special things to search for.
+     *
+     * @return int
+     */
+    public static function getVisibleCount($class, $whereItems = false)
+    {
+        // The rule of the REST read of the class (#2719).
+        self::$_ownerScopeClass = strtolower((string)$class);
+        try {
+            return self::getCount($class, $whereItems);
+        } finally {
+            self::$_ownerScopeClass = null;
+        }
     }
     /**
      * Presents the equivalent of a universal search.
@@ -17594,9 +17868,9 @@ class Route extends FOGBase
                         $classname,
                         '`' . $classVars['databaseFields']['id'] . '`'
                     ),
-                    // The /ids route only (#2719). Qualified, so a hop
+                    // Not for getIds() (#2719, #3414). Qualified, so a hop
                     // subquery cannot bind the column to its own table.
-                    $ownerScope
+                    self::_ownerScopeOn($ownerScope)
                         ? self::_ownerScopeWhere(
                             $classname,
                             $classVars,
@@ -18291,14 +18565,47 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         self::$_internalReadDepth++;
+        self::$_everyOwnerDepth++;
         try {
             self::ids($class, $whereItems, $getField, $operator, $orderby);
         } finally {
+            self::$_everyOwnerDepth--;
             self::$_internalReadDepth--;
         }
         $data = self::$data;
         self::$data = '';
         return self::unwrapData($data);
+    }
+    /**
+     * getIds() for a check or a save that must see the rows of every owner:
+     * uniqueness, members outside the caller's sites, a cascade.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getIds(). A check that
+     * needs every one of those reads its table with plain SQL, as
+     * _sessionHostIDs() does. Equal to getIds() for as long as getIds() opts
+     * out itself.
+     *
+     * @param string      $class      The class to get list of.
+     * @param array|false $whereItems The items to filter.
+     * @param mixed       $getField   The field or fields to get.
+     * @param string      $operator   The operator for the SQL. AND is default.
+     * @param string      $orderby    How to order the returned values.
+     *
+     * @return array
+     */
+    public static function everyIds(
+        $class,
+        $whereItems = [],
+        $getField = 'id',
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_everyOwner(
+            static function () use ($class, $whereItems, $getField, $operator, $orderby) {
+                return self::getIds($class, $whereItems, $getField, $operator, $orderby);
+            }
+        );
     }
     /**
      * Returns the matching names directly as a PHP object list.
@@ -18329,6 +18636,7 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         self::$_internalReadDepth++;
+        self::$_everyOwnerDepth++;
         try {
             $data = self::asValue(
                 function () use ($class, $whereItems, $operator, $orderby) {
@@ -18336,12 +18644,39 @@ class Route extends FOGBase
                 }
             );
         } finally {
+            self::$_everyOwnerDepth--;
             self::$_internalReadDepth--;
         }
         if (is_object($data) && isset($data->data)) {
             $data = $data->data;
         }
         return is_array($data) ? $data : [];
+    }
+    /**
+     * getNames() for a check that must see the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getNames(). Equal to
+     * getNames() for as long as getNames() opts out itself.
+     *
+     * @param string $class      The class to get the names of.
+     * @param array  $whereItems The items to filter.
+     * @param string $operator   The operator for the SQL. AND is default.
+     * @param string $orderby    How to order the returned values.
+     *
+     * @return array
+     */
+    public static function everyNames(
+        $class,
+        $whereItems = [],
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_everyOwner(
+            static function () use ($class, $whereItems, $operator, $orderby) {
+                return self::getNames($class, $whereItems, $operator, $orderby);
+            }
+        );
     }
     /**
      * Strips the `data` envelope off a route payload.
@@ -18405,6 +18740,7 @@ class Route extends FOGBase
         $orderby = 'name'
     ) {
         self::$_rethrowDepth++;
+        self::$_everyOwnerDepth++;
         try {
             // inputoverride stays true: an internal caller is not answering a
             // DataTables POST, and without it listem() would read pagination
@@ -18414,6 +18750,7 @@ class Route extends FOGBase
             $data = self::$data;
             self::$data = '';
         } finally {
+            self::$_everyOwnerDepth--;
             self::$_rethrowDepth--;
         }
         if (is_array($data) && isset($data['data'])) {
@@ -18422,6 +18759,34 @@ class Route extends FOGBase
             $rows = is_array($data) ? $data : [];
         }
         return self::objectify($rows);
+    }
+    /**
+     * getList() for a check or a save that must see the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getList(). Equal to
+     * getList() for as long as getList() opts out itself.
+     *
+     * @param string $class      The class to list.
+     * @param mixed  $whereItems The items to filter on.
+     * @param string $operator   The operator for the SQL. AND is default.
+     * @param string $orderby    How to order the returned rows.
+     *
+     * @throws \Exception When the underlying query fails.
+     *
+     * @return array The rows, or an empty array.
+     */
+    public static function everyList(
+        $class,
+        $whereItems = false,
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_everyOwner(
+            static function () use ($class, $whereItems, $operator, $orderby) {
+                return self::getList($class, $whereItems, $operator, $orderby);
+            }
+        );
     }
     /**
      * Builds the object graph json_decode() would have produced, without the
@@ -20115,8 +20480,8 @@ class Route extends FOGBase
                         $classname,
                         '`' . $classVars['databaseFields']['id'] . '`'
                     ),
-                    // The /names route only (#2719). Qualified, as in ids().
-                    $ownerScope
+                    // Not for getNames() (#2719, #3414). Qualified, as in ids().
+                    self::_ownerScopeOn($ownerScope)
                         ? self::_ownerScopeWhere(
                             $classname,
                             $classVars,
@@ -20241,7 +20606,8 @@ class Route extends FOGBase
     }
     /**
      * The rows a bulk update writes: the named ids that a GET of the list
-     * shows the caller, with the same two site rules (#3427).
+     * shows the caller, with the same two site rules (#3427). A row of the
+     * acting person is judged by every reference, as in _assertTargetVisible().
      *
      * Its own query and not listem(): a list takes ?start= and ?length= from
      * the request, so a write left rows out, and it builds every column of
@@ -20269,7 +20635,7 @@ class Route extends FOGBase
                 'id',
                 self::_andWhere(
                     self::_requestScopeWhere($classname, "`$column`"),
-                    self::_ownerScopeWhere($classname, $classVars, $table)
+                    self::_ownerScopeWhere($classname, $classVars, $table, true)
                 )
             );
             $res = self::$DB->query($sql['sql'], [], $sql['params']);

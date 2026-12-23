@@ -2500,6 +2500,10 @@ msgstr ""
 msgid "An issuer URL is required"
 msgstr "発行者 URL は必須です"
 
+#, fuzzy
+msgid "An item in this request was not found. Nothing was changed."
+msgstr "署名サービスを利用できないため、変更はありませんでした。"
+
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr "最後の列には任意で、作成する関連付けを「label:value|value;label:value」形式で指定できます。値には ID または名前を使用できます。存在しない参照先は、行全体をエラーにせず、警告を出してスキップします。"
 
@@ -5124,6 +5128,10 @@ msgstr "ホスト登録"
 msgid "Delete Generation Failed"
 msgstr "ホスト登録"
 
+#, fuzzy
+msgid "Delete Host Fail"
+msgstr "削除に失敗しました"
+
 msgid "Delete MAC Fail"
 msgstr "MAC アドレスの削除に失敗しました"
 
@@ -5938,9 +5946,6 @@ msgstr ""
 
 msgid "Every configured multicast port is already in use"
 msgstr "設定済みのマルチキャストポートはすべて使用中です"
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr "すべての登録トークンについて、残り使用回数と有効期限を返します。トークン自体は返しません。「エージェントトークン」ページで使用される情報です。"
@@ -17593,6 +17598,10 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr "この登録要求は既に保留中ではありません。"
 
+#, fuzzy
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -18579,6 +18588,9 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -19706,6 +19718,9 @@ msgstr "このホストへのイメージ %s の展開が完了しました。"
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr "このホストには FOG が認識できるシステム信頼ストアがありません。そのため、インポートしたルート CA は記録され、再適用も試みられますが、ホスト上の HTTPS クライアントには反映されません。"
+
+msgid "This host has none of the selected schedules."
+msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""

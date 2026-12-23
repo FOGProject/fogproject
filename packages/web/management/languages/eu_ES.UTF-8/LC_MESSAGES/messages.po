@@ -2653,6 +2653,9 @@ msgstr ""
 msgid "An issuer URL is required"
 msgstr "%s ist erforderlich"
 
+msgid "An item in this request was not found. Nothing was changed."
+msgstr ""
+
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr ""
 
@@ -5473,6 +5476,10 @@ msgid "Delete Generation Failed"
 msgstr "Host-Registrierung"
 
 #, fuzzy
+msgid "Delete Host Fail"
+msgstr "Löschen fehlgeschlagen"
+
+#, fuzzy
 msgid "Delete MAC Fail"
 msgstr "Löschen fehlgeschlagen"
 
@@ -6358,9 +6365,6 @@ msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
-msgstr ""
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
@@ -18987,6 +18991,9 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr "läuft nicht mehr"
 
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr ""
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -19971,6 +19978,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr "konnte nicht gespeichert werden"
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 #, fuzzy
@@ -21115,6 +21125,9 @@ msgid "This host has finished deploying image %s."
 msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
+msgstr ""
+
+msgid "This host has none of the selected schedules."
 msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."

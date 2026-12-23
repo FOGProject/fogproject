@@ -649,10 +649,12 @@ foreach ($cases as $name => list($spec, $refused, $changes, $keeps)) {
     } elseif (false !== $refused && 0 === strpos($spec['kind'], 'rest')) {
         $t->check("$name: answers $refused" . $why, null !== $result && $refused === $result['status']);
     } elseif (true === $refused) {
-        // The page refusal ends the process: no marker, and the 403 body.
+        // The page refusal ends the process: no marker, and the 403 body. The
+        // pending pages answer 404 (Route::assertRowsVisible(), #3414).
+        $says = 'host' === $spec['page'] ? '"status":404' : 'You do not have permission';
         $t->check(
-            "$name: refused with the permission error" . $why,
-            null === $result && false !== strpos($run['out'], 'You do not have permission')
+            "$name: refused with $says" . $why,
+            null === $result && false !== strpos($run['out'], $says)
         );
     } else {
         $t->check("$name: not refused" . $why, null !== $result && $result['status'] < 400);
