@@ -200,6 +200,16 @@ const confirm = function() { win.document.getElementById('ok').click(); };
   r = await run(function() { $('#m').modal('hide'); }, function() {});
   check('after a cancel the button is on again', r.off === false);
   check('and the page is told that nothing was deleted', r.calls === 'error');
+  const closeEarly = function(done) {
+    return function(o) {
+      $('#m').modal('hide');
+      win.setTimeout(function() { done(o); }, 15);
+    };
+  };
+  r = await run(confirm, closeEarly(function(o) { o.success({}); }));
+  check('closed while the delete runs: the button stays off', r.off === true && r.calls === 'done');
+  r = await run(confirm, closeEarly(function(o) { o.error({status: 403, responseJSON: {}}); }));
+  check('closed while a refused delete runs: the button is on again', r.off === false && r.calls === 'error');
   process.exit(failures ? 1 : 0);
 }());
 NODEEOF

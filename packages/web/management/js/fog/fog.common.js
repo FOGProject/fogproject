@@ -2213,10 +2213,11 @@ $.deleteSelected = function(table, cb, opts) {
   if (!opts.confirmed) {
     $.confirmDelete(numItems, function(err) {
       if (err) {
-        // The dialog also closes after a confirmed delete. The request has
-        // told the page the result by then, and a second call that says
-        // 'closed' would look like a failure (#3529).
+        // The dialog also closes after a confirmed delete, or while its
+        // request runs. The request tells the page the result, so this close
+        // is not a failure, and it does not turn the buttons on again (#3529).
         if (opts.confirmed) {
+          $(opts.modal || deleteConfirmModal).removeData('fogReenableOnHide');
           return;
         }
         if (cb && typeof(cb) === 'function') {
@@ -2244,9 +2245,6 @@ $.deleteSelected = function(table, cb, opts) {
         if (table !== undefined) {
           table.draw(false);
         }
-        // The rows are gone, so the buttons that the click turned off stay
-        // off when the dialog closes (#3529).
-        $(opts.modal || deleteConfirmModal).removeData('fogReenableOnHide');
         $.finishConfirmDelete(opts.modal || deleteConfirmModal);
         $.notifyFromAPI(res, false);
         if (cb && typeof(cb) === 'function') {
