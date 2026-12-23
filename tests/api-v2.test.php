@@ -306,6 +306,12 @@ $t->check('its description can change', 200 === $call('PATCH', $path, ['descript
 $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_API_ETAG_KEY'");
 $r = $call('POST', '/settings', ['name' => 'fog_api_etag_key', 'description' => 'd', 'category' => 'c', 'value' => 'x']);
 $refused('a create of the tag key', $r, 422, 'validation.invalid');
+// The one DELETE that a rule of the server refuses with a 400.
+$pdo->exec("INSERT INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES ('FOG_WEB_LOGO', 'd', 'x', 'c')");
+$logo = '/settings/' . (int)$pdo->lastInsertId();
+$refused('a delete of the logo setting', $call('DELETE', $logo), 400, 'request.invalid');
+$refused('a DELETE with a list as its body', $call('DELETE', '/hosts/1', [1]), 400, 'request.body_not_object');
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_WEB_LOGO'");
 
 // ---- lists.
 foreach (['limit=0', 'limit=1001', 'limit=x', 'limit[]=5', 'length=5', 'start=0', 'expand=image', 'cursor[]=x'] as $query) {
