@@ -189,12 +189,27 @@ class ArchiveRealLinkDb extends FogFakeDb
 {
     /** @var \PDO */
     public $real;
+    /** @var array Pairs of a method name and what runs just before it reads, each once and in order. */
+    public $before = [];
+
+    /**
+     * @return bool whether everything in $before ran
+     */
+    public function allRan(): bool
+    {
+        return !$this->before;
+    }
 
     /**
      * @return \PDO the real connection
      */
     public function link()
     {
+        if ($this->before
+            && $this->before[0][0] === (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2)[1]['function'] ?? '')
+        ) {
+            array_shift($this->before)[1]();
+        }
         return $this->real;
     }
 }
@@ -1219,9 +1234,35 @@ $only12 = array_diff(chunkShas($gen12['d1p1.img']), chunkShas($gen4['d1p1.img'])
 $st = $pdo->prepare('SELECT * FROM `imageArchive` WHERE `iaImageID` = 12');
 $st->execute();
 $saved12 = $st->fetchAll(\PDO::FETCH_ASSOC);
-$pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
-$pdo->prepare('INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`) VALUES (1, ?, ?)')
-    ->execute(['image', json_encode(['tables' => ['imageArchive' => $saved12]])]);
+$delete12 = static function () use ($pdo, $saved12) {
+    $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
+    $pdo->prepare('INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`) VALUES (1, ?, ?)')
+        ->execute(['image', json_encode(['tables' => ['imageArchive' => $saved12]])]);
+};
+$restore12 = static function () use ($pdo, $saved12) {
+    $pdo->prepare('DELETE FROM `deletedObjects`')->execute();
+    foreach ($saved12 as $row) {
+        $pdo->prepare(
+            'INSERT INTO `imageArchive` (`' . implode('`, `', array_keys($row)) . '`) VALUES ('
+            . implode(', ', array_fill(0, count($row), '?')) . ')'
+        )->execute(array_values($row));
+    }
+};
+// A delete and a restore both land while the pass reads its lists (#3523).
+$fakeDb->before = [['binnedKeep', static function () {
+}], ['keepList', $delete12], ['binnedKeep', $restore12]];
+aivCycle($svc);
+$t->check(
+    'an image that is deleted and restored while the pass reads its lists keeps its archive (#3523)',
+    $fakeDb->allRan() && file_exists($root . '/.chunks/fog-aivA/archive/12')
+);
+// The delete alone.
+$fakeDb->before = [['keepList', $delete12]];
+aivCycle($svc);
+$t->check(
+    'an image that is deleted while the pass reads its lists keeps its archive (#3523)',
+    $fakeDb->allRan() && file_exists($root . '/.chunks/fog-aivA/archive/12')
+);
 aivCycle($svc);
 $t->check(
     'an image in Recently Deleted keeps its archive through the sweep (#3158)',

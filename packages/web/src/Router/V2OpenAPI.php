@@ -1122,9 +1122,11 @@ final class V2OpenAPI extends FOGBase
             'taskTypeID' => 'The id of the task type, from /task-types.',
             'deploySnapins' => 'true for every snapin of the host, or the id of one.',
             'cancelSnapins' => 'Capture only: cancel the queued snapins of the host first.',
-            'firmwareFirst' => 'Deploy only: install the approved firmware before the image.',
+            'firmwareFirst' => 'Deploy only: install the approved firmware before the image. '
+                . 'With the setting FOG_FIRMWARE_WITH_DEPLOY on before, a Deploy of an image that is not WIM '
+                . 'does this without asking, but it does not wait for the firmware window or limit. true waits.',
             'passreset' => 'Password reset only: the local account name.',
-            'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
+            'sessionjoin' => 'Multicast only: join the unfinished session that `taskName` names, instead of starting one. The session must have the image of the host.',
             'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
             'imageID' => 'The image every host receives.',
             'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',

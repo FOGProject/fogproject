@@ -2862,12 +2862,47 @@ $.registerAssociationTab = function(opts) {
     $(tableSel + ' input.associated')
       .off('change', onCheckboxSelect)
       .on('change', onCheckboxSelect);
+    // A cell control saves on change. The server hides Add selected from a user
+    // who may not edit (EDIT_LOCKED_BUTTONS), so the cells lock with it.
+    if (updateBtn.hasClass('d-none')) {
+      $(tableSel + ' tbody :input').prop('disabled', true);
+    }
     onSelect(table.rows({selected: true}));
     if (typeof opts.onDraw === 'function') {
       opts.onDraw(table);
     }
   });
 
+  return table;
+};
+// -----------------------------------------------------------------------
+// $.registerSiteGrantTab(slug) - the association tab that lists the sites a
+// role or a user group grants. The server refuses a change of a site that the
+// user may not manage, and a post that names one such site is refused whole.
+// Those rows carry `locked` (FOGPageRender::siteLockColumn()): their checkbox
+// is disabled, and they cannot stay selected for Add or Remove selected.
+// Returns the DataTable API instance.
+$.registerSiteGrantTab = function(slug) {
+  var table = $.registerAssociationTab({
+    slug: slug,
+    item: 'site',
+    sub: 'getSitesList',
+    onDraw: function(dt) {
+      dt.rows().data().each(function(row) {
+        if (row.locked) {
+          $('#' + slug + '-associate-' + row.id).prop('disabled', true);
+        }
+      });
+    }
+  });
+  table.on('select', function(e, dt, type) {
+    if (type !== 'row') {
+      return;
+    }
+    dt.rows(function(idx, row) {
+      return row.locked === true;
+    }, {selected: true}).deselect();
+  });
   return table;
 };
 // -----------------------------------------------------------------------
@@ -6552,6 +6587,25 @@ function fogApplyDisplayDatesChild(api, row) {
   }
 }
 
+// Holds a draw until the saved layout of the table has arrived.
+//
+// A page that opens with ?search= calls search().draw() right after it made
+// the table. The layout can still be on its way then, and DataTables has no
+// table body to draw into: "Cannot read properties of undefined (reading
+// 'replaceChildren')" (#3506). The search is kept, and the first draw, which
+// DataTables does itself when the layout is there, uses it.
+function fogHoldEarlyDraw(table) {
+  var settings = table.settings()[0],
+    draw = table.draw;
+  if (!settings || settings.bInitialised) {
+    return table;
+  }
+  table.draw = function() {
+    return settings.bInitialised ? draw.apply(this, arguments) : this;
+  };
+  return table;
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
 
@@ -6985,7 +7039,7 @@ $.fn.registerTable = function(onSelect, opts) {
     }
   });
 
-  var table = $(this).DataTable(opts);
+  var table = fogHoldEarlyDraw($(this).DataTable(opts));
 
   // Responsive builds its child rows from cell data, so the date shows the
   // machine string there; repaint it when a child row is shown (#3154).
@@ -8595,7 +8649,8 @@ function fogEditConflictSettable(input) {
     return false;
   }
   // The record holds prop('disabled') only. A disabled <fieldset> ancestor is
-  // not considered: FOG markup never disables a fieldset.
+  // not considered: only FOG Settings disables one, for a viewer, who saves
+  // nothing.
   var prior = input.data('fogPriorDisabled');
   return !(prior === undefined ? input.is(':disabled') : prior);
 }

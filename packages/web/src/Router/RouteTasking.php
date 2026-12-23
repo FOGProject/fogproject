@@ -118,6 +118,20 @@ final class RouteTasking extends FOGBase
                 );
             }
         }
+        // A host that joins by name (#3431): `taskName` is one name, not a
+        // list or an object. Out here with the two above, for the same reason.
+        if ($class instanceof Host
+            && !empty($task->sessionjoin)
+            && isset($task->taskName)
+            && !is_scalar($task->taskName)
+        ) {
+            throw RouteProblem::caught(
+                new \Exception(
+                    _('Invalid value for taskName'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
+            );
+        }
         try {
             $TaskType = json_decode(json_encode(
                 RouteRead::indiv($scope, 'tasktype', $task->taskTypeID),
@@ -533,7 +547,9 @@ final class RouteTasking extends FOGBase
      * has a host outside the caller's scope.
      *
      * The sessions are the ones Host::createImagePackage() would pick from:
-     * this name, not finished, in the storage group the host is served from.
+     * this whole name, in any case, the host's image, not finished, in the
+     * storage group the host is served from. Both use
+     * Host::namedSessionFilter().
      * Another site can use the same name in its own group. A group task never
      * joins by name.
      *
@@ -562,14 +578,15 @@ final class RouteTasking extends FOGBase
         }
         $sessions = Route::getList(
             'multicastsession',
-            [
-                'name' => $task->taskName ?? '',
-                'stateID' => self::fastmerge(
+            Host::namedSessionFilter(
+                $task->taskName ?? '',
+                $Host->getImage()->get('id'),
+                self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
                 ),
-                'storagegroupID' => $target['node']->get('storagegroupID')
-            ]
+                $target['node']->get('storagegroupID')
+            )
         );
         foreach (array_filter($sessions) as $session) {
             RouteEntityWrite::_assertSessionInScope((int)$session->id);

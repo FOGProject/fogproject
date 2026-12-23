@@ -20,6 +20,8 @@ class BackgroundOperationOverview
         'remote-image-sync' => RemoteSyncOverview::class,
         'image-verification' => ImageVerificationOverview::class,
         'chunk-index' => ChunkIndexOverview::class,
+        'image-archive' => ImageArchiveOverview::class,
+        'image-restore' => ImageRestoreOverview::class,
     ];
 
     /**
@@ -78,14 +80,17 @@ class BackgroundOperationOverview
     {
         $defaults = [
             'source' => null,
+            'sourceGroup' => null,
             'destination' => null,
             'group' => null,
             'image' => null,
+            'targetImage' => null,
             'sourceGeneration' => null,
             'targetGeneration' => null,
             'status' => 'unknown',
             'progress' => null,
             'message' => null,
+            'recordedAt' => null,
             'lastAttempt' => null,
             'lastSuccess' => null,
             'nextRun' => null,

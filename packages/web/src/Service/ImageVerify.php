@@ -1876,22 +1876,31 @@ class ImageVerify extends FOGService
         $sharing = array_values(
             array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath)))
         );
-        $named = array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath');
         // The archives of an image in Recently Deleted stay until its entry
-        // goes (#3158, D5). When they cannot be read, nothing is swept.
+        // goes (#3158, D5). When a list cannot be read, nothing is swept. Both
+        // are read twice, in turn: an image that is deleted, restored or both
+        // in between is then in one of the lists (#3523).
+        $named = $keep = [];
         try {
-            $binned = $archives->binnedKeep($sharing);
+            for ($read = 0; $read < 2; ++$read) {
+                $binned = $archives->binnedKeep($sharing);
+                $named = array_merge(
+                    $named,
+                    $binned['pending'],
+                    array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath')
+                );
+                $keep = array_merge($keep, $binned['keep'], $archives->keepList($sharing));
+            }
         } catch (\Throwable $e) {
             self::outall(
                 sprintf(
                     ' * %s: %s',
-                    _('Archive sweep skipped: the archives of images in Recently Deleted cannot be read'),
+                    _('Archive sweep skipped: the lists of archives to keep cannot be read'),
                     addcslashes($e->getMessage(), "\0..\37\177")
                 )
             );
             return false;
         }
-        $named = array_merge($named, $binned['pending']);
         foreach (ImageArchiveStore::pendingEntries($ftppath, $serverDir) as $name => $ctime) {
             $rel = $prefix . $name;
             if ($ctime > time() - ImageArchiveStore::ORPHAN_AGE
@@ -1910,7 +1919,7 @@ class ImageVerify extends FOGService
         }
         $delete = array_map('strval', array_keys($delete));
         sort($delete, SORT_STRING);
-        $keep = array_values(array_unique(array_merge($archives->keepList($sharing), $binned['keep'])));
+        $keep = array_values(array_unique($keep));
         sort($keep, SORT_STRING);
         // The restores whose folder and result file go (S3): every id there
         // that is not `running` or `placing`, so a failed, a done and a

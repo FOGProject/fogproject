@@ -321,6 +321,10 @@ msgstr ""
 msgid "%d Mbps"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "%d architecture(s) mise(s) à jour."
+
 #, php-format
 msgid "%d architecture(s) updated."
 msgstr "%d architecture(s) mise(s) à jour."
@@ -3097,6 +3101,10 @@ msgstr "Approuver les agents en attente"
 msgid "Approve Pending Hosts"
 msgstr "Approuver les hôtes en attente"
 
+#, fuzzy
+msgid "Approve Pending MACs"
+msgstr "Approuver les agents en attente"
+
 msgid "Approve all matching"
 msgstr "Approuver tous les résultats correspondants"
 
@@ -3135,6 +3143,10 @@ msgstr "Approuvé. Le client FOG sur cet hôte reçoit le mot de passe d'adhési
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "Approbation des hôtes en attente sélectionnés."
 
 msgid "Approving the selected pending hosts."
 msgstr "Approbation des hôtes en attente sélectionnés."
@@ -3259,6 +3271,10 @@ msgstr ""
 #, php-format
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "État du canal sécurisé inconnu"
 
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
@@ -3531,6 +3547,10 @@ msgstr "Téléchargements disponibles"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "%s n'a pas pu être supprimé."
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "En attente de redémarrage"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -5966,6 +5986,10 @@ msgstr "Suppression du fichier distant"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Certificat en cours d'utilisation"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Supprimer la sélection"
 
 msgid "Deliveries"
 msgstr ""
@@ -9027,6 +9051,10 @@ msgstr ""
 msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
+#, fuzzy
+msgid "Image Archive"
+msgstr "Architecture d'image"
+
 msgid "Image Associated"
 msgstr "Image associée"
 
@@ -9092,6 +9120,10 @@ msgstr "Image protégée"
 
 msgid "Image Replicate"
 msgstr "Répliquer l'image"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Historique des images"
 
 msgid "Image Size"
 msgstr "Taille de l'image"
@@ -9878,6 +9910,10 @@ msgstr "Téléversement invalide."
 
 #, fuzzy
 msgid "Invalid value for splitByStorageGroup"
+msgstr "Groupe de stockage non valide"
+
+#, fuzzy
+msgid "Invalid value for taskName"
 msgstr "Groupe de stockage non valide"
 
 msgid "Inventoried"
@@ -11813,6 +11849,10 @@ msgstr "Aucun hôte associé à ce groupe pour le moment"
 
 msgid "No applicable peer approval."
 msgstr ""
+
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "%d architecture(s) mise(s) à jour."
 
 msgid "No archive was uploaded."
 msgstr "Aucune archive n'a été téléversée."
@@ -13870,6 +13910,9 @@ msgstr "Version figée – chaque hôte utilise FOG_AGENT_DESIRED_VERSION"
 msgid "Placement"
 msgstr "Emplacement"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Emplacement"
@@ -14735,8 +14778,15 @@ msgstr "Supprimer la sélection"
 msgid "Recommended line:"
 msgstr "recommandé"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
 msgstr "Enregistrement introuvable"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Enregistré par"
 
 msgid "Recorded By"
 msgstr "Enregistré par"
@@ -15422,6 +15472,10 @@ msgstr "Supprimer la sélection"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "État du canal sécurisé inconnu"
 
 #, fuzzy
 msgid "Restore this version"
@@ -26465,9 +26519,6 @@ msgstr[1] "Problème"
 
 #~ msgid "Image Association"
 #~ msgstr "Association d'image"
-
-#~ msgid "Image History"
-#~ msgstr "Historique des images"
 
 #~ msgid "Image Replicator"
 #~ msgstr "Service de réplication des images"
