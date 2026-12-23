@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\EditConflict;
+use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
@@ -3058,7 +3059,7 @@ class StorageNodeManagement extends FOGPage
      * With a host scope fragment, a unicast task whose host is outside it,
      * or a hostless one, still takes its slot: it is one row named "A host
      * outside your sites" that links nowhere, so the list matches the tile.
-     * The session rows name no host.
+     * A session the user may not see keeps its slot the same way (#3414).
      *
      * @param StorageNode $node  The node.
      * @param string      $state 'active' or 'queued'; anything else has none.
@@ -3087,20 +3088,12 @@ class StorageNodeManagement extends FOGPage
             )
         );
         if ($nodeID > 0 && count($taskTypes) > 0) {
-            $tasks = (array)Route::getIds(
-                'task',
-                [
-                    'stateID' => $states,
-                    'storagenodeID' => $nodeID,
-                    'typeID' => $taskTypes
-                ],
-                ['id', 'hostID', 'typeID']
-            );
+            $tasks = StorageNode::slotTasks($states, $taskTypes, $nodeID);
             $hostIDs = [];
             $typeIDs = [];
             foreach ($tasks as $task) {
-                $hostIDs[] = (int)$task['hostID'];
-                $typeIDs[] = (int)$task['typeID'];
+                $hostIDs[] = (int)$task['taskHostID'];
+                $typeIDs[] = (int)$task['taskTypeID'];
             }
             $hostNames = [];
             $hostIDs = array_values(array_unique(array_filter($hostIDs)));
@@ -3127,7 +3120,7 @@ class StorageNodeManagement extends FOGPage
                 }
             }
             foreach ($tasks as $task) {
-                $hostID = (int)$task['hostID'];
+                $hostID = (int)$task['taskHostID'];
                 // A host outside the user's scope still takes a slot, and the
                 // tile counts it: keep the row so the list matches the tile,
                 // but name no host and link nowhere.
@@ -3139,8 +3132,8 @@ class StorageNodeManagement extends FOGPage
                     ];
                     continue;
                 }
-                $typeName = $typeNames[(int)$task['typeID']] ?? '';
-                $name = isset($hostNames[$hostID]) ? $hostNames[$hostID] : '#' . (int)$task['id'];
+                $typeName = $typeNames[(int)$task['taskTypeID']] ?? '';
+                $name = isset($hostNames[$hostID]) ? $hostNames[$hostID] : '#' . (int)$task['taskID'];
                 $out[] = [
                     'id' => $hostID,
                     'name' => '' === $typeName ? $name : $name . ' (' . $typeName . ')',
@@ -3174,13 +3167,7 @@ class StorageNodeManagement extends FOGPage
         ) {
             return [];
         }
-        $taskids = Route::getIds(
-            'task',
-            [
-                'stateID' => $states,
-                'typeID' => TaskType::MULTICAST
-            ]
-        );
+        $taskids = array_column(StorageNode::slotTasks($states, [TaskType::MULTICAST]), 'taskID');
         $msids = array_unique(
             (array)Route::getIds(
                 'multicastsessionassociation',
@@ -3193,6 +3180,16 @@ class StorageNodeManagement extends FOGPage
         }
         $nodeID = (int)$node->get('id');
         $isMaster = '1' === (string)$node->get('isMaster');
+        // The rule of the session list. A read that fails names no session.
+        $where = MulticastSession::scopeWhere();
+        $visible = null;
+        if (null !== $where) {
+            $rows = self::$DB->query(
+                'SELECT `msID` FROM `multicastSessions` WHERE `msID` IN ('
+                . implode(',', array_map('intval', $msids)) . ') AND ' . $where
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $visible = array_map('intval', array_column(is_array($rows) ? $rows : [], 'msID'));
+        }
         $out = [];
         foreach ((array)Route::getIds(
             'multicastsession',
@@ -3207,9 +3204,12 @@ class StorageNodeManagement extends FOGPage
                     && (int)$row['storagegroupID'] === (int)$node->get('storagegroupID');
             }
             if ($mine) {
+                $named = null === $visible || in_array((int)$row['id'], $visible, true);
                 $out[] = [
-                    'id' => (int)$row['id'],
-                    'name' => (string)$row['name'],
+                    'id' => $named ? (int)$row['id'] : 0,
+                    'name' => $named
+                        ? (string)$row['name']
+                        : _('A multicast session outside your sites'),
                     'href' => ''
                 ];
             }

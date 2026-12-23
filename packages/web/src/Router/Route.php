@@ -344,6 +344,11 @@ class Route extends FOGBase
         'multicastsessionassociation' => ['taskID', 'Task'],
     ];
     /**
+     * The classes whose row is about a subject, in subjectType and subjectID
+     * (_subjectScopeWhere()).
+     */
+    const SUBJECT_ROW_CLASSES = ['auditlog', 'auditchange', 'history'];
+    /**
      * The fields that put a task in a multicast session: class => field. A
      * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
      * write of one follows the site rule of the session.
@@ -2348,6 +2353,20 @@ class Route extends FOGBase
         );
     }
     /**
+     * visibleWhere() as text to append to a statement, or '' for no limit, so
+     * a statement with no limit keeps its text (#3414).
+     *
+     * @param string $class The class to read. The fragment names its table.
+     * @param string $join  AND, or WHERE for a statement that has none.
+     *
+     * @return string
+     */
+    public static function visibleSql($class, $join = 'AND')
+    {
+        $where = self::visibleWhere($class);
+        return null === $where ? '' : " $join ($where)";
+    }
+    /**
      * Ends the request with a 404 unless the caller may see and change every
      * row a bulk action names (#3414).
      *
@@ -2568,6 +2587,9 @@ class Route extends FOGBase
      * a role or a user group is in no site's user list. Both are rules for
      * reads. A write is judged by every reference.
      *
+     * A multicast session has its own rule (#3535), and an audit or a history
+     * row follows its subject (_subjectScopeWhere()).
+     *
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
      * @param string $table     The table to qualify columns with. Always
@@ -2581,6 +2603,12 @@ class Route extends FOGBase
     {
         if (SiteScope::isScopedNode($classname)) {
             return null;
+        }
+        if ('multicastsession' === $classname) {
+            return MulticastSession::scopeWhere();
+        }
+        if (in_array($classname, self::SUBJECT_ROW_CLASSES, true)) {
+            return self::_subjectScopeWhere($classname, $classVars, $table);
         }
         $fields = (array)($classVars['databaseFields'] ?? []);
         $col = function ($column) use ($table) {
@@ -2657,6 +2685,134 @@ class Route extends FOGBase
         return count($parts) ? implode(' AND ', $parts) : null;
     }
     /**
+     * The site rule of an audit row, an audit change and a history row: each
+     * follows its subject (#3414).
+     *
+     * A subject class that has an owner is judged by the rule of that class,
+     * so the row is hidden when the subject is gone and its owner is unknown.
+     * A class with no owner stays visible. A row that names no subject, such
+     * as the header of a bulk action, or a subject that is deleted, is shown
+     * to the person who made it. The user name decides: these tables store no
+     * user id. A change also needs its audit row to be visible.
+     *
+     * NetworkAuditRows stores a DHCP reservation as a setting, so an audit row
+     * of a netreservation.* event is judged as a reservation.
+     *
+     * @param string $classname One of SUBJECT_ROW_CLASSES.
+     * @param array  $classVars The class's field definitions.
+     * @param string $table     The table to qualify columns with.
+     *
+     * @return string|null The fragment in parentheses, or null for no limit.
+     */
+    private static function _subjectScopeWhere($classname, $classVars, $table)
+    {
+        // Nothing limits this person, so no class has a rule.
+        if (Authorization::isUnrestricted()
+            || (null === MulticastSession::limitedSites() && !MulticastSession::pluginLimitsHosts())
+        ) {
+            return null;
+        }
+        $fields = $classVars['databaseFields'];
+        $type = sprintf('`%s`.`%s`', $table, $fields['subjectType']);
+        $id = sprintf('`%s`.`%s`', $table, $fields['subjectID']);
+        $audit = self::_classVars('auditlog');
+        $change = 'auditchange' === $classname;
+        $header = sprintf(
+            '`%s`.`%s` = `%s`.`%s`',
+            $audit['databaseTable'],
+            $audit['databaseFields']['id'],
+            $table,
+            $fields['auditID'] ?? ''
+        );
+        // A field of the audit row; a change reads it from its header.
+        $entry = static function ($field) use ($audit, $change, $header, $table) {
+            $column = $audit['databaseFields'][$field];
+            return $change
+                ? sprintf('(SELECT `%s` FROM `%s` WHERE %s)', $column, $audit['databaseTable'], $header)
+                : sprintf('`%s`.`%s`', $table, $column);
+        };
+        if ('history' !== $classname) {
+            $type = sprintf(
+                "(CASE WHEN %1\$s = 'setting' AND LEFT(%2\$s, 15) = 'netreservation.'"
+                . " THEN 'networkreservation' ELSE %1\$s END)",
+                $type,
+                $entry('type')
+            );
+        }
+        // A plugin adds its classes here, as it does for the API.
+        $classes = self::$validClasses;
+        self::$HookManager->processEvent(
+            'API_VALID_CLASSES',
+            ['validClasses' => &$classes]
+        );
+        $classes = array_unique(
+            array_map('strtolower', array_merge($classes, SiteScope::OWNED_CLASSES))
+        );
+        $known = ["''"];
+        $rules = [];
+        $gone = [sprintf("%1\$s IS NULL OR %1\$s = '' OR %2\$s IS NULL OR %2\$s = 0", $type, $id)];
+        foreach (array_diff($classes, self::SUBJECT_ROW_CLASSES) as $class) {
+            if (!preg_match('/^\w+$/D', $class) || !class_exists(self::qualify($class))) {
+                continue;
+            }
+            $vars = self::_classVars($class);
+            $from = $vars['databaseTable'];
+            $key = sprintf('`%s`.`%s`', $from, $vars['databaseFields']['id'] ?? 'id');
+            if (SiteScope::isScopedNode($class)) {
+                $rule = Authorization::scopedObjectWhere($class, $id);
+                if (null !== $rule && 'user' === $class) {
+                    // A person is in no site's user list when they reach the
+                    // site through a role or a user group.
+                    $rule = sprintf('(%s OR %s = %d)', $rule, $id, self::_actingUserID());
+                }
+            } else {
+                $rule = self::_andWhere(
+                    Authorization::scopedObjectWhere($class, $key),
+                    self::_ownerScopeWhere($class, $vars, $from)
+                );
+                if (null !== $rule) {
+                    $rule = sprintf('%s IN (SELECT %s FROM `%s` WHERE %s)', $id, $key, $from, $rule);
+                }
+            }
+            if (null !== $rule) {
+                $known[] = "'" . $class . "'";
+                $rules[] = sprintf("(%s = '%s' AND (%s))", $type, $class, $rule);
+                $gone[] = sprintf(
+                    "(%s = '%s' AND NOT EXISTS (SELECT 1 FROM `%s` WHERE %s = %s))",
+                    $type,
+                    $class,
+                    $from,
+                    $key,
+                    $id
+                );
+            }
+        }
+        if (count($rules) < 1) {
+            return null;
+        }
+        $actor = 'history' === $classname
+            ? sprintf('`%s`.`%s`', $table, $fields['createdBy'])
+            : $entry('createdBy');
+        array_unshift($rules, sprintf('%s NOT IN (%s)', $type, implode(', ', $known)));
+        $rules[] = sprintf(
+            '(%s = (SELECT `uName` FROM `users` WHERE `uId` = %d) AND (%s))',
+            $actor,
+            self::_actingUserID(),
+            implode(' OR ', $gone)
+        );
+        $where = '(' . implode(' OR ', $rules) . ')';
+        if ($change) {
+            $where = sprintf(
+                '(%s AND EXISTS (SELECT 1 FROM `%s` WHERE %s AND %s))',
+                $where,
+                $audit['databaseTable'],
+                $header,
+                self::_subjectScopeWhere('auditlog', $audit, $audit['databaseTable'])
+            );
+        }
+        return $where;
+    }
+    /**
      * The id of the acting person, or -1 when there is none, which no row
      * holds.
      *
@@ -2710,6 +2866,26 @@ class Route extends FOGBase
     {
         // A setting belongs to the server, not to the object it names.
         if (SiteScope::isScopedNode($classname) || 'setting' === $classname) {
+            return;
+        }
+        // These rules are SQL only, so the row is matched with the list's own.
+        if ('multicastsession' === $classname
+            || in_array($classname, self::SUBJECT_ROW_CLASSES, true)
+        ) {
+            $where = self::_ownerScopeWhere(
+                $classname,
+                $classVars,
+                $classVars['databaseTable'],
+                $write
+            );
+            if (null !== $where
+                && !self::_rowsMatch($classname, self::_positiveIds([$class->get('id')]), $where)
+            ) {
+                self::sendResponse(
+                    HTTPResponseCodes::HTTP_NOT_FOUND,
+                    Problem::notFound(Problem::entity())
+                );
+            }
             return;
         }
         $owners = [];

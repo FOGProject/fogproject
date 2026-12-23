@@ -701,7 +701,15 @@ class DashboardPage extends FOGPage
         // The day's total across the kinds: the single "Computers Imaged"
         // line the chart had before #2371, drawn over the bars (#2382).
         $totals = [];
-        foreach (ImagingStats::runsPerDayByKind($start, $end) as $kind => $series) {
+        // The runs the person may see, as in the Imaging Report (#3414).
+        $byKind = ImagingStats::runsPerDayByKind(
+            $start,
+            $end,
+            null,
+            null,
+            Route::visibleWhere('tasklog')
+        );
+        foreach ($byKind as $kind => $series) {
             $points = [];
             foreach ($series as $point) {
                 $totals[$point['date']] = ($totals[$point['date']] ?? 0)

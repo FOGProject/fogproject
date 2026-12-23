@@ -23,10 +23,12 @@
  */
 
 use FOG\Items\Host;
+use FOG\Items\StorageNode;
 use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/edit-field-db.php';
+require_once __DIR__ . '/problem-cgi.php';
 require_once __DIR__ . '/pages-filter-input-array-fixture.php';
 
 /**
@@ -168,7 +170,9 @@ function siteWalkState(\PDO $pdo)
  * @param array  $request kind (page, route, get, owners), and its fields.
  *                        refuse: a host a plugin listener refuses. fail: the
  *                        text of a statement that fails. without: the
- *                        permissions the person does not hold
+ *                        permissions the person does not hold. with: more
+ *                        permissions they hold. where: [class, template], the
+ *                        limit of a plugin listener, with %s for the id
  * @param bool   $machine declare FOG_MACHINE_REQUEST, as a daemon does
  *
  * @return array status, body, sql, ids (the row ids of a list), total (its
@@ -183,8 +187,14 @@ function siteWalkRun($file, \PDO $pdo, $userID, array $request, $machine = false
             'user' => $userID, 'request' => $request, 'machine' => $machine, 'out' => $out,
         ]),
     ]);
+    // web: run in php-cgi. Some reads have no site limit in the CLI.
+    $command = [PHP_BINARY, $file];
+    if (!empty($request['web'])) {
+        $command = [problemCgiBinary(), '-q'];
+        $env += ['REDIRECT_STATUS' => '200', 'SCRIPT_FILENAME' => $file, 'REQUEST_METHOD' => 'GET', 'QUERY_STRING' => ''];
+    }
     $proc = proc_open(
-        [PHP_BINARY, $file],
+        $command,
         [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,
@@ -201,7 +211,7 @@ function siteWalkRun($file, \PDO $pdo, $userID, array $request, $machine = false
     $got['ids'] = null;
     if (is_array($rows)) {
         $got['ids'] = array_map(static function ($row) {
-            return (int)(is_array($row) ? $row['id'] : $row);
+            return (int)(is_array($row) ? ($row['id'] ?? 0) : $row);
         }, $rows);
         sort($got['ids']);
     }
@@ -244,6 +254,7 @@ function siteWalkChild()
     efdBind($pdo, $spec['database']);
     $some = ['host.view', 'host.edit', 'host.delete', 'task.view', 'usertracking.view'];
     $some = array_values(array_diff($some, $spec['request']['without'] ?? []));
+    $some = array_merge($some, $spec['request']['with'] ?? []);
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => $some, 3 => $some, 4 => $some]);
     FogTestHarness::setStatic('FOGBase', 'FOGUser', $spec['user'] > 0 ? new User($spec['user']) : null);
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
@@ -254,6 +265,8 @@ function siteWalkChild()
     $GLOBALS['filter_input_fixture'] = [INPUT_GET => $get, INPUT_POST => $post];
     $GLOBALS['filter_input_array_fixture'] = $request['lists'] ?? [];
     $_POST = $post;
+    // Route::queryParam() reads the query string.
+    $_SERVER['QUERY_STRING'] = http_build_query($get);
     FogTestHarness::setStatic('FOGBase', 'post', count($post) > 0);
     if (isset($request['refuse'])) {
         FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
@@ -261,6 +274,16 @@ function siteWalkChild()
             static function ($arguments) use ($request) {
                 if ('host' === $arguments['node'] && $request['refuse'] === (int)$arguments['id']) {
                     $arguments['allowed'] = false;
+                }
+            }
+        );
+    }
+    if (isset($request['where'])) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'API_SCOPE_WHERE',
+            static function ($arguments) use ($request) {
+                if ($request['where'][0] === $arguments['classname']) {
+                    $arguments['where'] = sprintf($request['where'][1], $arguments['idExpr']);
                 }
             }
         );
@@ -307,6 +330,11 @@ function siteWalkChild()
             $obj = new \ReflectionProperty($class, 'obj');
             $obj->setAccessible(true);
             $obj->setValue($page, new Host($request['host']));
+        }
+        if (isset($request['storagenode'])) {
+            $obj = new \ReflectionProperty($class, 'obj');
+            $obj->setAccessible(true);
+            $obj->setValue($page, new StorageNode($request['storagenode']));
         }
         $method = new \ReflectionMethod($class, $request['method']);
         $method->setAccessible(true);

@@ -13,6 +13,8 @@
 
 namespace FOG\Audit;
 
+use FOG\Router\Route;
+
 /**
  * How current the fleet is, and which machines have fallen behind.
  *
@@ -109,7 +111,7 @@ class FleetStats extends WindowedStats
                        COUNT(*) AS `c`
                   FROM (SELECT CASE WHEN $never THEN NULL
                                     ELSE $age END AS `ageDays`
-                          FROM `hosts`) AS `a`
+                          FROM `hosts`" . Route::visibleSql('host', 'WHERE') . ") AS `a`
                  GROUP BY `b`
                  ORDER BY `b` ASC";
     }
@@ -128,7 +130,7 @@ class FleetStats extends WindowedStats
     {
         return "SELECT " . self::daySlot('`hostCreateDate`') . " AS `d`, COUNT(*) AS `c`
                   FROM `hosts`
-                 WHERE `hostCreateDate` BETWEEN :start AND :end
+                 WHERE `hostCreateDate` BETWEEN :start AND :end" . Route::visibleSql('host') . "
                  GROUP BY " . self::daySlot('`hostCreateDate`');
     }
 
@@ -155,7 +157,8 @@ class FleetStats extends WindowedStats
                        SUM(`hosts`.`hostPending` = 1) AS `pending`
                   FROM `hosts`
                   LEFT OUTER JOIN `inventory`
-                         ON `inventory`.`iHostID` = `hosts`.`hostID`";
+                         ON `inventory`.`iHostID` = `hosts`.`hostID`"
+            . Route::visibleSql('host', 'WHERE');
     }
 
     /**
@@ -195,7 +198,7 @@ class FleetStats extends WindowedStats
                   LEFT OUTER JOIN `images`
                          ON `images`.`imageID` = `hosts`.`hostImage`
                   LEFT OUTER JOIN `inventory`
-                         ON `inventory`.`iHostID` = `hosts`.`hostID`
+                         ON `inventory`.`iHostID` = `hosts`.`hostID`" . Route::visibleSql('host', 'WHERE') . "
                  ORDER BY `ageDays` DESC, `hosts`.`hostName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);
     }
