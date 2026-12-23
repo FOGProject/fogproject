@@ -35,7 +35,10 @@ use FOG\Base\FOGBase;
  * Task::getInFrontOfHostTasks() reads the same holdReasons() (#3479).
  *
  * The count and the save are not locked, so check-ins at the same moment can
- * exceed the cap by a few. The cap is a load guard, not a safety boundary.
+ * exceed the cap by a few. A deploy that already ran its firmware step is not
+ * held again after a reboot, and the running count does not see it while it
+ * waits in line, so it can add one too (#3479). The cap is a load guard, not a
+ * safety boundary.
  *
  * @category FirmwareHold
  * @package  FOGProject

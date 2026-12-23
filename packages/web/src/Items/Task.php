@@ -392,8 +392,8 @@ class Task extends TaskType
      * included, on this task's group and node, whose scheduled start is
      * before this one's (task id breaks a tie). A task whose check-in has
      * expired is requeued to the back and left out. A task that FirmwareHold
-     * holds now is left out too, and keeps its place for when the hold ends
-     * (#3479).
+     * holds now is left out too. It counts again, with the same scheduled
+     * start, when the hold ends (#3479).
      *
      * @return array<int, array{hostID: int, deploy: bool}> One entry per
      *               task: hostID (0 when the task has no host) and deploy
