@@ -245,6 +245,16 @@ $reset();
 $world->listStatus = 401;
 $pass();
 $t->check('a refused token: the error is http_401 and a message is shown', 'http_401' === $server()['rsLastError'] && '' !== (string)$link()['riMessage'] && ['list'] === $kinds());
+foreach ([403, 500] as $code) {
+    $reset();
+    $world->listStatus = $code;
+    $pdo->exec("UPDATE remoteServers SET rsUnreachableSince = '2026-03-03 03:03:03'");
+    $pass();
+    $t->check(
+        "a source that answers $code is not unreachable (#3451); got " . json_encode($server()['rsLastError']),
+        'http_' . $code === $server()['rsLastError'] && null === $server()['rsUnreachableSince']
+    );
+}
 $reset();
 $world->listed = false;
 $pass();
