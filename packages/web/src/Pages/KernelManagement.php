@@ -711,11 +711,14 @@ class KernelManagement extends FOGPage
         ];
         $this->attributes = [[], [], [], [], []];
 
-        $buttons = self::makeButton(
-            'download-send',
-            _('Download'),
-            'btn btn-primary float-end'
-        );
+        $buttons = '';
+        if (self::mayPost('kernels', $type)) {
+            $buttons .= self::makeButton(
+                'download-send',
+                _('Download'),
+                'btn btn-primary float-end'
+            );
+        }
         $confirmDownloadBtn = self::makeButton(
             'confirmDownload',
             _('Download'),
