@@ -129,6 +129,15 @@ class SessionTables
      */
     public function answer($sql, $params)
     {
+        // TaskManager::lockLive(): every task here is still active (#3436).
+        if (preg_match('/`taskID` IN \(([0-9,]+)\) AND .* FOR UPDATE$/', $sql, $m)) {
+            return array_map(
+                static function ($id) {
+                    return ['taskID' => $id, 'taskHostID' => 40 + (int)$id];
+                },
+                explode(',', $m[1])
+            );
+        }
         if (!preg_match(
             '/^\s*(SELECT|DELETE|UPDATE|INSERT)\b.*?`(multicastSessionsAssoc|multicastSessions|tasks)`/s',
             $sql,

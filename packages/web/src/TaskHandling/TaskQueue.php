@@ -17,6 +17,7 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
@@ -1380,47 +1381,96 @@ class TaskQueue extends TaskingElement
             $previousState = $this->Task->get('stateID');
             $previousPct = $this->Task->get('pct');
             $previousPercent = $this->Task->get('percent');
-            $this->Task
-                ->set('pct', 100)
-                ->set('percent', 100)
-                ->set('stateID', self::getCompleteState());
             // The commit. Nothing that a retry would repeat has run, so a
             // throw from here to the end of this block leaves FOS to try
             // again from a clean start.
-            if (!$hostless) {
-                $updatedHost = (new HostManager())->update(
-                    ['id' => self::$Host->get('id')],
-                    '',
-                    $updateFields
-                );
-                if (!$updatedHost) {
-                    throw new \Exception(_('Failed to update host'));
+            //
+            // The host update, the task save and the task.completed webhook
+            // event are one transaction (ADR 0051 section 6): a crash cannot
+            // lose the event or announce a save that did not happen. A
+            // refused event insert is logged and never fails the task.
+            $commit = function () use (
+                $hostless,
+                $updateFields,
+                $isCapture,
+                $landGroup,
+                &$promoted
+            ) {
+                // The host row is locked before the task row, the order of
+                // DirectoryOperation::claim() and of a host delete, so that
+                // these cannot wait for each other.
+                if (!$hostless) {
+                    self::$DB->query(
+                        'SELECT `hostID` FROM `hosts` WHERE `hostID` = :id FOR UPDATE',
+                        [],
+                        [':id' => (int)self::$Host->get('id')]
+                    )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
                 }
-            }
-            // The task save and the task.completed webhook event are one
-            // transaction (ADR 0051 section 6): a crash cannot lose the
-            // event or announce a save that did not happen. A refused event
-            // insert is logged and never fails the task.
-            if (!Outbox::transition(
-                $this->Task,
-                Outbox::TASK_COMPLETED,
-                function () use ($isCapture, $landGroup, &$promoted) {
-                    $saved = $this->Task->save();
-                    // The newest-copy flag is written in the transaction that
-                    // completes the capture task, so a task is never Complete
-                    // with the flag missing, and a flag is never written for a
-                    // task that did not complete (#2961). A throw rolls both
-                    // back.
-                    if ($saved && $isCapture) {
-                        $promoted = ImageSource::promote(
-                            (int)$this->Image->get('id'),
-                            $landGroup
-                        );
+                $ended = $this->Task->endOnce(
+                    self::getCompleteState(),
+                    Outbox::TASK_COMPLETED,
+                    ['pct' => 100, 'percent' => 100],
+                    function () use ($isCapture, $landGroup, &$promoted) {
+                        // The newest-copy flag is written in the transaction
+                        // that completes the capture task, so a task is never
+                        // Complete with the flag missing, and a flag is never
+                        // written for a task that did not complete (#2961). A
+                        // throw rolls both back.
+                        if ($isCapture) {
+                            $promoted = ImageSource::promote(
+                                (int)$this->Image->get('id'),
+                                $landGroup
+                            );
+                        }
                     }
-                    return $saved;
+                );
+                if (null === $ended) {
+                    throw new \Exception(_('Failed to update Task'));
                 }
-            )) {
+                if ($ended && !$hostless) {
+                    try {
+                        $updatedHost = (new HostManager())->update(
+                            ['id' => self::$Host->get('id')],
+                            '',
+                            $updateFields
+                        );
+                    } catch (\PDOException $e) {
+                        if (PDODB::askedToRestart($e)) {
+                            throw $e;
+                        }
+                        $updatedHost = false;
+                    }
+                    if (!$updatedHost) {
+                        throw new \Exception(_('Failed to update host'));
+                    }
+                }
+                return $ended;
+            };
+            try {
+                $ended = self::$DB->retryTransaction($commit);
+            } catch (\PDOException $e) {
+                self::logFault(
+                    sprintf(
+                        'Task %d was not completed: %s',
+                        (int)$this->Task->get('id'),
+                        $e->getMessage()
+                    )
+                );
                 throw new \Exception(_('Failed to update Task'));
+            }
+            // Another request ended the task after this one loaded it: a
+            // cancel, or an earlier try of FOS whose answer was lost. Nothing
+            // was changed. FOS gets the answer it got before (#3436).
+            if (!$ended) {
+                Audit::markOutcome(
+                    Audit::FAILED,
+                    // Untranslated: an audit row stays in one language (ADR
+                    // 0021).
+                    'The task had already ended; this completion changed nothing'
+                );
+                self::_sendShutdownHeader($this->Task);
+                echo '##';
+                return;
             }
             // A capture moves its upload only now: the move cannot be run
             // twice (the retry would find dev/<mac> gone, push the image

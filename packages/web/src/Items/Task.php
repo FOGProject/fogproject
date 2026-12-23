@@ -14,7 +14,9 @@
 namespace FOG\Items;
 
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
+use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Webhook\Outbox;
 
@@ -494,27 +496,99 @@ class Task extends TaskType
         }
     }
     /**
+     * Ends this task, unless it has already ended (#3436).
+     *
+     * A task ends once, and the first request wins. The stored state is read
+     * under a row lock, in the transaction that saves the task and its
+     * webhook event (ADR 0051 section 6). TaskManager::cancelTaskRows() does
+     * the same for many tasks.
+     *
+     * The task is loaded again under that lock, so a value that was set and
+     * not saved is lost: pass it in $fields. A task that had already ended
+     * then holds its stored state.
+     *
+     * The transaction can run more than once (PDODB::retryTransaction()), so
+     * $also may only write to the database.
+     *
+     * @param int           $stateID The end state.
+     * @param string        $wire    The Outbox wire name of that move.
+     * @param array         $fields  Other fields to save with the state.
+     * @param callable|null $also    More writes for the same transaction.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return bool|null True when this call ended the task, false when it
+     *                   had already ended, null when the write failed.
+     */
+    public function endOnce($stateID, $wire, array $fields = [], ?callable $also = null)
+    {
+        $end = function () use ($stateID, $wire, $fields, $also) {
+            $live = (new TaskManager())->lockLive($this->get('id'));
+            // save() compares with what this object last wrote. After a
+            // rollback that is not the row, so every run loads it again.
+            $this->load();
+            if (count($live) < 1) {
+                return false;
+            }
+            foreach ($fields as $key => $value) {
+                $this->set($key, $value);
+            }
+            $this->set('stateID', $stateID);
+            $saved = Outbox::transition(
+                $this,
+                $wire,
+                function () use ($also) {
+                    if (!$this->save()) {
+                        return false;
+                    }
+                    if (null !== $also) {
+                        $also();
+                    }
+                    return true;
+                }
+            );
+            if (!$saved) {
+                // Thrown, so that nothing of this run is committed.
+                throw new \PDOException('the save was refused');
+            }
+            return true;
+        };
+        try {
+            return self::$DB->retryTransaction($end);
+        } catch (\PDOException $e) {
+            // Inside a caller's transaction the caller's work is gone too,
+            // so the error is the caller's (#3437).
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault(
+                sprintf(
+                    'Task %d was not ended for %s: %s',
+                    (int)$this->get('id'),
+                    $wire,
+                    $e->getMessage()
+                )
+            );
+            return null;
+        }
+    }
+    /**
      * Cancels the task.
      *
      * The task is saved first. Its snapin job and its multicast session are
      * touched only after that, so they stay open while the task could not be
      * canceled, and the next cancel finds all of them (#3409).
      *
+     * A task that had already ended is a success, and nothing changes: this
+     * object then holds the stored state (#3436).
+     *
      * @return bool|object This task, or false when it could not be canceled.
      */
     public function cancel()
     {
-        // The save and the task.canceled webhook event are one transaction
-        // (ADR 0051 section 6), so the event row is written with the state.
-        $this->set('stateID', self::getCancelledState());
-        if (!Outbox::transition(
-            $this,
-            Outbox::TASK_CANCELED,
-            function () {
-                return $this->save();
-            }
-        )) {
-            return false;
+        $ended = $this->endOnce(self::getCancelledState(), Outbox::TASK_CANCELED);
+        if (true !== $ended) {
+            return null === $ended ? false : $this;
         }
         // Recorded only if the save actually happened, so the log cannot
         // claim a transition the database never took. Before this, canceling

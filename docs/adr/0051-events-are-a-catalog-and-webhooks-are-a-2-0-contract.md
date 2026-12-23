@@ -231,6 +231,9 @@ Two facts in the code shape the mapping:
   in one `PDODB::transaction()` (`Outbox::transition()` for one task,
   `Outbox::transitionMany()` for a bulk move). A failed insert logs a fault
   and the task still commits; a deadlock rolls back both and is rethrown.
+- (Amended 2026-12-22, #3436.) A task ends once. `Task::endOnce()` reads the
+  stored state under a row lock in that transaction, and a cancel, a checkout
+  or an error report that comes after the end sends no event.
 
 The task transition writes only the `webhookEvents` row. It never reads the
 endpoint list and never writes a delivery row. `FOGWebhookSender` fans each

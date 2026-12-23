@@ -285,6 +285,57 @@ class TaskManager extends FOGManagerController
         );
     }
     /**
+     * The states a task can still end from: queued and in progress.
+     *
+     * @return array
+     */
+    private static function _notComplete()
+    {
+        return self::fastmerge(
+            (array)self::getQueuedStates(),
+            (array)self::getProgressState()
+        );
+    }
+    /**
+     * The query for the live tasks among $taskIDs.
+     *
+     * Plain SQL, not Route::getIds(): that adds the caller's site scope,
+     * which never matches a hostless task, and a session cancel must reach
+     * that one too. Who may do this is the caller's check.
+     *
+     * @param int[] $taskIDs The task ids, never empty.
+     *
+     * @return string
+     */
+    private static function _liveSql(array $taskIDs)
+    {
+        return 'SELECT `taskID`, `taskHostID` FROM `tasks`'
+            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
+            . ' AND `taskStateID` IN ('
+            . implode(',', array_map('intval', self::_notComplete())) . ')';
+    }
+    /**
+     * Reads and locks the live tasks among $taskIDs. Call it in the
+     * transaction that ends them.
+     *
+     * FOR UPDATE: of two processes that end one task, the second waits here
+     * and then finds it ended, so only the first ends it (#3409, #3436).
+     *
+     * @param mixed $taskIDs The task ids.
+     *
+     * @return array One row per live task: taskID and taskHostID.
+     */
+    public function lockLive($taskIDs)
+    {
+        $taskIDs = self::positiveIntIds($taskIDs);
+        if (count($taskIDs) < 1) {
+            return [];
+        }
+        return (array)self::$DB->query(self::_liveSql($taskIDs) . ' FOR UPDATE')
+            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+            ->get();
+    }
+    /**
      * Moves the live tasks among $taskIDs to an end state, for
      * cancelTaskRows() and completeTaskRows().
      *
@@ -302,22 +353,12 @@ class TaskManager extends FOGManagerController
         if (count($taskIDs) < 1) {
             return true;
         }
-        $notComplete = self::fastmerge(
-            (array)self::getQueuedStates(),
-            (array)self::getProgressState()
-        );
-        // Plain SQL, not Route::getIds(): that adds the caller's site
-        // scope, which never matches a hostless task, and a session cancel
-        // must reach that one too. Who may do this is the caller's check.
-        $findLive = 'SELECT `taskID`, `taskHostID` FROM `tasks`'
-            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
-            . ' AND `taskStateID` IN ('
-            . implode(',', array_map('intval', $notComplete)) . ')';
+        $notComplete = self::_notComplete();
         $rows = [];
         // One transaction with one event row per task moved (ADR 0051
-        // section 6), as Task::cancel() writes for one task.
+        // section 6), as Task::endOnce() writes for one task.
         $move = function () use (
-            $findLive,
+            $taskIDs,
             $notComplete,
             $stateID,
             $wire,
@@ -325,12 +366,8 @@ class TaskManager extends FOGManagerController
         ) {
             // Read BEFORE the update, because the update selects on
             // the states being moved out of and matches nothing once
-            // they are gone. FOR UPDATE: of two processes that end
-            // one task, the second waits here and then finds it
-            // ended, so only the first logs it (#3409).
-            $rows = (array)self::$DB->query($findLive . ' FOR UPDATE')
-                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-                ->get();
+            // they are gone.
+            $rows = $this->lockLive($taskIDs);
             $live = self::positiveIntIds(
                 array_column($rows, 'taskID')
             );
@@ -368,7 +405,7 @@ class TaskManager extends FOGManagerController
         }
         if (!$updated) {
             // Another process can have ended them all in the meantime.
-            $left = self::$DB->query($findLive)
+            $left = self::$DB->query(self::_liveSql($taskIDs))
                 ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
                 ->get();
             return !self::$DB->error && count((array)$left) < 1;
