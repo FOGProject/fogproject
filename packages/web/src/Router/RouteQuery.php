@@ -21,6 +21,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Db\DatabaseManager;
+use FOG\Items\User;
 
 /**
  * Query handling for the list and search routes: filters, operators, sort keys, cursors and the scope SQL.
@@ -120,17 +121,23 @@ final class RouteQuery extends FOGBase
      * already carries its own boundary and is left alone. An unset
      * reference (NULL or 0) names nothing and does not hide the row. A
      * group scheduled task keeps its group's id in hostID, so that column
-     * is judged by the row's isGroupTask flag.
+     * is judged by the row's isGroupTask flag. When a row stores a host, the
+     * host decides, and its task counts only when the host is unset: a task
+     * can go while its host stays. A row of the acting person is theirs: only
+     * a stored host can hide it, because a person who reaches a site through
+     * a role or a user group is in no site's user list. Both are rules for
+     * reads. A write is judged by every reference.
      *
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
      * @param string $table     The table to qualify columns with. Always
      *                          qualified: a hop subquery would otherwise
      *                          bind a bare column to its own table.
+     * @param bool   $write     True for the rows a write changes.
      *
      * @return string|null the WHERE fragment, or null for no boundary
      */
-    public static function _ownerScopeWhere($classname, $classVars, $table)
+    public static function _ownerScopeWhere($classname, $classVars, $table, $write = false)
     {
         if (SiteScope::isScopedNode($classname)) {
             return null;
@@ -148,6 +155,8 @@ final class RouteQuery extends FOGBase
             return sprintf('(%1$s IS NULL OR %1$s = 0 OR %2$s)', $expr, $where);
         };
         $parts = [];
+        $others = [];
+        $own = null;
         foreach ($fields as $key => $column) {
             if ('scheduledtask' === $classname && 'hostID' === $key) {
                 $flag = $col($fields['isGroupTask'] ?? 'stIsGroup');
@@ -168,10 +177,25 @@ final class RouteQuery extends FOGBase
                 continue;
             }
             $part = $ref($node, $col($column));
-            if (null !== $part) {
-                $parts[] = $part;
+            if (null === $part) {
+                continue;
             }
+            if ('host' === $node) {
+                $parts[] = $part;
+                continue;
+            }
+            if ('task' === $node && isset($fields['hostID']) && !$write) {
+                $part = sprintf('(%s > 0 OR %s)', $col($fields['hostID']), $part);
+            }
+            if ('user' === $node && !$write) {
+                $own = sprintf('%s = %d', $col($column), self::_actingUserID());
+            }
+            $others[] = $part;
         }
+        if (null !== $own) {
+            $others = [sprintf('(%s OR (%s))', $own, implode(' AND ', $others))];
+        }
+        $parts = array_merge($parts, $others);
         $hop = Route::HOST_HOP_FIELDS[$classname] ?? null;
         if (null !== $hop && isset($fields[$hop[0]])) {
             $owner = RouteRead::_classVars($hop[1]);
@@ -190,6 +214,18 @@ final class RouteQuery extends FOGBase
             }
         }
         return count($parts) ? implode(' AND ', $parts) : null;
+    }
+    /**
+     * The id of the acting person, or -1 when there is none, which no row
+     * holds.
+     *
+     * @return int
+     */
+    public static function _actingUserID()
+    {
+        return self::$FOGUser instanceof User && self::$FOGUser->isValid()
+            ? (int)self::$FOGUser->get('id')
+            : -1;
     }
     /**
      * Joins two optional WHERE fragments with AND; null means none.
@@ -211,33 +247,134 @@ final class RouteQuery extends FOGBase
         return sprintf('(%s) AND (%s)', $first, $second);
     }
     /**
+     * The two site rules of a class as one SQL fragment, or null for none:
+     * the object's own site, and the site of the row's owner (#3414).
+     *
+     * @param ReadScope   $scope The scope of the read.
+     * @param string      $class The class to read.
+     * @param string|null $table The table to qualify columns with, or null
+     *                           for the class's own table.
+     * @param bool        $write True for the rows a write changes.
+     *
+     * @return string|null
+     */
+    public static function visibleWhere(ReadScope $scope, $class, $table = null, $write = false)
+    {
+        $classname = strtolower((string)$class);
+        $classVars = RouteRead::_classVars($classname);
+        $table = $table ?? $classVars['databaseTable'];
+        return self::_andWhere(
+            Authorization::scopedObjectWhere(
+                $classname,
+                sprintf('`%s`.`%s`', $table, $classVars['databaseFields']['id'])
+            ),
+            $scope->ownerRuleOn()
+                ? self::_ownerScopeWhere($classname, $classVars, $table, $write)
+                : null
+        );
+    }
+    /**
+     * Whether the caller may see and change every row a bulk action names.
+     * See Route::assertRowsVisible().
+     *
+     * @param ReadScope $scope The scope of the read.
+     * @param string    $class The class of the rows.
+     * @param array     $ids   The ids the request names.
+     *
+     * @return bool
+     */
+    public static function rowsVisible(ReadScope $scope, $class, array $ids)
+    {
+        $where = self::visibleWhere($scope, $class, null, true);
+        $rows = RouteEntityWrite::_positiveIds(array_filter($ids, 'is_scalar'));
+        if (null !== $where || null !== Authorization::scopedObjectWhere('host', '0')) {
+            $whole = array_filter(
+                $ids,
+                static function ($id) {
+                    return RouteJoining::_isWholeId($id);
+                }
+            );
+            if (count($whole) !== count($ids) || !self::_rowsMatch($class, $rows, $where)) {
+                return false;
+            }
+        }
+        $node = SiteScope::isScopedNode($class) ? $class : 'host';
+        $objects = $node === $class ? $rows : RouteTasking::rowHostIDs($class, $rows);
+        foreach ($objects as $id) {
+            if (!Authorization::objectInScope($node, $id)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * Whether each id is a row of the class that meets the fragment. A failed
+     * read answers no.
+     *
+     * @param string      $class The class of the rows.
+     * @param int[]       $ids   The row ids, each once.
+     * @param string|null $where The fragment, or null for none.
+     *
+     * @return bool
+     */
+    private static function _rowsMatch($class, array $ids, $where)
+    {
+        if (count($ids) < 1) {
+            return false;
+        }
+        $classVars = RouteRead::_classVars($class);
+        $res = self::$DB->query(
+            sprintf(
+                'SELECT COUNT(*) AS `cnt` FROM `%1$s` WHERE `%1$s`.`%2$s` IN (%3$s)%4$s',
+                $classVars['databaseTable'],
+                $classVars['databaseFields']['id'],
+                implode(',', $ids),
+                null === $where ? '' : ' AND (' . $where . ')'
+            )
+        );
+        if (false !== $res->error) {
+            return false;
+        }
+        $row = $res->fetch(\PDO::FETCH_ASSOC)->get();
+        return is_array($row) && count($ids) === (int)($row['cnt'] ?? 0);
+    }
+    /**
      * Answers a single-row read or write of a row whose stored owner is
      * outside the caller's scope with 404 (#2719).
      *
      * The single-row form of _ownerScopeWhere(): the same fields, the same
-     * hop, the same group scheduled task rule. The same body
-     * _requireFound() sends for a missing row, so a hidden row is not
-     * confirmed to exist. An unset reference names nothing. A class that is
-     * itself a site-scoped node is already judged by the dispatcher and is
-     * left alone.
+     * hop, the same rule for a group scheduled task, and for a read the same
+     * rules for the task of a row that stores a host and for a row of the
+     * acting person. The same body _requireFound() sends for a missing row, so
+     * a hidden row is not confirmed to exist. An unset reference names nothing.
+     * A class that is itself a site-scoped node is already judged by the
+     * dispatcher and is left alone.
      *
      * @param object $class     The loaded row.
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's field definitions.
+     * @param bool   $write     True for a row a write changes.
      *
      * @return void
      */
-    public static function _assertReadRowInScope($class, $classname, $classVars)
+    public static function _assertReadRowInScope($class, $classname, $classVars, $write = false)
     {
         if (SiteScope::isScopedNode($classname)) {
             return;
         }
         $owners = [];
-        foreach (array_keys((array)$classVars['databaseFields']) as $key) {
+        $fields = (array)$classVars['databaseFields'];
+        foreach (array_keys($fields) as $key) {
             $node = RouteEntityWrite::_referenceNode($classname, $key, (object)[], $class);
             if (null !== $node) {
                 $owners[$node][] = $class->get($key);
             }
+        }
+        if (!$write && isset($fields['hostID']) && (int)$class->get('hostID') > 0) {
+            unset($owners['task']);
+        }
+        if (!$write && self::_actingUserID() === (int)($owners['user'][0] ?? 0)) {
+            $owners = array_intersect_key($owners, ['host' => 1]);
         }
         $hop = Route::HOST_HOP_FIELDS[$classname][0] ?? null;
         if (null !== $hop) {
