@@ -2166,7 +2166,9 @@ class Route extends FOGBase
      * in-process read of the same class while serving the request -- a
      * group's member check, the bundle lock's grantor count -- must still
      * see every row, or the check that counts rows outside the caller's
-     * sites would never find one.
+     * sites would never find one. _assertTargetVisible() applies the same
+     * boundary to the row that a write names, and _joiningUpdate() sets this
+     * for the rows of a bulk update.
      *
      * @var string|null
      */
@@ -2185,9 +2187,9 @@ class Route extends FOGBase
      * narrowed for a bounded caller through count() and listem(), with or
      * without this flag, and no site check uses it.)
      *
-     * Only listem(), indiv() and listemGrid() set it, because only they
-     * build a payload with related rows. The other two _takeOwnerScopeRead() callers, ids()
-     * and names(), return flat lists of the class's own ids and names and
+     * Only listem(), indiv(), listemGrid() and _answerWritten() set it,
+     * because only they build a payload with related rows. The other two
+     * _takeOwnerScopeRead() callers, ids() and names(), return flat lists of the class's own ids and names and
      * have no relation or count to narrow. The row-owner boundary they
      * apply is separate.
      *
@@ -2275,8 +2277,8 @@ class Route extends FOGBase
      *
      * A relation to a site-scoped node (host, group, user, user group,
      * task) keeps only the ids in the caller's scope. A relation to any
-     * other node, an in-process read other than listemGrid()'s, a '*'
-     * holder and an install with no sites are unchanged.
+     * other node, an in-process read other than listemGrid()'s and
+     * _answerWritten()'s, a '*' holder and an install with no sites are unchanged.
      *
      * @param string $node The related node's class.
      * @param array  $ids  The related ids.
@@ -2469,8 +2471,8 @@ class Route extends FOGBase
         return sprintf('(%s) AND (%s)', $first, $second);
     }
     /**
-     * Answers a single-row read of a row whose stored owner is outside the
-     * caller's scope with 404 (#2719).
+     * Answers a single-row read or write of a row whose stored owner is
+     * outside the caller's scope with 404 (#2719).
      *
      * The single-row form of _ownerScopeWhere(): the same fields, the same
      * hop, the same group scheduled task rule. The same body
@@ -2511,6 +2513,59 @@ class Route extends FOGBase
                         Problem::notFound(Problem::entity())
                     );
                 }
+            }
+        }
+    }
+    /**
+     * Refuses an update, a delete, a task start or a cancel of a row the
+     * caller may not see, as a GET does (#3427).
+     *
+     * The dispatcher calls it, before the object lock and the If-Match
+     * compare: a wait or a 412 would show that the row exists. Not in edit()
+     * and delete(), which code with no signed-in user calls too. A missing
+     * row passes, and the route answers its 404.
+     *
+     * @param callable $target The target of the matched route.
+     * @param string   $class  The class the path names.
+     * @param int      $id     The id the path names.
+     *
+     * @return void
+     */
+    private static function _assertTargetVisible($target, $class, $id)
+    {
+        $writes = [
+            [__CLASS__, 'edit'],
+            [__CLASS__, 'delete'],
+            [__CLASS__, 'task'],
+            [__CLASS__, 'cancel']
+        ];
+        if (!in_array($target, $writes, true)) {
+            return;
+        }
+        $classname = strtolower($class);
+        self::_assertReadRowInScope(
+            self::_newEntity($classname, $id),
+            $classname,
+            self::_classVars($classname)
+        );
+    }
+    /**
+     * Reads the object a write answers. The related rows are the ones a GET
+     * shows the caller (#3427).
+     *
+     * @param string $classname The lowercased class name.
+     * @param int    $id        The id of the object.
+     *
+     * @return void
+     */
+    private static function _answerWritten($classname, $id)
+    {
+        $set = self::_beginNarrowRead(true);
+        try {
+            self::indiv($classname, $id);
+        } finally {
+            if ($set) {
+                self::$_narrowRead = false;
             }
         }
     }
@@ -4762,6 +4817,11 @@ class Route extends FOGBase
             // REST call carries the target id; confirm it is within the acting
             // user's scope. Inert unless a listener registers.
             Authorization::requireApiObjectScope(
+                self::$matches['params']['class'] ?? '',
+                self::$matches['params']['id'] ?? 0
+            );
+            self::_assertTargetVisible(
+                self::$matches['target'],
                 self::$matches['params']['class'] ?? '',
                 self::$matches['params']['id'] ?? 0
             );
@@ -13509,7 +13569,7 @@ class Route extends FOGBase
             );
             // The body of an update is the saved object, shaped as a v1 read.
             self::_armV1('single', $classname);
-            self::indiv($classname, $id);
+            self::_answerWritten($classname, $id);
         } catch (DuplicateKey $e) {
             // A MAC another host owns (#2763): nothing was written.
             self::_sendDuplicate($e);
@@ -14979,7 +15039,7 @@ class Route extends FOGBase
             );
             // The body of a create is the new object, shaped as a v1 read.
             self::_armV1('single', $classname);
-            self::indiv($classname, $id);
+            self::_answerWritten($classname, $id);
             // v1 only: 201 and where the new object lives. Printed here,
             // which ends the request, because the dispatcher's own print
             // sends 200 (see createSnapinWithFile()).
@@ -20109,6 +20169,8 @@ class Route extends FOGBase
         self::_assertGrantIdsWhole($classname, $vars);
         // Every id looked up before anything is written (#3392).
         self::_assertListIdsExist($classname, $vars);
+        // Only the rows a GET of the list shows the caller (#3427).
+        self::$_ownerScopeClass = $classname;
         Route::listem(
             $classname,
             ['id' => $ids]
