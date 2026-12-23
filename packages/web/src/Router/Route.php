@@ -3114,6 +3114,7 @@ class Route extends FOGBase
      */
     public static function peerFirmwareCache()
     {
+        header('Cache-Control: no-store');
         $answer = self::_handle(static function () {
             return RouteAgent::peerFirmwareCache();
         });

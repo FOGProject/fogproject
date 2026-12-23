@@ -706,7 +706,6 @@ final class RouteAgent extends FOGBase
         }
         $cache = new FirmwareCache(FirmwareCache::storeDir());
         $file = filter_input(INPUT_GET, 'file');
-        header('Cache-Control: no-store');
         if ($file === null) {
             $manifest = $cache->manifest();
             $body = $manifest === null ? false : json_encode($manifest);

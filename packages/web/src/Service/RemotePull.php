@@ -47,6 +47,11 @@ use FOG\Webhook\UrlGuard;
  */
 class RemotePull extends FOGBase
 {
+    /**
+     * The peer's firmware cache export: the manifest, or one file.
+     *
+     * @var string
+     */
     const FIRMWARE_PATH = '/api/v1/imagetransfer/firmware';
     /**
      * The largest list body read, in bytes.
@@ -258,7 +263,8 @@ class RemotePull extends FOGBase
         $body = '';
         $reply = ImagePull::fetch(
             $endpoint,
-            $options + [CURLOPT_TIMEOUT => 60],
+            // The source hashes every CAB before it answers.
+            $options + [CURLOPT_TIMEOUT => ImagePull::LOW_SPEED_TIME],
             static function (string $part, int $status) use (&$body): bool {
                 if ($status !== 200 || strlen($part) > FirmwareCache::MANIFEST_MAX - strlen($body)) {
                     return false;

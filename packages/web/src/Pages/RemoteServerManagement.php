@@ -1094,6 +1094,11 @@ class RemoteServerManagement extends FOGPage
     {
         static::checkAuthAndCSRF();
         set_time_limit(0);
+        // A long transfer must not hold the session lock: every other page of
+        // this user would wait for it.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         header('Content-type: application/json');
         try {
             $row = self::_serverRow((int)self::requestParam('id', 0));

@@ -131,12 +131,47 @@ final class FirmwareCache
      * @var string
      */
     const NODE_SETTING = 'FOG_FIRMWARECACHE_NODES';
+    /**
+     * The offline mode setting. 1 keeps this server from contacting the LVFS.
+     *
+     * @var string
+     */
     const OFFLINE_SETTING = 'FOG_FIRMWARECACHE_OFFLINE';
+    /**
+     * The largest export manifest, in bytes.
+     *
+     * @var int
+     */
     const MANIFEST_MAX = 4194304;
+    /**
+     * The largest signature catalog (jcat) accepted, in bytes.
+     *
+     * @var int
+     */
     const CATALOG_MAX = 2097152;
+    /**
+     * The lock file held while the active generation changes.
+     *
+     * @var string
+     */
     const CACHE_LOCK = '.publication.lock';
+    /**
+     * The link that names the active cache generation.
+     *
+     * @var string
+     */
     const ACTIVE = '.current';
+    /**
+     * The directory name of a published generation.
+     *
+     * @var string
+     */
     const GENERATION = '/^\.cache-[0-9a-f]{24}$/D';
+    /**
+     * The directory name of a pull in progress.
+     *
+     * @var string
+     */
     const STAGING = '/^\.pull-[0-9a-f]{24}$/D';
     /**
      * The two hostinfo variables of the node offer.
@@ -483,8 +518,30 @@ final class FirmwareCache
     {
         $previous = $this->_activeDir();
         foreach (self::_cabNames($previous) as $name) {
-            if (!isset($files[$name]) && !@link($previous . '/' . $name, $stage . '/' . $name)) {
+            if (isset($files[$name])) {
+                continue;
+            }
+            // FOS cannot be served this file either, so it must not stop
+            // the pull.
+            if (!is_readable($previous . '/' . $name)) {
+                $this->_fault(sprintf('%s is not readable; the pull leaves it out', $previous . '/' . $name));
+                continue;
+            }
+            if (!$this->_carry($previous . '/' . $name, $stage . '/' . $name)) {
                 return false;
+            }
+        }
+        // A server that has newer LVFS metadata than the source keeps it:
+        // older metadata can lack a release this server has approved.
+        if (self::_pairState($previous) === 'available'
+            && self::_pairTime($previous) > self::_pairTime($stage)
+        ) {
+            foreach (self::METADATA as $name) {
+                if (!@unlink($stage . '/' . $name)
+                    || !$this->_carry($previous . '/' . $name, $stage . '/' . $name)
+                ) {
+                    return false;
+                }
             }
         }
         $next = $this->_path($generation);
@@ -513,6 +570,48 @@ final class FirmwareCache
             }
         }
         return true;
+    }
+
+    /**
+     * Brings one file of the active cache into the next one.
+     *
+     * The kernel can refuse a hard link to a file that another user owns
+     * (fs.protected_hardlinks), such as a CAB an administrator copied in as
+     * root. The file is then copied.
+     *
+     * @param string $from the file in the active cache
+     * @param string $to   its place in the next one
+     *
+     * @return bool
+     */
+    private function _carry(string $from, string $to): bool
+    {
+        if (@link($from, $to)) {
+            return true;
+        }
+        $size = self::_fileSize($from);
+        $time = @filemtime($from);
+        $free = call_user_func($this->_freeBytes, $this->_dir);
+        return $size !== null && $time !== false && $free !== false
+            && SoftwareCache::hasRoom($free - $size)
+            && @copy($from, $to)
+            && self::_fileSize($to) === $size
+            && @touch($to, $time);
+    }
+
+    /**
+     * When the metadata pair was fetched from the LVFS: its older file.
+     *
+     * @param string $dir Cache generation
+     *
+     * @return int
+     */
+    private static function _pairTime(string $dir): int
+    {
+        return min(
+            (int)@filemtime($dir . '/' . self::METADATA[0]),
+            (int)@filemtime($dir . '/' . self::METADATA[1])
+        );
     }
 
     /**

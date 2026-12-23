@@ -12,6 +12,7 @@ use FOG\Service\ImagePull;
 use FOG\Service\RemotePull;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/refused-link.php';
 
 FogTestHarness::boot('firmware-cache-pull');
 $t = new FogChecks();
@@ -182,11 +183,33 @@ $t->check('matching transfer digests do not admit a malformed metadata pair', $f
     return $name === $jcat ? fwrite($out, $badCatalog) === $size : $transfer($name, $out, $size);
 }));
 $t->check('failed pulls never replace the last valid generation', $target->manifest() === $good && readlink($dst . '/.current') === $active);
-$t->check('failed pulls remove their staging directories', count((array)glob($dst . '/.cache-*', GLOB_ONLYDIR)) === 2);
+$t->check('failed pulls remove their staging directories', count((array)glob($dst . '/.cache-*', GLOB_ONLYDIR)) === 2
+    && (array)glob($dst . '/.pull-*') === []);
 
 unlink($src . '/remote.cab');
 $t->check('a source can publish just the metadata pair', $target->publishPull($source->manifest() ?? [], $transfer) === 0);
 $t->check('the existing verified CAB stays available after a metadata-only pull', $target->cabState('remote.cab', hash('sha256', $cab)) === 'available');
+
+// The kernel refuses a hard link to a file that another user owns.
+$GLOBALS['fogLinkRefused'] = true;
+touch($dst . '/' . readlink($dst . '/.current') . '/local.cab', $stamp);
+$t->check('a pull succeeds when a local CAB cannot be linked', $target->publishPull($source->manifest() ?? [], $transfer) === 0);
+$t->check('and that CAB is copied with its time', $read($target, 'local.cab') === 'local CAB'
+    && filemtime($dst . '/' . readlink($dst . '/.current') . '/local.cab') === $stamp);
+$unreadable = $dst . '/' . readlink($dst . '/.current') . '/unreadable.cab';
+file_put_contents($unreadable, 'CAB');
+chmod($unreadable, 0000);
+$t->check('a local CAB that cannot be read does not stop a pull', $target->publishPull($source->manifest() ?? [], $transfer) === 0);
+$GLOBALS['fogLinkRefused'] = false;
+
+$before = $target->manifest();
+foreach ([$xml, $jcat] as $name) {
+    touch($src . '/' . $name, $stamp - 86400);
+}
+$t->check('a pull from a source with older metadata succeeds', $target->publishPull($source->manifest() ?? [], $transfer) === 0);
+$t->check('and the newer local metadata stays', ($target->manifest()['files'][$xml]['mtime'] ?? 0) === $stamp
+    && $target->manifest() === $before);
+
 unlink($src . '/' . $jcat);
 $t->check('a missing catalog prevents the source from offering the pair', $source->manifest() === null && $source->readiness()['metadata'] === 'missing');
 

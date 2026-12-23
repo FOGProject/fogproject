@@ -88,6 +88,13 @@ class FirmwareManagement extends FOGPage
             _('Exclude selected'),
             'btn btn-secondary float-end'
         );
+        if (Authorization::can('firmware.approve')) {
+            $buttons .= self::makeButton(
+                'firmware-fetch-approved',
+                _('Fetch approved firmware'),
+                'btn btn-secondary float-end'
+            );
+        }
         $buttons .= self::makeButton(
             'firmware-clear',
             _('Clear selected'),
@@ -107,13 +114,6 @@ class FirmwareManagement extends FOGPage
         echo '</div>';
         echo '<div class="card-body">';
         echo '<div id="firmware-readiness" aria-live="polite"></div>';
-        if (Authorization::can('firmware.approve')) {
-            echo self::makeButton(
-                'firmware-fetch-approved',
-                _('Fetch approved firmware'),
-                'btn btn-secondary mb-3'
-            );
-        }
         echo '<p>'
             . _(
                 'Approving a release lets the Firmware Update task flash it. '
@@ -240,19 +240,20 @@ class FirmwareManagement extends FOGPage
         $summary = $cache->readiness();
         $age = $summary['age'];
         $metadata = [
-            'missing' => _('Missing metadata pair'),
-            'invalid' => _('Invalid metadata pair'),
-            'available' => $age === null ? _('Metadata age unknown') : sprintf(
-                _('Metadata cached on %s'),
+            'missing' => _('The metadata pair is missing.'),
+            'invalid' => _('The metadata pair is invalid.'),
+            'available' => $age === null ? _('The metadata age is unknown.') : sprintf(
+                _('Metadata cached on %s.'),
                 self::formatTime('@' . (time() - $age), self::displayFormat('datetime'))
             ),
         ];
-        $html = '<p>' . \Initiator::e(sprintf(
-            _('%1$s. %2$d CAB files in the local cache. %3$s.'),
+        $html = '<p>' . \Initiator::e(implode(' ', [
             $metadata[$summary['metadata']],
-            $summary['count'],
-            FirmwareCache::isOffline() ? _('Offline mode enabled') : _('Online mode enabled')
-        )) . '</p>';
+            sprintf(_('CAB files in the local cache: %d.'), $summary['count']),
+            FirmwareCache::isOffline()
+                ? _('Offline mode is on.')
+                : _('Offline mode is off.')
+        ])) . '</p>';
         $visible = array_fill_keys(array_column($groups, 'key'), true);
         $unavailable = [];
         foreach (FirmwareApproval::groups([], FirmwareApproval::fullDecisionRows()) as $decision) {
@@ -296,6 +297,11 @@ class FirmwareManagement extends FOGPage
     {
         self::checkAuthAndCSRF();
         set_time_limit(0);
+        // A long transfer must not hold the session lock: every other page of
+        // this user would wait for it.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         header('Content-type: application/json');
         if (FirmwareCache::isOffline()) {
             $this->jsonSend(409, json_encode(['error' => _('Firmware offline mode is enabled.'), 'title' => _('Firmware')]));
