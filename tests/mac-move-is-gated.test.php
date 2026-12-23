@@ -24,6 +24,8 @@
  *      there's any taskings active, that move should not occur." A queued
  *      snapin job counts: after a deploy its task row is complete, but the
  *      job waits for the client, which also finds its host by MAC.
+ *   6. The target is not a temporary maintenance host (#3146).
+ *      maintenance-boot-db.test.php runs that one.
  *
  * The handler cannot run without a session and a database, so the checks are
  * pinned POSITIONALLY inside the `updatedesc` block and before its update()
@@ -70,6 +72,8 @@ $checks = [
         '#foreach \(\[\$this->obj, \$target\] as \$taskHost\) \{\s*if \(\$taskHost->getActiveTaskCount\(\) > 0\s*\|\| \$taskHost->get\(\'snapinjob\'\)->isValid\(\)\s*\) \{\s*throw#',
     'the target host scope check' =>
         "#Authorization::requirePageObjectScope\('host', \\\$newHost\);#",
+    'the temporary maintenance host refusal' =>
+        '#Host::assertRegularAssignments\(\[\$newHost\]\);#',
     'the primary MAC refusal' =>
         "#'primary' => \[1\]\s*\]\s*\);\s*if \(count\(\\\$isPrimary \?: \[\]\) > 0\) \{\s*throw#",
 ];

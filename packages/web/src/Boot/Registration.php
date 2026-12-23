@@ -566,6 +566,36 @@ class Registration extends FOGBase
         );
     }
     /**
+     * Gives the saved host the reported MACs that no other host owns.
+     *
+     * A temporary maintenance host can reserve one of them between the check
+     * and the write (#3146). The write then answers 409 and stores nothing.
+     * The host row exists already, so the reserved MAC is dropped like any
+     * other owned MAC and the registration goes on with the rest.
+     *
+     * @return void
+     */
+    private function _addFreeMacs()
+    {
+        $macs = $this->_dropOwnedMacs(self::$Host, (array)$this->MACs);
+        while (true) {
+            try {
+                self::$Host->addMAC($macs);
+                return;
+            } catch (\RuntimeException $e) {
+                if (409 !== $e->getCode()) {
+                    throw $e;
+                }
+                $free = $this->_dropOwnedMacs(self::$Host, $macs);
+                // Not a reservation: no MAC of the list has an owner now.
+                if (count($free) === count($macs)) {
+                    throw $e;
+                }
+                $macs = $free;
+            }
+        }
+    }
+    /**
      * Give a new machine on a shared adapter its one MAC.
      *
      * FOS names itself to the server by the host's stored MAC, so every
@@ -779,9 +809,7 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            self::$Host->addMAC(
-                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
-            );
+            $this->_addFreeMacs();
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),
@@ -1292,9 +1320,7 @@ class Registration extends FOGBase
             // Only after the save, as in _quickReg() and _fullReg():
             // addMAC() writes the hostMAC rows at once with the id the
             // object holds. Without it the secondary MACs were dropped.
-            self::$Host->addMAC(
-                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
-            );
+            $this->_addFreeMacs();
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),
@@ -1369,9 +1395,7 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            self::$Host->addMAC(
-                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
-            );
+            $this->_addFreeMacs();
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),

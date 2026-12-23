@@ -15,7 +15,10 @@
  *     service/Pre_Stage1.php, service/Post_Wipe.php, service/taskerror.php:
  *     a MAC with no proof is refused, the proof is accepted;
  *   - the REST lists and single rows: no temporary host and none of its rows;
- *   - the release page: refused with no CSRF token, done with one.
+ *   - the release page: refused with no CSRF token, done with one;
+ *   - the MAC tab of a regular host: no MAC moves to a temporary host;
+ *   - the three registrations and POST /host, while a reservation takes one of
+ *     their MACs between the check and the write.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
  * without them. The database is fog_wsafe_<pid>.
@@ -44,9 +47,47 @@ if ('' !== $file) {
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
     if ('page' === $file) {
+        // The management page sets this global.
+        $GLOBALS['tab'] = (string)filter_input(INPUT_GET, 'tab');
         webPageFormDispatch(new User(12), ['*']);
         exit;
+    }
+    if ('register' === $file) {
+        FogTestHarness::markVerdict();
+        $hooks->register('HOST_REGISTER', static function (array $args): void {
+            echo ' HOST_REGISTER ' . $args['Host']->get('name');
+        });
+        $reg = (new \ReflectionClass(\FOG\Boot\Registration::class))->newInstanceWithoutConstructor();
+        $macs = explode(',', (string)getenv('REGISTER_MACS'));
+        $values = [
+            'macsimple' => str_replace(':', '', $macs[0]),
+            'PriMAC' => array_shift($macs),
+            'MACs' => $macs,
+            'description' => 'test',
+        ];
+        foreach ($values as $name => $value) {
+            $property = new \ReflectionProperty($reg, $name);
+            if (PHP_VERSION_ID < 80100) {
+                $property->setAccessible(true);
+            }
+            $property->setValue($reg, $value);
+        }
+        $run = new \ReflectionMethod($reg, (string)getenv('REGISTER_METHOD'));
+        if (PHP_VERSION_ID < 80100) {
+            $run->setAccessible(true);
+        }
+        $run->invoke($reg);
+        FogTestHarness::verdict(0);
+    }
+    if ('' !== (string)getenv('MENU_HOOK_FAULT')) {
+        // A plugin that fails on the boot script of the task, after the commit.
+        $hooks->register('IPXE_EDIT', static function (array $args): void {
+            if (isset($args['ipxe']['task'])) {
+                throw new \RuntimeException('fixture');
+            }
+        });
     }
     // Some endpoints read the database through the global, as LoadGlobals sets it.
     $GLOBALS['DB'] = FogTestHarness::getStatic('FOGBase', 'DB');
@@ -120,20 +161,20 @@ $pdo->exec(
     . "('fog.fwmaintenance.availability', 'Availability', '', 0, '', 0)"
 );
 
-$send = static function (string $file, array $fields) use ($db): array {
-    return problemCgi(__FILE__, '', wsafeEnv($db, [
+$send = static function (string $file, array $fields, array $env = []) use ($db): array {
+    return problemCgi(__FILE__, '', wsafeEnv($db, $env + [
         'MAINTENANCE_CHILD' => $file,
         'REQUEST_METHOD' => 'POST',
         'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
         'QUERY_STRING' => '',
     ]), http_build_query($fields, '', '&', PHP_QUERY_RFC3986));
 };
-$menu = static function (string $mac, string $mode, string $user = 'tech', array $more = []) use ($send, $word): array {
-    return $send('service/ipxe/boot.php', $more + [
+$menu = static function (string $mac, string $mode, string $user = 'tech', array $env = []) use ($send, $word): array {
+    return $send('service/ipxe/boot.php', [
         'mac0' => $mac, 'arch' => 'x86_64', 'platform' => 'efi',
         'username' => $user, 'password' => $word,
         'fwTask' => '1', 'fwtype' => 'maintenance-' . $mode,
-    ]);
+    ], $env);
 };
 $count = static function (string $table, string $where = '1=1') use ($pdo): int {
     return (int)$pdo->query("SELECT COUNT(*) FROM $table WHERE $where")->fetchColumn();
@@ -165,6 +206,20 @@ $pdo->exec('DROP TRIGGER noAudit');
 $t->check('a fault answers the menu and leaves no host and no task' . $show($r), $clean()
     && false !== strpos($r['body'], 'Could not start temporary firmware maintenance.')
     && false === strpos($r['body'], 'fixture'));
+// A plugin hook runs after the commit, so its fault must end what was queued.
+$r = $menu('02:00:00:00:02:09', 'inventory', 'tech', ['MENU_HOOK_FAULT' => '1']);
+$t->check('a hook fault after the commit answers the menu' . $show($r), 200 === $r['status']
+    && false !== strpos($r['body'], 'Could not start temporary firmware maintenance.')
+    && false === strpos($r['body'], 'fogtoken=') && false === strpos($r['body'], 'fixture'));
+$left = [
+    $count('hosts', 'hostMaintenanceOnly = 1'),
+    $count('hostMAC', "hmMAC = '02:00:00:00:02:09'"),
+    $count('tasks', 'taskStateID <> 5'),
+    $count('auditLog', "alType = 'firmware.maintenance.expired'"),
+];
+$t->check('and cancels the task, frees the MAC and records it: ' . json_encode($left), [0, 0, 0, 1] === $left);
+// The canceled task goes with its host by foreign key, which this database lacks.
+$pdo->exec('DELETE FROM tasks');
 
 // 2. Both modes start.
 $boot = [];
@@ -298,9 +353,100 @@ $r = $release([]);
 $t->check('the release of a host with a running task is refused' . $show($r), 409 === $r['status']
     && 1 === $count('hosts', "hostID = $host"));
 $pdo->exec('UPDATE tasks SET taskStateID = 4 WHERE taskHostID = ' . $host);
+
+// The MAC tab of a regular host. No task is live, so only the target decides.
+$pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (900, 'second')");
+$pdo->exec("INSERT INTO hostMAC (hmID, hmHostID, hmMAC, hmPrimary, hmDesc) VALUES (900, 1, '02:00:00:00:01:02', 0, 'kept')");
+$move = static function (int $target) use ($db): array {
+    return webPageFormPost(
+        __FILE__,
+        ['node' => 'host', 'sub' => 'edit', 'id' => 1, 'tab' => 'host-macaddress'],
+        ['updatedesc' => 1, 'macid' => 900, 'description' => 'changed', 'newHost' => $target],
+        wsafeEnv($db, ['MAINTENANCE_CHILD' => 'page'])
+    );
+};
+$moved = static function () use ($pdo): array {
+    return $pdo->query('SELECT hmHostID, hmDesc FROM hostMAC WHERE hmID = 900')->fetch(\PDO::FETCH_NUM);
+};
+$r = $move($host);
+$t->check('a MAC does not move to a temporary host, and keeps its description: ' . json_encode($moved()) . $show($r),
+    ['1', 'kept'] === array_map('strval', $moved())
+    && false !== strpos($r['body'], 'cannot receive a regular assignment'));
+$r = $move(900);
+$t->check('a MAC still moves to a regular host: ' . json_encode($moved()) . $show($r),
+    ['900', 'changed'] === array_map('strval', $moved()));
+
 $r = $release([]);
 // The report goes with the host by foreign key, which this database lacks.
 $t->check('the release removes the host and its MAC' . $show($r), 0 === $count('hosts', "hostID = $host")
     && 0 === $count('hostMAC', "hmHostID = $host"));
+
+/*
+ * 7. A reservation that lands after the owner check of a new host and before
+ * the write of its additional MACs. The seam of ApiRouteSlowPdo adds it on its
+ * own connection, before the third reservation check: the first two are for the
+ * primary MAC, in save() of the host and of its MAC row.
+ */
+$pdo->exec("INSERT INTO hosts (hostID, hostName, hostMaintenanceOnly) VALUES (901, 'fw-race', 1)");
+$race = static function (string $mac): array {
+    return [
+        'SNAP_RACE_MATCH' => '/hostMaintenanceOnly = 1 AND m\.hmMAC IN/',
+        'SNAP_RACE_SKIP' => '2',
+        'SNAP_RACE_OWN_CONN' => '1',
+        'SNAP_RACE_SQL' => "INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (901, '$mac', 1)",
+    ];
+};
+$macsOf = static function (string $name) use ($pdo): array {
+    return $pdo->query("SELECT hmMAC FROM hostMAC JOIN hosts ON hostID = hmHostID WHERE hostName = '$name' ORDER BY hmMAC")
+        ->fetchAll(\PDO::FETCH_COLUMN);
+};
+foreach (
+    [
+        'FOG_QUICKREG_AUTOPOP' => '1',
+        'FOG_QUICKREG_SYS_NAME' => 'PC-{SYSSERIAL}',
+        'FOG_QUICKREG_IMG_WHEN_REG' => '0',
+        'FOG_QUICKREG_PROD_KEY_BIOS' => '0',
+        'FOG_QUICKREG_GROUP_ASSOC' => '',
+        'FOG_QUICKREG_IMG_ID' => '0',
+    ] as $key => $value
+) {
+    $setting->execute([$key, $value]);
+}
+$paths = [
+    '_quickReg' => ['020000000401', []],
+    '_quickRegAuto' => ['PC-RACE', ['sysserial' => 'race']],
+    '_fullReg' => ['full-race', ['host' => 'full-race']],
+];
+$at = 4;
+foreach ($paths as $method => [$name, $fields]) {
+    $macs = ["02:00:00:00:0$at:01", "02:00:00:00:0$at:02", "02:00:00:00:0$at:03"];
+    ++$at;
+    $r = $send('register', array_map('base64_encode', $fields), [
+        'REGISTER_METHOD' => $method,
+        'REGISTER_MACS' => implode(',', $macs),
+    ] + $race($macs[1]));
+    $t->check("$method: the host keeps its free MACs: " . json_encode($macsOf($name)), [$macs[0], $macs[2]] === $macsOf($name));
+    $t->check("$method: the reserved MAC stays with its temporary host", 1 === $count('hostMAC', "hmMAC = '$macs[1]' AND hmHostID = 901"));
+    $t->check("$method: the registration completes and its hook runs" . $show($r), 0 === strncasecmp(
+        ltrim($r['body']),
+        'HOST_REGISTER ' . $name,
+        14 + strlen($name)
+    ) && false !== strpos($r['body'], 'Done, without imaging!'));
+}
+
+// The REST create runs in one transaction: 409 and no host, as for a taken MAC.
+$pdo->exec("INSERT INTO roles (rID, rName) VALUES (1, 'api')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (1, '*')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID, ruaUserID) VALUES (1, 1)');
+$create = static function (string $name, array $macs, array $env = []) use ($db): array {
+    return wsafeRequest(__FILE__, $db, 'POST', '/fog/host', (string)json_encode(['name' => $name, 'macs' => $macs]), $env);
+};
+$taken = $create('rest-taken', ['02:00:00:00:00:11', '02:00:00:00:01:01']);
+$t->check('REST: a create with a taken MAC answers 409 and makes no host' . $show($taken), 409 === $taken['status']
+    && 0 === $count('hosts', "hostName = 'rest-taken'"));
+$r = $create('rest-race', ['02:00:00:00:00:12', '02:00:00:00:09:09'], $race('02:00:00:00:09:09'));
+$t->check('REST: a create that meets a new reservation answers 409 and makes no host' . $show($r), 409 === $r['status']
+    && 0 === $count('hosts', "hostName = 'rest-race'") && 0 === $count('hostMAC', "hmMAC = '02:00:00:00:00:12'")
+    && 1 === $count('hostMAC', "hmMAC = '02:00:00:00:09:09' AND hmHostID = 901"));
 
 $t->finish();

@@ -3877,6 +3877,9 @@ class HostManagement extends FOGPage
                 // The target is a second host, so it gets the same scope
                 // check: a user may only move a MAC to a host they can see.
                 Authorization::requirePageObjectScope('host', $newHost);
+                // A temporary maintenance host keeps its one reserved MAC.
+                // The bulk update() below does not check that itself.
+                Host::assertRegularAssignments([$newHost]);
                 // The primary MAC stays: a host with no primary MAC cannot
                 // be found at boot. Make another MAC primary first.
                 $isPrimary = Route::getIds(

@@ -3843,6 +3843,7 @@ class IpxeBootMenu extends BootMenuBase
         }
         $visitor = self::$Host;
         $args = [];
+        $queued = null;
         try {
             // The kernel line is built before the commit: a failure there
             // leaves no temporary host and no task.
@@ -3859,7 +3860,7 @@ class IpxeBootMenu extends BootMenuBase
                 $args[] = 'fwmaintenance=' . $mode;
                 $args[] = BootToken::FIELD . '=' . $proof;
             };
-            $started = MaintenanceInventory::start(
+            [, $queued, , $sameIdentity] = MaintenanceInventory::start(
                 $technician,
                 self::$requestMacs,
                 $mode,
@@ -3867,17 +3868,32 @@ class IpxeBootMenu extends BootMenuBase
                 $prepare
             );
             $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
-            $messages = $started[3] ? ['echo Warning: another host reports a matching SMBIOS identity.'] : [];
+            $messages = $sameIdentity ? ['echo Warning: another host reports a matching SMBIOS identity.'] : [];
             $this->_printTasking($args, $messages);
         } catch (\Throwable $e) {
             self::$Host = $visitor;
-            // The class and the place only: a message can hold SQL values.
-            self::logFault(sprintf(
-                'FOG: temporary firmware task failed: %s at %s:%d',
-                self::shortName($e),
-                basename($e->getFile()),
-                $e->getLine()
-            ));
+            $faults = [$e];
+            if ($queued) {
+                // A plugin hook can fail after the commit. This machine does
+                // not boot the task, so end it: a canceled task with no
+                // report lets its temporary host and MAC go at once. When
+                // this fails too, the task scheduler ends them later.
+                try {
+                    $queued->cancel();
+                    Host::reapEndedMaintenance();
+                } catch (\Throwable $cleanup) {
+                    $faults[] = $cleanup;
+                }
+            }
+            foreach ($faults as $fault) {
+                // The class and the place only: a message can hold SQL values.
+                self::logFault(sprintf(
+                    'FOG: temporary firmware task failed: %s at %s:%d',
+                    self::shortName($fault),
+                    basename($fault->getFile()),
+                    $fault->getLine()
+                ));
+            }
             // The raw proof and SQL errors are never shown on the menu.
             $this->_say('fwmaintenancefailed', ['echo Could not start temporary firmware maintenance.']);
         }
