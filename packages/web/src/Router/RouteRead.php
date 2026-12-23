@@ -31,6 +31,7 @@ use FOG\Items\MACAddress;
 use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\UserTracking;
 use FOG\Webhook\EntityEvents;
@@ -1755,8 +1756,13 @@ final class RouteRead extends FOGBase
                         // somebody wrote for a person to read (the FOS report
                         // endpoint's message), so it is used as it stands.
                         // Only a state row has to be assembled.
+                        // The text of a completed state row is only the image
+                        // source of a deploy (#3129): it names no host, image
+                        // or state, so that row is assembled too.
                         $text = isset($row['logText']) ? (string)$row['logText'] : '';
-                        if ('' !== $text) {
+                        $completed = TaskLog::TYPE_STATE === ($row['logType'] ?? '')
+                            && (int)self::getCompleteState() === (int)($row['taskStateID'] ?? 0);
+                        if ('' !== $text && !$completed) {
                             return $text;
                         }
                         $host = self::_hostLabel(
