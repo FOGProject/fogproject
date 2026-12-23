@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
@@ -1405,7 +1406,7 @@ class Host extends FOGController
         $fileHosts = [];
         if (!(new TaskManager())->cancelTaskRows($SnapinTasks, $fileHosts)) {
             $serverFault = true;
-            throw new \Exception(_('Unable to update task'));
+            throw new ServerFault(_('Unable to update task'));
         }
         $SnapinJobs = Route::getIds(
             'snapinjob',
@@ -1485,7 +1486,7 @@ class Host extends FOGController
                         ->format('Y-m-d H:i:s')
                     );
                 if (!$SnapinJob->save()) {
-                    throw new \Exception(_('Failed to create Snapin Job'));
+                    throw new ServerFault(_('Failed to create Snapin Job'));
                 }
             } elseif ((int)$SnapinJob->get('abortOnFail')
                 !== (int)(bool)$abortOnFailure
@@ -1515,7 +1516,7 @@ class Host extends FOGController
             // behind. See the matching guard in Group::createImagePackage().
             $snapinJobID = (int)$SnapinJob->get('id');
             if ($snapinJobID < 1) {
-                throw new \Exception(_('Failed to create Snapin Job'));
+                throw new ServerFault(_('Failed to create Snapin Job'));
             }
             $nextSequence = 1;
             // listem order is ASC by the requested field, so the last row has max sequence.
@@ -1548,7 +1549,7 @@ class Host extends FOGController
         } catch (\Exception $e) {
             if ($error) {
                 $Task->cancel();
-                throw new \Exception($e->getMessage());
+                throw $e;
             }
         }
         return $this;
@@ -2377,7 +2378,7 @@ class Host extends FOGController
                 $newSession->destroy();
             }
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $message = $e->getMessage();
+            $message = self::taskFailureText($e, $serverFault);
             $title = _('Create Task Fail');
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
