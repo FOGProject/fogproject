@@ -1795,6 +1795,23 @@ $.clearSpeedSplitAnswer = function(form) {
  */
 $.openGroupQuickTask = function(btn) {
     btn = $(btn);
+    $.bindMulticastGeneration = function(form) {
+        var generation = form.find('[data-multicast-generations]'),
+            image = form.find('[name="image"]');
+        if (!generation.length || !image.length) {
+            return;
+        }
+        var catalog = generation.data('multicast-generations'),
+            current = generation.find('option[value="current"]').text();
+        image.on('change', function() {
+            generation.empty().append(new Option(current, 'current', true, true));
+            $.each(catalog[image.val()] || {}, function(value, label) {
+                generation.append(new Option(label, value));
+            });
+            generation.trigger('change');
+        }).trigger('change');
+    };
+
     $.openGroupTaskForm(
         btn.text().trim(),
         '?node=group&sub=deploy&id=' + encodeURIComponent(btn.data('id'))
@@ -1848,6 +1865,7 @@ $.openGroupTaskForm = function(taskName, url) {
           dom = $('#cronDom', $(groupDeployForm)),
           month = $('#cronMonth', $(groupDeployForm)),
           dow = $('#cronDow', $(groupDeployForm));
+        $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
 
         $('#checkdebug').on('change', function(e) {

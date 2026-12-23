@@ -855,6 +855,11 @@ class SiteChildLedger
  */
 class MulticastSession extends StubModel
 {
+    public function archiveGeneration(): ?int
+    {
+        return null;
+    }
+
     /**
      * Instantiates the session from its fields, or from the msID of a fixture
      * association row.

@@ -288,6 +288,8 @@ abstract class BootMenuBase extends FOGBase
                     $MulticastSession ?? null,
                     $Image
                 );
+                $archiveMulticast = $MulticastSession
+                    && null !== $MulticastSession->archiveGeneration();
                 if ($imagingTasks || $TaskType->isMulticast()) {
                     if (!$TaskType->isMulticast()
                         && !$archived && ImagingEngine::WIM === $Image->get('engine')
@@ -306,7 +308,7 @@ abstract class BootMenuBase extends FOGBase
                             );
                             return;
                         }
-                    } elseif (!$archived) {
+                    } elseif (!$archived && !$archiveMulticast) {
                         $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast());
                         if ('' !== $reason) {
                             $this->_printDeployRefused($reason);
@@ -348,6 +350,22 @@ abstract class BootMenuBase extends FOGBase
                         return;
                     } catch (DeployRefused $error) {
                         $this->_printDeployRefused($error->getMessage());
+                        return;
+                    }
+                } elseif ($archiveMulticast) {
+                    try {
+                        $MulticastSession->archivedSource();
+                    } catch (ArchivePreparing $error) {
+                        $this->_printArchivePreparing($error->getMessage());
+                        return;
+                    } catch (DeployRefused $error) {
+                        $this->_printDeployRefused($error->getMessage());
+                        return;
+                    }
+                    $StorageNode = $MulticastSession->siteNode();
+                    $StorageGroup = new StorageGroup($MulticastSession->get('storagegroupID'));
+                    if (null === $StorageNode) {
+                        $this->_printDeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
                         return;
                     }
                 } elseif ($renderOnly && (!$StorageNode || !$StorageNode->isValid())) {
@@ -505,6 +523,13 @@ abstract class BootMenuBase extends FOGBase
                 // made to the object cannot reach the hand-off check below.
                 if ($archived) {
                     [$StorageNode, $StorageGroup] = self::_pinnedArchiveNode($Task);
+                } elseif ($archiveMulticast) {
+                    $StorageNode = $MulticastSession->siteNode();
+                    $StorageGroup = new StorageGroup($MulticastSession->get('storagegroupID'));
+                    if (null === $StorageNode) {
+                        $this->_printDeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
+                        return;
+                    }
                 }
                 // The node chosen here is the node the client images from:
                 // it goes into `storage=` below, and FOS never asks again.
@@ -555,7 +580,7 @@ abstract class BootMenuBase extends FOGBase
                         $this->_printDeployRefused($error->getMessage());
                         return;
                     }
-                } elseif (null !== $deployImageID) {
+                } elseif (!$archiveMulticast && null !== $deployImageID) {
                     try {
                         DeployPolicy::assertNodeVerified(
                             $Image,
@@ -718,7 +743,8 @@ abstract class BootMenuBase extends FOGBase
         string $ip,
         array $prefer = [],
         ?callable $accept = null,
-        ?Host $Host = null
+        ?Host $Host = null,
+        bool $archivedMulticast = false
     ): ?array {
         $siteNodeIDs = NetworkScopes::siteNodeIDsForHost($Host, $ip);
         // No scope, or an empty set: no scope hit, and no verification query.
@@ -728,10 +754,12 @@ abstract class BootMenuBase extends FOGBase
         // Under Require Verified only a site node with a verified copy of the
         // image counts (#2429). When none does, no scope hit: the caller
         // takes the group pick, which applies the same rule.
-        $siteNodeIDs = DeployPolicy::filterCandidates(
-            (int)$Image->get('id'),
-            $siteNodeIDs
-        );
+        if (!$archivedMulticast) {
+            $siteNodeIDs = DeployPolicy::filterCandidates(
+                (int)$Image->get('id'),
+                $siteNodeIDs
+            );
+        }
         if ([] === $siteNodeIDs) {
             return null;
         }
@@ -1020,6 +1048,9 @@ abstract class BootMenuBase extends FOGBase
     ) {
         $imagingTasks = $TaskType->isImagingTask();
         $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode, true) : null;
+        if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
+            $archive = $MulticastSession->archivedSource($StorageNode ? (int)$StorageNode->get('id') : 0);
+        }
         $archiveArgs = [];
         if (null !== $archive) {
             ArchiveUnicast::assertRunner($runner);

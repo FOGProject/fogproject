@@ -13,6 +13,7 @@
 
 namespace FOG\Service;
 
+use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
@@ -253,12 +254,23 @@ class MulticastTask extends FOGService
                 );
                 continue;
             }
-            $reason = ImagingEngine::refusal($imageModel, true);
-            if ('' !== $reason) {
-                self::outall(' | ' . $reason);
-                continue;
+            $session = new MulticastSession($Task->id);
+            $archive = null;
+            if (null !== $session->archiveGeneration()) {
+                try {
+                    $archive = $session->archivedSource((int)$myStorageNodeID);
+                    $fullPath = self::_archiveDirectory($archive);
+                } catch (DeployRefused $error) {
+                    continue;
+                }
+            } else {
+                $reason = ImagingEngine::refusal($imageModel, true);
+                if ('' !== $reason) {
+                    self::outall(' | ' . $reason);
+                    continue;
+                }
+                $fullPath = sprintf('%s/%s', $root, $Task->logpath);
             }
-            $fullPath = sprintf('%s/%s', $root, $Task->logpath);
             if (!file_exists($fullPath)) {
                 self::outall(
                     sprintf(
@@ -284,20 +296,24 @@ class MulticastTask extends FOGService
             if (null === $sessionInterface) {
                 continue;
             }
-            $NewTasks[] = new self(
+            $sender = new self(
                 $Task->id,
                 $Task->name,
                 $Task->port,
                 $fullPath,
                 $sessionInterface,
                 $count,
-                $Task->isDD,
-                $imageModel->get('osID'),
+                $archive['settings']['imageTypeID'] ?? $Task->isDD,
+                null !== $archive ? (int)$archive['settings']['osID'] : $imageModel->get('osID'),
                 ($Task->clients == -2 ? 1 : 0),
                 $taskIDs,
                 $myStorageNodeID,
                 $family
             );
+            if (null !== $archive) {
+                $sender->_archiveFormat = (int)($archive['settings']['format'] ?? 0);
+            }
+            $NewTasks[] = $sender;
         }
         return array_filter($NewTasks);
     }
@@ -476,6 +492,9 @@ class MulticastTask extends FOGService
      * @var string
      */
     private $_strImage;
+
+    /** @var int|null Format of the verified archived source. */
+    private $_archiveFormat;
     /**
      * The session interface to use
      *
@@ -695,7 +714,7 @@ class MulticastTask extends FOGService
      */
     public function getImageFormat()
     {
-        return (int)(new Image($this->_MultiSess->get('image')))->get('format');
+        return $this->_archiveFormat ?? (int)(new Image($this->_MultiSess->get('image')))->get('format');
     }
     /**
      * Returns the client count
@@ -1572,7 +1591,18 @@ class MulticastTask extends FOGService
      */
     public function startTask()
     {
-        if ('' !== ImagingEngine::refusal($this->_MultiSess->getImage(), true)) {
+        $this->_MultiSess = new MulticastSession($this->getID());
+        if (null !== $this->_MultiSess->archiveGeneration()) {
+            try {
+                $archive = $this->_MultiSess->archivedSource($this->_intNodeID);
+                $this->_strImage = self::_archiveDirectory($archive);
+            } catch (DeployRefused $error) {
+                return false;
+            }
+            $this->_archiveFormat = (int)($archive['settings']['format'] ?? 0);
+            $this->_intImageType = (int)$archive['settings']['imageTypeID'];
+            $this->_intOSID = (int)$archive['settings']['osID'];
+        } elseif ('' !== ImagingEngine::refusal($this->_MultiSess->getImage(), true)) {
             return false;
         }
         if (file_exists($this->getUDPCastLogFile())) {
@@ -1606,6 +1636,20 @@ class MulticastTask extends FOGService
         MulticastSessionWrites::state($this->_MultiSess, $fields);
         return $running;
     }
+    /** Resolve the verified tree on the sending node. */
+    private static function _archiveDirectory(array $archive): string
+    {
+        $path = rtrim($archive['root'], '/') . '/' . $archive['path'];
+        $root = realpath($archive['root']);
+        $resolved = realpath($path);
+        if (false === $root || false === $resolved || !is_dir($resolved)
+            || $resolved !== rtrim($root, '/') . '/' . $archive['path']
+        ) {
+            throw new DeployRefused(_('The archived multicast image tree is unavailable'));
+        }
+        return $resolved;
+    }
+
     /**
      * Kills the tasking as needed
      *

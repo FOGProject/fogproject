@@ -16,15 +16,23 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
+use FOG\Boot\BootMenuBase;
 use FOG\Boot\UbootTftpSync;
+use FOG\Exception\ArchivePreparing;
+use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
+use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MulticastSessionAssociationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\ImageArchiveStore;
+use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Handles the session in db.
@@ -80,7 +88,8 @@ class MulticastSession extends FOGController
         // from. NULL for an ordinary session (#2892). Last, so the grid
         // column positions of the fields above do not move.
         'nodeID' => 'msNodeID',
-        'parentID' => 'msParentID'
+        'parentID' => 'msParentID',
+        'archiveGeneration' => 'msArchiveGeneration',
     ];
     /**
      * Additional Fields
@@ -450,9 +459,12 @@ class MulticastSession extends FOGController
         $passreset,
         $family,
         $port,
-        $predictedSecs = null
+        $predictedSecs = null,
+        ?int $archiveGeneration = null
     ) {
-        ImagingEngine::assertAllowed($Image, true);
+        if (null === $archiveGeneration) {
+            ImagingEngine::assertAllowed($Image, true);
+        }
         $hostIDs = array_values($hostIDs);
         $hostCount = count($hostIDs);
         if ($hostCount < 1) {
@@ -510,7 +522,10 @@ class MulticastSession extends FOGController
         //
         // A failed save() is refused here. Left alone, the task rows below
         // were written with an empty session id (#2259).
-        if (!$MulticastSession->save()) {
+        if (null !== $archiveGeneration) {
+            $MulticastSession->set('nodeID', $StorageNode->get('id'));
+            $MulticastSession->saveArchived($StorageNode, $archiveGeneration);
+        } elseif (!$MulticastSession->save()) {
             throw new \Exception(_('Failed to create multicast task'));
         }
         $sessionID = (int)$MulticastSession->get('id');
@@ -607,7 +622,9 @@ class MulticastSession extends FOGController
         if (!$this->isValid()) {
             return false;
         }
-        if ((int)$this->get('image') > 0 && '' !== ImagingEngine::refusal($this->getImage(), true)) {
+        if (null === $this->archiveGeneration()
+            && (int)$this->get('image') > 0 && '' !== ImagingEngine::refusal($this->getImage(), true)
+        ) {
             return false;
         }
         // No sender yet, so nothing has been transmitted.
@@ -964,6 +981,129 @@ class MulticastSession extends FOGController
         return (int)$this->get('nodeID') > 0;
     }
     /**
+     * Resolve the site sender a scheduled client would reach through the
+     * native multicast scope and IP-family rules.
+     *
+     * @return array|null [StorageGroup, StorageNode], or null for the master.
+     */
+    public static function archiveSiteTarget(Image $image, Host $host, StorageNode $master, int $family): ?array
+    {
+        $masterID = (int)$master->get('id');
+        return BootMenuBase::scopeNode(
+            $image,
+            (string)$host->get('ip'),
+            [],
+            static function (StorageGroup $group, StorageNode $node) use ($masterID, $family): bool {
+                if ((int)$node->get('id') === $masterID) {
+                    return false;
+                }
+                try {
+                    self::sessionNodeAddress($node->get('id'), trim($node->get('ip')), $family);
+                    return true;
+                } catch (\Exception $error) {
+                    return false;
+                }
+            },
+            $host,
+            true
+        );
+    }
+
+    /** Returns the explicit generation, including zero, or null for Current. */
+    public function archiveGeneration(): ?int
+    {
+        $generation = $this->get('archiveGeneration');
+        return is_numeric($generation) ? (int)$generation : null;
+    }
+
+    /** Save the session and its one Preparing source in the same transaction. */
+    public function saveArchived(StorageNode $node, int $generation): void
+    {
+        $image = $this->getImage();
+        $imageID = (int)$this->get('image');
+        $nodeID = (int)$node->get('id');
+        if (!$node->isValid() || 1 !== (int)$node->get('isEnabled')
+            || $nodeID !== (int)$this->get('nodeID')
+        ) {
+            throw new DeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
+        }
+        try {
+            $root = StoragePaths::resolve($image, $node)['path'];
+        } catch (\RuntimeException $error) {
+            throw new DeployRefused(_('Archived deployment storage is unavailable'), 0, $error);
+        }
+        self::$DB->transaction(function () use ($image, $imageID, $nodeID, $generation, $root): void {
+            $archives = new ImageArchiveManager();
+            $archive = $archives->lockDeploymentArchive($imageID, $generation, $nodeID);
+            $legacy = ImageArchiveManager::captureSettings($image);
+            $settings = null === $archive['iaCaptureSettings']
+                ? $legacy
+                : json_decode((string)$archive['iaCaptureSettings'], true, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($settings) || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $legacy['engine'])
+                || !(new ImageManifestFileManager())->forGeneration($imageID, $generation)
+            ) {
+                throw new DeployRefused(_('The archived generation is unavailable for native multicast'));
+            }
+            if (!$this->set('archiveGeneration', $generation)->save()) {
+                throw new \RuntimeException(_('Failed to create multicast task'));
+            }
+            $archives->holdForDeployment(
+                $imageID,
+                $generation,
+                $nodeID,
+                'session',
+                (int)$this->get('id'),
+                $root,
+                $legacy
+            );
+        });
+    }
+
+    /**
+     * Resolve the Ready source against the session's current storage placement.
+     *
+     * @param int|null $senderID If supplied, the node starting udp-sender.
+     * @return array The verified folder and its captured settings.
+     */
+    public function archivedSource(?int $senderID = null): array
+    {
+        try {
+            $generation = $this->archiveGeneration();
+            $node = $this->siteNode();
+            if (null === $generation || null === $node
+                || (null !== $senderID && $senderID !== (int)$node->get('id'))
+                || !self::isActive($this->get('stateID'))
+            ) {
+                throw new DeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
+            }
+            $image = $this->getImage();
+            $imageID = (int)$this->get('image');
+            $nodeID = (int)$node->get('id');
+            $sessionID = (int)$this->get('id');
+            $root = StoragePaths::resolve($image, $node)['path'];
+            $archives = new ImageArchiveManager();
+            $source = $archives->readyDeployment('session', $sessionID, $nodeID, $root, $imageID);
+            $server = ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+            if (null !== $source && $source['generation'] === $generation && '' !== $server
+                && ImagingEngine::PARTCLONE === ($source['settings']['engine'] ?? $image->get('engine'))
+            ) {
+                return $source + [
+                    'root' => $root,
+                    'path' => ImageChunker::CHUNK_DIR . '/' . $server . '/' . ImageArchiveStore::DEPLOY_DIR . '/' . $source['id'],
+                ];
+            }
+            if ($archives->deploymentPreparing($sessionID, $imageID, $nodeID, $generation, $root, 'session')) {
+                throw new ArchivePreparing(sprintf(_('Preparing archived generation %d'), $generation));
+            }
+        } catch (DeployRefused $error) {
+            throw $error;
+        } catch (\Exception $error) {
+            throw new DeployRefused(_('Archived deployment source is unavailable'), 0, $error);
+        }
+        throw new DeployRefused(_('Archived deployment source is unavailable'));
+    }
+
+    /**
      * The storage node that sends this session, when it is a site node's.
      *
      * @return StorageNode|null Null when the session is sent by its group's
@@ -1016,6 +1156,7 @@ class MulticastSession extends FOGController
         // Past the parent's window no host moves: its sender goes without
         // stragglers, and so would the child.
         if ($parentID < 1 || $nodeID < 1 || !$parent->windowIsOpen()
+            || null !== $parent->archiveGeneration()
             || '' !== ImagingEngine::refusal($parent->getImage(), true)
         ) {
             return null;
@@ -1882,6 +2023,9 @@ class MulticastSession extends FOGController
         ?string $expectMode = null
     ): array {
         ImagingEngine::assertAllowed($this->getImage(), true);
+        if (null !== $this->archiveGeneration()) {
+            throw new DeployRefused(_('Create a new archived multicast session to retry this deployment'));
+        }
         $plan = $this->retryPlan($hostIDs);
         if (null !== $expectMode && $plan['mode'] !== $expectMode) {
             throw new \Exception(

@@ -360,16 +360,16 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
-     * Whether the task's exact pinned source is still being prepared.
+     * Whether the owner's exact pinned source is still being prepared.
      */
-    public function deploymentPreparing(int $taskID, int $imageID, int $nodeID, int $generation, string $root): bool
+    public function deploymentPreparing(int $ownerID, int $imageID, int $nodeID, int $generation, string $root, string $ownerType = 'task'): bool
     {
         $query = self::$DB->link()->prepare(
             'SELECT s.`idsRoot` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
-            . " WHERE s.`idsOwnerType` = 'task' AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
+            . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
             . " AND a.`iaImageID` = ? AND a.`iaNodeID` = ? AND a.`iaGeneration` = ? AND a.`iaState` = 'archived'"
         );
-        $query->execute([$taskID, $imageID, $nodeID, $generation]);
+        $query->execute([$ownerType, $ownerID, $imageID, $nodeID, $generation]);
         return $root === $query->fetchColumn();
     }
 

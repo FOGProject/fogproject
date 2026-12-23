@@ -18,6 +18,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
@@ -2971,9 +2972,25 @@ class IpxeBootMenu extends BootMenuBase
             $TaskType = new TaskType(8);
             $shutdown = (bool)$mc->get('shutdown');
         }
+        $archive = null;
+        if ($mc && null !== $mc->archiveGeneration()) {
+            if (!$mc->isJoinable()) {
+                $this->_printDeployRefused(_('That session can no longer be joined'));
+                return;
+            }
+            try {
+                $archive = $mc->archivedSource();
+            } catch (ArchivePreparing $error) {
+                $this->_printArchivePreparing($error->getMessage());
+                return;
+            } catch (DeployRefused $error) {
+                $this->_printDeployRefused($error->getMessage());
+                return;
+            }
+        }
         // A hostless or boot PIN deploy has no registered host, so the
         // creation rule refuses a WIM image here, by name (#3029 U5).
-        $reason = ImagingEngine::taskRefusal(
+        $reason = null !== $archive ? '' : ImagingEngine::taskRefusal(
             $Image,
             (int)$TaskType->get('id'),
             (bool)$mc,
@@ -3039,6 +3056,13 @@ class IpxeBootMenu extends BootMenuBase
         // here, as before. This path has no Task yet, so it cannot call
         // BootMenuBase::scopeNodeFor(); its `!$mc` gate is the same rule
         // for a boot that is always an imaging deploy.
+        if (null !== $archive) {
+            $StorageNode = $mc->siteNode();
+            if (null === $StorageNode) {
+                $this->_printDeployRefused(_('The multicast sender is unavailable'));
+                return;
+            }
+        }
         if (!$mc) {
             $scopeHit = self::scopeNode(
                 $Image,
@@ -3061,7 +3085,9 @@ class IpxeBootMenu extends BootMenuBase
             }
             // The hand-off (#2429): last, on the node the boot token and the
             // kernel line below give to FOS. This path has no Task yet.
-            DeployPolicy::assertNodeVerified($Image, $StorageNode, (bool)$mc);
+            if (null === $archive) {
+                DeployPolicy::assertNodeVerified($Image, $StorageNode, (bool)$mc);
+            }
         } catch (DeployRefused $e) {
             $this->_printDeployRefused($e->getMessage());
             return;
@@ -3090,15 +3116,26 @@ class IpxeBootMenu extends BootMenuBase
         ) . escapeshellcmd(
             sprintf(
                 ':/%s/%s',
-                trim($StorageNode->get('path'), '/'),
+                trim($archive['root'] ?? $StorageNode->get('path'), '/'),
                 ''
             )
         );
         $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
-        $img = escapeshellcmd($Image->get('path'));
+        if (null !== $archive) {
+            $mcastrdv = '';
+        }
+        $img = escapeshellcmd($archive['path'] ?? $Image->get('path'));
         $imgFormat = (int)$Image->get('format');
         $imgType = $Image->getImageType()->get('type');
         $imgPartitionType = $Image->getPartitionType();
+        if (null !== $archive) {
+            $settings = $archive['settings'];
+            $osid = (int)$settings['osID'];
+            $osfamily = $osid > 0 ? (new \FOG\Items\OS($osid))->get('family') : '';
+            $imgFormat = (int)$settings['format'];
+            $imgType = (new \FOG\Items\ImageType((int)$settings['imageTypeID']))->get('type');
+            $imgPartitionType = (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type');
+        }
         $imgid = $Image->get('id');
         $chkdsk = self::chkdskFlag($chkdsk);
         $ftp = $storageip;
@@ -3140,6 +3177,10 @@ class IpxeBootMenu extends BootMenuBase
             // The first IP that boots the task owns its FOS secrets (#2607).
             (string)self::$remoteaddr
         );
+        if (null !== $archive && null === $fogtoken) {
+            $this->_printDeployRefused(_('Failed to join the archived multicast session'));
+            return;
+        }
         $kernelArgsArray = [
             "mac=$mac",
             "ftp=$ftp",
@@ -3220,6 +3261,19 @@ class IpxeBootMenu extends BootMenuBase
             $TaskType->get('kernelArgs'),
             $kargs
         ];
+        if (null !== $archive) {
+            $compress = $archive['settings']['compress'];
+            $compress = is_numeric($compress) && $compress >= 0 ? $compress : (int)self::getSetting('FOG_PIGZ_COMP');
+            if ($imgFormat <= 4) {
+                $compress = min(9, $compress);
+            }
+            $kernelArgsArray = array_merge($kernelArgsArray, [
+                "ftp=$ftp", "storage=$storage", "storageip=$storageip",
+                "img=$img", "imgType=$imgType", "imgPartitionType=$imgPartitionType",
+                "imgid=$imgid", "imgFormat=$imgFormat", "osid=$osid", "osfamily=$osfamily",
+                "port=$port", "mcastrdv=", "PIGZ_COMP=-$compress"
+            ]);
+        }
         $this->_printTasking($kernelArgsArray);
     }
     /**

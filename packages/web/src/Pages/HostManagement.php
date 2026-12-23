@@ -15,6 +15,8 @@
 
 namespace FOG\Pages;
 
+use FOG\Boot\UbootTftpSync;
+use FOG\Items\MulticastSession;
 use FOG\Agent\DirectoryPlacementIntent;
 use FOG\Agent\DirectoryRejoin;
 use FOG\Agent\Seat;
@@ -11004,10 +11006,12 @@ class HostManagement extends FOGPage
             // #2419: a single-host unicast Deploy can let the person at the
             // client choose the target disk. Not wrapped in hideFromDebug: a
             // debug Deploy reads the disk through the same FOS path.
-            if ($TaskType->isDeploy && !$TaskType->isMulticast) {
+            if ($TaskType->isDeploy) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
                     = self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true)
                     . '<input type="hidden" name="archiveImageID" value="' . (int)$image->get('id') . '">';
+            }
+            if ($TaskType->isDeploy && !$TaskType->isMulticast) {
                 $fields = self::fastmerge(
                     $fields,
                     [
@@ -11101,18 +11105,20 @@ class HostManagement extends FOGPage
      * @param bool $instantUnicast Whether this task can select an archive.
      * @return int|null The generation, or null for Current.
      */
-    public static function archiveGenerationFor($choice, bool $instantUnicast): ?int
+    public static function archiveGenerationFor($choice, bool $instantUnicast, bool $instantMulticast = false): ?int
     {
         if ('' === $choice || 'current' === $choice) {
             return null;
         }
-        if ($instantUnicast && is_string($choice) && preg_match('/^archive:(0|[1-9][0-9]{0,9})$/D', $choice, $match)) {
+        if (($instantUnicast || $instantMulticast) && is_string($choice) && preg_match('/^archive:(0|[1-9][0-9]{0,9})$/D', $choice, $match)) {
             $generation = filter_var($match[1], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
             if (false !== $generation) {
                 return $generation;
             }
         }
-        throw new \Exception(_('Select a valid archive generation for an instant unicast deploy'));
+        throw new \Exception($instantMulticast
+            ? _('Select a valid archived generation for multicast')
+            : _('Select a valid archive generation for an instant unicast deploy'));
     }
 
     /**
@@ -11233,7 +11239,8 @@ class HostManagement extends FOGPage
             ] = $this->validateScheduleType();
             $archiveGeneration = self::archiveGenerationFor(
                 self::requestParam('archiveGeneration', 'current'),
-                $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType
+                $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType,
+                $TaskType->isMulticast && 'instant' === $scheduleType
             );
             // The generation belongs to the image the form showed. The host
             // can have another image by now.
@@ -11242,6 +11249,9 @@ class HostManagement extends FOGPage
                     !== (int)$this->obj->get('imageID')
             ) {
                 throw new \Exception(_('The host no longer uses the selected image'));
+            }
+            if (null !== $archiveGeneration && $TaskType->isMulticast) {
+                Authorization::requirePageObjectScope('image', $this->obj->get('imageID'));
             }
             if ($diskSelect && $scheduleType != 'instant') {
                 throw new \Exception(
@@ -11278,7 +11288,7 @@ class HostManagement extends FOGPage
 
             // Actually create tasking
             if ($scheduleType == 'instant') {
-                $this->obj->createImagePackage(
+                $arguments = [
                     $TaskType,
                     $taskName,
                     $enableShutdown,
@@ -11300,7 +11310,20 @@ class HostManagement extends FOGPage
                     $diskSelect,
                     $firmwareFirst,
                     $archiveGeneration
-                );
+                ];
+                if (null !== $archiveGeneration && $TaskType->isMulticast) {
+                    MulticastSession::withPortLock(function () use ($arguments): void {
+                        self::$DB->transaction(function () use ($arguments): void {
+                            $this->obj->createImagePackage(...$arguments);
+                        });
+                    });
+                    UbootTftpSync::materialize($this->obj);
+                    if ($wol) {
+                        $this->obj->wakeOnLAN();
+                    }
+                } else {
+                    $this->obj->createImagePackage(...$arguments);
+                }
             } else {
                 $ScheduledTask = (new ScheduledTask())
                     ->set('taskTypeID', $TaskType->id)

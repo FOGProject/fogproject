@@ -101,6 +101,11 @@ abstract class FOGBase
  */
 class MulticastSession
 {
+    public function archiveGeneration(): ?int
+    {
+        return null;
+    }
+
     /**
      * @return array
      */

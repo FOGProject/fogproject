@@ -1652,7 +1652,7 @@ class Host extends FOGController
      *
      * @return array group (StorageGroup) and node (StorageNode).
      */
-    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null)
+    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null, bool $archivedMulticast = false)
     {
         $isCapture = $TaskType->isCapture;
         $Host = $this;
@@ -1723,7 +1723,7 @@ class Host extends FOGController
             }
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.
-            if (!$isCapture) {
+            if (!$isCapture && !$archivedMulticast) {
                 DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode];
@@ -1882,7 +1882,11 @@ class Host extends FOGController
         // Only a unicast Deploy takes a picked image: a capture writes INTO
         // the host's image, and a multicast session carries its own.
         $isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;
-        $deferArchiveBoot = null !== $archiveGeneration && $isGroupTask;
+        $multicastGeneration = $TaskType->isMulticast ? $archiveGeneration : null;
+        if (null !== $multicastGeneration) {
+            $archiveGeneration = null;
+        }
+        $deferArchiveBoot = (null !== $archiveGeneration && $isGroupTask) || null !== $multicastGeneration;
         $chosenImageID = $isUnicastDeploy ? (int)$taskImageID : 0;
         // The disk-select mode the task row stores (#2640): 0, 1 or 2. A
         // bool true is the web tick, mode 1. Mode 2 is never refused, so a
@@ -1902,6 +1906,11 @@ class Host extends FOGController
         try {
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
                 throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
+            }
+            if (null !== $multicastGeneration
+                && ($multicastGeneration < 0 || !self::$DB->hasActiveTransaction() || $sessionjoin)
+            ) {
+                throw new DeployRefused(_('Select a valid archive generation for a new multicast session'));
             }
             if (!$this->isValid()) {
                 throw new DeployRefused(_('Host is not valid'));
@@ -2065,13 +2074,15 @@ class Host extends FOGController
             $Image = $chosenImageID > 0
                 ? new Image($chosenImageID)
                 : $this->getImage();
+            $archivedJoin = $sessionjoin instanceof MulticastSession
+                && null !== $sessionjoin->archiveGeneration();
             $imagingTypes = $TaskType->isImagingTask;
             $isCapture = $TaskType->isCapture;
             if ($imagingTypes) {
                 if (!$Image->isValid()) {
                     throw new DeployRefused(_('Image is not valid'));
                 }
-                if (null === $archiveGeneration) {
+                if (null === $archiveGeneration && null === $multicastGeneration && !$archivedJoin) {
                     // A WIM image needs a registered host, no target-disk menu
                     // and no firmware-first step (#3029 U5).
                     ImagingEngine::assertTaskAllowed(
@@ -2147,8 +2158,15 @@ class Host extends FOGController
                     $Image,
                     $TaskType,
                     (bool)$TaskType->isMulticast,
-                    $archiveGeneration
+                    $archiveGeneration,
+                    $archivedJoin || null !== $multicastGeneration
                 );
+                if (null !== $multicastGeneration) {
+                    $site = MulticastSession::archiveSiteTarget($Image, $this, $target['node'], (int)$family);
+                    if ($site) {
+                        $target = ['group' => $site[0], 'node' => $site[1]];
+                    }
+                }
                 $StorageGroup = $target['group'];
                 $StorageNode = $target['node'];
                 // A picked image leaves the host alone: its assigned image
@@ -2243,10 +2261,19 @@ class Host extends FOGController
                         }
                     }
                 }
+                if (null !== $multicastGeneration) {
+                    $MultiSessJoin = [];
+                } elseif (!$sessionjoin) {
+                    $MultiSessJoin = array_values(array_filter($MultiSessJoin, static function ($session) {
+                        return null === (new MulticastSession($session->id))->archiveGeneration();
+                    }));
+                }
                 if (count($MultiSessJoin ?: [])) {
                     $MulticastSession = array_shift($MultiSessJoin);
                     $MulticastSession = new MulticastSession($MulticastSession->id);
-                    ImagingEngine::assertAllowed($MulticastSession->getImage(), true);
+                    if (null === $MulticastSession->archiveGeneration()) {
+                        ImagingEngine::assertAllowed($MulticastSession->getImage(), true);
+                    }
                     // Joining a session that is already transmitting hands
                     // this host a partial image while still counting it as
                     // part of the session.
@@ -2264,6 +2291,15 @@ class Host extends FOGController
                     }
                 }
                 unset($MultiSessJoin);
+                if ($archivedJoin && (!$MulticastSession || (int)$MulticastSession->get('id') !== (int)$sessionjoin->get('id'))) {
+                    throw new DeployRefused(_('The archived multicast session is unavailable for this host'));
+                }
+                if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
+                    $StorageNode = $MulticastSession->siteNode();
+                    if (null === $StorageNode) {
+                        throw new DeployRefused(_('The multicast sender is unavailable'));
+                    }
+                }
                 if (!($MulticastSession instanceof MulticastSession
                     && $MulticastSession->isValid())
                 ) {
@@ -2295,6 +2331,7 @@ class Host extends FOGController
                         $sessMaxwait,
                         $shutdown,
                         $family,
+                        $multicastGeneration,
                         &$serverFault
                     ) {
                         $Session = (new MulticastSession())
@@ -2328,7 +2365,10 @@ class Host extends FOGController
                             )
                             ->set('shutdown', (int)$shutdown)
                             ->set('family', (int)$family);
-                        if (!$Session->save()) {
+                        if (null !== $multicastGeneration) {
+                            $Session->set('nodeID', $StorageNode->get('id'));
+                            $Session->saveArchived($StorageNode, $multicastGeneration);
+                        } elseif (!$Session->save()) {
                             $serverFault = true;
                             throw new \Exception(_('Failed to create multicast task'));
                         }
@@ -2504,7 +2544,7 @@ class Host extends FOGController
                     ->set('checkInTime', self::storageNow())
                     ->save();
             }
-            if ($wol || $TaskType->id == 14) {
+            if (null === $multicastGeneration && ($wol || $TaskType->id == 14)) {
                 $this->wakeOnLAN();
             }
             if ($TaskType->id == 14) {
@@ -2526,9 +2566,10 @@ class Host extends FOGController
             $message = $e->getMessage();
             $title = _('Create Task Fail');
             $busy = false;
-            if (null !== $archiveGeneration) {
+            if (null !== $archiveGeneration || null !== $multicastGeneration) {
                 if (!($e instanceof DeployRefused)) {
-                    $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+                    $errcode = MulticastSession::PORT_LOCK_BUSY === $e->getCode()
+                        ? HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
                 }
             } else {
                 if ($serverFault) {
@@ -2553,7 +2594,7 @@ class Host extends FOGController
             ));
             // Archived admission is used by callers that own the response
             // or an enclosing transaction. Let them handle the refusal.
-            if (null !== $archiveGeneration) {
+            if (null !== $archiveGeneration || null !== $multicastGeneration) {
                 if ($e instanceof DeployRefused) {
                     throw new DeployRefused($message, $errcode, $e);
                 }

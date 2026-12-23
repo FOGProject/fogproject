@@ -206,8 +206,8 @@ class TaskQueue extends TaskingElement
                     ArchiveUnicast::assertRunner($runner);
                     $this->StorageNode = $this->Task->getStorageNode();
                     ArchiveUnicast::forTask($this->Task, $this->StorageNode);
-                } else {
-                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                } elseif (!$this->Task->isMulticast()) {
+                    ImagingEngine::assertAllowed($this->Image, false, $runner);
                 }
             }
             /*
@@ -228,7 +228,14 @@ class TaskQueue extends TaskingElement
                     throw new \Exception(_('Invalid Multicast Session'));
                 }
                 $sessionImage = $MulticastSession->getImage();
-                ImagingEngine::assertAllowed($sessionImage, true, $runner);
+                $archiveMulticast = null !== $MulticastSession->archiveGeneration();
+                if ($archiveMulticast) {
+                    ArchiveUnicast::assertRunner($runner);
+                    $MulticastSession->archivedSource();
+                } else {
+                    ImagingEngine::assertAllowed($this->Image, true, $runner);
+                    ImagingEngine::assertAllowed($sessionImage, true, $runner);
+                }
                 // A session a site node sends (#2892): that node serves the
                 // task, so it is the node the task records and the policy
                 // check below reads.
@@ -244,7 +251,7 @@ class TaskQueue extends TaskingElement
                 // rejoin rule below reads that state, and would otherwise
                 // lock the host out once the master is verified and another
                 // host gets in first.
-                if (DeployPolicy::isRequired()) {
+                if (!$archiveMulticast && DeployPolicy::isRequired()) {
                     DeployPolicy::assertNodeVerified(
                         $sessionImage,
                         $this->StorageNode,
