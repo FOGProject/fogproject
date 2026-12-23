@@ -16269,6 +16269,9 @@ msgstr ""
 msgid "The cursor parameter cannot be used with start."
 msgstr ""
 
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
+
 msgid "The database could not be read"
 msgstr ""
 

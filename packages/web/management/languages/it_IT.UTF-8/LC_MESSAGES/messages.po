@@ -18549,6 +18549,9 @@ msgstr "Nessun compito attivo trovato per Host"
 msgid "The cursor parameter cannot be used with start."
 msgstr "Impossibile raggiungere il file o il percorso"
 
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
+
 #, fuzzy
 msgid "The database could not be read"
 msgstr "Impossibile leggere il file temporaneo"

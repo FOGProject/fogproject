@@ -18797,6 +18797,9 @@ msgstr "Nenhuma tarefa ativa encontrada para o Host"
 msgid "The cursor parameter cannot be used with start."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
+
 #, fuzzy
 msgid "The database could not be read"
 msgstr "Não foi possível ler arquivo temporário"
