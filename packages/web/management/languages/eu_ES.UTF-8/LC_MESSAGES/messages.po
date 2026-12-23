@@ -283,6 +283,10 @@ msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s sta
 msgstr ""
 
 #, php-format
+msgid "%1$s: nothing is deleted or copied in this pass: could not check whether the folder of another image is inside its folder: %2$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: nothing is deleted or copied on %2$s in this pass: %3$s"
 msgstr ""
 
@@ -328,6 +332,10 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: the transfer leaves out %2$s; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: these folders inside its folder belong to other images, so they are left out: %2$s"
 msgstr ""
 
 #, php-format
@@ -8836,6 +8844,14 @@ msgstr ""
 
 #, php-format
 msgid "Image %1$s: pulled over HTTPS, %2$d fetched, %3$d kept"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: these folders inside its folder belong to other images, so they are left out: %2$s"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: waiting, could not check whether the folder of another image is inside its folder: %2$s"
 msgstr ""
 
 #, php-format
@@ -19827,6 +19843,9 @@ msgstr "Private Schlüssel nicht lesbar"
 #, fuzzy
 msgid "The manifest names a path that is not safe"
 msgstr "Diese Methode ist nicht vorhanden"
+
+msgid "The manifest names only files of other images, whose folders are inside the folder of this image"
+msgstr ""
 
 #, fuzzy
 msgid "The manifest path is not a safe CDN path"
