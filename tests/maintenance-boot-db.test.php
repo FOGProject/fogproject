@@ -56,6 +56,13 @@ if ('' !== $file) {
         webPageFormDispatch(new User(12), ['*']);
         exit;
     }
+    if ('view' === $file) {
+        FogTestHarness::markVerdict();
+        FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(12));
+        FogTestHarness::setStatic('Authorization', '_permCache', [12 => ['*']]);
+        (new \FOG\Pages\HostManagement())->firmwareMaintenance();
+        FogTestHarness::verdict(0);
+    }
     if ('register' === $file) {
         FogTestHarness::markVerdict();
         $hooks->register('HOST_REGISTER', static function (array $args): void {
@@ -374,10 +381,30 @@ foreach (['no' => '', 'a wrong' => 'wrong'] as $label => $token) {
     $t->check("the release with $label CSRF token is refused" . $show($r), 403 === $r['status']
         && 1 === $count('hosts', "hostID = $host"));
 }
+// The page's script shows the answer with $.notifyFromAPI(), which reads JSON.
+$says = static function (array $r, string $key): bool {
+    $body = json_decode($r['body'], true);
+    return is_array($body) && '' !== (string)($body[$key] ?? '') && '' !== (string)($body['title'] ?? '');
+};
+$view = static function () use ($send): string {
+    return $send('view', [], ['REQUEST_METHOD' => 'GET'])['body'];
+};
+$page = $view();
+$t->check('the page has one release button for the host, with its ID and MAC, and a dialog: ' . $page,
+    1 === preg_match_all('/<button class="btn btn-danger float-start maintenance-release" type="button"'
+        . ' data-id="' . $host . '" data-mac="[0-9a-f:]{17}">/', $page)
+    && false !== strpos($page, 'id="maintenanceHosts"') && false !== strpos($page, 'id="maintenanceReleaseModal"')
+    && false !== strpos($page, 'id="confirmMaintenanceRelease"'));
+// disableFormDefaults() stops the submit of every form, so a form sends nothing.
+$t->check('the page has no form and no submit button', '' !== $page
+    && false === stripos($page, '<form') && false === stripos($page, 'type="submit"'));
 $pdo->exec('UPDATE tasks SET taskStateID = 3 WHERE taskHostID = ' . $host);
 $r = $release([]);
-$t->check('the release of a host with a running task is refused' . $show($r), 409 === $r['status']
-    && 1 === $count('hosts', "hostID = $host"));
+$t->check('the release of a host with a running task is refused, as JSON' . $show($r), 409 === $r['status']
+    && $says($r, 'error') && 1 === $count('hosts', "hostID = $host"));
+$r = $release(['maintenanceHostID' => 1]);
+$t->check('the release of a regular host is not found, as JSON' . $show($r), 404 === $r['status']
+    && $says($r, 'error') && 1 === $count('hosts', 'hostID = 1'));
 $pdo->exec('UPDATE tasks SET taskStateID = 4 WHERE taskHostID = ' . $host);
 
 // The MAC tab of a regular host. No task is live, so only the target decides.
@@ -406,8 +433,18 @@ $t->check('a MAC still moves to a regular host: ' . json_encode($moved()) . $sho
 
 $r = $release([]);
 // The report goes with the host by foreign key, which this database lacks.
-$t->check('the release removes the host and its MAC' . $show($r), 0 === $count('hosts', "hostID = $host")
-    && 0 === $count('hostMAC', "hmHostID = $host"));
+$t->check('the release removes the host and its MAC, and answers 200 as JSON' . $show($r), 200 === $r['status']
+    && $says($r, 'msg') && 0 === $count('hosts', "hostID = $host") && 0 === $count('hostMAC', "hmHostID = $host"));
+$page = $view();
+$t->check('the released host leaves the list: ' . $page,
+    false !== strpos($page, 'id="maintenanceHosts"') && false === strpos($page, 'data-id="' . $host . '"'));
+// The other temporary hosts of this fixture are out of the list for one view.
+$others = implode(',', $pdo->query('SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1')->fetchAll(\PDO::FETCH_COLUMN)) ?: '0';
+$pdo->exec("UPDATE hosts SET hostMaintenanceOnly = 0 WHERE hostID IN ($others)");
+$page = $view();
+$pdo->exec("UPDATE hosts SET hostMaintenanceOnly = 1 WHERE hostID IN ($others)");
+$t->check('an empty list keeps the element that the script replaces: ' . $page,
+    false !== strpos($page, 'id="maintenanceHosts"') && false === strpos($page, 'maintenance-release'));
 
 /*
  * 7. A reservation that lands after the owner check of a new host and before

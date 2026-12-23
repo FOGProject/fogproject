@@ -24,7 +24,6 @@ use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
-use FOG\Auth\CSRF;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
@@ -450,8 +449,11 @@ class HostManagement extends FOGPage
             return;
         }
         $rows = Host::maintenanceReservations(self::$FOGUser);
+        // fog.host.firmwareMaintenance.js replaces what is in this element
+        // after a release.
+        echo '<div id="maintenanceHosts">';
         if (!$rows) {
-            echo '<p>' . \Initiator::e(_('There are no temporary firmware maintenance hosts.')) . '</p>';
+            echo '<p>' . \Initiator::e(_('There are no temporary firmware maintenance hosts.')) . '</p></div>';
             return;
         }
         echo '<p>' . \Initiator::e(
@@ -478,18 +480,42 @@ class HostManagement extends FOGPage
             echo '<tr><td>' . (int)$row['hostID'] . '</td><td>' . \Initiator::e((string)$row['hmMAC'])
                 . '</td><td>' . \Initiator::e((string)($row['hostMaintenanceSiteID'] ?? ''))
                 . '</td><td>' . implode('<br>', array_map([\Initiator::class, 'e'], $report))
-                . '</td><td><form method="post" action="?node=host&amp;sub=firmwareMaintenance">'
-                . '<input type="hidden" name="_csrf" value="' . \Initiator::e(CSRF::token()) . '">'
-                . '<input type="hidden" name="maintenanceHostID" value="' . (int)$row['hostID'] . '">'
-                . '<button type="submit" class="btn btn-danger float-start">' . \Initiator::e(_('Release Reservation'))
-                . '</button></form></td></tr>';
+                . '</td><td>'
+                . self::makeButton(
+                    '',
+                    \Initiator::e(_('Release Reservation')),
+                    'btn btn-danger float-start maintenance-release',
+                    'type="button" data-id="' . (int)$row['hostID'] . '" data-mac="'
+                    . \Initiator::e((string)$row['hmMAC']) . '"'
+                )
+                . '</td></tr>';
         }
-        echo '</tbody></table>';
+        echo '</tbody></table></div>';
+        echo self::makeModal(
+            'maintenanceReleaseModal',
+            _('Release Reservation'),
+            '<p>' . \Initiator::e(_('FOG removes this temporary host, its report and its MAC reservation.'))
+            . '</p><p><strong id="maintenanceReleaseMac"></strong></p>',
+            self::makeButton(
+                'closeMaintenanceReleaseModal',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'confirmMaintenanceRelease',
+                _('Release Reservation'),
+                'btn btn-outline-secondary float-end',
+                'type="button"'
+            ),
+            '',
+            'danger'
+        );
     }
     /**
      * Releases one temporary host, as the button of firmwareMaintenance()
      * asks. A missing CSRF token, a live task and a host in another site are
-     * refused.
+     * refused. The answer is JSON, for $.apiCall() in the page's script.
      *
      * @return void
      */
@@ -497,22 +523,26 @@ class HostManagement extends FOGPage
     {
         self::requirePostMethod();
         self::checkAuthAndCSRF();
+        header('Content-type: application/json');
         try {
             $id = (int)filter_input(INPUT_POST, 'maintenanceHostID', FILTER_VALIDATE_INT);
             if (!Host::releaseMaintenance(self::$FOGUser, $id)) {
-                http_response_code(404);
-                echo \Initiator::e(_('Firmware maintenance reservation not found.'));
-                return;
+                throw new \RuntimeException(
+                    _('Firmware maintenance reservation not found.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
             }
         } catch (\RuntimeException $error) {
-            if (!in_array($error->getCode(), [403, 409], true)) {
-                throw $error;
-            }
-            http_response_code($error->getCode());
-            echo \Initiator::e($error->getMessage());
-            return;
+            // 403, 404 and 409 keep their code, any other fault is a 500.
+            self::sendFail($error, _('Release Reservation Fail'));
         }
-        self::redirect('?node=host&sub=firmwareMaintenance');
+        self::jsonSend(
+            HTTPResponseCodes::HTTP_SUCCESS,
+            (string)json_encode([
+                'msg' => _('The reservation is released.'),
+                'title' => _('Release Reservation Success'),
+            ])
+        );
     }
     /**
      * The hosts behind the Online or Offline tile, as JSON.
