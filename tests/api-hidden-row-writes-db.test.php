@@ -11,6 +11,8 @@
  *   - the row is unchanged;
  *   - the caller's own membership of another site's user group can be read,
  *     and a write of it is that same 404 (#3414);
+ *   - a row on the caller's host that names a task of another site, or a task
+ *     that is gone, is that same 404 for a write;
  *   - the answer of an update lists the related rows that a GET lists;
  *   - a row of the caller's site and a caller with full access work as before.
  *
@@ -60,6 +62,13 @@ $pdo->exec(
 $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (901, 2)');
 $pdo->exec("INSERT INTO `userGroups` (`ugID`, `ugName`) VALUES (902, 'off')");
 $pdo->exec('INSERT INTO `userGroupMembers` (`ugmID`, `ugmGroupID`, `ugmUserID`) VALUES (931, 902, 1)');
+// On the caller's host: 941 names a task of another site, 942 a task that is
+// gone, 943 a task of the site.
+$pdo->exec("INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (901, 'in', 901, 1, 1), (902, 'off', 902, 1, 1)");
+$pdo->exec(
+    'INSERT INTO `nfsFailures` (`nfID`, `nfNodeID`, `nfTaskID`, `nfHostID`, `nfGroupID`, `nfDateTime`) '
+    . "VALUES (941, 1, 902, 901, 1, '2026-01-01 00:00:00'), (942, 1, 999, 901, 1, '2026-01-01 00:00:00'), (943, 1, 901, 901, 1, '2026-01-01 00:00:00')"
+);
 
 $perms = [];
 foreach (['host', 'group', 'inventory', 'groupassociation', 'task', 'scheduledtask', 'usergroup', 'usergroupmember'] as $class) {
@@ -140,6 +149,21 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     $gone = $call('PUT', '/usergroupmember/join', ['ids' => [99999], 'userID' => 2], $scoped);
     $t->check("$prefix the bulk PUT of it is the answer of a missing row: " . $r['status'], $plain($r) === $plain($gone));
     $t->check("$prefix the bulk PUT leaves the membership unchanged, got " . $member(), '[[902,1]]' === str_replace('"', '', $member()));
+    // A row that stores a host and a task: a write is judged by both.
+    $failures = static function () use ($pdo) {
+        return implode(',', $pdo->query('SELECT CONCAT(`nfID`, ":", `nfNodeID`) FROM `nfsFailures` WHERE `nfID` < 943 ORDER BY `nfID`')->fetchAll(\PDO::FETCH_COLUMN));
+    };
+    foreach ([941 => 'a task of another site', 942 => 'a task that is gone'] as $id => $what) {
+        foreach ([['PATCH', ['storagenodeID' => 7]], ['DELETE', null]] as list($verb, $body)) {
+            $r = $call($verb, "/nodefailure/$id", $body, $scoped);
+            $gone = $call($verb, '/nodefailure/99999', $body, $scoped);
+            $t->check("$prefix $verb of a row that names $what is the 404 of a missing row: " . $r['status'] . ' ' . $r['body'], 404 === $r['status'] && $plain($r) === $plain($gone));
+        }
+    }
+    $r = $call('PUT', '/nodefailure/join', ['ids' => [941, 942, 943], 'storagenodeID' => 7], $scoped);
+    $t->check("$prefix no write changed those rows, got " . $failures(), '941:1,942:1' === $failures());
+    $t->check("$prefix the bulk PUT writes the row of the site's task: " . $r['status'], 7 === (int)$pdo->query('SELECT `nfNodeID` FROM `nfsFailures` WHERE `nfID` = 943')->fetchColumn());
+    $pdo->exec('UPDATE `nfsFailures` SET `nfNodeID` = 1');
     // A bulk update of both kinds writes the row of the site only.
     $r = $call('PUT', '/inventory/join', ['ids' => [901, 902], 'other2' => 'b' . $prefix], $scoped);
     $t->check("$prefix a bulk update writes the row of the site only: " . $r['status'], ['b' . $prefix, ''] === $pdo->query('SELECT `iOtherTag1` FROM `inventory` ORDER BY `iID`')->fetchAll(\PDO::FETCH_COLUMN));

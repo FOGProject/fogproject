@@ -1170,7 +1170,14 @@ class HostManagement extends FOGPage
                 // anything past the cap stays pending for the next click.
                 Route::listem('macaddressassociation', ['pending' => 1]);
                 $listed = json_decode(Route::getData(), true);
-                $ids = array_column($listed['data'] ?? [], 'id');
+                // A plugin can refuse a host that the list shows, as for a
+                // selected MAC. That MAC stays pending (#3414).
+                $ids = [];
+                foreach ($listed['data'] ?? [] as $row) {
+                    if (Authorization::objectInScope('host', $row['hostID'] ?? 0)) {
+                        $ids[] = $row['id'];
+                    }
+                }
                 if (count($ids) > 0) {
                     (new MACAddressAssociationManager())->update(
                         [

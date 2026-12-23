@@ -2547,7 +2547,7 @@ class Route extends FOGBase
      * host decides, and its task counts only when the host is unset: a task
      * can go while its host stays. A row of the acting person is theirs: only
      * a stored host can hide it, because a person who reaches a site through
-     * a role or a user group is in no site's user list. That is a rule for
+     * a role or a user group is in no site's user list. Both are rules for
      * reads. A write is judged by every reference.
      *
      * @param string $classname The lowercased class name.
@@ -2606,7 +2606,7 @@ class Route extends FOGBase
                 $parts[] = $part;
                 continue;
             }
-            if ('task' === $node && isset($fields['hostID'])) {
+            if ('task' === $node && isset($fields['hostID']) && !$write) {
                 $part = sprintf('(%s > 0 OR %s)', $col($fields['hostID']), $part);
             }
             if ('user' === $node && !$write) {
@@ -2673,12 +2673,12 @@ class Route extends FOGBase
      * outside the caller's scope with 404 (#2719).
      *
      * The single-row form of _ownerScopeWhere(): the same fields, the same
-     * hop, the same rules for a group scheduled task, for the task of a row
-     * that stores a host, and for a read of a row of the acting person. The
-     * same body _requireFound() sends for a missing row, so a hidden row is
-     * not confirmed to exist. An unset reference names nothing. A class that
-     * is itself a site-scoped node is already judged by the dispatcher and is
-     * left alone.
+     * hop, the same rule for a group scheduled task, and for a read the same
+     * rules for the task of a row that stores a host and for a row of the
+     * acting person. The same body _requireFound() sends for a missing row, so
+     * a hidden row is not confirmed to exist. An unset reference names nothing.
+     * A class that is itself a site-scoped node is already judged by the
+     * dispatcher and is left alone.
      *
      * @param object $class     The loaded row.
      * @param string $classname The lowercased class name.
@@ -2700,7 +2700,7 @@ class Route extends FOGBase
                 $owners[$node][] = $class->get($key);
             }
         }
-        if (isset($fields['hostID']) && (int)$class->get('hostID') > 0) {
+        if (!$write && isset($fields['hostID']) && (int)$class->get('hostID') > 0) {
             unset($owners['task']);
         }
         if (!$write && self::_actingUserID() === (int)($owners['user'][0] ?? 0)) {

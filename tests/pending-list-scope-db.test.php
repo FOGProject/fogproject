@@ -265,7 +265,10 @@ foreach ([1 => [200, ['hostAgents:1', 'agentEnrollment:4']], 2 => [404, []]] as 
     );
 }
 // A delete of a pending host needs host.delete, an approve does not.
+$last = (int)$pdo->query('SELECT MAX(`alID`) FROM `auditLog`')->fetchColumn();
 $got = $act(2, $actions['delete hosts'][0]([4]) + ['without' => ['host.delete']]);
+$denied = $pdo->query("SELECT `alType`, `alPermission` FROM `auditLog` WHERE `alID` > $last AND `alOutcome` = 'denied'")->fetchAll(\PDO::FETCH_NUM);
+$t->check('... and the audit log holds that refusal once, got ' . json_encode($denied), [['access.inline', 'host.delete']] === $denied);
 $t->check(
     "deleting a pending host without host.delete is refused, got {$got['status']} " . json_encode($got['changed']),
     403 === $got['status'] && [] === $got['changed']
@@ -288,6 +291,19 @@ foreach ([
         $t->check("... and that read ran", false !== strpos(implode("\n", $got['sql']), $more['fail']));
     }
 }
+
+$got = $act(2, $page(HostManagement::class, 'pendingMacsAjax', ['post' => ['approveall' => 1]]) + ['refuse' => 1]);
+$t->check('approve all leaves out the MAC of a host a plugin refuses, got ' . json_encode($got['changed']), ['hostMAC:3'] === $got['changed']);
+// A bulk write of the person's own row is judged by its group, not by the
+// read rule for a person's own rows. User group 9 is of no site.
+$own = [
+    "INSERT INTO `userGroups` (`ugID`, `ugName`) VALUES (9, 'no site')",
+    'INSERT INTO `userGroupMembers` (`ugmID`, `ugmGroupID`, `ugmUserID`) VALUES (9, 9, 2)',
+];
+$got = $act(2, $route('ids', 'usergroupmember', ['id' => 9]), true, $own);
+$t->check('a person reads their own membership, got ' . json_encode($got['ids']), [9] === $got['ids']);
+$got = $act(2, $route('assertRowsVisible', 'usergroupmember', [9]), true, $own);
+$t->check("... and a bulk write of it is not found, got {$got['status']}", 404 === $got['status']);
 
 if ('--capture' === ($argv[1] ?? '')) {
     file_put_contents($fixture, json_encode($captured, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
