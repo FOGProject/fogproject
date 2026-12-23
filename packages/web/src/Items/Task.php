@@ -555,16 +555,29 @@ class Task extends TaskType
      * check-in: it must not bring a canceled task back. The lock, the second
      * load and the caller's transaction are as in endOnce().
      *
-     * @param array $fields The fields to save, the state among them.
+     * @param array         $fields The fields to save, the state among them.
+     * @param callable|null $also   More writes for the same transaction.
      *
      * @throws \PDOException when a transaction the caller opened was lost
      *
      * @return bool|null True when the task was saved, false when it had
      *                   already ended, null when the write failed.
      */
-    public function saveLive(array $fields)
+    public function saveLive(array $fields, ?callable $also = null)
     {
-        return $this->_whileLive($fields, [$this, 'save'], 'a check-in or a requeue');
+        return $this->_whileLive(
+            $fields,
+            function () use ($also) {
+                if (!$this->save()) {
+                    return false;
+                }
+                if (null !== $also) {
+                    $also();
+                }
+                return true;
+            },
+            'a check-in or a requeue'
+        );
     }
     /**
      * Sets fields and runs $save while this task is locked and live, for

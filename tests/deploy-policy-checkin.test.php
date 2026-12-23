@@ -276,7 +276,7 @@ namespace {
         /** @var bool whether another request ended the task (#3436) */
         public $ended = false;
         // No row to lock.
-        public function saveLive(array $fields)
+        public function saveLive(array $fields, ?callable $also = null)
         {
             if ($this->ended) {
                 return false;

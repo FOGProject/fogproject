@@ -23,12 +23,26 @@ class Task extends \FOG\Items\Task
     /** @var callable|null what the second process does before a check-in write */
     public $beforeLive;
 
-    public function saveLive(array $fields)
+    /** @var callable|null what the second process does after the first check-in write, once */
+    public $afterCheckIn;
+
+    public function taskCheckIn()
+    {
+        $done = parent::taskCheckIn();
+        $rival = $this->afterCheckIn;
+        $this->afterCheckIn = null;
+        if (null !== $rival) {
+            $rival();
+        }
+        return $done;
+    }
+
+    public function saveLive(array $fields, ?callable $also = null)
     {
         if (null !== $this->beforeLive) {
             ($this->beforeLive)();
         }
-        return parent::saveLive($fields);
+        return parent::saveLive($fields, $also);
     }
 
     public function endOnce($stateID, $wire, array $fields = [], ?callable $also = null)

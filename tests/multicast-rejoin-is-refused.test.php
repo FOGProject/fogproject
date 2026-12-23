@@ -163,6 +163,16 @@ abstract class RejoinBase
     }
 
     /**
+     * The canceled state id.
+     *
+     * @return int
+     */
+    public static function getCancelledState()
+    {
+        return stateFromSource('cancelledState');
+    }
+
+    /**
      * The in-progress state id.
      *
      * @return int
@@ -318,13 +328,17 @@ class Task
     /**
      * Persists the row while the task is active; there is no row to lock.
      *
-     * @param array $fields The fields.
+     * @param array         $fields The fields.
+     * @param callable|null $also   The join of the session.
      *
      * @return bool
      */
-    public function saveLive(array $fields)
+    public function saveLive(array $fields, ?callable $also = null)
     {
         $this->data = $fields + $this->data;
+        if (null !== $also) {
+            $also();
+        }
         return $this->save();
     }
 
@@ -505,6 +519,27 @@ class RejoinDb extends \VerifyRowsDb
     protected static function knownCopies()
     {
         return self::$copies;
+    }
+
+    /**
+     * Does the join of the session (#3436); any other query is the policy's.
+     *
+     * @param string $sql   The statement.
+     * @param array  $flags Unused.
+     * @param array  $binds The bound values.
+     *
+     * @return static
+     */
+    public function query($sql, $flags = [], $binds = [])
+    {
+        if (0 !== strpos($sql, 'UPDATE `multicastSessions` SET')) {
+            return parent::query($sql, $flags, $binds);
+        }
+        $clients = (int)$GLOBALS['fogSession']->get('clients');
+        $GLOBALS['fogSession']
+            ->set('clients', $clients < 0 ? 1 : $clients + 1)
+            ->set('stateID', $binds[':progress']);
+        return $this;
     }
 
     /**
@@ -704,6 +739,7 @@ function checkInWith($priorState, $clients, $masterNode = 0, $siteNode = 0)
     $Task->set('id', 41)->set('stateID', $priorState);
     $GLOBALS['fogTask'] = $Task;
     RejoinBase::$Host = new Host();
+    RejoinBase::$DB = new RejoinDb();
     $Probe = new CheckInProbe($Task, $masterNode);
     ob_start();
     $Probe->checkIn();

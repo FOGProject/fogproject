@@ -305,17 +305,7 @@ class TaskQueue extends TaskingElement
                             _('This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished.')
                         );
                     }
-                    if ($MulticastSession->get('clients') < 0) {
-                        $clients = 1;
-                    } else {
-                        $clients = $MulticastSession->get('clients') + 1;
-                    }
-                    $MulticastSession
-                        ->set('clients', $clients)
-                        ->set('stateID', self::getProgressState());
-                    if (!$MulticastSession->save()) {
-                        throw new \Exception(_('Failed to update Session'));
-                    }
+                    // The session takes this host with the last save below.
                     // The host keeps its own assigned image; the task and the
                     // session carry the image (#2213).
                 } elseif ($this->Task->isForced()) {
@@ -458,7 +448,28 @@ class TaskQueue extends TaskingElement
             ]);
             $fields['stateID'] = self::getProgressState();
             $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
-            $saved = $this->Task->saveLive($fields);
+            // In the transaction of the task, whose row a cancel must take
+            // first: the host joins its session before a cancel or not at
+            // all. A canceled session stays canceled (#3436). A completed one
+            // starts again: its host booted before its checkout, and needs a
+            // new stream.
+            $join = null === $MulticastSession
+                ? null
+                : static function () use ($MulticastSession) {
+                    self::$DB->query(
+                        'UPDATE `multicastSessions` SET'
+                        . ' `msClients` = IF(`msClients` < 0, 1, `msClients` + 1),'
+                        . ' `msState` = :progress'
+                        . ' WHERE `msID` = :id AND `msState` <> :canceled',
+                        [],
+                        [
+                            ':progress' => (int)self::getProgressState(),
+                            ':canceled' => (int)self::getCancelledState(),
+                            ':id' => (int)$MulticastSession->get('id')
+                        ]
+                    );
+                };
+            $saved = $this->Task->saveLive($fields, $join);
             if (null === $saved) {
                 Audit::markOutcome(Audit::FAILED, 'task save failed');
                 throw new \Exception(_('Failed to update Task'));

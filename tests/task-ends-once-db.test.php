@@ -37,6 +37,7 @@ require __DIR__ . '/lib/no-rand-wait.php';
 
 use FOG\Base\EventManager;
 use FOG\Items\Host;
+use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\TaskManager;
@@ -633,6 +634,112 @@ foreach ([[1, 'the first', 18], [2, 'the last', 18], [1, 'the first multicast', 
     );
     $heard = $events->take();
     $t->check('and no check-in is announced' . $say($heard), [] === $heard);
+}
+
+// A cancel between the first write of a check-in and the join of its session
+// ends the only task, so the session ends too, and it stays ended.
+$cancels = [
+    'a cancel' => static function ($id) {
+        return (new Task($id))->cancel();
+    },
+    'a bulk cancel' => static function ($id) {
+        return (new TaskManager())->cancel([$id]);
+    },
+    'a session cancel' => static function ($id) {
+        return (new MulticastSession($id))->cancel();
+    }
+];
+foreach ($cancels as $name => $cancel) {
+    $id = $queued(8);
+    $other->exec("UPDATE multicastSessions SET msClients = 0, msSessClients = 1, msState = 1 WHERE msID = $id");
+    $Task = new \OutboxRival\Task($id);
+    $before = '';
+    $Task->afterCheckIn = static function () use ($cancel, $id, $rows, &$before) {
+        $cancel($id);
+        $before = $rows($id);
+    };
+    $answer = $checkin($Task, true);
+    $state = (int)$other->query("SELECT msState FROM multicastSessions WHERE msID = $id")->fetchColumn();
+    $t->check("a check-in that loses its session to $name says so" . $say($answer), $gone($answer));
+    $t->check(
+        'the task and the session stay canceled, and no row changes' . $say([$ended($id), $state]),
+        [5, ['task.canceled'], [5]] === $ended($id) && 5 === $state && $before === $rows($id)
+    );
+    $events->take();
+}
+
+// The join adds one to the stored count, also when another host joined after
+// this check-in read the session. A count below zero starts at one.
+foreach ([[0, 1, 2], [-1, -1, 1]] as list($read, $stored, $want)) {
+    $id = $queued(8);
+    $other->exec("UPDATE multicastSessions SET msClients = $read, msState = 1 WHERE msID = $id");
+    $Task = new \OutboxRival\Task($id);
+    $Task->afterCheckIn = static function () use ($other, $id, $stored) {
+        $other->exec("UPDATE multicastSessions SET msClients = $stored WHERE msID = $id");
+    };
+    $answer = $checkin($Task, true);
+    $got = array_map('intval', $other->query(
+        "SELECT msClients, msState FROM multicastSessions WHERE msID = $id"
+    )->fetch(\PDO::FETCH_NUM));
+    $t->check(
+        "a session with $stored clients has $want after a check-in" . $say([$answer, $got]),
+        '##@GO' === $answer && [$want, 3] === $got
+    );
+    $events->take();
+}
+
+// A session that ended on its own stays ended: the join changes no row of it.
+foreach ([5 => 'canceled'] as $state => $name) {
+    $id = $queued(8);
+    $Task = new \OutboxRival\Task($id);
+    $Task->afterCheckIn = static function () use ($other, $id, $state) {
+        $other->exec("UPDATE multicastSessions SET msClients = 0, msState = $state WHERE msID = $id");
+    };
+    $checkin($Task, true);
+    $got = array_map('intval', $other->query(
+        "SELECT msClients, msState FROM multicastSessions WHERE msID = $id"
+    )->fetch(\PDO::FETCH_NUM));
+    $t->check("a $name session is not started again by a check-in" . $say($got), [0, $state] === $got);
+    $events->take();
+}
+
+// The multicast manager closed the session and left the task to its checkout.
+// A host that boots again before that starts the session again: it has no
+// other way to get a stream.
+$id = $seed();
+(new MulticastSession($id))->complete(true);
+$answer = $checkin(new Task($id), true);
+$got = array_map('intval', $other->query(
+    "SELECT msClients, msState FROM multicastSessions WHERE msID = $id"
+)->fetch(\PDO::FETCH_NUM));
+$t->check(
+    'a host that boots again after its session closed starts it again' . $say([$answer, $got]),
+    '##@GO' === $answer && [1, 3] === $got
+);
+$events->take();
+
+// The task and the join are one write. A start the server refuses takes the
+// join back too, so the same host is let in when it asks again: with a client
+// counted, it would be refused as a rejoin (#1744). The same for a refused join.
+foreach (['tasks', 'multicastSessions'] as $table) {
+    $id = $queued(8);
+    $other->exec("UPDATE multicastSessions SET msClients = 0, msState = 1 WHERE msID = $id");
+    $Task = new \OutboxRival\Task($id);
+    $Task->afterCheckIn = static function () use ($lose, $table) {
+        $lose('UPDATE', $table, 1644, 99);
+    };
+    $answer = $checkin($Task, true);
+    $lose('UPDATE', $table, 1644, 0);
+    $t->check(
+        "a check-in refused on $table starts nothing" . $say([$answer, $ended($id), $session($id)]),
+        'Failed to update Task' === $answer && [2, [], []] === $ended($id) && [0, 2] === $session($id)
+    );
+    $answer = $checkin(new Task($id), true);
+    $t->check(
+        'and the next check-in of that host is let in' . $say([$answer, $session($id)]),
+        '##@GO' === $answer && [1, 2] === $session($id)
+    );
+    $events->take();
 }
 
 // The host row is not there for a hostless task: the MAC of the task names it.

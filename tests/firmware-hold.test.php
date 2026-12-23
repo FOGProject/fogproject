@@ -79,7 +79,7 @@ namespace {
             return true;
         }
         // No row to lock (#3436).
-        public function saveLive(array $fields)
+        public function saveLive(array $fields, ?callable $also = null)
         {
             $this->fields = $fields + $this->fields;
             return $this->save();
