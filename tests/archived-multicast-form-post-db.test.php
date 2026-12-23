@@ -43,6 +43,23 @@ $offline = static function (): void {
     });
 };
 
+// The port lock is server-wide, so holding it would stop the tests that run
+// beside this one. This connection never gets it instead.
+$busyLock = static function (): \PDO {
+    return new class (
+        directoryTestDsn(),
+        false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
+        (string)getenv('FOG_TEST_PASS'),
+        [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false]
+    ) extends \PDO {
+        #[\ReturnTypeWillChange]
+        public function prepare($query, $options = [])
+        {
+            return parent::prepare(str_replace('GET_LOCK(:name, :wait)', ':name = :wait', $query), $options);
+        }
+    };
+};
+
 if ('cgi-fcgi' === PHP_SAPI) {
     require_once __DIR__ . '/lib/directory-db-connect.php';
     if (!preg_match('/^fog_nodereport_mc_form_[0-9]+$/D', directoryTestDatabase())) {
@@ -50,20 +67,7 @@ if ('cgi-fcgi' === PHP_SAPI) {
     }
     FogTestHarness::boot('mc-form-child');
     if ('1' === (string)getenv('MC_FORM_LOCK_BUSY')) {
-        // The port lock is server-wide, so holding it would stop the tests
-        // that run beside this one. This connection never gets it instead.
-        directoryTestBindPdodb(new class (
-            directoryTestDsn(),
-            (string)getenv('FOG_TEST_USER'),
-            (string)getenv('FOG_TEST_PASS'),
-            [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false]
-        ) extends \PDO {
-            #[\ReturnTypeWillChange]
-            public function prepare($query, $options = [])
-            {
-                return parent::prepare(str_replace('GET_LOCK(:name, :wait)', ':name = :wait', $query), $options);
-            }
-        });
+        directoryTestBindPdodb($busyLock());
     } else {
         directoryTestBindPdodb(directoryTestPdo());
     }
@@ -760,13 +764,8 @@ $broken = static function (string $message): Host {
     $host = new class (102) extends Host {
         /** @var string */
         public $fault = '';
-        /** @var \Closure|null */
-        public $spy;
         public function createImagePackage($TaskType, $taskName = '', $shutdown = false, $debug = false, $deploySnapins = false, $isGroupTask = false, $username = '', $passreset = '', $sessionjoin = false, $wol = false, $bypassbitlocker = false, $snapinAbortOnFailure = false, $sessExpected = 0, $sessMaxwait = 0, $cancelSnapins = false, $family = 0, $imageID = 0, $taskImageID = 0, $diskSelect = false, $firmwareFirst = false, ?int $archiveGeneration = null, ?int $multicastGeneration = null)
         {
-            if ($this->spy) {
-                echo ($this->spy)();
-            }
             throw new \Exception($this->fault);
         }
         public function sessionsByName($TaskType, string $name): array
@@ -981,20 +980,149 @@ $checks->check("boot PIN: an error of the join is audited as failed, and the men
     && 1 === count($rows) && ['bootpin.used', 'failed'] === array_slice($rows[0], 0, 2)
     && false !== strpos($rows[0][2], 'the join failed') && false === strpos($rows[0][2], 'SQLSTATE'));
 $clear();
-// The errors that the join itself shows. A refusal and an error of the
-// server are two outcomes, and no text says "joined" before the join.
-$ends = ["SQLSTATE[42S22]: Unknown column 'fixture'" => ['failed', 'the join failed;'],
-    'The fixture refuses' => ['denied', 'the join was refused: The fixture refuses;']];
-foreach ($ends as $message => list($outcome, $text)) {
-    $host = $broken($message);
-    $host->spy = $pinRow;
-    list($said, $rows, $told) = $pinJoin($sized($sessionRow('pin', null)), $host);
-    $checks->check("boot PIN: a task that is not made is audited as $outcome; got $told $said",
-        1 === count($rows) && ['bootpin.used', $outcome] === array_slice($rows[0], 0, 2)
-        && false !== strpos($rows[0][2], $text) && false === strpos($rows[0][2], 'SQLSTATE'));
-    $checks->check("boot PIN: the row does not say joined while the join runs; got $said",
-        false !== strpos($said, '[row allowed pin=') && false !== strpos($said, 'matched, join requested by host mac=')
-        && false === strpos($said, 'joined by'));
+// The rest uses a real host and faults that the database itself raises. A
+// refusal and a fault of the server are two outcomes, and no text says
+// "joined" before the join. The hook runs while the join looks for its node.
+$spy = '';
+$throwOn = new class {
+    /** @var string */
+    public $key = '';
+};
+$hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+$hooks->register('HOST_NEW_SETTINGS', static function () use (&$spy, $pinRow): void {
+    $spy = $pinRow();
+});
+$hooks->register('IPXE_EDIT', static function ($arguments) use ($throwOn): void {
+    if ('' !== $throwOn->key && isset($arguments['ipxe'][$throwOn->key])) {
+        $throwOn->key = '';
+        throw new \Exception('A plugin fails');
+    }
+});
+$faultOn = static function (string $table, callable $run) use ($db) {
+    $db->exec("CREATE TRIGGER mc_pin_fault BEFORE INSERT ON $table FOR EACH ROW
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'boot PIN fixture'");
+    try {
+        return $run();
+    } finally {
+        $db->exec('DROP TRIGGER mc_pin_fault');
+    }
+};
+$notJoined = 'echo Failed to join the multicast session';
+$faults = [
+    'the association of a host' => ['multicastSessionsAssoc', 102, false, 'echo Unable to create association'],
+    'the task of a host' => ['tasks', 102, false, 'echo Failed to create task'],
+    'the association of a machine with no record' => ['multicastSessionsAssoc', 0, false, $notJoined],
+    'the task of a machine with no record' => ['tasks', 0, false, $notJoined],
+    'the archived task of a machine with no record' => ['tasks', 0, true, $notJoined],
+];
+foreach ($faults as $what => list($table, $hostID, $archived, $screen)) {
+    $id = $archived ? $nearArchive('pin', 5) : $sized($sessionRow('pin', null));
+    $db->exec("UPDATE imageDeploySources SET idsState = 'ready'");
+    list($said, $rows, $told) = $faultOn($table, static function () use ($pinJoin, $id, $hostID): array {
+        return $pinJoin($id, $hostID > 0 ? new Host($hostID) : null);
+    });
+    $checks->check("boot PIN: a database fault on $what is audited as failed; got $told $said",
+        1 === count($rows) && ['bootpin.used', 'failed'] === array_slice($rows[0], 0, 2)
+        && false !== strpos($rows[0][2], 'the join failed;'));
+    $checks->check("boot PIN: a database fault on $what shows it and boots nothing; got $said",
+        false !== strpos($said, "$screen\nsleep 15\n") && false !== strpos($said, 'param menuAccess 1')
+        && false === strpos($said, 'mac=') && false === strpos($said, '[thrown]'));
+    $clear();
+}
+$checks->check("boot PIN: the row does not say joined while the join runs; got $spy",
+    0 === strpos($spy, '[row allowed pin=') && false !== strpos($spy, 'matched, join requested by host mac='));
+// The host is served from another group, so the join makes a new session.
+$id = $sized($sessionRow('pin', null));
+$otherGroup($id);
+list($said, $rows, $told) = $faultOn('multicastSessions', static function () use ($pinJoin, $id): array {
+    return $pinJoin($id, new Host(102));
+});
+$checks->check("boot PIN: a database fault on a new session is audited as failed; got $told $said",
+    1 === count($rows) && 'failed' === $rows[0][1] && false !== strpos($said, "echo Failed to create multicast task\nsleep 15\n"));
+$clear();
+$link = new \ReflectionProperty(\FOG\Db\PDODB::class, '_link');
+$link->setAccessible(true);
+$ownLink = $link->getValue();
+$id = $sized($sessionRow('pin', null));
+$otherGroup($id);
+$link->setValue(null, $busyLock());
+list($said, $rows, $told) = $pinJoin($id, new Host(102));
+$link->setValue(null, $ownLink);
+$checks->check("boot PIN: a busy port lock is audited as failed, and the screen says to try again; got $told $said",
+    1 === count($rows) && 'failed' === $rows[0][1] && 0 === $tasks()
+    && false !== strpos($said, 'echo Another multicast session is being created. Try again.'));
+$clear();
+// Two refusals: one of the refusal class, and one that is a plain exception.
+$id = $sized($sessionRow('pin', null));
+$pinJoin($id, new Host(102));
+list($said, $rows, $told) = $pinJoin($id, new Host(102));
+$checks->check("boot PIN: a host with a task is audited as refused; got $told $said",
+    1 === count($rows) && 'denied' === $rows[0][1]
+    && false !== strpos($rows[0][2], 'the join was refused: Host is already a member of an active task;'));
+$clear();
+// The PIN session is sent from another group. In the host's own group the
+// name finds one that has started.
+$id = $sized($sessionRow('pin', null));
+$db->exec("UPDATE multicastSessions SET msSenderPID = 4242, msTransferStart = NOW() WHERE msID = $id");
+$id = $sized($sessionRow('pin', null));
+$otherGroup($id);
+list($said, $rows, $told) = $pinJoin($id, new Host(102));
+$checks->check("boot PIN: a session that has started is audited as refused; got $told $said",
+    1 === count($rows) && 'denied' === $rows[0][1]
+    && false !== strpos($rows[0][2], 'the join was refused: That session has already started. It can no longer be joined;'));
+$clear();
+// A later error does not change the result: the screen comes after it.
+$later = [
+    'the join of a host' => ['chainnohide', 102, false, 'joined by host'],
+    'the join of a machine with no record' => ['task', 0, false, 'joined by host'],
+    'a generation that is being prepared' => ['archivepreparing', 0, true, 'is being prepared'],
+];
+foreach ($later as $what => list($key, $hostID, $archived, $text)) {
+    $id = $archived ? $nearArchive('pin', 5) : $sized($sessionRow('pin', null));
+    $throwOn->key = $key;
+    list($said, $rows, $told) = $pinJoin($id, new Host($hostID));
+    $checks->check("boot PIN: a plugin that fails after $what does not change the row; got $told $said",
+        false !== strpos($said, 'echo A plugin fails') && 1 === count($rows) && 'allowed' === $rows[0][1]
+        && false !== strpos($rows[0][2], $text) && ($archived ? 0 : 1) === $tasks() && false === strpos($said, '[thrown]'));
+    $clear();
+}
+$sized($sessionRow('lab', null));
+$throwOn->key = 'chainnohide';
+$said = $menu(['sessname' => 'lab']);
+$checks->check("menu: a plugin that fails after the join of a typed name is shown, and the host stays joined; got '" . $joinedRow() . "' $said",
+    0 === strpos($joinedRow(), 'joined ') && false === strpos($said, '[thrown]')
+    && false !== strpos($said, 'echo A plugin fails') && false !== strpos($said, 'param menuAccess 1'));
+$clear();
+// The host is awake at the menu, so a wake that fails is only logged there.
+// A join by name from anywhere else still gets the error.
+$noWake = static function (): Host {
+    return new class (102) extends Host {
+        public function wakeOnLAN()
+        {
+            throw new \Exception('The wake fails');
+        }
+    };
+};
+list($said, $rows, $told) = $pinJoin($sized($sessionRow('pin', null)), $noWake());
+$checks->check("boot PIN: a wake that fails after the join leaves it joined; got $told $said",
+    1 === $tasks() && 1 === count($rows) && 'allowed' === $rows[0][1] && false !== strpos($rows[0][2], 'joined by host')
+    && false === strpos($said, 'The wake fails') && false === strpos($said, 'sleep 15'));
+$clear();
+$sized($sessionRow('lab', null));
+$said = $menu(['sessname' => 'lab'], 0, $noWake());
+$checks->check("menu: a wake that fails after the join of a typed name is not shown; got '" . $joinedRow() . "' $said",
+    0 === strpos($joinedRow(), 'joined ') && false === strpos($said, 'The wake fails') && false === strpos($said, 'sleep 15'));
+$clear();
+foreach (['a Current' => null, 'an archived' => 0] as $what => $generation) {
+    null === $generation ? $sessionRow('lab', null) : $nearArchive('lab');
+    $got = '';
+    try {
+        $noWake()->createImagePackage(Route::getItem('tasktype', 8), 'lab', false, false, -1, false, 'fixture', '', true, true);
+    } catch (\Exception $error) {
+        $got = $error->getMessage();
+    }
+    $checks->check("a join by name of $what session outside the menu still reports a wake that fails; got '$got'",
+        'The wake fails' === $got && 1 === $tasks());
     $clear();
 }
 // The task type row is missing: a fault of the server.

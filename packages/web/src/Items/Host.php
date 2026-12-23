@@ -1937,6 +1937,10 @@ class Host extends FOGController
                 . ' '
                 . self::niceDate()->format('Y-m-d H:i:s');
         }
+        // Read here, because a join by name finds its session below. Only the
+        // boot menu knows the session itself.
+        $menuJoin = $sessionjoin instanceof MulticastSession;
+        // A throw that sets this also has the code 500, for isRefusal().
         $serverFault = false;
         // A session this call created, until a task is associated with it.
         $newSession = null;
@@ -2064,7 +2068,7 @@ class Host extends FOGController
                                 ->set('typeID', TaskType::ALL_SNAPINS);
                             if (!$Task->save()) {
                                 $serverFault = true;
-                                throw new \Exception(_('Unable to update task'));
+                                throw new \Exception(_('Unable to update task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                             }
                         }
                         break;
@@ -2246,7 +2250,7 @@ class Host extends FOGController
                         );
                         if (!$this->save()) {
                             $serverFault = true;
-                            throw new \Exception(_('Could not update host'));
+                            throw new \Exception(_('Could not update host'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                         }
                     }
                     $this->set('imageID', $imageTaskImgID);
@@ -2457,7 +2461,7 @@ class Host extends FOGController
                             $Session->saveArchived($StorageNode, $multicastGeneration);
                         } elseif (!$Session->save()) {
                             $serverFault = true;
-                            throw new \Exception(_('Failed to create multicast task'));
+                            throw new \Exception(_('Failed to create multicast task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                         }
                         return $Session;
                     }
@@ -2578,7 +2582,7 @@ class Host extends FOGController
                         $cancelPrior();
                         if (!$Task->save()) {
                             $serverFault = true;
-                            throw new \Exception(_('Failed to create task'));
+                            throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                         }
                         $archives->holdForDeployment(
                             $sourceImageID,
@@ -2592,7 +2596,7 @@ class Host extends FOGController
                     });
                 } elseif (!$Task->save()) {
                     $serverFault = true;
-                    throw new \Exception(_('Failed to create task'));
+                    throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                 }
                 $this->set('task', $Task);
                 // Best-effort: a wget-less U-Boot board can only find its
@@ -2633,7 +2637,7 @@ class Host extends FOGController
                         ->save();
                     if (!$stat) {
                         $serverFault = true;
-                        throw new \Exception(_('Unable to create association'));
+                        throw new \Exception(_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                     }
                     $newSession = null;
                     // The lasting link to the session (#2259) is written by
@@ -2647,7 +2651,16 @@ class Host extends FOGController
                     ->save();
             }
             if (null === $multicastGeneration && ($wol || $TaskType->id == 14)) {
-                $this->wakeOnLAN();
+                try {
+                    $this->wakeOnLAN();
+                } catch (\Throwable $e) {
+                    // The host has joined, and it is awake: it asked for this
+                    // at the boot menu. Any other caller still gets the error.
+                    if (!$menuJoin) {
+                        throw $e;
+                    }
+                    self::logFault($e->getMessage());
+                }
             }
             if ($TaskType->id == 14) {
                 $Task
@@ -2710,7 +2723,8 @@ class Host extends FOGController
             if (preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname)
                 || PHP_SAPI === 'cli'
             ) {
-                throw new \Exception($message);
+                // The boot menu asks DeployRefused::isRefusal() what $e was.
+                throw new \Exception($message, 0, $e);
             }
             // /api/v2 answers in its own format, from its own handler.
             if (ApiVersion::isV2()) {

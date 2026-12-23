@@ -2170,8 +2170,10 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Writes how the join of a session boot PIN ended to its audit row.
      *
-     * Does nothing when no boot PIN join runs. The first result counts: a
-     * later one is about the screen, not about the join.
+     * Called where the join is decided, before anything is printed: a plugin
+     * on IPXE_EDIT can throw, and a screen can end the request. Does nothing
+     * when no boot PIN join runs. The first result counts: a later one is
+     * about the screen, not about the join.
      *
      * @param string $outcome one of the Audit outcomes
      * @param string $detail  why it was refused, or for Audit::ALLOWED the
@@ -2202,7 +2204,8 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * What the screen says about a task that was not made.
      *
-     * A refusal says its reason. Any other error, such as one of the
+     * A refusal says its reason, and so does a fault with a text of FOG's own
+     * ("Failed to create task"). Any other error, such as one of the
      * database, goes to the log, because anybody can read the screen.
      *
      * @param \Throwable $error what the task threw
@@ -2211,7 +2214,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private static function _failText(\Throwable $error)
     {
-        if (DeployRefused::isRefusal($error)) {
+        if (DeployRefused::isRefusal($error) || DeployRefused::isPlainRefusal($error)) {
             return $error->getMessage();
         }
         self::logFault($error->getMessage());
@@ -2439,6 +2442,7 @@ class IpxeBootMenu extends BootMenuBase
                 ->getImage()
                 ->get('id');
             if ($imageID >= 1 && !BootPin::imageInScope($imageID, $userID)) {
+                $this->_endPinRow(Audit::DENIED, 'the image is outside the requester site scope');
                 $this->_say(
                     'sessimageoutofscope',
                     ['echo That session\'s image is not in a site this account manages.'],
@@ -2598,7 +2602,7 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         // Before the join: the change log rows of the task and of the join
-        // attach to this row. _endPinRow() writes how the join ended.
+        // attach to this row. multijoin() writes how the join ended.
         BootPin::audit(
             Audit::BOOTPIN_USED,
             BootPin::SCOPE_SESSION,
@@ -2616,25 +2620,13 @@ class IpxeBootMenu extends BootMenuBase
         try {
             // The session's image must be in the requester's scope, as for a
             // join at the menu (#2641): the PIN carries that account's rights.
-            $joined = $this->multijoin(
+            $this->multijoin(
                 (int)$row['targetID'],
                 (string)$requester->get('name'),
                 (int)$requester->get('id')
             );
         } catch (\Throwable $e) {
             $this->_sessError($e);
-            return;
-        }
-        if ($joined) {
-            $this->_endPinRow(Audit::ALLOWED, 'joined by host');
-        } elseif (null === $joined) {
-            $this->_endPinRow(
-                Audit::ALLOWED,
-                'matched but the host has not joined yet: the archived generation is being prepared;'
-            );
-        } else {
-            // multijoin() wrote the reason, except when the session is gone.
-            $this->_endPinRow(Audit::DENIED, 'the session cannot be read');
         }
     }
     /**
@@ -3204,6 +3196,10 @@ class IpxeBootMenu extends BootMenuBase
                 }
                 $archive = $mc->archivedSource();
             } catch (ArchivePreparing $error) {
+                $this->_endPinRow(
+                    Audit::ALLOWED,
+                    'matched but the host has not joined yet: the archived generation is being prepared;'
+                );
                 $this->_printArchivePreparing($error->getMessage());
                 return null;
             } catch (DeployRefused $error) {
@@ -3384,8 +3380,9 @@ class IpxeBootMenu extends BootMenuBase
         // A false tasking is a real hostless Task found by a single-use
         // boot token, so FOS can report progress for it (forum 18086). It
         // comes before _printTasking() because that call may end the
-        // request. null means the task could not be saved: the machine boots
-        // as it did before this existed, with no token and no report.
+        // request. null means the task could not be saved: a deploy boots
+        // as it did before this existed, with no token and no report. A
+        // multicast join does not: the session does not count that machine.
         $fogtoken = BootToken::issue(
             $TaskType,
             $Image,
@@ -3398,10 +3395,11 @@ class IpxeBootMenu extends BootMenuBase
             // The first IP that boots the task owns its FOS secrets (#2607).
             (string)self::$remoteaddr
         );
-        if (null !== $archive && null === $fogtoken) {
-            $this->_printDeployRefused(_('Failed to join the archived multicast session'));
+        if ($mc && null === $fogtoken) {
+            $this->_sessFail(_('Failed to join the multicast session'), Audit::FAILED);
             return false;
         }
+        $this->_endPinRow(Audit::ALLOWED, 'joined by host');
         $kernelArgsArray = [
             "mac=$mac",
             "ftp=$ftp",
@@ -3649,6 +3647,7 @@ class IpxeBootMenu extends BootMenuBase
     {
         $MultiSess = new MulticastSession($msid);
         if (!$MultiSess->isValid()) {
+            $this->_endPinRow(Audit::DENIED, 'the session cannot be read');
             return false;
         }
         $msImage = $MultiSess->getImage()->get('id');
@@ -3657,7 +3656,6 @@ class IpxeBootMenu extends BootMenuBase
         // group joins by name, so every session with this name is checked,
         // not only this one.
         if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
-            $this->_endPinRow(Audit::DENIED, 'the image is outside the requester site scope');
             return false;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
@@ -3707,6 +3705,7 @@ class IpxeBootMenu extends BootMenuBase
                 $this->_sessError($e);
                 return false;
             }
+            $this->_endPinRow(Audit::ALLOWED, 'joined by host');
             $this->_chainBoot(false, true);
             return true;
         }

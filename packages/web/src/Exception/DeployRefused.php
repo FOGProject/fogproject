@@ -39,15 +39,21 @@ class DeployRefused extends \Exception
      * exception or carry a 400. A busy port lock (503), a coded server fault
      * and a database error are not refusals.
      *
+     * Host::createImagePackage() gives the boot menu a plain exception for
+     * every error, with the first one as its previous. The first one decides.
+     *
      * @param \Throwable $error What the deploy threw.
      *
      * @return bool
      */
     public static function isRefusal(\Throwable $error): bool
     {
-        return $error instanceof self
-            || 400 === $error->getCode()
-            || self::isPlainRefusal($error);
+        if ($error instanceof self || 400 === $error->getCode()) {
+            return true;
+        }
+        $first = $error->getPrevious();
+        return self::isPlainRefusal($error)
+            && (null === $first || self::isRefusal($first));
     }
 
     /**
