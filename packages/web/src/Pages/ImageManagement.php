@@ -135,6 +135,21 @@ class ImageManagement extends FOGPage
         }
     }
     /**
+     * The attribute of a field that only one imaging engine uses (#3385).
+     *
+     * A WIM image (#3029) has no image type, partition, Image Manager or
+     * compression, and cannot be offered for remote pull. WIM Compression
+     * (#3384) is only for a WIM image. A hidden field still posts its value.
+     *
+     * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
+     *
+     * @return string
+     */
+    private static function _forEngine($engine)
+    {
+        return self::fieldWhen(['engine' => [$engine]]);
+    }
+    /**
      * The WIM Compression select of the add and edit forms (#3384).
      *
      * @param mixed  $selected The level to select; any other value selects
@@ -155,7 +170,7 @@ class ImageManagement extends FOGPage
             'max' => _('Maximum (LZX)'),
         ];
         $select = '<select id="wimCompress" name="wimCompress" class="form-control"'
-            . $extra . '>';
+            . $extra . self::_forEngine(ImagingEngine::WIM) . '>';
         foreach (ImagingEngine::WIM_COMPRESS_LEVELS as $level) {
             $select .= '<option value="' . $level . '"'
                 . ($level === $selected ? ' selected' : '')
@@ -204,7 +219,12 @@ class ImageManagement extends FOGPage
             ->buildSelectBox(
                 $itID,
                 '',
-                'id'
+                'id',
+                '',
+                false,
+                'id',
+                '',
+                self::_forEngine(ImagingEngine::PARTCLONE)
             );
         $iptID = 1;
         if ($imagepartitiontype > 0) {
@@ -216,7 +236,12 @@ class ImageManagement extends FOGPage
             ->buildSelectBox(
                 $iptID,
                 '',
-                'id'
+                'id',
+                '',
+                false,
+                'id',
+                '',
+                self::_forEngine(ImagingEngine::PARTCLONE)
             );
         $compression = self::getSetting('FOG_PIGZ_COMP');
         if ($compress < 0 || $compress > 22) {
@@ -226,7 +251,9 @@ class ImageManagement extends FOGPage
             $imagemanage = self::getSetting('FOG_IMAGE_COMPRESSION_FORMAT_DEFAULT');
         }
         $format = sprintf(
-            '<select name="imagemanage" id="imagemanage" class="form-control">'
+            '<select name="imagemanage" id="imagemanage" class="form-control"'
+            . self::_forEngine(ImagingEngine::PARTCLONE)
+            . '>'
             . '<option value="0"%s>%s</option>'
             . '<option value="1"%s>%s</option>'
             . '<option value="2"%s>%s</option>'
@@ -351,6 +378,7 @@ class ImageManagement extends FOGPage
                 . 'data-slider-selection="before" '
                 . 'data-slider-tooltip="show" '
                 . 'data-slider-id="blue" '
+                . self::_forEngine(ImagingEngine::PARTCLONE)
             ),
             // Image Select elements.
             self::makeLabel(
@@ -387,8 +415,6 @@ class ImageManagement extends FOGPage
             ) => $ImageTypes,
             // WIM images are captured and deployed through WinPE (#3029).
             // The engine is fixed once the image exists (Image::save()).
-            // initImageFormUI() (fog.common.js) hides the fields WIM does not
-            // use.
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
                 '<select id="engine" name="engine" class="form-control">'
                 . '<option value="' . ImagingEngine::PARTCLONE . '"'
@@ -397,7 +423,6 @@ class ImageManagement extends FOGPage
                 . '<option value="' . ImagingEngine::WIM . '"'
                 . (ImagingEngine::WIM === $engine ? ' selected' : '')
                 . '>' . _('WIM (WinPE)') . '</option></select>',
-            // initImageFormUI() shows this row only for a WIM image.
             self::makeLabel($labelClass, 'wimCompress', _('WIM Compression')) =>
                 self::_wimCompressSelect(filter_input(INPUT_POST, 'wimCompress')),
             self::makeLabel(
@@ -464,7 +489,13 @@ class ImageManagement extends FOGPage
                 'allowRemotePull',
                 '',
                 'checkbox',
-                'allowRemotePull'
+                'allowRemotePull',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                self::_forEngine(ImagingEngine::PARTCLONE)
             )
         ];
     }
@@ -640,13 +671,13 @@ class ImageManagement extends FOGPage
             ($this->obj->get('imageTypeID') ?: '')
         );
         $ImageTypes = (new ImageTypeManager())
-            ->buildSelectBox($itID, '', 'id', '', false, 'id', '', self::fogField('imageTypeID'));
+            ->buildSelectBox($itID, '', 'id', '', false, 'id', '', self::fogField('imageTypeID') . self::_forEngine(ImagingEngine::PARTCLONE));
         $iptID = (int)(
             filter_input(INPUT_POST, 'imagepartitiontype') ?:
             ($this->obj->get('imagePartitionTypeID') ?: '')
         );
         $ImagePartitionTypes = (new ImagePartitionTypeManager())
-            ->buildSelectBox($iptID, '', 'id', '', false, 'id', '', self::fogField('imagePartitionTypeID'));
+            ->buildSelectBox($iptID, '', 'id', '', false, 'id', '', self::fogField('imagePartitionTypeID') . self::_forEngine(ImagingEngine::PARTCLONE));
         // The architectures an admin may pick on an IMAGE, which is what
         // `architectures.archIsAccess` is for -- the same flag taskTypes uses
         // to say a task type belongs to hosts, to groups, or to both. An
@@ -703,6 +734,7 @@ class ImageManagement extends FOGPage
         $format = sprintf(
             '<select name="imagemanage" id="imagemanage" class="form-control"'
             . self::fogField('format')
+            . self::_forEngine(ImagingEngine::PARTCLONE)
             . '>'
             . '<option value="0"%s>%s</option>'
             . '<option value="1"%s>%s</option>'
@@ -766,8 +798,9 @@ class ImageManagement extends FOGPage
         $labelClass = 'col-sm-3 col-form-label';
 
         // The engine cannot change, so only a WIM image gets this row (#3384).
+        $engine = $this->obj->get('engine') ?: ImagingEngine::PARTCLONE;
         $wimFields = [];
-        if (ImagingEngine::WIM === $this->obj->get('engine')) {
+        if (ImagingEngine::WIM === $engine) {
             $wimFields[
                 self::makeLabel($labelClass, 'wimCompress', _('WIM Compression'))
             ] = self::_wimCompressSelect(
@@ -859,6 +892,7 @@ class ImageManagement extends FOGPage
                 . 'data-slider-tooltip="show" '
                 . 'data-slider-id="blue" '
                 . self::fogField('compress')
+                . self::_forEngine(ImagingEngine::PARTCLONE)
             ),
             // Image Select elements.
             self::makeLabel(
@@ -898,13 +932,11 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
-            // Read-only: the engine cannot change. The data attribute tells
-            // fog.image.edit.js to hide the fields WIM does not use.
+            // Read-only: the engine cannot change. data-value makes it the
+            // controller of the fields that declare _forEngine().
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
-                '<span id="engine" data-engine="'
-                . \Initiator::e($this->obj->get('engine') ?: ImagingEngine::PARTCLONE)
-                . '">'
-                . (ImagingEngine::WIM === $this->obj->get('engine')
+                '<span id="engine" data-value="' . \Initiator::e($engine) . '">'
+                . (ImagingEngine::WIM === $engine
                     ? _('WIM (WinPE)') : 'Partclone')
                 . '</span>'
         ] + $wimFields + [
@@ -1025,7 +1057,9 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $allowpull . self::fogField('allowRemotePull')
+                $allowpull
+                . self::fogField('allowRemotePull')
+                . self::_forEngine(ImagingEngine::PARTCLONE)
             )
         ];
 
