@@ -19,7 +19,8 @@ namespace FOG\Db;
  * for each table in TABLES. A view has the table's name and every column of
  * it, so the node's queries run unchanged. A secret column is returned as an
  * empty string (MASK, and any column that SECRET_PATTERN matches). The
- * `globalSettings` view lists the keys in SETTINGS only.
+ * `globalSettings` view lists the keys in SETTINGS only. The `deletedObjects`
+ * view lists deleted images only, with a cut-down copy (#3523).
  *
  * The views are SQL SECURITY DEFINER, so they read with the rights of the
  * account that made them: the main server's account. rebuild() makes them. It
@@ -72,6 +73,7 @@ class NodeReadSchema
         'imageManifestFiles' => 'The manifest content.php serves and verify checks',
         'imageVerifications' => 'The verify rows of an image on a node',
         'imageArchive' => 'The archive generations a node holds',
+        'deletedObjects' => 'The archives of images in Recently Deleted, which the archive sweep keeps (images only)',
         'imageArchiveStats' => 'The archive sizes the verify pass reads',
         'imageRestore' => 'The restores of an archive',
         'imageDeploySources' => 'Archived deployment preparation and teardown in the node worker',
@@ -143,6 +145,8 @@ class NodeReadSchema
             'hostADPass', 'hostADPassLegacy', 'hostProductKey', 'hostPubKey',
             'hostSecToken', 'hostSecTokenPrev', 'hostInfoKey'
         ],
+        // The archive sweep reads the saved copy only.
+        'deletedObjects' => ['doName', 'doDeletedBy'],
     ];
     /**
      * A column SECRET_PATTERN matches that the node needs as it is, and why.
@@ -338,6 +342,24 @@ class NodeReadSchema
                     . " UNION SELECT `m`.`pxeID` FROM `" . $db . "`.`pxeMenu` `m`"
                     . " JOIN `g` ON `m`.`pxeParentID` = `g`.`id`"
                     . ") SELECT `id` FROM `g`), '', `pxeParams`) AS `pxeParams`";
+            } elseif ('deletedObjects' === $table && 'doSnapshot' === $name) {
+                // A saved copy can hold more than a node may read: transfer
+                // grants, remote servers, the data of any plugin. The view
+                // builds a new copy with the archive rows, the image ID and
+                // the image path, and nothing else (#3523). A part that is
+                // missing is null. A copy that is not a JSON object stays
+                // unreadable, so the archive sweep stops: IFNULL() returns
+                // text that is not JSON. IF() is nested because JSON_TYPE()
+                // of text that is not JSON is an error on MySQL. BINARY,
+                // because MariaDB 11.8 gives JSON_TYPE() a collation that
+                // the text here may not have (error 1267).
+                $list[] = "IFNULL(IF(JSON_VALID(`doSnapshot`), IF(BINARY JSON_TYPE(`doSnapshot`) = 'OBJECT', JSON_OBJECT("
+                    . "'root', JSON_OBJECT('row', JSON_OBJECT("
+                    . "'imageID', JSON_EXTRACT(`doSnapshot`, '$.root.row.imageID'),"
+                    . " 'imagePath', JSON_EXTRACT(`doSnapshot`, '$.root.row.imagePath'))),"
+                    . " 'tables', JSON_OBJECT("
+                    . "'imageArchive', JSON_EXTRACT(`doSnapshot`, '$.tables.imageArchive'))"
+                    . "), NULL), NULL), '{\"imageArchive\"') AS `doSnapshot`";
             } else {
                 $list[] = '`' . $name . '`';
             }
@@ -351,6 +373,10 @@ class NodeReadSchema
                 self::SETTINGS
             );
             $sql .= ' WHERE `settingKey` IN (' . implode(',', $keys) . ')';
+        }
+        if ('deletedObjects' === $table) {
+            // Exact: the column collation matches 'IMAGE' to 'image'.
+            $sql .= " WHERE BINARY `doType` = 'image'";
         }
         return $sql;
     }

@@ -358,6 +358,99 @@ $probe('the node views the status pages and content.php boot through', function 
     FOGBase::getSetting('FOG_DEFAULT_LOCALE');
 });
 
+// 3b. Recently Deleted (#3523): the archive sweep reads the saved copies of
+// deleted images. A node sees those rows only, and of each copy the archive
+// rows, the image ID and the image path only.
+$save = $pdo->prepare(
+    'INSERT INTO `deletedObjects` (`doID`, `doType`, `doObjectID`, `doName`, `doSnapshot`, `doDeletedBy`, `doDeletedAt`)'
+    . " VALUES (?, ?, ?, 'canary-name', ?, 77, '2026-01-02 03:04:05')"
+);
+$archived = [
+    ['iaID' => 1, 'iaImageID' => 40, 'iaGeneration' => 1, 'iaNodeID' => 1, 'iaState' => 'archived', 'iaPendingPath' => ''],
+    ['iaID' => 2, 'iaImageID' => 40, 'iaGeneration' => 2, 'iaNodeID' => 1, 'iaState' => 'pending', 'iaPendingPath' => 'pending/ü "q"-2'],
+    ['iaID' => 3, 'iaImageID' => 40, 'iaGeneration' => 3, 'iaNodeID' => 1, 'iaState' => 'deleting', 'iaPendingPath' => ''],
+    ['iaID' => 4, 'iaImageID' => 40, 'iaGeneration' => 4, 'iaNodeID' => 2, 'iaState' => 'archived', 'iaPendingPath' => ''],
+];
+$copy = static function (int $id, array $tables): string {
+    return (string)json_encode([
+        'version' => 1,
+        'root' => ['table' => 'images', 'row' => [
+            'imageID' => $id, 'imageName' => 'canary-image', 'imagePath' => 'bin/ü' . $id, 'imageCreateBy' => 'canary-person'
+        ]],
+        'tables' => $tables + ['contentTransfers' => [['ctTokenHash' => 'canary-hash']]],
+        'affected' => [['table' => 'hosts', 'rows' => [['id' => 1]]]],
+        'extra' => ['plugin' => ['secret' => 'canary-extra', 'imageArchive' => 'canary-nested']]
+    ]);
+};
+$save->execute([1, 'image', 40, $copy(40, ['imageArchive' => $archived])]);
+$save->execute([2, 'image', 41, $copy(41, [])]);
+$save->execute([3, 'image', 42, $copy(42, ['imageArchive' => null])]);
+foreach (['host', 'user', 'setting', 'storagenode', 'IMAGE', 'image '] as $n => $type) {
+    $save->execute([10 + $n, $type, 40, $copy(40, ['imageArchive' => $archived])]);
+}
+$binned = [];
+try {
+    foreach ($node->query('SELECT * FROM `deletedObjects` ORDER BY `doID`')->fetchAll(\PDO::FETCH_ASSOC) as $r) {
+        $binned[(int)$r['doID']] = $r;
+    }
+} catch (\PDOException $e) {
+    $t->check('a node reads deletedObjects (' . $e->getMessage() . ')', false);
+}
+$t->check('a node sees the deleted images, and no row of another type', [1, 2, 3] === array_keys($binned));
+$t->check(
+    'the view has every column of deletedObjects, in order',
+    $pdo->query('SHOW COLUMNS FROM `deletedObjects`')->fetchAll(\PDO::FETCH_COLUMN) === array_keys($binned[1] ?? [])
+);
+$t->check(
+    'the name and the account of a deleted image are not readable',
+    '' === ($binned[1]['doName'] ?? null) && array_key_exists('doDeletedBy', $binned[1]) && null === $binned[1]['doDeletedBy']
+);
+$t->check('nothing else of a saved copy is readable', $binned && false === strpos(serialize($binned), 'canary'));
+$t->check(
+    'a saved copy holds the image ID, the image path and the archive rows',
+    ['root' => ['row' => ['imageID' => 40, 'imagePath' => 'bin/ü40']], 'tables' => ['imageArchive' => $archived]]
+        == json_decode((string)($binned[1]['doSnapshot'] ?? ''), true)
+);
+$t->check(
+    'no column of imageArchive is masked, so the saved rows show no more than its view',
+    [] === array_filter(
+        $pdo->query('SHOW COLUMNS FROM `imageArchive`')->fetchAll(\PDO::FETCH_COLUMN),
+        static function ($column) {
+            return NodeReadSchema::masked('imageArchive', (string)$column);
+        }
+    )
+);
+// The sweep's own read, on the node connection.
+$binnedKeep = static function (): array {
+    try {
+        return (new \FOG\Managers\ImageArchiveManager())->binnedKeep([1]);
+    } catch (\Throwable $e) {
+        return ['error' => get_class($e) . ': ' . $e->getMessage()];
+    }
+};
+$kept = $binnedKeep();
+$t->check(
+    'binnedKeep() works on a node, and a copy with no archive rows adds none (' . json_encode($kept) . ')',
+    ['keep' => ['40/1', '40/2'], 'pending' => ['pending/ü "q"-2']] === $kept
+);
+$onMain = [];
+foreach ($pdo->query("SELECT `doSnapshot` FROM `deletedObjects` WHERE BINARY `doType` = 'image'")->fetchAll() as $r) {
+    $onMain[] = json_decode((string)$r['doSnapshot'], true)['tables']['imageArchive'] ?? [];
+}
+$t->check('the main server holds the same archive rows', [$archived, [], []] === $onMain);
+// A copy that cannot be read stops the sweep, with or without the word that
+// binnedKeep() looks for.
+foreach (['{"tables":{"imageArchive":[', 'cut short', '', '"text"', '[1]', 'null'] as $bad) {
+    $pdo->exec('DELETE FROM `deletedObjects` WHERE `doID` = 20');
+    $save->execute([20, 'image', 43, $bad]);
+    $kept = $binnedKeep();
+    $t->check(
+        'an unreadable copy stops the sweep: ' . json_encode($bad) . ' (' . json_encode($kept) . ')',
+        0 === strpos((string)($kept['error'] ?? ''), 'RuntimeException')
+    );
+}
+$pdo->exec('DELETE FROM `deletedObjects`');
+
 // 4. A setting that is not on the allowlist is not readable.
 $t->check('a held setting reads as absent', null === FOGBase::getSetting('FOG_STORAGENODE_MYSQLPASS'));
 $t->check('the root content secret reads as absent', null === FOGBase::getSetting('FOG_AGENT_CONTENT_SECRET'));
