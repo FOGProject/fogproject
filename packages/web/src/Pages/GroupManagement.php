@@ -228,11 +228,7 @@ class GroupManagement extends FOGPage
                     ->set('name', $group)
                     ->set('description', $description)
                     ->set('order', $order);
-                if (!self::savePlainInsert($Group, _('Add group failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add group failed!'));
-                }
-                $this->siteAddPost('group', $Group);
+                $this->saveNewWithSite('group', $Group, _('Add group failed!'));
                 return $Group;
             }
         );
@@ -2257,20 +2253,21 @@ class GroupManagement extends FOGPage
      */
     public function groupInventory()
     {
-        // Get this group's Host Inventory items.
-        $inventories = Route::getList(
+        // Only the members the user may see (#3414). An empty filter would
+        // read every host, so an empty group reads nothing.
+        $hostIDs = $this->obj->targetHostIDs();
+        $inventories = !$hostIDs ? [] : Route::getList(
             'inventory',
-            ['hostID' => $this->obj->get('hosts')],
+            ['hostID' => $hostIDs],
             'AND',
             'hostID'
         );
 
-        // Get the host names
-        $hostnames = Route::getIds(
-            'host',
-            ['id' => $this->obj->get('hosts')],
+        // The host names by id. A host with no inventory has no row above, so
+        // the position in the list does not pair the two.
+        $hostnames = !$hostIDs ? [] : array_column(
+            (array)Route::getIds('host', ['id' => $hostIDs], ['id', 'name']),
             'name',
-            'AND',
             'id'
         );
 
@@ -2291,22 +2288,23 @@ class GroupManagement extends FOGPage
             return;
         }
         // Loop and print the inventory data broken out by host names.
-        foreach ($inventories as $i => &$inventory) {
+        foreach ($inventories as &$inventory) {
+            $i = (int)$inventory->hostID;
             if (!isset($hostnames[$i])) {
                 continue;
             }
             echo '<div class="card card-primary card-outline">';
             echo '<div class="card-header">';
             echo '<h4 class="card-title">';
-            echo '<a data-bs-toggle="collapse" data-bs-parent="#accordion" href="#'
-                . $hostnames[$i]
+            echo '<a data-bs-toggle="collapse" data-bs-parent="#accordion" href="#inventory-host-'
+                . $i
                 . '">';
-            echo $hostnames[$i] . ' ' . _('Inventory Data');
+            echo \Initiator::e($hostnames[$i]) . ' ' . _('Inventory Data');
             echo '</a>';
             echo '</h4>';
             echo '</div>';
-            echo '<div id="'
-                . $hostnames[$i]
+            echo '<div id="inventory-host-'
+                . $i
                 . '" class="collapse">';
             $puser = $inventory->primaryUser;
             $other1 = $inventory->other1;
@@ -2319,7 +2317,7 @@ class GroupManagement extends FOGPage
             $sysuuid = $inventory->sysuuid;
             $biosven = $inventory->biosvendor;
             $biosver = $inventory->biosversion;
-            $biosdate = $inventory->biosversion;
+            $biosdate = $inventory->biosdate;
             $mbman = $inventory->mbman;
             $mbprod = $inventory->mbproductname;
             $mbver = $inventory->mbversion;
@@ -2866,7 +2864,7 @@ class GroupManagement extends FOGPage
             echo '<div class="card-body">';
             echo self::makeFormTag(
                 '',
-                'group-inventory-form-' . $hostnames[$i],
+                'group-inventory-form-' . $i,
                 '#',
                 'get',
                 'application/x-www-form-urlencoded',
