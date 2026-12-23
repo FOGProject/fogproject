@@ -133,6 +133,16 @@ if ('--retry' === ($argv[1] ?? '')) {
     FogTestHarness::verdict(0);
 }
 
+// The PIN list of a user. argv: --pins, database, permissions.
+if ('--pins' === ($argv[1] ?? '')) {
+    siteChildBoot($argv[2], $argv[3]);
+    $mgr = new FOG\Managers\BootPinManager();
+    $ids = array_column($mgr->listing(), 'id');
+    sort($ids);
+    echo 'SITE-RESULT:' . json_encode([$ids, array_values(array_filter([971, 972, 973, 974, 975, 976], [$mgr, 'canSee']))]) . "\n";
+    FogTestHarness::verdict(0);
+}
+
 // The site reads of MulticastSession. argv: --reads, database.
 if ('--reads' === ($argv[1] ?? '')) {
     siteChildBoot($argv[2], '*');
@@ -661,6 +671,35 @@ $t->check("API edit that sends the stored site back: {$r['status']} " . substr($
 siteWorld($pdo, [920 => ['lab', null]]);
 $r = $rest('PUT', '/fog/multicastsession/920/edit', ['siteID' => 903, 'sessclients' => 3]);
 $t->check("API edit that sends the catch-all again: {$r['status']} " . substr($r['body'], 0, 200), $r['status'] < 300 && 0 === $stored());
+
+// ------------------------------------------------------------- the PIN list
+// Of user 2: 971 on another site, 972 on the own site, 973 on all sites with no
+// host, 974 on the own site with a host of another site, 976 on all sites with
+// a host of another site. 975 is the caller's own, on the session of 976.
+$pdo->exec("INSERT IGNORE INTO `users` (`uId`, `uName`) VALUES (2, 'someone')");
+siteWorld($pdo, [920 => ['b', 902], 921 => ['a', 901, 914], 922 => ['all', null], 923 => ['moved', 901, 913], 924 => ['mixed', null, 913]], [], [901]);
+foreach ([971 => [920, 2], 972 => [921, 2], 973 => [922, 2], 974 => [923, 2], 975 => [924, 1], 976 => [924, 2]] as $pin => list($session, $by)) {
+    $pdo->exec(
+        'INSERT INTO `bootPins` (`bpID`, `bpHash`, `bpScope`, `bpTargetID`, `bpCreatedBy`, `bpExpires`)'
+        . " VALUES ($pin, 'h$pin', 'session', $session, $by, '2099-01-01 00:00:00')"
+    );
+}
+foreach (['a user of one site' => [SITE_LIMITED, [972, 973, 975]], 'an administrator' => ['*', [971, 972, 973, 974, 975, 976]]] as $what => list($perms, $want)) {
+    $out = $child(['--pins', $db, $perms]);
+    preg_match('/SITE-RESULT:(.*)$/m', $out, $found);
+    $got = json_decode($found[1] ?? '', true);
+    $t->check("PIN list and single read, $what: " . json_encode($got) . ('' === ($found[1] ?? '') ? substr($out, -300) : ''), [$want, $want] === $got);
+}
+$codes = [];
+foreach ([971, 974, 976, 972, 975] as $pin) {
+    $codes[$pin] = $rest('DELETE', "/fog/bootpin/$pin", [], SITE_LIMITED)['status'];
+}
+$left = $pdo->query('SELECT `bpID` FROM `bootPins` WHERE `bpRevoked` = 0 ORDER BY `bpID`')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check(
+    'PIN revoke, a user of one site: ' . json_encode($codes) . ' active ' . json_encode($left),
+    [404, 404, 404] === [$codes[971], $codes[974], $codes[976]]
+        && $codes[972] < 300 && $codes[975] < 300 && [971, 973, 974, 976] === array_map('intval', $left)
+);
 
 // -------------------------------------------------------------- the page form
 $form = static function ($posted, $perms) use ($db) {
