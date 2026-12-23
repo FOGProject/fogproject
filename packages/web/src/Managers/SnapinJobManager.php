@@ -15,8 +15,6 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
-use FOG\Items\SnapinJob;
-use FOG\Items\TaskType;
 use FOG\Router\Route;
 
 /**
@@ -102,10 +100,6 @@ class SnapinJobManager extends FOGManagerController
         // does this on the path where tasks exist; mirrored here for the path
         // where they have been deleted, or the host would keep an active task
         // pointing at a canceled job.
-        //
-        // Guarded rather than trusted: get('host') on a job whose host row is
-        // gone returns a string, and calling into that is the same fatal that
-        // breaks the snapintask list endpoint.
         $hostTasks = [];
         foreach ((array) $toCancel as $jobID) {
             $left = Route::getCount(
@@ -118,16 +112,9 @@ class SnapinJobManager extends FOGManagerController
             if ($left > 0) {
                 continue;
             }
-            $Host = (new SnapinJob($jobID))->get('host');
-            if (!is_object($Host) || !$Host->isValid()) {
-                continue;
-            }
-            $Task = $Host->get('task');
-            if (!is_object($Task) || !$Task->isValid()) {
-                continue;
-            }
-            if (in_array($Task->get('typeID'), TaskType::SNAPINTASKS)) {
-                $hostTasks[] = $Task->get('id');
+            $hostTask = (new SnapinTaskManager())->hostTask($jobID);
+            if ($hostTask > 0) {
+                $hostTasks[] = $hostTask;
             }
         }
         // Before the jobs, so that a job stays open while its task could not

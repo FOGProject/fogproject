@@ -11,7 +11,9 @@
  *   - a result (complete, retry or reboot) answers 409, and all stays canceled;
  *   - the check-in of the legacy client answers `ns`, as for no snapin to run,
  *     also when the cancel comes while it builds the list;
- *   - a cancel leaves the snapins that already ran as they are;
+ *   - a cancel leaves the snapins that already ran as they are, and the task
+ *     of the host when it runs another job;
+ *   - a check-in with no valid snapin ends the task of the host with the job;
  *   - the capture whose upload cannot be moved goes back only while the row
  *     still holds the Complete of that request.
  *
@@ -39,6 +41,7 @@ use FOG\Items\Image;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 
 FogTestHarness::boot('task-stays-ended');
@@ -368,6 +371,56 @@ $other->exec("UPDATE snapinJobs SET sjStateID = 4 WHERE sjID = $id");
 $other->exec("UPDATE tasks SET taskStateID = 4 WHERE taskID = $id");
 (new SnapinTaskManager())->cancel([$id * 10]);
 $t->check('a cancel of a finished snapin run changes nothing', [4, 4, 4, 4] === $states($id));
+
+// A second job of the host, with one snapin task: both have the id <id>5.
+$addJob = static function ($id, $jobState, $taskState) use ($other) {
+    $other->exec("INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES ({$id}5, $id, $jobState)");
+    $other->exec(
+        'INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID, stSequence)'
+        . " VALUES ({$id}5, {$id}5, $taskState, 5, 1)"
+    );
+    return $id * 10 + 5;
+};
+$jobState = static function ($jobID) use ($other) {
+    return (int)$other->query("SELECT sjStateID FROM snapinJobs WHERE sjID = $jobID")->fetchColumn();
+};
+foreach ([4 => 'Complete', 5 => 'Canceled'] as $old => $label) {
+    $id = $run();
+    $oldTask = $addJob($id, $old, $old);
+    (new SnapinTaskManager())->cancel([$oldTask]);
+    $t->check(
+        "a cancel of a snapin task of an old, $label job leaves the run the host has now",
+        [1, 1, 1, 1] === $states($id) && $old === $jobState($oldTask)
+    );
+}
+foreach ([SnapinTaskManager::class, SnapinJobManager::class] as $manager) {
+    $id = $run();
+    $second = $addJob($id, 1, 1);
+    (new $manager())->cancel([$second]);
+    $t->check(
+        "$manager: a cancel of a second job of the host leaves the task of the first one",
+        [1, 1, 1, 1] === $states($id) && 5 === $jobState($second)
+    );
+    $id = $run();
+    (new $manager())->cancel(SnapinJobManager::class === $manager ? [$id] : [$id * 10, $id * 10 + 1]);
+    $t->check("$manager: a cancel of the job that the task runs ends the task", [5, 5, 5, 5] === $states($id));
+}
+
+// No snapin of the job exists, so the legacy client can run none of them.
+$id = $run();
+$other->exec("UPDATE snapinTasks SET stSnapinID = 900 + stSequence WHERE stJobID = $id");
+$answer = $checkIn($loaded($id));
+$t->check('a check-in with no valid snapin says so', ['error' => 'No valid tasks found'] === $answer);
+$t->check(
+    'and ends the task of the host with the job (' . implode(',', $states($id)) . ')',
+    [5, 5, 5, 5] === $states($id)
+);
+$written = array_map('intval', $other->query(
+    "SELECT (SELECT COUNT(*) FROM auditLog WHERE alType = 'task.cancel' AND alSubjectID = $id),"
+    . " (SELECT COUNT(*) FROM taskLog WHERE taskID = $id AND taskStateID = 5),"
+    . " (SELECT COUNT(*) FROM webhookEvents WHERE wevTaskID = $id AND wevWireName = 'task.canceled')"
+)->fetch(\PDO::FETCH_NUM));
+$t->check('with one audit row, one log row and one event', [1, 1, 1] === $written);
 
 // ---------------------------------------------- a capture that cannot be moved
 

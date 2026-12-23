@@ -13,8 +13,8 @@
  *  - a refused UPDATE answers 500 and a duplicate answers 409, with no row;
  *  - a bulk edit does the same for each task, and a failure on the last task
  *    leaves every task, event and log row as it was;
- *  - a task, a snapin task or a snapin job that has ended does not change its
- *    state, also when a second process ended it after the edit loaded it: 409,
+ *  - a task, a snapin task, a snapin job, a multicast session or a queued
+ *    file delete that has ended does not change its state, also when a second process ended it after the edit loaded it: 409,
  *    and nothing of the edit is written (#3448).
  *
  * Needs FOG_TEST_DSN. Skips without it. The database name carries the pid.
@@ -157,11 +157,14 @@ $send = static function ($verb, $uri, array $body) use ($db) {
 $name = static function ($taskID) use ($pdo) {
     return (string)$pdo->query("SELECT taskName FROM tasks WHERE taskID = $taskID")->fetchColumn();
 };
-// table, id column and state column of the two classes beside `task`.
+// table, id column and state column of the other classes with such a state.
 $others = [
     'snapintask' => ['snapinTasks', 'stID', 'stState'],
     'snapinjob' => ['snapinJobs', 'sjID', 'sjStateID'],
+    'multicastsession' => ['multicastSessions', 'msID', 'msState'],
+    'filedeletequeue' => ['fileDeleteQueue', 'fdqID', 'fdqState'],
 ];
+$pdo->exec("INSERT IGNORE INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
 foreach (['/fog', '/fog/api/v1'] as $base) {
     foreach ([[4, 1], [5, 3], [6, 2], [7, 1], [4, 5], [5, 4]] as $move) {
         list($from, $to) = $move;
@@ -234,13 +237,29 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         409 === $r['status'] && [5, [], []] === $has($id)
     );
 
+    $doc = json_decode($send('GET', "$base/system/openapi", [])['body'], true);
     foreach ($others as $class => $columns) {
         list($table, $idColumn, $stateColumn) = $columns;
+        $documented = 0;
+        foreach (['/{id}' => ['put', 'patch'], '/join' => ['put']] as $path => $verbs) {
+            foreach ($verbs as $verb) {
+                $text = $doc['paths']["/$class$path"][$verb]['responses']['409']['description'] ?? '';
+                $documented += (int)(false !== strpos($text, 'out of an end state'));
+            }
+        }
+        $t->check("the document of $base says so for $class ($documented of 3)", 3 === $documented);
         $row = static function ($stateID) use ($pdo, $class, &$made) {
             $made++;
             if ('snapinjob' === $class) {
                 $pdo->exec("INSERT INTO hosts (hostName) VALUES ('h$made')");
                 $pdo->exec('INSERT INTO snapinJobs (sjHostID, sjStateID) VALUES (' . (int)$pdo->lastInsertId() . ", $stateID)");
+            } elseif ('multicastsession' === $class) {
+                $pdo->exec("INSERT INTO multicastSessions (msName, msState) VALUES ('m$made', $stateID)");
+            } elseif ('filedeletequeue' === $class) {
+                $pdo->exec(
+                    'INSERT INTO fileDeleteQueue (fdqPathName, fdqStorageGroupID, fdqState, fdqPathType)'
+                    . " VALUES ('d$made', 1, $stateID, 'image')"
+                );
             } else {
                 $pdo->exec("INSERT INTO snapins (sName, sFilePath) VALUES ('s$made', 'f')");
                 $pdo->exec(

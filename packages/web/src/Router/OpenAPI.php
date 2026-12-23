@@ -5602,7 +5602,8 @@ class OpenAPI extends FOGBase
      */
     private static function _stateEnded($class)
     {
-        if (!in_array($class, ['task', 'snapintask', 'snapinjob'], true)) {
+        $ends = ['task', 'snapintask', 'snapinjob', 'multicastsession', 'filedeletequeue'];
+        if (!in_array($class, $ends, true)) {
             return '';
         }
         return ' ' . _('A `stateID` that would move an object out of an end '

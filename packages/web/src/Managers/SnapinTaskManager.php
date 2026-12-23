@@ -126,6 +126,34 @@ class SnapinTaskManager extends FOGManagerController
         return $ended;
     }
     /**
+     * The active snapin-only task of a host that runs a snapin job.
+     *
+     * A host runs its active job (Host::loadSnapinjob()). For a job that has
+     * ended, or that is not the one the host runs, the task belongs to
+     * another job, and the answer is 0 (#3447). Call it before the job ends.
+     *
+     * @param int $jobID The snapin job.
+     *
+     * @return int The task id, or 0.
+     */
+    public function hostTask($jobID)
+    {
+        // get('host') is a string when the host row is gone.
+        $Host = (new SnapinJob($jobID))->get('host');
+        if (!is_object($Host) || !$Host->isValid()
+            || (int)$Host->get('snapinjob')->get('id') !== (int)$jobID
+        ) {
+            return 0;
+        }
+        $Task = $Host->get('task');
+        if (!is_object($Task) || !$Task->isValid()
+            || !in_array($Task->get('typeID'), TaskType::SNAPINTASKS)
+        ) {
+            return 0;
+        }
+        return (int)$Task->get('id');
+    }
+    /**
      * Cancels the passed tasks
      *
      * A snapin task or a job that had already ended keeps its state (#3447).
@@ -195,11 +223,9 @@ class SnapinTaskManager extends FOGManagerController
                 unset($snapinJobIDs[$i]);
                 continue;
             }
-            $Host = (new SnapinJob($jobID))
-                ->get('host');
-            $Task = $Host->get('task');
-            if (in_array($Task->get('typeID'), TaskType::SNAPINTASKS)) {
-                $hostTasksToCancel[] = $Task->get('id');
+            $hostTask = $this->hostTask($jobID);
+            if ($hostTask > 0) {
+                $hostTasksToCancel[] = $hostTask;
             }
             unset($jobID, $jobCount);
         }

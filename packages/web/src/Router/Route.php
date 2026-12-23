@@ -42,6 +42,7 @@ use FOG\Items\APIToken;
 use FOG\Items\BootPin;
 use FOG\Items\Bundle;
 use FOG\Items\BundleItem;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Group;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
@@ -13867,8 +13868,12 @@ class Route extends FOGBase
         }
     }
     /**
-     * The table and columns that hold the state of a task, a snapin task or
-     * a snapin job: a run that ends once.
+     * The table and columns that hold the state of a class whose run ends
+     * once: every class with a task state, except the task log, which is a
+     * record of states.
+     *
+     * It is a rule for an edit only. The server itself starts a completed
+     * multicast session again for a host that joins (TaskQueue::checkIn()).
      *
      * @param object $class The edited object.
      *
@@ -13884,6 +13889,12 @@ class Route extends FOGBase
         }
         if ($class instanceof SnapinJob) {
             return ['snapinJobs', 'sjID', 'sjStateID'];
+        }
+        if ($class instanceof MulticastSession) {
+            return ['multicastSessions', 'msID', 'msState'];
+        }
+        if ($class instanceof FileDeleteQueue) {
+            return ['fileDeleteQueue', 'fdqID', 'fdqState'];
         }
         return null;
     }
@@ -13905,8 +13916,8 @@ class Route extends FOGBase
      * Canceled or Failed also gets its webhook event, in the transaction of
      * the save (ADR 0051 section 6, #3409).
      *
-     * A task, a snapin task or a snapin job that has ended does not change
-     * its state: 409 (#3448). The same state, or no state, is not a change.
+     * An object of _stateColumns() that has ended does not change its
+     * state: 409 (#3448). The same state, or no state, is not a change.
      *
      * Only the task row is written, as before: its snapin job and its
      * multicast session are not touched. The cancel route does that.

@@ -21,6 +21,7 @@ use FOG\Items\Snapin;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
@@ -361,7 +362,9 @@ class SnapinClient extends FOGClient
                     if ($ended) {
                         return ['error' => 'ns'];
                     }
-                    $SnapinTaskManager->endJob($SnapinJob, self::getCancelledState());
+                    // With its snapin tasks and the task of the host, which
+                    // has nothing else to run (#3447).
+                    (new SnapinJobManager())->cancel([$jobID]);
                     return ['error' => _('No valid tasks found')];
                 }
                 return $info;
