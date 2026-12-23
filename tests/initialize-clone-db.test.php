@@ -59,13 +59,13 @@ $checksums = static function () use ($pdo): array {
     return $pdo->query(
         'CHECKSUM TABLE peerExportIdentity, hosts, `groups`, deletedObjects, remoteServers, remoteImages,'
         . ' apiTokens, oauthClients, users, globalSettings'
-    )->fetchAll(PDO::FETCH_KEY_PAIR);
+    )->fetchAll(\PDO::FETCH_KEY_PAIR);
 };
 $baseline = $checksums();
-$refused = static function (PDO $pdo, string $id): bool {
+$refused = static function (\PDO $pdo, string $id): bool {
     try {
         fogInitializeClone($pdo, $id);
-    } catch (LogicException $e) {
+    } catch (\LogicException $e) {
         return true;
     }
     return false;
@@ -75,7 +75,7 @@ $pdo->exec("CREATE TRIGGER clone_rollback BEFORE DELETE ON oauthClients FOR EACH
 $rolledBack = false;
 try {
     fogInitializeClone($pdo, $oldId);
-} catch (PDOException $e) {
+} catch (\PDOException $e) {
     $rolledBack = true;
 }
 $t->check('a late revocation failure rolls back the ID, origins and credentials', $rolledBack && $baseline === $checksums());
@@ -87,7 +87,7 @@ $t->check('server identity rotates while the storage UUID stays stable',
     && 'archive-namespace' === $pdo->query("SELECT settingValue FROM globalSettings WHERE settingKey = 'FOG_UUID'")->fetchColumn());
 $t->check('all live origins and inherited recycle entries become unknown',
     2 === $result['hosts'] && 1 === $result['groups']
-    && ['unknown', 'unknown'] === $pdo->query('SELECT hostExportOrigin FROM hosts ORDER BY hostID')->fetchAll(PDO::FETCH_COLUMN)
+    && ['unknown', 'unknown'] === $pdo->query('SELECT hostExportOrigin FROM hosts ORDER BY hostID')->fetchAll(\PDO::FETCH_COLUMN)
     && 'unknown' === $pdo->query('SELECT groupExportOrigin FROM `groups`')->fetchColumn()
     && 'unknown' === json_decode($pdo->query('SELECT doSnapshot FROM deletedObjects')->fetchColumn(), true)['root']['row']['hostExportOrigin']);
 $t->check('REST Bearer credentials, OAuth minting and legacy tokens are revoked',

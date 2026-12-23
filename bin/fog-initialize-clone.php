@@ -19,7 +19,7 @@
  *
  * @return array The new identity and counts, without credential material.
  */
-function fogInitializeClone(PDO $pdo, string $expected): array
+function fogInitializeClone(\PDO $pdo, string $expected): array
 {
     $tables = [
         'peerExportIdentity', 'hosts', 'groups', 'deletedObjects', 'remoteServers',
@@ -30,25 +30,25 @@ function fogInitializeClone(PDO $pdo, string $expected): array
         . implode(',', array_fill(0, count($tables), '?')) . ')'
     );
     $engine->execute($tables);
-    if ($engine->fetchAll(PDO::FETCH_COLUMN) !== array_fill(0, count($tables), 'InnoDB')) {
-        throw new LogicException('The database must have the complete transactional FOG schema.');
+    if ($engine->fetchAll(\PDO::FETCH_COLUMN) !== array_fill(0, count($tables), 'InnoDB')) {
+        throw new \LogicException('The database must have the complete transactional FOG schema.');
     }
     $schema = $pdo->query(
         "SELECT COUNT(*) FROM schemaNamedSteps WHERE snsID IN ('gh3089-peer-export', 'gh3089-peer-export-origins')"
     );
     if (2 !== (int)$schema->fetchColumn()) {
-        throw new LogicException('Apply the Remote FOG export schema before initializing the clone.');
+        throw new \LogicException('Apply the Remote FOG export schema before initializing the clone.');
     }
 
     $pdo->beginTransaction();
     try {
         $previous = $pdo->query('SELECT peiServerID FROM peerExportIdentity WHERE peiSlot = 1 FOR UPDATE')->fetchColumn();
         if ($expected !== $previous) {
-            throw new LogicException("The database's current server ID differs from --expect-server-id. No changes were made.");
+            throw new \LogicException("The database's current server ID differs from --expect-server-id. No changes were made.");
         }
         $id = bin2hex(random_bytes(16));
         if ($id === $previous) {
-            throw new RuntimeException('The generated ID matched the source.');
+            throw new \RuntimeException('The generated ID matched the source.');
         }
         $pdo->prepare('UPDATE peerExportIdentity SET peiServerID = ? WHERE peiSlot = 1')->execute([$id]);
         $hosts = $pdo->exec("UPDATE hosts SET hostExportOrigin = 'unknown' WHERE hostExportOrigin <> 'unknown'");
@@ -81,7 +81,7 @@ function fogInitializeClone(PDO $pdo, string $expected): array
             ->execute(['sha256:' . hash('sha256', random_bytes(32))]);
         $pdo->commit();
         return compact('id', 'hosts', 'groups', 'tokens', 'clients', 'pairs');
-    } catch (Throwable $e) {
+    } catch (\Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
         }
@@ -121,11 +121,11 @@ if (false === $line) {
 }
 
 try {
-    $pdo = new PDO(
+    $pdo = new \PDO(
         'mysql:unix_socket=' . $socket . ';dbname=' . $database . ';charset=utf8mb4',
         $user,
         rtrim($line, "\r\n"),
-        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES => false]
+        [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_EMULATE_PREPARES => false]
     );
     unset($line);
     $result = fogInitializeClone($pdo, $expected);
@@ -138,10 +138,10 @@ try {
         $result['clients'],
         $result['pairs']
     );
-} catch (LogicException $e) {
+} catch (\LogicException $e) {
     fwrite(STDERR, $e->getMessage() . "\n");
     exit(1);
-} catch (Throwable $e) {
+} catch (\Throwable $e) {
     fwrite(STDERR, "Clone initialization failed. Verify the offline database and its schema before retrying.\n");
     exit(1);
 }
