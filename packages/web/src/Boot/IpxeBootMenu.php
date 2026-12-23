@@ -2036,17 +2036,25 @@ class IpxeBootMenu extends BootMenuBase
             $findWhere
         );
         // A '%' in the name made the read a wildcard search, so only the
-        // sessions with that name count (#3431).
+        // sessions with that name count (#3431). In a list the value is no
+        // pattern, and the database compares the names: case, accents and a
+        // trailing space count as they do for any other name.
+        $sameName = (array)$Sessions;
         if (false !== strpos($sessname, '%')) {
-            $Sessions = array_filter((array)$Sessions, static function ($row) use ($sessname) {
-                return 0 === strcasecmp((string)$row->name, $sessname);
+            $sameName = Route::getList(
+                'multicastsession',
+                ['name' => [$sessname]] + $findWhere
+            );
+            $ids = array_column($sameName, 'id');
+            $Sessions = array_filter((array)$Sessions, static function ($row) use ($ids) {
+                return in_array($row->id, $ids);
             });
         }
         if ($hasArchived && !$registered) {
             // The machine has no image to choose by, so all sessions of the
             // name must send the same thing.
             $sent = [];
-            foreach (array_filter((array)$Sessions) as $row) {
+            foreach (array_filter($sameName) as $row) {
                 $found = new MulticastSession($row->id);
                 $sent[json_encode([(int)$found->get('image'), $found->archiveGeneration()])] = true;
             }
@@ -2115,7 +2123,7 @@ class IpxeBootMenu extends BootMenuBase
      */
     private function _sessFail($reason)
     {
-        $this->_say('sessfail', ['echo ' . self::_setSafe($reason)]);
+        $this->_say('sessfail', ['echo ' . self::_setSafe($reason)], 15);
     }
     /**
      * What the screen says about a task that was not made.
@@ -2514,35 +2522,52 @@ class IpxeBootMenu extends BootMenuBase
             $this->_pinConfirm($session);
             return;
         }
-        // The PIN has done its job; do not leave it in the iPXE variables
-        // for the rest of the boot.
-        $this->_parseMe(['clearpin' => ['clear bootpin']]);
-        // The session's image must be in the requester's scope, as for a
-        // join at the menu (#2641): the PIN carries that account's rights.
-        $joined = $this->multijoin(
-            (int)$row['targetID'],
-            (string)$requester->get('name'),
-            (int)$requester->get('id')
-        );
-        // After the join, so that the audit log names no join that was
-        // refused. A session PIN is for many hosts: nothing reads this row
-        // to stop a second use.
+        // Before the join: the change log rows of the task and of the join
+        // attach to this row.
         BootPin::audit(
-            $joined ? Audit::BOOTPIN_USED : Audit::BOOTPIN_REJECTED,
+            Audit::BOOTPIN_USED,
             BootPin::SCOPE_SESSION,
             (int)$row['targetID'],
-            sprintf(
-                $joined ? 'pin=%d joined by host mac=%s'
-                    : 'pin=%d matched but the join was refused; not counted as a wrong PIN; mac=%s',
-                $row['id'],
-                $mac
-            ),
+            sprintf('pin=%d joined by host mac=%s', $row['id'], $mac),
             [
-                'outcome' => $joined ? Audit::ALLOWED : Audit::DENIED,
                 'createdBy' => (string)$requester->get('name'),
                 'authSource' => 'boot-pin'
             ]
         );
+        $header = Audit::current();
+        // The PIN has done its job; do not leave it in the iPXE variables
+        // for the rest of the boot.
+        $this->_parseMe(['clearpin' => ['clear bootpin']]);
+        $outcome = Audit::DENIED;
+        $text = 'the join was refused';
+        try {
+            // The session's image must be in the requester's scope, as for a
+            // join at the menu (#2641): the PIN carries that account's rights.
+            $joined = $this->multijoin(
+                (int)$row['targetID'],
+                (string)$requester->get('name'),
+                (int)$requester->get('id')
+            );
+        } catch (\Throwable $e) {
+            $joined = false;
+            $outcome = Audit::FAILED;
+            $text = 'the join failed';
+            $this->_sessFail(self::_failText($e));
+        }
+        if ($joined) {
+            return;
+        }
+        if (null === $joined) {
+            $outcome = Audit::ALLOWED;
+            $text = 'the host has not joined yet: the archived generation is being prepared';
+        }
+        // The row says that the host joined. markOutcome() keeps a text that
+        // is there, so the row gets the right one first.
+        if ($header) {
+            $header->set('text', sprintf('pin=%d matched but %s; mac=%s', $row['id'], $text, $mac));
+        }
+        Audit::restoreCurrent($header);
+        Audit::markOutcome($outcome);
     }
     /**
      * Loads the two records a matched PIN stands for.
@@ -2973,7 +2998,7 @@ class IpxeBootMenu extends BootMenuBase
                 'fail',
                 [
                     '#!ipxe',
-                    sprintf('echo %s', self::_setSafe($e->getMessage())),
+                    sprintf('echo %s', self::_setSafe(self::_failText($e))),
                 ],
                 3,
                 false
@@ -3072,7 +3097,8 @@ class IpxeBootMenu extends BootMenuBase
      *                              deploy never asks for the target disk
      *                              (#2640)
      *
-     * @return bool false when it was refused
+     * @return bool|null false when it was refused, null while the archived
+     *                   generation is being prepared
      */
     public function falseTasking(
         $mc = false,
@@ -3106,7 +3132,7 @@ class IpxeBootMenu extends BootMenuBase
                 $archive = $mc->archivedSource();
             } catch (ArchivePreparing $error) {
                 $this->_printArchivePreparing($error->getMessage());
-                return false;
+                return null;
             } catch (DeployRefused $error) {
                 $this->_printDeployRefused($error->getMessage());
                 return false;
@@ -3542,7 +3568,8 @@ class IpxeBootMenu extends BootMenuBase
      *                         (#2641). A join by boot PIN passes the account
      *                         that requested the PIN. Null skips the check.
      *
-     * @return bool whether the machine joined
+     * @return bool|null whether the machine joined; null while the archived
+     *                   generation is being prepared
      */
     public function multijoin($msid, $username = null, $userID = null)
     {
@@ -3619,7 +3646,13 @@ class IpxeBootMenu extends BootMenuBase
             3,
             false
         );
-        return $this->falseTasking($MultiSess, false, $username);
+        try {
+            return $this->falseTasking($MultiSess, false, $username);
+        } catch (\Exception $e) {
+            // For example a storage group with no node.
+            $this->_sessFail(self::_failText($e));
+            return false;
+        }
     }
     /**
      * Set's the product key
@@ -4230,7 +4263,7 @@ class IpxeBootMenu extends BootMenuBase
                 'fail',
                 [
                     '#!ipxe',
-                    sprintf('echo %s', self::_setSafe($e->getMessage())),
+                    sprintf('echo %s', self::_setSafe(self::_failText($e))),
                 ],
                 3,
                 false

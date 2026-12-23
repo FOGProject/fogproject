@@ -559,7 +559,9 @@ final class RouteTasking extends FOGBase
      * @param object   $TaskType the task type, as the REST read answers it
      * @param object   $task     the decoded request body
      *
-     * @throws \Exception 404 when a host of the session is out of scope
+     * @throws \Exception 404 when a host of the session is out of scope, and
+     *                    any error of the reads: an unread session is not in
+     *                    scope
      *
      * @return void
      */
@@ -572,13 +574,16 @@ final class RouteTasking extends FOGBase
             return;
         }
         try {
-            $sessions = $Host->sessionsByName($TaskType, (string)($task->taskName ?? ''));
+            $Host->resolveStorageTarget($Host->getImage(), $TaskType, true, null, true);
         } catch (\Exception $e) {
+            if (!DeployRefused::isPlainRefusal($e)) {
+                throw $e;
+            }
             // The host has no storage target. createImagePackage() resolves
             // the same one, so it refuses for the same reason.
             return;
         }
-        foreach ($sessions as $session) {
+        foreach ($Host->sessionsByName($TaskType, (string)($task->taskName ?? '')) as $session) {
             RouteEntityWrite::_assertSessionInScope((int)$session->get('id'));
         }
     }

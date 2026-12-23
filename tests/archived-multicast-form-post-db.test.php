@@ -6,9 +6,12 @@
  * worker, client, Wake-on-LAN or remote storage service is started.
  */
 
+use FOG\Audit\Audit;
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Boot\IpxeBootMenu;
 use FOG\Boot\IpxeForm;
+use FOG\Items\BootPin;
 use FOG\Items\Host;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
@@ -16,6 +19,7 @@ use FOG\Items\User;
 use FOG\Pages\HostManagement;
 use FOG\Pages\ImageManagement;
 use FOG\Router\Route;
+use FOG\Router\RouteTasking;
 
 require_once __DIR__ . '/lib/web-page-form-cgi.php';
 require_once __DIR__ . '/lib/node-report-rig.php';
@@ -670,10 +674,27 @@ foreach (['%', 'lab_one', 'lab%'] as $name) {
         'no task' === $joinedRow() && false !== strpos($said, 'No session found with that name'));
 }
 $clear();
-$id = $sized($sessionRow('lab 100%', null));
-$said = $menu(['sessname' => 'LAB 100%']);
-$checks->check("menu: a name that has a % still finds its session; got '" . $joinedRow() . "' $said",
-    "joined $id node 1 group 1 image 10" === $joinedRow());
+// The database compares the names, as it does for a name with no %.
+foreach ([['lab 100%', 'LAB 100%'], ["\u{c9}t\u{e9} 100%", "\u{e9}t\u{e9} 100%"], ["Caf\u{e9} 100%", 'Cafe 100%'], ['lab 100% ', 'lab 100%']] as list($stored, $typed)) {
+    $id = $sized($sessionRow($stored, null));
+    $said = $menu(['sessname' => $typed]);
+    $checks->check("menu: '$typed' finds the session '$stored'; got '" . $joinedRow() . "' $said",
+        "joined $id node 1 group 1 image 10" === $joinedRow());
+    $clear();
+}
+// The archived session ends between the two reads of the name. The Current
+// session of the name sends another image.
+$nearArchive('lab', 5);
+$otherImage($sized($sessionRow('lab', null)));
+$said = $menu(['sessname' => 'lab'], 0, new class (102) extends Host {
+    public function sessionsByName($TaskType, string $name): array
+    {
+        return [];
+    }
+});
+$checks->check("menu: an archived session that has just ended leaves no Current one of another image; got '" . $joinedRow() . "' $said",
+    'no task' === $joinedRow() && 2 === $sessions()
+    && false !== strpos($said, "echo The archived multicast session is unavailable for this host\nsleep 15\n"));
 $clear();
 
 // A machine with no record has no image to choose by. The screen names what
@@ -703,6 +724,14 @@ foreach ($mixes as $what => $add) {
     $add();
     $said = $unknown('lab');
     $checks->check("menu: a machine with no record is refused for an archived session beside $what; got $said",
+        0 === $tasks() && false !== strpos($said, $ambiguous) && false === strpos($said, 'echo Joining'));
+    $clear();
+}
+foreach ([["\u{c9}t\u{e9} 100%", "\u{e9}t\u{e9} 100%"], ['a\\b 100%', 'a\\b 100%'], ['lab 100% ', 'lab 100%'], ['lab%', 'LAB%']] as list($stored, $typed)) {
+    $nearArchive($stored, 5);
+    $otherImage($sessionRow($stored, null));
+    $said = $unknown($typed);
+    $checks->check("menu: '$typed' is refused for it when '$stored' is ambiguous; got $said",
         0 === $tasks() && false !== strpos($said, $ambiguous) && false === strpos($said, 'echo Joining'));
     $clear();
 }
@@ -742,6 +771,20 @@ $broken = static function (string $message): Host {
     $host->fault = $message;
     return $host;
 };
+$deployImage = static function (Host $host) use ($db): string {
+    $db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon, ttKernelArgs) VALUES (1, 'Deploy', 'download', 'type=down')");
+    FOGBase::$Host = $host;
+    $menu = new class extends IpxeBootMenu {
+        public function __construct()
+        {
+        }
+    };
+    ob_start();
+    $menu->setTasking(10);
+    $db->exec('DELETE FROM taskTypes WHERE ttID = 1');
+    FOGBase::$Host = new Host();
+    return (string)ob_get_clean();
+};
 $firmware = static function (Host $host): string {
     FOGBase::$Host = $host;
     $menu = new class extends IpxeBootMenu {
@@ -765,6 +808,7 @@ foreach (["SQLSTATE[42S22]: Unknown column 'fixture'" => false, 'The fixture ref
         'a create' => $menu($create, 0, $host),
         'a boot PIN' => $menu([], $id, $host),
         'a firmware task' => $firmware($host),
+        'Deploy Image' => $deployImage($host),
     ];
     foreach ($answers as $what => $said) {
         $checks->check("menu: $what " . ($shown ? 'shows a refusal' : 'shows no database error') . "; got $said",
@@ -774,6 +818,160 @@ foreach (["SQLSTATE[42S22]: Unknown column 'fixture'" => false, 'The fixture ref
     }
 }
 $clear();
+
+// A session boot PIN, from the post to the audit log. The row of the PIN is
+// the one that the change log rows of the join attach to.
+$db->exec('DELETE FROM pxeMenu WHERE pxeName = \'fog.multijoinpin\'');
+$db->exec("INSERT INTO pxeMenu (pxeName, pxeDesc, pxeParams, pxeRegOnly) VALUES ('fog.multijoinpin', 'pin', '', 2)");
+$permCache = FogTestHarness::getStatic('Authorization', '_permCache');
+$pinJoin = static function (int $sessionID, ?Host $host) use ($db): array {
+    foreach (['auditChange', 'auditLog', 'bootPins'] as $table) {
+        $db->exec("DELETE FROM $table");
+    }
+    $db->prepare("INSERT INTO bootPins (bpHash, bpScope, bpTargetID, bpCreatedBy, bpExpires, bpRevoked)
+        VALUES (?, 'session', ?, 1, '2037-01-01 00:00:00', 0)")->execute([BootPin::hashPin('424242'), $sessionID]);
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    FogTestHarness::setStatic('FOGBase', 'requestMacs', ['02:00:00:00:09:09']);
+    FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
+    Audit::restoreCurrent(null);
+    $server = $_SERVER;
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_POST = ['bootpin' => '424242', 'sessionPinConfirm' => '1', 'macboot' => '02:00:00:00:09:09'];
+    FOGBase::$Host = $host ?: new Host();
+    $menu = new class extends IpxeBootMenu {
+        public function __construct()
+        {
+            $this->_kernel = $this->_storage = '';
+        }
+        protected function _pinParties(array $row)
+        {
+            return [new class (1) extends User {
+                public function isValid()
+                {
+                    return true;
+                }
+                public function isDisabled()
+                {
+                    return false;
+                }
+                public function isAPIOnly()
+                {
+                    return false;
+                }
+                public function can($permission)
+                {
+                    return true;
+                }
+            }, new MulticastSession($row['targetID'])];
+        }
+    };
+    ob_start();
+    try {
+        $menu->bootPin();
+    } catch (\Throwable $error) {
+        echo '[thrown] ' . $error->getMessage();
+    }
+    $said = (string)ob_get_clean();
+    $_POST = [];
+    $_SERVER = $server;
+    FOGBase::$Host = new Host();
+    Audit::restoreCurrent(null);
+    $rows = $db->query('SELECT alType, alOutcome, alText, (SELECT COUNT(*) FROM auditChange WHERE acAuditID = alID)
+        FROM auditLog ORDER BY alID')->fetchAll(\PDO::FETCH_NUM);
+    return [$said, $rows, json_encode($rows)];
+};
+foreach (['a host' => 102, 'a machine with no record' => 0] as $what => $hostID) {
+    list($said, $rows, $told) = $pinJoin($sized($sessionRow('pin', null)), $hostID > 0 ? new Host($hostID) : null);
+    $checks->check("boot PIN: the join of $what has one row, and its changes are in the log; got $told $said",
+        1 === $tasks() && 1 === count($rows) && ['bootpin.used', 'allowed'] === array_slice($rows[0], 0, 2)
+        && false !== strpos($rows[0][2], 'joined by host') && (int)$rows[0][3] > 10);
+    $clear();
+}
+$db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (3, 'no nodes')");
+$id = $sized($sessionRow('pin', null));
+$db->exec("UPDATE multicastSessions SET msNFSGroupID = 3 WHERE msID = $id");
+list($said, $rows, $told) = $pinJoin($id, null);
+$checks->check("boot PIN: a storage group with no node is shown and audited; got $told $said",
+    0 === $tasks() && false === strpos($said, '[thrown]') && false !== strpos($said, "echo No master nodes available\nsleep 15\n")
+    && false !== strpos($said, 'param menuAccess 1')
+    && 1 === count($rows) && ['bootpin.used', 'denied'] === array_slice($rows[0], 0, 2)
+    && false !== strpos($rows[0][2], 'the join was refused') && false === strpos($rows[0][2], 'joined by'));
+$clear();
+$db->exec('DELETE FROM nfsGroups WHERE ngID = 3');
+$chosen('11');
+list($said, $rows, $told) = $pinJoin($nearArchive('pin', 5), new Host(102));
+$checks->check("boot PIN: an archived session of another image is audited as refused; got $told $said",
+    1 === count($rows) && ['bootpin.used', 'denied'] === array_slice($rows[0], 0, 2)
+    && false !== strpos($rows[0][2], 'the join was refused'));
+$chosen('10');
+$clear();
+list($said, $rows, $told) = $pinJoin($nearArchive('pin', 5), null);
+$checks->check("boot PIN: a generation that is being prepared is not a refusal; got $told $said",
+    false !== strpos($said, 'echo Preparing archived generation 0')
+    && 1 === count($rows) && ['bootpin.used', 'allowed'] === array_slice($rows[0], 0, 2)
+    && false !== strpos($rows[0][2], 'is being prepared') && false === strpos($rows[0][2], 'refused'));
+$clear();
+// Any other error of the join: the host object itself fails.
+list($said, $rows, $told) = $pinJoin($sized($sessionRow('pin', null)), new class (102) extends Host {
+    public function getImage()
+    {
+        throw new \RuntimeException("SQLSTATE[42S22]: Unknown column 'fixture'");
+    }
+});
+$checks->check("boot PIN: an error of the join is audited as failed, and the menu returns; got $told $said",
+    false === strpos($said, '[thrown]') && false === strpos($said, 'SQLSTATE') && false !== strpos($said, 'param menuAccess 1')
+    && 1 === count($rows) && ['bootpin.used', 'failed'] === array_slice($rows[0], 0, 2)
+    && false !== strpos($rows[0][2], 'the join failed') && false === strpos($rows[0][2], 'SQLSTATE'));
+$clear();
+FogTestHarness::setStatic('Authorization', '_permCache', $permCache);
+
+// The scope check of a join by name over the API. A read that fails must not
+// skip it: only a host with no storage target may.
+$scopeCheck = new \ReflectionMethod(RouteTasking::class, '_assertNamedSessionInScope');
+$scopeCheck->setAccessible(true);
+FogTestHarness::setStatic('Authorization', '_permCache', [2 => ['host.task', 'tasktype.8']]);
+$checks->check('the fixture user has a scope', null !== Authorization::scopedObjectIDs('host'));
+$checkScope = static function (Host $host) use ($scopeCheck): string {
+    try {
+        $scopeCheck->invoke(null, $host, Route::getItem('tasktype', 8), (object)['sessionjoin' => true, 'taskName' => 'lab']);
+    } catch (\Exception $error) {
+        return get_class($error) . ' ' . $error->getMessage();
+    }
+    return 'passed';
+};
+$readFails = static function (\Exception $fault): Host {
+    $host = new class (102) extends Host {
+        /** @var \Exception */
+        public $fault;
+        public function sessionsByName($TaskType, string $name): array
+        {
+            throw $this->fault;
+        }
+    };
+    $host->fault = $fault;
+    return $host;
+};
+foreach ([new \PDOException('SQLSTATE[HY000]: gone'), new \Exception('The session cannot be read')] as $fault) {
+    $got = $checkScope($readFails($fault));
+    $checks->check("the scope check fails closed when a session read fails; got $got", get_class($fault) . ' ' . $fault->getMessage() === $got);
+}
+$noTarget = static function (string $message): Host {
+    $host = new class (102) extends Host {
+        /** @var string */
+        public $message = '';
+        public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null, bool $archivedMulticast = false)
+        {
+            throw new \Exception($this->message);
+        }
+    };
+    $host->message = $message;
+    return $host;
+};
+$got = $checkScope($noTarget('No master nodes available'));
+$checks->check("a host with no storage target is left to the task; got $got", 'passed' === $got);
+$got = $checkScope($noTarget('SQLSTATE[HY000]: gone'));
+$checks->check("a target that cannot be read is an error; got $got", 'passed' !== $got);
+FogTestHarness::setStatic('Authorization', '_permCache', $permCache);
 // A host with no image has no choice to make by it, so only Current is left.
 $chosen('NULL');
 $nearArchive('lab', 5);

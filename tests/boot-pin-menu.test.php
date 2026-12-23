@@ -735,13 +735,11 @@ $world->setField('audit', []);
 $menu = newMenu();
 $menu->joined = false;
 postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0.7');
-$rej = auditRows('bootpin.rejected');
 $t->check(
-    'a refused join is audited as rejected and not as used',
-    1 === count($menu->joins) && 0 === count(auditRows('bootpin.used'))
-    && 1 === count($rej) && rowHas($rej[0], 'the join was refused')
-    && in_array('denied', array_map('strtolower', array_filter($rej[0], 'is_string')), true)
+    'a refused join writes no second row (its outcome: archived-multicast-form-post-db)',
+    1 === count($menu->joins) && 0 === count(auditRows('bootpin.rejected'))
 );
+$world->setField('audit', []);
 $menu = newMenu();
 postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0.7');
 $t->check('and the PIN still works for the next host', 1 === count($menu->joins) && 1 === count(auditRows('bootpin.used')));
@@ -1000,6 +998,14 @@ $t->check(
     && false === strpos($out, "bad\necho pwned")
     && false === strpos($out, '${x}')
     && false === strpos($out, '&& boot')
+);
+$deployHost->forget();
+$deployHost->throws = "SQLSTATE[42S22]: Unknown column 'fixture'";
+$out = postImagePin(['imagePinConfirm' => 1], newMenu(), '10.0.1.8');
+$deployHost->throws = '';
+$t->check(
+    'a database error does not reach the screen',
+    false === strpos($out, 'SQLSTATE') && false !== strpos($out, "\necho The server could not create the task.")
 );
 // ...and the technician still reads the whole message: a real refusal is
 // longer than a name and carries colons and translated letters.
