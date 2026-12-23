@@ -159,8 +159,10 @@ $r = $ask(['op' => 'file', 'path' => 'a.img']);
 $checks->check('content: a Ready source sends the file from the archive deploy path',
     200 === $r['status']
     && in_array('X-Accel-Redirect: /fog-internal-images/.chunks/fog-archived-guards/deploy/21/a.img', $lines, true));
-// An archive stays available even if resolving the Current copy would fail.
-// The poison seam models a moving Current copy without moving the pinned source.
+// An archived read does not go through the Current pool seam. This says nothing
+// about a moving copy: ArchiveUnicast::ready() resolves the placement on every
+// request, so ionMoving = 1 answers 503 here too. The approved design refuses a
+// move while a deploy task is active, so the two states do not meet.
 $currentPoolReads = 0;
 $currentUnavailable = [
     'readPool' => static function () use (&$currentPoolReads): string {
@@ -196,6 +198,42 @@ $checks->check('content: a running task still gets a file after the pinned node 
     200 === $r['status']
     && in_array('X-Accel-Redirect: /fog-internal-images/.chunks/fog-archived-guards/deploy/21/a.img', $lines, true));
 $db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1");
+
+// The default resolver checks the filesystem of the pool on this node, for the
+// Current copy and for an archive alike. Image 10 gets a pool on the real store
+// whose recorded UUID is not the mounted one.
+mkdir($store . '/path10');
+file_put_contents($store . '/path10/a.img', 'BBBB');
+$db->exec(
+    "INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt) VALUES"
+    . " (10, 4, 'a.img', 4, '" . str_repeat('d', 64) . "', NOW())"
+);
+$currentTask = [
+    'rows' => static function (string $sql, array $binds) use ($io, $taskRow): array {
+        if (false !== strpos($sql, 'FROM `tasks`')) {
+            return [['taskArchiveGeneration' => null] + $taskRow];
+        }
+        return $io['rows']($sql, $binds);
+    },
+];
+$r = $ask(['op' => 'file', 'path' => 'a.img'], $currentTask);
+$checks->check('content: before the pool is assigned, the Current file is sent',
+    200 === $r['status'] && in_array('X-Accel-Redirect: /fog-internal-images/path10/a.img', $lines, true));
+$db->prepare(
+    'INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled, snpFilesystemUUID)'
+    . ' VALUES (31, 1, ?, ?, 1, ?)'
+)->execute([$store, $store, 'ffff-0000']);
+$db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 1, 31)');
+foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
+    foreach ([['op' => 'manifest'], ['op' => 'file', 'path' => 'a.img']] as $query) {
+        $r = $ask($query, $readIo);
+        $checks->check("content: a wrong pool UUID answers 503 for the $copy {$query['op']} and sends nothing",
+            503 === $r['status'] && [] === $lines);
+    }
+}
+$db->exec('DELETE FROM imageOnNode WHERE ionImageID = 10');
+$db->exec('DELETE FROM storageNodePaths WHERE snpID = 31');
+$db->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 4');
 
 // ContentToken::forTask: the offer.
 $model = new class (['id' => 20, 'storagenodeID' => 1, 'imageID' => 10, 'typeID' => 1,

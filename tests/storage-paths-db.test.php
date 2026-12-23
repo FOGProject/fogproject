@@ -218,4 +218,37 @@ try {
 } catch (\RuntimeException $e) {
     $t->check('moving copy refuses new use', strpos($e->getMessage(), 'being moved') !== false);
 }
+
+// The refusals of a local read, on a real directory. Each asserts its own
+// message, so that a later refusal cannot stand in for a removed one.
+$base = realpath(sys_get_temp_dir()) . '/storage-paths-' . getmypid() . '-' . bin2hex(random_bytes(3));
+mkdir($base . '/real', 0777, true);
+symlink($base . '/real', $base . '/link');
+register_shutdown_function(static function () use ($base) {
+    @unlink($base . '/link');
+    @rmdir($base . '/real');
+    @rmdir($base);
+});
+$pdo->exec(
+    "INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmRootPath, ngmFTPPath, "
+    . "ngmHostname, ngmIsExternal, ngmUser) VALUES (4, 'local', 2, '/legacy4', '/legacy4', '192.0.2.40', 0, 'test')"
+);
+$pdo->prepare(
+    'INSERT INTO storageNodePaths (snpNodeID, snpPath, snpFtpPath, snpDefault, snpEnabled) VALUES (4, ?, ?, 1, 1)'
+)->execute([$base . '/real', $base . '/real']);
+$refusal = static function (): string {
+    try {
+        StoragePaths::resolve(new Image(3), new StorageNode(4), true);
+        return '';
+    } catch (\RuntimeException $e) {
+        return $e->getMessage();
+    }
+};
+$t->check('a local read refuses a pool that has no recorded UUID',
+    "No filesystem UUID recorded for storage path $base/real" === $refusal());
+$pdo->prepare('UPDATE storageNodePaths SET snpPath = ?, snpFilesystemUUID = ? WHERE snpNodeID = 4')
+    ->execute([$base . '/link', 'ffff-0000']);
+$t->check('a local read refuses a symlinked pool root', "Storage path $base/link is unavailable" === $refusal());
+$t->check('a default pool away from the legacy root does not count as the legacy root',
+    !StoragePaths::usesLegacyImageRoot(3, 4));
 $t->finish();

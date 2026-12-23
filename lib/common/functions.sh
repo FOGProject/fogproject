@@ -8828,10 +8828,11 @@ _prepareStoragePoolMountChecks() {
         _asSvc /bin/sh -s -- "$path" "$path/dev" <<'EOF' || return 1
 for dir do
     marker="$dir/.mntcheck"
-    [ ! -L "$marker" ] || exit 1
+    # The caller's warning points at the log, so name the path and the reason.
+    [ ! -L "$marker" ] || { printf 'Refused storage pool mount marker %s: it is a symbolic link\n' "$marker" >&2; exit 1; }
     [ -f "$marker" ] && continue
-    [ ! -e "$marker" ] || exit 1
-    (umask 022; set -C; : > "$marker") || exit 1
+    [ ! -e "$marker" ] || { printf 'Refused storage pool mount marker %s: it is not a regular file\n' "$marker" >&2; exit 1; }
+    (umask 022; set -C; : > "$marker") || { printf 'Could not create storage pool mount marker %s\n' "$marker" >&2; exit 1; }
 done
 EOF
     done <<< "$plan"

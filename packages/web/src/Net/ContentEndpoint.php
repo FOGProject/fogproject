@@ -198,7 +198,9 @@ class ContentEndpoint extends FOGBase
                     (int)$task['taskID'],
                     (int)$task['taskImageID'],
                     (int)$task['taskNFSMemberID'],
-                    (int)$task['taskArchiveGeneration']
+                    (int)$task['taskArchiveGeneration'],
+                    // This machine serves the bytes, so it checks the pool.
+                    true
                 );
             } catch (DeployRefused $error) {
                 return self::_text(503, 'unavailable');
