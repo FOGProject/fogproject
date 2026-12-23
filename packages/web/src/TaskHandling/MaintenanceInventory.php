@@ -8,7 +8,6 @@
 
 namespace FOG\TaskHandling;
 
-use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
@@ -32,6 +31,26 @@ final class MaintenanceInventory extends FOGBase
         self::INVENTORY => 'fog.fwmaintenance.inventory',
         self::AVAILABILITY => 'fog.fwmaintenance.availability',
     ];
+    /** The posted fwtype of a temporary task: this prefix, then the mode. */
+    const FWTYPE_PREFIX = 'maintenance-';
+
+    /** The mode a posted fwtype asks for, or null for any other fwtype. */
+    public static function requestedMode($fwtype): ?string
+    {
+        return is_string($fwtype) && strpos($fwtype, self::FWTYPE_PREFIX) === 0
+            ? substr($fwtype, strlen(self::FWTYPE_PREFIX)) : null;
+    }
+
+    /**
+     * Refuse a check-in or an error report that found a temporary host by its
+     * MAC only. A FOS older than this feature sends no proof and ends here.
+     */
+    public static function requireProof(Host $host): void
+    {
+        if ($host->isMaintenanceOnly()) {
+            throw new \Exception(_('The firmware maintenance boot proof is missing or invalid.'));
+        }
+    }
 
     /** Whether the main server currently admits this read-only operation. */
     public static function enabled(string $mode): bool
@@ -50,10 +69,19 @@ final class MaintenanceInventory extends FOGBase
      * Reserve the native MAC, create its Inventory task and mint its boot
      * proof atomically. The raw proof is returned once to the signed-in boot.
      *
+     * @param callable|null $prepare Gets the host, the task and the raw proof
+     *                               before the commit. When it throws, no host
+     *                               and no task stay behind.
+     *
      * @return array{Host, Task, string, bool}
      */
-    public static function start(User $technician, array $macs, string $mode, array $smbios = []): array
-    {
+    public static function start(
+        User $technician,
+        array $macs,
+        string $mode,
+        array $smbios = [],
+        ?callable $prepare = null
+    ): array {
         if (!self::enabled($mode)) {
             throw new \RuntimeException(_('This temporary firmware action is disabled.'), 403);
         }
@@ -65,15 +93,19 @@ final class MaintenanceInventory extends FOGBase
         if (!$mac->isValid()) {
             throw new \InvalidArgumentException(_('A valid boot MAC is required.'), 400);
         }
-        $queue = static function () use ($technician, $macs, $mode, $smbios): array {
+        $queue = static function () use ($technician, $macs, $mode, $smbios, $prepare): array {
             $host = Host::reserveMaintenance($technician, $macs);
             $raw = BootToken::newProof();
+            // The time is written, not left to the column default: that uses
+            // the zone of the connection, and the 24-hour end compares it
+            // with a time in the storage zone.
             $db = self::$DB->query(
-                'INSERT INTO tasks (taskName, taskCreateBy, taskHostID, taskStateID, taskTypeID, '
+                'INSERT INTO tasks (taskName, taskCreateTime, taskCreateBy, taskHostID, taskStateID, taskTypeID, '
                 . 'taskMAC, taskTokenHash, taskMaintenanceMode) '
-                . 'VALUES (:name, :actor, :host, :state, :type, :mac, :proof, :mode)',
+                . 'VALUES (:name, :created, :actor, :host, :state, :type, :mac, :proof, :mode)',
                 [],
                 [
+                    ':created' => self::niceDate()->format('Y-m-d H:i:s'),
                     ':name' => self::AVAILABILITY === $mode
                         ? _('Check Firmware Availability') : _('Firmware Inventory'),
                     ':actor' => (string)$technician->get('name'),
@@ -95,9 +127,12 @@ final class MaintenanceInventory extends FOGBase
                 self::audit($host, 'duplicate-smbios', (string)$technician->get('name'));
                 $warn = Authorization::objectInScope('host', (int)$match, (int)$technician->get('id'));
             }
+            if ($prepare) {
+                $prepare($host, $task, $raw);
+            }
             return [$host, $task, $raw, $warn];
         };
-        return Host::withMaintenanceMacLock((string)$mac, static function () use ($queue): array {
+        return Host::withMaintenanceMacLock([(string)$mac], static function () use ($queue): array {
             return self::$DB->transaction($queue);
         });
     }
@@ -168,15 +203,10 @@ final class MaintenanceInventory extends FOGBase
     private static function audit(Host $host, string $event, string $actor): void
     {
         $site = self::site($host);
-        if ($site === false || !Audit::recordAside([
-            'type' => 'firmware.maintenance.' . $event,
-            'createdBy' => $actor,
-            'subjectType' => 'site',
-            'subjectID' => $site ?? 0,
-            'subjectLabel' => (string)$host->get('id'),
-        ])) {
-            throw new \RuntimeException(_('Could not record the firmware maintenance event.'));
+        if ($site === false) {
+            throw new \RuntimeException(_('Failed to record the firmware maintenance event.'));
         }
+        Host::recordMaintenance((int)$host->get('id'), $site, $actor, $event);
     }
 
     /** Store the native advisory device/offer report for a live attempt. */

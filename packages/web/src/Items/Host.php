@@ -118,25 +118,64 @@ class Host extends FOGController
         return (bool)$result;
     }
 
-    /** Serialize the regular primary-MAC upsert with temporary admission. */
-    public static function withMaintenanceMacLock(string $mac, callable $work)
+    /**
+     * Serialize the regular MAC upserts with temporary admission. The locks
+     * are taken in one order, so two batches cannot wait for each other.
+     *
+     * @param string[] $macs The MACs the work writes.
+     */
+    public static function withMaintenanceMacLock(array $macs, callable $work)
     {
-        $name = 'fog_fw_mac.' . substr(hash('sha256', self::$DB->dbName() . ':' . strtolower($mac)), 0, 40);
+        $macs = array_unique(array_map('strtolower', $macs));
+        sort($macs);
         $db = self::$DB->link();
-        $lock = $db->prepare('SELECT GET_LOCK(:name, 5)');
-        $lock->execute([':name' => $name]);
-        $held = (int)$lock->fetchColumn();
-        $lock->closeCursor();
-        if ($held !== 1) {
-            throw new \RuntimeException(_('The MAC is being assigned. Retry in a moment.'), 409);
-        }
+        $held = [];
         try {
+            foreach ($macs as $mac) {
+                $name = 'fog_fw_mac.' . substr(hash('sha256', self::$DB->dbName() . ':' . $mac), 0, 40);
+                $lock = $db->prepare('SELECT GET_LOCK(:name, 5)');
+                $lock->execute([':name' => $name]);
+                $got = (int)$lock->fetchColumn();
+                $lock->closeCursor();
+                if ($got !== 1) {
+                    throw new \RuntimeException(_('The MAC is being assigned. Retry in a moment.'), 409);
+                }
+                $held[] = $name;
+            }
             return $work();
         } finally {
-            $release = $db->prepare('SELECT RELEASE_LOCK(:name)');
-            $release->execute([':name' => $name]);
-            $release->closeCursor();
+            foreach ($held as $name) {
+                $release = $db->prepare('SELECT RELEASE_LOCK(:name)');
+                $release->execute([':name' => $name]);
+                $release->closeCursor();
+            }
         }
+    }
+
+    /**
+     * Run a write that gives MACs to a regular host. The write is an upsert,
+     * so without this check it takes a MAC from its temporary host. Every
+     * hostMAC writer of the ORM comes through here.
+     *
+     * @param array    $macs  The MACs the write names.
+     * @param callable $write The write.
+     *
+     * @throws \RuntimeException 409 when a temporary host holds one of them.
+     *
+     * @return mixed What the write returns.
+     */
+    public static function withUnreservedMacs(array $macs, callable $write)
+    {
+        $macs = array_values(array_diff(array_map([self::class, 'macToLower'], $macs), ['']));
+        if (!$macs || self::_beforeMaintenanceColumn()) {
+            return $write();
+        }
+        return self::withMaintenanceMacLock($macs, static function () use ($macs, $write) {
+            if (self::hasReservedMacs($macs, true)) {
+                throw new \RuntimeException(_('The MAC is reserved for firmware maintenance.'), 409);
+            }
+            return $write();
+        });
     }
 
     /**
@@ -196,9 +235,8 @@ class Host extends FOGController
             ) {
                 return false;
             }
-            $states = array_map('intval', array_merge((array)TaskState::getQueuedStates(), [TaskState::getProgressState()]));
             $active = self::$DB->query(
-                'SELECT taskID FROM tasks WHERE taskHostID = :host AND taskStateID IN (' . implode(',', $states) . ') '
+                'SELECT taskID FROM tasks WHERE taskHostID = :host AND taskStateID IN (' . self::_liveTaskStates() . ') '
                 . 'LIMIT 1 FOR UPDATE',
                 [],
                 [':host' => $id]
@@ -210,6 +248,15 @@ class Host extends FOGController
             self::_removeMaintenance($id);
             return true;
         });
+    }
+
+    /** The states of a queued or running task, as an SQL list of integers. */
+    private static function _liveTaskStates(): string
+    {
+        return implode(',', array_map(
+            'intval',
+            array_merge((array)TaskState::getQueuedStates(), [TaskState::getProgressState()])
+        ));
     }
 
     /** Site administrators must release reservations before deleting the site. */
@@ -360,6 +407,8 @@ class Host extends FOGController
             }
             self::assertMacsAvailableForMaintenance($addresses);
             $host = new self();
+            // Set before the save, so the save reports no new host to webhooks.
+            $host->maintenanceOnly = true;
             $host->set('name', 'fw-' . bin2hex(random_bytes(6)));
             if (!$host->save()) {
                 throw new \RuntimeException(_('Failed to save the temporary maintenance host.'));
@@ -370,7 +419,6 @@ class Host extends FOGController
                 [],
                 [':site' => $site, ':host' => $hostID]
             );
-            $host->maintenanceOnly = true;
             // Reserve the boot MAC only. The native unique MAC key
             // arbitrates a concurrent reservation or regular registration.
             $wasQuiet = PDODB::$quietDuplicateKey;
@@ -426,7 +474,8 @@ class Host extends FOGController
     }
 
     /**
-     * Record site scope independently of the disposable host row.
+     * Record site scope independently of the disposable host row. The one
+     * writer of the firmware.maintenance.* audit rows.
      *
      * @param int      $hostID Maintenance host ID
      * @param int|null $site   Recorded site, if scoping is enabled
@@ -436,7 +485,7 @@ class Host extends FOGController
      *
      * @return void
      */
-    private static function recordMaintenance(
+    public static function recordMaintenance(
         int $hostID,
         ?int $site,
         string $actor,
@@ -456,7 +505,16 @@ class Host extends FOGController
     }
 
     /**
-     * Reap idle reservations. Hosts with tasks belong to the task lifecycle.
+     * Remove the temporary hosts that are over, and so release their MACs.
+     *
+     * A host with a queued or running task is never touched. The others end:
+     *  - no task: 24 hours after the reservation;
+     *  - a completed task, or a firmware report: 24 hours after the last task
+     *    ended. The report is stored on the host only, so the administrator
+     *    can read it until then, or release the host earlier. FOS can also
+     *    acknowledge a lost checkout for that time;
+     *  - a canceled, failed or unreported task and no report: at once, because
+     *    nothing is left to read.
      * One host that fails does not keep the others.
      *
      * @return void
@@ -471,28 +529,38 @@ class Host extends FOGController
             return;
         }
         $cutoff = self::niceDate(BootToken::NO_REPORT_AGE)->format('Y-m-d H:i:s');
+        // No task still holds the host: none is live, and none ended lately
+        // with a completion or a report to keep.
+        $over = 'hostMaintenanceOnly = 1 '
+            . 'AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.taskHostID = hosts.hostID '
+            . 'AND (t.taskStateID IN (' . self::_liveTaskStates() . ') '
+            . 'OR (COALESCE(t.taskStateChangedTime, t.taskCreateTime) >= :ended '
+            . 'AND (t.taskStateID = ' . (int)TaskState::getCompleteState()
+            . ' OR EXISTS (SELECT 1 FROM hostFirmware f WHERE f.hfHostID = hosts.hostID))))) '
+            . 'AND (hostCreateDate < :created OR EXISTS (SELECT 1 FROM tasks n WHERE n.taskHostID = hosts.hostID))';
+        $times = [':ended' => $cutoff, ':created' => $cutoff];
         $rows = self::$DB->query(
-            'SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostCreateDate < :cutoff '
-            . 'AND NOT EXISTS (SELECT 1 FROM tasks WHERE taskHostID = hostID) ORDER BY hostID LIMIT 100',
+            'SELECT hostID FROM hosts WHERE ' . $over . ' ORDER BY hostID LIMIT 100',
             [],
-            [':cutoff' => $cutoff]
+            $times
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $failed = [];
         foreach ((array)$rows as $row) {
             $id = (int)$row['hostID'];
             try {
-                self::$DB->transaction(static function () use ($id, $cutoff): void {
+                self::$DB->transaction(static function () use ($id, $over, $times): void {
+                    // Both locks in the order of releaseMaintenance(), then
+                    // the same test again: a state change waits for this.
+                    foreach (['SELECT hostID FROM hosts WHERE hostID', 'SELECT taskID FROM tasks WHERE taskHostID'] as $rows) {
+                        self::$DB->query($rows . ' = :host FOR UPDATE', [], [':host' => $id])
+                            ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                    }
                     $host = self::$DB->query(
-                        'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1 '
-                        . 'AND hostCreateDate < :cutoff FOR UPDATE',
+                        'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND ' . $over,
                         [],
-                        [':host' => $id, ':cutoff' => $cutoff]
+                        [':host' => $id] + $times
                     )->fetch(\PDO::FETCH_ASSOC)->get();
-                    if (!$host || self::$DB->query(
-                        'SELECT taskID FROM tasks WHERE taskHostID = :host LIMIT 1 FOR UPDATE',
-                        [],
-                        [':host' => $id]
-                    )->fetch()->get()) {
+                    if (!$host) {
                         return;
                     }
                     $site = $host['hostMaintenanceSiteID'];
@@ -1007,14 +1075,9 @@ class Host extends FOGController
      */
     public function save()
     {
-        if (!array_key_exists('mac', $this->data) || self::_beforeMaintenanceColumn()) {
-            return $this->_saveRegistered();
-        }
-        $mac = self::macToLower($this->get('mac'));
-        return self::withMaintenanceMacLock($mac, function () use ($mac) {
-            if (self::hasReservedMacs([$mac], true)) {
-                throw new \RuntimeException(_('The MAC is reserved for firmware maintenance.'), 409);
-            }
+        // The primary MAC is checked before the host row is written.
+        $macs = array_key_exists('mac', $this->data) ? [$this->get('mac')] : [];
+        return self::withUnreservedMacs($macs, function () {
             return $this->_saveRegistered();
         });
     }

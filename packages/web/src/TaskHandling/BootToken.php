@@ -236,8 +236,7 @@ class BootToken extends FOGBase
         string $raw,
         bool $checkedIn = false,
         bool $completed = false
-    ): ?Task
-    {
+    ): ?Task {
         if (!$host->isValid() || $host->get('pending') || !$host->isMaintenanceOnly()
             || !MaintenanceInventory::inServingSite($host)
         ) {
@@ -271,11 +270,13 @@ class BootToken extends FOGBase
         return $task;
     }
     /**
-     * Finds the newest hostless task for a token, a MAC and a state clause.
+     * Finds the newest task for a token, a MAC and a state clause: a hostless
+     * task, or with $hostID the read-only firmware task of that temporary
+     * host.
      *
      * The one place that normalizes the MACs, checks the token is 64 hex
-     * characters, binds the values and builds the SELECT, so taskFor() and
-     * completedTask() cannot drift. Only the state clause differs.
+     * characters, binds the values and builds the SELECT, so taskFor(),
+     * taskForMaintenance() and completedTask() cannot drift.
      *
      * @param array  $macs        the MACs the request names.
      * @param string $raw         the raw token FOS sent.
