@@ -49,11 +49,17 @@ class FdrSsh
     public function sftp_lstat($path)
     {
         // A host in $absent no longer holds the file ("Nothing to do").
-        return in_array($this->host, $this->absent, true) ? false : ['size' => 1];
+        return in_array($this->host, array_merge($this->absent, $this->dropped), true) ? false : ['size' => 1];
+    }
+    // The session of a host in $dropped is lost after the connect.
+    public $dropped = [];
+    public function isGone($path)
+    {
+        return in_array($this->host, $this->absent, true);
     }
     public function delete($path)
     {
-        if (in_array($this->host, $this->failDelete, true)) {
+        if (in_array($this->host, array_merge($this->failDelete, $this->dropped), true)) {
             return false;
         }
         $this->deleted[] = $this->host . ' ' . $path;
@@ -189,5 +195,14 @@ $t->check('(e) the row is complete', '4' === fdrState($pdo));
 $t->check('(e) the absent node loses its hash rows', [] === fdrNodes($pdo));
 $t->check('(e) nothing was deleted on the absent node', 1 === count($ssh->deleted));
 $ssh->absent = [];
+
+// (f) the session to node 1 drops after the connect: the file is still there.
+fdrSeed($pdo);
+$ssh->dropped = ['10.9.0.1'];
+$text = fdrRun($ssh, $log);
+$t->check('(f) a dropped session keeps the row queued', '1' === fdrState($pdo));
+$t->check('(f) the node keeps its hash rows', [1] === fdrNodes($pdo));
+$t->check('(f) the log does not say there is nothing to do', false === strpos($text, 'Nothing to do'));
+$ssh->dropped = [];
 
 $t->finish();

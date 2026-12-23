@@ -625,7 +625,8 @@ class ImageArchiveStore
             throw new \RuntimeException(_('Archive path refused') . ': ' . $this->_path([]));
         }
         $owner = $dir . '/' . self::OWNER;
-        $tmp = $owner . '.' . getmypid() . '.tmp';
+        // Not the process ID alone: two machines can have the same one here.
+        $tmp = $owner . '.' . getmypid() . '.' . bin2hex(random_bytes(4)) . '.tmp';
         if (is_link($tmp) || is_file($tmp)) {
             @unlink($tmp);
         }

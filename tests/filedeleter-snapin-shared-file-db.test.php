@@ -48,9 +48,9 @@ class FdSsh
     {
         return true;
     }
-    public function sftp_lstat($path)
+    public function isGone($path)
     {
-        return ['size' => 1];
+        return false;
     }
     public function delete($path)
     {

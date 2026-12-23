@@ -366,10 +366,11 @@ class FileDeleter extends FOGService
                         );
                         $unfinished = true;
                         continue;
-                    } elseif (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
-                        // lstat, not exists(): exists() follows a link, so a
-                        // dangling one read as absent and was never removed
-                        // (#2613).
+                    } elseif (self::$FOGSSH->isGone($deleteFile)) {
+                        // isGone(), not exists(): exists() follows a link, so
+                        // a dangling one read as absent and was never removed
+                        // (#2613). A dropped session is not "gone" either: the
+                        // delete below fails, and the row is retried (#3494).
                         self::outall(
                             sprintf(
                                 "%s: %s.\n\t - %s: %s.\n\t - %s.",
