@@ -45,6 +45,12 @@ eval(
     . '  public function __construct($id) { }'
     . '  public function isValid() { return true; }'
     . '  public function get($f) { return ["name" => "img7", "generation" => 3, "path" => "img7"][$f] ?? ""; }'
+    // The folders of other images it passes on (#3549).
+    . '  public static $throw = false;'
+    . '  public static function foldersInside($path, $id) {'
+    . '    if (self::$throw) { throw new \RuntimeException("images table is gone"); }'
+    . '    return "img7" === $path && 7 === $id ? [8 => ["name" => "in", "below" => "win11"]] : [];'
+    . '  }'
     . '}'
     . 'class ImageIntegrity { public static function isBeingCaptured($id) { return false; } }'
     . 'class ImageSource {'
@@ -69,7 +75,8 @@ eval(
     . '  public static function archiveWrites(array $ids) {'
     . '    return new class { public function manifests($id) { return new ImageManifestFileManager(); } };'
     . '  }'
-    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild) { if (self::$throw) { throw self::$throw; } self::$canBuild = $canBuild; return null; }'
+    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild, $isCurrent = null, $tick = false, $nodeName = "", array $nested = []) { if (self::$throw) { throw self::$throw; } self::$canBuild = $canBuild; self::$nested = $nested; return null; }'
+    . '  public static $nested = null;'
     . FogTestHarness::liftMethod($verify, '_verifyImage')
     . '}'
 );
@@ -108,6 +115,14 @@ $t->check('3b: the newest copy is not in place yet: its master does not', false 
 $t->check('4: no flag: the master of the primary group builds, as before', true === canBuildFor(1, 1));
 $t->check('4b: no flag: the master of another group does not', false === canBuildFor(2, 1));
 $t->check('5: an image path that is not valid never builds', false === canBuildFor(1, 1, null));
+canBuildFor(1, 1);
+$t->check('5b: the folders of other images in it are passed on (#3549)', ['win11'] === \FOGTest\Probe::$nested);
+\FOGTest\Image::$throw = true;
+$t->check(
+    '5c: they cannot be read: the image gets no result, and the log says why',
+    null === canBuildFor(1, 1) && false !== strpos(\FOGTest\Probe::$log, 'img7: images table is gone')
+);
+\FOGTest\Image::$throw = false;
 
 // An error on one image is logged and does not end the pass (#3469).
 \FOGTest\Probe::$throw = new \PDOException('Incorrect string value');

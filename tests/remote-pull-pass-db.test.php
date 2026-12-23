@@ -22,6 +22,8 @@
  *    about to move), then restores it and waits;
  *  - the sweep: staged files of an image that is pulling stay, those of an
  *    image nobody pulls go;
+ *  - the folder of another local image inside the pulled one stays as it is,
+ *    and the new local manifest does not name its files (#3549);
  *  - Image::save() refuses isEnabled = 1 while the link is moving and before
  *    the first pull ever finished (decision 7).
  *
@@ -615,6 +617,34 @@ $m = $meta();
 $t->check(
     'an older source sends an architecture id: it is skipped, and the keys it lacks leave the fields alone',
     null === $m['imageArchID'] && null === $m['imageSectorSize'] && '' === $m['imageSize'] && '2020-01-01 00:00:00' === $m['imageDateTime']
+);
+
+// ---------------------------------------------------------------------------
+// The folder of another local image inside the pulled one (#3549).
+// ---------------------------------------------------------------------------
+$pdo->exec(
+    'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`)'
+    . " VALUES (11, 'inner', 'win11/lab', 1, 1, 1)"
+);
+$restoreLocal();
+$clearStaging();
+$reset();
+mkdir($root . '/win11/lab');
+file_put_contents($root . '/win11/lab/i.img', 'INNER');
+file_put_contents($root . '/win11/extra.img', 'x');
+$world->generation = 2;
+$world->files = $gen2 + ['lab/i.img' => 'FROM-THE-SOURCE', 'lab/more.img' => 'M'];
+$log = $pass();
+$generation = (int)$imageRow()['imageGeneration'];
+$t->check(
+    'an inner local image: its file stays, the source\'s files of that folder are not written, and the extra file goes: ' . $log,
+    $gen2 + ['lab/i.img' => 'INNER'] === rpfLive($root . '/win11') && 'idle' === $link()['riState']
+);
+$t->check(
+    'an inner local image: the new local manifest names the files of this image only',
+    array_keys($gen2) === $pdo->query(
+        "SELECT imfPath FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = $generation ORDER BY imfPath"
+    )->fetchAll(\PDO::FETCH_COLUMN)
 );
 
 ImagePull::$fetcher = null;
