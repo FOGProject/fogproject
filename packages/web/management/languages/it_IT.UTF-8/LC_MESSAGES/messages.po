@@ -4590,6 +4590,10 @@ msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
 
 #, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
 msgid "Choose a group"
 msgstr "Immagini in un gruppo di archiviazione"
 

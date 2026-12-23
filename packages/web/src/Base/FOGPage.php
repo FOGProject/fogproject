@@ -3910,6 +3910,11 @@ abstract class FOGPage extends FOGBase
                 && ($_SESSION['tmp-kernel-file'] ?? '')
                 && ($_SESSION['dl-kernel-file'] ?? '')
             ) {
+                // Here too: the session holds the name before the first request
+                // is refused, so a later one could still use it (#3545).
+                if (self::isFogCode($_SESSION['dest-kernel-file'])) {
+                    throw new \Exception(_('Choose a file name that does not end in .php.'));
+                }
                 if ($msg == 'dl') {
                     $destFilename = $_SESSION['dest-kernel-file'];
                     if (preg_match('/\./', $destFilename)) {
@@ -4295,6 +4300,11 @@ abstract class FOGPage extends FOGBase
                 && ($_SESSION['tmp-initrd-file'] ?? '')
                 && ($_SESSION['dl-initrd-file'] ?? '')
             ) {
+                // Here too: the session holds the name before the first request
+                // is refused, so a later one could still use it (#3545).
+                if (self::isFogCode($_SESSION['dest-initrd-file'])) {
+                    throw new \Exception(_('Choose a file name that does not end in .php.'));
+                }
                 if ($msg == 'dl') {
                     self::_downloadBootFile(
                         $_SESSION['dl-initrd-file'],
@@ -8503,6 +8513,7 @@ abstract class FOGPage extends FOGBase
             return $none(_('the web server may not read this file'));
         }
         if (false !== stripos($err, 'no such attribute')
+            || false !== stripos($err, 'no data available')
             || 0 === $code
         ) {
             return $none(_('not recorded on this file'));
@@ -8921,6 +8932,19 @@ abstract class FOGPage extends FOGBase
         }
 
         return hash_file('sha256', $a) === hash_file('sha256', $b);
+    }
+    /**
+     * Is this one of FOG's own scripts in the boot directory (#3545)?
+     * boot.php answers every network boot, so the page never lists, deletes
+     * or overwrites one.
+     *
+     * @param string $name file name
+     *
+     * @return bool
+     */
+    protected static function isFogCode($name)
+    {
+        return 'php' === strtolower(pathinfo(trim((string)$name), PATHINFO_EXTENSION));
     }
     /**
      * Removes a boot file, and the record that described it.

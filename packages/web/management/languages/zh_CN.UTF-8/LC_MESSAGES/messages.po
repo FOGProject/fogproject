@@ -4625,6 +4625,10 @@ msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
 
 #, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "无法读取临时文件"
+
+#, fuzzy
 msgid "Choose a group"
 msgstr "主存储组"
 
