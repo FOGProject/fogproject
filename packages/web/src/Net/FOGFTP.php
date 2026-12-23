@@ -276,7 +276,10 @@ class FOGFTP
      *                         lftp options. The default keeps the listing of
      *                         images and snapins.
      *
-     * @return array
+     * @throws \RuntimeException The translated reason, when the folder or one
+     *                           below it is there and cannot be listed.
+     *
+     * @return array Empty when the folder is empty or not there yet.
      */
     public function listrecursive($path, $syncItem = false)
     {
@@ -290,27 +293,32 @@ class FOGFTP
      * @param string $root     The folder the listing started from, so a
      *                         sync item can test the path below it.
      *
+     * @throws \RuntimeException See listrecursive().
+     *
      * @return array
      */
     private function _listFrom($path, $syncItem, $root)
     {
         $lines = $this->rawlist($syncItem ? "-a $path" : $path);
-        $rawlist = join("\n", $lines);
+        if (!is_array($lines)) {
+            throw new \RuntimeException(
+                sprintf(_('The folder %s cannot be listed.'), $path)
+            );
+        }
+        // No line, or one, is also what a folder that cannot be read gives.
+        if (count($lines) < 2) {
+            $this->_readFolder($path);
+        }
         // A symlink line starts with l. Only a sync item reads it, to skip it.
-        // The type has its own class: a socket line starts with s, which is
-        // also the setgid bit (#3443).
-        $types = $syncItem ? 'dl\-' : 'd\-';
-        preg_match_all(
-            '/^([' . $types . '][rwxsStT+\-]{9})\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(.{12}) (.*)$/m',
-            $rawlist,
-            $matches,
-            PREG_SET_ORDER
-        );
+        $types = $syncItem ? ['d', 'l', '-'] : ['d', '-'];
         $result = [];
-        foreach ((array)$matches as $index => &$line) {
-            array_shift($line);
-            $name = $line[count($line ?: []) - 1];
-            $type = $line[0][0];
+        foreach ($lines as $line) {
+            $parts = self::_listParts($line);
+            if (null === $parts || !in_array($parts['type'], $types, true)) {
+                continue;
+            }
+            $name = $parts['name'];
+            $type = $parts['type'];
             $filepath = $path.'/'.$name;
             if ($syncItem) {
                 if ('l' === $type) {
@@ -335,6 +343,41 @@ class FOGFTP
             }
         }
         return $result;
+    }
+    /**
+     * The names in a folder, from `LIST -a`, and proof that it can be read.
+     *
+     * vsftpd answers 226 for a folder it cannot read, so the reply code does
+     * not tell. The lines do: a folder it can read has a `.` line, one it
+     * cannot read lists as its own line, and one that is not there lists
+     * nothing. A folder that cannot be entered can hide the name too, so
+     * for no line at all the folder above must not have the name.
+     *
+     * @param string $dir The folder.
+     *
+     * @throws \RuntimeException When it is there and cannot be listed.
+     *
+     * @return array Empty when the folder is not there.
+     */
+    private function _readFolder($dir)
+    {
+        $lines = $this->rawlist("-a $dir");
+        $names = is_array($lines)
+            ? array_map([self::class, '_listName'], $lines)
+            : null;
+        $base = substr((string)strrchr("/$dir", '/'), 1);
+        $failed = null === $names || [$base] === $names;
+        if ([] === $names && dirname($dir) !== $dir) {
+            $above = $this->_readFolder(dirname($dir));
+            $failed = in_array('.', $above, true)
+                && in_array($base, $above, true);
+        }
+        if ($failed) {
+            throw new \RuntimeException(
+                sprintf(_('The folder %s cannot be listed.'), $dir)
+            );
+        }
+        return $names;
     }
     /**
      * The real path of a folder on this server, or false (#2336).
@@ -549,28 +592,29 @@ class FOGFTP
      *
      * @param string $remote_file the file to get rawsize
      *
-     * @return float
+     * @return float|false False when a listing failed, so the size is unknown.
      */
     public function rawsize($remote_file)
     {
-        if (!$this->exists($remote_file)) {
+        $listing = $this->rawlist('-a ' . dirname($remote_file));
+        if (!is_array($listing)) {
+            return false;
+        }
+        if (!self::_inListing($remote_file, $listing)) {
             return 0;
         }
         $size = 0;
         $filelist = @ftp_rawlist($this->_link, $remote_file);
         if (!$filelist) {
             $filelist = @ftp_rawlist($this->_link, dirname($remote_file));
+            if (!is_array($filelist)) {
+                return false;
+            }
             $filename = basename($remote_file);
             $filelist = preg_grep("#$filename#", $filelist);
         }
         foreach ((array)$filelist as &$file) {
-            $fileinfo = preg_split(
-                '#\s+#',
-                $file,
-                null,
-                PREG_SPLIT_NO_EMPTY
-            );
-            $size += (float)$fileinfo[4];
+            $size += (float)(self::_listParts($file)['size'] ?? 0);
         }
         return $size;
     }
@@ -612,8 +656,19 @@ class FOGFTP
      */
     public function exists($path)
     {
+        return self::_inListing($path, $this->rawlist('-a ' . dirname($path)));
+    }
+    /**
+     * Whether a listing of its folder has a path.
+     *
+     * @param string      $path       The path to test.
+     * @param array|false $rawlisting What rawlist() gave for its folder.
+     *
+     * @return bool
+     */
+    private static function _inListing($path, $rawlisting)
+    {
         $tmppath = dirname($path);
-        $rawlisting = $this->rawlist("-a $tmppath");
         $dirlisting = [];
         foreach ((array)$rawlisting as &$file) {
             $name = self::_listName($file);
@@ -626,7 +681,7 @@ class FOGFTP
                 $name
             );
         }
-        return in_array($path, $dirlisting);
+        return in_array($path, $dirlisting, true);
     }
     /**
      * The file name from one LIST line.
@@ -642,11 +697,39 @@ class FOGFTP
      */
     private static function _listName($line)
     {
-        $chunk = preg_split('/\s+/', (string)$line, 9);
-        $name = (string)($chunk[8] ?? '');
-        if ('l' === substr((string)$chunk[0], 0, 1)) {
+        $parts = self::_listParts($line);
+        // The leading space of a name goes, as in the split.
+        $name = null === $parts
+            ? (string)(preg_split('/\s+/', (string)$line, 9)[8] ?? '')
+            : ltrim($parts['name']);
+        if ('l' === substr((string)$line, 0, 1)) {
             $name = explode(' -> ', $name, 2)[0];
         }
         return $name;
+    }
+    /**
+     * The type, the size and the name in one LIST line.
+     *
+     * An owner or a group name can have a space ("domain users"), so the
+     * fields are not counted from the left: the size is the number before the
+     * date, and the date starts with the month name. The second pattern reads
+     * a date that starts with a digit, with no space in the two names.
+     *
+     * @param string $line one line of a LIST reply
+     *
+     * @return array|null type (the first character), size, name
+     */
+    private static function _listParts($line)
+    {
+        $line = (string)$line;
+        foreach ([
+            '/^(\S)\S{9,}\s+\d+\s+\S.*?\s+(\d+)\s+[^\s\d].{11} (.*)$/',
+            '/^(\S)\S{9,}\s+\d+\s+\S+\s+\S+\s+(\d+)\s+.{12} (.*)$/'
+        ] as $pattern) {
+            if (preg_match($pattern, $line, $m)) {
+                return ['type' => $m[1], 'size' => $m[2], 'name' => $m[3]];
+            }
+        }
+        return null;
     }
 }

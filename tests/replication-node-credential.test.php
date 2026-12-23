@@ -242,6 +242,8 @@ class Svc
     public static function outall($s) { self::$out[] = $s; }
     public static function shortName($o) { return 'Snapin'; }
     public static function byteconvert($v) { return 0; }
+    // The local file is readable (#3475), so it has a hash.
+    public static function getHash($f) { return hash_file('sha256', $f); }
     public static function globrecursive($p, $f = 0) { return []; }
     // Merges for real: the method needs the local file to stay in the list.
     public static function fastmerge() { return array_merge(...func_get_args()); }

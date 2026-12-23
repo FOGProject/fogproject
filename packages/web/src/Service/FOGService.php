@@ -815,7 +815,8 @@ abstract class FOGService extends FOGBase
      * The files of a sync item or an image on this node, hidden files
      * included.
      *
-     * Regular files only. A symlink is never listed and never entered. For a
+     * Regular files only. A symlink is never listed and never entered, and
+     * one whose target cannot be read is logged for an image. For a
      * sync item, a path that SyncPath::isExcluded() names is left out, as the
      * lftp options leave it out. FOGFTP::listrecursive() with its sync flag
      * does the same on the target.
@@ -825,8 +826,7 @@ abstract class FOGService extends FOGBase
      * @param bool   $incomplete Set to true when a folder or an entry could
      *                           not be read, so the list can lack files that
      *                           are there. Never set to false here.
-     * @param bool   $every      True for an image: no name is left out, and
-     *                           what is not listed goes to $notFiles.
+     * @param bool   $every      True for an image: no name is left out.
      * @param array  $notFiles   Gets the absolute path of each symlink, and
      *                           of anything else that is no file and no
      *                           folder.
@@ -862,12 +862,24 @@ abstract class FOGService extends FOGBase
             }
             $full = "$dir/$name";
             $relName = $rel === '' ? $name : "$rel/$name";
-            if (!$every && (is_link($full) || SyncPath::isExcluded($relName))) {
+            if (!$every && SyncPath::isExcluded($relName)) {
+                continue;
+            }
+            if (!$every && is_link($full)) {
+                $notFiles[] = $full;
                 continue;
             }
             if (!file_exists($full)) {
                 // The folder names it and it cannot be read: a mount that
                 // does not answer looks like this. So does a symlink to it.
+                self::outall(
+                    ' | ' . sprintf(
+                        is_link($full)
+                            ? _('The target of the symlink %s cannot be read.')
+                            : _('Cannot read %s, so it is not listed.'),
+                        addcslashes($full, "\0..\37\177")
+                    )
+                );
                 $incomplete = true;
             }
             if (is_link($full)) {
@@ -908,8 +920,10 @@ abstract class FOGService extends FOGBase
         $deleteTargetOnlyFiles = true,
         array $pullNodeIDs = []
     ) {
+        // Compared as text. An array key would turn the name 1 into a number,
+        // and array_filter() without a test drops the name 0 (#3475).
         $unique = function ($item) {
-            return array_keys(array_flip(array_filter($item)));
+            return array_values(array_unique($item, SORT_STRING));
         };
         $itemType = $master ? 'group' : 'node';
         $groupID = $myStorageGroupID;
@@ -1661,7 +1675,20 @@ abstract class FOGService extends FOGBase
             // $StorageNode is a router row, not a StorageNode, so the static
             // resolver is used. The lftp call below dials the same port.
             $ftpPort = StorageNode::resolveFtpPort($StorageNode->ftpport ?? 0);
-            if (!self::$FOGFTP->connect('', $ftpPort)) {
+            $connected = self::$FOGFTP->connect('', $ftpPort);
+            // The cached login of a storage node can be older than the
+            // target's (#3481): read it again, once, and try once more.
+            if (!$connected && static::onStorageNodeInstall()
+                && self::$FOGFTP->lastFailure() === 'login'
+            ) {
+                $renewed = NodeCredsCache::renew((int)$StorageNode->id, time());
+                if (null !== $renewed) {
+                    $username = self::$FOGFTP->username = $renewed['user'];
+                    $password = self::$FOGFTP->password = $renewed['pass'];
+                    $connected = self::$FOGFTP->connect('', $ftpPort);
+                }
+            }
+            if (!$connected) {
                 // A refused login used to be reported as "Cannot connect",
                 // which points at the network when the cause is nearly always
                 // a stale password for this node. Each master keeps its own
@@ -1802,8 +1829,10 @@ abstract class FOGService extends FOGBase
             // What an image holds that is no file and no folder, relative to
             // the image. The target can have real files there.
             $notFiles = [];
-            // True when an image could not be read in full.
-            $imageIncomplete = false;
+            // True when the folder on this node could not be read in full.
+            $incomplete = false;
+            // The files the source has and cannot read, relative to the item.
+            $unreadable = [];
             // True when the item is one file (a snapin): its hash key has no
             // file part below the item.
             $singleFile = false;
@@ -1861,9 +1890,11 @@ abstract class FOGService extends FOGBase
                 // what the lftp options below exclude, so the compare and
                 // the transfer agree. The listing of an image on the target
                 // has no hidden name, so an image leaves them out here too.
-                $incomplete = false;
                 if ($isSyncItem) {
-                    $localfilescheck = self::syncLocalFiles($path, '', $incomplete);
+                    $localfilescheck = self::syncLocalFiles($path, '', $incomplete, false, $notFiles);
+                    foreach ($notFiles as $index => $entry) {
+                        $notFiles[$index] = substr($entry, strlen($path) + 1);
+                    }
                 } else {
                     // The target lists regular files only, so this list is
                     // the same (#3443). An image that could not be read in
@@ -1875,7 +1906,6 @@ abstract class FOGService extends FOGBase
                         self::syncLocalFiles($path, '', $incomplete, true, $notFiles),
                         $shown
                     );
-                    $imageIncomplete = $incomplete;
                     // vsftpd has no command that makes a symlink, so lftp
                     // never copies one: it is no missing file.
                     $notFiles = array_filter($notFiles, $shown);
@@ -1904,10 +1934,26 @@ abstract class FOGService extends FOGBase
                     );
                     continue;
                 }
-                $remotefilescheck = self::$FOGFTP->listrecursive(
-                    $remItem,
-                    $isSyncItem
-                );
+                try {
+                    $remotefilescheck = self::$FOGFTP->listrecursive(
+                        $remItem,
+                        $isSyncItem
+                    );
+                } catch (\RuntimeException $e) {
+                    // Not known is not "not there" (#3475): nothing is
+                    // deleted and nothing is sent.
+                    $reason = addcslashes($e->getMessage(), "\0..\37\177");
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: nothing is deleted or copied on %2$s in this pass: %3$s'),
+                            $shownName,
+                            $nodename,
+                            $reason
+                        )
+                    );
+                    $recordState($StorageNode->id, 'failed', $reason);
+                    continue;
+                }
                 // A sync folder with no file at all is what a missing mount
                 // looks like, so it never empties a target, whatever the
                 // item's delete option says.
@@ -1963,6 +2009,23 @@ abstract class FOGService extends FOGBase
                 }
                 return false;
             };
+            // Whether the source cannot read a file: its hash is empty. Such
+            // a file is skipped, and its copy on the target stays (#3475).
+            $skipUnreadable = function ($filename, $localhash) use (&$unreadable, $shownName, $nodename) {
+                if ('' !== $localhash) {
+                    return false;
+                }
+                $unreadable[] = $filename;
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is'),
+                        $shownName,
+                        addcslashes($filename, "\0..\37\177"),
+                        $nodename
+                    )
+                );
+                return true;
+            };
             $testavail = -1;
             $testavail = array_filter(
                 self::$FOGURLRequests->isAvailable($ip, 1, 80, 'tcp')
@@ -1989,8 +2052,8 @@ abstract class FOGService extends FOGBase
                 // compared. The file stays, and the log says so. Reset for
                 // every file, so a size mismatch never reads the last file's.
                 $unconfirmed = false;
-                $lindex = array_search($filename, $localfilescheck);
-                $rindex = array_search($filename, $remotefilescheck);
+                $lindex = array_search($filename, $localfilescheck, true);
+                $rindex = array_search($filename, $remotefilescheck, true);
                 $localfilename = sprintf('%s/%s', $path, $filename);
                 $remotefilename = sprintf('%s/%s', $remItem, $filename);
                 // The key of the target's hash row. FileHashCache owns the
@@ -2001,6 +2064,9 @@ abstract class FOGService extends FOGBase
                     : FileHashCache::remoteKey($removeDir, $myFile, $filename);
                 if (!is_int($rindex)) {
                     $allsynced = false;
+                    if ($skipUnreadable($filename, self::getHash($localfilename))) {
+                        continue;
+                    }
                     $transfer = true;
                     self::outall(
                         '  # '
@@ -2120,7 +2186,12 @@ abstract class FOGService extends FOGBase
                 if (is_null($remotesize)) {
                     $remotesize = self::$FOGFTP->size($remotefilename);
                 }
-                if ($localsize == $remotesize) {
+                // The hash of this file, once the compare has read it.
+                $localhash = null;
+                if (false === $remotesize) {
+                    // The listing failed, so there is no size to compare.
+                    $unconfirmed = true;
+                } elseif ($localsize == $remotesize) {
                     // #2429: compare the whole file, not only its first and
                     // last 10 MiB. The master's own service-side cache gives
                     // the full sha256 of the local file. The target's row is
@@ -2262,6 +2333,17 @@ abstract class FOGService extends FOGBase
                         . ' != '
                         . $remotesize;
                 }
+                if (!$filesequal
+                    && $skipUnreadable(
+                        $filename,
+                        null === $localhash || $fresh
+                            ? self::getHash($localfilename)
+                            : $localhash
+                    )
+                ) {
+                    $allsynced = false;
+                    continue;
+                }
                 if ($unconfirmed) {
                     // Do not claim the file is equal, and do not copy it
                     // again: the size matches and the compared part matches.
@@ -2316,10 +2398,14 @@ abstract class FOGService extends FOGBase
                 unset($filename);
             }
             $unconfirmedText = $keepReason;
-            if ('' !== $keepReason || $imageIncomplete || [] !== $notFiles) {
+            if ($incomplete || (!$isSyncItem && [] !== $notFiles)) {
                 // What could not be read is not compared, and what is behind
-                // a symlink is not on the target.
+                // a symlink of an image is not on the target. A sync item
+                // never copies a symlink, so one does not hold it back.
                 $allsynced = false;
+            }
+            if ($incomplete && '' === $keepReason) {
+                $unconfirmedText = _('A part of the folder on this node could not be read');
             }
             if ($unconfirmedCount > 0) {
                 $unconfirmedText = sprintf(
@@ -2333,6 +2419,17 @@ abstract class FOGService extends FOGBase
                 );
                 self::outall(
                     ' | ' . $shownName . ': ' . $unconfirmedText
+                );
+            }
+            if ([] !== $unreadable) {
+                $unconfirmedText = sprintf(
+                    ngettext(
+                        '%1$d file on this node could not be read, so it is not copied to %2$s',
+                        '%1$d files on this node could not be read, so they are not copied to %2$s',
+                        count($unreadable)
+                    ),
+                    count($unreadable),
+                    $nodename
                 );
             }
             if (!$transfer) {
@@ -2376,8 +2473,9 @@ abstract class FOGService extends FOGBase
                     }
                 } else {
                     // Only an unconfirmed file or a source that could not be
-                    // read in full gets here with no transfer: the sizes
-                    // match and the full hash, or the list, is not complete.
+                    // read in full gets here with no transfer: a file could
+                    // not be read, or the sizes match and the full hash, or
+                    // the list, is not complete.
                     $recordState(
                         $StorageNode->id,
                         'pending',
@@ -2445,6 +2543,21 @@ abstract class FOGService extends FOGBase
                 // The --exclude is SyncPath::EXCLUDED_REGEX, which the
                 // listings of a sync item skip too.
                 $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
+                // lftp removes a target file that is larger than the source
+                // file before it opens the source (#3475). So it gets the
+                // whole name of each file the source cannot read, as an
+                // escaped regex. A control character is refused by
+                // _lftpQuote() and a byte that is not ASCII is no text in
+                // the C locale lftp runs in, so each one matches any byte.
+                foreach ($unreadable as $entry) {
+                    $script .= '--exclude ' . self::_lftpQuote(
+                        '^' . preg_replace(
+                            ['/[.\[\](){}*+?|^$\\\\]/', '/[\x00-\x1F\x7F-\xFF]/'],
+                            ['\\\\$0', '.'],
+                            $entry
+                        ) . '$'
+                    ) . ' ';
+                }
                 // A sync item or a snapin never copies a symlink. The master's
                 // ssl/CA holds links into /opt/fog/pki. A sync item also
                 // leaves out a key file. The options are fixed text, never

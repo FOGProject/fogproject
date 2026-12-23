@@ -102,7 +102,9 @@ final class ReplicateItemsHarness
             'hasSymlinkIn',
             '_symlinkBelow',
             '_probeList',
+            '_readFolder',
             '_listName',
+            '_listParts',
         ] as $method) {
             $ftpBody .= FogTestHarness::liftMethod($ftp, $method);
         }
@@ -277,6 +279,11 @@ final class ReplicateItemsHarness
             // A node with no cached login reads the node row.
             . "class NodeCredsCache {\n"
             . "    public static function target(int \$id) { return null; }\n"
+            // The login a second read gives (#3481): node id => user and
+            // pass. The real renew() runs in tests/node-creds-cache.test.php.
+            . "    public static \$renewed = [];\n"
+            . "    public static \$asked = [];\n"
+            . "    public static function renew(int \$id, int \$now) { self::\$asked[] = \$id; return self::\$renewed[\$id] ?? null; }\n"
             . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"

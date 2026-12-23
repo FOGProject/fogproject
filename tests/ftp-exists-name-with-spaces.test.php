@@ -64,6 +64,20 @@ foreach ($cases as $path => $want) {
     }
 }
 
+// An owner and a group name can have a space too (#3475).
+eval('namespace FOG\Net; function ftp_rawlist($link, $path) { return $GLOBALS["ftp"]->listing; }');
+$ftp->listing = ['-rwxrwxrwx    1 domain admins domain users 434290695 Nov 30  2022 7450 AIO.CAB'];
+if (!$ftp->exists("$dir/7450 AIO.CAB") || (float)434290695 !== $ftp->rawsize("$dir/7450 AIO.CAB")) {
+    fwrite(STDERR, "FAIL: a group name with a space hides the file or its size\n");
+    $fail = true;
+}
+// A listing that failed is not a file of 0 bytes.
+$ftp->listing = false;
+if (false !== $ftp->rawsize("$dir/Video.zip")) {
+    fwrite(STDERR, "FAIL: rawsize() of a listing that failed is a number\n");
+    $fail = true;
+}
+
 if ($fail) {
     exit(1);
 }

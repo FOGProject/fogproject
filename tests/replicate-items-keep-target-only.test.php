@@ -42,12 +42,15 @@ $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
     . FogTestHarness::liftMethod($service, 'runAsRefusal')
     . FogTestHarness::liftMethod($base, 'fastmerge')
     . FogTestHarness::liftMethod($base, 'getFilesize')
+    . FogTestHarness::liftMethod($base, 'getHash')
     . FogTestHarness::liftMethod($base, 'urlHost')
     . FogTestHarness::liftMethod($base, 'byteconvert');
 $ftpBody = str_replace(
     'FOGCore::',
     'Svc::',
     FogTestHarness::liftMethod($ftp, 'listrecursive') . FogTestHarness::liftMethod($ftp, '_listFrom')
+    . FogTestHarness::liftMethod($ftp, '_readFolder') . FogTestHarness::liftMethod($ftp, '_listName')
+    . FogTestHarness::liftMethod($ftp, '_listParts')
 );
 
 // replicateItems() compares whole-file hashes through FileHashCache (#2429).
