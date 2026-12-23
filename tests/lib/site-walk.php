@@ -370,6 +370,11 @@ function siteWalkChild()
             $obj->setAccessible(true);
             $obj->setValue($page, new StorageNode($request['storagenode']));
         }
+        if (isset($request['storagegroup'])) {
+            $obj = new \ReflectionProperty($class, 'obj');
+            $obj->setAccessible(true);
+            $obj->setValue($page, new \FOG\Items\StorageGroup($request['storagegroup']));
+        }
         $method = new \ReflectionMethod($class, $request['method']);
         $method->setAccessible(true);
         $answer = $method->invoke($page, ...($request['args'] ?? []));

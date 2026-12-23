@@ -234,10 +234,41 @@ foreach ([
 ] as list($script, $path, $want)) {
     $t->check("the boot redirect lets it through: $script $path", $want === FOG\Db\DatabaseManager::isPluginRoute($script, $path));
 }
+// Apache with php-fpm gives the path before the rewrite as SCRIPT_NAME.
+$webroot = (string)tempnam(sys_get_temp_dir(), 'fog-entry-');
+unlink($webroot);
+mkdir($webroot . '/api', 0700, true);
+file_put_contents(
+    $webroot . '/api/index.php',
+    "<?php\nrequire " . var_export(__DIR__ . '/lib/fog-test-harness.php', true) . ";\n"
+    . "FogTestHarness::boot('entry-script');\n"
+    . "echo 'name=', \$_SERVER['SCRIPT_NAME'], ' route=', (int)FOG\\Db\\DatabaseManager::isPluginRoute("
+    . "FOG\\Db\\DatabaseManager::entryScript(), \$_SERVER['SCRIPT_NAME']);\nFogTestHarness::verdict(0);\n"
+);
+$proc = proc_open(
+    ['php-cgi', '-q'],
+    [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+    $pipes,
+    null,
+    [
+        'PATH' => (string)getenv('PATH'), 'REDIRECT_STATUS' => '200', 'REQUEST_METHOD' => 'GET',
+        'SCRIPT_FILENAME' => $webroot . '/api/index.php', 'SCRIPT_NAME' => '/fog/ext/oidc/start',
+        'REQUEST_URI' => '/fog/ext/oidc/start?provider=1',
+    ]
+);
+$said = (string)stream_get_contents($pipes[1]);
+proc_close($proc);
+unlink($webroot . '/api/index.php');
+rmdir($webroot . '/api');
+rmdir($webroot);
+$t->check(
+    'the router is known by its file when SCRIPT_NAME is the plugin path [' . substr($said, -200) . ']',
+    false !== strpos($said, 'name=/fog/ext/oidc/start route=1')
+);
 $source = (string)file_get_contents(__DIR__ . '/../packages/web/src/Db/DatabaseManager.php');
 $t->check(
     'and the redirect asks that rule, only with a database that answers',
-    1 === preg_match('/\$isPluginRoute = self::isPluginRoute\(.*\)\s+&& self::\$mySchema > 0;/', $source)
+    1 === preg_match('/\$isPluginRoute = self::isPluginRoute\(self::entryScript\(\), .*\)\s+&& self::\$mySchema > 0;/', $source)
         && 1 === preg_match('/&& !\$isPluginRoute\s+\) \{/', $source)
 );
 

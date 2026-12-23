@@ -2396,7 +2396,11 @@ trait FOGPageRender
                 'site',
                 'name',
                 // An empty filter means every site, so 0 stands for none.
-                null === $mine ? '' : (Site::manageable($mine) ?: [0])
+                null === $mine ? '' : (Site::manageable($mine) ?: [0]),
+                false,
+                'id',
+                '',
+                count((array)$mine) > 1 ? 'required' : ''
             )
         ];
     }

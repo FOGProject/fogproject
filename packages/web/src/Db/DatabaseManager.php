@@ -236,7 +236,7 @@ class DatabaseManager extends FOGCore
          * loaded yet, so this lets every plugin route through to the router.
          * Route then answers 503 for one that is not declared public.
          */
-        $isPluginRoute = self::isPluginRoute(self::$scriptname, (string)$requripath)
+        $isPluginRoute = self::isPluginRoute(self::entryScript(), (string)$requripath)
             && self::$mySchema > 0;
         if (!in_array($filename, $okayFiles)
             && !$isLoginPost
@@ -283,12 +283,24 @@ class DatabaseManager extends FOGCore
         return new self;
     }
     /**
+     * The file that PHP runs for this request.
+     *
+     * Not SCRIPT_NAME: Apache with php-fpm puts the path before the rewrite
+     * there (/fog/ext/oidc/start), so it does not name the router (#3547).
+     *
+     * @return string
+     */
+    public static function entryScript(): string
+    {
+        return (string)(get_included_files()[0] ?? '');
+    }
+    /**
      * Is this a request to the API router for a plugin's route?
      *
      * Only through api/index.php: another script runs none of the router's
      * tests, whatever its path holds.
      *
-     * @param string $script the script that serves the request
+     * @param string $script the file that serves the request
      * @param string $path   the request path, without the query
      *
      * @return bool

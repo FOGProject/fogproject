@@ -8903,7 +8903,7 @@ abstract class FOGPage extends FOGBase
     protected static function isFogBootAsset($name)
     {
         return 1 === preg_match(
-            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark)?\.png|wimboot|mt86plus_i586)$/i',
+            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark)?\.png|wimboot|memdisk|mt86plus_i586)$/i',
             trim((string)$name)
         );
     }

@@ -481,6 +481,8 @@ foreach (['admin' => true, 'nosites' => false, 'member' => true, 'role' => true,
     $t->check("$who: the hidden slots have no id" . $tail($got), !$bound || 2 === substr_count($got['body'], '"id":0,'));
     $got = $run($who, $page(StorageNodeManagement::class, 'getOverview', ['cgi' => true, 'storagenode' => 1]));
     $t->check("$who: the queued number of the node counts every slot" . $tail($got), 5 === (json_decode($got['body'], true)['queued'] ?? null));
+    $got = $run($who, $page(DashboardPage::class, 'clientcount', ['cgi' => true, 'storagegroup' => 1]));
+    $t->check("$who: the dashboard counts the slots of every site" . $tail($got), 2 === (json_decode($got['body'], true)['ActivityQueued'] ?? null));
 }
 
 // --- 5. A REST write on a multicast session ---------------------------------
