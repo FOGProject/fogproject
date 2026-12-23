@@ -364,12 +364,13 @@ what happened (a task log, a node failure) can name an object that is gone, so
 its ids are not checked.
 
 **Rows that name no host.** A site, a multicast session and a history row have
-no owner in a column, so v1 lists all of them. v2 shows a caller who is limited
+no owner in a column. v2 shows a caller who is limited
 to sites only these:
 
 - A site the caller reaches.
-- A session with at least one host in the caller's sites. A write still needs
-  every host in it. A session with no host is not shown.
+- A session as v1 shows it (`MulticastSession::scopeWhere()`, #3414): every host
+  in it is in the caller's sites, or it has no host and is for the caller's site
+  or for every site.
 - A history row about a host, group, user, user group, task or site the caller
   may see. A row about anything else, or about an object that is gone, is not
   shown.

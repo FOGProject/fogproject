@@ -24,8 +24,8 @@ use FOG\Webhook\Endpoints;
  * Which rows a caller may see, where RouteQuery::_ownerScopeWhere() does not
  * say it.
  *
- * That method reads the owner of a row from its columns. `site`,
- * `multicastsession` and `history` have no such column, so v1 lists every row.
+ * v1 lists every `site`. A `multicastsession` follows the v1 rule. A `history`
+ * row must also name a subject that has a site.
  * A webhook belongs to a user and an image row to an image, which v1 checks in
  * the fixed routes of each. An agent enrollment names a host that v1 does not
  * check in its list. One SQL fragment decides for a list, its total, a
