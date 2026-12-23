@@ -428,7 +428,7 @@ $failed = [
         ]),
         'The folder /images/drivers/win10 cannot be listed.',
     ],
-    // _listName() drops a leading space, so ` x` and `x` are one key.
+    // _probeList() drops a leading space, so ` x` and `x` are one key.
     'two names that differ by a leading space' => [
         array_merge($good, [
             '/images/drivers/win10' => [['x', 'd', 4096], [' x', 'd', 4096]],

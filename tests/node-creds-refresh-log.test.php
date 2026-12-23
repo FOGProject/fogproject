@@ -60,7 +60,7 @@ openssl_pkey_export(
     $pem
 );
 file_put_contents($tmp . '/identity.key', $pem);
-$main = new ArrayObject(['posts' => 0, 'pass' => 'new']);
+$main = new \ArrayObject(['posts' => 0, 'pass' => 'new']);
 $client = new \FOG\Service\NodeReportClient(
     [],
     [

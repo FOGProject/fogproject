@@ -508,12 +508,12 @@ class FOGFTP
         $lines = $this->rawlist("-a $dir");
         $entries = [];
         foreach (is_array($lines) ? $lines : [] as $line) {
-            $name = self::_listName($line);
+            $name = ltrim(self::_listName($line));
             // A name seen twice in one listing is refused, not merged. A file
             // whose name holds a newline can forge a second line, for example
             // a `d` line for the name of a real symlink, and a later line must
-            // never hide an earlier `l`. A leading space, which _listName()
-            // drops, collides the same way.
+            // never hide an earlier `l`. A leading space, which is dropped
+            // here, collides the same way.
             if (array_key_exists($name, $entries)) {
                 throw new \RuntimeException(
                     sprintf(_('The folder %s cannot be listed.'), $dir)
