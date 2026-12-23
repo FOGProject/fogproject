@@ -2019,14 +2019,7 @@ class MulticastSession extends FOGController
             $find,
             'taskID'
         );
-        (new TaskManager())->update(
-            ['id' => $taskIDs],
-            '',
-            [
-                'stateID' => self::getCancelledState(),
-                'stateChangedTime' => self::niceDate()->format('Y-m-d H:i:s')
-            ]
-        );
+        (new TaskManager())->cancelTaskRows($taskIDs);
         Route::deletemass(
             'multicastsessionassociation',
             ['msID' => $this->get('id')]
@@ -2111,16 +2104,7 @@ class MulticastSession extends FOGController
                     ]
                 );
             }
-            if (count($neverStarted)) {
-                (new TaskManager())->update(
-                    ['id' => $neverStarted],
-                    '',
-                    [
-                        'stateID' => self::getCancelledState(),
-                        'stateChangedTime' => $now
-                    ]
-                );
-            }
+            (new TaskManager())->cancelTaskRows($neverStarted);
         }
         $find = ['msID' => $this->get('id')];
         if (count($awaiting)) {

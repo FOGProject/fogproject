@@ -22,7 +22,8 @@
  *
  *   Task::cancel()         DRIVEN. It is reachable with a stub task, so what is
  *                          asserted is the INSERT that comes out.
- *   TaskManager::cancel()  SOURCE. It is a bulk UPDATE whose correctness is an
+ *   TaskManager::cancel()  SOURCE. Its cancelTaskRows() (#3406) is a bulk
+ *                          UPDATE whose correctness is an
  *                          ORDERING -- the ids have to be collected before the
  *                          update, because the WHERE selects on the states
  *                          being canceled out of and matches nothing after.
@@ -358,10 +359,23 @@ if (preg_match(
     $bulkBody = $m[0];
 }
 
-if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)) {
+// The write itself is cancelTaskRows() (#3406). It enumerates the live ids
+// among the ones cancel() was given.
+$rowsBody = '';
+if (preg_match(
+    '#public function cancelTaskRows\(.*?\n    \}\n#s',
+    $manager,
+    $m
+)) {
+    $rowsBody = $m[0];
+}
+
+if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
+    && $t->check('TaskManager::cancelTaskRows() is found', '' !== $rowsBody)
+) {
     $t->check(
-        'TaskManager::cancel() records the state',
-        false !== strpos($bulkBody, 'TaskLog::recordStates(')
+        'the cancel records the state',
+        false !== strpos($rowsBody, 'TaskLog::recordStates(')
     );
 
     // The bulk path must stay bulk. Rebuilding a Task per id to write its row
@@ -370,28 +384,41 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)) {
     // once, which is what recordStates() exists to avoid.
     $t->check(
         'it does not rebuild a Task per canceled id',
-        false === strpos($bulkBody, 'TaskLog::recordState(new Task')
+        false === strpos($bulkBody . $rowsBody, 'TaskLog::recordState(new Task')
     );
 
     // The ids of the tasks being canceled have to be read while the WHERE
     // still matches them. Positions, because this is the whole correctness
-    // argument: getIds -> update -> recordStates, in that order.
+    // argument: select -> update -> recordStates, in that order, all in
+    // cancelTaskRows(). The select is plain SQL, so no site scope drops a
+    // hostless task.
     //
     // Anchored on the ids reaching recordStates() rather than on a variable
-    // spelling, so renaming a local does not fail this file. It cannot anchor
-    // on Route::getIds('task', ...) alone: the method already collects hostIDs
-    // that way BEFORE the update, so a looser match would satisfy the ordering
-    // below without the task ids being collected at all.
-    $recordAt = strpos($bulkBody, 'TaskLog::recordStates(');
+    // spelling, so renaming a local does not fail this file.
+    $recordAt = strpos($rowsBody, 'TaskLog::recordStates(');
     $idsVar = '';
-    if (preg_match('#TaskLog::recordStates\(\s*(\$\w+)#', $bulkBody, $m)) {
+    if (preg_match('#TaskLog::recordStates\(\s*(\$\w+)#', $rowsBody, $m)) {
         $idsVar = $m[1];
     }
-    $idsAt = ('' === $idsVar)
-        ? false
-        : strpos($bulkBody, $idsVar . ' = Route::getIds(');
-    $updateAt = strpos($bulkBody, '$this->update(');
+    $idsAt = false;
+    if ('' !== $idsVar && preg_match(
+        '#\$rows = self::\$DB->query\(\s*'
+        . '.SELECT `taskID`, `taskHostID` FROM `tasks`.'
+        . '.{0,300}?`taskStateID` IN .{0,300}?'
+        . preg_quote($idsVar, '#')
+        . ' = self::positiveIntIds\(array_column\(\(array\)\$rows, .taskID.\)\);#s',
+        $rowsBody,
+        $m,
+        PREG_OFFSET_CAPTURE
+    )) {
+        $idsAt = $m[0][1];
+    }
+    $updateAt = strpos($rowsBody, '$this->update(');
 
+    $t->check(
+        'cancel() hands its tasks to cancelTaskRows()',
+        false !== strpos($bulkBody, '$this->cancelTaskRows($taskids')
+    );
     $t->check(
         'it records the ids it enumerated, not a fresh query',
         '' !== $idsVar
@@ -414,8 +441,9 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)) {
         'it records only if the update succeeded',
         (bool)preg_match(
             '#(\$\w+)\s*=\s*(?:\$this->update|Outbox::transitionMany)\('
-            . '.*?if\s*\(\s*\1\s*\)#s',
-            $bulkBody
+            . '.*?if\s*\(\s*!\1\s*\)\s*\{\s*return;\s*\}'
+            . '.*?TaskLog::recordStates\(#s',
+            $rowsBody
         )
     );
 }

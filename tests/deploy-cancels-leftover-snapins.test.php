@@ -245,6 +245,24 @@ $db->responder = function ($sql, $params) use ($fixture, $leftoverRows, &$insert
         // ImageSource::activeCapture() (#2961): no other capture of the image.
         return [];
     }
+    // TaskManager::cancelTaskRows() reads the live rows of the ids it was
+    // given with plain SQL, whichever pool a task is in.
+    if (preg_match(
+        '/^SELECT `taskID`, `taskHostID` FROM `tasks` WHERE `taskID` IN \(([\d,]+)\)'
+        . ' AND `taskStateID` IN \(([\d,]+)\)$/',
+        $sql,
+        $q
+    )) {
+        $ids = array_map('intval', explode(',', $q[1]));
+        $states = array_map('intval', explode(',', $q[2]));
+        return array_values(array_filter(
+            array_merge($GLOBALS['activeTasks'], $GLOBALS['snapinTaskRows']),
+            function ($r) use ($ids, $states) {
+                return in_array((int)$r['taskID'], $ids, true)
+                    && in_array((int)$r['taskStateID'], $states, true);
+            }
+        ));
+    }
     if ('tasks' === $table) {
         // Active tasks come from two pools. A query for the snapin task
         // types (12, 13) gets the snapin pool; everything else -- the init

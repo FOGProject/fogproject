@@ -55,16 +55,7 @@ class MulticastSessionManager extends FOGManagerController
         /**
          * Set tasks to canceled as the main session was canceled.
          */
-        (new TaskManager())
-            ->update(
-                ['id' => $taskIDs],
-                '',
-                [
-                    'stateID' => $canceled,
-                    'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
-                    'stateChangedTime' => self::niceDate()->format('Y-m-d H:i:s')
-                ]
-            );
+        (new TaskManager())->cancelTaskRows($taskIDs);
         /*
          * Set our canceled state
          */

@@ -119,18 +119,7 @@ class SnapinTaskManager extends FOGManagerController
         /**
          * Cancel tasks if they are snapin only tasks
          */
-        if (count($hostTasksToCancel ?: []) > 0) {
-            (new TaskManager())
-                ->update(
-                    ['id' => (array)$hostTasksToCancel],
-                    '',
-                    [
-                        'stateID' => $canceled,
-                        'stateChangedTime' => self::niceDate()
-                            ->format('Y-m-d H:i:s')
-                    ]
-                );
-        }
+        (new TaskManager())->cancelTaskRows($hostTasksToCancel);
         return true;
     }
 }
