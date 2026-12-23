@@ -3750,11 +3750,12 @@ class IpxeBootMenu extends BootMenuBase
             )
             && $this->_servesHost($MultiSess)
         ) {
+            $this->_endPinRow(Audit::DENIED, 'the session belongs to another site');
             $this->_say(
                 'sessothersite',
                 ['echo That session belongs to another site.']
             );
-            return;
+            return false;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
             $h_Image = 0;
