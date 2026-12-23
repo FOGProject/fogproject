@@ -1,0 +1,375 @@
+<?php
+/**
+ * A button that posts to its own sub shows only to a user whom that post
+ * accepts: Delete on an edit page, Create New on an association tab, the FOS
+ * secret buttons, Add rule, Request PIN and the pending host and MAC lists.
+ * The controls that a page draws once, and the data attributes that tell a
+ * script which row controls to draw, are in the table at the end. The scripts
+ * themselves are in row-controls-need-permission.test.sh.
+ *
+ * Usage: php tests/named-action-buttons-need-permission.test.php
+ * Exit status 0 = pass, 1 = fail.
+ */
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGPage;
+use FOG\Items\Image;
+use FOG\Items\User;
+
+require_once __DIR__ . '/lib/fog-test-harness.php';
+
+FogTestHarness::boot('named-action-buttons-need-permission');
+$db = FogTestHarness::fakeDb();
+
+$user = (new User())->set('id', 3)->set('name', 'viewer');
+foreach (['FOGBase', 'Authorization'] as $class) {
+    FogTestHarness::setStatic($class, 'FOGUser', $user);
+}
+FogTestHarness::setStatic('Authorization', '_taskTypes', [1 => 'Deploy']);
+
+$as = static function ($node, $sub, array $perms) {
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
+    $GLOBALS['node'] = $node;
+    $GLOBALS['sub'] = $sub;
+};
+$page = static function ($class, $method) {
+    $page = (new \ReflectionClass('FOG\\Pages\\' . $class))
+        ->newInstanceWithoutConstructor();
+    $obj = new \ReflectionProperty(FOGPage::class, 'obj');
+    $obj->setAccessible(true);
+    $obj->setValue($page, (new Image())->set('id', 7));
+    ob_start();
+    $page->$method();
+    return ob_get_clean();
+};
+$has = static function ($html, $id) {
+    return false !== strpos($html, "id=\"$id\"");
+};
+
+$t = new FogChecks();
+
+// Delete on an edit page takes the delete right, not the edit right.
+foreach (['image', 'storagenode', 'host'] as $node) {
+    foreach (
+        [
+            'view and edit' => [["$node.view", "$node.edit"], true],
+            'view and delete' => [["$node.view", "$node.delete"], false],
+            'full access' => [['*'], false]
+        ] as $label => list($perms, $hidden)
+    ) {
+        $as($node, 'edit', $perms);
+        $html = FOGPage::makeButton('general-delete', 'x', 'btn');
+        $t->check(
+            "$node, $label: Delete",
+            $hidden === (false !== strpos($html, 'd-none'))
+        );
+    }
+}
+
+// Create New X also needs the edit of the page that holds the tab.
+foreach (
+    [
+        'create only' => [['host.view', 'group.create'], false],
+        'edit only' => [['host.view', 'host.edit'], false],
+        'edit and create' => [['host.view', 'host.edit', 'group.create'], true]
+    ] as $label => list($perms, $shown)
+) {
+    $as('host', 'edit', $perms);
+    $buttons = '';
+    $modal = FOGPage::renderAssocCreate('host-group', 'group', $buttons, 7);
+    $t->check("Create New, $label: button", $shown === $has($buttons, 'host-group-create'));
+    $t->check("Create New, $label: modal", $shown === ('' !== $modal));
+}
+
+// FOS secrets: Add secret takes create, Replace value takes edit.
+foreach (
+    [
+        [['fossecret.view'], false, false, false],
+        [['fossecret.view', 'fossecret.create'], true, false, true],
+        [['fossecret.view', 'fossecret.edit'], false, true, true],
+        [['*'], true, true, true]
+    ] as list($perms, $add, $replace, $form)
+) {
+    $as('fossecret', 'list', $perms);
+    $html = $page('FosSecretManagement', 'index');
+    $label = implode(' ', $perms);
+    $t->check("$label: Add secret", $add === $has($html, 'fossecret-add'));
+    $t->check("$label: Replace value", $replace === $has($html, 'fossecret-replace'));
+    $t->check("$label: the form", $form === $has($html, 'fossecret-value'));
+}
+
+// Add rule posts to addrule, which takes create.
+foreach (
+    [
+        [['hardwaremodel.view', 'hardwaremodel.edit'], false],
+        [['hardwaremodel.view', 'hardwaremodel.create'], true]
+    ] as list($perms, $shown)
+) {
+    $as('hardwaremodel', 'edit', $perms);
+    $html = $page('HardwareModelManagement', 'hardwaremodelRules');
+    $t->check(
+        implode(' ', $perms) . ': Add rule',
+        $shown === $has($html, 'hardwaremodel-rule-add')
+    );
+}
+
+// Request PIN also needs the Deploy task type.
+foreach (
+    [
+        [['image.view', 'task.task'], false],
+        [['image.view', 'tasktype.1'], false],
+        [['image.view', 'task.task', 'tasktype.1'], true]
+    ] as list($perms, $shown)
+) {
+    $as('image', 'edit', $perms);
+    $html = $page('ImageManagement', 'imageBootPin');
+    $t->check(
+        implode(' ', $perms) . ': Request PIN',
+        $shown === $has($html, 'image-request-pin')
+    );
+}
+
+// Pending hosts and pending MACs.
+foreach (
+    [
+        [['host.view'], false, false],
+        [['host.view', 'host.edit'], true, false],
+        [['host.view', 'host.delete'], false, true],
+        [['*'], true, true]
+    ] as list($perms, $edit, $delete)
+) {
+    $label = implode(' ', $perms);
+    $as('host', 'pending', $perms);
+    $html = $page('HostManagement', 'pending');
+    $t->check("$label: approve hosts", $edit === $has($html, 'approve'));
+    $t->check("$label: delete hosts", $delete === $has($html, 'delete'));
+    $as('host', 'pendingMacs', $perms);
+    $html = $page('HostManagement', 'pendingMacs');
+    foreach (['approve', 'approveAll', 'delete'] as $id) {
+        $t->check("$label: MAC $id", $edit === $has($html, $id));
+    }
+}
+
+/** Draws one method, public or not, with the page state its caller sets. */
+$render = static function ($class, $method, array $args = [], array $props = []) {
+    $ref = new \ReflectionClass('FOG\\Pages\\' . $class);
+    $page = $ref->newInstanceWithoutConstructor();
+    $props += ['obj' => (new Image())->set('id', 7)];
+    foreach ($props as $name => $value) {
+        $prop = $ref->getProperty($name);
+        $prop->setAccessible(true);
+        $prop->setValue($page, $value);
+    }
+    $call = $ref->getMethod($method);
+    $call->setAccessible(true);
+    ob_start();
+    $out = $call->invokeArgs($page, $args);
+    return ob_get_clean() . (is_string($out) ? $out : '');
+};
+FogTestHarness::setStatic('FOGPage', 'showhtml', true);
+FogTestHarness::setStatic(
+    'Authorization',
+    '_taskTypes',
+    [1 => 'Deploy', 2 => 'Capture', 4 => 'Memtest', 8 => 'Multi-Cast', 17 => 'Deploy - No Snapins']
+);
+
+// One settings row, so the settings page has a panel to draw.
+$db->responder = static function ($sql) {
+    return false === strpos($sql, '`settingDesc`') ? null : [[
+        'settingID' => 1,
+        'settingKey' => 'FOG_API_TOKEN',
+        'settingDesc' => '',
+        'settingValue' => 'x',
+        'settingCategory' => 'API System'
+    ]];
+};
+foreach (
+    [
+        '_modules' => [(object)['id' => 1, 'name' => 'Snapinclient', 'isDefault' => 1]],
+        '_moduleName' => ['snapinclient' => 1],
+        '_modNames' => ['snapinclient' => 'x']
+    ] as $name => $value
+) {
+    $prop = new \ReflectionProperty(FOG\Pages\ServiceConfigurationPage::class, $name);
+    $prop->setAccessible(true);
+    $prop->setValue(null, $value);
+}
+
+// [node, sub, class, method, arguments, the mark in the page, the
+// permissions that show it, the permissions that do not].
+$rows = [
+    ['hardwaremodel', 'edit', 'HardwareModelManagement', 'hardwaremodelRules', [], 'data-may-deleterule="1"', ['hardwaremodel.delete'], ['hardwaremodel.edit', 'hardwaremodel.create']],
+    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'id="hardwaremanufacturer-add"', ['hardwaremodel.create'], ['hardwaremodel.edit', 'hardwaremodel.delete']],
+    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'data-may-addalias="1"', ['hardwaremodel.create'], ['hardwaremodel.edit', 'hardwaremodel.delete']],
+    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'data-may-editmanufacturer="1"', ['hardwaremodel.edit'], ['hardwaremodel.create', 'hardwaremodel.delete']],
+    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'data-may-deletemanufacturer="1"', ['hardwaremodel.delete'], ['hardwaremodel.create', 'hardwaremodel.edit']],
+    ['hardwaremodel', 'manufacturers', 'HardwareModelManagement', 'manufacturers', [], 'data-may-deletealias="1"', ['hardwaremodel.delete'], ['hardwaremodel.create', 'hardwaremodel.edit']],
+    ['hardwaremodel', 'unassigned', 'HardwareModelManagement', 'unassigned', [], 'data-may-addrule="1"', ['host.view', 'hardwaremodel.create'], ['host.view', 'hardwaremodel.edit']],
+    ['firmware', 'list', 'FirmwareManagement', 'index', [], 'id="firmware-approve"', ['firmware.approve'], ['firmware.view']],
+    ['firmware', 'list', 'FirmwareManagement', 'index', [], 'id="firmware-exclude"', ['firmware.approve'], ['firmware.view']],
+    ['firmware', 'list', 'FirmwareManagement', 'index', [], 'id="firmware-clear"', ['firmware.approve'], ['firmware.view']],
+    ['host', 'pendingAgents', 'HostManagement', 'pendingAgents', [], 'id="approve"', ['host.edit'], ['host.create', 'host.delete']],
+    ['host', 'pendingAgents', 'HostManagement', 'pendingAgents', [], 'id="deny"', ['host.edit'], ['host.create', 'host.delete']],
+    ['host', 'agentTokens', 'HostManagement', 'agentTokens', [], 'id="mint"', ['host.create'], ['host.edit', 'host.delete']],
+    ['host', 'agentTokens', 'HostManagement', 'agentTokens', [], 'id="revoke"', ['host.delete'], ['host.edit', 'host.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'id="remoteserver-add"', ['remoteserver.create'], ['remoteserver.edit', 'remoteserver.delete']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-edit="1"', ['remoteserver.edit'], ['remoteserver.create', 'remoteserver.delete']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-delete="1"', ['remoteserver.delete'], ['remoteserver.create', 'remoteserver.edit']],
+    // Pull makes an image and Pull group makes a group and hosts, so each also
+    // needs those create rights.
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull="1"', ['remoteserver.edit', 'image.create'], ['remoteserver.edit', 'group.create', 'host.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull="1"', ['remoteserver.edit', 'image.create'], ['image.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['remoteserver.edit', 'image.create', 'group.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['remoteserver.edit', 'image.create', 'host.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['group.create', 'host.create']],
+    ['plugin', 'list', 'PluginManagement', 'index', [], 'id="plugin-upload"', ['*'], ['plugin.install', 'plugin.edit']],
+    ['plugin', 'list', 'PluginManagement', 'index', [], 'id="activate"', ['plugin.edit'], ['plugin.view', 'plugin.install']],
+    ['plugin', 'list', 'PluginManagement', 'index', [], 'id="install"', ['plugin.edit'], ['plugin.view', 'plugin.install']],
+    ['image', 'architectures', 'ImageManagement', 'architectures', [], 'id="architectures-send"', ['image.edit'], ['image.view', 'image.create']],
+    ['image', 'multicast', 'ImageManagement', 'multicast', [], 'id="session-create"', ['image.task', 'tasktype.8'], ['image.task', 'tasktype.1']],
+    ['kernels', 'kernel', 'KernelManagement', '_downloadView', ['kernel'], 'id="download-send"', ['settings.edit'], ['settings.view']],
+    ['kernels', 'initrd', 'KernelManagement', '_downloadView', ['initrd'], 'id="download-send"', ['settings.edit'], ['settings.view']],
+    ['about', 'maclist', 'FOGConfigurationPage', 'maclist', [], 'id="updatemacs"', ['settings.edit'], ['settings.view']],
+    ['about', 'maclist', 'FOGConfigurationPage', 'maclist', [], 'id="deletemacs"', ['settings.edit'], ['settings.view']],
+    ['about', 'settings', 'FOGConfigurationPage', 'settings', [], 'id="settings-cache-flush"', ['settings.edit'], ['settings.view']],
+    ['about', 'settings', 'FOGConfigurationPage', 'settings', [], 'id="settings-cache-refresh"', ['settings.edit'], ['settings.view']],
+    ['about', 'settings', 'FOGConfigurationPage', 'settings', [], '<fieldset>', ['settings.edit'], ['settings.view']],
+    ['service', 'list', 'ServiceConfigurationPage', '_renderModuleTab', ['snapinclient', 'snapinclient', 'sc', 'X'], 'id="snapinclient-update"', ['service.edit'], ['service.view']],
+    ['network', 'netsettings', 'NetworkManagement', '_netSettingsView', [['DHCP_enabled' => 'yes', 'DHCP_engine' => 'kea'], [], [], ''], '<button type="submit"', ['settings.edit'], ['settings.view']],
+    ['host', 'edit', 'HostManagement', '_legacyClientVouchPanel', [], 'id="approve-client"', ['host.edit'], ['host.view', 'host.create']],
+];
+foreach (
+    [
+        'active' => 'active',
+        'activemulticast' => 'multicast',
+        'activesnapins' => 'snapins',
+        'activescheduled' => 'scheduled',
+        'activescheduleddels' => 'deletions'
+    ] as $sub => $suffix
+) {
+    $rows[] = ['task', $sub, 'TaskManagement', '_paneButtons', [$sub, $suffix], 'id="cancel-selected-' . $suffix . '"', ['task.task'], ['task.view']];
+    $as('task', $sub, ['task.view']);
+    $t->check(
+        "task $sub: a viewer keeps the reload toggle",
+        $has($render('TaskManagement', '_paneButtons', [$sub, $suffix]), 'reload-toggle-' . $suffix)
+    );
+}
+// The shutdown buttons change deploy and capture tasks, so one of those types
+// is enough to show them.
+foreach (['no', 'yes'] as $answer) {
+    foreach ([1, 2, 8, 17] as $type) {
+        $rows[] = ['task', 'active', 'TaskManagement', '_paneButtons', ['active', 'active'], "id=\"shutdown-$answer-selected-active\"", ['task.task', "tasktype.$type"], ['task.task', 'tasktype.4']];
+    }
+    $rows[] = ['task', 'active', 'TaskManagement', '_paneButtons', ['active', 'active'], "id=\"shutdown-$answer-selected-active\"", ['task.task', 'tasktype.1'], ['tasktype.1']];
+}
+$client = (new \FOG\Items\Host())->set('id', 7)->set('sec_tok', 'x')->set('sec_vouched', 0);
+foreach ($rows as list($node, $sub, $class, $method, $args, $mark, $shown, $hidden)) {
+    $props = '_legacyClientVouchPanel' === $method ? ['obj' => $client] : [];
+    foreach ([[$shown, true], [$hidden, false], [['*'], true]] as list($perms, $want)) {
+        $as($node, $sub, array_merge(["$node.view"], $perms));
+        $html = $render($class, $method, $args, $props);
+        $t->check(
+            "$node $sub, " . implode(' ', $perms) . ": $mark",
+            '' !== $html && $want === (false !== strpos($html, $mark))
+        );
+    }
+}
+
+// Force start offers only the task types the user may start.
+foreach (
+    [
+        [['task.task', 'tasktype.1'], '1'],
+        [['task.task', 'tasktype.8'], ''],
+        [['*'], '1,17,2']
+    ] as list($perms, $types)
+) {
+    $as('task', 'active', $perms);
+    $html = $render('TaskManagement', '_tabbed', ['active']);
+    $t->check(
+        implode(' ', $perms) . ": Force start types '$types'",
+        false !== strpos($html, 'id="force-start-config" data-types="' . $types . '"')
+    );
+    // The PIN column and its modal need the Multi-Cast type, together.
+    $pin = ['*'] === $perms || in_array('tasktype.8', $perms, true);
+    $t->check(implode(' ', $perms) . ': Boot PIN modal', $pin === $has($html, 'boot-pin-modal'));
+    $t->check(
+        implode(' ', $perms) . ': Boot PIN column',
+        $pin === (1 === preg_match('/<th[^>]*>\s*Boot PIN/', $html))
+    );
+}
+
+$t->check(
+    'the session page draws Start Now under the same test as its post',
+    1 === preg_match(
+        "/if \\(self::_mayTaskMulticast\\(\\)\\) \\{\\s+echo self::makeButton\\(\\s+'multicast-session-startnow'/",
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/TaskManagement.php')
+    )
+);
+
+// One host is retried with a Deploy task and more with a Multi-Cast session.
+$t->check(
+    'the session page draws Retry incomplete hosts for either type its post takes',
+    1 === preg_match(
+        "/if \\(self::_mayTaskAny\\(\\[TaskType::MULTICAST, TaskType::DEPLOY\\]\\)\\) \\{\\s+echo self::makeButton\\(\\s+'multicast-session-retry'/",
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/TaskManagement.php')
+    )
+);
+$mayTaskAny = (new \ReflectionClass(\FOG\Pages\TaskManagement::class))->hasMethod('_mayTaskAny');
+$t->check('the test for either type exists', $mayTaskAny);
+foreach (
+    $mayTaskAny ? [
+        [['task.view', 'task.task'], false],
+        [['task.view', 'tasktype.1', 'tasktype.8'], false],
+        [['task.view', 'task.task', 'tasktype.2'], false],
+        [['task.view', 'task.task', 'tasktype.1'], true],
+        [['task.view', 'task.task', 'tasktype.8'], true],
+        [['*'], true]
+    ] : [] as list($perms, $want)
+) {
+    $as('task', 'multicastsession', $perms);
+    $t->check(
+        implode(' ', $perms) . ': Retry incomplete hosts',
+        $want === FogTestHarness::callStatic('FOG\\Pages\\TaskManagement', '_mayTaskAny', [[8, 1]])
+    );
+}
+
+// The storage node key buttons save `key`, a full access field. They stay in
+// the page, because the script reads their texts.
+foreach ([[['storagenode.view', 'storagenode.edit'], true], [['*'], false]] as list($perms, $locked)) {
+    $as('storagenode', 'edit', $perms);
+    $html = $render(
+        'StorageNodeManagement',
+        'storagenodeGeneral',
+        [],
+        ['obj' => (new \FOG\Items\StorageNode())->set('id', 7)->set('key', 'k')]
+    );
+    foreach (['clear-node-key', 'regenerate-node-key'] as $id) {
+        $tag = preg_match('/<button[^>]*id="' . $id . '"[^>]*>/', $html, $m) ? $m[0] : '';
+        $t->check(
+            implode(' ', $perms) . ": $id",
+            '' !== $tag && $locked === (false !== strpos($tag, 'd-none'))
+        );
+    }
+}
+
+// The sidebar offers no new storage node without full access, and the built
+// menu keeps Import, so the import post answers with the real reason.
+foreach ([[['storagenode.view', 'storagenode.create'], false], [['*'], true]] as list($perms, $want)) {
+    $as('storagenode', 'list', $perms);
+    ob_start();
+    FogTestHarness::callStatic('FOGPage', '_renderMenuNode', ['storagenode', ['Storage Nodes', 'fa']]);
+    $html = ob_get_clean();
+    foreach (['add', 'import'] as $sub) {
+        $t->check(
+            implode(' ', $perms) . ": storage node menu $sub",
+            $want === (false !== strpos($html, "node=storagenode&sub=$sub\""))
+        );
+    }
+    $t->check(
+        implode(' ', $perms) . ': the built menu keeps Import',
+        isset(FogTestHarness::callStatic('FOGPage', '_buildSubMenuItems', ['storagenode'])['import'])
+    );
+}
+
+$t->finish();

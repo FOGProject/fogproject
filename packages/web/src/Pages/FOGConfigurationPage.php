@@ -2255,16 +2255,19 @@ class FOGConfigurationPage extends FOGPage
             _('Cancel'),
             'btn btn-outline-secondary float-start'
         );
-        $buttons = self::makeButton(
-            'updatemacs',
-            _('Update MAC List'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'deletemacs',
-            _('Delete MAC List'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if (self::mayPost('about', 'maclist')) {
+            $buttons .= self::makeButton(
+                'updatemacs',
+                _('Update MAC List'),
+                'btn btn-primary float-end'
+            );
+            $buttons .= self::makeButton(
+                'deletemacs',
+                _('Delete MAC List'),
+                'btn btn-danger float-start'
+            );
+        }
         $modalupdate = self::makeModal(
             'updatemacsmodal',
             _('Update MAC Listing'),
@@ -4014,14 +4017,18 @@ class FOGConfigurationPage extends FOGPage
         echo $this->_renderSettings();
         echo '</div>';
         echo '<div class="card-footer">';
-        echo '<button type="button" id="settings-cache-flush" '
-            . 'class="btn btn-warning">'
-            . _('Flush Settings Cache')
-            . '</button> ';
-        echo '<button type="button" id="settings-cache-refresh" '
-            . 'class="btn btn-primary">'
-            . _('Refresh Settings Cache')
-            . '</button>';
+        if (self::mayPost('about', 'cacheFlushPost')) {
+            echo '<button type="button" id="settings-cache-flush" '
+                . 'class="btn btn-warning">'
+                . _('Flush Settings Cache')
+                . '</button> ';
+        }
+        if (self::mayPost('about', 'cacheRefreshPost')) {
+            echo '<button type="button" id="settings-cache-refresh" '
+                . 'class="btn btn-primary">'
+                . _('Refresh Settings Cache')
+                . '</button>';
+        }
         // Read-only cache snapshot for this request. On the web tier static
         // state is reset per request, so these counts reflect the work done to
         // render this page (boot, auth, routing, plugins); reload to re-sample.
@@ -4174,6 +4181,8 @@ class FOGConfigurationPage extends FOGPage
                 . '<i class="fas fa-chevron-down settings-panel-caret"></i>'
                 . '</h4>';
             echo '<div class="settings-panel-body">';
+            // Every input saves on change, so a viewer gets them disabled.
+            echo '<fieldset' . ($mayEdit ? '' : ' disabled') . '>';
             foreach ($catRows as $row) {
                 $desc = trim((string) $row['settingDesc']);
                 $wantsrefresh = isset($needsrefresh[$row['settingKey']]);
@@ -4224,6 +4233,7 @@ class FOGConfigurationPage extends FOGPage
                 echo '<div class="settings-control">' . $input . '</div>';
                 echo '</div>';
             }
+            echo '</fieldset>';
             if (self::EMAIL_CATEGORY === $cat) {
                 echo $this->_renderEmailTest($catRows, $mayEdit);
             }

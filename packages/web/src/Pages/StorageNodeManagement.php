@@ -1588,12 +1588,16 @@ class StorageNodeManagement extends FOGPage
             // Remove node key mirrors IpxeManagement's Remove password: a
             // small outline button, type="button" so Enter in a field never
             // presses it, hidden once no key is stored. fog.storagenode.edit.js
-            // saves the form with clearapikey set.
+            // saves the form with clearapikey set. `key` is in
+            // StorageNode::FULL_ACCESS_FIELDS, so both buttons are hidden
+            // without full access. Hidden, not left out: the script reads the
+            // texts on this one.
             . '<div class="d-flex align-items-center gap-2 mt-1">'
             . self::makeButton(
                 'clear-node-key',
                 _('Remove node key'),
-                'btn btn-sm btn-outline-danger',
+                'btn btn-sm btn-outline-danger'
+                . (Authorization::can('*') ? '' : ' d-none'),
                 'type="button"' . ($hasKey ? '' : ' style="display:none"')
                 . ' data-stored-placeholder="'
                 . \Initiator::e($unchangedText) . '"'
@@ -1605,7 +1609,8 @@ class StorageNodeManagement extends FOGPage
             . self::makeButton(
                 'regenerate-node-key',
                 _('Regenerate node key'),
-                'btn btn-sm btn-outline-warning',
+                'btn btn-sm btn-outline-warning'
+                . (Authorization::can('*') ? '' : ' d-none'),
                 'type="button"'
             )
             . '</div>'
