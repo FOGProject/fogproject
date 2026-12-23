@@ -451,6 +451,36 @@ class ImageManagement extends FOGPage
         );
     }
     /**
+     * Refuses a missing required field and names it. Without this the model
+     * fails the save, and the page answers 500 (#3495).
+     *
+     * @param string $name  the posted name, trimmed
+     * @param string $path  the posted path, trimmed
+     * @param int    $osID  the posted operating system id
+     * @param int    $itID  the posted image type id
+     * @param int    $iptID the posted partition type id
+     *
+     * @return void
+     */
+    private static function _assertRequiredFields($name, $path, $osID, $itID, $iptID)
+    {
+        if ('' === $name) {
+            throw new \Exception(_('An image name is required'));
+        }
+        if ('' === $path) {
+            throw new \Exception(_('An image path is required'));
+        }
+        if ($osID < 1) {
+            throw new \Exception(_('An image operating system is required'));
+        }
+        if ($itID < 1) {
+            throw new \Exception(_('An image type is required'));
+        }
+        if ($iptID < 1) {
+            throw new \Exception(_('An image partition type is required'));
+        }
+    }
+    /**
      * Actually save the new node.
      *
      * @return void
@@ -497,6 +527,7 @@ class ImageManagement extends FOGPage
                 $imagemanage = (int)trim(
                     (string)filter_input(INPUT_POST, 'imagemanage')
                 );
+                self::_assertRequiredFields($image, $path, $os, $imagetype, $imagepartitiontype);
                 // The select offers 0 to 6 only; refuse a forged value as
                 // the other bad input here is refused (#2694).
                 if ($imagemanage < Image::FORMAT_MIN
@@ -1042,12 +1073,20 @@ class ImageManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
         $allowRemotePull = (int)isset($_POST['allowRemotePull']);
+        self::_assertRequiredFields($image, $path, $osID, $itID, $iptID);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(
             (string)filter_input(INPUT_POST, 'compression')
         );
         if ($this->obj->get('name') != $image && $exists) {
             throw new \Exception(_('An image with this name already exists!'));
+        }
+        // As in the create path (#3500). Only a changed path: two images that
+        // already share one can still be saved.
+        if ($this->obj->get('path') !== $path
+            && (new ImageManager())->exists($path, $this->obj->get('id'), 'path')
+        ) {
+            throw new \Exception(_('The path requested is already in use by another image!'));
         }
         $imagemanage = (int)trim(
             (string)filter_input(INPUT_POST, 'imagemanage')

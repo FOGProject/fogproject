@@ -2368,8 +2368,23 @@ msgstr ""
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+msgid "An image name is required"
+msgstr ""
+
 #, php-format
 msgid "An image named %s exists already."
+msgstr ""
+
+msgid "An image operating system is required"
+msgstr ""
+
+msgid "An image partition type is required"
+msgstr ""
+
+msgid "An image path is required"
+msgstr ""
+
+msgid "An image type is required"
 msgstr ""
 
 msgid "An image with every field null: the session has no image."

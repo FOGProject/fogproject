@@ -2472,9 +2472,29 @@ msgstr "Une image porte déjà ce nom !"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr "Une image ne peut pas être déployée sur un disque dont la taille des secteurs logiques est différente ; la géométrie des partitions et du système de fichiers ne peut pas être traduite entre eux."
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Un nom de fichier est requis !"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Une image portant ce nom existe déjà !"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Système d'exploitation de l'image"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Le nom de l'autorisation est obligatoire."
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "Une URL d'émetteur est requise."
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "L'ajout du nœud de stockage a échoué !"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
