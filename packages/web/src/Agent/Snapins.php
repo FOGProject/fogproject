@@ -22,6 +22,7 @@ use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\SnapinTaskManager;
+use FOG\Managers\TaskManager;
 use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
@@ -887,7 +888,14 @@ class Snapins extends FOGBase
             // (a deploy) is not this job's to complete; see queue().
             $Task = $Host->get('task');
             if ($Task->isSnapinTasking()) {
-                $Task->set('stateID', $stateID)->save();
+                if ($abortedOnFailure) {
+                    // A canceled task owes its event and log row. The set()
+                    // is for the listeners below; the row is already written.
+                    (new TaskManager())->cancelTaskRows($Task->get('id'));
+                    $Task->set('stateID', $stateID);
+                } else {
+                    $Task->set('stateID', $stateID)->save();
+                }
             }
             $SnapinJob->set('stateID', $stateID)->save();
             self::$EventManager->notify(

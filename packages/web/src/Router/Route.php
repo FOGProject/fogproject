@@ -5453,8 +5453,8 @@ class Route extends FOGBase
                     'outcome' => Audit::DENIED,
                     'subjectType' => 'user',
                     'subjectID' => (int)$apiUser->get('id'),
-                    'subjectLabel' => (string)$authUser,
-                    'createdBy' => (string)$authUser,
+                    'subjectLabel' => (string)self::$FOGUser->get('name'),
+                    'createdBy' => (string)self::$FOGUser->get('name'),
                     'authSource' => 'basic',
                     'renderable' => 1
                 ]
@@ -11765,12 +11765,13 @@ class Route extends FOGBase
                         ->addHost($hostsToAdd);
                 }
                 if (isset($vars->storagegroups)) {
+                    $storageGroups = $class->ownStorageGroups();
                     $storageGroupsToAdd = array_diff(
                         (array)$vars->storagegroups,
-                        $class->get('storagegroups')
+                        $storageGroups
                     );
                     $storageGroupsToRem = array_diff(
-                        $class->get('storagegroups'),
+                        $storageGroups,
                         (array)$vars->storagegroups
                     );
                     $class

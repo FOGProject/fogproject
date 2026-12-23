@@ -213,10 +213,6 @@ msgstr ""
 msgid "%1$s on %2$s: %3$s"
 msgstr "Impresora ya existe"
 
-#, php-format
-msgid "%1$s signed you in as %2$s. A FOG account with that name exists. Enter the FOG password of that account to link the two. FOG asks for it only once."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "%1$s via %2$s"
 msgstr "Impresora ya existe"
@@ -2309,10 +2305,6 @@ msgstr ""
 msgid "All"
 msgstr "Todas"
 
-#, fuzzy, php-format
-msgid "All %s"
-msgstr "Hospedadores"
-
 msgid "All Boot Menu Items"
 msgstr ""
 
@@ -2806,10 +2798,6 @@ msgstr "anfitriones pendientes"
 
 #, fuzzy
 msgid "Approve Pending Hosts"
-msgstr "anfitriones pendientes"
-
-#, fuzzy
-msgid "Approve Sign-in Link"
 msgstr "anfitriones pendientes"
 
 #, fuzzy
@@ -4483,16 +4471,16 @@ msgid "Confirm you would like to delete this %s"
 msgstr "Error: No se pudo descargar kernel"
 
 #, fuzzy
+msgid "Confirm you would like to delete this identity provider."
+msgstr "Error: No se pudo descargar kernel"
+
+#, fuzzy
 msgid "Confirm you would like to download a new initrd"
 msgstr "Error: No se pudo descargar kernel"
 
 #, fuzzy
 msgid "Confirm you would like to download a new kernel"
 msgstr "Error: No se pudo descargar kernel"
-
-#, fuzzy
-msgid "Confirm your FOG account"
-msgstr "Se produjo un error de carga desconocida. Código de retorno: "
 
 #, fuzzy
 msgid "Confirmed"
@@ -4909,6 +4897,10 @@ msgid "Create New Provider Group"
 msgstr "Crear nuevo grupo"
 
 #, fuzzy
+msgid "Create New Pushbullet Account"
+msgstr "Añadir nueva cuenta de usuario"
+
+#, fuzzy
 msgid "Create New Registration Profile"
 msgstr "Crear nuevo grupo"
 
@@ -4921,6 +4913,10 @@ msgstr "Crear nuevo grupo"
 
 msgid "Create New Site"
 msgstr "Crear nuevo sitio"
+
+#, fuzzy
+msgid "Create New Slack Account"
+msgstr "Añadir nueva cuenta de usuario"
 
 msgid "Create New Snapin"
 msgstr "Crear nuevo snapin"
@@ -4962,6 +4958,10 @@ msgstr "Crear nuevo grupo"
 
 #, fuzzy
 msgid "Create New Windows Key"
+msgstr "Crear nuevo grupo"
+
+#, fuzzy
+msgid "Create New ntfy Account"
 msgstr "Crear nuevo grupo"
 
 #, fuzzy
@@ -5696,6 +5696,18 @@ msgid "Directory Groups: group hosts by Active Directory OU, across one or more 
 msgstr ""
 
 #, fuzzy
+msgid "Directory Link"
+msgstr "Directorio Activo"
+
+#, fuzzy
+msgid "Directory Link Fail"
+msgstr "Directorio Activo"
+
+#, fuzzy
+msgid "Directory Links"
+msgstr "Directorio Activo"
+
+#, fuzzy
 msgid "Directory Membership"
 msgstr "miembros"
 
@@ -5778,9 +5790,6 @@ msgid "Disk issues"
 msgstr ""
 
 msgid "Disks with an issue"
-msgstr ""
-
-msgid "Dismiss"
 msgstr ""
 
 #, fuzzy
@@ -6460,6 +6469,10 @@ msgid "Export Image"
 msgstr "Editar imagen"
 
 #, fuzzy
+msgid "Export Items"
+msgstr "Exportar"
+
+#, fuzzy
 msgid "Export LDAP"
 msgstr "snapins"
 
@@ -6553,6 +6566,9 @@ msgstr "Configuración Tecla"
 #, fuzzy
 msgid "Export the database"
 msgstr "Fecha"
+
+msgid "External ID"
+msgstr ""
 
 msgid "External root CA"
 msgstr ""
@@ -6660,12 +6676,11 @@ msgid "FOG Version Information"
 msgstr "FOG Información de la versión"
 
 #, fuzzy
-msgid "FOG account"
-msgstr "impresora iPrint"
-
-#, fuzzy
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "No hay grupos en este servidor."
+
+msgid "FOG cannot store this subject."
+msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
@@ -6721,10 +6736,6 @@ msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
-
-#, fuzzy
-msgid "FOG password"
-msgstr "La gestión de contraseñas"
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
@@ -7433,9 +7444,6 @@ msgstr ""
 #, fuzzy
 msgid "From address"
 msgstr "Dirección IP ha cambiado"
-
-msgid "From then on the account signs in only with an identity provider: its FOG password is replaced and stops working."
-msgstr ""
 
 msgid "Full"
 msgstr ""
@@ -8575,6 +8583,9 @@ msgstr ""
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
 msgstr ""
 
+msgid "If the account has a link to another LDAP server, that server must accept the same sign-in. To let a new directory entry use the account, remove every link that belongs to the old one."
+msgstr ""
+
 msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
 msgstr ""
 
@@ -9101,6 +9112,10 @@ msgstr "Importar"
 
 #, fuzzy
 msgid "Import Image"
+msgstr "Actualizar Imágenes"
+
+#, fuzzy
+msgid "Import Items"
 msgstr "Actualizar Imágenes"
 
 #, fuzzy
@@ -9686,6 +9701,9 @@ msgstr ""
 msgid "It can no longer be joined"
 msgstr ""
 
+msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
 msgid "It is not the default item, because another item is now the default."
 msgstr ""
 
@@ -9703,6 +9721,9 @@ msgstr ""
 
 #, php-format
 msgid "Item %s: %s"
+msgstr ""
+
+msgid "Its links to FOG accounts are deleted too. The people whose account it created cannot sign in any more. The same provider, added again, does not get the accounts back."
 msgstr ""
 
 msgid "Its site node was deleted, so no node will send this session."
@@ -10291,10 +10312,6 @@ msgid "Link Slack Account Success"
 msgstr "Añadir nueva cuenta de usuario"
 
 #, fuzzy
-msgid "Link and sign in"
-msgstr "Versión de la CPU"
-
-#, fuzzy
 msgid "Link ntfy Topic"
 msgstr "actualización de servicio no pudo"
 
@@ -10314,6 +10331,10 @@ msgstr "Listar todo el software"
 msgid "Link speed"
 msgstr "Listar todo el software"
 
+#, fuzzy
+msgid "Linked Directory Entries"
+msgstr "Directorio Activo"
+
 msgid "Linked Identities"
 msgstr ""
 
@@ -10330,10 +10351,6 @@ msgstr ""
 msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
 
-#, fuzzy
-msgid "List"
-msgstr "Línea"
-
 #, fuzzy, php-format
 msgid "List %s"
 msgstr "Línea"
@@ -10343,8 +10360,20 @@ msgid "List All %s"
 msgstr ""
 
 #, fuzzy
+msgid "List All Broadcasts"
+msgstr "Listar todos los anfitriones"
+
+#, fuzzy
 msgid "List All Bundles"
 msgstr "Listar todos los módulos"
+
+#, fuzzy
+msgid "List All Capones"
+msgstr "Listar todos los snapins"
+
+#, fuzzy
+msgid "List All Domains"
+msgstr "Listar todos los snapins"
 
 msgid "List All Groups"
 msgstr "Listar todos los grupos"
@@ -10352,6 +10381,10 @@ msgstr "Listar todos los grupos"
 #, fuzzy
 msgid "List All Hardware Models"
 msgstr "Listar todos los nodos de almacenamiento"
+
+#, fuzzy
+msgid "List All Hello World Entries"
+msgstr "nombre de host"
 
 msgid "List All Hosts"
 msgstr "Listar todos los anfitriones"
@@ -10362,8 +10395,28 @@ msgstr "Listar todas las imágenes"
 msgid "List All Ipxe Menus"
 msgstr "Listar todos los menús iPXE"
 
+#, fuzzy
+msgid "List All LDAP Groups"
+msgstr "Listar todos los grupos"
+
+#, fuzzy
+msgid "List All LDAP Servers"
+msgstr "Listar todas las impresoras"
+
+#, fuzzy
+msgid "List All Locations"
+msgstr "Listar todos los snapins"
+
 msgid "List All Modules"
 msgstr "Listar todos los módulos"
+
+#, fuzzy
+msgid "List All OUs"
+msgstr "Listar todos los usuarios"
+
+#, fuzzy
+msgid "List All OpenID Connect Providers"
+msgstr "Crear nuevo grupo"
 
 #, fuzzy
 msgid "List All Plugins"
@@ -10371,6 +10424,14 @@ msgstr "Nombre de la impresora"
 
 msgid "List All Printers"
 msgstr "Listar todas las impresoras"
+
+#, fuzzy
+msgid "List All Provider Groups"
+msgstr "Listar todos los grupos de usuarios"
+
+#, fuzzy
+msgid "List All Pushbullet Accounts"
+msgstr "Añadir nueva cuenta de usuario"
 
 #, fuzzy
 msgid "List All Registration Profiles"
@@ -10381,6 +10442,10 @@ msgstr "Listar todos los roles"
 
 msgid "List All Sites"
 msgstr "Listar todos los sitios"
+
+#, fuzzy
+msgid "List All Slack Accounts"
+msgstr "Añadir nueva cuenta de usuario"
 
 msgid "List All Snapins"
 msgstr "Listar todos los snapins"
@@ -10399,6 +10464,10 @@ msgid "List All Storage Sync Items"
 msgstr "Listar todos los nodos de almacenamiento"
 
 #, fuzzy
+msgid "List All Subnet Groups"
+msgstr "Listar todos los grupos"
+
+#, fuzzy
 msgid "List All Task States"
 msgstr "Nombre de la tarea"
 
@@ -10415,6 +10484,14 @@ msgstr "Listar todos los usuarios"
 #, fuzzy
 msgid "List All WinPE Boot Media"
 msgstr "Listar todas las impresoras"
+
+#, fuzzy
+msgid "List All Windows Keys"
+msgstr "Nombre del núcleo"
+
+#, fuzzy
+msgid "List All ntfy Accounts"
+msgstr "Listar todos los anfitriones"
 
 #, fuzzy
 msgid "List Available Plugins"
@@ -11548,13 +11625,6 @@ msgid "No Data Available"
 msgstr "No disponible"
 
 msgid "No FOG Client has checked in with a key yet."
-msgstr ""
-
-#, php-format
-msgid "No FOG account exists for %s"
-msgstr ""
-
-msgid "No FOG password? Ask a FOG administrator with full access to open your user account in FOG and approve the link. Then sign in with your identity provider again."
 msgstr ""
 
 msgid "No Image specified"
@@ -12887,6 +12957,9 @@ msgstr ""
 msgid "On this server"
 msgstr "No hay grupos en este servidor."
 
+msgid "On: a new person gets a FOG account. It has no roles unless a provider group mapping gives some, and an administrator can add roles to it. Off: nobody new can sign in. An account that you create by hand is a local account, and this provider cannot sign in to it."
+msgstr ""
+
 msgid "One IP or CIDR range per line (or comma separated)"
 msgstr ""
 
@@ -12958,6 +13031,9 @@ msgstr ""
 msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
+msgid "Only a sign-in links an account to a directory."
+msgstr ""
+
 msgid "Only a software item can have a state."
 msgstr ""
 
@@ -12972,6 +13048,10 @@ msgstr ""
 
 msgid "Only a user with full access can add, change or remove a storage node address."
 msgstr ""
+
+#, fuzzy
+msgid "Only a user with full access can change how an account is linked to a directory."
+msgstr "No se pudo crear Complemento de empleo"
 
 #, fuzzy
 msgid "Only a user with full access can change how an account is linked to an identity provider."
@@ -13011,6 +13091,9 @@ msgstr ""
 msgid "Only administrators may use it until the plugin registers a matching permission node."
 msgstr ""
 
+msgid "Only an account that signs in with an identity provider can be linked to an identity."
+msgstr ""
+
 #, fuzzy
 msgid "Only an administrator may grant full access."
 msgstr "modificar Grupo"
@@ -13045,6 +13128,9 @@ msgid "Only the client_credentials grant is supported."
 msgstr ""
 
 msgid "Only the sender can pause an endpoint."
+msgstr ""
+
+msgid "Only these directory entries can sign in to this FOG account, also when another entry gets the username."
 msgstr ""
 
 msgid "Only when no Authorization header is sent."
@@ -13208,10 +13294,6 @@ msgstr "Otro Etiqueta 1"
 #, fuzzy
 msgid "Other Tag #2"
 msgstr "Otros Tag 2"
-
-#, php-format
-msgid "Other identities that can sign in to this account: %d. The approval does not remove them."
-msgstr ""
 
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
@@ -13854,10 +13936,6 @@ msgstr "Puerto"
 msgid "Port description"
 msgstr "Descripción del Grupo"
 
-#, fuzzy
-msgid "Port is not valid ldap/ldaps port"
-msgstr "Por favor seleccione una opción"
-
 msgid "Port must be a whole number from 1 to 65535"
 msgstr ""
 
@@ -14216,10 +14294,6 @@ msgstr "actualización Valoración falló"
 #, fuzzy
 msgid "Provider group updated!"
 msgstr "el usuario actualiza"
-
-#, fuzzy, php-format
-msgid "Provider subject: %s"
-msgstr "Actualización de Grupo Primario"
 
 #, fuzzy
 msgid "Provider update failed!"
@@ -14706,6 +14780,10 @@ msgid "Remove %s seat"
 msgstr "Asociación para la imagen"
 
 #, fuzzy
+msgid "Remove Directory Link"
+msgstr "Directorio Activo"
+
+#, fuzzy
 msgid "Remove Fail"
 msgstr "Remoto"
 
@@ -14728,6 +14806,9 @@ msgstr "Asociación para la imagen"
 #, fuzzy
 msgid "Remove VLAN"
 msgstr "retirar"
+
+msgid "Remove a link only when the username still belongs to the person who owns this account. If somebody else has the username now, delete the account."
+msgstr ""
 
 #, fuzzy
 msgid "Remove agent seat"
@@ -16524,9 +16605,6 @@ msgstr ""
 msgid "Sign in with Kerberos"
 msgstr ""
 
-msgid "Sign-in Link Requests"
-msgstr ""
-
 #, fuzzy
 msgid "Sign-in failed"
 msgstr "Carga ha fallado: %s"
@@ -17057,9 +17135,6 @@ msgid "Some hosts would slow the multicast down"
 msgstr ""
 
 msgid "Some nice description, should be short."
-msgstr ""
-
-msgid "Somebody signed in to this account with its FOG password before, so this link cannot be approved. Set a new password on the account and give it to the person. They sign in with the identity provider again and enter that password."
 msgstr ""
 
 msgid "Source"
@@ -18303,19 +18378,12 @@ msgstr ""
 msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
-msgid "The FOG account changed during the sign-in; please start again"
-msgstr ""
-
 #, fuzzy
 msgid "The FOG account could not be created. Ask your FOG administrator."
 msgstr "No se pudo leer el archivo temporal"
 
 msgid "The FOG account for this identity no longer exists"
 msgstr ""
-
-#, fuzzy
-msgid "The FOG account no longer exists"
-msgstr "Impresora ya existe"
 
 msgid "The FOG schema update must be run before this plugin can be updated: users.uAuthSource does not exist yet."
 msgstr ""
@@ -18498,16 +18566,8 @@ msgstr "La imagen no está habilitada"
 msgid "The access token."
 msgstr "impresora iPrint"
 
-#, php-format
-msgid "The account also keeps its sign-in through %s."
-msgstr ""
-
 #, fuzzy
 msgid "The account could not be read."
-msgstr "No se pudo leer el archivo temporal"
-
-#, fuzzy
-msgid "The account could not be updated"
 msgstr "No se pudo leer el archivo temporal"
 
 msgid "The account on the node itself that FOG signs in as, over SSH to check the node is reachable and over FTP to move images and snapins. Created by the installer, normally \"fogproject\". This is not a FOG web user."
@@ -18569,9 +18629,6 @@ msgstr ""
 #, fuzzy
 msgid "The approval could not be saved."
 msgstr "No se pudo leer el archivo temporal"
-
-msgid "The approval removes the remembered sign-ins, API tokens and OAuth clients of the account."
-msgstr ""
 
 msgid "The architecture columns do not exist yet. Run the Database Schema Installer / Updater, then reload this page."
 msgstr ""
@@ -18821,10 +18878,6 @@ msgstr "No hay grupos en este servidor."
 
 msgid "The created object."
 msgstr ""
-
-#, fuzzy
-msgid "The credentials of the account could not be removed"
-msgstr "se ha actualizado correctamente"
 
 #, fuzzy
 msgid "The current user is invalid."
@@ -19092,9 +19145,6 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
-msgid "The form was out of date; please try again"
-msgstr ""
-
 #, fuzzy
 msgid "The free space on the storage node could not be read"
 msgstr "No se pudo leer el archivo temporal"
@@ -19195,9 +19245,6 @@ msgstr ""
 msgid "The idempotency store is not available."
 msgstr "No hay grupos en este servidor."
 
-msgid "The identity is linked. The person can now sign in with the identity provider."
-msgstr ""
-
 #, fuzzy
 msgid "The identity is unlinked."
 msgstr "No se pudo leer el archivo temporal"
@@ -19218,9 +19265,6 @@ msgid "The identity provider returned no ID token (%s)"
 msgstr ""
 
 msgid "The identity provider sent a subject that FOG cannot store. Ask your FOG administrator."
-msgstr ""
-
-msgid "The identity provider sent a username that FOG cannot store. No account was created. Ask your FOG administrator."
 msgstr ""
 
 msgid "The identity provider sent an unreadable response"
@@ -19486,6 +19530,14 @@ msgstr "se ha actualizado correctamente"
 msgid "The link could not be stored"
 msgstr "se ha actualizado correctamente"
 
+#, fuzzy
+msgid "The link is removed."
+msgstr "tipo de tarea no es válida"
+
+#, fuzzy
+msgid "The link no longer exists. Load the page again."
+msgstr "Impresora ya existe"
+
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
@@ -19728,6 +19780,9 @@ msgstr "Evento debe ser una cadena"
 msgid "The next pass replaces the local copy."
 msgstr ""
 
+msgid "The next person who signs in with this username at this LDAP server gets this account, with its roles. The API tokens of the account stay valid."
+msgstr ""
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -19837,10 +19892,6 @@ msgstr ""
 #, php-format
 msgid "The password can be at most %d bytes."
 msgstr ""
-
-#, fuzzy
-msgid "The password is not correct for this FOG account"
-msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, php-format
 msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
@@ -20106,16 +20157,8 @@ msgid "The request for %1$s failed: %2$s"
 msgstr "imagen actualizada"
 
 #, fuzzy
-msgid "The request is dismissed."
-msgstr "tipo de tarea no es válida"
-
-#, fuzzy
 msgid "The request is too large"
 msgstr "tipo de tarea no es válida"
-
-#, fuzzy
-msgid "The request or the link no longer exists. Load the page again."
-msgstr "Impresora ya existe"
 
 #, fuzzy
 msgid "The request was refused"
@@ -20692,9 +20735,6 @@ msgstr "El archivo subido excede la directiva upload_max_filesize en php.ini"
 msgid "The uploaded file was only partially uploaded"
 msgstr "El archivo subido se ha subido sólo parcialmente"
 
-msgid "The user search did not match exactly one entry"
-msgstr ""
-
 msgid "The v1 URL of the task, for example /api/v1/task/12."
 msgstr ""
 
@@ -20878,9 +20918,6 @@ msgstr ""
 msgid "These identities can sign in to this FOG account."
 msgstr ""
 
-msgid "These identities signed in at an identity provider with the name of this FOG account. Approve a request only when you know that the person owns this account."
-msgstr ""
-
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -20920,9 +20957,6 @@ msgid "This account already has a token called \"%s\". Pick a different name."
 msgstr ""
 
 msgid "This account is for API access only and cannot sign in."
-msgstr ""
-
-msgid "This account no longer has the name that the provider sent. Dismiss the request and ask the person to sign in again."
 msgstr ""
 
 #, fuzzy
@@ -21270,10 +21304,6 @@ msgid "This is what hosts report as installed (agent-reported), not the software
 msgstr ""
 
 #, fuzzy
-msgid "This links the identity to the account."
-msgstr "No hay grupos en este servidor."
-
-#, fuzzy
 msgid "This location does not exist."
 msgstr "Método no existe"
 
@@ -21559,6 +21589,10 @@ msgstr ""
 msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
+#, fuzzy
+msgid "This username cannot sign in here yet. Ask your FOG administrator."
+msgstr "No se pudo leer el archivo temporal"
+
 msgid "This value has a character that is not allowed."
 msgstr ""
 
@@ -21652,6 +21686,12 @@ msgid "To give the account a FOG password again, use Return To Local Login on th
 msgstr ""
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
+msgstr ""
+
+msgid "To let a person in again, link the identity to the account with the REST API class oidcidentity, use Return To Local Login on the account, or delete the account so that a new one is made."
+msgstr ""
+
+msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
@@ -24403,10 +24443,6 @@ msgstr ""
 msgid "off"
 msgstr ""
 
-#, fuzzy
-msgid "off means an account must already exist"
-msgstr "Impresora ya existe"
-
 msgid "ok"
 msgstr ""
 
@@ -25052,6 +25088,10 @@ msgstr[1] "No un número"
 #~ msgid "Advanced"
 #~ msgstr "Avanzado"
 
+#, fuzzy, php-format
+#~ msgid "All %s"
+#~ msgstr "Hospedadores"
+
 #, fuzzy
 #~ msgid "All Storage Groups"
 #~ msgstr "Grupo de almacenamiento"
@@ -25075,6 +25115,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Applications"
 #~ msgstr "Comportamiento"
+
+#, fuzzy
+#~ msgid "Approve Sign-in Link"
+#~ msgstr "anfitriones pendientes"
 
 #, fuzzy
 #~ msgid "Buildroot Version"
@@ -25114,6 +25158,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "La gestión de contraseñas"
+
+#, fuzzy
+#~ msgid "Confirm your FOG account"
+#~ msgstr "Se produjo un error de carga desconocida. Código de retorno: "
 
 #, fuzzy
 #~ msgid "Could not create a temporary file."
@@ -25228,6 +25276,14 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "FOG General Help"
 #~ msgstr "General"
+
+#, fuzzy
+#~ msgid "FOG account"
+#~ msgstr "impresora iPrint"
+
+#, fuzzy
+#~ msgid "FOG password"
+#~ msgstr "La gestión de contraseñas"
 
 #, fuzzy
 #~ msgid "FTP Path"
@@ -25570,6 +25626,14 @@ msgstr[1] "No un número"
 #~ msgstr "Versión del sistema"
 
 #, fuzzy
+#~ msgid "Link and sign in"
+#~ msgstr "Versión de la CPU"
+
+#, fuzzy
+#~ msgid "List"
+#~ msgstr "Línea"
+
+#, fuzzy
 #~ msgid "Login accepted"
 #~ msgstr "Carga ha fallado: %s"
 
@@ -25687,6 +25751,10 @@ msgstr[1] "No un número"
 #~ msgstr "Por favor, confirme que desea borrar"
 
 #, fuzzy
+#~ msgid "Port is not valid ldap/ldaps port"
+#~ msgstr "Por favor seleccione una opción"
+
+#, fuzzy
 #~ msgid "Primary Group"
 #~ msgstr "Actualización de Grupo Primario"
 
@@ -25699,6 +25767,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Product Keys"
 #~ msgstr "Clave del producto Grupo"
+
+#, fuzzy, php-format
+#~ msgid "Provider subject: %s"
+#~ msgstr "Actualización de Grupo Primario"
 
 #, fuzzy
 #~ msgid "Recently Deleted"
@@ -25880,16 +25952,36 @@ msgstr[1] "No un número"
 #~ msgstr "Siguiente"
 
 #, fuzzy
+#~ msgid "The FOG account no longer exists"
+#~ msgstr "Impresora ya existe"
+
+#, fuzzy
+#~ msgid "The account could not be updated"
+#~ msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
 #~ msgid "The created task."
 #~ msgstr "No se pudo crear la tarea"
+
+#, fuzzy
+#~ msgid "The credentials of the account could not be removed"
+#~ msgstr "se ha actualizado correctamente"
 
 #, fuzzy
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "No hay grupos en este servidor."
 
 #, fuzzy
+#~ msgid "The password is not correct for this FOG account"
+#~ msgstr "No se encontró Clase FOGPage para este nodo"
+
+#, fuzzy
 #~ msgid "The permissions of the role could not be read."
 #~ msgstr "No se pudo leer el archivo temporal"
+
+#, fuzzy
+#~ msgid "The request is dismissed."
+#~ msgstr "tipo de tarea no es válida"
 
 #, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."
@@ -25910,6 +26002,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "This host"
 #~ msgstr "anfitrión"
+
+#, fuzzy
+#~ msgid "This links the identity to the account."
+#~ msgstr "No hay grupos en este servidor."
 
 #~ msgid "Total Rows"
 #~ msgstr "Filas totales"
@@ -26064,6 +26160,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "not found on disk"
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
+
+#, fuzzy
+#~ msgid "off means an account must already exist"
+#~ msgstr "Impresora ya existe"
 
 #, fuzzy
 #~ msgid "to all nodes in the group"

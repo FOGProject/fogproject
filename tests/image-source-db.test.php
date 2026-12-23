@@ -414,8 +414,8 @@ $t->check(
         && [1 => 0, 2 => 2, 3 => 0] === array_map('intval', $flags(8))
 );
 $t->check(
-    '17-landing b: a landing flag still holds the newest copy (source, flagged list)',
-    ImageSource::isSource(2, 8) && [8] === ImageSource::flaggedImageIDs(2)
+    '17-landing b: a landing flag still holds the newest copy (source, image list)',
+    ImageSource::isSource(2, 8) && in_array(8, ImageSource::sourceImageIDs(2), true)
 );
 $t->check('17-landing c: landed() turns the 2 into a 1', true === ImageSource::landed(8, 2) && [1 => 0, 2 => 1, 3 => 0] === array_map('intval', $flags(8)));
 $t->check('17-landing d: landed() is conditional: a second call changes nothing', false === ImageSource::landed(8, 2) && false === ImageSource::landed(8, 3));
@@ -445,8 +445,9 @@ ImageSource::promote(8, 3);
 ImageSource::landed(8, 3);
 $t->check('17i: the flag moved to group 3: a handBack from group 2 changes nothing', false === ImageSource::handBack(8, 2, 4) && 3 === ImageSource::sourceGroupID(8));
 $t->check(
-    '17j: flaggedImageIDs lists the images whose newest copy is in the group',
-    [8] === ImageSource::flaggedImageIDs(3) && [] === ImageSource::flaggedImageIDs(2)
+    '17j: sourceImageIDs lists the images whose newest copy is in the group',
+    in_array(8, ImageSource::sourceImageIDs(3), true)
+        && !in_array(8, ImageSource::sourceImageIDs(1), true) && !in_array(8, ImageSource::sourceImageIDs(2), true)
 );
 
 // --- a stuck landing (#2961) -------------------------------------------------

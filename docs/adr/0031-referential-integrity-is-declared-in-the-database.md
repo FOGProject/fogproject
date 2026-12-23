@@ -11,7 +11,7 @@ corrected), 386 (the `0` sentinel becomes NULL), 387 (a sweep for the one
 group 5 relationship that becomes a CASCADE), 388 (configuration references,
 12), 389 (a repair for the four rows group 6 cannot be declared over) and 390
 (tasks and work, 16). The seven plugin groups -- location 4, ou 2,
-windowskey 2, ldap 6, oidc 8, capone 2, subnetgroup 1 -- are declared in
+windowskey 2, ldap 8, oidc 8, capone 2, subnetgroup 1 -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 

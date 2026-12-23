@@ -2682,12 +2682,13 @@ class ImageVerify extends FOGService
         if (null !== $folder) {
             // The master of the group that holds the newest copy builds the
             // manifest (#2961): the primary group, or the group a capture
-            // landed in.
+            // landed in. Not while that copy is still being put in place.
             $canBuild = 1 === (int)$StorageNode->isMaster
                 && ImageSource::isSource(
                     (int)$StorageNode->storagegroupID,
                     $imageID
-                );
+                )
+                && !ImageSource::isLanding($imageID);
         }
         // The manifest of a first baseline is a write to image rows. A node
         // reports it to the main server (#2974); reads stay the database's.

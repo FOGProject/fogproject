@@ -103,7 +103,6 @@ class TaskManager extends FOGManagerController
      */
     public function cancel($taskids)
     {
-        $canceled = self::getCancelledState();
         $notComplete = self::fastmerge(
             (array)self::getQueuedStates(),
             (array)self::getProgressState()
@@ -145,46 +144,7 @@ class TaskManager extends FOGManagerController
                 $updateFields
             );
         }
-        // Enumerated BEFORE the update, because $findWhere selects on the
-        // states being canceled out of and matches nothing once they are
-        // gone. Route::cancel() sends the group arm and the task arm here, so
-        // without this a bulk cancel left every one of its tasks reading
-        // In-Progress in the log -- the same hole Task::cancel() had.
-        $canceledIDs = Route::getIds(
-            'task',
-            $findWhere
-        );
-        // One transaction with one task.canceled event row per task moved
-        // (ADR 0051 section 6), as Task::cancel() writes for one task.
-        $updated = Outbox::transitionMany(
-            (array)$canceledIDs,
-            Outbox::TASK_CANCELED,
-            function () use ($findWhere, $canceled) {
-                return $this->update(
-                    $findWhere,
-                    '',
-                    [
-                        'stateID' => $canceled,
-                        'stateChangedTime' => self::niceDate()->format(
-                            'Y-m-d H:i:s'
-                        )
-                    ]
-                );
-            },
-            (int)$canceled
-        );
-        if ($updated) {
-            // Read back from `tasks` after the update, so each row records the
-            // state the task is now in rather than the one it was canceled
-            // out of -- and in one SELECT plus one batched INSERT, because
-            // this arm cancels a whole group and rebuilding a Task per id to
-            // write its row cost five queries apiece.
-            TaskLog::recordStates($canceledIDs);
-            // Batched for the same reason as Group::createImagePackage()'s
-            // materializeMany() call: a bulk cancel can span many hosts, and
-            // this should open one SSH session, not one per host.
-            UbootTftpSync::removeMany($hostIDs);
-        }
+        $this->cancelTaskRows($taskids);
         $findWhere = [
             'hostID' => $hostIDs,
             'stateID' => $notComplete
@@ -262,6 +222,85 @@ class TaskManager extends FOGManagerController
         if (count($emptied)) {
             (new MulticastSessionManager())->cancel($emptied);
         }
+    }
+    /**
+     * Cancels the task rows themselves, with what a canceled task owes.
+     *
+     * The state, one task.canceled event row per task (ADR 0051), one task
+     * log row per task, and the U-Boot files of their hosts. It touches no
+     * token, snapin job or multicast session: cancel() does that around it.
+     * Only the queued and in-progress tasks among $taskIDs are touched.
+     *
+     * @param array $taskIDs The tasks to cancel.
+     *
+     * @return void
+     */
+    public function cancelTaskRows($taskIDs)
+    {
+        $taskIDs = self::positiveIntIds($taskIDs);
+        // An empty id list is never passed to a filter.
+        if (count($taskIDs) < 1) {
+            return;
+        }
+        $canceled = self::getCancelledState();
+        $notComplete = self::fastmerge(
+            (array)self::getQueuedStates(),
+            (array)self::getProgressState()
+        );
+        // Enumerated BEFORE the update, because the update selects on the
+        // states being canceled out of and matches nothing once they are
+        // gone. Plain SQL, not Route::getIds(): that adds the caller's site
+        // scope, which never matches a hostless task, and a session cancel
+        // must reach that one too. Who may cancel is the caller's check.
+        $rows = self::$DB->query(
+            'SELECT `taskID`, `taskHostID` FROM `tasks`'
+            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
+            . ' AND `taskStateID` IN ('
+            . implode(',', array_map('intval', $notComplete)) . ')'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $taskIDs = self::positiveIntIds(array_column((array)$rows, 'taskID'));
+        if (count($taskIDs) < 1) {
+            return;
+        }
+        $hostIDs = self::positiveIntIds(
+            array_column((array)$rows, 'taskHostID')
+        );
+        $findWhere = [
+            'id' => $taskIDs,
+            'stateID' => $notComplete
+        ];
+        // One transaction with one task.canceled event row per task moved
+        // (ADR 0051 section 6), as Task::cancel() writes for one task.
+        $updated = Outbox::transitionMany(
+            $taskIDs,
+            Outbox::TASK_CANCELED,
+            function () use ($findWhere, $canceled) {
+                return $this->update(
+                    $findWhere,
+                    '',
+                    [
+                        'stateID' => $canceled,
+                        'stateChangedTime' => self::niceDate()->format(
+                            'Y-m-d H:i:s'
+                        )
+                    ]
+                );
+            },
+            (int)$canceled
+        );
+        if (!$updated) {
+            return;
+        }
+        // Read back from `tasks` after the update, so each row records the
+        // state the task is now in rather than the one it was canceled out
+        // of -- and in one SELECT plus one batched INSERT, because a cancel
+        // can span a whole group and rebuilding a Task per id to write its
+        // row cost five queries apiece.
+        TaskLog::recordStates($taskIDs);
+        // Batched for the same reason as Group::createImagePackage()'s
+        // materializeMany() call: a bulk cancel can span many hosts, and
+        // this should open one SSH session, not one per host.
+        UbootTftpSync::removeMany($hostIDs);
     }
     /**
      * Moves active tasks that can never run to Failed, and says why.
