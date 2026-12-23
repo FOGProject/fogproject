@@ -17,9 +17,21 @@ return [
             'availability' => 'Check Firmware Availability (unregistered)',
         ] as $mode => $label) {
             $name = 'fog.fwmaintenance.' . $mode;
+            // The fields of IpxeBootMenu::_chainParams(), all before the NIC
+            // lines: the first absent NIC jumps to :bootme, and what stands
+            // after it is not sent.
             $script = "login\nparams\nparam mac0 \${net0/mac}\nparam arch \${arch}\n"
+                . "param platform \${platform}\nparam buildarch \${buildarch}\n"
+                . "param product \${product}\nparam manufacturer \${manufacturer}\n"
+                . "param ipxever \${version}\nparam filename \${filename}\n"
                 . "param username \${username}\nparam password \${password}\nparam fwTask 1\n"
-                . "param fwtype maintenance-$mode\nisset \${netX/mac} && param macboot \${netX/mac} ||";
+                . "param fwtype maintenance-$mode\n"
+                . "param sysuuid \${uuid}\nparam sysserial \${serial}\n"
+                . "param mbserial \${board-serial}\nparam caseasset \${asset}\n";
+            for ($i = 0; $i < \FOG\Base\SmbiosIdentity::MEMORY_INSTANCES; $i++) {
+                $script .= "param memserial$i \${smbios/$i.17.24.0}\n";
+            }
+            $script .= "isset \${netX/mac} && param macboot \${netX/mac} ||";
             foreach (range(1, 7) as $nic) {
                 $script .= "\nisset \${net$nic/mac} && param mac$nic \${net$nic/mac} || goto bootme";
             }

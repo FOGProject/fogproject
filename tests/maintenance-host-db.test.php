@@ -248,6 +248,24 @@ for ($run = 0; $run < 2; ++$run) {
         $pdo->exec($sql);
     }
 }
+// A machine with fewer than 8 NICs leaves the script at its first absent NIC,
+// so a field after that line is never sent. The fields are the ones that every
+// chain of the menu itself sends.
+$menuClass = new \ReflectionClass(\FOG\Boot\IpxeBootMenu::class);
+$chainParams = $menuClass->getMethod('_chainParams');
+if (PHP_VERSION_ID < 80100) {
+    $chainParams->setAccessible(true);
+}
+$fields = preg_grep('/^param /', $chainParams->invoke($menuClass->newInstanceWithoutConstructor(), [], false));
+$t->check('the menu chain names the platform and the serial number', in_array('param platform ${platform}', $fields, true)
+    && in_array('param sysserial ${serial}', $fields, true));
+foreach (['inventory', 'availability'] as $mode) {
+    $script = (string)$pdo->query("SELECT pxeParams FROM pxeMenu WHERE pxeName = 'fog.fwmaintenance.$mode'")->fetchColumn();
+    $sent = explode("\n", (string)strstr($script, 'isset ${net1/mac}', true));
+    $t->check("the $mode entry sends every field before the first NIC line, missing: "
+        . implode(', ', array_diff($fields, $sent)), !array_diff($fields, $sent)
+        && in_array('param fwtype maintenance-' . $mode, $sent, true));
+}
 FOGBase::refreshSettingsCache();
 $t->check('both read-only operations start disabled',
     !MaintenanceInventory::enabled('inventory') && !MaintenanceInventory::enabled('availability'));
