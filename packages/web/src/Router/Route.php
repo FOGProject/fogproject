@@ -2515,6 +2515,53 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses an update or a delete of a row the caller may not see, as a
+     * GET does (#3427).
+     *
+     * The dispatcher calls it, before the object lock and the If-Match
+     * compare: a wait or a 412 would show that the row exists. Not in edit()
+     * and delete(), which code with no signed-in user calls too. A missing
+     * row passes, and the route answers its 404.
+     *
+     * @param callable $target The target of the matched route.
+     * @param string   $class  The class the path names.
+     * @param int      $id     The id the path names.
+     *
+     * @return void
+     */
+    private static function _assertTargetVisible($target, $class, $id)
+    {
+        if (!in_array($target, [[__CLASS__, 'edit'], [__CLASS__, 'delete']], true)) {
+            return;
+        }
+        $classname = strtolower($class);
+        self::_assertReadRowInScope(
+            self::_newEntity($classname, $id),
+            $classname,
+            self::_classVars($classname)
+        );
+    }
+    /**
+     * Reads the object a write answers. The related rows are the ones a GET
+     * shows the caller (#3427).
+     *
+     * @param string $classname The lowercased class name.
+     * @param int    $id        The id of the object.
+     *
+     * @return void
+     */
+    private static function _answerWritten($classname, $id)
+    {
+        $set = self::_beginNarrowRead(true);
+        try {
+            self::indiv($classname, $id);
+        } finally {
+            if ($set) {
+                self::$_narrowRead = false;
+            }
+        }
+    }
+    /**
      * Normalizes a filter and checks its keys against the class.
      *
      * Takes the request's captured ?filter= when the caller passed none, parses
@@ -4762,6 +4809,11 @@ class Route extends FOGBase
             // REST call carries the target id; confirm it is within the acting
             // user's scope. Inert unless a listener registers.
             Authorization::requireApiObjectScope(
+                self::$matches['params']['class'] ?? '',
+                self::$matches['params']['id'] ?? 0
+            );
+            self::_assertTargetVisible(
+                self::$matches['target'],
                 self::$matches['params']['class'] ?? '',
                 self::$matches['params']['id'] ?? 0
             );
@@ -13509,7 +13561,7 @@ class Route extends FOGBase
             );
             // The body of an update is the saved object, shaped as a v1 read.
             self::_armV1('single', $classname);
-            self::indiv($classname, $id);
+            self::_answerWritten($classname, $id);
         } catch (DuplicateKey $e) {
             // A MAC another host owns (#2763): nothing was written.
             self::_sendDuplicate($e);
@@ -14979,7 +15031,7 @@ class Route extends FOGBase
             );
             // The body of a create is the new object, shaped as a v1 read.
             self::_armV1('single', $classname);
-            self::indiv($classname, $id);
+            self::_answerWritten($classname, $id);
             // v1 only: 201 and where the new object lives. Printed here,
             // which ends the request, because the dispatcher's own print
             // sends 200 (see createSnapinWithFile()).
