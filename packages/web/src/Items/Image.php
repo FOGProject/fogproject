@@ -21,6 +21,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
@@ -43,6 +44,16 @@ class Image extends FOGController
      */
     const FORMAT_MIN = 0;
     const FORMAT_MAX = 6;
+    /**
+     * What a capture adds to the image path to name the replaced copy while
+     * the new one lands. A copy the archive cannot take then gets a name of
+     * its own: keptName() (#3494).
+     */
+    const ASIDE = '.movetmp';
+    /**
+     * The most bytes a file system takes for the name of one folder.
+     */
+    const FOLDER_BYTES = 255;
     /**
      * The image table
      *
@@ -339,20 +350,50 @@ class Image extends FOGController
         );
     }
     /**
+     * The fields that a save gives a new or a changed value.
+     *
+     * An image that came with its task (Task::getImage()) has no original
+     * values: setQuery() does not set them (#3494). Then the stored row is
+     * read, so an old value is not taken for a changed one.
+     *
+     * @param string[] $fields the fields to compare
+     *
+     * @return string[] all of them for an image with no stored row
+     */
+    private function _changedFields(array $fields): array
+    {
+        $stored = $this->original;
+        if ((int)$this->get('id') < 1) {
+            $stored = [];
+        } elseif (array_diff_key(array_flip($fields), $stored)) {
+            $query = self::$DB->link()->prepare('SELECT * FROM `images` WHERE `imageID` = ?');
+            $query->execute([(int)$this->get('id')]);
+            $row = $query->fetchAll(\PDO::FETCH_ASSOC)[0] ?? [];
+            foreach ($fields as $field) {
+                $column = $this->databaseFields[$field];
+                if (!array_key_exists($field, $stored) && array_key_exists($column, $row)) {
+                    $stored[$field] = $row[$column];
+                }
+            }
+        }
+        return array_values(array_filter($fields, function ($field) use ($stored) {
+            return !array_key_exists($field, $stored)
+                || (string)$stored[$field] !== (string)$this->get($field);
+        }));
+    }
+    /**
      * Stores data into the database
      *
      * @return bool|object
      */
     public function save()
     {
+        $changed = $this->_changedFields(['name', 'path', 'archiveKeep']);
         // The name goes into the transfer log name that the lftp script
         // holds, and lftp splits that script at a newline. So a new or a
         // changed name may not have a control character.
         $imageName = (string)$this->get('name');
-        if ((int)$this->get('id') < 1
-            || !array_key_exists('name', $this->original)
-            || (string)$this->original['name'] !== $imageName
-        ) {
+        if (in_array('name', $changed, true)) {
             if (SyncPathRules::hasControlChar($imageName)) {
                 throw new \InvalidArgumentException(
                     sprintf(
@@ -369,10 +410,7 @@ class Image extends FOGController
         // files of the sync item. Checked only for a new or a changed path,
         // so an unrelated save of an image never reads the sync items.
         $path = (string)$this->get('path');
-        if ((int)$this->get('id') < 1
-            || !array_key_exists('path', $this->original)
-            || (string)$this->original['path'] !== $path
-        ) {
+        if (in_array('path', $changed, true)) {
             // The path reaches the lftp script too: no control character.
             if (SyncPathRules::hasControlChar($path)) {
                 throw new \InvalidArgumentException(
@@ -412,6 +450,33 @@ class Image extends FOGController
                     400
                 );
             }
+            // A capture keeps replaced copies beside the image folder, and a
+            // capture or a delete of that image can delete them (#3494).
+            foreach (explode('/', $path) as $folder) {
+                $aside = strripos($folder, self::ASIDE);
+                if (false !== $aside && null !== self::keptName($folder, substr($folder, 0, $aside))) {
+                    throw new \InvalidArgumentException(
+                        sprintf(
+                            _('The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp.'),
+                            $path
+                        ),
+                        400
+                    );
+                }
+            }
+            // The longest name of such a copy must fit in the same folder.
+            $room = self::FOLDER_BYTES
+                - strlen(self::ASIDE . '.img2147483647.gen4294967295.999' . ImageArchiveStore::DROP);
+            if (strlen(substr((string)strrchr('/' . trim($path, '/'), '/'), 1)) > $room) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image.'),
+                        $path,
+                        $room
+                    ),
+                    400
+                );
+            }
             $why = SyncPathRules::overlapReason(
                 $path,
                 SyncPath::itemEntries(SyncPath::others())
@@ -426,9 +491,7 @@ class Image extends FOGController
         // number, as the name and the path are, so an unrelated save never
         // trips on the stored value.
         $keep = $this->get('archiveKeep');
-        if (((int)$this->get('id') < 1
-            || !array_key_exists('archiveKeep', $this->original)
-            || (string)$this->original['archiveKeep'] !== (string)$keep)
+        if (in_array('archiveKeep', $changed, true)
             && null !== $keep && '' !== trim((string)$keep)
             && (false === filter_var(
                 trim((string)$keep),
@@ -591,11 +654,17 @@ class Image extends FOGController
      * FOGFileDeleter asks this before it deletes an image folder on a node.
      * StorageNode::itemsAt() says which images count: disabled ones and those
      * of any site do. Letter case does not matter: see plainPath().
+     * The copies a capture kept beside an image (keptName()) are used too
+     * (#3494). The ID in the name says whose copy it is: that image uses it
+     * for as long as it is there, whatever its path is now. A name with no ID
+     * goes by the path.
      *
      * @param string $folder  the folder the delete would remove
      * @param int    $groupId the node's group
      * @param string $ip      the node's address
      * @param string $path    the node's image path (ftppath)
+     * @param bool   $kept    false to ask only for the folders themselves,
+     *                        not for the copies kept beside them
      *
      * @throws \Exception when the read fails, so the caller refuses
      *
@@ -606,15 +675,70 @@ class Image extends FOGController
         string $folder,
         int $groupId,
         string $ip,
-        string $path
+        string $path,
+        bool $kept = true
     ): ?array {
-        $folder = StorageNode::plainPath($folder) . '/';
+        $folder = StorageNode::plainPath($folder);
+        $copy = $kept ? self::keptName($folder, (string)substr($folder, 0, (int)strripos($folder, self::ASIDE))) : null;
+        if ($copy && $copy['image'] > 0) {
+            $owner = self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
+            $owner->execute([$copy['image']]);
+            $name = $owner->fetchColumn();
+            if (false !== $name) {
+                return ['id' => $copy['image'], 'name' => (string)$name];
+            }
+        }
         foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
-            if (0 === strpos($row['path'] . '/', $folder)) {
+            if (0 === strpos($row['path'] . '/', $folder . '/')
+                || ($copy && $copy['image'] < 1 && null !== self::keptName($folder, $row['path']))
+            ) {
                 return ['id' => $row['id'], 'name' => $row['name']];
             }
         }
         return null;
+    }
+    /**
+     * Reads the name of a copy that a capture kept beside an image (#3494):
+     *
+     * - <image>.movetmp: the replaced copy while the new one lands. It names
+     *   no image. When a request ends there and another image takes the path,
+     *   the next capture of that image takes the copy for its own.
+     * - <image>.movetmp.img<ID>.gen<G>, or .gen<G>.<n> when that name was
+     *   taken: the copy of generation G of the image with that ID, which the
+     *   archive could not take. The ID stays right when the image gets
+     *   another path and a new image gets this one.
+     * - Each of them with ImageArchiveStore::DROP: a delete of it began.
+     *
+     * The whole name must match, so an image with a longer name is not one.
+     *
+     * A change of the image path moves no files: the image folder stays at
+     * the old path, and so do its kept copies.
+     *
+     * @param string $name  the name or the path of a folder
+     * @param string $image the image folder, in the same form
+     *
+     * @return array|null ['image' => int, 0 for none, 'generation' => int, -1
+     *                    for none, 'number' => int, 'drop' => bool]; null when
+     *                    it is no such name
+     */
+    public static function keptName(string $name, string $image): ?array
+    {
+        if (0 !== strpos($name, $image)
+            || 1 !== preg_match(
+                '/^' . preg_quote(self::ASIDE, '/') . '(?:\.img(\d+)\.gen(\d+)(?:\.(\d+))?)?('
+                    . preg_quote(ImageArchiveStore::DROP, '/') . ')?$/Di',
+                substr($name, strlen($image)),
+                $part
+            )
+        ) {
+            return null;
+        }
+        return [
+            'image' => (int)($part[1] ?? 0),
+            'generation' => '' === ($part[2] ?? '') ? -1 : (int)$part[2],
+            'number' => (int)($part[3] ?? 0),
+            'drop' => '' !== ($part[4] ?? '')
+        ];
     }
     /**
      * Loads hosts

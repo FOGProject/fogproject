@@ -128,6 +128,7 @@ FogTestHarness::setStatic('ImageVerify', 'log', $work . '/imageverify.log');
 eval(
     "namespace FOGTestRebuild;\n"
     . "use FOG\\Items\\Image;\n"
+    . "use FOG\\Items\\StorageNode;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
     . "use FOG\\Managers\\ImageRestoreManager;\n"
@@ -141,6 +142,7 @@ eval(
     . "    public \$archiveSwept = [];\n"
     . "    public \$archiveClaimFailed = [];\n"
     . "    public \$archiveMntLogged = [];\n"
+    . "    public \$archiveKept = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$placeStarts = [];\n"
     . "    public function waitDbReady() {}\n"
@@ -187,6 +189,12 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveJudge') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveLogKept') . "\n"
+    . "    public static function niceDate(\$d = 'now') { return new \\DateTime(\$d); }\n"
+    . "    protected static function isStorageNodeInstall() { return null !== self::\$writesFactory; }\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFollow') . "\n"
@@ -1608,6 +1616,21 @@ $t->check(
 );
 list($rc, $err) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '21', (string)$r['restoreID']], arbExpectedJson($g[21]));
 $t->check('claim: the restore child itself refuses a folder another machine owns', 0 !== $rc && !is_dir($restoreDir . '/' . $r['restoreID']));
+// The same folder, claimed by this machine on storage without hard links
+// (#3494): the restore that waited runs to its end, byte for byte.
+unlink($root . '/.chunks/fog-arbA/owner');
+$claimed = (new class ($root, $serverDir) extends ImageArchiveStore {
+    protected function linkFile(string $from, string $to): bool
+    {
+        return false;
+    }
+})->claim('arbA', ImageArchiveStore::localMachineId(), 'this-host');
+$drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'claim: a folder claimed without hard links restores a generation whole, got ' . json_encode($row),
+    $claimed && 'done' === $row[0] && $g[21] === arbReadTree($root . '/img7_gen21')
+);
 if ('1' === getenv('FOG_ARCHIVE_VIA_API')) {
     // The writes really went over the signed report, not the database.
     $opsSent = [];

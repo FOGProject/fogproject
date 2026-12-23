@@ -65,6 +65,14 @@ class FileDeleteQueue extends FOGController
      * @var string[]
      */
     const PATH_TYPES = ['image', 'snapin'];
+    /**
+     * The characters that fdqPathName holds. A database server that is not
+     * strict cuts a longer path without an error, and the row would then name
+     * another folder (#3494).
+     *
+     * @var int
+     */
+    const PATH_LENGTH = 255;
     private function normalizeQueuePath($path)
     {
         $path = str_replace('\\', '/', trim((string)$path));
@@ -169,12 +177,15 @@ class FileDeleteQueue extends FOGController
     /**
      * The rows that delete the files of these images or snapins: one for each
      * path and storage group, not saved. An item with no group row uses the
-     * lowest group, as Image::loadStoragegroups() does.
+     * lowest group, as Image::loadStoragegroups() does. The file deleter also
+     * deletes the copies a capture kept beside an image (#3494).
      *
      * Call it before the delete, which removes what it reads, and queueRows()
      * after it. A failed read and a path that cannot be queued both refuse
      * here, while the items are still there. So it does not use the models:
      * a model answers a failed read like a missing row.
+     *
+     * A path longer than PATH_LENGTH cannot be queued, so it refuses too.
      *
      * @param string $class Image or Snapin
      * @param array  $ids   the item ids
@@ -213,6 +224,11 @@ class FileDeleteQueue extends FOGController
             }
             try {
                 $path = (new self())->normalizeQueuePath($path);
+                if (mb_strlen($path, 'UTF-8') > self::PATH_LENGTH) {
+                    throw new \Exception(
+                        _('The path is too long, so its files cannot be queued for deletion. Delete the item without its files, then remove them on the storage node.')
+                    );
+                }
             } catch (\Exception $e) {
                 throw new \Exception(\Initiator::e($name) . ': ' . $e->getMessage());
             }

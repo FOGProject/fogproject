@@ -192,7 +192,36 @@ $snapin = static function () {
 $reset();
 $as('image.delete');
 $got = $code($image);
-$t->check("an image delete queues its folder for an image.delete holder, got $got", 0 === $got && [['Image', 'imgfolder']] === $rows());
+$t->check(
+    "an image delete queues its folder for an image.delete holder, got $got",
+    0 === $got && [['Image', 'imgfolder']] === $rows()
+);
+// The column holds 255 characters. A longer name would be cut, and could name
+// another folder: an image with such a path is refused (#3494).
+// A server that is not strict cuts without an error, a strict one refuses the
+// row after the image is gone. $bound is the connection of the model.
+$bound->exec("SET SESSION sql_mode = ''");
+$long = str_repeat('é', 255);
+$pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([$long]);
+$reset();
+$got = $code($image);
+$t->check('an image path of 255 characters: its row is whole', 0 === $got && [['Image', $long]] === $rows());
+$reset();
+$pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([str_repeat('é', 256)]);
+$refused = '';
+try {
+    $image();
+} catch (\Exception $e) {
+    $refused = $e->getMessage();
+}
+$t->check(
+    "an image path of 256 characters: the delete is refused with a reason, and nothing is queued (got '$refused')",
+    false !== strpos($refused, 'The path is too long') && [] === $rows()
+        && 1 === (int)$pdo->query('SELECT COUNT(*) FROM `images` WHERE `imageID` = 1')->fetchColumn()
+);
+$pdo->exec("UPDATE `images` SET `imagePath` = 'imgfolder' WHERE `imageID` = 1");
+$reset();
+$code($image);
 $as('snapin.delete');
 $got = $code($snapin);
 $t->check("a snapin delete queues its file for a snapin.delete holder, got $got", 0 === $got && 2 === count($rows()));
@@ -233,7 +262,8 @@ try {
 }
 $t->check(
     "a mass delete of images queues their folders for an image.delete holder, got $status",
-    200 === $status && [['Image', 'stored'], ['Image', 'else']] === $rows()
+    200 === $status
+    && [['Image', 'stored'], ['Image', 'else']] === $rows()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `images` WHERE `imageID` IN (3, 4)')->fetchColumn()
 );
 $reset();

@@ -319,6 +319,11 @@ class RetryFs extends \FOG\Net\FOGSSH
         return isset($this->tree[$path]);
     }
 
+    public function sftp_lstat($path)
+    {
+        return isset($this->tree[$path]) ? ['mode' => 0040775] : false;
+    }
+
     public function captureDestinationExists(string $root, string $imagePath): bool
     {
         return $this->exists($root . '/' . $imagePath);
