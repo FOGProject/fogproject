@@ -2213,6 +2213,12 @@ $.deleteSelected = function(table, cb, opts) {
   if (!opts.confirmed) {
     $.confirmDelete(numItems, function(err) {
       if (err) {
+        // The dialog also closes after a confirmed delete. The request has
+        // told the page the result by then, and a second call that says
+        // 'closed' would look like a failure (#3529).
+        if (opts.confirmed) {
+          return;
+        }
         if (cb && typeof(cb) === 'function') {
           cb(err);
         }
@@ -2238,6 +2244,9 @@ $.deleteSelected = function(table, cb, opts) {
         if (table !== undefined) {
           table.draw(false);
         }
+        // The rows are gone, so the buttons that the click turned off stay
+        // off when the dialog closes (#3529).
+        $(opts.modal || deleteConfirmModal).removeData('fogReenableOnHide');
         $.finishConfirmDelete(opts.modal || deleteConfirmModal);
         $.notifyFromAPI(res, false);
         if (cb && typeof(cb) === 'function') {
@@ -7806,11 +7815,24 @@ function reinitialize() {
               // this page refreshes after a write. The API token pane calls
               // table.ajax.reload() instead, but that is a DataTable and
               // this pane deliberately is not.
+              //
+              // The hash brings the page back to this tab (#3529).
+              var pane = $('.fog-bootfile-keep').closest('.tab-pane').attr('id');
+              if (pane) {
+                history.replaceState(history.state, '', '#' + pane);
+              }
               location.reload();
             }
           }
       );
     };
+
+    // After a reload by post(): show the Local files tab again, once.
+    var $pane = $('.fog-bootfile-keep').closest('.tab-pane');
+    if ($pane.length && location.hash === '#' + $pane.attr('id')) {
+      $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
 
     $(document)
       .off('click.fogBootFileAct')
