@@ -220,7 +220,11 @@ class MulticastTask extends FOGService
                 continue;
             }
             if ($count < 1) {
-                MulticastSessionWrites::cancelEmpty((int)$Task->id, (int)self::getCancelledState());
+                MulticastSessionWrites::cancelEmpty(
+                    (int)$Task->id,
+                    (int)self::getCancelledState(),
+                    (int)$myStorageNodeID
+                );
                 self::outall(
                     _('Task not created as there are no associated Tasks')
                 );
@@ -1590,13 +1594,10 @@ class MulticastTask extends FOGService
         $fields = [
             'stateID' => self::getQueuedState(),
             'senderpid' => $running ? (int)$this->getPID($this->procRef) : 0,
-            // A failed spawn releases the claim to NULL, a reference's
-            // "none" (never 0, which the foreign key refuses). A session
-            // pinned to a site node keeps its claim: no other node may
-            // send it (#2892).
-            'sendernode' => ($running || $this->_MultiSess->isPinned())
-                ? $this->_intNodeID
-                : null,
+            // A failed spawn keeps the claim: the next pass of the manager
+            // ends the session, and a storage node may end only a session
+            // it holds (#3462). The manager releases it after that.
+            'sendernode' => $this->_intNodeID,
             'transferstart' => null,
         ];
         if ($running) {
@@ -1609,19 +1610,25 @@ class MulticastTask extends FOGService
     /**
      * Kills the tasking as needed
      *
+     * @param bool $release Release the sender reference too. False when the
+     *                      caller ends the session next: a storage node may
+     *                      end only a session it still holds (#3462).
+     *
      * @return bool
      */
-    public function killTask()
+    public function killTask($release = true)
     {
         $gone = $this->killTasking();
         if (file_exists($this->getUDPCastLogFile())) {
             unlink($this->getUDPCastLogFile());
         }
-        // clearSenderRef() self-guards on liveness, so this stays
-        // unconditional: on a successful kill it releases the row, and on a
+        // clearSenderRef() self-guards on liveness, so there is no check of
+        // $gone here: on a successful kill it releases the row, and on a
         // sender that survived it deliberately does nothing, leaving the
         // reference for _reconcileOrphanedSenders() to find.
-        $this->clearSenderRef();
+        if ($release) {
+            $this->clearSenderRef();
+        }
         return $gone;
     }
     /**

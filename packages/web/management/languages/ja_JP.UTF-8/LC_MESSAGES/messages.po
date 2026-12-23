@@ -245,6 +245,10 @@ msgid "%1$s: %2$s"
 msgstr "%1$s: %2$s"
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr "%1$s: %2$s（%3$s 上）"
 

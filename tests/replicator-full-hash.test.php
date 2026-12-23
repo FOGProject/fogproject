@@ -125,9 +125,12 @@ function setTarget($content, $rowHash, $rowMtime)
 /**
  * Runs the real method for the image.
  *
+ * @param string|null $masterRoot The master's ftppath, null for $mdir.
+ * @param bool        $delete     Delete a file that only the target has.
+ *
  * @return array [started lftp commands, log lines, the FTP stub]
  */
-function runImage($masterRoot = null)
+function runImage($masterRoot = null, $delete = false)
 {
     global $mdir, $tdir;
     $masterRoot = null === $masterRoot ? $mdir : $masterRoot;
@@ -147,10 +150,11 @@ function runImage($masterRoot = null)
     \FOGTest\Svc::$FOGFTP = $ftp;
     \FOGTest\Svc::$FOGURLRequests = new \FOGTest\UrlRequests();
     \FOGTest\Svc::$out = [];
+    \FOGTest\Svc::$syncCalls = 0;
     $svc = new \FOGTest\Svc();
     $item = new \FOGTest\Item('Image', ['name' => 'img1', 'path' => 'img1']);
     try {
-        @$svc->replicateItems(1, 1, $item, false, false);
+        @$svc->replicateItems(1, 1, $item, false, $delete);
     } catch (\Throwable $e) {
         \FOGTest\Svc::$out[] = 'EXCEPTION: ' . $e->getMessage();
     }
@@ -300,5 +304,88 @@ $t->check(
 );
 // Before the shutdown cleanup, which cannot remove a link to a folder.
 unlink($link);
+
+// ---------------------------------------------------------------------------
+// An image with subfolders (#3443). The target's listing holds files only, and
+// the master's listing also held the folders, so each folder was a missing
+// file and lftp started in every cycle. The files must still decide alone.
+// ---------------------------------------------------------------------------
+/**
+ * Puts files in the two image folders, seeds the target's rows and runs the
+ * method. The folders "sub", "sub/deep" and "empty" are on the master always.
+ *
+ * @param array $target The target's files, name => bytes.
+ * @param bool  $delete See runImage().
+ *
+ * @return array [count of lftp runs, deleted names, missing names, log lines]
+ */
+function runFolders(array $target, $delete = true)
+{
+    global $mdir, $tdir, $old;
+    $put = function ($root, array $files) use ($old) {
+        exec('rm -rf ' . escapeshellarg("$root/img1"));
+        mkdir("$root/img1");
+        foreach ($files as $name => $bytes) {
+            @mkdir(dirname("$root/img1/$name"), 0777, true);
+            file_put_contents("$root/img1/$name", $bytes);
+            touch("$root/img1/$name", $old);
+        }
+    };
+    $put($mdir, ['a.img' => 'aaaa', 'sub/b.img' => 'bbbb', 'sub/deep/c.img' => 'cccc']);
+    mkdir("$mdir/img1/empty");
+    $put($tdir, $target);
+    clearstatcache();
+    FileHashFakes::$rows = [];
+    foreach ($target as $name => $bytes) {
+        FileHashFakes::$rows[FileHashFakes::key(2, "$tdir/img1/$name")] = [
+            'size' => strlen($bytes), 'mtime' => $old, 'sha256' => hash('sha256', $bytes)
+        ];
+    }
+    list($started, $out, $ftp) = runImage(null, $delete);
+    $gone = str_replace("$tdir/img1/", '', $ftp->deleted);
+    sort($gone);
+    $missing = [];
+    foreach ($out as $line) {
+        if (preg_match('/File does not exist (.*)\(node2\)/', $line, $m)) {
+            $missing[] = $m[1];
+        }
+    }
+    sort($missing);
+    return [count($started), $gone, $missing, $out];
+}
+$same = ['a.img' => 'aaaa', 'sub/b.img' => 'bbbb', 'sub/deep/c.img' => 'cccc'];
+list($runs, $gone, $missing, $out) = runFolders($same);
+$t->check(
+    'subfolders, equal files: no folder is a missing file, no transfer, all files synced',
+    0 === $runs && [] === $gone && [] === $missing
+        && 3 === count(preg_grep('/No need to sync/', $out))
+        && 1 === count(preg_grep('/All files synced/', $out))
+);
+$t->check(
+    'a file missing in a subfolder is sent, and nothing is deleted',
+    [1, [], ['sub/deep/c.img']] === array_slice(runFolders(array_diff_key($same, ['sub/deep/c.img' => 1])), 0, 3)
+);
+$t->check(
+    'a whole subfolder missing on the target is sent',
+    [1, [], ['sub/b.img', 'sub/deep/c.img']] === array_slice(runFolders(['a.img' => 'aaaa']), 0, 3)
+);
+$extra = $same + ['sub/deep/old.img' => 'x', 'gone/old.img' => 'x'];
+$t->check(
+    'delete on: only the files that the target alone has are deleted, in a shared subfolder and in one the master does not have',
+    [0, ['gone/old.img', 'sub/deep/old.img'], []] === array_slice(runFolders($extra), 0, 3)
+);
+$t->check(
+    'delete off: they stay',
+    [0, [], []] === array_slice(runFolders($extra, false), 0, 3)
+);
+$t->check(
+    'a changed file in a subfolder is deleted and sent again (the same size, and another size)',
+    [1, ['sub/b.img', 'sub/deep/c.img'], []]
+        === array_slice(runFolders(['sub/b.img' => 'bbXb', 'sub/deep/c.img' => 'c'] + $same), 0, 3)
+);
+$t->check(
+    'a file on the target with the name of a subfolder is deleted, and the files of the subfolder are sent',
+    [1, ['sub'], ['sub/b.img', 'sub/deep/c.img']] === array_slice(runFolders(['a.img' => 'aaaa', 'sub' => 'x']), 0, 3)
+);
 
 $t->finish();
