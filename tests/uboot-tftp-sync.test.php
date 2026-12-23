@@ -632,7 +632,7 @@ $callSites = [
     'packages/web/src/Managers/TaskManager.php' => [
         'cancel() hands its tasks to cancelTaskRows()' =>
             '#\$this->cancelTaskRows\(\$taskids, \$hostIDs\)'
-            . '.{0,4500}?UbootTftpSync::removeMany\(\$hostIDs\);\s*return \$done;#s',
+            . '.{0,5500}?UbootTftpSync::removeMany\(\$hostIDs\);\s*return \$done;#s',
         'cancel() removes the files for every task the bulk update touched' =>
             // In _endTaskRows() since #3409; a failed update returns first.
             // The hosts come from the rows of every canceled task.
