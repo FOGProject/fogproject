@@ -258,8 +258,8 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $p => $v1) {
     $ok = $v1 ? [201] : [200];
     foreach (
         [
-            'empty' => [['imageID' => ''], [200], $v1 ? 500 : 406],
-            'false' => [['imageID' => false], [200], $v1 ? 500 : 406],
+            'empty' => [['imageID' => ''], [200], $v1 ? 422 : 406],
+            'false' => [['imageID' => false], [200], $v1 ? 422 : 406],
             'null' => [['imageID' => null], [200], 202],
             '0' => [['imageID' => 0], [$invalid], $invalid],
             '"0"' => [['imageID' => '0'], [$invalid], $invalid],
@@ -401,5 +401,36 @@ foreach (array_unique($found[1]) as $class) {
     }
 }
 $t->check('classes with no name field were checked', $checked > 40);
+
+// The row of the request itself says what became of the request. A row that
+// the rollback removed must not take its place (#3392).
+$key = 'ssh-ed25519 ' . base64_encode(pack('N', 11) . 'ssh-ed25519' . pack('N', 32) . str_repeat('k', 32)) . ' me [';
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEBUG_SSH_KEYS', 'FOG_FIRMWARE_APPROVAL')");
+$pdo->exec("INSERT INTO `globalSettings` (`settingID`, `settingKey`, `settingDesc`, `settingValue`, `settingCategory`) VALUES (900, 'FOG_DEBUG_SSH_KEYS', '', '', 'x'), (901, 'FOG_FIRMWARE_APPROVAL', '', '', 'x')");
+$last = (int)$one('SELECT MAX(`alID`) FROM `auditLog`');
+$r = $run('PUT', '/fog/setting/join', ['ids' => [900, 901], 'value' => $key]);
+$t->check("setting join, the second value is refused: 400 (got {$r['status']} {$r['body']})", 400 === $r['status']);
+$t->check('setting join: nothing is stored', '' === $one('SELECT `settingValue` FROM `globalSettings` WHERE `settingID` = 900'));
+$row = (string)$one("SELECT `alOutcome` FROM `auditLog` WHERE `alID` > $last ORDER BY `alID` LIMIT 1");
+$t->check("setting join: the row of the request says that it failed (got $row)", 'failed' === $row);
+
+// An upgraded database can lack the foreign key. The images stay there too.
+$fk = $one("SELECT `CONSTRAINT_NAME` FROM `information_schema`.`KEY_COLUMN_USAGE` WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = 'hosts' AND `COLUMN_NAME` = 'hostImage' AND `REFERENCED_TABLE_NAME` IS NOT NULL");
+$t->check('the image of a host has a foreign key', false !== $fk);
+$pdo->exec("ALTER TABLE `hosts` DROP FOREIGN KEY `$fk`");
+foreach (['/fog', '/fog/api/v1'] as $p) {
+    foreach (['empty' => '', 'false' => false] as $how => $value) {
+        foreach (
+            [
+                'edit' => ['PUT', "$p/group/1", ['description' => 'd']],
+                'join' => ['PUT', "$p/group/join", ['ids' => [1], 'description' => 'd']],
+                'create' => ['POST', "$p/group", ['name' => 'g9', 'hosts' => [1]]],
+            ] as $route => list($method, $uri, $body)
+        ) {
+            $r = $run($method, $uri, $body + ['imageID' => $value]);
+            $t->check("$p group $route with no key, imageID $how: the image is kept ({$r['status']})", 1 === (int)$one('SELECT `hostImage` FROM `hosts` WHERE `hostID` = 1'));
+        }
+    }
+}
 
 $t->finish();

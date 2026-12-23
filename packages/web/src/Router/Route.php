@@ -13913,10 +13913,9 @@ class Route extends FOGBase
     /**
      * Sets the image of a group's hosts for an edit or a create.
      *
-     * '' and false are not ids. The database gets them as before, and a
-     * server that refuses one keeps the images and answers success. In a
-     * transaction the refusal throws, so it is dropped here (#3392).
-     * PUT /group/join was in a transaction already and does not use this.
+     * '' and false are not ids and change nothing. The foreign key refused
+     * them, so a database without that key lost the images (#3392).
+     * PUT /group/join answers an error for them and does not use this.
      *
      * @param Group $class   The group.
      * @param mixed $imageID The sent value.
@@ -13925,12 +13924,8 @@ class Route extends FOGBase
      */
     private static function _addGroupImage($class, $imageID)
     {
-        try {
+        if ('' !== $imageID && false !== $imageID) {
             $class->addImage($imageID);
-        } catch (\PDOException $e) {
-            if ('' !== $imageID && false !== $imageID) {
-                throw $e;
-            }
         }
     }
     /**
@@ -20384,6 +20379,10 @@ class Route extends FOGBase
                 // converter. Only reachable at all since the
                 // route stopped answering 501 (#919).
                 if (isset($vars->imageID)) {
+                    // See _addGroupImage().
+                    if ('' === $vars->imageID || false === $vars->imageID) {
+                        throw new \Exception(_('Select a valid image'));
+                    }
                     $c->addImage($vars->imageID);
                 }
                 break;
