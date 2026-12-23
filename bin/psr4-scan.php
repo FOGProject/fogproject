@@ -155,6 +155,9 @@ const TABLE = [
     'ImagePullSource' => 'Service',
     'ImagePullNodeSource' => 'Service',
     'ImagePullRemoteSource' => 'Service',
+    // The receive budget belongs to the image-pull service that shares it
+    // across a peer's requests.
+    'ImagePullRateLimit' => 'Service',
     'RemotePull' => 'Service',
     // The providers read scoped joins without owning model tables.
     'ArchiveOperationSnapshot' => 'Util',
@@ -187,6 +190,9 @@ const TABLE = [
     // FOGBase only for the database handle and the settings, so no RULES
     // ancestry rule places it. Util, beside DeployPolicy.
     'FirmwareApproval' => 'Util',
+    // The firmware update that follows a deploy (#3147). It sits beside
+    // FirmwareApproval, whose setting it reads.
+    'FirmwareAfterDeploy' => 'Util',
     // The firmware update window and limit (#2457, phase 3). Static, like
     // FirmwareApproval, and it extends FOGBase only for the settings and the
     // database handle. Util, beside it.

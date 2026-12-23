@@ -13,6 +13,7 @@
 
 namespace FOG\Managers;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
@@ -22,6 +23,7 @@ use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
+use FOG\TaskHandling\BootToken;
 use FOG\Webhook\Outbox;
 
 /**
@@ -102,6 +104,11 @@ class TaskManager extends FOGManagerController
      * snapin job canceled. A task that ended first, by its checkout for
      * example, keeps both, and its place in its session (#3436).
      *
+     * A snapin-only task takes its job with it, if no other task needs it
+     * (SnapinTaskManager::jobsOfTasks()). A deploy takes every open snapin
+     * job of its host, and the snapin-only tasks with them. A task of another
+     * type has no snapins, and leaves those of the host alone.
+     *
      * @param array $taskids The tasks to cancel.
      *
      * @return bool False when a task, or the snapin job or the session it
@@ -111,6 +118,9 @@ class TaskManager extends FOGManagerController
     public function cancel($taskids)
     {
         $notComplete = self::_liveStates();
+        // Both before a task ends: a place is among the active ones.
+        $jobsOfTasks = (new SnapinTaskManager())->jobsOfTasks($taskids);
+        $allJobHosts = $this->_hostsOfDeploys($taskids);
         // A task that could not be canceled keeps its snapin job and its
         // session, so the next cancel finds all of them (#3409).
         // $hostIDs takes the hosts of the tasks this call moved. A hostless
@@ -156,8 +166,19 @@ class TaskManager extends FOGManagerController
                 Outbox::notSaved($e, $fault);
             }
         }
+        $allJobHosts = array_values(array_intersect($hostIDs, $allJobHosts));
+        // The jobs at the places of the snapin-only tasks.
+        $pairedJobs = [];
+        $isCanceled = array_flip($taskids);
+        foreach (array_diff($hostIDs, $allJobHosts) as $hostID) {
+            foreach (array_intersect_key($jobsOfTasks[$hostID] ?? [], $isCanceled) as $jobIDs) {
+                foreach ($jobIDs as $jobID) {
+                    $pairedJobs[] = $jobID;
+                }
+            }
+        }
         $findWhere = [
-            'hostID' => $hostIDs,
+            'hostID' => $allJobHosts,
             'stateID' => $notComplete
         ];
         $SnapinJobIDs = Route::getIds(
@@ -213,11 +234,11 @@ class TaskManager extends FOGManagerController
         if (count($SnapinTaskIDs ?: [])) {
             (new SnapinTaskManager())->cancel($SnapinTaskIDs);
         }
+        $done = (new SnapinTaskManager())->cancelJobs($pairedJobs);
         // The result of the job cancel covers the snapin tasks above: it
         // tries again what that one could not do.
-        $done = true;
         if (count($SnapinJobIDs ?: [])) {
-            $done = (new SnapinJobManager())->cancel($SnapinJobIDs);
+            $done = (new SnapinJobManager())->cancel($SnapinJobIDs) && $done;
         }
         // Decided per session. One count across every session meant a bulk
         // cancel that emptied one session but not another canceled neither.
@@ -227,6 +248,10 @@ class TaskManager extends FOGManagerController
         $emptied = [];
         foreach ((array)$MulticastSessionIDs as $msID) {
             $Session = new MulticastSession($msID);
+            // A session that completed stays Complete (#3508).
+            if (!MulticastSession::isActive($Session->get('stateID'))) {
+                continue;
+            }
             if ($Session->removeExpectedClients($removedFrom[$msID]) < 1
                 && count($Session->getAssociatedTaskIDs()) < 1
             ) {
@@ -269,20 +294,75 @@ class TaskManager extends FOGManagerController
      * UbootTftpSync::removeMany() after its own save: a TFTP host that does
      * not answer can end the request there (#3409).
      *
-     * @param array      $taskIDs   The tasks to cancel.
-     * @param array|null $fileHosts Takes the hosts whose U-Boot file the
-     *                              caller refreshes. Null: done here.
+     * @param array       $taskIDs    The tasks to cancel.
+     * @param array|null  $fileHosts  Takes the hosts whose U-Boot file the
+     *                                caller refreshes. Null: done here.
+     * @param string|null $authSource As for auditCancel().
      *
      * @return bool False when the write failed and a task is still active.
      */
-    public function cancelTaskRows($taskIDs, &$fileHosts = null)
+    public function cancelTaskRows($taskIDs, &$fileHosts = null, $authSource = null)
     {
-        return $this->_endTaskRows(
+        // Not the caller's null: _endTaskRows() would then refresh the U-Boot
+        // files, and a TFTP host that does not answer can end the request
+        // before the audit rows are written.
+        $hostIDs = [];
+        $canceled = [];
+        $done = $this->_endTaskRows(
             $taskIDs,
             (int)self::getCancelledState(),
             Outbox::TASK_CANCELED,
-            $fileHosts
+            $hostIDs,
+            $canceled
         );
+        $this->auditCancel($canceled, $authSource);
+        if (is_array($fileHosts)) {
+            $fileHosts = self::fastmerge($fileHosts, $hostIDs);
+        } else {
+            UbootTftpSync::removeMany($hostIDs);
+        }
+        return $done;
+    }
+    /**
+     * Writes the audit row of each task that a cancel ended (#3465).
+     *
+     * One batched INSERT for all of them. Pass only the tasks this request
+     * moved: a task that had already ended gets no row.
+     *
+     * @param array       $taskIDs    The tasks.
+     * @param string|null $authSource For a cancel that a client caused:
+     *                                Principal::AUTH_SOURCE for fog-agent,
+     *                                Audit::SOURCE_ANONYMOUS for the legacy
+     *                                client, as task.start stores. Null: the
+     *                                source of the request.
+     *
+     * @return void
+     */
+    public function auditCancel($taskIDs, $authSource = null)
+    {
+        $taskIDs = self::positiveIntIds($taskIDs);
+        if (count($taskIDs) < 1) {
+            return;
+        }
+        $rows = self::$DB->query(
+            'SELECT `taskID`, `taskHostID`, `taskMAC`, `hostName` FROM `tasks`'
+            . ' LEFT OUTER JOIN `hosts` ON `hostID` = `taskHostID`'
+            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
+            . ' ORDER BY `taskID`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $audit = [];
+        foreach ((array)$rows as $row) {
+            $audit[] = [
+                'type' => 'task.cancel',
+                'subjectType' => 'task',
+                'subjectID' => (int)$row['taskID'],
+                'subjectLabel' => (int)$row['taskHostID'] > 0
+                    ? (string)$row['hostName']
+                    : BootToken::hostlessLabel((string)$row['taskMAC']),
+                'renderable' => 1
+            ] + (null === $authSource ? [] : ['authSource' => $authSource]);
+        }
+        Audit::recordMany($audit);
     }
     /**
      * Completes the task rows themselves, with what a completed task owes.
@@ -316,6 +396,28 @@ class TaskManager extends FOGManagerController
             (array)self::getQueuedStates(),
             (array)self::getProgressState()
         );
+    }
+    /**
+     * The hosts of the live deploys among $taskIDs.
+     * Plain SQL, as _liveSql() is.
+     *
+     * @param mixed $taskIDs The task ids.
+     *
+     * @return int[]
+     */
+    private function _hostsOfDeploys($taskIDs)
+    {
+        $taskIDs = self::positiveIntIds($taskIDs);
+        if (count($taskIDs) < 1) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT DISTINCT `taskHostID` FROM `tasks`'
+            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
+            . ' AND `taskStateID` IN (' . implode(',', self::_liveStates()) . ')'
+            . ' AND `taskTypeID` IN (' . implode(',', TaskType::DEPLOYTASKS) . ')'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return self::positiveIntIds(array_column((array)$rows, 'taskHostID'));
     }
     /**
      * The canceled tasks among $taskIDs. Plain SQL, as _liveSql() is.

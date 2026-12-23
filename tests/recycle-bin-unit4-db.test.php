@@ -43,8 +43,9 @@ use FOG\Pages\RecycleBinManagement;
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
 /**
- * The deleter's SSH stub: every node connects and has the file, and each
- * delete is recorded with the host it went to.
+ * The deleter's SSH stub: every node connects and has the file, but no copy
+ * a capture kept beside an image (#3494). Each delete is recorded with the
+ * host it went to.
  */
 class U4Ssh
 {
@@ -59,6 +60,14 @@ class U4Ssh
     public function sftp_lstat($path)
     {
         return ['size' => 1];
+    }
+    public function isGone($path)
+    {
+        return false;
+    }
+    public function listDir($path)
+    {
+        return [];
     }
     public function delete($path)
     {
@@ -396,8 +405,18 @@ $before = [];
 foreach ($saved as $table => $where) {
     $before[$table] = $rows($table, $where);
 }
+// A transfer grant of the image (#3523): it holds the hash of a token.
+$grantHash = str_repeat('ab', 32);
+$pdo->exec('INSERT INTO contentTransfers (ctTokenHash,ctImageID,ctGeneration,ctNodeID,ctAPITokenID,ctExpires)'
+    . " VALUES ('$grantHash',901,1,8201,1,'2099-01-01 00:00:00')");
 $status('image 901: deleted from the list page with its files', 200, $pageDelete('image', 901));
 $doID = $entry('image', 901);
+$copy = (string)$pdo->query("SELECT doSnapshot FROM deletedObjects WHERE doID=$doID")->fetchColumn();
+$t->check(
+    'image 901: the saved copy counts the transfer grant and does not hold it',
+    false === strpos($copy, $grantHash) && 1 === (json_decode($copy, true)['omitted']['contentTransfers'] ?? 0)
+    && 0 === $count('SELECT COUNT(*) FROM contentTransfers WHERE ctImageID=901')
+);
 $held = $queue('u4img');
 $t->check(
     'image 901: one entry; the file delete is queued and held by it (' . json_encode($held) . ')',
@@ -446,6 +465,11 @@ $t->check(
     'image 901: the notes say the files were kept and the canceled work stays canceled',
     false !== strpos($r['body'], 'FOG kept its files and canceled the file delete queued with it.')
     && false !== strpos($r['body'], 'Tasks and boot PINs that the delete canceled stay canceled.')
+);
+$t->check(
+    'image 901: the transfer grant does not come back, and the notes do not call it a sign-in credential',
+    0 === $count('SELECT COUNT(*) FROM contentTransfers WHERE ctImageID=901')
+    && false === strpos($r['body'], 'sign-in credential') && false === strpos($r['body'], 'runtime row')
 );
 $run = $deleter();
 $t->check('deleter: after the restore, nothing is deleted', [] === $run['deleted']);
@@ -571,7 +595,7 @@ $pair = static function ($label, $type, $path, $path2, $group2, $files2, $gone =
     return [$b, $deleter()];
 };
 $states = static function () use ($pdo) {
-    return $pdo->query('SELECT fdqState FROM fileDeleteQueue ORDER BY fdqID')->fetchAll(\PDO::FETCH_COLUMN);
+    return $pdo->query("SELECT fdqState FROM fileDeleteQueue ORDER BY fdqID")->fetchAll(\PDO::FETCH_COLUMN);
 };
 foreach (
     [

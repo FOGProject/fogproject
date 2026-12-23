@@ -55,10 +55,12 @@ eval(
     . '}'
     . 'class FileHashCache { public static function flush() { } }'
     . 'class ImageVerificationManager { }'
+    . 'class ApiArchiveWrites { const E_UNAVAILABLE = 5001; }'
     . 'class ImageManifestFileManager { }'
     . 'class Probe {'
     . '  public static $canBuild = null; public static $folder = "/f";'
-    . '  public static function outall($s) { }'
+    . '  public static $throw = null; public static $log = "";'
+    . '  public static function outall($s) { self::$log .= $s . "\n"; }'
     . '  public static function getSetting($k) { return 1; }'
     . '  public static function imageFolder($root, $path) { return self::$folder; }'
     . '  public static function currentGeneration($id) { return 3; }'
@@ -67,7 +69,7 @@ eval(
     . '  public static function archiveWrites(array $ids) {'
     . '    return new class { public function manifests($id) { return new ImageManifestFileManager(); } };'
     . '  }'
-    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild) { self::$canBuild = $canBuild; return null; }'
+    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild) { if (self::$throw) { throw self::$throw; } self::$canBuild = $canBuild; return null; }'
     . FogTestHarness::liftMethod($verify, '_verifyImage')
     . '}'
 );
@@ -106,5 +108,18 @@ $t->check('3b: the newest copy is not in place yet: its master does not', false 
 $t->check('4: no flag: the master of the primary group builds, as before', true === canBuildFor(1, 1));
 $t->check('4b: no flag: the master of another group does not', false === canBuildFor(2, 1));
 $t->check('5: an image path that is not valid never builds', false === canBuildFor(1, 1, null));
+
+// An error on one image is logged and does not end the pass (#3469).
+\FOGTest\Probe::$throw = new \PDOException('Incorrect string value');
+$ended = false;
+try {
+    canBuildFor(1, 1);
+} catch (\Throwable $e) {
+    $ended = true;
+}
+$t->check(
+    '6: an error on one image is logged with its name, and the pass goes on',
+    !$ended && false !== strpos(\FOGTest\Probe::$log, 'img7: Incorrect string value')
+);
 
 $t->finish();

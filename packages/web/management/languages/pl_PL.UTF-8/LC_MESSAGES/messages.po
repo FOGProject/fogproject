@@ -1156,6 +1156,9 @@ msgstr "Klucz Windows o tej nazwie już istnieje!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "Klucz Windows z tym kluczem produktu już istnieje!"
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 msgid "A broadcast already exists with this name!"
 msgstr "Rozgłoszenie o tej nazwie już istnieje!"
 
@@ -1206,6 +1209,9 @@ msgstr ""
 #, fuzzy
 msgid "A database read failed"
 msgstr "Ładowanie bazy danych nie powiodło się"
+
+msgid "A database update is pending. Try again when it is done."
+msgstr ""
 
 #, fuzzy
 msgid "A database write failed"
@@ -3293,6 +3299,10 @@ msgstr "Brakuje klucza os lub jego wartość nie jest ciągiem znaków."
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Stan bezpiecznego kanału nieznany"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "Import nie powiódł się!"
@@ -3563,6 +3573,10 @@ msgstr "Dostępne pliki do pobrania"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "Nie udało się usunąć instancji agenta."
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Oczekiwanie na ponowne uruchomienie"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -4398,6 +4412,10 @@ msgstr ""
 
 msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
+
+#, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
 
 #, fuzzy
 msgid "Choose a group"
@@ -5411,6 +5429,9 @@ msgstr "Utworzyć zadanie %1$s dla %2$s?"
 msgid "Create a %s"
 msgstr "Utwórz %s"
 
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
+
 msgid "Create a snapin and upload its file"
 msgstr "Utwórz pakiet i prześlij jego plik"
 
@@ -5984,6 +6005,10 @@ msgstr "Usuwanie pliku zdalnego"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Certyfikat jest używany"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Usuń zaznaczone"
 
 msgid "Deliveries"
 msgstr ""
@@ -9034,6 +9059,10 @@ msgstr ""
 msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
+#, fuzzy
+msgid "Image Archive"
+msgstr "Architektura obrazu"
+
 msgid "Image Associated"
 msgstr "Obraz powiązany"
 
@@ -9099,6 +9128,10 @@ msgstr "Obraz chroniony"
 
 msgid "Image Replicate"
 msgstr "Replikuj obraz"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Historia obrazów"
 
 msgid "Image Size"
 msgstr "Rozmiar obrazu"
@@ -9945,6 +9978,13 @@ msgid "It can no longer be joined"
 msgstr "Nie można już dołączyć"
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr "Plik lub ścieżka są niedostępne"
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -13858,6 +13898,9 @@ msgstr "Przypięty — każdy komputer uruchamia FOG_AGENT_DESIRED_VERSION"
 msgid "Placement"
 msgstr "Umiejscowienie"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Umiejscowienie"
@@ -14719,8 +14762,15 @@ msgstr "Usuń zaznaczone"
 msgid "Recommended line:"
 msgstr "zalecane"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
 msgstr "Nie znaleziono rekordu"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Zapisane przez"
 
 msgid "Recorded By"
 msgstr "Zapisane przez"
@@ -15392,6 +15442,10 @@ msgstr "Usuń wybrane"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "Stan bezpiecznego kanału nieznany"
 
 #, fuzzy
 msgid "Restore this version"
@@ -26012,9 +26066,6 @@ msgstr[2] "Problem"
 
 #~ msgid "Image Association"
 #~ msgstr "Powiązanie obrazu"
-
-#~ msgid "Image History"
-#~ msgstr "Historia obrazów"
 
 #~ msgid "Image Replicator"
 #~ msgstr "Replikacja obrazów"

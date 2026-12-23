@@ -1789,6 +1789,30 @@ $.clearSpeedSplitAnswer = function(form) {
   $('input[name="speedSplit"],input[name="slowHosts[]"]', form).remove();
 };
 /**
+ * Fills the image generation select of a multicast form from the image the
+ * form has selected, and again on every image change. The options come from
+ * ImageManagement::multicastGenerationSelect(). A form with no generation
+ * select or no image select, such as a unicast group deploy, is left alone.
+ */
+$.bindMulticastGeneration = function(form) {
+    var generation = form.find('[data-multicast-generations]'),
+        image = form.find('[name="image"]');
+    if (!generation.length || !image.length) {
+        return;
+    }
+    var catalog = generation.data('multicast-generations'),
+        current = generation.find('option[value="current"]').text();
+    image.on('change', function() {
+        generation.empty().append(new Option(current, 'current', true, true));
+        $.each(catalog[image.val()] || {}, function(value, choice) {
+            var option = new Option(choice.label, value);
+            option.disabled = choice.disabled;
+            generation.append(option);
+        });
+        generation.trigger('change');
+    }).trigger('change');
+};
+/**
  * Opens the group task form for a Deploy or Multi-Cast quick-task button
  * (data-open-form). The edit page's info card and the Groups Overview pane
  * both bind their buttons to this, so the URL is built in one place.
@@ -1848,6 +1872,7 @@ $.openGroupTaskForm = function(taskName, url) {
           dom = $('#cronDom', $(groupDeployForm)),
           month = $('#cronMonth', $(groupDeployForm)),
           dow = $('#cronDow', $(groupDeployForm));
+        $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
 
         $('#checkdebug').on('change', function(e) {
@@ -2213,6 +2238,13 @@ $.deleteSelected = function(table, cb, opts) {
   if (!opts.confirmed) {
     $.confirmDelete(numItems, function(err) {
       if (err) {
+        // The dialog also closes after a confirmed delete, or while its
+        // request runs. The request tells the page the result, so this close
+        // is not a failure, and it does not turn the buttons on again (#3529).
+        if (opts.confirmed) {
+          $(opts.modal || deleteConfirmModal).removeData('fogReenableOnHide');
+          return;
+        }
         if (cb && typeof(cb) === 'function') {
           cb(err);
         }
@@ -5056,7 +5088,10 @@ $.notifyFromAPI = function(res, isError) {
     type = 'warning';
     msg = res.warning;
   }
-  if (res.msg) {
+  if (res.msg && res.warning) {
+    // It worked, and there is something to know (#3414): show both.
+    msg = res.msg.trim() + '\n' + res.warning;
+  } else if (res.msg) {
     type = 'success';
     msg = res.msg;
   }
@@ -6842,6 +6877,9 @@ $.fn.registerTable = function(onSelect, opts) {
     buttons: [
       {
         extend: 'selectAll',
+        // Only the rows that match the search: a grid that holds all its
+        // rows would also select, and then delete, the hidden ones (#3526).
+        selectorModifier: {search: 'applied'},
         text: '<i class="far fa-square-check"></i> Select All'
       },
       {
@@ -6937,7 +6975,10 @@ $.fn.registerTable = function(onSelect, opts) {
   // Dropped rather than disabled: a permanently grayed-out control still asks
   // the reader what would enable it. The PHP half of the same statement is
   // FOGPage::$selectable, which suppresses "Delete selected".
-  if (opts.select === false) {
+  //
+  // A grid that selects one row only does not get them either: Select All
+  // there picks one row by itself (#3526).
+  if (opts.select === false || (opts.select && opts.select.style === 'single')) {
     defaults.buttons = defaults.buttons.filter(function(b) {
       return !b || (b.extend !== 'selectAll' && b.extend !== 'selectNone');
     });
@@ -7838,11 +7879,24 @@ function reinitialize() {
               // this page refreshes after a write. The API token pane calls
               // table.ajax.reload() instead, but that is a DataTable and
               // this pane deliberately is not.
+              //
+              // The hash brings the page back to this tab (#3529).
+              var pane = $('.fog-bootfile-keep').closest('.tab-pane').attr('id');
+              if (pane) {
+                history.replaceState(history.state, '', '#' + pane);
+              }
               location.reload();
             }
           }
       );
     };
+
+    // After a reload by post(): show the Local files tab again, once.
+    var $pane = $('.fog-bootfile-keep').closest('.tab-pane');
+    if ($pane.length && location.hash === '#' + $pane.attr('id')) {
+      $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
 
     $(document)
       .off('click.fogBootFileAct')

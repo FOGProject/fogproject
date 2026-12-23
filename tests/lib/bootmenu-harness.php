@@ -853,8 +853,43 @@ class SiteChildLedger
 /**
  * Multicast session stub.
  */
-class MulticastSession extends StubModel
+class MulticastSession extends StubModel implements \JsonSerializable
 {
+    public function archiveGeneration(): ?int
+    {
+        return $this->data['archiveGeneration'] ?? null;
+    }
+
+    /**
+     * The fields, so that a printed task argument names its session.
+     *
+     * @return array
+     */
+    #[\ReturnTypeWillChange]
+    public function jsonSerialize()
+    {
+        return $this->data;
+    }
+
+    /**
+     * The scenario's archived sessions of one name.
+     *
+     * @param string $name the name
+     *
+     * @return MulticastSession[]
+     */
+    public static function liveArchivedByName(string $name): array
+    {
+        $found = [];
+        foreach (Route::getList('multicastsession', ['name' => $name]) as $row) {
+            $session = new self($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $found[] = $session;
+            }
+        }
+        return $found;
+    }
+
     /**
      * Instantiates the session from its fields, or from the msID of a fixture
      * association row.
@@ -874,6 +909,7 @@ class MulticastSession extends StubModel
                         'family' => $assoc->family ?? 0,
                         'name' => $assoc->name ?? '',
                         'imageRow' => (array)($assoc->imageRow ?? []),
+                        'archiveGeneration' => $assoc->archiveGeneration ?? null,
                     ] + SiteChildLedger::siteFields((array)$assoc);
                     break;
                 }
@@ -887,6 +923,18 @@ class MulticastSession extends StubModel
      * @return bool
      */
     public function isJoinable()
+    {
+        return true;
+    }
+    /**
+     * These scenarios have no sites (#3535).
+     *
+     * @param int $sessionID the session
+     * @param int $hostID    the host
+     *
+     * @return bool
+     */
+    public static function acceptsHost($sessionID, $hostID)
     {
         return true;
     }
@@ -923,6 +971,23 @@ class MulticastSession extends StubModel
     public function isPinned(): bool
     {
         return (int)$this->get('nodeID') > 0;
+    }
+    /**
+     * Does the session run without the rendezvous address? The real rule.
+     *
+     * @return bool
+     */
+    public function skipsRendezvous(): bool
+    {
+        if (!$this->isPinned()) {
+            return false;
+        }
+        if ((int)$this->get('parentID') > 0) {
+            return true;
+        }
+        $Node = new StorageNode((int)$this->get('nodeID'));
+        return 1 !== (int)$Node->get('isMaster')
+            || (int)$Node->get('storagegroupID') !== (int)$this->get('storagegroupID');
     }
     /**
      * The nodes that hold a child (#2892).
@@ -1209,6 +1274,26 @@ class StubHost extends StubModel
         // Positional, as the caller passed them: slot 19 is index 18.
         self::$packageArgs[] = func_get_args();
         return '';
+    }
+    /**
+     * The real choice reads the storage groups and has its own test
+     * (archived-multicast-form-post-db). Here every archived session counts.
+     *
+     * @param mixed  $TaskType the task type row
+     * @param string $name     the session name
+     *
+     * @return MulticastSession[]
+     */
+    public function sessionsByName($TaskType, string $name): array
+    {
+        $found = [];
+        foreach (Route::getList('multicastsession', ['name' => $name]) as $row) {
+            $session = new MulticastSession($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $found[] = $session;
+            }
+        }
+        return $found;
     }
     /**
      * Returns the assigned image.

@@ -26,6 +26,12 @@
  * row of the request changed, the in-scope ones included. Each bounded
  * in-scope case and each unbound case holds that the rows did change.
  *
+ * A session with a site (msSiteID, #3535) is managed by the users of that
+ * site, with or without hosts, and a host in no site does not refuse them. A
+ * host of another site still does. Users 2 and 3 reach site 10, user 4 reaches
+ * site 11. Host 6 is in no site. The join rule of a session's site is in
+ * multicast-session-site-db.test.php.
+ *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * It makes its own scratch database, fog_editfield_bulkcancel_<pid>.
  *
@@ -104,6 +110,7 @@ function bcsProbe(\PDO $pdo, $kind, $id)
     $sql = [
         'task' => 'SELECT `taskStateID` FROM `tasks` WHERE `taskID` = ?',
         'session' => 'SELECT `msState` FROM `multicastSessions` WHERE `msID` = ?',
+        'sessionsite' => 'SELECT `msSiteID` FROM `multicastSessions` WHERE `msID` = ?',
         'snapintask' => 'SELECT `stState` FROM `snapinTasks` WHERE `stID` = ?',
         'snapinjob' => 'SELECT `sjStateID` FROM `snapinJobs` WHERE `sjID` = ?',
         'scheduled' => 'SELECT `stActive` FROM `scheduledTasks` WHERE `stID` = ?',
@@ -138,13 +145,13 @@ function bcsSeed(\PDO $pdo)
     $pdo->exec('INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) '
         . "VALUES (1, 'bcs-img', 'bcs', 1, 1, 1)");
     $q = BCS_STATE_QUEUED;
-    $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'admin', 'x'), (2, 'scoped', 'x')");
+    $pdo->exec("INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'admin', 'x'), (2, 'scoped', 'x'), (3, 'scoped2', 'x'), (4, 'scoped-b', 'x')");
     $pdo->exec(
         'INSERT INTO `hosts` (`hostID`, `hostName`, `hostPending`) VALUES '
         . "(1, 'bcs-h1', 0), (2, 'bcs-h2', 0), (3, 'bcs-h3', 0), (4, 'bcs-p4', 1), (5, 'bcs-p5', 1)"
     );
     $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (10, 'bcs-a'), (11, 'bcs-b')");
-    $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (10, 2)');
+    $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (10, 2), (10, 3), (11, 4)');
     $pdo->exec(
         'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES '
         . '(10, 1), (10, 2), (10, 4), (11, 3), (11, 5)'
@@ -193,7 +200,7 @@ function bcsSeed(\PDO $pdo)
 /**
  * Sign in a user in this process.
  *
- * @param int $uid 1 = unbound admin, 2 = bound to site 10
+ * @param int $uid 1 = unbound admin, 2 and 3 = bound to site 10, 4 = to site 11
  *
  * @return void
  */
@@ -203,12 +210,12 @@ function bcsSignIn($uid)
         FogTestHarness::setStatic('SiteScope', $prop, $value);
     }
     FogTestHarness::setStatic('Authorization', '_registry', null);
+    $bound = [
+        'host.view', 'host.edit', 'host.delete', 'task.view', 'task.task', 'image.view', 'image.task',
+        'snapin.view', 'scheduledtask.view', 'scheduledtask.delete', 'macaddressassociation.delete',
+    ];
     FogTestHarness::setStatic('Authorization', '_permCache', [
-        1 => ['*'],
-        2 => [
-            'host.view', 'host.edit', 'host.delete', 'task.view', 'task.task', 'image.view', 'image.task',
-            'snapin.view', 'scheduledtask.view', 'scheduledtask.delete', 'macaddressassociation.delete',
-        ],
+        1 => ['*'], 2 => $bound, 3 => $bound, 4 => $bound,
     ]);
     FogTestHarness::setStatic('FOGBase', 'FOGUser', new User((int)$uid));
 }
@@ -243,6 +250,17 @@ if (false !== getenv('BCS_CHILD_DB')) {
             }
         );
     }
+    // A listener that limits images, as a plugin that scopes them does.
+    if (isset($spec['imagescope'])) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'API_SCOPE_WHERE',
+            static function ($arguments) use ($spec) {
+                if ('image' === $arguments['classname']) {
+                    $arguments['where'] = sprintf($spec['imagescope'], $arguments['idExpr']);
+                }
+            }
+        );
+    }
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
     $result = ['status' => 0, 'error' => ''];
     if (0 === strpos($spec['kind'], 'rest')) {
@@ -263,6 +281,12 @@ if (false !== getenv('BCS_CHILD_DB')) {
                         (object)$spec['body'],
                     ]
                 );
+            } elseif ('restapply' === $spec['kind']) {
+                // The body as PUT applies it.
+                $row = FogTestHarness::callStatic('RouteRead', '_newEntity', [$spec['class'], (int)$spec['id']]);
+                $vars = FogTestHarness::callStatic('RouteRead', '_classVars', [$spec['class']]);
+                FogTestHarness::callStatic('RouteEntityWrite', '_applyEditFields', [$row, $spec['class'], $vars, (object)$spec['body']]);
+                $row->save();
             } elseif ('restschedput' === $spec['kind']) {
                 // A scheduled task PUT: apply the body, then the group-task
                 // edit rule, as Route::edit() does.
@@ -623,9 +647,89 @@ $cases['REST agent enrollment deny: unbound caller denies the other site\'s enro
     $restRow(1, 'restdecide', '', 2, ['action' => 'deny']), false, $all('agent', [2]), [],
 ];
 
+// A session of a site (#3535). The statements run after the seed.
+$atSite = static function ($site, $session, array $spec, array $more = []) {
+    $spec['sql'] = array_merge(
+        ["UPDATE `multicastSessions` SET `msSiteID` = $site WHERE `msID` = $session"],
+        $more
+    );
+    return $spec;
+};
+$emptyCancels = static function ($user) use ($cancel, $restRow) {
+    return [
+        'page cancel' => bcsPage($user, 'task', 'activemulticastPost', $cancel, ['tasks' => [3]]),
+        'sessionCancel' => bcsPage($user, 'image', 'sessionCancel', $cancel, ['tasks' => [3]]),
+        'REST cancel' => $restRow($user, 'rest', 'multicastsession', 3),
+        'REST delete' => $restRow($user, 'restdelete', 'multicastsession', 3),
+    ];
+};
+foreach ([2 => true, 3 => true, 4 => false] as $user => $mine) {
+    foreach ($emptyCancels($user) as $what => $spec) {
+        $rest = 0 === strpos($spec['kind'], 'rest');
+        $cases["empty session 3 of site 10: user $user $what " . ($mine ? 'works' : 'is refused')] = $mine
+            ? [$atSite(10, 3, $spec), false, $all('session', [3]), $all('session', [1, 2])]
+            : [$atSite(10, 3, $spec), $rest ? 404 : true, [], $all('session', [3])];
+    }
+}
+// No site: as before, an empty session is refused to a bound user. Guard.
+foreach ($emptyCancels(2) as $what => $spec) {
+    $cases["empty session 3 of no site: bounded $what is refused"] = [
+        $spec, 0 === strpos($spec['kind'], 'rest') ? 404 : true, [], $all('session', [3]),
+    ];
+}
+$cases['empty session 3 of site 10: bounded REST PUT passes the scope check'] = [
+    $atSite(10, 3, $restRow(2, 'restput', 'multicastsession', 3, ['body' => ['stateID' => 5]])), false, [], [],
+];
+// A PUT never changes the site.
+$cases['PUT siteID is refused, to the unbound caller too'] = [
+    $atSite(10, 3, $restRow(1, 'restapply', 'multicastsession', 3, ['body' => ['siteID' => 11]])),
+    400, [], $all('sessionsite', [3]),
+];
+$cases['PUT that sends the stored siteID back is no change. Guard.'] = [
+    $atSite(10, 3, $restRow(2, 'restapply', 'multicastsession', 3, ['body' => ['siteID' => 10]])),
+    false, [], $all('sessionsite', [3]),
+];
+// Session 1 of site 10 holds host 1 and host 6, which is in no site.
+$siteless = [
+    "INSERT INTO `hosts` (`hostID`, `hostName`, `hostPending`) VALUES (6, 'bcs-h6', 0)",
+    'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (5, 6, 1, 8)',
+    'INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (1, 5)',
+];
+$moved = array_merge($siteless, ['INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (11, 6)']);
+$one = [
+    'page cancel' => bcsPage(2, 'task', 'activemulticastPost', $cancel, ['tasks' => [1]]),
+    'sessionCancel' => bcsPage(2, 'image', 'sessionCancel', $cancel, ['tasks' => [1]]),
+    'REST cancel' => $restRow(2, 'rest', 'multicastsession', 1),
+];
+foreach ($one as $what => $spec) {
+    $refusal = 0 === strpos($spec['kind'], 'rest') ? 404 : true;
+    $cases["host of the session moved to site 11: $what is refused"] = [
+        $atSite(10, 1, $spec, $moved), $refusal, [], array_merge($all('session', [1]), $all('task', [3, 5])),
+    ];
+    $cases["no site, a host in no site: $what is refused as before. Guard."] = [
+        $atSite('NULL', 1, $spec, $siteless), $refusal, [], array_merge($all('session', [1]), $all('task', [3, 5])),
+    ];
+    // A plugin may refuse the host with no site, so it is not left out.
+    $cases["a plugin limits hosts, a host in no site: $what is refused"] = [
+        $atSite(10, 1, $spec, $siteless) + ['denyhost' => 99], $refusal, [],
+        array_merge($all('session', [1]), $all('task', [3, 5])),
+    ];
+    // In php-cgi, as a web request: the router then applies the site scope
+    // to the task rows too.
+    if ('' !== trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+        $cases["a host of the site and a host in no site: $what cancels both"] = [
+            $atSite(10, 1, $spec, $siteless) + ['web' => true], false,
+            array_merge($all('session', [1]), $all('task', [3, 5])), $all('session', [2]),
+        ];
+    }
+}
+
 $database = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
 foreach ($cases as $name => list($spec, $refused, $changes, $keeps)) {
     bcsSeed($pdo);
+    foreach ($spec['sql'] ?? [] as $sql) {
+        $pdo->exec($sql);
+    }
     $snap = static function (array $rows) use ($pdo) {
         $out = [];
         foreach ($rows as list($kind, $id)) {
@@ -680,6 +784,36 @@ $t->check(
     null === $run['result'] && false !== strpos($run['out'], 'Forbidden (invalid CSRF token)')
 );
 $t->check('sessionCancel: a POST with no CSRF token cancels nothing', $before === bcsProbe($pdo, 'session', 1));
+
+// The same actions on a session of a site (#3535). Session 1 holds host 1 and
+// host 6, in no site; session 3 has no host. Both are of site 10.
+$siteActions = [
+    'requestpinPost' => [], 'startnowPost' => [],
+    'sessionshutdownPost' => ['shutdown' => 1], 'retryhostsPost' => ['hostids' => [1]],
+];
+foreach ($siteActions as $method => $post) {
+    foreach (
+        [
+            'an empty session of the site' => [3, 3, [], false],
+            'an empty session of another site' => [4, 3, [], true],
+            'a session of the site with a host in no site' => [2, 1, $siteless, false],
+            'a session of the site whose host moved away' => [2, 1, $moved, true],
+        ] as $what => list($user, $id, $sql, $refused)
+    ) {
+        bcsSeed($pdo);
+        $pdo->exec('UPDATE `multicastSessions` SET `msSiteID` = 10 WHERE `msID` IN (1, 3)');
+        foreach ($sql as $statement) {
+            $pdo->exec($statement);
+        }
+        $run = bcsRun($database, bcsPage($user, 'task', $method, ['sessionid' => $id] + $post, []));
+        $status = $run['result']['status'] ?? null;
+        $t->check(
+            "$method: $what " . ($refused ? 'is not found' : 'passes the site check') . " ($status) ["
+                . trim(substr($run['out'], 0, 200)) . ']',
+            $refused ? 404 === $status : !in_array($status, [null, 404], true)
+        );
+    }
+}
 
 // The actions on one multicast session. Session 1 also gets the task of host 3
 // here, so it is mixed; session 2 is of host 3 only; session 3 has no host.
@@ -750,6 +884,74 @@ foreach ($mixed as $name => $spec) {
             ['5', 1, 1] === $got
         );
     }
+}
+
+// The session list of Image > Multicast (#3527). It was always empty. It holds
+// the active sessions of every image. A bound user sees only a session that
+// sessionCancel() lets them cancel: it has a host of the site, and none of
+// another. Session 2 is of another site. Sessions 3 and 6 have no task.
+// Session 4 has ended. Session 5 has a hostless task only. Session 7 has a
+// host of the site, and a canceled task of another site that only the lasting
+// link names. Session 8 has a host of the site and a hostless task.
+// Sites of sessions (#3535): sessions 3, 9 and 10 are of site 10, session 6 is
+// of site 11. Session 9 has only host 6, in no site. Session 10 has only host
+// 3, of site 11.
+foreach ([
+    'the unbound caller' => [1, [1, 2, 3, 5, 6, 7, 8, 9, 10], []],
+    'the bound user' => [2, [1, 3, 8, 9], []],
+    'the second user of the site' => [3, [1, 3, 8, 9], []],
+    'the user of the other site' => [4, [2, 6, 10], []],
+    'the bound user, with a plugin that limits images by an OR' => [2, [8], ['imagescope' => '%1$s = 2 OR %1$s = 99']],
+    'the bound user, with a plugin that limits hosts' => [2, [1, 3, 8], ['denyhost' => 99]],
+] as $who => list($user, $want, $extra)) {
+    bcsSeed($pdo);
+    $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (2, 'bcs-two', 'bcs2', 1, 1, 1)");
+    $pdo->exec('UPDATE `multicastSessions` SET `msImage` = 1');
+    $pdo->exec(
+        'INSERT INTO `multicastSessions` (`msID`, `msState`, `msNFSGroupID`, `msImage`) VALUES '
+        . '(4, 4, 1, 2), (5, 3, 1, 1), (6, 1, 1, 2), (7, 1, 1, 1), (8, 1, 1, 2)'
+    );
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskMulticastSessionID`) VALUES '
+        . '(5, NULL, 1, 8, 5), (6, 1, 1, 8, 7), (7, 3, 5, 8, 7), (8, 2, 1, 8, 8), (9, NULL, 1, 8, 8)'
+    );
+    $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (5, 5), (7, 6), (8, 8), (8, 9)');
+    $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostPending`) VALUES (6, 'bcs-h6', 0)");
+    $pdo->exec('INSERT INTO `multicastSessions` (`msID`, `msState`, `msNFSGroupID`, `msImage`) VALUES (9, 1, 1, 1), (10, 1, 1, 1)');
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskMulticastSessionID`) VALUES '
+        . '(10, 6, 1, 8, 9), (11, 3, 1, 8, 10)'
+    );
+    $pdo->exec('UPDATE `multicastSessions` SET `msSiteID` = 10 WHERE `msID` IN (3, 9, 10)');
+    $pdo->exec('UPDATE `multicastSessions` SET `msSiteID` = 11 WHERE `msID` = 6');
+    $run = bcsRun($database, $extra + bcsPage($user, 'image', 'getSessionsList', [], []));
+    // The list ends the process, so the harness adds its own text after it.
+    preg_match('/\{"draw":.*\}/s', $run['out'], $found);
+    $list = json_decode($found[0] ?? '', true);
+    $ids = array_map('intval', array_column((array)($list['data'] ?? []), 'id'));
+    sort($ids);
+    $t->check(
+        "getSessionsList: $who sees the active sessions " . implode(',', $want) . ', got '
+            . implode(',', $ids) . ' [' . trim(substr($run['out'], 0, 300)) . ']',
+        $want === $ids
+            && count($want) === (int)($list['recordsTotal'] ?? -1)
+            && count($want) === (int)($list['recordsFiltered'] ?? -1)
+            && in_array('bcs-two', array_column((array)$list['data'], 'imagename'), true)
+    );
+    // #3548: the list names the site, and never a site that is not the user's.
+    $sites = array_column((array)($list['data'] ?? []), 'sitename', 'id');
+    $name10 = (string)$pdo->query('SELECT `siteName` FROM `sites` WHERE `siteID` = 10')->fetchColumn();
+    $name11 = (string)$pdo->query('SELECT `siteName` FROM `sites` WHERE `siteID` = 11')->fetchColumn();
+    $expect = [];
+    foreach ($want as $id) {
+        $site = [3 => 10, 9 => 10, 10 => 10, 6 => 11][$id] ?? 0;
+        $expect[$id] = $site ? ($site === 10 ? $name10 : $name11) : 'All sites';
+        if (4 === $user && 10 === $site) {
+            $expect[$id] = '';
+        }
+    }
+    ksort($sites);
+    $t->check("getSessionsList: $who reads the site names " . json_encode($sites), '' !== $name10 && $expect == $sites);
 }
 
 // A plugin can deny a host with no site in use.

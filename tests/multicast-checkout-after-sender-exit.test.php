@@ -101,7 +101,7 @@ mcCheck(
 
 $complete = '';
 if (preg_match(
-    '/public function complete\(\$awaitCheckout = false\) \{.*?->save\(\);.*?return \$saved; \}/',
+    '/public function complete\(\$awaitCheckout = false\) \{.*?\$this->_end\(.*?return \$saved; \}/',
     $sess,
     $m
 )) {
@@ -152,7 +152,7 @@ mcCheck(
     . 'manager already completed',
     false !== strpos(
         $checkout,
-        "\$MulticastSession->get('stateID') == self::getCompleteState() ) { \$MCTask->destroy();"
+        "\$MulticastSession->get('stateID') == self::getCompleteState() || \$MulticastSession->isFromEarlierStream(\$this->Task)) ) { \$MCTask->destroy();"
     ),
     $failures,
     $checks

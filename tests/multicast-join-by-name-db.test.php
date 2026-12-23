@@ -139,7 +139,8 @@ foreach ([
  * Puts the sessions of one case in place, all queued, and removes the tasks.
  *
  * @param \PDO  $pdo      the connection
- * @param array $sessions id => [name, image, group, started, id of a host in it]
+ * @param array $sessions id => [name, image, group, started, id of a host in
+ *                        it, archived generation or null for Current]
  *
  * @return void
  */
@@ -150,14 +151,16 @@ function joinSessions(\PDO $pdo, array $sessions)
     $pdo->exec('DELETE FROM `multicastSessions`');
     $add = $pdo->prepare(
         'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msSessClients`, `msInterface`,'
-        . ' `msState`, `msNFSGroupID`, `msSenderPID`, `msTransferStart`) '
-        . "VALUES (?, ?, ?, ?, 2, 'lo', 1, ?, ?, ?)"
+        . ' `msState`, `msNFSGroupID`, `msSenderPID`, `msTransferStart`,'
+        . ' `msArchiveGeneration`) '
+        . "VALUES (?, ?, ?, ?, 2, 'lo', 1, ?, ?, ?, ?)"
     );
     foreach ($sessions as $id => $row) {
-        list($name, $image, $group, $started, $hostID) = $row + ['', 0, 960, false, 0];
+        list($name, $image, $group, $started, $hostID, $generation) = $row + ['', 0, 960, false, 0, null];
         $add->execute([
             $id, $name, 51000 + 2 * ($id - 900), $image, $group,
-            $started ? 7 : 0, $started ? date('Y-m-d H:i:s') : null
+            $started ? 7 : 0, $started ? date('Y-m-d H:i:s') : null,
+            $generation
         ]);
         if ($hostID > 0) {
             $pdo->exec(
@@ -377,6 +380,10 @@ $cases = [
         [920 => ['dup', 951, 962], 921 => ['dup', 951, 960, true]], 'multijoin', 920, 'none',
         'echo That session has already started'
     ],
+    'a typed name, one started, one open, one archived in another group: the open one' => [
+        [919 => ['dup', 950, 960, true], 920 => ['dup', 950], 921 => ['dup', 950, 962, false, 0, 1]],
+        'sesscheck', 'dup', 920
+    ],
     'a typed name, every session has started: refused' => [
         [920 => ['dup', 951, 960, true], 921 => ['dup', 951, 960, true]], 'sesscheck', 'dup', 'none',
         'That session has already started'
@@ -416,6 +423,22 @@ foreach ($cases as $what => list($sessions, $method, $argument, $account, $joins
     $t->check(
         "image scope, $what: " . json_encode($got) . ' [' . substr($out, -300) . ']',
         $joins === $got && $refused === ('none' === $joins) && false === strpos($out, 'img=')
+    );
+}
+// A session of another site does not take the host, so its image does not
+// refuse the name (#3535).
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (902, 'two')");
+foreach ([
+    'a name that only another site uses, created' => [[], 'sesscreate', 'lab', 'new lab 950 mine 1'],
+    'a name that another site uses too, chosen' => [[920 => ['lab', 950]], 'multijoin', 920, 920],
+] as $what => list($sessions, $method, $argument, $joins)) {
+    joinSessions($pdo, $sessions + [921 => ['lab', 951, 962]] + $over);
+    $pdo->exec('UPDATE `multicastSessions` SET `msState` = 5 WHERE `msID` = 930');
+    $pdo->exec('UPDATE `multicastSessions` SET `msSiteID` = 902 WHERE `msID` = 921');
+    list($got, $out) = $menu($method, $argument, 'limited');
+    $t->check(
+        "image scope, $what: " . json_encode($got) . ' [' . substr($out, -300) . ']',
+        $joins === $got && false === strpos($out, $refusal)
     );
 }
 

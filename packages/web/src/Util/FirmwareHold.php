@@ -262,36 +262,83 @@ class FirmwareHold extends FOGBase
                 );
             }
         }
-        $cap = trim((string)self::getSetting(self::MAX));
-        if (!self::isValidMax($cap) || (int)$cap < 1) {
+        $cap = self::_cap();
+        if ($cap < 1) {
             return null;
         }
+        $running = self::_count($taskID, false);
+        return $running < $cap ? null : sprintf(
+            _('%d firmware updates are running; the limit is %d'),
+            $running,
+            $cap
+        );
+    }
+    /**
+     * Whether the tasks that run and the tasks that wait to run fill the cap.
+     *
+     * For a caller that would add a task (#3147). A check-in must not ask
+     * this: the waiting tasks would hold each other.
+     *
+     * @return bool
+     */
+    public static function isFull(): bool
+    {
+        $cap = self::_cap();
+        return $cap > 0 && self::_count(0, true) >= $cap;
+    }
+    /**
+     * The cap, 0 for none.
+     *
+     * @return int
+     */
+    private static function _cap(): int
+    {
+        $cap = trim((string)self::getSetting(self::MAX));
+        return self::isValidMax($cap) ? (int)$cap : 0;
+    }
+    /**
+     * How many tasks update firmware now.
+     *
+     * @param int  $taskID  the task to leave out
+     * @param bool $waiting count the firmware tasks that have not started as
+     *                      well. One that was made, and last checked in, more
+     *                      than SLOT_SECONDS ago does not count: its host may
+     *                      be off for good
+     *
+     * @return int
+     */
+    private static function _count(int $taskID, bool $waiting): int
+    {
         $cutoff = self::niceDate()
             ->modify('-' . self::SLOT_SECONDS . ' seconds')
             ->format('Y-m-d H:i:s');
         $rows = self::$DB->query(
             'SELECT COUNT(*) AS `n` FROM `tasks` '
             . 'WHERE (`taskTypeID` IN (:fw, :dbx) '
-            . 'OR (`taskTypeID` = :deploy AND `taskFirmwareFirst` = \'1\')) '
+            . 'OR (`taskTypeID` IN (:deploy, :nosnapins) AND `taskFirmwareFirst` = \'1\') '
+            // A multicast host holds a slot only until it joins its session
+            // (#3147). The session is one stream, however many hosts it has.
+            . 'OR (`taskTypeID` = :multicast AND `taskFirmwareStage` = :running)) '
             . 'AND `taskStateID` = :state '
-            . 'AND `taskID` <> :id AND `taskCheckIn` >= :cutoff',
+            . 'AND `taskID` <> :id AND `taskCheckIn` >= :cutoff'
+            . ($waiting
+                ? ' OR `taskTypeID` IN (' . implode(',', self::TYPES) . ') '
+                . 'AND `taskStateID` IN (' . implode(',', array_map('intval', self::getQueuedStates())) . ') '
+                . "AND GREATEST(`taskCreateTime`, COALESCE(`taskCheckIn`, `taskCreateTime`)) >= '$cutoff'"
+                : ''),
             [],
             [
                 ':fw' => self::TYPES[0],
                 ':dbx' => self::TYPES[1],
                 ':deploy' => FirmwareApproval::DEPLOY_TASK,
+                ':nosnapins' => FirmwareApproval::DEPLOY_NO_SNAPINS_TASK,
+                ':multicast' => FirmwareApproval::MULTICAST_TASK,
+                ':running' => FirmwareApproval::STAGE_RUNNING,
                 ':state' => (int)self::getProgressState(),
                 ':id' => $taskID,
                 ':cutoff' => $cutoff
             ]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        if ((int)($rows[0]['n'] ?? 0) >= (int)$cap) {
-            return sprintf(
-                _('%d firmware updates are running; the limit is %d'),
-                (int)($rows[0]['n'] ?? 0),
-                (int)$cap
-            );
-        }
-        return null;
+        return (int)($rows[0]['n'] ?? 0);
     }
 }

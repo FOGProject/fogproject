@@ -1121,6 +1121,9 @@ msgstr ""
 msgid "A Windows Key already exists with this product key!"
 msgstr ""
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 msgid "A broadcast already exists with this name!"
 msgstr ""
 
@@ -1164,6 +1167,9 @@ msgid "A create never overwrites a row. A value that another row already holds u
 msgstr ""
 
 msgid "A database read failed"
+msgstr ""
+
+msgid "A database update is pending. Try again when it is done."
 msgstr ""
 
 msgid "A database write failed"
@@ -3100,6 +3106,9 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+msgid "Archive state unknown"
+msgstr ""
+
 #, php-format
 msgid "Archive step failed for %s"
 msgstr ""
@@ -3351,6 +3360,9 @@ msgid "Available downloads"
 msgstr ""
 
 msgid "Available versions could not be loaded."
+msgstr ""
+
+msgid "Awaiting archive"
 msgstr ""
 
 msgid "Awaiting index, activity unconfirmed"
@@ -5062,6 +5074,9 @@ msgstr ""
 msgid "Create a %s"
 msgstr ""
 
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
+
 msgid "Create a snapin and upload its file"
 msgstr ""
 
@@ -5581,6 +5596,9 @@ msgstr ""
 
 #, php-format
 msgid "Deletion of generation %d requested."
+msgstr ""
+
+msgid "Deletion recorded"
 msgstr ""
 
 msgid "Deliveries"
@@ -8456,6 +8474,9 @@ msgstr ""
 msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
+msgid "Image Archive"
+msgstr ""
+
 msgid "Image Associated"
 msgstr ""
 
@@ -8517,6 +8538,9 @@ msgid "Image Protected"
 msgstr ""
 
 msgid "Image Replicate"
+msgstr ""
+
+msgid "Image Restore"
 msgstr ""
 
 msgid "Image Size"
@@ -9313,6 +9337,12 @@ msgid "It can no longer be joined"
 msgstr ""
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+msgid "It has ended, so its state cannot change."
+msgstr ""
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -12940,6 +12970,9 @@ msgstr ""
 msgid "Placement"
 msgstr ""
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Placing"
 msgstr ""
 
@@ -13757,7 +13790,14 @@ msgstr ""
 msgid "Recommended line:"
 msgstr ""
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
+msgstr ""
+
+#, php-format
+msgid "Recorded %s"
 msgstr ""
 
 msgid "Recorded By"
@@ -14365,6 +14405,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore state unknown"
 msgstr ""
 
 msgid "Restore this version"

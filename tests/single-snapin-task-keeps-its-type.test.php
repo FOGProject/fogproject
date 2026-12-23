@@ -70,7 +70,7 @@ check(
  * The guard has to come BEFORE the save, not merely exist somewhere in the
  * arm -- a check after the write would be no check at all.
  */
-$guardAt = strpos($arm, 'if (!$Task->isValid())');
+$guardAt = strpos($arm, 'if (!$Task->isValid()');
 $saveAt = strpos($arm, '$Task->save()');
 check(
     'it bails out when the host has no task to convert',

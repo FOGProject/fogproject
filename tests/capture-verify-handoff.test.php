@@ -93,6 +93,8 @@ eval(
     . '  public function connect($a, $port) { return true; }'
     . '  public function exists($p) { return false; }'
     . '  public function captureDestinationExists($root, $imagePath) { return false; }'
+    // Only the staging folders are there: no image and no copy beside it.
+    . '  public function sftp_lstat($p) { return 0 === strpos($p, "/images/dev") ? ["mode" => 0040775] : false; }'
     . '  public static $renames = []; public static $listing = []; public static $unlinked = [];'
     // $listing answers the staging folder, $destListing the image folder,
     // $order is the sequence of the writes, $failUnlink makes unlinkFile()
@@ -129,6 +131,7 @@ eval(
     . '  public static function hasRequestParam($k) { return true; }'
     . '  public static function requestParam($k) { return "aa:bb:cc:dd:ee:ff"; }'
     . '  public static function niceDate() { return new \DateTime("2030-01-01 10:00:00"); }'
+    . FogTestHarness::liftMethod($queue, '_connectNode')
     . FogTestHarness::liftMethod($queue, '_moveUpload')
     // The test calls the private method through this.
     . '  public function run() { $this->_moveUpload(); }'

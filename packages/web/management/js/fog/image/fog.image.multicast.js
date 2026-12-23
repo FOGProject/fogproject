@@ -34,6 +34,8 @@
         sessionCancelBtn.prop('disabled', disable);
     }
 
+    $.bindMulticastGeneration(sessionCreateForm);
+
     sessionCreateForm.on('submit', function(e) {
         e.preventDefault();
     });
@@ -44,7 +46,8 @@
             if (err) {
                 return;
             }
-            $('#sessionname, #sessioncount, #sessiontimeout, #image').val('');
+            $('#sessionname, #sessioncount, #sessiontimeout, #image, select#sessionsite').val('');
+            sessionCreateForm.find('[name="image"]').trigger('change');
             // dropdownParent, or this re-init undoes the one
             // fog.common.js gave #image at page load. The select carries
             // fog-select2, so the shared loop already anchored its dropdown
@@ -75,16 +78,26 @@
         sessionTableButtons(disabled);
     }
 
+    var sessionColumns = [
+        {data: 'name'},
+        {data: 'image'},
+        {data: 'clients'},
+        {data: 'percent'}
+    ];
+    // The page draws the Site column only when the server has sites.
+    if (sessionTable.find('thead th').length > sessionColumns.length) {
+        sessionColumns.push({
+            data: 'sitename',
+            orderable: false,
+            searchable: false,
+            render: $.fn.dataTable.render.text()
+        });
+    }
     var sessionsTable = sessionTable.registerTable(onSessionSelect, {
         order: [
             [0, 'asc']
         ],
-        columns: [
-            {data: 'name'},
-            {data: 'image'},
-            {data: 'clients'},
-            {data: 'percent'}
-        ],
+        columns: sessionColumns,
         rowId: 'id',
         columnDefs: [
             {

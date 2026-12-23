@@ -351,8 +351,10 @@ foreach ([
     $t->check("the confirm script has $needle", false !== strpos($confirm, $needle));
 }
 $t->check(
-    'names go through _nameSafe()',
-    2 === substr_count($confirm, '_nameSafe(')
+    'names go through _nameSafe(), the image name in the text it shares',
+    1 === substr_count($confirm, '_nameSafe(')
+    && 1 === substr_count($confirm, '_sessionImageText($session)')
+    && 1 === substr_count(methodBody($menuSrc, '_sessionImageText'), '_nameSafe(')
 );
 
 // ---------------------------------------------------------------------------
@@ -529,7 +531,8 @@ $t->check(
 );
 $t->check(
     'and the manager seam delegates to it',
-    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'sessionVisible'), 'BootPin::sessionInScope(')
+    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'sessionVisible'), 'BootPin::mayUseSession(')
+    && false !== strpos(methodBody($pinSrc, 'mayUseSession'), 'self::sessionInScope(')
 );
 $t->check(
     'and the route and the page no longer carry a copy of it',
@@ -881,7 +884,7 @@ foreach ($packageArgCounts as $file => $counts) {
 $t->check(
     'wide task calls keep their native argument slots, including the archived host batch',
     count($packageArgCounts) >= 6
-    && [19, 19] === ($wide['IpxeBootMenu.php'] ?? [])
+    && [19, 21, 19] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
     && 2 === count($wide['HostManagement.php'] ?? [])

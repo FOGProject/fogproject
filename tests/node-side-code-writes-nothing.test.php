@@ -66,9 +66,9 @@ const WIDENED = [
     'web/src/Agent/SoftwareCache.php' => [5, true, 'routed: cacheNode record and restamp'],
     'web/src/Boot/BootMenuBase.php' => [1, true, 'routed: taskBind (the task save)'],
     'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
-    'web/src/Boot/IpxeBootMenu.php' => [12, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The five createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
+    'web/src/Boot/IpxeBootMenu.php' => [13, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The six createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
     'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
-    'web/src/TaskHandling/BootToken.php' => [4, true, 'routed: bootToken (issue(): the task, its session association and the main server mints the token)'],
+    'web/src/TaskHandling/BootToken.php' => [6, true, 'issue() routes as bootToken; issueArchive() creates and logs the hostless archive task on the main server after the authenticated PXE hop'],
     // Not routed, and the node's web server does not run them: the agent, FOS
     // and the web UI name the main server (web= and the agent address; the
     // node's kernel line points FOS at the main server, FosTlsPin).
@@ -81,6 +81,7 @@ const WIDENED = [
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/TaskQueue.php' => [15, false, 'FOS check-in and check-out, main server (web=)'],
+    'web/src/Util/FirmwareAfterDeploy.php' => [2, false, 'the firmware task or schedule after a deploy, from TaskQueue and TaskError, main server'],
     'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
@@ -323,15 +324,19 @@ $methodAt = static function (string $code, int $offset): string {
 };
 // main server only: login-gated, redirected.
 $mainOnly = [
-    'sesscreate' => ['sesscheck'],
-    'multijoin' => ['sesscheck', 'bootPin'],
+    '_sessFind' => ['sesscheck'],
+    'sesscreate' => ['_sessFind'],
+    'multijoin' => ['_sessFind', 'bootPin'],
     'deployImagePin' => ['bootPinImage'],
     '_firmwareTasking' => ['verifyCreds'],
-    'setTasking' => ['verifyCreds'],
+    'setTasking' => ['verifyCreds', '_selectPxeDeploy'],
+    '_startPxeArchive' => ['bootPinImage', '_selectPxeDeploy'],
+    '_selectPxeDeploy' => ['verifyCreds'],
+    '_queueHostlessArchive' => ['_startPxeArchive'],
 ];
 preg_match_all('/->\s*createImagePackage\s*\(/', $menuCode, $calls, PREG_OFFSET_CAPTURE);
-if (5 !== count($calls[0])) {
-    $fail[] = 'IpxeBootMenu holds ' . count($calls[0]) . ' createImagePackage() calls, not the 5 this test knows';
+if (6 !== count($calls[0])) {
+    $fail[] = 'IpxeBootMenu has an unexpected number of createImagePackage() calls';
 }
 foreach ($calls[0] as $call) {
     $in = $methodAt($menuCode, $call[1]);
@@ -362,6 +367,10 @@ if (1 !== preg_match('/function _bootChain\(.*?_loginToMain\(\).*?\$\{boot-url\}
 }
 if (false !== strpos($menuCode, 'set it from the main server')) {
     $fail[] = 'IpxeBootMenu::keyset() still refuses on a node: the key hop goes to the main server instead';
+}
+$bootToken = (string)file_get_contents($root . '/web/src/TaskHandling/BootToken.php');
+if (1 !== preg_match('/function issueArchive\([^{}]+\{\s*\$mac = [^;]+;\s*if \(NodeWrites::active\(\) \|\|/', $bootToken)) {
+    $fail[] = 'BootToken::issueArchive() does not refuse on a storage node before writing';
 }
 // The multicast daemon reaches the session only through MulticastSessionWrites.
 foreach (['web/src/Service/MulticastTask.php', 'web/src/Service/MulticastManager.php'] as $short) {

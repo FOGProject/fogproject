@@ -16,7 +16,12 @@ namespace FOG\Router;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
+use FOG\Items\MulticastSession;
+use FOG\Items\SnapinJob;
+use FOG\Items\SnapinTask;
+use FOG\Items\Task;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
@@ -258,10 +263,17 @@ class Route extends FOGBase
      * caller's scope with Authorization::objectInScope(), the same check
      * GET /{class}/{id} makes, so a caller can reference only an object it
      * could open. Keyed by FOG's field-name convention, so a plugin model
-     * with a hostID is covered too. Two classes need more than the name, and
+     * with a hostID is covered too. Four classes need more than the name, and
      * _referenceNode() handles them: ScheduledTask's hostID holds a group id
-     * for a group task, and AgentWake keeps host ids in targetID and
-     * senderID.
+     * for a group task, AgentWake keeps host ids in targetID and senderID,
+     * MulticastSession keeps an image id in image, and the settings
+     * FOG_QUICKREG_IMG_ID and FOG_QUICKREG_GROUP_ASSOC keep an image and a
+     * group id in value.
+     *
+     * Core does not scope images; a plugin can. An image is what a row uses,
+     * not its owner, so a row's stored image is checked only when a write
+     * changes the storage groups of that image. It never hides a row that
+     * stores it (RouteQuery::_ownerScopeWhere(), _assertReadRowInScope()).
      */
     const REFERENCE_SCOPE_FIELDS = [
         'hostID' => 'host',
@@ -269,6 +281,25 @@ class Route extends FOGBase
         'userID' => 'user',
         'usergroupID' => 'usergroup',
         'taskID' => 'task',
+        'imageID' => 'image',
+    ];
+    /**
+     * The classes whose run ends once: every class with a task state, except
+     * the task log, which is a record of states. By API name: the model, and
+     * the table, id column and state column that hold the state. OpenAPI
+     * reads the names.
+     *
+     * It is a rule for an edit only. The server itself starts a completed
+     * multicast session again for a host that joins (TaskQueue::checkIn()).
+     *
+     * @var array
+     */
+    const ENDS_ONCE = [
+        'task' => [Task::class, 'tasks', 'taskID', 'taskStateID'],
+        'snapintask' => [SnapinTask::class, 'snapinTasks', 'stID', 'stState'],
+        'snapinjob' => [SnapinJob::class, 'snapinJobs', 'sjID', 'sjStateID'],
+        'multicastsession' => [MulticastSession::class, 'multicastSessions', 'msID', 'msState'],
+        'filedeletequeue' => [FileDeleteQueue::class, 'fileDeleteQueue', 'fdqID', 'fdqState'],
     ];
     /**
      * The REST classes whose row grants an item to a host or a group (#2708).
@@ -312,6 +343,11 @@ class Route extends FOGBase
         'multicastsessionassociation' => ['taskID', 'Task'],
     ];
     /**
+     * The classes whose row is about a subject, in subjectType and subjectID
+     * (RouteQuery::_subjectScopeWhere()).
+     */
+    const SUBJECT_ROW_CLASSES = ['auditlog', 'auditchange', 'history'];
+    /**
      * The fields that put a task in a multicast session: class => field. A
      * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
      * write of one follows the site rule of the session.
@@ -319,6 +355,14 @@ class Route extends FOGBase
     const SESSION_FIELDS = [
         'multicastsessionassociation' => 'msID',
         'task' => 'multicastSessionID',
+    ];
+    /**
+     * The fields a create may name and an edit may not change: class =>
+     * fields. A session keeps the site it was made for (#3535). No such class
+     * has a CSV import.
+     */
+    const CREATE_ONLY_FIELDS = [
+        'multicastsession' => ['siteID'],
     ];
     /**
      * The host id RouteTasking::_rowHosts() names for a row it cannot trace to any host: a
@@ -646,7 +690,12 @@ class Route extends FOGBase
             'uploadTokenHash',
             // Internal binding until the archive delivery history surface lands.
             'archiveGeneration',
+            // Internal: who set firmwareFirst, and the firmware step of a
+            // multicast deploy (#3147).
+            'firmwareBySetting',
+            'firmwareStage',
         ],
+        'multicastsession' => ['archiveGeneration'],
         'storagenode' => [
             'pass',
             'key',
@@ -766,6 +815,7 @@ class Route extends FOGBase
         // the UNIQUE(msParentID, msNodeID) key. A caller setting them, over
         // the API or by CSV import, would make a child no boot path claims.
         'multicastsession' => [
+            'archiveGeneration',
             'nodeID',
             'parentID',
         ],
@@ -803,6 +853,12 @@ class Route extends FOGBase
             'mac',
             // Only native archived task admission assigns this marker.
             'archiveGeneration',
+            // Only the server sets it. A caller choosing it could change
+            // firmwareFirst without the Firmware Update permission (#3147).
+            'firmwareBySetting',
+            // Only TaskQueue::checkIn() sets it. A caller choosing it could
+            // let a host rejoin a multicast session that runs (#3147).
+            'firmwareStage',
         ],
         'host' => [
             'pub_key',
@@ -950,6 +1006,13 @@ class Route extends FOGBase
     public static $sensitiveSettingsExempt = [
         'FOG_ENABLE_SHOW_PASSWORDS',
     ];
+    /**
+     * The classes whose create takes an optional siteID (#3414): the objects
+     * that belong to a site through a membership table.
+     *
+     * @var array
+     */
+    const SITE_CREATE_CLASSES = ['host', 'group', 'user', 'usergroup'];
     /**
      * The classes that have GET /{class}/export and POST /{class}/import
      * (#2279): the classes whose management page offers Import and Export.
@@ -2549,6 +2612,20 @@ class Route extends FOGBase
     public static function visibleWhere($class, $table = null, $write = false)
     {
         return RouteQuery::visibleWhere(self::_scope(), $class, $table, $write);
+    }
+    /**
+     * visibleWhere() as text to append to a statement, or '' for no limit, so
+     * a statement with no limit keeps its text (#3414).
+     *
+     * @param string $class The class to read. The fragment names its table.
+     * @param string $join  AND, or WHERE for a statement that has none.
+     *
+     * @return string
+     */
+    public static function visibleSql($class, $join = 'AND')
+    {
+        $where = self::visibleWhere($class);
+        return null === $where ? '' : " $join ($where)";
     }
     /**
      * Ends the request with a 404 unless the caller may see and change every

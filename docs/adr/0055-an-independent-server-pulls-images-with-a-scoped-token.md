@@ -524,8 +524,19 @@ declined them:
 - the offline readiness check.
 
 Also out of scope: snapins (ADR 0046 step 5), the post-init and post-download
-scripts (ADR 0047), and a bandwidth limit. A bandwidth limit is one column
-and one curl option. It is added when a tester reports the need.
+scripts (ADR 0047), and send-side, per-image, or scheduled bandwidth limits.
+
+### Receive bandwidth
+
+The receiver can set one optional receive limit per remote server in Kbps,
+using the same unit as **Replication Bandwidth** for a storage node. Empty
+or zero means unlimited. The T05 full-image pull used up to 93.2% of the
+configured receive budget (#2331).
+
+`ImagePull` applies the peer's budget to whole-file bodies, chunk ranges,
+and their indexes. The peer pass shares one budget across its images and
+requests, including retries. The rate is read at the start of each peer
+pass. The catalog, grant, and manifest retain their normal request policy.
 
 ## Preconditions
 

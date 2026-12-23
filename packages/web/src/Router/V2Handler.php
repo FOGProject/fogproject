@@ -74,7 +74,7 @@ final class V2Handler extends FOGBase
     /** @return array Task start fields applicable to this target. */
     public static function taskFields(string $class): array
     {
-        return array_diff_key(self::TASK_FIELDS, array_flip('group' === $class ? ['generation'] : self::GROUP_TASK));
+        return 'group' === $class ? self::TASK_FIELDS : array_diff_key(self::TASK_FIELDS, array_flip(self::GROUP_TASK));
     }
     /**
      * The fields of a task start that name an object: table and id column.
@@ -463,6 +463,17 @@ final class V2Handler extends FOGBase
         $before = self::_load($class, $id);
         $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
+        // body() drops an unchanged value. A flag that the setting
+        // FOG_FIRMWARE_WITH_DEPLOY added reads as true, but a true from a
+        // PATCH is a person's request for it (#3147). A PUT sends every field
+        // back, so there it says nothing.
+        if (!$replace
+            && 'task' === $class
+            && true === ($given->firmwareFirst ?? null)
+            && 1 === (int)$before->get('firmwareBySetting')
+        ) {
+            $body->firmwareFirst = 1;
+        }
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
         // the lock (the web interface) can have changed another field since

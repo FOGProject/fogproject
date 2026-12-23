@@ -552,7 +552,8 @@ class TaskManagement extends FOGPage
             self::requestParam('sessionid', 0),
             FILTER_VALIDATE_INT
         );
-        $sessions = $id > 0
+        // A session the user may not use reads as a missing one (#3414).
+        $sessions = BootPin::mayUseSession($id)
             ? (array)Route::getList('multicastsession', ['id' => $id])
             : [];
         $session = reset($sessions);
@@ -1380,6 +1381,8 @@ class TaskManagement extends FOGPage
                     'shutdown' => FILTER_VALIDATE_INT
                 ]
             );
+            // One task of another site refuses the whole batch (#3414).
+            Route::assertRowsVisible('task', (array)($post['tasks'] ?? []));
             $changed = (new TaskManager())->setShutdown(
                 (array)($post['tasks'] ?? []),
                 1 === (int)($post['shutdown'] ?? 0)
@@ -1728,6 +1731,21 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        // The types this user may run again. The post takes host.task and
+        // the type of the row, so the button is on only for these.
+        echo '<input type="hidden" id="recent-run-config" data-types="'
+            . (
+                Authorization::can('host.task')
+                ? implode(
+                    ',',
+                    array_filter(
+                        array_keys(Authorization::taskTypeNames()),
+                        [Authorization::class, 'canTaskType']
+                    )
+                )
+                : ''
+            )
+            . '"/>';
         // Run this task again (R2: no button in a row). The old per-row link
         // opened ?node=host&sub=deploy, which resolves to host.task, so the
         // button shows for the same permission and nothing else. The JS keeps
@@ -2027,7 +2045,9 @@ class TaskManagement extends FOGPage
 
         $where = "`taskStates`.`tsName` IN ('"
             . implode("','", $activestates)
-            . "')";
+            . "')" . Route::visibleSql('task');
+        // The total is a sprintf() template.
+        $total = str_replace('%', '%%', $where);
 
         $tasksSqlStr = "SELECT `%s`
             FROM `%s`
@@ -2075,7 +2095,7 @@ class TaskManagement extends FOGPage
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
             ON `tasks`.`taskCreateBy` = `users`.`uName`
-            WHERE $where";
+            WHERE $total";
         $columns = $this->_taskJoinColumns();
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
             FOGManagerController::complex(
@@ -2157,6 +2177,9 @@ class TaskManagement extends FOGPage
                 . ")";
         }
         // Anything else ('all' included) adds no type clause.
+        $where .= Route::visibleSql('task');
+        // The total is a sprintf() template.
+        $total = str_replace('%', '%%', $where);
 
         $tasksSqlStr = "SELECT `%s`
             FROM `%s`
@@ -2204,7 +2227,7 @@ class TaskManagement extends FOGPage
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
             ON `tasks`.`taskCreateBy` = `users`.`uName`
-            WHERE $where";
+            WHERE $total";
         $columns = $this->_taskJoinColumns();
         $columns[] = [
             'db' => 'taskStateChangedTime',
@@ -2430,7 +2453,10 @@ class TaskManagement extends FOGPage
 
         $where = "`taskStates`.`tsName` IN ('"
             . implode("','", $activestates)
-            . "') AND `taskTypes`.`ttName` = 'Multi-Cast'";
+            . "') AND `taskTypes`.`ttName` = 'Multi-Cast'"
+            . Route::visibleSql('multicastsession');
+        // The total is a sprintf() template.
+        $total = str_replace('%', '%%', $where);
 
         $tasksSqlStr = "SELECT `%s`
             FROM `%s`
@@ -2451,7 +2477,7 @@ class TaskManagement extends FOGPage
             CROSS JOIN `taskTypes`
             LEFT OUTER JOIN `taskStates`
             ON `multicastSessions`.`msState` = `taskStates`.`tsID`
-            WHERE $where";
+            WHERE $total";
         foreach ((new MulticastSessionManager())
             ->getColumns() as $common => &$real
         ) {
@@ -2655,7 +2681,10 @@ class TaskManagement extends FOGPage
                 )
             );
         }
-        $sessions = Route::getList('multicastsession', ['id' => $id]);
+        // A session the user may not use reads as a missing one (#3414).
+        $sessions = BootPin::mayUseSession($id)
+            ? (array)Route::getList('multicastsession', ['id' => $id])
+            : [];
         $session = reset($sessions);
         if (!$session) {
             $this->jsonSend(
@@ -2783,11 +2812,17 @@ class TaskManagement extends FOGPage
             }
         }
         $failReports = self::_failureReports($failedTaskIDs);
+        // A host that updates its firmware first is in progress, but the
+        // session still waits for it (#3147). Count and show it that way.
+        $updating = array_flip(MulticastSession::updatingTaskIDs($taskIDs));
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
         foreach ($tasks as $task) {
-            $stateID = (int)$task->stateID;
+            $isUpdating = isset($updating[(int)$task->id]);
+            $stateID = $isUpdating
+                ? (int)TaskState::getCheckedInState()
+                : (int)$task->stateID;
             $taskStateIDs[] = $stateID;
             $progressRows[] = [
                 'stateID' => $stateID,
@@ -2800,8 +2835,12 @@ class TaskManagement extends FOGPage
                 'hostid' => $hostID,
                 // A task with no host row shows the MAC it booted with.
                 'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
-                'state' => (string)($states[$stateID]->name ?? ''),
-                'stateicon' => (string)($states[$stateID]->icon ?? ''),
+                'state' => $isUpdating
+                    ? _('Updating firmware')
+                    : (string)($states[$stateID]->name ?? ''),
+                'stateicon' => $isUpdating
+                    ? 'microchip'
+                    : (string)($states[$stateID]->icon ?? ''),
                 // The state cell links to the failure report when true.
                 'failed' => $stateID === $failedState,
                 'failTime' => $failReports[(int)$task->id]['failTime'] ?? '',
@@ -3085,7 +3124,10 @@ class TaskManagement extends FOGPage
             array_map('intval', (array)$states)
         );
 
-        $where = "`snapinTasks`.`stState` IN ($stateList)";
+        $where = "`snapinTasks`.`stState` IN ($stateList)"
+            . Route::visibleSql('snapintask');
+        // The total is a sprintf() template.
+        $total = str_replace('%', '%%', $where);
 
         // Join snapins/hosts so the snapin and host NAMES are real, sortable
         // columns (the generic snapintask listing only exposes their IDs, so
@@ -3111,7 +3153,7 @@ class TaskManagement extends FOGPage
         $snapinTotalStr = "SELECT COUNT(`%s`)
             FROM `%s`
             $joins
-            WHERE $where";
+            WHERE $total";
         $columns = [
             ['db' => 'stID', 'dt' => 'id'],
             [

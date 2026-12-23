@@ -148,6 +148,7 @@ FOGBase::$settings = array_merge(
         'FOG_DISKSELECT_CONSOLE' => '0',
         'FOG_EFI_BOOT_EXIT_TYPE' => 'refind_efi',
         'FOG_IMAGE_LIST_MENU' => '0',
+        'FOG_PXE_ARCHIVE_DEPLOY' => '0',
         // The deploy policy (#2429): a scenario that lists `verifiedNodes`
         // is in Require Verified, any other is Off.
         'IMAGEVERIFYDEPLOYPOLICY' => isset($scenario['verifiedNodes'])
@@ -322,12 +323,13 @@ $sessionFixtures = array_merge(
 );
 foreach ($sessionFixtures as $js) {
     Route::$rows['multicastsession'][] = (object)[
-        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
+        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => $js['sessclients'] ?? 2,
         'stateID' => 1,
     ];
     Route::$rows['multicastsessionassociation'][] = (object)[
         'id' => 90 + $js['id'], 'msID' => $js['id'], 'name' => $js['name'],
         'image' => $js['image'],
+        'archiveGeneration' => $js['archiveGeneration'] ?? null,
         'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
     ];
 }

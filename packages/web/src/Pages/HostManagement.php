@@ -24,6 +24,7 @@ use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
@@ -38,11 +39,14 @@ use FOG\Items\HostFirmware;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\HostPerfTest;
+use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
+use FOG\Items\MulticastSession;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
+use FOG\Items\Site;
 use FOG\Items\Software;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
@@ -52,6 +56,7 @@ use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
@@ -1973,6 +1978,7 @@ class HostManagement extends FOGPage
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
         ] + $this->_createInventoryFields();
+        $fields = self::fastmerge($fields, self::_hostSiteField($labelClass));
 
         $buttons = self::makeButton(
             'send',
@@ -2092,7 +2098,7 @@ class HostManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        return [
+        $fields = [
             self::makeLabel(
                 $labelClass,
                 'host',
@@ -2223,6 +2229,21 @@ class HostManagement extends FOGPage
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
         ] + $this->_createInventoryFields();
+
+        return self::fastmerge($fields, self::_hostSiteField($labelClass));
+    }
+    /**
+     * The Site field of the two create forms (#3414). Nothing on a server
+     * with no sites: siteAddField() selects the catch-all there, and a new
+     * host was in no site.
+     *
+     * @param string $labelClass the form's label class
+     *
+     * @return array fields fragment to merge onto the create form
+     */
+    private static function _hostSiteField($labelClass)
+    {
+        return SiteScope::sitesInUse() ? self::siteAddField($labelClass) : [];
     }
     /**
      * Handles the forum submission process.
@@ -2267,6 +2288,8 @@ class HostManagement extends FOGPage
                 $productKey = self::productKeyResolve($key, '');
                 $enforce = filter_has_var(INPUT_POST, 'enforce') ? 1 : 0;
                 $image = (int)filter_input(INPUT_POST, 'image');
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $image);
                 $kernel = trim(
                     (string)filter_input(INPUT_POST, 'kernel')
                 );
@@ -2309,6 +2332,8 @@ class HostManagement extends FOGPage
                         )
                     );
                 }
+                // Before the insert, so a refused post creates nothing.
+                $this->assertPostedSiteAllowed('host');
                 // The hardware model and Other Tags of the form (#3205).
                 // A model chosen here is a manual choice. Nothing is set when
                 // the fields are empty or Automatic.
@@ -2338,10 +2363,7 @@ class HostManagement extends FOGPage
                         true,
                         $productKey
                     );
-                if (!self::savePlainInsert(self::$Host, _('Add host failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add host failed!'));
-                }
+                $this->saveNewWithSite('host', self::$Host, _('Add host failed!'));
                 $this->_saveCreateTags(self::$Host, $other1, $other2);
                 return self::$Host;
             }
@@ -3145,6 +3167,14 @@ class HostManagement extends FOGPage
         $imageID = trim(
             (string)filter_input(INPUT_POST, 'image')
         );
+        // A new image is checked like the image page. The stored one stays
+        // allowed. An integer, so the id checked is the id saved.
+        if ('' !== $imageID) {
+            $imageID = (int)$imageID;
+            if ($imageID !== (int)$this->obj->get('imageID')) {
+                Authorization::requirePageObjectScope('image', $imageID);
+            }
+        }
         $key = trim(
             (string)filter_input(INPUT_POST, 'key')
         );
@@ -6073,10 +6103,7 @@ class HostManagement extends FOGPage
         $casever = $Inv->get('casever');
         $caseser = $Inv->get('caseserial');
         $caseast = $Inv->get('caseasset');
-        $gpuvendors = $Inv->get('gpuvendors');
-        $gpuproducts = $Inv->get('gpuproducts');
-        $gpuvendorsArray = explode(',', $gpuvendors);
-        $gpuproductsArray = explode(',', $gpuproducts);
+        $gpus = Inventory::getGpus($Inv->get('gpuvendors'), $Inv->get('gpuproducts'));
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -6591,7 +6618,7 @@ class HostManagement extends FOGPage
                     true
                 )
             ];
-            for ($i = 0; $i < count($gpuvendorsArray); $i++) {
+            foreach ($gpus as $i => list($gpuVendor, $gpuProduct)) {
                 $fields[
                     self::makeLabel(
                         $labelClass,
@@ -6604,7 +6631,7 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     '',
-                    $gpuvendorsArray[$i],
+                    $gpuVendor,
                     false,
                     false,
                     -1,
@@ -6624,7 +6651,7 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     '',
-                    $gpuproductsArray[$i],
+                    $gpuProduct,
                     false,
                     false,
                     -1,
@@ -6989,9 +7016,11 @@ class HostManagement extends FOGPage
                 _('Time'),
                 _('State'),
                 _('Task Type'),
-                _('Image')
+                _('Image'),
+                _('Message')
             ],
             [
+                [],
                 [],
                 [],
                 [],
@@ -9222,6 +9251,14 @@ class HostManagement extends FOGPage
             }
 
             $updates = MassEdit::columnUpdates($resolved, $coreFields);
+            // An image that is new to a selected host is checked like the
+            // image page. An integer, so the id checked is the id saved.
+            if (!empty($updates['imageID'])) {
+                $updates['imageID'] = (int)$updates['imageID'];
+                if (Image::isNewFor($updates['imageID'], $hosts)) {
+                    Authorization::requirePageObjectScope('image', $updates['imageID']);
+                }
+            }
             $affected = 0;
             if (count($updates) > 0) {
                 // One statement over the whole selection. Guarded on being
@@ -9460,6 +9497,10 @@ class HostManagement extends FOGPage
                     )
                 );
             }
+            // The site of the groups made here (#3414). This window has no
+            // Site field, so a user with several sites cannot choose: the
+            // group is in no site, and the answer below says so.
+            $siteID = count($groups_new) ? Site::onlySite() : 0;
             $touched = [];
             foreach ($groups as $group) {
                 $Group = new Group($group);
@@ -9495,9 +9536,7 @@ class HostManagement extends FOGPage
                 // have dropped its other members. The refusal starts with
                 // this text and answers 400 below.
                 $failText = sprintf(_('Could not create the group "%s"'), $group);
-                if (!self::savePlainInsert($New, $failText)) {
-                    throw new \Exception($failText);
-                }
+                $this->saveNewWithSite('group', $New, $failText, $siteID);
                 $touched[] = $group;
             }
             // Membership is the label, and ADR 0038 makes this the surface it
@@ -9528,7 +9567,9 @@ class HostManagement extends FOGPage
                             _('Added %1$d host(s) to %2$d group(s).'),
                             count($hosts),
                             count($touched)
-                        ),
+                        ) . (count($groups_new) && '' !== Site::unsitedNote(true)
+                            ? ' ' . _('The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in.')
+                            : ''),
                     'title' => $remove
                         ? _('Remove Hosts from Groups Success')
                         : _('Add Hosts to Groups Success')
@@ -10822,6 +10863,8 @@ class HostManagement extends FOGPage
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
                 }
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
                 $withImage = [];
                 foreach (Route::getList('host', ['id' => $hosts]) as $Host) {
@@ -10996,6 +11039,9 @@ class HostManagement extends FOGPage
             // A write createImagePackage() could not make is a 500 (#3459).
             $error = self::taskFailureText($e, $serverFault);
             $code = self::failureCode($e, $serverFault);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
@@ -11086,10 +11132,14 @@ class HostManagement extends FOGPage
             // #2419: a single-host unicast Deploy can let the person at the
             // client choose the target disk. Not wrapped in hideFromDebug: a
             // debug Deploy reads the disk through the same FOS path.
-            if ($TaskType->isDeploy && !$TaskType->isMulticast) {
+            if ($TaskType->isDeploy) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true)
+                    = ($TaskType->isMulticast
+                        ? self::multicastArchiveSelect((int)$image->get('id'))
+                        : self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true))
                     . '<input type="hidden" name="archiveImageID" value="' . (int)$image->get('id') . '">';
+            }
+            if ($TaskType->isDeploy && !$TaskType->isMulticast) {
                 $fields = self::fastmerge(
                     $fields,
                     [
@@ -11164,16 +11214,43 @@ class HostManagement extends FOGPage
         }
         $this->jsonSend($code, $msg);
     }
-    /** @return array<string, string> Available Web generation selections. */
+    /**
+     * The generations a host form offers.
+     *
+     * @param int $imageID The host's image.
+     *
+     * @return array<string, string> Available Web generation selections.
+     */
     private static function archiveChoices(int $imageID): array
     {
         $choices = ['current' => _('Current')];
         foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
-            $choices['archive:' . $generation] = $recorded
-                ? sprintf(_('Archived generation %d'), $generation)
-                : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
+            $choices['archive:' . $generation] = ImageArchiveManager::generationLabel($generation, $recorded);
         }
         return $choices;
+    }
+
+    /**
+     * The generation select of a host's Multi-Cast form.
+     *
+     * @param int $imageID The host's image.
+     *
+     * @return string
+     */
+    private static function multicastArchiveSelect(int $imageID): string
+    {
+        $choices = ['current' => _('Current')];
+        $sizes = (new ImageManifestFileManager())->generationSizes([$imageID])[$imageID] ?? [];
+        $disabled = [];
+        foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
+            $value = 'archive:' . $generation;
+            $option = ImageArchiveManager::multicastOption($generation, $recorded, $sizes[$generation] ?? null);
+            $choices[$value] = $option['label'];
+            if ($option['disabled']) {
+                $disabled['value="' . $value . '"'] = 'value="' . $value . '" disabled';
+            }
+        }
+        return strtr(self::selectForm('archiveGeneration', $choices, 'current', true), $disabled);
     }
 
     /**
@@ -11181,20 +11258,23 @@ class HostManagement extends FOGPage
      *
      * @param mixed $choice Submitted form value.
      * @param bool $instantUnicast Whether this task can select an archive.
+     * @param bool $instantMulticast Whether it is a multicast that can.
      * @return int|null The generation, or null for Current.
      */
-    public static function archiveGenerationFor($choice, bool $instantUnicast): ?int
+    public static function archiveGenerationFor($choice, bool $instantUnicast, bool $instantMulticast = false): ?int
     {
         if ('' === $choice || 'current' === $choice) {
             return null;
         }
-        if ($instantUnicast && is_string($choice) && preg_match('/^archive:(0|[1-9][0-9]{0,9})$/D', $choice, $match)) {
+        if (($instantUnicast || $instantMulticast) && is_string($choice) && preg_match('/^archive:(0|[1-9][0-9]{0,9})$/D', $choice, $match)) {
             $generation = filter_var($match[1], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
             if (false !== $generation) {
                 return $generation;
             }
         }
-        throw new \Exception(_('Select a valid archive generation for an instant unicast deploy'));
+        throw new \Exception($instantMulticast
+            ? _('Select a valid archived generation for multicast')
+            : _('Select a valid archive generation for an instant unicast deploy'));
     }
 
     /**
@@ -11315,7 +11395,8 @@ class HostManagement extends FOGPage
             ] = $this->validateScheduleType();
             $archiveGeneration = self::archiveGenerationFor(
                 self::requestParam('archiveGeneration', 'current'),
-                $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType
+                $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType,
+                $TaskType->isMulticast && 'instant' === $scheduleType
             );
             // The generation belongs to the image the form showed. The host
             // can have another image by now.
@@ -11324,6 +11405,11 @@ class HostManagement extends FOGPage
                     !== (int)$this->obj->get('imageID')
             ) {
                 throw new \Exception(_('The host no longer uses the selected image'));
+            }
+            // Picking an old generation names the image, so it is checked as
+            // on the host list and in the API. The current one is not.
+            if (null !== $archiveGeneration) {
+                Authorization::requirePageObjectScope('image', (int)$this->obj->get('imageID'));
             }
             if ($diskSelect && $scheduleType != 'instant') {
                 throw new \Exception(
@@ -11360,7 +11446,7 @@ class HostManagement extends FOGPage
 
             // Actually create tasking
             if ($scheduleType == 'instant') {
-                $this->obj->createImagePackage(
+                $createTask = fn () => $this->obj->createImagePackage(
                     $TaskType,
                     $taskName,
                     $enableShutdown,
@@ -11383,6 +11469,11 @@ class HostManagement extends FOGPage
                     $firmwareFirst,
                     $archiveGeneration
                 );
+                if (null !== $archiveGeneration && $TaskType->isMulticast) {
+                    $this->obj->createArchivedMulticast($createTask, (bool)$wol);
+                } else {
+                    $createTask();
+                }
             } else {
                 $ScheduledTask = (new ScheduledTask())
                     ->set('taskTypeID', $TaskType->id)
@@ -11426,19 +11517,17 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             // 403 for a task type the role may not start.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault || $e instanceof \PDOException || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            $code = self::failureCode($e, $serverFault);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );

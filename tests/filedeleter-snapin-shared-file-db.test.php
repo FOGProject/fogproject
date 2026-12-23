@@ -16,7 +16,7 @@
  *  - a failed check (the association table is gone) refuses the delete,
  *    logs it, and keeps the row queued;
  *  - an image item asks about images, never about snapins;
- *  - an image item has the same rule: (f) to (h).
+ *  - an image item has the same rule: (f) to (i).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -48,9 +48,18 @@ class FdSsh
     {
         return true;
     }
+    public function listDir($path)
+    {
+        return [];
+    }
     public function sftp_lstat($path)
     {
-        return ['size' => 1];
+        // Every path is an empty folder.
+        return ['mode' => 0040775];
+    }
+    public function isGone($path)
+    {
+        return false;
     }
     public function delete($path)
     {
@@ -260,6 +269,18 @@ foreach (['win10', 'win11x', 'office/win11'] as $path) {
     $t->check("(g) $path: both nodes get the delete", $both === $deleted && false === strpos($text, 'Not deleting'));
 }
 
+// (j) the copy a capture kept beside an image (#3494): it goes with a deleted
+// image, and stays when an image on the node has that path (a new one, say).
+foreach (['win11.movetmp', 'win11.movetmp.drop'] as $kept) {
+    foreach (['win11' => ["10.9.0.1 /images/$kept"], 'win10' => ["10.9.0.1 /images/$kept", "10.9.0.2 /images/$kept"]] as $path => $want) {
+        fdSeedImage($pdo, $path);
+        $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathName` = '$kept'");
+        list($deleted, $text) = fdRun($ssh, $log);
+        sort($deleted);
+        $t->check("(j) image 7 at $path: $kept goes where no image uses win11", $want === $deleted);
+    }
+}
+
 // (h) a failed check refuses every delete, and logs it.
 fdSeedImage($pdo, 'win11');
 $pdo->exec('DROP TABLE `imageGroupAssoc`');
@@ -280,6 +301,12 @@ $needs = static function ($path, array &$read) {
     return \FOG\Items\RecycleBin::itemNeedingAt('image', $path, 1, '10.9.0.1', '/images', $read);
 };
 $t->check('(i) the entry needs its folder', ['id' => 8, 'name' => 'binned'] === $needs('win11', $read));
+foreach (['win11.movetmp' => true, 'win11.movetmp.drop' => true, 'win7.movetmp.img8.gen2.drop' => true, 'win11.movetmp.img9.gen2' => false, 'win11.movetmp.older' => false, 'win1.movetmp' => false] as $kept => $want) {
+    $t->check(
+        "(i) the entry needs $kept, a copy a capture kept beside its image: " . ($want ? 'yes' : 'no'),
+        $want === (null !== $needs($kept, $read))
+    );
+}
 $pdo->exec("UPDATE `deletedObjects` SET `doSnapshot` = '{'");
 try {
     $t->check('(i) the same pass does not read the copy again', null === $needs('other', $read) && null !== $needs('win11', $read));

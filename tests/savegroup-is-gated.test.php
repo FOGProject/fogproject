@@ -351,9 +351,13 @@ check(
     'saveGroup() propagates a failed save() rather than reporting success',
     0 === preg_match('/->addHost\(\$hosts\)\s*->save\(\)\s*;/', $body)
         && 1 === preg_match('/if\s*\(\s*!\s*\$Group->save\(\)\s*\)/', $body)
-        // A new group saves through savePlainInsert() (#2928), whose return is
-        // still tested.
-        && 1 === preg_match('/if\s*\(\s*!\s*self::savePlainInsert\(\s*\$New,/', $body),
+        // A new group saves through saveNewWithSite() (#3414), which tests the
+        // return of savePlainInsert() (#2928) and throws.
+        && false !== strpos($body, "\$this->saveNewWithSite('group', \$New,")
+        && 1 === preg_match(
+            '/if\s*\(\s*!\s*self::savePlainInsert\(\s*\$obj,\s*\$failText\s*\)\s*\)\s*\{\s*throw /',
+            (string)file_get_contents($webroot . '/src/Base/FOGPagePost.php')
+        ),
     $failures,
     $checks
 );

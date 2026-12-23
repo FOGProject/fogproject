@@ -517,7 +517,8 @@ class Snapins extends FOGBase
      * @param Host       $Host       the principal
      * @param SnapinTask $SnapinTask a task ownTask() returned
      *
-     * @throws \RuntimeException 503 when no node can serve the file
+     * @throws \RuntimeException 503 when no node can serve the file, 404 when
+     *                           the task, its job or its host task has ended
      *
      * @return void
      */
@@ -531,7 +532,11 @@ class Snapins extends FOGBase
         // the task, the job and the host task as they were.
         $fh = self::openStream($Host, $Snapin);
         $file = (string)$Snapin->get('file');
-        self::markInProgress($Host, $SnapinTask);
+        if (false === self::markInProgress($Host, $SnapinTask)) {
+            // Canceled since the client asked. No file, so it runs nothing.
+            fclose($fh);
+            self::_fail('no such snapin task', 404);
+        }
         self::emit($fh, $file);
     }
 
@@ -539,31 +544,24 @@ class Snapins extends FOGBase
      * Marks the task, job and host task in progress. Shared by stream() and
      * by a storage node that serves the file (ContentEndpoint).
      *
+     * One that has ended stays ended, and then nothing is written (#3447).
+     *
      * @param Host       $Host       the principal
      * @param SnapinTask $SnapinTask the task being fetched
      *
-     * @return bool true when every save answered success
+     * @return bool|null true when every save answered success, false when one
+     *                   of the three had ended, null when a save failed
      */
-    public static function markInProgress(Host $Host, SnapinTask $SnapinTask): bool
+    public static function markInProgress(Host $Host, SnapinTask $SnapinTask): ?bool
     {
-        $date = self::niceDate()->format('Y-m-d H:i:s');
-        $ok = true;
         // Only a snapin task is this run's to move; see queue().
-        $Task = $Host->get('task');
-        if ($Task->isSnapinTasking()) {
-            $ok = false !== $Task
-                ->set('stateID', self::getProgressState())
-                ->set('checkInTime', $date)
-                ->save();
-        }
-        $ok = false !== $Host->get('snapinjob')->set('stateID', self::getProgressState())->save() && $ok;
-        $ok = false !== $SnapinTask
-            ->set('checkin', $date)
-            ->set('stateID', self::getProgressState())
-            ->set('return', -1)
-            ->set('details', _('Pending...'))
-            ->save() && $ok;
-        return $ok;
+        return (new SnapinTaskManager())->advance(
+            $Host->get('task'),
+            $SnapinTask->getSnapinJob(),
+            self::getProgressState(),
+            $SnapinTask,
+            ['return' => -1, 'details' => _('Pending...')]
+        );
     }
 
     /**
@@ -774,19 +772,31 @@ class Snapins extends FOGBase
      * exitCode()), the status (the outcome, or why the payload never ran)
      * and the output.
      *
+     * A task that a cancel ended while the payload ran stays canceled, and
+     * the late result changes nothing (#3447).
+     *
      * @param Host       $Host       the principal
      * @param SnapinTask $SnapinTask a task ownTask() returned
      * @param int        $exitcode   the payload's exit code
      * @param string     $details    the output tail, or the agent's reason
      * @param string     $status     one of STATUSES; the legacy client
      *                               only ever reports a run
+     * @param string     $authSource the source of the task.cancel row of an
+     *                               abort. The legacy client proves nothing;
+     *                               fog-agent proved its key.
      *
      * @throws \RuntimeException 409 when the task is already closed
      *
      * @return string the outcome, one of SNAPIN_OUTCOMES
      */
-    public static function close(Host $Host, SnapinTask $SnapinTask, $exitcode, $details, $status = self::STATUS_RAN)
-    {
+    public static function close(
+        Host $Host,
+        SnapinTask $SnapinTask,
+        $exitcode,
+        $details,
+        $status = self::STATUS_RAN,
+        $authSource = Audit::SOURCE_ANONYMOUS
+    ) {
         if (in_array(
             (int)$SnapinTask->get('stateID'),
             [self::getCompleteState(), self::getCancelledState()],
@@ -810,14 +820,17 @@ class Snapins extends FOGBase
             if ($reruns < $limit) {
                 // Back to the queue, like retry, and counted. The agent
                 // reboots and runs it again at its next poll.
-                self::requireStored(
-                    $SnapinTask
-                        ->set('return', $exitcode)
-                        ->set('details', $details)
-                        ->set('status', $outcome)
-                        ->set('reruns', $reruns + 1)
-                        ->set('stateID', self::getQueuedState())
-                        ->save()
+                self::_storeResult(
+                    $Host,
+                    $SnapinTask,
+                    [
+                        'return' => $exitcode,
+                        'details' => $details,
+                        'status' => $outcome,
+                        'reruns' => $reruns + 1,
+                        'stateID' => self::getQueuedState()
+                    ],
+                    true
                 );
                 return $outcome;
             }
@@ -833,21 +846,26 @@ class Snapins extends FOGBase
                 self::MAX_DETAILS
             );
         }
-        $SnapinTask
-            ->set('return', $exitcode)
-            ->set('details', $details)
-            ->set('status', self::STATUS_RAN === $status ? $outcome : $status);
+        $result = [
+            'return' => $exitcode,
+            'details' => $details,
+            'status' => self::STATUS_RAN === $status ? $outcome : $status
+        ];
         if (self::OUTCOME_RETRY === $outcome) {
             // Back to the queue, not complete: the next check-in runs it
             // again. The job stays open around it.
-            self::requireStored($SnapinTask->set('stateID', self::getQueuedState())->save());
+            self::_storeResult(
+                $Host,
+                $SnapinTask,
+                $result + ['stateID' => self::getQueuedState()],
+                true
+            );
             return $outcome;
         }
-        self::requireStored(
-            $SnapinTask
-                ->set('stateID', self::getCompleteState())
-                ->set('complete', $date)
-                ->save()
+        self::_storeResult(
+            $Host,
+            $SnapinTask,
+            $result + ['stateID' => self::getCompleteState(), 'complete' => $date]
         );
         self::$EventManager->notify(
             'HOST_SNAPINTASK_COMPLETE',
@@ -886,33 +904,75 @@ class Snapins extends FOGBase
         if (Route::getCount('snapintask', $live) < 1) {
             $stateID = $abortedOnFailure ? self::getCancelledState() : self::getCompleteState();
             // Only a snapin task ends with its snapins. Any other task
-            // (a deploy) is not this job's to complete; see queue().
+            // (a deploy) is not this job's to complete; see queue(). A task
+            // that another open job needs stays (#3447).
             $Task = $Host->get('task');
+            $hostTasks = (new SnapinTaskManager())->surplusTasks([$SnapinJob->get('id')]);
             $fileHosts = [];
-            if ($Task->isSnapinTasking()) {
-                // An ended task owes its event and log row. The set() is
-                // for the listeners below; the row is already written.
-                $TaskManager = new TaskManager();
-                $ended = $abortedOnFailure
-                    ? $TaskManager->cancelTaskRows($Task->get('id'), $fileHosts)
-                    : $TaskManager->completeTaskRows($Task->get('id'), $fileHosts);
-                if (!$ended) {
-                    // The job stays open with its task (#3409).
-                    return $outcome;
-                }
+            // An ended task owes its event and log row. The set() is for the
+            // listeners below; the row is already written.
+            $TaskManager = new TaskManager();
+            $ended = $abortedOnFailure
+                ? $TaskManager->cancelTaskRows($hostTasks, $fileHosts, $authSource)
+                : $TaskManager->completeTaskRows($hostTasks, $fileHosts);
+            if (!$ended) {
+                // The job stays open with its task (#3409).
+                return $outcome;
+            }
+            if (in_array((int)$Task->get('id'), $hostTasks, true)) {
                 $Task->set('stateID', $stateID);
             }
-            $SnapinJob->set('stateID', $stateID)->save();
-            self::$EventManager->notify(
-                'HOST_SNAPIN_COMPLETE',
-                [
-                    'HostName' => &$HostName,
-                    'Host' => &$Host
-                ]
-            );
+            // A job that a cancel ended first is not announced as complete.
+            if (false !== (new SnapinTaskManager())->endJob($SnapinJob, $stateID)) {
+                self::$EventManager->notify(
+                    'HOST_SNAPIN_COMPLETE',
+                    [
+                        'HostName' => &$HostName,
+                        'Host' => &$Host
+                    ]
+                );
+            }
             UbootTftpSync::removeMany($fileHosts);
         }
         return $outcome;
+    }
+
+    /**
+     * Stores the result of a run on its task, unless the task has ended.
+     *
+     * @param Host       $Host       the principal
+     * @param SnapinTask $SnapinTask the task
+     * @param array      $fields     the fields to store, the state among them
+     * @param bool       $again      the snapin runs again, so its job and its
+     *                               host task must be live too
+     *
+     * @throws \RuntimeException 409 when it has ended, 500 when the write failed
+     *
+     * @return void
+     */
+    private static function _storeResult(
+        Host $Host,
+        SnapinTask $SnapinTask,
+        array $fields,
+        bool $again = false
+    ) {
+        $Task = $Host->get('task');
+        $stored = (new SnapinTaskManager())->whileLive(
+            (int)$SnapinTask->get('id'),
+            $again ? (int)$SnapinTask->get('jobID') : 0,
+            $again && $Task->isSnapinTasking() ? (int)$Task->get('id') : 0,
+            static function () use ($SnapinTask, $fields) {
+                $SnapinTask->load();
+                foreach ($fields as $key => $value) {
+                    $SnapinTask->set($key, $value);
+                }
+                return (bool)$SnapinTask->save();
+            }
+        );
+        if (false === $stored) {
+            throw new \RuntimeException('snapin task already closed', 409);
+        }
+        self::requireStored($stored);
     }
 
     /**
@@ -938,7 +998,7 @@ class Snapins extends FOGBase
         // close() folds a Windows DWORD to the column's signed range.
         $exitcode = (int)($body['exit_code'] ?? 0);
         $details = (string)($body['details'] ?? '');
-        $outcome = self::close($Host, $SnapinTask, $exitcode, $details, $status);
+        $outcome = self::close($Host, $SnapinTask, $exitcode, $details, $status, Principal::AUTH_SOURCE);
         $summary = self::STATUS_RAN === $status
             ? sprintf('exit %d, %s', $exitcode, $outcome)
             : $status;

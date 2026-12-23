@@ -883,8 +883,8 @@ class RoleManagement extends FOGPage
         $this->notes = [
             _('Role') => $this->obj->get('name'),
             _('Permissions') => (string)count((array)$this->obj->get('permissions')),
-            _('Users') => (string)count((array)$this->obj->get('users')),
-            _('User Groups') => (string)count((array)$this->obj->get('usergroups'))
+            _('Users') => (string)$this->assocCount('users'),
+            _('User Groups') => (string)$this->assocCount('usergroups')
         ];
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page

@@ -836,6 +836,14 @@ final class V2OpenAPI extends FOGBase
                     ImageIntegrity::PROBLEMS
                 );
             }
+            // #3535: who may set it, as in the v1 document.
+            if ('multicastsession' === $class && 'siteID' === $def['key']) {
+                $schema['description'] = 'The site of the session, null for all sites. Only a host of '
+                    . 'that site, or of no site, may join. A user who is limited to sites '
+                    . 'may name one of their own. Without it, a create takes their '
+                    . 'only site, and is refused (400) when they have several or '
+                    . 'none. A limited user never makes a session of all sites.';
+            }
             if (in_array($def['key'], $hidden, true)) {
                 $schema['x-fog-sensitive'] = 'masked';
                 $schema['description'] = 'The answer is null when the value is a secret.';
@@ -1147,10 +1155,24 @@ final class V2OpenAPI extends FOGBase
             'taskTypeID' => 'The id of the task type, from /task-types.',
             'deploySnapins' => 'true for every snapin of the host, or the id of one.',
             'cancelSnapins' => 'Capture only: cancel the queued snapins of the host first.',
-            'firmwareFirst' => 'Deploy only: install the approved firmware before the image.',
+            'firmwareFirst' => 'Deploy only: install the approved firmware before the image. '
+                . 'With the setting FOG_FIRMWARE_WITH_DEPLOY on before, a Deploy of an image that is not WIM '
+                . 'does this without asking, but it does not wait for the firmware window or limit. true waits. '
+                . 'The setting does the same for a Deploy - No Snapins task and for a Multicast task, '
+                . 'where the host updates before it joins its session.',
             'passreset' => 'Password reset only: the local account name.',
-            'sessionjoin' => 'Multicast only: join the unfinished session that `taskName` names, instead of starting one. The session must have the image of the host.',
-            'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
+            'sessionjoin' => 'group' === $class
+                ? 'Multicast only. A group never joins a session: it always starts one. The task is refused when '
+                . '`taskName` names an unfinished archived session of an image the group deploys.'
+                : 'Multicast only: join the unfinished session that `taskName` names. An archived session must send the '
+                . 'image of the host, and so must a Current one. When no session matches, a new one starts. '
+                . 'The task is refused when no Current session matches and the name is on an archived session '
+                . 'of another image.',
+            'generation' => ('group' === $class ? 'Multicast only. ' : 'Deploy only, unicast or multicast. ')
+                . 'Select an archived generation of the image the task deploys. '
+                . ('group' === $class ? '`imageId` must name that image. ' : '')
+                . 'A multicast needs a capture manifest '
+                . 'for it, and always starts a new session. Omit for Current.',
             'imageID' => 'The image every host receives.',
             'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',

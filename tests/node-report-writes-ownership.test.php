@@ -620,6 +620,14 @@ $r = wrOne('B', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a snapin no node of the key holds is refused', false === $r['ok'] && 1 === $stState(500));
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 501]);
 $t->check('snapinStart of a snapin task that is complete is refused', false === $r['ok'] && 4 === $stState(501));
+// The node sends no file for an ended run, so the refusal names it (#3447).
+$t->check('and the refusal says that the run has ended', true === ($r['ended'] ?? null));
+$t->check('but not to a key that holds no copy', !isset(wrOne('B', ['op' => 'snapinStart', 'task' => 501])['ended']));
+$t->check('nor for a task that does not exist', !isset(wrOne('A', ['op' => 'snapinStart', 'task' => 999])['ended']));
+$pdo->exec('INSERT INTO `snapinJobs` (`sjID`, `sjHostID`, `sjStateID`) VALUES (403, 101, 5)');
+$pdo->exec('INSERT INTO `snapinTasks` (`stID`, `stJobID`, `stState`, `stSnapinID`) VALUES (503, 403, 1, 300)');
+$r = wrOne('A', ['op' => 'snapinStart', 'task' => 503]);
+$t->check('a run whose job has ended says so too', false === $r['ok'] && true === ($r['ended'] ?? null) && 1 === $stState(503));
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a queued snapin task a node of the key holds works', true === $r['ok'] && 3 === $stState(500));
 $t->check('snapinStart with an unknown field is refused', false === wrOne('A', ['op' => 'snapinStart', 'task' => 500, 'state' => 4])['ok']);
@@ -633,6 +641,7 @@ $pdo->exec(
 );
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 502]);
 $t->check('snapinStart whose save fails answers not-ok', false === $r['ok'] && 1 === $stState(502));
+$t->check('and does not call the run ended', !isset($r['ended']));
 $pdo->exec('DROP TRIGGER `snapinStartFails`');
 
 // ---- ipxeLog, hostMok, hostIdentity, bootToken (the boot menu of a node) -----
