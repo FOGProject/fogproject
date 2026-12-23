@@ -29,6 +29,7 @@ use FOG\Items\AuditLog;
 use FOG\Items\History;
 use FOG\Items\Plugin;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 
 /**
  * FOGController, individual SQL getters/setters.
@@ -1829,6 +1830,12 @@ abstract class FOGController extends FOGBase
             if ($e instanceof DuplicateKey) {
                 throw $e;
             }
+            // #3437: the whole transaction is gone, not this row alone, so
+            // the error is for whoever opened it. retryTransaction() runs
+            // the work again.
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText(
                     'has failed to save',
@@ -1840,14 +1847,25 @@ abstract class FOGController extends FOGBase
                 // this is where all three are in hand. Same two fields the
                 // sentence above uses, so the row and its prose cannot
                 // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_UPDATE_FAILED,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
+                $write = function () use ($msg) {
+                    self::logHistory(
+                        $msg,
+                        [
+                            'type' => History::TYPE_UPDATE_FAILED,
+                            'subjectType' => strtolower(self::shortName($this)),
+                            'subjectID' => (int)$this->get('id'),
+                            'subjectLabel' => (string)$this->get('name')
+                        ]
+                    );
+                };
+                $write();
+                // A rollback takes the row with it. Write it again (#3392).
+                PDODB::afterTransaction(
+                    static function ($committed) use ($write) {
+                        if (!$committed) {
+                            $write();
+                        }
+                    }
                 );
             }
 
@@ -2522,6 +2540,135 @@ abstract class FOGController extends FOGBase
         );
     }
     /**
+     * Is a storage group the primary one of an image or a snapin?
+     *
+     * With no primary flag on any association row, the primary group is the
+     * lowest associated group, else the lowest group, as ImageSource reads
+     * it. The main server then sets the flag. A storage node only reads the
+     * database (NodeReadSchema), so it gives the answer and writes nothing.
+     *
+     * @param int    $groupID    the storage group id to check
+     * @param int    $entityID   the owning entity id
+     * @param string $field      the entity id field (e.g. 'imageID')
+     * @param string $assocRoute the association route to query
+     * @param string $assocClass the association class name
+     *
+     * @return bool
+     */
+    protected static function _isPrimaryGroup(
+        $groupID,
+        $entityID,
+        $field,
+        $assocRoute,
+        $assocClass
+    ) {
+        $primary = Route::getIds(
+            $assocRoute,
+            [$field => $entityID, 'primary' => 1],
+            'storagegroupID'
+        );
+        if (count($primary) < 1) {
+            $groupids = Route::getIds(
+                $assocRoute,
+                [$field => $entityID],
+                'storagegroupID'
+            );
+            if (count($groupids) < 1) {
+                $groupids = Route::getIds('storagegroup', false);
+            }
+            $primary = [self::minId($groupids)];
+            if ($primary[0] > 0 && !NodeWrites::active()) {
+                self::_setPrimaryGroup(
+                    $primary[0],
+                    $entityID,
+                    $field,
+                    $assocRoute,
+                    $assocClass
+                );
+            }
+        }
+
+        // Two flagged rows: only the lowest counts, as in ImageSource and
+        // Snapin::primarySnapinIDs().
+        return (int)$groupID > 0
+            && (int)$groupID === (int)self::minId($primary);
+    }
+    /**
+     * The storage groups this image or snapin is really in.
+     *
+     * The 'storagegroups' list of an item with no association row holds the
+     * lowest group, so that a reader always has a group to use. That group
+     * is no membership. A caller that works out which groups to add needs
+     * this list: compared with the other, the lowest group looks present
+     * and is never written.
+     *
+     * @return array
+     */
+    public function ownStorageGroups()
+    {
+        $groups = (array)$this->get('storagegroups');
+        if ($this->isDirty('storagegroups')) {
+            return $groups;
+        }
+        return $this->assocBaseline['storagegroups'] ?? $groups;
+    }
+    /**
+     * Holds the storage groups read for an image or a snapin.
+     *
+     * With no association row the list is the lowest group, for the readers,
+     * and the baseline is empty, for assocSetter(). A second read replaces
+     * the list, so it replaces the baseline too.
+     *
+     * @param array $groups the associated group ids
+     *
+     * @return void
+     */
+    protected function _holdStorageGroups(array $groups)
+    {
+        unset($this->assocBaseline['storagegroups']);
+        if (count($groups) < 1) {
+            $groups = [self::minId(Route::getIds('storagegroup', false))];
+            $this->assocBaseline['storagegroups'] = [];
+        }
+        $this->set('storagegroups', $groups);
+    }
+    /**
+     * Adds storage groups to an image or a snapin.
+     *
+     * The first groups of an item start an empty list, so the group that
+     * _holdStorageGroups() filled in is not saved with them.
+     *
+     * @param array $addArray the group ids to add
+     *
+     * @return object
+     */
+    protected function _addStorageGroups(array $addArray)
+    {
+        if (count(array_filter($addArray)) > 0
+            && [] === $this->ownStorageGroups()
+        ) {
+            $this->set('storagegroups', []);
+        }
+        return $this->addRemItem('storagegroups', $addArray, 'merge');
+    }
+    /**
+     * Removes storage groups from an image or a snapin.
+     *
+     * An item in no group has none to remove. Its list is the group that
+     * _holdStorageGroups() filled in, and an edit of that list would save it.
+     *
+     * @param array $removeArray the group ids to remove
+     *
+     * @return object
+     */
+    protected function _removeStorageGroups(array $removeArray)
+    {
+        if ([] === $this->ownStorageGroups()) {
+            return $this;
+        }
+        return $this->addRemItem('storagegroups', $removeArray, 'diff');
+    }
+    /**
      * Adds or removes items from key field.
      *
      * Example:
@@ -3018,16 +3165,28 @@ abstract class FOGController extends FOGBase
         if (!count($added ?: []) && !count($removed ?: [])) {
             return $this;
         }
-        self::$HookManager->processEvent(
-            'ASSOCIATION_UPDATED',
-            [
-                'association' => $classCall,
-                'owner' => $this,
-                'item' => $alterItem,
-                'added' => array_values(array_map('intval', (array)$added)),
-                'removed' => array_values(array_map('intval', (array)$removed))
-            ]
+        $event = [
+            'association' => $classCall,
+            'owner' => $this,
+            'item' => $alterItem,
+            'added' => array_values(array_map('intval', (array)$added)),
+            'removed' => array_values(array_map('intval', (array)$removed))
+        ];
+        $fire = static function () use ($event) {
+            self::$HookManager->processEvent('ASSOCIATION_UPDATED', $event);
+        };
+        // Inside a transaction the rows can still be rolled back, so the
+        // listeners hear of them after the COMMIT, or not at all (#3392).
+        $held = PDODB::afterTransaction(
+            static function ($committed) use ($fire) {
+                if ($committed) {
+                    $fire();
+                }
+            }
         );
+        if (!$held) {
+            $fire();
+        }
         return $this;
     }
     /**

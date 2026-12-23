@@ -100,9 +100,10 @@ eval(
     . 'class Rep extends Svc {'
     . '  const IMAGE_TRANSFER_LOG = "fogreplicator.log";'
     . '  public $_current = null;'
+    . '  public static $gen = 3;'
     . '  public static function wlog($s, $p) { }'
     . '  protected function _modelClass() { return "FOGTest\\\\ImageModel"; }'
-    . '  public function _newItem($id) { return new Item("Image", ["id" => 7, "generation" => 3, "name" => "img1", "path" => "img1", "storagegroups" => [1, 2, 3]]); }'
+    . '  public function _newItem($id) { return new Item("Image", ["id" => 7, "generation" => self::$gen, "name" => "img1", "path" => "img1", "storagegroups" => [1, 2, 3]]); }'
     . '  public function _itemsToReplicate($g) { return [7]; }'
     . '  public function _enabledItemIDs() { return [7]; }'
     . '  public function pullingNodeIDs($g, $o) { return []; }'
@@ -204,6 +205,7 @@ function runPass($daemon, $flag = 0, array $pending = [], array $queue = [], arr
     };
     \FOGTest\Svc::$out = [];
     \FOGTest\Svc::$settings = [];
+    \FOGTest\Svc::$syncCalls = 0;
     $rep = new \FOGTest\Rep();
     foreach ($running as $index => $on) {
         $rep->procRef['group']['Image:img1'][$index] = 'stub';
@@ -332,6 +334,118 @@ $t->check(
     !logHas('/holds the newest copy/') && [] === $rep->stopped
 );
 
+// --- 3e. the source folder is there and holds no file -----------------------
+rename("$work/n11/img1", "$work/n11/img1.kept");
+mkdir("$work/n11/img1");
+clearstatcache();
+list($rep, $ftp) = runPass(11);
+$t->check(
+    '3e: an empty image folder on the source: no delete and no lftp, and the log says that the copies stay',
+    [] === $ftp->deleted && [] === lftpNodes($rep)
+        && logHas('/img1: the folder on this node holds no file; the copy on node51 stays as it is/')
+);
+mkdir("$work/n11/img1/sub");
+clearstatcache();
+list($rep, $ftp) = runPass(11);
+$t->check(
+    '3e2: a source folder that holds only an empty subfolder: the same',
+    [] === $ftp->deleted && [] === lftpNodes($rep)
+        && logHas('/img1: the folder on this node holds no file; the copy on node51 stays as it is/')
+);
+rmdir("$work/n11/img1/sub");
+rmdir("$work/n11/img1");
+rename("$work/n11/img1.kept", "$work/n11/img1");
+clearstatcache();
+
+// --- 3f. a verified copy is not replaced from one that is not ---------------
+/**
+ * One pass of node 11 with these rows; every other copy is not verified.
+ *
+ * @param array $rows node id => [state, requested, last success generation].
+ * @param int   $gen  The generation of the image.
+ * @param int   $row  The generation of the rows.
+ *
+ * @return array [node ids that lftp opens, node ids with a delete]
+ */
+function verifiedPass(array $rows, $gen = 3, $row = 3)
+{
+    global $nodes;
+    $ivm = '\FOGTest\ImageVerificationManager';
+    foreach ($nodes as $id => $group) {
+        $ivm::$rows["7|$id"] = $rows[$id][0] ?? 'notverified';
+        $ivm::$requested["7|$id"] = $rows[$id][1] ?? 0;
+        $ivm::$lastSuccess["7|$id"] = $rows[$id][2] ?? 0;
+    }
+    $ivm::$generation = $row;
+    \FOGTest\Rep::$gen = $gen;
+    list($rep, $ftp) = runPass(11);
+    $ivm::$rows = $ivm::$requested = $ivm::$lastSuccess = [];
+    $ivm::$generation = 3;
+    \FOGTest\Rep::$gen = 3;
+    $deleted = [];
+    foreach ($ftp->deleted as $path) {
+        if (preg_match('#/n(\d+)/#', $path, $m)) {
+            $deleted[(int)$m[1]] = (int)$m[1];
+        }
+    }
+    return [lftpNodes($rep), $deleted];
+}
+$due = \FOG\Util\ImageIntegrity::DUE;
+$waits = function ($node) {
+    return logHas("/img1: the copy on node$node is verified and the copy on node11 is not; nothing is sent to node$node until Image Verify has checked the copy on node11/");
+};
+list($sent, $gone) = verifiedPass([51 => ['verified'], 12 => ['verified']]);
+$t->check(
+    '3f: the copies on 51 (group pass) and 12 (node pass) are verified and the source is not: no lftp, no delete, one line names both nodes; 81 still gets it (' . json_encode([$sent, $gone]) . ')',
+    !array_intersect([51, 12], $sent) && !isset($gone[51]) && !isset($gone[12])
+        && in_array(81, $sent, true) && $waits(51) && $waits(12) && !$waits(81)
+);
+list($sent, $gone) = verifiedPass([11 => ['verified', $due], 51 => ['verified']]);
+$t->check(
+    '3g: a verified source with a check due is not confirmed: 51 is kept',
+    !in_array(51, $sent, true) && !isset($gone[51]) && $waits(51)
+);
+// "Verify now" (ImageIntegrity::request()): every copy is Pending and
+// REQUESTED. The source was stale (never verified here) or Failed.
+$asked = \FOG\Util\ImageIntegrity::REQUESTED;
+$wasGood = ['pending', $asked, 3];
+foreach ([
+    'stale' => ['pending', $asked, 2],
+    'Failed, and verified before that' => $wasGood,
+    'checked, and a check is due' => ['verified', $due, 3],
+] as $what => $source) {
+    list($sent, $gone) = verifiedPass([11 => $source, 51 => $wasGood, 12 => $wasGood]);
+    $t->check(
+        "3m: after Verify now the source was $what: the targets that were verified are kept (" . json_encode($sent) . ')',
+        !array_intersect([51, 12], $sent) && !isset($gone[51]) && !isset($gone[12]) && $waits(51) && $waits(12)
+    );
+}
+// A target that Image Verify cannot read now: its last good result counts.
+$noRead = ['unavailable', 0, 3];
+list($sent, $gone) = verifiedPass([51 => $noRead, 12 => $noRead]);
+$t->check(
+    '3s: a target that was verified cannot be read now, and the source is not verified: it is kept (' . json_encode($sent) . ')',
+    !array_intersect([51, 12], $sent) && !isset($gone[51]) && !isset($gone[12]) && $waits(51) && $waits(12)
+);
+foreach ([
+    '3t: the target cannot be read now and the source is verified' => [[11 => ['verified', 0, 3], 51 => $noRead, 12 => $noRead]],
+    '3u: the target cannot be read now and a check is due' => [[51 => ['unavailable', $due, 3], 12 => ['unavailable', $due, 3]]],
+    '3v: the target cannot be read now and was never verified at this generation' => [[51 => ['unavailable', 0, 2], 12 => ['unavailable', 0, 2]]],
+    '3n: after Verify now the target reads Failed' => [[11 => $wasGood, 51 => ['failed', 0, 3], 12 => ['failed', 0, 3]]],
+    '3o: after Verify now the source has verified' => [[11 => ['verified', 0, 3], 51 => $wasGood, 12 => $wasGood]],
+    '3p: a new capture after Verify now' => [[11 => ['pending', $asked, 2], 51 => ['pending', $asked, 2], 12 => ['pending', $asked, 2]], 3, 2],
+    '3q: after Verify now a target that was never verified at this generation' => [[11 => $wasGood, 51 => ['pending', $asked, 2], 12 => ['pending', $asked, 2]]],
+    '3r: a Pending target with a check due (a repair that was cut)' => [[11 => $wasGood, 51 => ['pending', $due, 3], 12 => ['pending', $due, 3]]],
+    '3h: the source and the target are verified' => [[11 => ['verified'], 51 => ['verified'], 12 => ['verified']]],
+    '3i: neither is verified (a new capture)' => [[]],
+    '3j: the target is verified and a check is due: a cut transfer goes on' => [[51 => ['verified', $due], 12 => ['verified', $due]]],
+    '3k: the target is verified at an older generation' => [[51 => ['verified'], 12 => ['verified']], 3, 2],
+    '3l: an image with generation 0' => [[51 => ['verified'], 12 => ['verified']], 0, 0],
+] as $why => $args) {
+    list($sent) = verifiedPass(...$args);
+    $t->check("$why: it is sent (" . json_encode($sent) . ')', [] === array_diff([51, 12], $sent) && !$waits(51));
+}
+
 // --- 4. a capture is pending into group 2 -----------------------------------
 list($rep, $ftp) = runPass(11, 0, [2]);
 $t->check(
@@ -430,12 +544,37 @@ $t->check(
         })
 );
 
+if (0 !== posix_geteuid()) {
+    mkdir("$work/n51/img1/locked");
+    chmod("$work/n51/img1/locked", 0000);
+    list($rep, $ftp) = runPass(51, 2);
+    chmod("$work/n51/img1/locked", 0755);
+    rmdir("$work/n51/img1/locked");
+    $t->check(
+        '8b2: a subfolder of the source cannot be read: not in sync, no hand-back',
+        [] === \FOGTest\ImageSource::$handBacks && !logHas('/All files synced/')
+            && logHas('/img1: a part of the folder on this node could not be read; no file that exists only on node11 is deleted in this pass/')
+    );
+}
+
 \FOGTest\ImageSource::$handBackResult = false;
 list($rep, $ftp) = runPass(51, 2);
 \FOGTest\ImageSource::$handBackResult = true;
 $t->check(
     '8c: handBack() refuses (the generation moved, or a capture is pending): no "holds again" line',
     !logHas($handBackLine)
+);
+
+// The branch master is a storage node: it writes nothing (ADR 0062). The main
+// server decides (ImageSource::handBackVerified(), image-source-db "19").
+\FOGTest\Svc::$isNode = true;
+list($rep, $ftp) = runPass(51, 2);
+\FOGTest\Svc::$isNode = false;
+$t->check(
+    '8c2: on a storage node the pass never calls handBack(), says what the primary group waits for, and starts no lftp',
+    [] === \FOGTest\ImageSource::$handBacks && !logHas($handBackLine)
+        && logHas('/img1: the primary group becomes the source again when Image Verify has verified/')
+        && [] === groupPass($rep)
 );
 
 // The delete really removes the file here: the compare that follows it must

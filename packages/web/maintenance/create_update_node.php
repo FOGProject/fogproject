@@ -259,6 +259,9 @@ function registerNewNode(array $stripped)
     } catch (DuplicateKey $e) {
         // No posted value in the reason, as below.
         return [409, 'refused: another storage node already has the name this node would register under; rename that node in Storage Management, then re-run the installer'];
+    } catch (\Exception $e) {
+        // The model refused the record (StorageNode::assertAssignable()).
+        return [400, 'refused: ' . $e->getMessage()];
     }
     if (!$saved) {
         // No posted value in the reason: $ip is not validated here, and a

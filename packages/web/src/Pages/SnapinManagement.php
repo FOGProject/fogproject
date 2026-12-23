@@ -371,14 +371,9 @@ class SnapinManagement extends FOGPage
             ->buildSelectBox($sgID, '', 'id');
         self::$selected = '';
         self::$selected = $snapinfileexist;
-        $filelist = [];
-        $StorageNode = $StorageGroup->getMasterStorageNode();
-        $filelist = $StorageNode->get('snapinfiles');
-        natcasesort($filelist);
-        $filelist = array_values(
-            array_unique(
-                array_filter($filelist)
-            )
+        $filelist = self::_snapinFileNames(
+            $StorageGroup->getMasterStorageNode()->get('snapinfiles'),
+            $snapinfileexist
         );
         ob_start();
         array_map(self::$buildSelectBox, $filelist);
@@ -2157,6 +2152,25 @@ class SnapinManagement extends FOGPage
         ));
     }
     /**
+     * The file names that a snapin file menu offers.
+     *
+     * An offline node gives no list ('' and not an array). The selected file
+     * is then the only option, so that the snapin can still be saved.
+     *
+     * @param mixed  $files    What the node answered for 'snapinfiles'.
+     * @param string $selected The file name the menu has selected.
+     *
+     * @return array
+     */
+    private static function _snapinFileNames($files, $selected)
+    {
+        $files = array_unique(
+            array_filter(is_array($files) ? $files : [$selected])
+        );
+        natcasesort($files);
+        return array_values($files);
+    }
+    /**
      * Builds the "Snapin File (exists)" options from the master storage node.
      *
      * Shared by the general tab and getSnapinFileSelector(), so the list the
@@ -2169,19 +2183,14 @@ class SnapinManagement extends FOGPage
     private function _snapinFileOptions($selected)
     {
         self::$selected = $selected;
-        $filelist = $this
-            ->obj
-            ->getStorageGroup()
-            ->getMasterStorageNode()
-            ->get('snapinfiles');
-        $filelist = array_values(
-            array_unique(
-                array_filter(
-                    $filelist
-                )
-            )
+        $filelist = self::_snapinFileNames(
+            $this
+                ->obj
+                ->getStorageGroup()
+                ->getMasterStorageNode()
+                ->get('snapinfiles'),
+            $selected
         );
-        natcasesort($filelist);
         ob_start();
         array_map(self::$buildSelectBox, $filelist);
         return [

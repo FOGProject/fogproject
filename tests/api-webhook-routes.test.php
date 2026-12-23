@@ -31,6 +31,8 @@
  *  - Both OpenAPI documents describe every route and verb, and name no stored
  *    secret field.
  *
+ * FOG_TEST_SERIAL: forces a race on a server-wide GET_LOCK
+ *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
@@ -250,6 +252,36 @@ $g = $json($req('GET', "/fog/api/v1/webhook/$id1"));
 $t->check('a GET after the rotation shows the expiry and no secret', !array_key_exists('secret', $g) && (string)($b['prevSecretExpires'] ?? '') === (string)($g['prevSecretExpires'] ?? 'x'));
 $t->check('a second rotation sets the first rotation\'s current secret as previous', 200 === $req('POST', "/fog/webhook/$id1/rotate")['status'] && $after['wepSecretEnc'] === $row("SELECT * FROM `webhookEndpoints` WHERE `wepID` = $id1")['wepPrevSecretEnc']);
 
+// ---- two rotations at once (#3415). The other one has the lock, saves its
+// secret and lets go. This one waits, then keeps the secret of the other one.
+$other = proc_open(
+    [PHP_BINARY, '-r', <<<'PHP'
+$p = new PDO(getenv('RT_DSN'), getenv('RT_USER'), (string)getenv('RT_PASS'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$name = 'fog_etag_webhookEndpoints_' . getenv('RT_ID');
+$p->query("SELECT GET_LOCK('$name', 5)")->fetchAll();
+echo "ready\n";
+sleep(1);
+$p->exec("UPDATE `webhookEndpoints` SET `wepSecretEnc` = 'other' WHERE `wepID` = " . (int)getenv('RT_ID'));
+$p->query("SELECT RELEASE_LOCK('$name')")->fetchAll();
+PHP
+    ],
+    [1 => ['pipe', 'w']],
+    $pipes,
+    null,
+    [
+        'RT_DSN' => preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')) . ';dbname=' . $db,
+        'RT_USER' => false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
+        'RT_PASS' => (string)getenv('FOG_TEST_PASS'),
+        'RT_ID' => (string)$id1
+    ]
+);
+$t->check('the other rotation has the lock', "ready\n" === fgets($pipes[1]));
+$r = $req('POST', "/fog/api/v1/webhook/$id1/rotate");
+fclose($pipes[1]);
+proc_close($other);
+$after = $row("SELECT * FROM `webhookEndpoints` WHERE `wepID` = $id1");
+$t->check("the second rotation keeps the secret of the first (got {$r['status']}, {$after['wepPrevSecretEnc']})", 200 === $r['status'] && 'other' === $after['wepPrevSecretEnc']);
+
 // ---- a missing key file: nothing saved, nothing changed.
 $n = $count('SELECT COUNT(*) FROM `webhookEndpoints`');
 foreach (['/fog/' => 400, '/fog/api/v1/' => 503] as $prefix => $unused) {
@@ -439,6 +471,18 @@ $routes = [
     'redeliver' => ['POST', "webhook/delivery/$myDelivery/redeliver", null, 'edit'],
     'delete' => ['DELETE', "webhook/$mine", null, 'delete'],
 ];
+// While a rotation holds the lock, a hidden webhook answers as a missing one
+// does, and does not wait.
+foreach ([$mine, $theirs, 99999] as $id) {
+    $pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_$id', 5)")->fetchAll();
+    $start = microtime(true);
+    $r = $req('POST', "/fog/api/v1/webhook/$id/rotate", null, 1, 'webhook.view,webhook.edit');
+    $waited = microtime(true) - $start > 4;
+    $pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_$id')")->fetchAll();
+    $what = $id === $mine ? 'own' : ($id === $theirs ? 'hidden' : 'missing');
+    $expected = $id === $mine ? 503 : 404;
+    $t->check("rotate of the $what webhook under a held lock is $expected (got {$r['status']})", $expected === $r['status'] && ($id === $mine) === $waited);
+}
 foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
     // No webhook permission: every route is 403 and nothing is written.
     $snap = $snapshot();

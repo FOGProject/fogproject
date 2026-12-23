@@ -1136,6 +1136,7 @@ resolvedfoggitpath="${FOG_git_path}"
 #clearScreen
 if [[ -z $* || $* != +(-h|-?|--help|--uninstall) ]]; then
     echo > "$workingdir/error_logs/foginstall.log"
+    _scrubLoggedPasswords "$workingdir"/error_logs/*.log
     exec &> >(tee -a "$workingdir/error_logs/foginstall.log")
 fi
 displayBanner
@@ -1875,6 +1876,11 @@ while [[ -z $blGo ]]; do
                     # never loads there and the task is pointed back at the
                     # image's primary group (forum 18301).
                     downloadplugins
+                    # A running service keeps the code it started with, and
+                    # startInitScript leaves a running service alone. A full
+                    # server stops them in configureMySql; a node has no such
+                    # step, so they stop here, before the web root changes.
+                    stopInitScript
                     configureMinHttpd
                     # GH-1580: configureMinHttpd calls configureHttpd, so the
                     # rm -rf $webdirdest applies to a storage node as well --
@@ -1975,7 +1981,8 @@ while [[ -z $blGo ]]; do
                     echo "   IP Address:          ${NET_fog_server_ip}"
                     echo "   Interface:           ${NET_interface}"
                     echo "   Management Username: ${SVC_user}"
-                    echo "   Management Password: ${SVC_password}"
+                    _showPasswordLine "   Management Password: ${SVC_password}" \
+                        "   Management Password: see SVC_password in ${fogpriorconfig}"
                     echo
                     _reportWebCertificateSpki "${NET_hostname:-$NET_fog_server_ip}"
                     echo

@@ -2121,6 +2121,7 @@ class Group extends FOGController
                 // conflict. Refused before the cancels below, so it changes
                 // nothing.
                 if ($TaskType->isCapture) {
+                    $Image->assertCapturable();
                     ImageSource::assertNoOtherCapture(
                         (int)$Image->get('id'),
                         (string)$Image->get('name'),
@@ -2397,7 +2398,8 @@ class Group extends FOGController
      * @param array $replaceTaskIDs The task ids to replace.
      * @param array $dropped        Set to hostID => true for each host dropped.
      *
-     * @throws \Exception When no host is left.
+     * @throws \Exception When no host is left, or a task to replace could not
+     *                    be canceled: the new tasking is refused (#3409).
      *
      * @return array The hosts still to task.
      */
@@ -2429,8 +2431,8 @@ class Group extends FOGController
         if (count($hostids) < 1) {
             throw new \Exception(_('No hosts available to task'));
         }
-        if ($cancelIDs) {
-            (new TaskManager())->cancel($cancelIDs);
+        if ($cancelIDs && !(new TaskManager())->cancel($cancelIDs)) {
+            throw new \Exception(_('Unable to update task'));
         }
         return $hostids;
     }

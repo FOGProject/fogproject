@@ -77,6 +77,7 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_markImageRepairing')
             . FogTestHarness::liftMethod($service, '_repairEnabled')
             . FogTestHarness::liftMethod($service, '_sourceVerified')
+            . FogTestHarness::liftMethod($service, '_copyConfirmed')
             . FogTestHarness::liftMethod($service, '_repairCapReached')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
@@ -172,7 +173,12 @@ final class ReplicateItemsHarness
             // The recorded state of a copy, 'imageID|nodeID' => state. By
             // default a copy is Failed at generation 3 (the test item's).
             . "    public static \$rows = [];\n"
-            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => 3, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
+            // 'imageID|nodeID' => the ivRequested of the row.
+            . "    public static \$requested = [];\n"
+            . "    public static \$generation = 3;\n"
+            // 'imageID|nodeID' => the ivLastSuccessGeneration of the row.
+            . "    public static \$lastSuccess = [];\n"
+            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
             // The verified copy of the source and the capture and deploy
             // queries (#2429, phase 4): what each one answers is set by the
@@ -201,6 +207,11 @@ final class ReplicateItemsHarness
             . "}\n"
             . "class ImageIntegrity {\n"
             . "    const FAILED = '" . \FOG\Util\ImageIntegrity::FAILED . "';\n"
+            . "    const VERIFIED = '" . \FOG\Util\ImageIntegrity::VERIFIED . "';\n"
+            . "    const PENDING = '" . \FOG\Util\ImageIntegrity::PENDING . "';\n"
+            . "    const UNAVAILABLE = '" . \FOG\Util\ImageIntegrity::UNAVAILABLE . "';\n"
+            . "    const REQUESTED = " . \FOG\Util\ImageIntegrity::REQUESTED . ";\n"
+            . "    const DUE = " . \FOG\Util\ImageIntegrity::DUE . ";\n"
             . "    public static \$capturing = [];\n"
             . "    public static \$deploying = [];\n"
             . "    public static function isBeingCaptured(\$imageID) { return !empty(self::\$capturing[\$imageID]); }\n"
@@ -261,6 +272,10 @@ final class ReplicateItemsHarness
             . "        return !in_array(\$target, self::\$pending[\$imageID] ?? [], true);\n"
             . "    }\n"
             . "}\n"
+            // A node with no cached login reads the node row.
+            . "class NodeCredsCache {\n"
+            . "    public static function target(int \$id) { return null; }\n"
+            . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
             . "}\n"
@@ -285,7 +300,9 @@ final class ReplicateItemsHarness
             . "    public static \$FOGURLRequests;\n"
             . "    public static \$out = [];\n"
             // A main server: replicateItems() reads the node row for the login (#2998).
-            . "    public static function onStorageNodeInstall() { return false; }\n"
+            // A test sets \$isNode for a storage node install.
+            . "    public static \$isNode = false;\n"
+            . "    public static function onStorageNodeInstall() { return self::\$isNode; }\n"
             . "    public static \$syncCalls = 0;\n"
             . "    public \$procRef = [];\n"
             // The pass's own transfer log path (FOGService::\$transferLogPath).

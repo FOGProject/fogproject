@@ -113,6 +113,9 @@ constrained:
   `plugin.edit`: activating a plugin that is already on disk and introducing
   new executable code to the server are not the same authority, and a role
   that can do the first should not automatically do the second.
+  **Amended 2026-12-22:** the upload and the commit of an archive also need
+  full access (`*`). The archive's manifest is PHP that runs at both steps, so
+  it can do what a full-access user can.
 - **Two independent switches, both required.** `FOG_PLUGIN_UI_INSTALL_ENABLED`
   in `globalSettings`, off by default, is the half an admin turns on in the UI.
   The external root being writable by the web user is the other half, and it is
@@ -129,7 +132,7 @@ constrained:
 
   The cost is a worse first-run experience: the button is visible to any
   `plugin.install` holder whether or not uploads are usable, and the modal
-  reports which half is missing when it is opened. Hiding the button was
+  reports what is missing when it is opened, full access included. Hiding the button was
   rejected — an admin hunting for a feature they have permission to use and
   cannot find is a worse failure than one being told what to switch on.
 - Installs to the external root only; never writes into `$webdirdest`.

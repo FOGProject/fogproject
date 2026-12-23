@@ -24,7 +24,7 @@
  *      edit() gives, and no row is written.
  *
  * DB-free. FogTestHarness::fakeDb() logs every statement and answers the
- * listem() read and the load by id.
+ * join's row query and the load by id.
  *
  * Usage: php tests/api-join-uses-edit-guards.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -44,20 +44,6 @@ $userVars = FOGCore::getClass('User', '', true);
 $cols = $userVars['databaseFields'];
 $hash = password_hash('secret', PASSWORD_BCRYPT);
 
-// listem() reads through the PDO layer. Its default row fills `uId` with a
-// marker string, which casts to 0 and drops the row, so name the id here.
-$db->pdo->rowCount = 1;
-$db->pdo->countValue = 0;
-$db->pdo->rowFactory = function ($columns, $n) use ($cols) {
-    $row = [];
-    foreach ($columns as $col) {
-        $row[$col] = '';
-    }
-    $row[$cols['id']] = 1;
-    $row[$cols['name']] = 'probe';
-    return $row;
-};
-
 // The load by id, through query(). Every column, so nothing reads as unset.
 $userRow = [];
 foreach ($cols as $column) {
@@ -70,7 +56,12 @@ $userRow[$cols['token']] = 'stored-token';
 
 // Every write to `users`, with its bound values.
 $writes = [];
-$db->responder = function ($sql, $params) use ($userRow, &$writes) {
+$db->responder = function ($sql, $params) use ($userRow, $cols, &$writes) {
+    // The join's row query: the fixture holds user 1.
+    $ids = fogFakeJoinIds($sql, $params, 'users', $cols['id']);
+    if (null !== $ids) {
+        return in_array(1, $ids, true) ? [[$cols['id'] => 1]] : [];
+    }
     if (preg_match('/^\s*(INSERT|UPDATE|REPLACE)\b[^(]*`users`/i', $sql)) {
         $writes[] = $params;
     }

@@ -817,20 +817,21 @@ class DashboardPage extends FOGPage
     public function testUrls()
     {
         header('Content-type: application/json');
-        $sent = filter_input(
+        // With no storage node on the graph the browser posts neither list.
+        $sent = (array)filter_input(
             INPUT_POST,
             'url',
             FILTER_DEFAULT,
             FILTER_REQUIRE_ARRAY
         );
-        $names = filter_input(
+        $names = (array)filter_input(
             INPUT_POST,
             'names',
             FILTER_DEFAULT,
             FILTER_REQUIRE_ARRAY
         );
         $testurls = [];
-        foreach ((array)$sent as &$url) {
+        foreach ($sent as &$url) {
             $testurls[] = parse_url($url, PHP_URL_HOST);
             unset($url);
         }
@@ -842,7 +843,7 @@ class DashboardPage extends FOGPage
         // the client is never used. A name that matches no node falls back to
         // the global FOG_FTP_PORT, then 21.
         $ftpPorts = [];
-        $wanted = array_values(array_filter((array)$names));
+        $wanted = array_values(array_filter($names));
         if (count($wanted) > 0) {
             foreach (Route::getList('storagenode', ['name' => $wanted]) as $row) {
                 $ftpPorts[$row->name] = $row->ftpport ?? 0;

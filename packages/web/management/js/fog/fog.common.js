@@ -849,6 +849,19 @@ var fogFormulaSafeExport = {
   }
 };
 
+// The Excel file name of an export page: the browser title, with the page's own
+// part replaced by data-export-file. Elsewhere '*', the DataTables default,
+// which is the browser title.
+function fogExcelFilename() {
+  var name = $('[data-export-file]').attr('data-export-file');
+  if (!name) {
+    return '*';
+  }
+  return document.title.replace(/^.*?(?= \| |$)/, function() {
+    return name;
+  });
+}
+
 var deleteConfirmModal,
   deleteConfirmButton,
   deleteLang,
@@ -992,7 +1005,8 @@ var deleteConfirmModal,
     },
     {
       extend: 'excel',
-      text: '<i class="far fa-file-excel"></i> Excel'
+      text: '<i class="far fa-file-excel"></i> Excel',
+      filename: fogExcelFilename
     },
     {
       extend: 'print',
@@ -2231,6 +2245,10 @@ $.deleteSelected = function(table, cb, opts) {
         }
       },
       error: function(res) {
+        // A server fault can come after the items are gone.
+        if (res.status >= 500 && table !== undefined) {
+          table.draw(false);
+        }
         $.finishConfirmDelete(opts.modal || deleteConfirmModal);
         $.notifyFromAPI(res.responseJSON, res);
         if (cb && typeof(cb) === 'function') {

@@ -5,9 +5,13 @@
  *
  *   1. No allowlisted setting matches a secret name: Route::SENSITIVE_SETTING_PATTERN,
  *      Route::$sensitiveSettings, or /KEY|CIPHER|PASS|SECRET|TOKEN/.
- *   2. Every setting that node code reads by a literal name is allowlisted, held
- *      back with a reason, or read only by a master-only service (listed here
- *      with the reason).
+ *   2. Every setting that node code reads is allowlisted, held back with a
+ *      reason, or read on the main server only (listed here with the reason).
+ *      A setting counts as read when its name, as the schema knows it, is a
+ *      string in the code: a list of keys, a constant and $sleeptime count
+ *      too. The names a service builds (prefix and suffix, enabledSetting)
+ *      come from the service's own definitions.
+ *   2b. Every allowlisted name is a setting of the schema.
  *   3. Every column of a listed table whose name looks like a secret is masked
  *      or exempt with a reason, and every exemption names a real column.
  *   4. Every masked column is a real column.
@@ -69,60 +73,209 @@ foreach ($heldList as $key => $why) {
     }
 }
 
-// 2. The settings that node code reads by name.
-// Read only by a service that exits on a node install (FOGService::$masterOnly),
-// or by the main server's web tier.
+// 2. The settings that node code reads.
+$web = $root . '/packages/web/';
+$read = [];
+$note = static function (string $key, string $where) use (&$read): void {
+    $read[$key][$where] = $where;
+};
+// The setting names of the schema: every ('NAME', ... row of its steps, and
+// every name a step renames a setting to.
+$known = [];
+foreach (array_merge(
+    [$web . 'commons/schema.php', $web . 'commons/schema-named.php'],
+    (array)glob($web . 'commons/schema-named/*.php')
+) as $file) {
+    $steps = (string)file_get_contents((string)$file);
+    if (preg_match_all('#set\s*`settingKey`\s*=\s*[\'"\\\\]*([A-Z][A-Z0-9_]{5,})#i', $steps, $m)) {
+        $known += array_fill_keys($m[1], true);
+    }
+    if (preg_match_all('#\(\s*[\'"\\\\]*([A-Z][A-Z0-9_]{5,})[\\\\\'"]+\s*,#', $steps, $m)) {
+        $known += array_fill_keys($m[1], true);
+    }
+}
+if (count($known) < 250) {
+    $fails[] = 'only ' . count($known) . ' setting names found in the schema steps; the extraction is broken';
+}
+
+// 2a. The services, from their own definitions. A service of packages/service
+// runs on a node unless its class says $masterOnly.
+require_once __DIR__ . '/lib/fog-test-harness.php';
+FogTestHarness::boot('node-read-allowlist');
+$services = [];
+$mainFiles = [];
+foreach ((array)glob($root . '/packages/service/FOG*/FOG*') as $daemon) {
+    if (1 !== preg_match("#getClass\('(\w+)'\)->run\(\)#", (string)file_get_contents((string)$daemon), $m)) {
+        $fails[] = basename((string)$daemon) . ' starts no service class this test can read';
+        continue;
+    }
+    $class = new \ReflectionClass('FOG\\Service\\' . $m[1]);
+    if (true === ($class->getDefaultProperties()['masterOnly'] ?? false)) {
+        $mainFiles[(string)$class->getFileName()] = 'a master-only service';
+        continue;
+    }
+    $services[$m[1]] = $class;
+}
+if (!isset($services['SyncReplicator'], $services['ImageVerify'], $services['MulticastManager'], $services['TaskScheduler'])) {
+    $fails[] = 'the node services are ' . implode(', ', array_keys($services)) . '; the extraction is broken';
+}
+foreach ($services as $name => $class) {
+    $sleep = (string)($class->getStaticPropertyValue('sleeptime', ''));
+    '' === $sleep
+        ? $fails[] = "$name names no \$sleeptime"
+        : $note($sleep, $name);
+    if (!$class->hasMethod('descriptors')) {
+        continue;
+    }
+    // The settings of a descriptor service: its prefix with each suffix that
+    // the class chain joins to it, and the enabledSetting of each pass.
+    $service = $class->newInstanceWithoutConstructor();
+    $call = static function (string $method) use ($class, $service) {
+        $m = $class->getMethod($method);
+        $m->setAccessible(true);
+        return $m->invoke($service);
+    };
+    $suffixes = [];
+    for ($c = $class; $c; $c = $c->getParentClass()) {
+        preg_match_all(
+            '#(?:_d\(\s*\'prefix\'\s*\)|\$prefix)\s*\.\s*\'([A-Z][A-Z0-9_]+)\'#',
+            (string)file_get_contents((string)$c->getFileName()),
+            $m
+        );
+        $suffixes = array_merge($suffixes, $m[1]);
+    }
+    if (count(array_unique($suffixes)) < 3) {
+        $fails[] = "$name joins " . count(array_unique($suffixes)) . ' suffixes to its prefix; the extraction is broken';
+    }
+    $prefix = (string)$call('descriptor')['prefix'];
+    foreach ($suffixes as $suffix) {
+        $note($prefix . $suffix, $name);
+    }
+    foreach ($call('descriptors') as $desc) {
+        if (!empty($desc['enabledSetting'])) {
+            $note((string)$desc['enabledSetting'], $name);
+        }
+    }
+}
+
+// 2c. The names in the code that a node runs, and what that code calls.
+$mainFiles += [
+    // Descriptor base of the master-only item scanners.
+    $web . 'src/Service/FOGItemScanner.php' => 'the base of master-only services',
+    $web . 'src/Service/BootFileProbe.php' => 'the main server probes the boot files',
+    $web . 'src/Boot/Registration.php' => 'FOS endpoints of the main server',
+    $web . 'src/TaskHandling/TaskQueue.php' => 'FOS check-in and check-out, main server',
+    $web . 'src/Net/FosSecretsEndpoint.php' => 'an endpoint of the main server',
+    $web . 'src/Util/DebugSshKeys.php' => 'service/hostinfo.php, main server',
+    $web . 'src/Util/PasswordPolicy.php' => 'the password form of the web UI',
+    $web . 'src/Util/FirmwareHold.php' => 'the FOS check-in, main server',
+    // The pages of the web UI: no node serves a signed-in user.
+    $web . 'src/Base/FOGPage.php' => 'the web UI',
+    $web . 'src/Base/FOGPageRender.php' => 'the web UI',
+    $web . 'src/Base/Page.php' => 'the web UI',
+    $web . 'src/Items/User.php' => 'the web UI',
+    $web . 'src/Items/APIToken.php' => 'the REST API',
+    $web . 'src/Items/OAuthClient.php' => 'the REST API',
+    $web . 'src/Items/Schema.php' => 'the schema steps',
+    $web . 'src/Items/Setting.php' => 'the save of a setting',
+    $web . 'src/Items/BootPin.php' => 'a PIN is made in the web UI and checked on the main server',
+];
+// Settings of a file that a node does run, read on a path of the main server.
 $masterOnly = [
-    'FILEDELETEQUEUEGLOBALENABLED' => 'FileDeleter, master only',
-    'FOG_HOSTKEY_ALLOWED_SOURCES' => 'FosSecretsEndpoint, an endpoint of the main server',
+    'FOG_HOSTKEY_ALLOWED_SOURCES' => 'FOGBase::hostKeySourceAllowed(), asked by the host key endpoints of the main server',
     'FOG_FOS_SECRETS_REQUIRE_BOOT_IP' => 'TaskBootArm, a boot arm of the main server',
-    'FOG_PLUGINSYS_ENABLED' => 'PluginRunner, master only',
-    'FOG_VLAN_CONFIRM_SECONDS' => 'NetworkServiceRunner, master only',
-    'PINGHOSTGLOBALENABLED' => 'PingHosts, master only',
-    'PLUGINRUNNERGLOBALENABLED' => 'PluginRunner, master only',
-    'RETENTIONGLOBALENABLED' => 'RetentionRunner, master only',
-    'WEBHOOKSENDERGLOBALENABLED' => 'WebhookSender, master only',
+    'FOG_CHECKIN_TIMEOUT' => 'Task, the queue position of a FOS check-in',
+    'FOG_SNAPIN_LIMIT' => 'Host::addSnapin(), a write of the main server',
+    'FOG_CLIENT_AUTOLOGOFF_MIN' => 'Host, the auto log off time the agent API answers',
+    'FOG_FIRMWARECACHE_NODES' => 'FirmwareCache::hostinfoFields(), service/hostinfo.php of the main server',
 ];
 $files = [];
 foreach ([
-    $root . '/packages/service',
-    $root . '/packages/web/src/Service',
-    $root . '/packages/web/src/Net',
+    'packages/service',
+    'packages/web/src/Service',
+    'packages/web/src/Net',
     // The PXE boot menu runs on a node (service/ipxe/boot.php).
-    $root . '/packages/web/src/Boot',
-    $root . '/packages/web/service/ipxe',
+    'packages/web/src/Boot',
+    'packages/web/service/ipxe',
     // The task a booting host gets is made and read on a node.
-    $root . '/packages/web/src/TaskHandling',
+    'packages/web/src/TaskHandling',
+    // What the services call.
+    'packages/web/src/Base',
+    'packages/web/src/Db',
+    'packages/web/src/Items',
+    'packages/web/src/Managers',
+    'packages/web/src/Util',
 ] as $dir) {
-    $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+    $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/' . $dir, \FilesystemIterator::SKIP_DOTS));
     foreach ($it as $f) {
-        if ('php' === $f->getExtension()) {
+        // A daemon has no extension.
+        if (in_array($f->getExtension(), ['php', ''], true)) {
             $files[] = $f->getPathname();
         }
     }
 }
-$files[] = $root . '/packages/web/service/content.php';
-$files[] = $root . '/packages/web/src/Agent/Snapins.php';
-$read = [];
-foreach ($files as $file) {
-    if (preg_match_all('#(?:getSetting|getGlobalSetting)\(\s*[\'"]([A-Z0-9_]+)[\'"]#', (string)file_get_contents($file), $m)) {
-        foreach ($m[1] as $key) {
-            $read[$key][] = basename($file);
-        }
+$files[] = $web . 'service/content.php';
+$files[] = $web . 'src/Agent/Snapins.php';
+$files[] = $web . 'src/Agent/SoftwareCache.php';
+foreach ($mainFiles as $file => $why) {
+    if (!in_array($file, $files, true)) {
+        $fails[] = "$file is listed as main server only and is not a file of the scan";
     }
 }
-if (count($read) < 20) {
-    $fails[] = 'only ' . count($read) . ' literal settings found in the node-run files; the extraction is broken';
+foreach ($files as $file) {
+    // The lists of this check itself, and the schema engine.
+    if (isset($mainFiles[$file]) || 'NodeReadSchema.php' === basename($file)) {
+        continue;
+    }
+    $src = (string)file_get_contents($file);
+    foreach (token_get_all($src) as $token) {
+        $name = is_array($token) && T_CONSTANT_ENCAPSED_STRING === $token[0] ? trim($token[1], '\'"') : '';
+        if (isset($known[$name])) {
+            $note($name, basename($file));
+        }
+    }
+    // A name that is not in the schema counts when getSetting() gets it.
+    if (preg_match_all('#(?:getSetting|getGlobalSetting)\(\s*[\'"]([A-Z0-9_]+)[\'"]\s*\)#', $src, $m)) {
+        foreach ($m[1] as $key) {
+            $note($key, basename($file));
+        }
+    }
+    // A name joined from parts is one that this scan cannot see: only the
+    // descriptor services may do it, and 2a reads those.
+    $code = '';
+    foreach (token_get_all($src) as $token) {
+        $code .= is_array($token)
+            ? (in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true) ? '' : $token[1])
+            : $token;
+    }
+    if ('FOGReplicator.php' !== basename($file)
+        && 1 === preg_match('#getSetting\(\s*\[?[^;)]*?\.\s*[\'"][A-Z0-9_]+[\'"]#', $code, $m)
+    ) {
+        $fails[] = basename($file) . ' builds a setting name from parts: ' . $m[0];
+    }
+}
+if (count($read) < 80) {
+    $fails[] = 'only ' . count($read) . ' settings found in the node-run code; the extraction is broken';
 }
 foreach ($read as $key => $where) {
     if (in_array($key, $settingsList, true) || isset($heldList[$key]) || isset($masterOnly[$key])) {
         continue;
     }
-    $fails[] = "node code reads $key (" . implode(', ', array_unique($where)) . ') and the node view does not hold it';
+    $fails[] = "node code reads $key (" . implode(', ', $where) . ') and the node view does not hold it';
 }
 foreach ($masterOnly as $key => $why) {
     if (in_array($key, $settingsList, true)) {
         $fails[] = "$key is listed as master only and allowlisted";
+    }
+    if (!isset($read[$key])) {
+        $fails[] = "$key is listed as master only and no code reads it";
+    }
+}
+
+// 2b. A name that no schema step makes is a wrong name.
+foreach ($settingsList as $key) {
+    if (!isset($known[$key])) {
+        $fails[] = "the allowlist names $key, which is no setting of the schema";
     }
 }
 
@@ -175,7 +328,7 @@ if (count($fails) > 0) {
     foreach ($fails as $f) {
         fwrite(STDERR, "  - $f\n");
     }
-    exit(1);
+    FogTestHarness::verdict(1);
 }
 echo 'ok: the allowlist holds no secret, ' . count($read) . " settings are accounted for, and every secret-looking column is masked or exempt\n";
-exit(0);
+FogTestHarness::verdict(0);

@@ -3,14 +3,18 @@
  * What a signed node report may write to the database (#2988, ADR 0062).
  *
  * Runs the real FOG\Net\NodeReportEndpoint::handle() and NodeReportOps against
- * a scratch database, with two keys. Key A is bound to node 1, the master of
+ * a scratch database, with three keys. Key A is bound to node 1, the master of
  * group 1 (node 3 is a plain member of group 1). Key B is bound to node 2, the
- * master of group 2 (node 4 is a member). Image 10 and sync path 5 belong to
- * group 1; image 11 and sync path 6 belong to group 2. For each operation it
+ * master of group 2 (node 4 is a member). Key C is bound to node 3. Image 10
+ * and sync path 5 belong to group 1; image 11 and sync path 6 belong to group
+ * 2; image 12, sync path 7 and snapin 8 belong to both. For each operation it
  * checks:
  *  - a row of the key's own node is written;
  *  - a row of a node in a group the key's node masters is written (the target
- *    rule), and a row of the master of a group the item belongs to is written;
+ *    rule), and a row of the master of a group the item belongs to is written
+ *    when the key's node is the enabled master of another group of the item;
+ *  - a result a node reads from its own files is written for the own node only;
+ *  - each caller that reports for a node it does not own is accepted;
  *  - a row of a node outside both is refused and changes nothing;
  *  - an unknown field, or a bad value, is refused.
  *
@@ -36,8 +40,14 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require __DIR__ . '/lib/node-report-rig.php';
 
+use FOG\Items\Image;
+use FOG\Managers\ImageVerificationManager;
+use FOG\Managers\SyncStateManager;
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeReportEndpoint;
+use FOG\Service\FOGService;
+use FOG\Service\ImagePull;
+use FOG\Service\NodeReportClient;
 use FOG\Service\NodeWrites;
 
 $pdo = nodeReportRigOpen('wr');
@@ -64,19 +74,20 @@ nodeReportRigNode($pdo, 2, 2, true, '10.0.0.2');
 nodeReportRigNode($pdo, 4, 2, false, '10.0.0.4');
 list($fileA, $pemA, $fpA) = nodeReportRigKey($dir, 'a.key');
 list($fileB, $pemB, $fpB) = nodeReportRigKey($dir, 'b.key');
+list($fileC, $pemC, $fpC) = nodeReportRigKey($dir, 'c.key');
 NodeIdentity::enroll([1], $pemA);
 NodeIdentity::enroll([2], $pemB);
+NodeIdentity::enroll([3], $pemC);
 
 /**
  * Sends one operation as a node; returns its result.
  */
 function wrOne(string $who, array $op): array
 {
-    global $fileA, $fpA, $fileB, $fpB;
     $now = ++$GLOBALS['clock'];
     list($h, $b) = nodeReportRigRequest(
-        'A' === $who ? $fileA : $fileB,
-        'A' === $who ? $fpA : $fpB,
+        $GLOBALS['file' . $who],
+        $GLOBALS['fp' . $who],
         PATH,
         ['ops' => [$op]],
         $now
@@ -95,13 +106,19 @@ function wrVal(\PDO $pdo, string $sql)
 
 nodeReportRigImage($pdo, 10, 1, 1);
 nodeReportRigImage($pdo, 11, 1, 1);
-$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1), (11, 2, 1)');
+// Image 12, sync path 7 and snapin 8 belong to both groups.
+nodeReportRigImage($pdo, 12, 1, 1);
 $pdo->exec(
-    "INSERT INTO `syncPaths` (`spID`, `spName`, `spPath`) VALUES (5, 'five', '/five'), (6, 'six', '/six')"
+    'INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`)'
+    . ' VALUES (10, 1, 1), (11, 2, 1), (12, 1, 1), (12, 2, 0)'
+);
+$pdo->exec('INSERT INTO `snapinGroupAssoc` (`sgaSnapinID`, `sgaStorageGroupID`, `sgaPrimary`) VALUES (8, 1, 1), (8, 2, 0)');
+$pdo->exec(
+    "INSERT INTO `syncPaths` (`spID`, `spName`, `spPath`) VALUES (5, 'five', '/five'), (6, 'six', '/six'), (7, 'seven', '/seven')"
 );
 $pdo->exec(
     'INSERT INTO `syncPathGroupAssoc` (`spgaSyncPathID`, `spgaStorageGroupID`, `spgaPrimary`)'
-    . ' VALUES (5, 1, 1), (6, 2, 1)'
+    . ' VALUES (5, 1, 1), (6, 2, 1), (7, 1, 1), (7, 2, 0)'
 );
 
 // ---- verify ----------------------------------------------------------------
@@ -114,16 +131,12 @@ $rec = static function (int $image, int $node, array $values = ['state' => 'veri
 $r = wrOne('A', $rec(10, 1));
 $t->check('verify record of the own node works', true === $r['ok'] && 1 === $iv(10, 1));
 $t->check('and writes the state', 'verified' === wrVal($pdo, 'SELECT `ivState` FROM `imageVerifications` WHERE `ivNodeID` = 1'));
-$r = wrOne('A', $rec(10, 3));
-$t->check('verify record of a member of a group the node masters works', true === $r['ok'] && 1 === $iv(10, 3));
-$r = wrOne('A', $rec(10, 2));
-$t->check('verify record of the master of a group the image is not in is refused', false === $r['ok'] && 0 === $iv(10, 2));
-$r = wrOne('A', $rec(10, 4));
-$t->check('verify record of a node of another group is refused', false === $r['ok'] && 0 === $iv(10, 4));
-$r = wrOne('A', $rec(11, 2));
-$t->check('verify record of the master of a group the image belongs to works', true === $r['ok'] && 1 === $iv(11, 2));
-$r = wrOne('A', $rec(11, 4));
-$t->check('but not of a plain member of that group', false === $r['ok'] && 0 === $iv(11, 4));
+// A result is what the node read from its own files.
+foreach ([[10, 3], [10, 2], [10, 4], [11, 2], [11, 4], [12, 2], [12, 3]] as list($image, $node)) {
+    $r = wrOne('A', $rec($image, $node));
+    $t->check("verify record of image $image on node $node, another node, is refused", false === $r['ok'] && 0 === $iv($image, $node));
+}
+$t->check('verify record of a member by its own key works', true === wrOne('C', $rec(10, 3))['ok'] && 1 === $iv(10, 3));
 $r = wrOne('A', $rec(10, 1, ['state' => 'verified', 'bogus' => 1]));
 $t->check('verify record with an unknown value is refused', false === $r['ok']);
 $r = wrOne('A', $rec(10, 1, ['state' => 'nonsense']));
@@ -156,6 +169,29 @@ $r = wrOne('B', ['op' => 'verify', 'kind' => 'clearRequested', 'image' => 10, 'n
 $t->check('verify clearRequested for a node of another key is refused', false === $r['ok'] && 3 === $req3());
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'clearRequested', 'image' => 10, 'node' => 1, 'passStart' => '2099-01-01 00:00:00']);
 $t->check('verify clearRequested of the own node works', true === $r['ok'] && 0 === (int)wrVal($pdo, 'SELECT `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = 10 AND `ivNodeID` = 1'));
+foreach (['demote' => [], 'clearRequested' => ['passStart' => '2099-01-01 00:00:00']] as $kind => $more) {
+    $r = wrOne('A', ['op' => 'verify', 'kind' => $kind, 'image' => 10, 'node' => 3] + $more);
+    $t->check("verify $kind of a member of the mastered group is refused", false === $r['ok'] && 3 === $req3());
+}
+// The marks of the replicator, for a copy it changes: a member of the mastered
+// group, or the master of another group of the image.
+foreach (['due' => [], 'repairing' => ['generation' => 1]] as $kind => $more) {
+    $mark = static function (string $who, int $image, int $node) use ($kind, $more) {
+        return wrOne($who, ['op' => 'verify', 'kind' => $kind, 'image' => $image, 'node' => $node] + $more)['ok'];
+    };
+    $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` IN (11, 12)');
+    $t->check("verify $kind of a member of the mastered group works", true === $mark('A', 12, 3) && 1 === $iv(12, 3));
+    $t->check("verify $kind of the master of another group of the image works", true === $mark('A', 12, 2) && 1 === $iv(12, 2));
+    $t->check("verify $kind of a plain member of that group is refused", false === $mark('A', 12, 4) && 0 === $iv(12, 4));
+    $t->check("verify $kind is refused when no group of the key holds the image", false === $mark('A', 11, 2) && 0 === $iv(11, 2));
+    $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
+    $t->check("verify $kind is refused when the key's node is no master", false === $mark('C', 12, 2) && 0 === $iv(12, 2));
+    foreach ([1 => "the key's master", 2 => 'the target'] as $off => $name) {
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '0' WHERE `ngmID` = $off");
+        $t->check("verify $kind is refused when $name is disabled", false === $mark('A', 12, 2) && 0 === $iv(12, 2));
+        $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmIsEnabled` = '1' WHERE `ngmID` = $off");
+    }
+}
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1, 3]]);
 $t->check('verify scheduled names own nodes only', false === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'scheduled', 'nodeIDs' => [1]]);
@@ -201,11 +237,104 @@ $r = wrOne('A', $st(5, 3));
 $t->check('syncState of a member of the mastered group works', true === $r['ok'] && 1 === $ss(5, 3));
 $r = wrOne('A', $st(5, 2));
 $t->check('syncState of the master of a group the item is not in is refused', false === $r['ok'] && 0 === $ss(5, 2));
+$r = wrOne('A', $st(7, 2));
+$t->check('syncState of the master of another group of the item works', true === $r['ok'] && 1 === $ss(7, 2));
 $r = wrOne('A', $st(6, 2));
-$t->check('syncState of the master of a group the item belongs to works', true === $r['ok'] && 1 === $ss(6, 2));
+$t->check('syncState is refused when no group of the key holds the item', false === $r['ok'] && 0 === $ss(6, 2));
 $r = wrOne('A', $st(6, 4));
 $t->check('syncState of a plain member of another group is refused', false === $r['ok'] && 0 === $ss(6, 4));
 $t->check('syncState with a bad state is refused', false === wrOne('A', $st(5, 1, 'bogus'))['ok']);
+
+// ---- the callers that report for a node they do not own ---------------------
+// The code of a storage node, with its requests answered by the endpoint above.
+$asNode = static function (string $who, callable $call) {
+    $client = null;
+    $sent = [];
+    $client = new NodeReportClient(
+        [],
+        [
+            'keyFile' => static function () use ($who) {
+                return $GLOBALS['file' . $who];
+            },
+            'url' => static function () {
+                return 'https://10.0.0.9' . PATH;
+            },
+            'pin' => static function () {
+                return str_repeat('a', 64);
+            },
+            'now' => static function () {
+                return ++$GLOBALS['clock'];
+            },
+            'log' => static function () {
+            },
+            'post' => static function ($url, $headers, $body) use (&$client, &$sent) {
+                $h = [];
+                foreach ($headers as $line) {
+                    list($name, $value) = explode(':', $line, 2);
+                    $h[strtolower($name)] = trim($value);
+                }
+                NodeWrites::useForTest(null, false);
+                list($code, $out) = NodeReportEndpoint::handle($h, 'POST', PATH, $body, $GLOBALS['clock']);
+                NodeWrites::useForTest($client, true);
+                $sent = array_merge($sent, array_column((array)($out['results'] ?? []), 'ok'));
+                return [$code, json_encode($out)];
+            },
+        ]
+    );
+    NodeWrites::useForTest($client, true);
+    try {
+        $call();
+    } finally {
+        NodeWrites::useForTest(null, false);
+    }
+    return $sent;
+};
+$hidden = static function (string $class, string $method) {
+    $m = new \ReflectionMethod($class, $method);
+    if (PHP_VERSION_ID < 80100) {
+        $m->setAccessible(true);
+    }
+    return $m;
+};
+$shared = new Image(12);
+$due = $hidden(FOGService::class, '_markImageDue');
+$repair = $hidden(FOGService::class, '_markImageRepairing');
+foreach ([2 => 'the group pass, to the master of another group', 3 => 'the node pass, to a member of its group'] as $node => $pass) {
+    $pdo->exec('DELETE FROM `imageVerifications` WHERE `ivImageID` = 12');
+    $t->check(
+        "replicator, $pass: the recopy mark is accepted",
+        [true] === $asNode('A', static function () use ($due, $shared, $node) {
+            $due->invoke(null, 'Image', $shared, $node);
+        }) && 1 === $iv(12, $node)
+    );
+    $t->check(
+        "replicator, $pass: the repair mark is accepted",
+        [true] === $asNode('A', static function () use ($repair, $shared, $node) {
+            $marked = false;
+            $repair->invokeArgs(null, [$shared, $node, &$marked, 'node']);
+        }) && 'pending' === wrVal($pdo, "SELECT `ivState` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = $node")
+    );
+    foreach (['syncpath' => 7, 'snapin' => 8] as $kind => $item) {
+        $t->check(
+            "replicator, $pass: the state of a $kind is accepted",
+            [true] === $asNode('A', static function () use ($kind, $item, $node) {
+                (new SyncStateManager())->record($kind, $item, $node, 'copying');
+            }) && 1 === $ss($item, $node)
+        );
+    }
+}
+$t->check(
+    'replicator, the node pass of a sync path its group is not in: the state is accepted',
+    [true] === $asNode('A', static function () {
+        (new SyncStateManager())->record('syncpath', 6, 3, 'insync');
+    }) && 1 === $ss(6, 3)
+);
+$t->check(
+    'the pull of a member records its own verified copy',
+    [true] === $asNode('C', static function () {
+        (new ImageVerificationManager())->record(12, 3, ImagePull::verifiedValues(1, 1, 2, null));
+    }) && 'verified' === wrVal($pdo, 'SELECT `ivState` FROM `imageVerifications` WHERE `ivImageID` = 12 AND `ivNodeID` = 3')
+);
 
 // ---- cacheNode -------------------------------------------------------------
 $scn = static function (int $node) use ($pdo) {

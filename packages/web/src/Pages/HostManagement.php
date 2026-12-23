@@ -1504,7 +1504,7 @@ class HostManagement extends FOGPage
         );
 
         $labelClass = 'col-sm-3 col-form-label';
-        $default = self::niceDate()->modify('+7 days')->format('Y-m-d\\TH:i');
+        $default = self::toDisplay()->modify('+7 days')->format('Y-m-d\\TH:i');
         $fields = [
             self::makeLabel($labelClass, 'tokenName', _('Name'))
             => self::makeInput('form-control', 'tokenName', _('What this token is for'), 'text', 'tokenName', '', true, false, -1, 191),
@@ -1646,8 +1646,12 @@ class HostManagement extends FOGPage
         $uses = filter_input(INPUT_POST, 'tokenUnlimited')
             ? \FOG\Agent\Token::UNLIMITED
             : (int)filter_input(INPUT_POST, 'tokenUses');
-        // datetime-local sends 'Y-m-d\TH:i'; mint() wants a space.
-        $expires = str_replace('T', ' ', (string)filter_input(INPUT_POST, 'tokenExpires'));
+        // datetime-local sends 'Y-m-d\TH:i' in the viewer's time zone; mint()
+        // wants a space and the storage time zone.
+        $expires = trim(str_replace('T', ' ', (string)filter_input(INPUT_POST, 'tokenExpires')));
+        if ('' !== $expires) {
+            $expires = self::displayToStorage($expires);
+        }
         try {
             $minted = \FOG\Agent\Token::mint(
                 (string)filter_input(INPUT_POST, 'tokenName'),
@@ -10564,10 +10568,8 @@ class HostManagement extends FOGPage
                 if (!$Image->get('isEnabled')) {
                     throw new \Exception(_('Image is not enabled'));
                 }
-                if ($TaskType->isCapture
-                    && $Image->get('protected')
-                ) {
-                    throw new \Exception(_('Image is protected'));
+                if ($TaskType->isCapture) {
+                    $Image->assertCapturable();
                 }
             }
 

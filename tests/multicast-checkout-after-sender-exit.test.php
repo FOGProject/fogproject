@@ -101,7 +101,7 @@ mcCheck(
 
 $complete = '';
 if (preg_match(
-    '/public function complete\(\$awaitCheckout = false\) \{.*?->save\(\); \}/',
+    '/public function complete\(\$awaitCheckout = false\) \{.*?->save\(\);.*?return \$saved; \}/',
     $sess,
     $m
 )) {
@@ -115,7 +115,7 @@ mcCheck(
 );
 $awaitPos = strpos($complete, 'if ($awaitCheckout && count($received))');
 $elsePos = strpos($complete, '} elseif (count($received))');
-$closePos = strpos($complete, "'stateID' => self::getCompleteState()");
+$closePos = strpos($complete, '(new TaskManager())->completeTaskRows( $received,');
 mcCheck(
     'complete() marks received tasks Complete even when asked to leave '
     . 'them for their client',
