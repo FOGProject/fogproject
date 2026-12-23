@@ -2950,6 +2950,7 @@ class ImageManagement extends FOGPage
         );
         $valid = ['both', 'host', 'image'];
         $saved = 0;
+        $failed = 0;
         foreach ($access as $id => $value) {
             $id = (int)$id;
             // A value outside the enum is skipped rather than clamped to a
@@ -2968,15 +2969,25 @@ class ImageManagement extends FOGPage
             if (array_key_exists($id, $descriptions)) {
                 $Arch->set('description', trim((string)$descriptions[$id]));
             }
-            $Arch->save();
-            $saved++;
+            $Arch->save() ? $saved++ : $failed++;
         }
-        self::setMessage(
-            sprintf(_('%d architecture(s) updated.'), $saved),
-            _('Architectures'),
-            'success'
+        header('Content-type: application/json');
+        self::jsonSend(
+            $failed
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_ACCEPTED,
+            json_encode(
+                $failed
+                ? [
+                    'error' => sprintf(_('%d architecture(s) could not be saved.'), $failed),
+                    'title' => _('Architectures')
+                ]
+                : [
+                    'msg' => sprintf(_('%d architecture(s) updated.'), $saved),
+                    'title' => _('Architectures')
+                ]
+            )
         );
-        self::redirect('../management/index.php?node=image&sub=architectures');
     }
     /**
      * One summary tile on the architectures page.

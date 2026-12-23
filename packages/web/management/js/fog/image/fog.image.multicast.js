@@ -165,8 +165,9 @@
         sessionModal.modal('show');
     });
 
-    // Enable the reload elements. (Auto refresh)
-    reload(null, false);
+    // Auto refresh. The table loads its own first rows: a draw now can run
+    // before its saved state is here, and DataTables then throws.
+    reloadinterval = setTimeout(reload, 5000);
     sessionCancelBtn.prop('disabled', true);
     $.registerReloadToggle(sessionReloadToggle, {
         onPause: function() {

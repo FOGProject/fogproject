@@ -305,6 +305,10 @@ msgstr ""
 msgid "%d Mbps"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "%d architecture(s) mise(s) à jour."
+
 #, php-format
 msgid "%d architecture(s) updated."
 msgstr "%d architecture(s) mise(s) à jour."

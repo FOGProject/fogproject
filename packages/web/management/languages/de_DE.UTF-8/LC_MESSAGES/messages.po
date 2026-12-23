@@ -303,6 +303,10 @@ msgid "%d Mbps"
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "Drucker aktualisiert!"
+
+#, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "Drucker aktualisiert!"
 
