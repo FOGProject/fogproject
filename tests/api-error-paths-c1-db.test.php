@@ -53,7 +53,7 @@ $pdo->exec(
 );
 $pdo->exec("INSERT INTO `roleUserAssoc` (`ruaRoleID`, `ruaUserID`) VALUES (1, 1), (3, 3)");
 $pdo->exec(
-    "INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (3, 'viewer', 'x', 1, 'usertoken3')"
+    "INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (3, 'viewer', 'x', 1, CONCAT('sha256:', SHA2('usertoken3', 256)))"
 );
 
 $req = static function ($method, $uri, $body, array $headers = [], $authed = true) use ($db) {
@@ -317,7 +317,7 @@ $t->check('PUT /join with a scalar hosts is not refused by the new check', 400 !
 
 // A scope-bounded caller: user 4 belongs to one site only.
 $pdo->exec(
-    "INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (4, 'scoped', 'x', 1, 'usertoken4')"
+    "INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAllowAPI`, `uAPIToken`) VALUES (4, 'scoped', 'x', 1, CONCAT('sha256:', SHA2('usertoken4', 256)))"
 );
 $pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (4, 'c1-scoped')");
 $pdo->exec("INSERT INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES (4, '*')");

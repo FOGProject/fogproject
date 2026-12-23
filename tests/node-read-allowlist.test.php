@@ -26,6 +26,7 @@
 
 $root = dirname(__DIR__);
 require_once $root . '/packages/web/src/Db/NodeReadSchema.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 use FOG\Db\NodeReadSchema as N;
 
@@ -39,7 +40,7 @@ $maskList = (array)$consts['MASK'];
 $exemptList = (array)$consts['EXEMPT'];
 
 // 1. The allowlist holds no secret name.
-$routeSrc = (string)file_get_contents($root . '/packages/web/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 $pattern = '#(PASSWORD|PASSWD|PWD|SECRET|TOKEN)#i';
 if (!preg_match("#const SENSITIVE_SETTING_PATTERN = '" . preg_quote($pattern, '#') . "';#", $routeSrc)) {
     $fails[] = 'Route::SENSITIVE_SETTING_PATTERN changed; point this test at the new pattern';
@@ -163,6 +164,22 @@ foreach (['nfsGroupMembers' => ['ngmPass', 'ngmKey'], 'hosts' => ['hostADPass', 
     foreach ($cols as $col) {
         if (!N::masked($table, $col)) {
             $fails[] = "$table.$col is not masked";
+        }
+    }
+}
+// A storage node serves the iPXE task boot and reads globalSettings through
+// the node view. A setting the task kernel line reads but the view hides
+// reads as unset there, so an admin's choice is silently ignored for every
+// host that boots from a node. Every name in taskKernelArgs()'s
+// $serviceNames must be on the allowlist.
+$bootSrc = (string)file_get_contents($root . '/packages/web/src/Boot/BootMenuBase.php');
+if (!preg_match('#\$serviceNames = \[(.*?)\];#s', $bootSrc, $bm)) {
+    $fails[] = 'BootMenuBase $serviceNames not found; point this test at the task kernel-line settings';
+} else {
+    preg_match_all("#'([A-Z0-9_]+)'#", $bm[1], $bk);
+    foreach ($bk[1] as $key) {
+        if (!in_array($key, $settingsList, true)) {
+            $fails[] = "the task kernel line reads $key, but the node view does not allow it";
         }
     }
 }

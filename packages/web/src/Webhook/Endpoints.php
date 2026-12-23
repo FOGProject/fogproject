@@ -52,7 +52,16 @@ class Endpoints extends FOGBase
     const WIRE_NAMES = [
         Outbox::TASK_COMPLETED,
         Outbox::TASK_FAILED,
-        Outbox::TASK_CANCELED
+        Outbox::TASK_CANCELED,
+        EntityEvents::HOST_CREATED,
+        EntityEvents::HOST_UPDATED,
+        EntityEvents::HOST_DELETED,
+        EntityEvents::IMAGE_CREATED,
+        EntityEvents::IMAGE_UPDATED,
+        EntityEvents::IMAGE_DELETED,
+        EntityEvents::SNAPIN_CREATED,
+        EntityEvents::SNAPIN_UPDATED,
+        EntityEvents::SNAPIN_DELETED
     ];
 
     /**
@@ -105,6 +114,15 @@ class Endpoints extends FOGBase
      */
     const CREATE_FIELDS = ['url', 'name', 'events', 'enabled'];
     const EDIT_FIELDS = ['url', 'name', 'events', 'enabled', 'paused'];
+
+    /**
+     * The field that names the version of the delivery body (ADR 0051). Only
+     * /api/v2 and the page know it: each method that can take or show it has
+     * a $versioned argument, and is false for the v1 routes.
+     *
+     * @var string
+     */
+    const VERSION_FIELD = 'apiVersion';
 
     /**
      * The acting user's id, or 0 when there is none.
@@ -218,12 +236,13 @@ class Endpoints extends FOGBase
     /**
      * One page of the visible endpoints, as the response rows.
      *
-     * @param int $start  The first row.
-     * @param int $length The page size.
+     * @param int  $start     The first row.
+     * @param int  $length    The page size.
+     * @param bool $versioned Whether to show the version field.
      *
      * @return array [rows, total]
      */
-    public static function rows($start, $length)
+    public static function rows($start, $length, $versioned = false)
     {
         $bind = [];
         $where = self::_visible($bind);
@@ -240,7 +259,8 @@ class Endpoints extends FOGBase
             . '`wepPrevSecretEnc` AS `prevSecretEnc`, '
             . '`wepPrevSecretExpires` AS `prevSecretExpires`, '
             . '`wepCreatedTime` AS `createdTime`, '
-            . '`wepCreatedBy` AS `createdBy` '
+            . '`wepCreatedBy` AS `createdBy`, '
+            . '`wepApiVersion` AS `apiVersion` '
             . 'FROM `webhookEndpoints` WHERE ' . $where
             . ' ORDER BY `wepID` ASC LIMIT ' . (int)$start . ', ' . (int)$length,
             [],
@@ -248,7 +268,7 @@ class Endpoints extends FOGBase
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $rows = [];
         foreach ((is_array($found) ? $found : []) as $row) {
-            $rows[] = self::_shape($row);
+            $rows[] = self::_shape($row, $versioned);
         }
         return [$rows, (int)($total[0]['n'] ?? 0)];
     }
@@ -300,11 +320,12 @@ class Endpoints extends FOGBase
     /**
      * The response row of one endpoint.
      *
-     * @param WebhookEndpoint $endpoint The endpoint.
+     * @param WebhookEndpoint $endpoint  The endpoint.
+     * @param bool            $versioned Whether to show the version field.
      *
      * @return array
      */
-    public static function present(WebhookEndpoint $endpoint)
+    public static function present(WebhookEndpoint $endpoint, $versioned = false)
     {
         return self::_shape(
             [
@@ -319,8 +340,10 @@ class Endpoints extends FOGBase
                 'prevSecretEnc' => $endpoint->get('prevSecretEnc'),
                 'prevSecretExpires' => $endpoint->get('prevSecretExpires'),
                 'createdTime' => $endpoint->get('createdTime'),
-                'createdBy' => $endpoint->get('createdBy')
-            ]
+                'createdBy' => $endpoint->get('createdBy'),
+                'apiVersion' => $endpoint->get('apiVersion')
+            ],
+            $versioned
         );
     }
 
@@ -332,17 +355,14 @@ class Endpoints extends FOGBase
      * read only to say whether an overlap is running, and its expiry is
      * shown only while it is in the future.
      *
-     * @param array $row The endpoint by friendly name.
+     * @param array $row       The endpoint by friendly name.
+     * @param bool  $versioned Whether to show the version field.
      *
      * @return array
      */
-    private static function _shape(array $row)
+    private static function _shape(array $row, $versioned)
     {
         $events = json_decode((string)$row['events'], true);
-        $expires = (string)$row['prevSecretExpires'];
-        $overlap = '' !== (string)$row['prevSecretEnc']
-            && '' !== $expires
-            && $expires > self::storageNow();
         return [
             'id' => (int)$row['id'],
             'ownerID' => (int)$row['ownerID'],
@@ -352,10 +372,25 @@ class Endpoints extends FOGBase
             'enabled' => (int)$row['enabled'],
             'paused' => (int)$row['paused'],
             'deadCount' => (int)$row['deadCount'],
-            'prevSecretExpires' => $overlap ? $expires : null,
+            'prevSecretExpires' => self::overlapUntil($row['prevSecretEnc'], $row['prevSecretExpires']),
             'createdTime' => (string)$row['createdTime'],
             'createdBy' => (string)$row['createdBy']
-        ];
+        ] + ($versioned ? [self::VERSION_FIELD => (string)$row['apiVersion']] : []);
+    }
+
+    /**
+     * When the previous secret stops working, or null when none works now.
+     *
+     * @param mixed $sealed  The stored previous secret.
+     * @param mixed $expires Its stored end.
+     *
+     * @return string|null
+     */
+    public static function overlapUntil($sealed, $expires)
+    {
+        return '' !== (string)$sealed && (string)$expires > self::storageNow()
+            ? (string)$expires
+            : null;
     }
 
     /**
@@ -391,16 +426,20 @@ class Endpoints extends FOGBase
      * secret, the owner, the dead count or a pause. An empty event list
      * means every event, and is stored as an empty list (Matcher reads it so).
      *
-     * @param array $body     The request body.
-     * @param bool  $creating Whether this is a create.
+     * @param array $body      The request body.
+     * @param bool  $creating  Whether this is a create.
+     * @param bool  $versioned Whether the version field is allowed.
      *
      * @throws WebhookProblem 400 with a validation code.
      *
      * @return array The checked fields, by friendly name.
      */
-    private static function _clean(array $body, $creating)
+    private static function _clean(array $body, $creating, $versioned)
     {
         $allowed = $creating ? self::CREATE_FIELDS : self::EDIT_FIELDS;
+        if ($versioned) {
+            $allowed[] = self::VERSION_FIELD;
+        }
         foreach (array_keys($body) as $key) {
             if (!in_array((string)$key, $allowed, true)) {
                 throw new WebhookProblem(
@@ -482,6 +521,17 @@ class Endpoints extends FOGBase
             }
             $clean['paused'] = 0;
         }
+        if (array_key_exists(self::VERSION_FIELD, $body)) {
+            if (!in_array($body[self::VERSION_FIELD], WebhookEndpoint::API_VERSIONS, true)) {
+                throw new WebhookProblem(
+                    _('The data format must be v1 or v2.'),
+                    400,
+                    'validation.invalid',
+                    self::VERSION_FIELD
+                );
+            }
+            $clean[self::VERSION_FIELD] = $body[self::VERSION_FIELD];
+        }
         return $clean;
     }
 
@@ -498,7 +548,8 @@ class Endpoints extends FOGBase
     {
         $invalid = new WebhookProblem(
             _('The events must be a list of task.completed, task.failed, '
-                . 'task.canceled or task.*.'),
+                . 'task.canceled, task.*, or a host, image or snapin event '
+                . 'such as host.created, image.updated or snapin.deleted.'),
             400,
             'validation.invalid',
             'events'
@@ -557,14 +608,16 @@ class Endpoints extends FOGBase
     /**
      * Creates an endpoint owned by the caller.
      *
-     * @param array $body The request body.
+     * @param array $body      The request body.
+     * @param bool  $versioned Whether the version field is allowed. Without
+     *                         it the endpoint is v1.
      *
      * @throws WebhookProblem On a bad field, a refused URL, a missing key.
      *
      * @return array [WebhookEndpoint, plaintext secret]. The secret goes to
      *               the caller once, and is stored nowhere.
      */
-    public static function create(array $body)
+    public static function create(array $body, $versioned = false)
     {
         if (self::callerID() < 1) {
             throw new WebhookProblem(
@@ -573,7 +626,7 @@ class Endpoints extends FOGBase
                 'auth.forbidden'
             );
         }
-        $clean = self::_clean($body, true);
+        $clean = self::_clean($body, true, $versioned);
         $secret = self::_newSecret();
         // Before any row exists, so a missing key saves nothing.
         $sealed = self::_seal($secret);
@@ -586,6 +639,7 @@ class Endpoints extends FOGBase
             ->set('enabled', $clean['enabled'] ?? 1)
             ->set('paused', 0)
             ->set('deadCount', 0)
+            ->set('apiVersion', $clean['apiVersion'] ?? WebhookEndpoint::API_VERSIONS[0])
             ->set('secretHash', SecretBox::hash($secret))
             ->set('secretEnc', $sealed);
         self::_saveOrThrow($endpoint);
@@ -618,17 +672,18 @@ class Endpoints extends FOGBase
      * Resuming (paused false on a paused endpoint) also sets the dead count
      * back to 0, so the endpoint is not paused again by the next failure.
      *
-     * @param int   $id   The endpoint id.
-     * @param array $body The request body.
+     * @param int   $id        The endpoint id.
+     * @param array $body      The request body.
+     * @param bool  $versioned Whether the version field is allowed.
      *
      * @throws WebhookProblem 404, or a bad field or a refused URL.
      *
      * @return WebhookEndpoint The saved endpoint.
      */
-    public static function update($id, array $body)
+    public static function update($id, array $body, $versioned = false)
     {
         $endpoint = self::findOrFail($id);
-        $clean = self::_clean($body, false);
+        $clean = self::_clean($body, false, $versioned);
         if (isset($clean['url'])) {
             $endpoint->set('url', $clean['url']);
         }
@@ -640,6 +695,9 @@ class Endpoints extends FOGBase
         }
         if (isset($clean['enabled'])) {
             $endpoint->set('enabled', $clean['enabled']);
+        }
+        if (isset($clean['apiVersion'])) {
+            $endpoint->set('apiVersion', $clean['apiVersion']);
         }
         if (array_key_exists('paused', $clean)
             && 1 === (int)$endpoint->get('paused')
@@ -952,6 +1010,103 @@ class Endpoints extends FOGBase
                 'request.conflict'
             );
         }
+    }
+
+    /**
+     * Puts several dead or delivered deliveries of ONE endpoint back to pending.
+     *
+     * The grid's "Redeliver selected". Every id has to belong to the named
+     * endpoint, which the caller can see: a crafted id of another endpoint's
+     * delivery answers 404 and nothing at all is changed, the same as an id
+     * that does not exist. It is all or nothing for the same reason delete is
+     * (the answer names one problem, not a half-done list): a delivery that is
+     * still pending answers 409 and nothing is changed.
+     *
+     * @param int[] $deliveryIDs The delivery ids.
+     * @param int   $endpointID  The endpoint they must all belong to.
+     *
+     * @throws WebhookProblem 404 for an endpoint the caller cannot see, an
+     *                        empty list, or any id that is not one of that
+     *                        endpoint's; 409 for one that is still pending.
+     *
+     * @return int How many deliveries were put back.
+     */
+    public static function redeliverMany(array $deliveryIDs, $endpointID)
+    {
+        self::findOrFail((int)$endpointID);
+        $ids = array_values(
+            array_unique(
+                array_filter(
+                    array_map('intval', $deliveryIDs),
+                    function ($id) {
+                        return $id > 0;
+                    }
+                )
+            )
+        );
+        if ([] === $ids) {
+            throw self::notFound();
+        }
+        $bind = [':endpoint' => (int)$endpointID];
+        $marks = [];
+        foreach ($ids as $i => $id) {
+            $marks[] = ':d' . $i;
+            $bind[':d' . $i] = $id;
+        }
+        $in = implode(', ', $marks);
+        $found = self::$DB->query(
+            'SELECT `wdlID` AS `id`, `wdlState` AS `state` '
+            . 'FROM `webhookDeliveries` WHERE `wdlEndpointID` = :endpoint '
+            . 'AND `wdlID` IN (' . $in . ')',
+            [],
+            $bind
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $found = is_array($found) ? $found : [];
+        if (count($found) !== count($ids)) {
+            throw new WebhookProblem(
+                _('No such delivery.'),
+                404,
+                'webhook.not_found'
+            );
+        }
+        foreach ($found as $row) {
+            if (!in_array((string)$row['state'], ['dead', 'delivered'], true)) {
+                throw self::_stillPending();
+            }
+        }
+        // One transaction, so a delivery that moved between the read and the
+        // write rolls the others back too: all or nothing.
+        $bind[':at'] = self::storageNow();
+        self::$DB->transaction(
+            function () use ($in, $bind, $ids) {
+                self::$DB->query(
+                    'UPDATE `webhookDeliveries` SET `wdlState` = \'pending\', '
+                    . '`wdlAttempts` = 0, `wdlNextAttempt` = :at '
+                    . 'WHERE `wdlEndpointID` = :endpoint AND `wdlID` IN (' . $in . ') '
+                    . 'AND `wdlState` IN (\'dead\', \'delivered\')',
+                    [],
+                    $bind
+                );
+                if (self::$DB->affectedRows() < count($ids)) {
+                    throw self::_stillPending();
+                }
+            }
+        );
+        return count($ids);
+    }
+
+    /**
+     * The refusal for a delivery that has not settled.
+     *
+     * @return WebhookProblem
+     */
+    private static function _stillPending(): WebhookProblem
+    {
+        return new WebhookProblem(
+            _('The delivery is still pending.'),
+            409,
+            'request.conflict'
+        );
     }
 
     /**

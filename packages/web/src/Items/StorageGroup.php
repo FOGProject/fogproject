@@ -418,9 +418,15 @@ class StorageGroup extends FOGController
      *
      * @return object
      */
-    public function getOptimalStorageNode($imageID = null)
+    public function getOptimalStorageNode($imageID = null, ?array $sourceNodes = null)
     {
         $candidates = $this->deployNodeIDs();
+        if (null !== $sourceNodes) {
+            $candidates = array_values(array_intersect($candidates, $sourceNodes));
+            if (!$candidates) {
+                throw new DeployRefused(_('No eligible storage node has the archived generation'));
+            }
+        }
         if (null !== $imageID) {
             $candidates = DeployPolicy::filterCandidates(
                 (int)$imageID,

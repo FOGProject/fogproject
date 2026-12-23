@@ -1765,6 +1765,12 @@ class Schema extends FOGController
         ];
     }
     /**
+     * Whether this process took the schema update lock.
+     *
+     * @var bool
+     */
+    private static $_updateLock = false;
+    /**
      * Take the schema update lock for this database, without waiting.
      *
      * The lock is per database, so two FOG servers on one MySQL server do not
@@ -1780,7 +1786,34 @@ class Schema extends FOGController
         $res = self::$DB->query(
             "SELECT GET_LOCK(CONCAT('fog_schema_update.', DATABASE()), 0) AS `l`"
         );
-        return false !== $res->error || 1 === (int)$res->fetch()->get('l');
+        if (false !== $res->error) {
+            return true;
+        }
+        self::$_updateLock = 1 === (int)$res->fetch()->get('l');
+        return self::$_updateLock;
+    }
+    /**
+     * Whether the lock acquireUpdateLock() took is gone.
+     *
+     * A connection that drops takes the lock and its sql_mode with it, and
+     * PDODB can open a new one in the middle of the update. Another updater
+     * may hold the lock by then, so nothing more may run.
+     *
+     * @return string|null The error for the administrator. Null when this
+     *                     connection holds the lock, or never took it.
+     */
+    public static function updateLockLost(): ?string
+    {
+        if (!self::$_updateLock) {
+            return null;
+        }
+        $res = self::$DB->query(
+            "SELECT IS_USED_LOCK(CONCAT('fog_schema_update.', DATABASE())) = CONNECTION_ID() AS `l`"
+        );
+        if (false === $res->error && 1 === (int)$res->fetch()->get('l')) {
+            return null;
+        }
+        return _('The database connection was lost during the update. The update stopped there. Run it again to finish it.');
     }
     /**
      * Release the lock acquireUpdateLock() took.
@@ -1789,6 +1822,7 @@ class Schema extends FOGController
      */
     public static function releaseUpdateLock()
     {
+        self::$_updateLock = false;
         self::$DB->query(
             "SELECT RELEASE_LOCK(CONCAT('fog_schema_update.', DATABASE()))"
         );
@@ -1837,7 +1871,9 @@ class Schema extends FOGController
      * be read, or when it holds an ID this code does not know (a database
      * from a newer line). A step records its ID only after every statement
      * passed. The first failing statement, or a failed record, stops the
-     * run: the steps after it do not run.
+     * run: the steps after it do not run. So does an update lock that is
+     * gone (updateLockLost()): the statement that lost it may have reported
+     * success.
      *
      * The caller runs each statement, so it keeps one way to tolerate an
      * error code, repair a table, and log. $exec takes the statement, the
@@ -1890,6 +1926,12 @@ class Schema extends FOGController
             foreach ($statements as $statement) {
                 if (!$exec($statement, $id, $statements)) {
                     $out['failed'] = $id;
+                    return $out;
+                }
+                $lost = self::updateLockLost();
+                if (null !== $lost) {
+                    $out['failed'] = $id;
+                    $out['error'] = sprintf('%s: %s', $id, $lost);
                     return $out;
                 }
             }

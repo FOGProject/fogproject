@@ -29,6 +29,10 @@ use FOG\Router\Route;
 class Printer extends FOGController
 {
     /**
+     * The printer types buildPrinterTypeSelector() offers.
+     */
+    const TYPES = ['Local', 'iPrint', 'Network', 'Cups'];
+    /**
      * The printer table
      *
      * @var string
@@ -297,19 +301,64 @@ class Printer extends FOGController
         return $optionPrinter;
     }
     /**
+     * Locks an existing printer for a polymorphic bundle assignment.
+     *
+     * The assignment writer holds this lock through its write because
+     * bundleItems cannot declare a foreign key to printers.
+     *
+     * @param int $id the managed printer ID
+     *
+     * @return void
+     */
+    public static function lockForBundleAssignment($id)
+    {
+        $row = self::$DB->query(
+            'SELECT `pID` FROM `printers` WHERE `pID` = :id FOR UPDATE',
+            [],
+            [':id' => (int)$id]
+        )->fetch()->get();
+        if (empty($row['pID'])) {
+            throw new \RuntimeException(_('The printer no longer exists.'), 409);
+        }
+    }
+
+    /**
      * Destroy this particular object.
      *
      * @param string $key the key to destroy for match
      *
-     * @return bool
+     * @return bool|object
      */
     public function destroy($key = 'id')
     {
-        // Funnel cleanup through the single cascade authority (the printer case in
-        // Route::deletemass removes printerassociation rows and fires
-        // DELETEMASS_API for plugins). deletemass also deletes the printer row; the
-        // trailing parent::destroy() is a harmless no-op preserving the history.
-        Route::deletemass('printer', ['id' => $this->get('id')]);
-        return parent::destroy($key);
+        // The shared path deletes and audits the exact same locked rows.
+        // A second DELETE here could remove a concurrently restored printer.
+        $key = $key ?: 'id';
+        if (!$this->key($key) || !isset($this->databaseFields[$key])) {
+            return false;
+        }
+        $value = $this->get($key);
+        if (null === $value || '' === $value) {
+            return false;
+        }
+        // A failed delete writes its own "has failed to destroy" History row
+        // in Route::deletemass(), which ends the request on failure.
+        return Route::deletemass('printer', [$key => [$value]]) ? $this : false;
+    }
+
+    /**
+     * The History sentence for a failed destroy of this printer.
+     *
+     * Route::deletemass() deletes printers without calling destroy(), so it
+     * writes the row itself. This reaches FOGController::_historyText(), the
+     * builder destroy() uses, so the two sentences cannot differ.
+     *
+     * @param string $error the failure message
+     *
+     * @return string
+     */
+    public function failedDestroyText($error)
+    {
+        return $this->_historyText('has failed to destroy', $error);
     }
 }

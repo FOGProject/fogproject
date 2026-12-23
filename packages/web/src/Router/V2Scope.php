@@ -1,0 +1,216 @@
+<?php
+/**
+ * The boundary of the v2 rows that v1 does not bound.
+ *
+ * PHP version 7.4+
+ *
+ * @category V2Scope
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+use FOG\Webhook\Endpoints;
+
+/**
+ * Which rows a caller may see, where RouteQuery::_ownerScopeWhere() does not
+ * say it.
+ *
+ * That method reads the owner of a row from its columns. `site`,
+ * `multicastsession` and `history` have no such column, so v1 lists every row.
+ * A webhook belongs to a user and an image row to an image, which v1 checks in
+ * the fixed routes of each. One SQL fragment decides for a list, its total, a
+ * single read and a write, so they cannot disagree (ADR 0050).
+ *
+ * @category V2Scope
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+class V2Scope extends FOGBase
+{
+    /**
+     * The history subjects that have a site of their own. A row about
+     * anything else, or about nothing, cannot be shown to be in a site.
+     */
+    const SUBJECTS = ['host', 'group', 'user', 'usergroup', 'task'];
+    /**
+     * The rows of a class the caller may see, as SQL.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return string|null The WHERE fragment, or null for no boundary.
+     */
+    public static function where($class)
+    {
+        switch ($class) {
+            case 'site':
+                return Authorization::scopedSiteWhere('`sites`.`siteID`');
+            case 'multicastsession':
+                // One host in the caller's sites is enough to see it. A
+                // write still needs every host (RouteTasking::_rowHosts()).
+                $hosts = Authorization::scopedObjectWhere('host', '`st`.`taskHostID`');
+                if (null === $hosts) {
+                    return null;
+                }
+
+                return '(`multicastSessions`.`msID` IN ('
+                    . 'SELECT `st`.`taskMulticastSessionID` FROM `tasks` `st`'
+                    . " WHERE `st`.`taskMulticastSessionID` IS NOT NULL AND $hosts)"
+                    . ' OR `multicastSessions`.`msID` IN ('
+                    . 'SELECT `sa`.`msID` FROM `multicastSessionsAssoc` `sa`'
+                    . " INNER JOIN `tasks` `st` ON `st`.`taskID` = `sa`.`tID` WHERE $hosts))";
+            case 'history':
+                return self::_history();
+            case 'webhookendpoint':
+                // A webhook is its owner's (Endpoints::seesAll()), and what it
+                // sent goes with it.
+                return self::_ownWebhooks('`webhookEndpoints`.`wepID`');
+            case 'webhookdelivery':
+                return self::_ownWebhooks('`webhookDeliveries`.`wdlEndpointID`');
+            case 'webhookattempt':
+                $own = self::_ownWebhooks('`d`.`wdlEndpointID`');
+
+                return null === $own
+                    ? null
+                    : '`webhookAttempts`.`watDeliveryID` IN ('
+                        . "SELECT `d`.`wdlID` FROM `webhookDeliveries` `d` WHERE $own)";
+            case 'webhookevent':
+                $own = self::_ownWebhooks('`d`.`wdlEndpointID`');
+
+                return null === $own
+                    ? null
+                    : '`webhookEvents`.`wevID` IN ('
+                        . "SELECT `d`.`wdlEventID` FROM `webhookDeliveries` `d` WHERE $own)";
+            case 'imagearchive':
+                // As visible as the image, like the next two.
+                return Authorization::scopedObjectWhere('image', '`imageArchive`.`iaImageID`');
+            case 'imagerestore':
+                return Authorization::scopedObjectWhere('image', '`imageRestore`.`irSourceImageID`');
+            case 'imageverification':
+                return Authorization::scopedObjectWhere('image', '`imageVerifications`.`ivImageID`');
+        }
+
+        return null;
+    }
+    /**
+     * Refuses a row the caller may not see, with the 404 of a missing one.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @throws RouteProblem 404.
+     *
+     * @return void
+     */
+    public static function assertVisible($class, $id)
+    {
+        if (!self::visible($class, $id)) {
+            throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
+        }
+    }
+    /**
+     * The ids of a class the caller may see, of the ones given.
+     *
+     * It asks for the boundary as SQL, which every plugin that bounds a list
+     * answers. The id form is optional for a plugin
+     * (docs/plugin-development.md, 8a), so a check on that form alone would
+     * miss its boundary.
+     *
+     * @param string $class The lowercased class.
+     * @param array  $ids   The ids.
+     *
+     * @return array
+     */
+    public static function visibleIds($class, array $ids)
+    {
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        $vars = RouteRead::_classVars($class);
+        $table = $vars['databaseTable'];
+        $column = sprintf('`%s`.`%s`', $table, $vars['databaseFields']['id']);
+        $where = Authorization::scopedObjectWhere($class, $column);
+        if (null === $where || !count($ids)) {
+            return $ids;
+        }
+        $rows = (array)self::$DB->query(
+            sprintf('SELECT %1$s AS `oid` FROM `%2$s` WHERE %1$s IN (%3$s) AND %4$s', $column, $table, implode(',', $ids), $where)
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+
+        return array_map('intval', array_column($rows, 'oid'));
+    }
+    /**
+     * Whether the caller may see one row.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return bool
+     */
+    public static function visible($class, $id)
+    {
+        $where = self::where($class);
+        if (null === $where) {
+            return true;
+        }
+        $classVars = RouteRead::_classVars($class);
+        $res = self::$DB->query(
+            sprintf(
+                'SELECT COUNT(*) AS `cnt` FROM `%1$s` WHERE `%1$s`.`%2$s` = :id AND %3$s',
+                $classVars['databaseTable'],
+                $classVars['databaseFields']['id'],
+                $where
+            ),
+            [],
+            ['id' => (int)$id]
+        );
+        // A read that fails proves nothing, so it shows nothing.
+        return false === $res->error
+            && (int)($res->fetch()->get()['cnt'] ?? 0) > 0;
+    }
+    /**
+     * The webhooks the caller owns, or null for a caller who sees all.
+     *
+     * @param string $id The column that holds the webhook's id.
+     *
+     * @return string|null
+     */
+    private static function _ownWebhooks($id)
+    {
+        if (Endpoints::seesAll()) {
+            return null;
+        }
+        $caller = Endpoints::callerID();
+
+        return $caller < 1
+            ? '1=0'
+            : "$id IN (SELECT `o`.`wepID` FROM `webhookEndpoints` `o` WHERE `o`.`wepOwnerID` = $caller)";
+    }
+    /**
+     * The history rows whose subject the caller may see.
+     *
+     * @return string|null
+     */
+    private static function _history()
+    {
+        $id = '`history`.`hSubjectID`';
+        $rules = ['site' => Authorization::scopedSiteWhere($id)];
+        foreach (self::SUBJECTS as $node) {
+            $rules[$node] = Authorization::scopedObjectWhere($node, $id);
+        }
+        if (!count(array_filter($rules))) {
+            return null;
+        }
+        $any = [];
+        foreach ($rules as $node => $rule) {
+            $any[] = "(`history`.`hSubjectType` = '$node'" . (null === $rule ? ')' : " AND $rule)");
+        }
+
+        return '(' . implode(' OR ', $any) . ')';
+    }
+}

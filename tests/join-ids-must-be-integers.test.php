@@ -2,7 +2,7 @@
 /**
  * PUT /{class}/join takes whole-number ids only (#2843).
  *
- * What broke: Route::_joiningUpdate() passed the body's `ids` to
+ * What broke: RouteJoining::_joiningUpdate() passed the body's `ids` to
  * Route::listem(['id' => ...]) unchecked. _buildSql() compiles a '%' in a
  * scalar filter value to LIKE, so {"ids":"%"} resolved to every row of the
  * class and the bulk edit wrote them all. (A list compiled to IN, so
@@ -86,7 +86,7 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-$classVars = FogTestHarness::callStatic('Route', '_classVars', ['User']);
+$classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['User']);
 
 /**
  * Run one join body. Returns [message, code, number of users SELECTs, writes].
@@ -100,9 +100,9 @@ $join = function ($body) use ($classVars, $db, $writes) {
         Route::asValue(
             function () use ($classVars, $body) {
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteJoining',
                     '_joiningUpdate',
-                    ['user', $classVars, (object)$body]
+                    [new \FOG\Router\ReadScope(), 'user', $classVars, (object)$body]
                 );
             }
         );
@@ -234,9 +234,9 @@ try {
     Route::asValue(
         function () {
             FogTestHarness::callStatic(
-                'Route',
+                'RouteJoining',
                 '_joiningCreate',
-                ['group', new GroupManager(), (object)['names' => ['%']]]
+                [new \FOG\Router\ReadScope(), 'group', new GroupManager(), (object)['names' => ['%']]]
             );
         }
     );

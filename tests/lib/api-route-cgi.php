@@ -156,7 +156,7 @@ function apiRouteChild()
     $userRow['uId'] = 1;
     $userRow['uName'] = 'snapshot';
     $userRow['uAllowAPI'] = 1;
-    $userRow['uAPIToken'] = 'usertoken';
+    $userRow['uAPIToken'] = 'sha256:' . hash('sha256', 'usertoken');
     // SNAP_ROLE_ROW=1: a role 1, a user 1 and a user group 1 exist, for the
     // role edit cases.
     $roleVars = \FOG\Base\FOGCore::getClass('Role', '', true);
@@ -195,7 +195,7 @@ function apiRouteChild()
         if (false !== strpos($sql, 'globalSettings')) {
             return [
                 ['settingKey' => 'FOG_API_ENABLED', 'settingValue' => $apiEnabled],
-                ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'servertoken'],
+                ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'sha256:' . hash('sha256', 'servertoken')],
                 ['settingKey' => 'FOG_WEB_ROOT', 'settingValue' => $webroot],
             ];
         }

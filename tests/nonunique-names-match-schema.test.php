@@ -40,6 +40,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $root = dirname(__DIR__);
 $web = $root . '/packages/web';
 $routeFile = $web . '/src/Router/Route.php';
@@ -52,7 +54,7 @@ foreach ([$routeFile, $manifestFile] as $file) {
     }
 }
 
-$routeSrc = (string)file_get_contents($routeFile);
+$routeSrc = fogRouteSource();
 
 /**
  * The classes the property declares.

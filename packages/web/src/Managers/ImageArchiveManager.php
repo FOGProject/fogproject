@@ -14,6 +14,9 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Exception\DeployRefused;
+use FOG\Items\Image;
+use FOG\Items\TaskState;
 
 /**
  * Image archive manager class
@@ -34,6 +37,379 @@ class ImageArchiveManager extends FOGManagerController
      * @var string
      */
     public $tablename = 'imageArchive';
+    /**
+     * An open source holds its exact archive row through preparation and use.
+     */
+    private const DEPLOY_HOLD = 'EXISTS (SELECT 1 FROM `imageDeploySources`'
+        . ' WHERE `idsArchiveID` = `iaID` AND `idsState` IN (\'preparing\', \'ready\'))';
+
+    /**
+     * Lock archives before checking their sources in the parent delete transaction.
+     *
+     * @param int[] $ids Locked image or storage-node IDs.
+     * @param bool $storageNodes Whether the IDs name storage nodes.
+     * @return array|null The first open deployment owner, if any.
+     */
+    public function openDeploymentForDelete(array $ids, bool $storageNodes): ?array
+    {
+        if (!$ids) {
+            return null;
+        }
+        $db = self::$DB->link();
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The archive delete guard requires a transaction');
+        }
+        $parent = $storageNodes ? '`iaNodeID`' : '`iaImageID`';
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $archives = $db->prepare(
+            'SELECT `iaID` FROM `imageArchive` WHERE ' . $parent . ' IN (' . $marks . ') ORDER BY `iaID` FOR UPDATE'
+        );
+        $archives->execute($ids);
+        $archiveIDs = $archives->fetchAll(\PDO::FETCH_COLUMN);
+        if (!$archiveIDs) {
+            return null;
+        }
+        $marks = implode(',', array_fill(0, count($archiveIDs), '?'));
+        $sources = $db->prepare(
+            'SELECT `idsOwnerType`, `idsOwnerID` FROM `imageDeploySources` WHERE `idsArchiveID` IN (' . $marks . ')'
+            . " AND `idsState` IN ('preparing', 'ready') ORDER BY `idsID` LIMIT 1 FOR UPDATE"
+        );
+        $sources->execute($archiveIDs);
+        $owner = $sources->fetch(\PDO::FETCH_ASSOC);
+        return false === $owner ? null : $owner;
+    }
+
+    /**
+     * The image settings read by the native boot and sender paths.
+     *
+     * @param Image $image The image at capture or legacy deployment selection.
+     *
+     * A NULL compress, format or osID is stored as JSON null. Format 0 is
+     * Partclone Gzip, so 0 is a real value and stays 0.
+     *
+     * @return array<string, int|string|null>
+     */
+    public static function captureSettings($image): array
+    {
+        $nullable = static function ($value): ?int {
+            return is_numeric($value) ? (int)$value : null;
+        };
+        return [
+            'imageTypeID' => (int)$image->get('imageTypeID'),
+            'imagePartitionTypeID' => (int)$image->get('imagePartitionTypeID'),
+            'format' => $nullable($image->get('format')),
+            'compress' => $nullable($image->get('compress')),
+            'osID' => $nullable($image->get('osID')),
+            'engine' => (string)$image->get('engine'),
+        ];
+    }
+
+    /**
+     * Record the settings after a successful capture generation save.
+     *
+     * @param Image $image The captured image.
+     *
+     * @return void
+     */
+    public function recordCaptureSettings($image): void
+    {
+        $generation = (int)$image->get('generation');
+        self::$DB->link()->prepare(
+            'UPDATE `images` SET `imageCaptureSettings` = ?'
+            . ' WHERE `imageID` = ? AND `imageGeneration` = ?'
+        )->execute([
+            json_encode(['generation' => $generation, 'settings' => self::captureSettings($image)], JSON_THROW_ON_ERROR),
+            (int)$image->get('id'),
+            $generation,
+        ]);
+    }
+
+    /**
+     * Retrieve only settings recorded for the generation being replaced.
+     *
+     * @param int $imageID The image.
+     * @param int $generation The archived generation.
+     *
+     * @return string|null The settings JSON, or null for a legacy generation.
+     */
+    public function capturedSettings(int $imageID, int $generation): ?string
+    {
+        $query = self::$DB->link()->prepare('SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = ?');
+        $query->execute([$imageID]);
+        $raw = $query->fetchColumn();
+        $snapshot = is_string($raw) ? json_decode($raw, true) : null;
+        if (!is_array($snapshot) || ($snapshot['generation'] ?? null) !== $generation
+            || !is_array($snapshot['settings'] ?? null)
+        ) {
+            return null;
+        }
+        return json_encode($snapshot['settings'], JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Take an archive hold for an already-authorized task or session.
+     *
+     * The archive-row lock serializes with the guarded trim and delete
+     * updates. Call inside the caller's transaction to commit the owner and
+     * its hold together. No public API exposes this operation.
+     *
+     * @param int    $imageID    The source image.
+     * @param int    $generation The requested generation, including zero.
+     * @param int    $nodeID     The resolved serving node.
+     * @param string $ownerType  Task or multicast session.
+     * @param int    $ownerID    The existing owner ID.
+     * @param string $root       Root returned by the storage resolver.
+     * @param array<string, int|string> $legacySettings Current image settings for old archives.
+     *
+     * @return int The new source ID.
+     */
+    public function holdForDeployment(
+        int $imageID,
+        int $generation,
+        int $nodeID,
+        string $ownerType,
+        int $ownerID,
+        string $root,
+        array $legacySettings
+    ): int {
+        if ($imageID < 1 || $generation < 0 || $nodeID < 1 || $ownerID < 1
+            || !in_array($ownerType, ['task', 'session'], true) || '/' !== substr($root, 0, 1)
+        ) {
+            throw new \InvalidArgumentException('Invalid archive deployment source');
+        }
+        $db = self::$DB->link();
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('Archive deployment source requires a transaction');
+        }
+        $row = $this->lockDeploymentArchive($imageID, $generation, $nodeID);
+        $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
+        $source = $db->prepare(
+            'INSERT INTO `imageDeploySources` (`idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`)'
+            . ' VALUES (?, ?, ?, ?, ?)'
+        );
+        $source->execute([(int)$row['iaID'], $ownerType, $ownerID, $root, $settings]);
+        return (int)$db->lastInsertId();
+    }
+
+    /**
+     * Lock the selected archive before the caller writes its task.
+     *
+     * @return array The locked archive ID and capture settings.
+     */
+    public function lockDeploymentArchive(int $imageID, int $generation, int $nodeID): array
+    {
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The archive lock requires a transaction');
+        }
+        $archive = self::$DB->link()->prepare(
+            'SELECT `iaID`, `iaCaptureSettings` FROM `imageArchive`'
+            . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
+            . ' FOR UPDATE'
+        );
+        $archive->execute([$imageID, $generation, $nodeID]);
+        $row = $archive->fetch(\PDO::FETCH_ASSOC);
+        $archive->closeCursor();
+        if (false === $row) {
+            throw new DeployRefused('The archive generation is unavailable on the serving node');
+        }
+        return $row;
+    }
+
+    /**
+     * Accept an outcome from the worker on the source's serving node.
+     *
+     * A stale report cannot change a terminal source or reopen its hold.
+     *
+     * @param int    $sourceID The source being prepared.
+     * @param int    $nodeID   The authorized reporting node.
+     * @param string $state    The preparation outcome.
+     *
+     * @return bool Whether the source was changed.
+     */
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool
+    {
+        if ($sourceID < 1 || $nodeID < 1 || !in_array($state, ['ready', 'failed'], true)) {
+            return false;
+        }
+        return self::$DB->transaction(static function () use ($sourceID, $nodeID, $state) {
+            $db = self::$DB->link();
+            $archive = $db->prepare(
+                'SELECT a.`iaID` FROM `imageArchive` a WHERE a.`iaNodeID` = ?'
+                . ' AND a.`iaID` = (SELECT `idsArchiveID` FROM `imageDeploySources` WHERE `idsID` = ?)'
+                . ('ready' === $state ? " AND a.`iaState` = 'archived'" : '') . ' FOR UPDATE'
+            );
+            $archive->execute([$nodeID, $sourceID]);
+            $archiveID = $archive->fetchColumn();
+            $archive->closeCursor();
+            if (false === $archiveID) {
+                return false;
+            }
+            $change = $db->prepare(
+                "UPDATE `imageDeploySources` SET `idsState` = ? WHERE `idsID` = ? AND `idsArchiveID` = ? AND `idsState` = 'preparing'"
+            );
+            $change->execute([$state, $sourceID, $archiveID]);
+            return 1 === $change->rowCount();
+        });
+    }
+
+    /**
+     * Read the Preparing deployment sources from the database or its node view.
+     * A database error propagates so a caller cannot sweep an empty keep list.
+     *
+     * @param int[] $nodeIDs The serving nodes.
+     * @return array<int, array<string, mixed>> Sources indexed by ID.
+     */
+    public function deploymentSources(array $nodeIDs): array
+    {
+        if (!$nodeIDs) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($nodeIDs), '?'));
+        $query = self::$DB->link()->prepare(
+            'SELECT s.`idsID`, s.`idsRoot`, s.`idsState`, a.`iaNodeID`, a.`iaImageID`, a.`iaGeneration`, a.`iaState`'
+            . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
+            . ' WHERE a.`iaNodeID` IN (' . $marks . ')'
+            // Only Preparing rows: the worker acts on nothing else, and a
+            // terminal row stays in the table, so an unfiltered read grows
+            // with every deployment and runs on every look.
+            . " AND s.`idsState` = 'preparing' ORDER BY s.`idsID`"
+        );
+        $query->execute($nodeIDs);
+        $sources = [];
+        foreach ($query->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $sources[(int)$row['idsID']] = $row;
+        }
+        return $sources;
+    }
+
+    /**
+     * Check an on-disk source ID against all nodes before discarding its tree.
+     *
+     * @phpstan-impure
+     */
+    public function deploymentSourceOpen(int $sourceID): bool
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT 1 FROM `imageDeploySources` WHERE `idsID` = ? AND `idsState` IN ('preparing', 'ready')"
+        );
+        $query->execute([$sourceID]);
+        return false !== $query->fetchColumn();
+    }
+
+    /**
+     * Resolve settings for an already-authorized owner using a freshly resolved root.
+     * Missing or invalid source data refuses archived delivery.
+     *
+     * @phpstan-impure
+     *
+     * @return array|null The bound source ID, generation and decoded settings.
+     */
+    public function readyDeployment(string $ownerType, int $ownerID, int $nodeID, string $root, ?int $imageID = null): ?array
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT s.`idsID`, s.`idsRoot`, s.`idsSettings`, a.`iaGeneration`'
+            . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
+            . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND a.`iaNodeID` = ?"
+            . " AND s.`idsState` = 'ready' AND a.`iaState` = 'archived'"
+            . (null === $imageID ? '' : ' AND a.`iaImageID` = ?')
+        );
+        $query->execute(null === $imageID ? [$ownerType, $ownerID, $nodeID] : [$ownerType, $ownerID, $nodeID, $imageID]);
+        $row = $query->fetch(\PDO::FETCH_ASSOC);
+        if (false === $row || $root !== $row['idsRoot']) {
+            return null;
+        }
+        $settings = json_decode((string)$row['idsSettings'], true);
+        if (!is_array($settings)) {
+            return null;
+        }
+        return [
+            'id' => (int)$row['idsID'],
+            'generation' => (int)$row['iaGeneration'],
+            'settings' => self::decodeDeploymentSettings($settings),
+        ];
+    }
+
+    /**
+     * List selectable generations and indicate which recorded settings.
+     *
+     * @return array<int, bool> Generation => whether settings were recorded.
+     */
+    public function deploymentChoices(int $imageID): array
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT `iaGeneration`, `iaCaptureSettings` IS NOT NULL FROM `imageArchive`"
+            . " WHERE `iaImageID` = ? AND `iaState` = 'archived' ORDER BY `iaGeneration` DESC"
+        );
+        $query->execute([$imageID]);
+        return array_map('boolval', $query->fetchAll(\PDO::FETCH_KEY_PAIR));
+    }
+
+    /**
+     * Nodes that have the requested generation available for preparation.
+     *
+     * @return int[]
+     */
+    public function deploymentNodeIDs(int $imageID, int $generation): array
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT `iaNodeID` FROM `imageArchive` WHERE `iaImageID` = ?"
+            . " AND `iaGeneration` = ? AND `iaState` = 'archived'"
+        );
+        $query->execute([$imageID, $generation]);
+        return array_map('intval', $query->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Whether the task's exact pinned source is still being prepared.
+     */
+    public function deploymentPreparing(int $taskID, int $imageID, int $nodeID, int $generation, string $root): bool
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT s.`idsRoot` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
+            . " WHERE s.`idsOwnerType` = 'task' AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
+            . " AND a.`iaImageID` = ? AND a.`iaNodeID` = ? AND a.`iaGeneration` = ? AND a.`iaState` = 'archived'"
+        );
+        $query->execute([$taskID, $imageID, $nodeID, $generation]);
+        return $root === $query->fetchColumn();
+    }
+
+    /**
+     * End sources whose owner disappeared or left the native active states.
+     * Run on the main server. This releases the archive hold before disk cleanup.
+     *
+     * @phpstan-impure
+     *
+     * @return int The number of sources ended.
+     */
+    public function reconcileDeploymentOwners(): int
+    {
+        $states = array_merge((array)TaskState::getQueuedStates(), [(int)TaskState::getProgressState()]);
+        $marks = implode(',', array_fill(0, count($states), '?'));
+        $update = self::$DB->link()->prepare(
+            "UPDATE `imageDeploySources` s SET s.`idsState` = 'done'"
+            . " WHERE s.`idsState` IN ('preparing', 'ready') AND ("
+            . " (s.`idsOwnerType` = 'task' AND NOT EXISTS (SELECT 1 FROM `tasks` t"
+            . ' WHERE t.`taskID` = s.`idsOwnerID` AND t.`taskStateID` IN (' . $marks . ')))'
+            . " OR (s.`idsOwnerType` = 'session' AND NOT EXISTS (SELECT 1 FROM `multicastSessions` m"
+            . ' WHERE m.`msID` = s.`idsOwnerID` AND m.`msState` IN (' . $marks . '))))'
+        );
+        $update->execute(array_merge($states, $states));
+        return $update->rowCount();
+    }
+
+    /**
+     * Return the native settings from a captured settings payload.
+     *
+     * JSON null means absent, so the native default applies. Every integer
+     * passes through, 0 included: format 0 is Partclone Gzip.
+     *
+     * @param array $settings The decoded source snapshot.
+     * @return array The settings, unchanged.
+     */
+    public static function decodeDeploymentSettings(array $settings): array
+    {
+        return $settings;
+    }
     /**
      * The rows of some nodes in one state, oldest generation first (S2).
      *
@@ -125,7 +501,8 @@ class ImageArchiveManager extends FOGManagerController
             "SELECT `iaImageID`, `iaGeneration` FROM `imageArchive`"
             . " WHERE (`iaState` <> 'deleting' OR EXISTS (SELECT 1 FROM `imageRestore`"
             . ' WHERE `irSourceImageID` = `iaImageID` AND `irGeneration` = `iaGeneration`'
-            . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . ')))'
+            . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
+            . ' OR ' . self::DEPLOY_HOLD . ')'
             . ' AND `iaNodeID` IN ('
             . implode(',', array_fill(0, count($nodeIDs), '?')) . ')'
         );
@@ -136,6 +513,54 @@ class ImageArchiveManager extends FOGManagerController
         }
         sort($keep, SORT_STRING);
         return $keep;
+    }
+    /**
+     * The archived generations of the images in Recently Deleted, on these
+     * nodes (#3158, D5). Their rows left with the image and are in its saved
+     * copy; a restore puts them back. Until the entry goes, the archive
+     * sweep keeps their recipe folders and their pending folders, as it
+     * keeps the files of a deleted image.
+     *
+     * @param int[] $nodeIDs The nodes.
+     *
+     * @throws \RuntimeException when an entry cannot be read: the caller
+     *                           does not sweep (fails closed)
+     *
+     * @return array ['keep' => "<imageID>/<generation>"[], 'pending' => path[]]
+     */
+    public function binnedKeep(array $nodeIDs)
+    {
+        $nodes = array_flip(array_map('intval', $nodeIDs));
+        $keep = [];
+        $pending = [];
+        if (!$nodes) {
+            return ['keep' => $keep, 'pending' => $pending];
+        }
+        $st = self::$DB->link()->prepare(
+            "SELECT `doType`, `doSnapshot` FROM `deletedObjects` WHERE `doType` = 'image'"
+            . " AND `doSnapshot` LIKE '%\"imageArchive\"%'"
+        );
+        $st->execute();
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $entry) {
+            // Exact: the column collation matches 'IMAGE' to 'image'.
+            if ('image' !== $entry['doType']) {
+                continue;
+            }
+            $snapshot = json_decode((string)$entry['doSnapshot'], true);
+            if (!is_array($snapshot)) {
+                throw new \RuntimeException(_('A saved image in Recently Deleted cannot be read'));
+            }
+            foreach ((array)($snapshot['tables']['imageArchive'] ?? []) as $row) {
+                if (!isset($nodes[(int)($row['iaNodeID'] ?? 0)]) || 'deleting' === ($row['iaState'] ?? '')) {
+                    continue;
+                }
+                $keep[] = (int)$row['iaImageID'] . '/' . (int)$row['iaGeneration'];
+                if ('pending' === ($row['iaState'] ?? '') && '' !== (string)($row['iaPendingPath'] ?? '')) {
+                    $pending[] = (string)$row['iaPendingPath'];
+                }
+            }
+        }
+        return ['keep' => $keep, 'pending' => $pending];
     }
     /**
      * Marks a pending row archived, with the bytes it added to the store.
@@ -246,6 +671,7 @@ class ImageArchiveManager extends FOGManagerController
             . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
             . ' WHERE `irSourceImageID` = `iaImageID` AND `irGeneration` = `iaGeneration`'
             . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
+            . ' AND NOT ' . self::DEPLOY_HOLD
         );
         $mark->execute($ids);
         return $mark->rowCount();
@@ -471,6 +897,7 @@ class ImageArchiveManager extends FOGManagerController
             . ' AND NOT EXISTS (SELECT 1 FROM `imageRestore`'
             . ' WHERE `irSourceImageID` = ? AND `irGeneration` = ?'
             . ' AND `irState` IN (' . ImageRestoreManager::openStatesSql() . '))'
+            . ' AND NOT ' . self::DEPLOY_HOLD
         );
         $st->execute(
             [(int)$imageID, (int)$generation, (int)$imageID, (int)$generation]

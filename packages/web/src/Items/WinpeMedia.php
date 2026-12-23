@@ -42,6 +42,12 @@ class WinpeMedia extends FOGController
      */
     protected $databaseTable = 'winpeMedia';
     /**
+     * The name of the stock WinPE submenu that holds the media entries.
+     *
+     * @var string
+     */
+    const MENU_NAME = 'fog.menu.winpe';
+    /**
      * The table fields and common names.
      *
      * @var array
@@ -57,7 +63,9 @@ class WinpeMedia extends FOGController
         'wimSHA256' => 'wpmWimSHA256',
         'wimSize' => 'wpmWimSize',
         'createdTime' => 'wpmCreatedTime',
-        'createdBy' => 'wpmCreatedBy'
+        'createdBy' => 'wpmCreatedBy',
+        // 1 when an administrator flagged the media for WIM imaging (#3029).
+        'wimImaging' => 'wpmWimImaging'
     ];
     /**
      * The hash and size keys are written on a new row only. After that only
@@ -110,7 +118,187 @@ class WinpeMedia extends FOGController
         if ($name !== (string)$this->get('name')) {
             $this->set('name', $name);
         }
-        return parent::save();
+        $isInsert = (int)$this->get('id') < 1;
+        $oldName = null;
+        // The stored name is read before parent::save() overwrites it: the
+        // rename below needs the old name to find the entry's old wording.
+        if (!$isInsert) {
+            try {
+                $q = self::$DB->link()->prepare(
+                    'SELECT `wpmName` FROM `winpeMedia` WHERE `wpmID` = ?'
+                );
+                $q->execute([(int)$this->get('id')]);
+                $found = $q->fetchColumn();
+                $q->closeCursor();
+                $oldName = false === $found ? null : (string)$found;
+            } catch (\Throwable $e) {
+                self::error('WinPE media menu sync: ' . $e->getMessage());
+            }
+        }
+        $saved = parent::save();
+        if (!$saved) {
+            return $saved;
+        }
+        // The menu sync never fails the save of the media (#3104).
+        try {
+            $id = (int)$this->get('id');
+            if ($id >= 1) {
+                if ($isInsert) {
+                    $this->_addMenuEntry($id, $name);
+                } elseif (null !== $oldName && $oldName !== $name) {
+                    // The BINARY pxeDesc = old name guard keeps an
+                    // administrator's own wording: only a description that
+                    // still equals the old media name follows the rename.
+                    $q = self::$DB->link()->prepare(
+                        'UPDATE `pxeMenu` SET `pxeDesc` = ? '
+                        . 'WHERE BINARY `pxeName` = ? AND `pxeWinpeID` = ? '
+                        . 'AND BINARY `pxeDesc` = ?'
+                    );
+                    $q->execute([$name, self::menuEntryName($id), $id, $oldName]);
+                    $q->closeCursor();
+                }
+            }
+        } catch (\Throwable $e) {
+            self::error('WinPE media menu sync: ' . $e->getMessage());
+        }
+        return $saved;
+    }
+    /**
+     * The name of the boot menu entry that boots a media on its own.
+     *
+     * @param int $id The media id.
+     *
+     * @return string
+     */
+    public static function menuEntryName(int $id): string
+    {
+        return 'fog.winpe.' . $id;
+    }
+    /**
+     * The advisory lock name for the find-or-create of the WinPE submenu.
+     *
+     * Server-wide like lockName(), so it carries the database: two FOG
+     * databases on one MySQL server do not share it. MySQL limits a name to
+     * 64 characters.
+     *
+     * @return string
+     */
+    private static function _menuLockName(): string
+    {
+        $db = (string)self::$DB->link()->query('SELECT DATABASE()')->fetchColumn();
+        $name = 'fog_winpe_menu.' . $db;
+        return strlen($name) > 64 ? 'fog_winpe_menu.' . md5($name) : $name;
+    }
+    /**
+     * Finds the WinPE submenu, and makes it when none exists (#3104).
+     *
+     * Made in the Imaging submenu when exactly one exists, else at the top
+     * level. A row of that name that is not a submenu, or more than one
+     * row, is an administrator's: nothing is made.
+     *
+     * @return int The submenu id, or 0 when there is no usable submenu.
+     */
+    private function _winpeSubmenuID(): int
+    {
+        $link = self::$DB->link();
+        $find = $link->prepare(
+            'SELECT `pxeID`, `pxeSubmenu` FROM `pxeMenu` '
+            . 'WHERE BINARY `pxeName` = ?'
+        );
+        $find->execute([self::MENU_NAME]);
+        $there = $find->fetchAll(\PDO::FETCH_ASSOC);
+        $find->closeCursor();
+        if (count($there) > 1) {
+            self::error(
+                'WinPE media menu sync: entry not added, more than one row is named '
+                . self::MENU_NAME
+            );
+            return 0;
+        }
+        if (1 === count($there)) {
+            if (1 !== (int)$there[0]['pxeSubmenu']) {
+                self::error(
+                    'WinPE media menu sync: entry not added, the row named '
+                    . self::MENU_NAME . ' is not a submenu'
+                );
+                return 0;
+            }
+            return (int)$there[0]['pxeID'];
+        }
+        $q = $link->prepare(
+            'SELECT `pxeID` FROM `pxeMenu` WHERE BINARY `pxeName` = ? '
+            . 'AND `pxeSubmenu` = 1'
+        );
+        // fog.menu.imaging is the stock Imaging submenu.
+        $q->execute(['fog.menu.imaging']);
+        $imaging = $q->fetchAll(\PDO::FETCH_COLUMN);
+        $q->closeCursor();
+        $parent = 1 === count($imaging) ? (int)$imaging[0] : null;
+        $ins = $link->prepare(
+            'INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeParams`, '
+            . '`pxeRegOnly`, `pxeArgs`, `pxeDefault`, `pxeHotKeyEnable`, '
+            . '`pxeKeySequence`, `pxeOrder`, `pxeParentID`, `pxeSubmenu`, '
+            . '`pxeWinpeID`) VALUES (?, ?, ?, 2, NULL, 0, ?, ?, 50, ?, 1, NULL)'
+        );
+        $ins->execute([self::MENU_NAME, 'WinPE', '', '0', '', $parent]);
+        $ins->closeCursor();
+        return (int)$link->lastInsertId();
+    }
+    /**
+     * Adds the boot menu entry of a new media (#3104).
+     *
+     * No entry is added when a menu row already boots the media or the
+     * entry name is taken.
+     *
+     * @param int    $id   The media id.
+     * @param string $name The media name.
+     *
+     * @return void
+     */
+    private function _addMenuEntry(int $id, string $name): void
+    {
+        $link = self::$DB->link();
+        // One named lock around find-or-create, so two saves at once do not
+        // each make a WinPE submenu.
+        $lockName = self::_menuLockName();
+        $l = $link->prepare('SELECT GET_LOCK(?, 10)');
+        $l->execute([$lockName]);
+        $got = $l->fetchColumn();
+        $l->closeCursor();
+        if ('1' !== (string)$got) {
+            self::error(
+                'WinPE media menu sync: entry not added, the menu lock is held elsewhere'
+            );
+            return;
+        }
+        try {
+            $sub = $this->_winpeSubmenuID();
+            if ($sub < 1) {
+                return;
+            }
+            $q = $link->prepare(
+                'SELECT 1 FROM `pxeMenu` WHERE `pxeWinpeID` = ? '
+                . 'OR BINARY `pxeName` = ?'
+            );
+            $q->execute([$id, self::menuEntryName($id)]);
+            $taken = false !== $q->fetchColumn();
+            $q->closeCursor();
+            if ($taken) {
+                return;
+            }
+            $ins = $link->prepare(
+                'INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeParams`, '
+                . '`pxeRegOnly`, `pxeArgs`, `pxeDefault`, `pxeHotKeyEnable`, '
+                . '`pxeKeySequence`, `pxeOrder`, `pxeParentID`, `pxeSubmenu`, '
+                . '`pxeWinpeID`) VALUES (?, ?, ?, 2, NULL, 0, ?, ?, NULL, ?, 0, ?)'
+            );
+            $ins->execute([self::menuEntryName($id), $name, '', '0', '', $sub, $id]);
+            $ins->closeCursor();
+        } finally {
+            $r = $link->prepare('SELECT RELEASE_LOCK(?)');
+            $r->execute([$lockName]);
+            $r->closeCursor();
+        }
     }
     /**
      * Whether all three files are stored and recorded.
@@ -149,6 +337,47 @@ class WinpeMedia extends FOGController
             }
         }
         return true;
+    }
+    /**
+     * The media a WIM task boots, or null when none can (#3029).
+     *
+     * The lowest id among the media that are flagged for WIM imaging and
+     * complete. A media swap empties the hashes first, so a media in the
+     * middle of a swap is not complete and is skipped. wimboot is an x86
+     * program and the shipped one is not a 32-bit UEFI program (#2969), so
+     * an ARM client or a 32-bit UEFI client gets null, as the boot menu
+     * hides a WinPE entry there. Null means the task is refused.
+     *
+     * @param bool $isArm Whether the client is ARM.
+     * @param bool $efi32 Whether the client boots 32-bit UEFI.
+     *
+     * @return WinpeMedia|null
+     */
+    public static function forWimTask(bool $isArm, bool $efi32): ?WinpeMedia
+    {
+        if ($isArm || $efi32) {
+            return null;
+        }
+        $q = self::$DB->link()->prepare(
+            'SELECT `wpmID` FROM `winpeMedia` '
+            . 'WHERE `wpmWimImaging` = 1 ORDER BY `wpmID`'
+        );
+        $q->execute();
+        $ids = $q->fetchAll(\PDO::FETCH_COLUMN);
+        $q->closeCursor();
+        foreach ($ids as $id) {
+            // Each media is loaded and checked: a delete or a swap after
+            // the id list was read leaves no complete row, and the next
+            // flagged media is tried.
+            $media = new WinpeMedia((int)$id);
+            if ($media->isValid()
+                && $media->isComplete()
+                && 1 === (int)$media->get('wimImaging')
+            ) {
+                return $media;
+            }
+        }
+        return null;
     }
     /**
      * Records the hashes and sizes of stored files.
@@ -366,7 +595,15 @@ class WinpeMedia extends FOGController
                 // foreign key (RESTRICT) refuses the row delete too, but
                 // only after the folder was gone. An InvalidArgumentException
                 // reaches the delete page as a 400 with this text.
-                $users = $this->menuEntryNames();
+                $own = self::menuEntryName($id);
+                $users = array_values(
+                    array_filter(
+                        $this->menuEntryNames(),
+                        function ($entry) use ($own) {
+                            return $entry !== $own;
+                        }
+                    )
+                );
                 if (count($users) > 0) {
                     throw new \InvalidArgumentException(
                         sprintf(
@@ -396,6 +633,20 @@ class WinpeMedia extends FOGController
                 // so a row whose delete fails is incomplete, never a boot
                 // entry over files that are not there.
                 $this->clearFiles()->writeFiles();
+                // The media's own menu entry goes with it, by a hard delete:
+                // a recycle bin copy would point at deleted media. The menu
+                // password and scope rows of the entry go by their cascades.
+                try {
+                    $q = self::$DB->link()->prepare(
+                        'DELETE FROM `pxeMenu` WHERE BINARY `pxeName` = ? '
+                        . 'AND `pxeWinpeID` = ?'
+                    );
+                    $q->execute([$own, $id]);
+                    $q->closeCursor();
+                } catch (\Throwable $e) {
+                    self::error('WinPE media delete: ' . $e->getMessage());
+                    return false;
+                }
                 return parent::destroy($key);
             } finally {
                 self::unlockFiles($lock);

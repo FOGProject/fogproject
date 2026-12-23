@@ -39,6 +39,7 @@ use FOG\Router\Route;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Image management page
@@ -134,6 +135,35 @@ class ImageManagement extends FOGPage
         }
     }
     /**
+     * The WIM Compression select of the add and edit forms (#3384).
+     *
+     * @param mixed  $selected The level to select; any other value selects
+     *                         the default
+     * @param string $extra    More attributes: the edit form declares the
+     *                         column with fogField()
+     *
+     * @return string
+     */
+    private static function _wimCompressSelect($selected, $extra = '')
+    {
+        if (!in_array($selected, ImagingEngine::WIM_COMPRESS_LEVELS, true)) {
+            $selected = ImagingEngine::WIM_COMPRESS_DEFAULT;
+        }
+        $labels = [
+            'none' => _('None'),
+            'fast' => _('Fast (XPRESS)'),
+            'max' => _('Maximum (LZX)'),
+        ];
+        $select = '<select id="wimCompress" name="wimCompress" class="form-control"'
+            . $extra . '>';
+        foreach (ImagingEngine::WIM_COMPRESS_LEVELS as $level) {
+            $select .= '<option value="' . $level . '"'
+                . ($level === $selected ? ' selected' : '')
+                . '>' . $labels[$level] . '</option>';
+        }
+        return $select . '</select>';
+    }
+    /**
      * Builds the create-form fields (shared by add() and addModal()).
      *
      * @return array
@@ -149,6 +179,8 @@ class ImageManagement extends FOGPage
         $compress = (int)filter_input(INPUT_POST, 'compression');
         $imagemanage = filter_input(INPUT_POST, 'imagemanage');
         $path = filter_input(INPUT_POST, 'path');
+        // Kept on a failed submit, as the other fields are.
+        $engine = filter_input(INPUT_POST, 'engine');
         if ($storagegroup > 0) {
             $sgID = $storagegroup;
         } else {
@@ -353,6 +385,21 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
+            // WIM images are captured and deployed through WinPE (#3029).
+            // The engine is fixed once the image exists (Image::save()).
+            // initImageFormUI() (fog.common.js) hides the fields WIM does not
+            // use.
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<select id="engine" name="engine" class="form-control">'
+                . '<option value="' . ImagingEngine::PARTCLONE . '"'
+                . (ImagingEngine::WIM !== $engine ? ' selected' : '')
+                . '>Partclone</option>'
+                . '<option value="' . ImagingEngine::WIM . '"'
+                . (ImagingEngine::WIM === $engine ? ' selected' : '')
+                . '>' . _('WIM (WinPE)') . '</option></select>',
+            // initImageFormUI() shows this row only for a WIM image.
+            self::makeLabel($labelClass, 'wimCompress', _('WIM Compression')) =>
+                self::_wimCompressSelect(filter_input(INPUT_POST, 'wimCompress')),
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -531,6 +578,17 @@ class ImageManagement extends FOGPage
                     ->set('osID', $os)
                     ->set('path', $path)
                     ->set('imageTypeID', $imagetype)
+                    ->set(
+                        'engine',
+                        filter_has_var(INPUT_POST, 'engine')
+                            ? filter_input(INPUT_POST, 'engine') : ImagingEngine::PARTCLONE
+                    )
+                    ->set(
+                        'wimCompress',
+                        filter_has_var(INPUT_POST, 'wimCompress')
+                            ? filter_input(INPUT_POST, 'wimCompress')
+                            : ImagingEngine::WIM_COMPRESS_DEFAULT
+                    )
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
                     ->set('isEnabled', $isEnabled)
@@ -707,6 +765,18 @@ class ImageManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
+        // The engine cannot change, so only a WIM image gets this row (#3384).
+        $wimFields = [];
+        if (ImagingEngine::WIM === $this->obj->get('engine')) {
+            $wimFields[
+                self::makeLabel($labelClass, 'wimCompress', _('WIM Compression'))
+            ] = self::_wimCompressSelect(
+                filter_input(INPUT_POST, 'wimCompress')
+                    ?: $this->obj->get('wimCompress'),
+                self::fogField('wimCompress')
+            );
+        }
+
         $fields = [
             // Input/Textarea elements
             self::makeLabel(
@@ -828,6 +898,16 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
+            // Read-only: the engine cannot change. The data attribute tells
+            // fog.image.edit.js to hide the fields WIM does not use.
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<span id="engine" data-engine="'
+                . \Initiator::e($this->obj->get('engine') ?: ImagingEngine::PARTCLONE)
+                . '">'
+                . (ImagingEngine::WIM === $this->obj->get('engine')
+                    ? _('WIM (WinPE)') : 'Partclone')
+                . '</span>'
+        ] + $wimFields + [
             self::makeLabel(
                 $labelClass,
                 'imagemanage',
@@ -1055,6 +1135,11 @@ class ImageManagement extends FOGPage
         // As in the create path (#2694).
         if ($imagemanage < Image::FORMAT_MIN || $imagemanage > Image::FORMAT_MAX) {
             throw new \Exception(_('format must be a number from 0 to 6'));
+        }
+        // Only the form of a WIM image has this field (#3384). Image::save()
+        // refuses a value that is not in the list.
+        if (filter_has_var(INPUT_POST, 'wimCompress')) {
+            $this->obj->set('wimCompress', filter_input(INPUT_POST, 'wimCompress'));
         }
         $this->obj
             ->set('name', $image)
@@ -3176,6 +3261,7 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
+        ImagingEngine::assertAllowed($Image, true);
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }

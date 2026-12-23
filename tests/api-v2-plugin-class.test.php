@@ -1,0 +1,144 @@
+<?php
+/**
+ * A plugin class on /api/v2: its typed schema, its secret field and the site
+ * boundary, through the REAL router on a REAL database (ADR 0050).
+ *
+ * The class is made here and registered with the hooks a plugin uses.
+ *
+ * Usage: FOG_TEST_DSN=mysql:host=127.0.0.1;port=3306 php tests/api-v2-plugin-class.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+require_once __DIR__ . '/lib/api-route-cgi.php';
+require_once __DIR__ . '/lib/openapi-contract-fixture.php';
+
+/** Registers the class in the process that answers. */
+function apiRouteRigHook($db)
+{
+    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    eval(
+        'class Widget extends \FOG\Base\FOGController {'
+        . ' protected $databaseTable = "widget";'
+        . ' protected $databaseFields = ["id" => "wID", "name" => "wName", "hostID" => "wHostID",'
+        . ' "on" => "wOn", "secret" => "wSecret", "when" => "wWhen", "ratio" => "wRatio", "madeby" => "wMadeBy"];'
+        . ' protected $databaseFieldsRequired = ["name"]; }'
+        . ' class WidgetManager extends \FOG\Base\FOGManagerController { public $tablename = "widget"; }'
+        . ' class WidgetBoxLink extends Widget {} class WidgetCopy extends Widget {}'
+        . ' class WidgetKey extends Widget {} class WidgetAddress extends Widget {}'
+    );
+    $hook = new class extends \FOG\Base\Hook {
+        public $name = 'widget';
+        public $active = true;
+        public function __construct()
+        {
+        }
+        public function classes($arguments)
+        {
+            array_push($arguments['validClasses'], 'widget', 'widgetboxlink', 'widgetcopy', 'widgetkey', 'widgetaddress');
+        }
+        public function policy($arguments)
+        {
+            $arguments['policies']['widget'] = ['v2Fields' => ['ratio' => 'factor', 'madeby' => 'madeBy']];
+            $arguments['policies']['widgetboxlink'] = ['v2Path' => 'box-links'];
+            $arguments['policies']['widgetcopy'] = ['v2Path' => 'widgets'];
+            $arguments['policies']['widgetkey'] = ['v2Path' => 'Widget_Key'];
+        }
+        public function secrets($arguments)
+        {
+            $arguments['always']['widget'][] = 'secret';
+        }
+    };
+    $manager = FogTestHarness::getStatic('FOGBase', 'HookManager');
+    $manager->register('API_VALID_CLASSES', [$hook, 'classes']);
+    $manager->register('API_SENSITIVE_FIELDS', [$hook, 'secrets']);
+    $manager->register('API_CLASS_POLICY', [$hook, 'policy']);
+}
+
+if ('1' === (string)getenv('SNAP_CHILD')) {
+    apiRouteChild();
+    exit(0);
+}
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP api v2 plugin class: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('a plugin class on v2 was not tested');
+    echo "SKIP: no php-cgi binary\n";
+    exit(0);
+}
+
+FogTestHarness::boot('api-v2-plugin-class');
+$t = new FogChecks();
+$db = cfxBuild();
+$pdo = wsafePdo($db);
+$pdo->exec(
+    "CREATE TABLE `widget` (`wID` int AUTO_INCREMENT PRIMARY KEY, `wName` varchar(20) NOT NULL, `wHostID` int NULL, "
+    . "`wOn` enum('0','1') NOT NULL DEFAULT '0', `wSecret` varchar(50) NOT NULL DEFAULT '', `wWhen` datetime NULL, "
+    . "`wRatio` decimal(6,2) NOT NULL DEFAULT 0, `wMadeBy` varchar(20) NOT NULL DEFAULT 'fog')"
+);
+$pdo->exec(
+    "INSERT INTO `widget` (`wName`, `wHostID`, `wOn`, `wSecret`, `wWhen`, `wRatio`) VALUES "
+    . "('a', 1, '1', 'TOPSECRET', '2026-12-01 00:00:00', 1.5), ('b', 2, '0', 'TOPSECRET', NULL, 2.25)"
+);
+$call = static function ($method, $path, $body = null, array $env = []) use ($db) {
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        $method,
+        '/fog/api/v2' . $path,
+        null === $body ? '' : json_encode($body),
+        $env + ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER],
+        false
+    );
+    $r['json'] = json_decode($r['body'], true);
+
+    return $r;
+};
+
+$row = ['id' => 1, 'name' => 'a', 'hostId' => 1, 'on' => true, 'when' => '2026-12-01T00:00:00Z', 'ratio' => 1.5, 'madeBy' => 'fog'];
+$r = $call('GET', '/ext/widgets/1');
+$t->check('one object is typed and has no secret: ' . $r['body'], $row === $r['json']);
+$r = $call('GET', '/ext/widgets');
+$t->check('so is a list', $row === ($r['json']['data'][0] ?? null) && 2 === $r['json']['page']['total']);
+$t->check('a filter on the secret is a 422', 422 === $call('GET', '/ext/widgets?filter[secret]=TOPSECRET')['status']);
+$r = $call('PUT', '/ext/widgets/1', ['ratio' => 1.75] + $row);
+$t->check('a PUT works', 200 === $r['status'] && 1.75 === $r['json']['ratio']);
+$t->check('and keeps the secret it left out', 'TOPSECRET' === $pdo->query('SELECT `wSecret` FROM `widget` WHERE `wID` = 1')->fetchColumn());
+$r = $call('POST', '/ext/widgets', ['name' => 'c', 'secret' => 'TOPSECRET']);
+$t->check('a create works', 201 === $r['status'] && '/fog/api/v2/ext/widgets/3' === ($r['headers']['location'] ?? ''));
+$r = $call('GET', '/ext/widgets/99');
+$t->check('a missing one is named as the document names it: ' . $r['body'], 404 === $r['status'] && 'ext_widget.not_found' === ($r['json']['code'] ?? ''));
+$doc = $call('GET', '/openapi')['json'];
+$t->check('and the document has the code', in_array('ext_widget.not_found', $doc['components']['schemas']['ProblemCode']['enum'], true));
+$schema = $doc['components']['schemas']['ExtWidget']['properties'] ?? [];
+foreach (['/ext/box-links' => 'the declared path', '/ext/widget-copies' => 'a taken path is refused', '/ext/widget-keys' => 'a path that is not kebab-case is refused', '/ext/widget-addresses' => 'the default has word breaks'] as $path => $what) {
+    $t->check("$what: $path", isset($doc['paths'][$path]));
+}
+$t->check('a declared name cannot be another word', isset($schema['ratio']) && !isset($schema['factor']));
+$t->check('the document has the path', isset($doc['paths']['/ext/widgets/{id}']['patch']));
+$t->check(
+    'and the types',
+    'number' === ($schema['ratio']['type'] ?? '') && 'boolean' === ($schema['on']['type'] ?? '')
+    && !isset($schema['secret']) && true === ($doc['components']['schemas']['ExtWidgetPatch']['properties']['secret']['writeOnly'] ?? null)
+);
+
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (901, 'v2 site')");
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (901, 1)');
+$pdo->exec('DELETE FROM `siteHostMembers`');
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (901, 1)');
+$scoped = ['SNAP_PERMS' => 'unmapped.widget,widget.view,widget.edit,widget.delete,host.view'];
+foreach ([['GET', null], ['PATCH', ['name' => 'x']], ['DELETE', null]] as $case) {
+    $t->check($case[0] . ' of a row on another site is a 404', 404 === $call($case[0], '/ext/widgets/2', $case[1], $scoped)['status']);
+}
+$t->check('the caller reads its own', 200 === $call('GET', '/ext/widgets/1', null, $scoped)['status']);
+$t->check('no permission is a 403', 403 === $call('GET', '/ext/widgets', null, ['SNAP_PERMS' => 'host.view'])['status']);
+$t->finish();

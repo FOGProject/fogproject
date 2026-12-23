@@ -398,8 +398,10 @@ class MulticastSession
      */
     public function getImage()
     {
-        $GLOBALS['sessionImageLoads']++;
-        return new RejoinImage();
+        // The engine check loads the image before the counted scenarios
+        // set this to 0, so start from 0 when it is unset.
+        $GLOBALS['sessionImageLoads'] = ($GLOBALS['sessionImageLoads'] ?? 0) + 1;
+        return new RejoinImage($GLOBALS['sessionImageEngine'] ?? 'partclone');
     }
 
     /**
@@ -520,6 +522,14 @@ class RejoinDb extends \VerifyRowsDb
  */
 class RejoinImage
 {
+    /** @var string */
+    private $engine;
+
+    public function __construct(string $engine = 'partclone')
+    {
+        $this->engine = $engine;
+    }
+
     /**
      * Reads a field.
      *
@@ -529,7 +539,7 @@ class RejoinImage
      */
     public function get($key = '')
     {
-        $f = ['id' => 7, 'name' => 'win11'];
+        $f = ['id' => 7, 'name' => 'win11', 'engine' => $this->engine];
         return $f[$key] ?? '';
     }
 }
@@ -619,11 +629,13 @@ require_once __DIR__ . '/lib/stub-buckets.php';
 // finds the alias.
 require_once dirname(__DIR__) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ImageIntegrity.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/ImagingEngine.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 // checkIn() asks it whether the task is held (#2457). It asks
 // FirmwareApproval whether a deploy carries the firmware first flag.
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareApproval.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/FirmwareHold.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/ArchiveUnicast.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskingElement.php';
 require_once dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskQueue.php';
 
@@ -643,6 +655,7 @@ class CheckInProbe extends TaskQueue
     {
         $this->Task = $Task;
         $this->imagingTask = true;
+        $this->Image = new RejoinImage();
         $this->StorageNode = new RejoinNode($masterNode);
     }
 }
@@ -788,19 +801,26 @@ check(
 RejoinBase::$DB = new RejoinDb();
 RejoinDb::$copies = verifiedCopies([5 => 3, 6 => 2]);
 
-// Off builds no argument: the session's image is not even loaded, and no
-// verification query runs.
+// Off still checks the session's imaging engine without reading verification.
 $GLOBALS['sessionImageLoads'] = 0;
 RejoinDb::reset();
 list($answer) = checkInWith($QUEUED, 0, 6);
 check(
-    'off: the check-in loads no image and runs no verification query',
-    '##@GO' === $answer && 0 === $GLOBALS['sessionImageLoads'] && [] === RejoinDb::seen()
+    'off: the check-in loads only the session image and runs no verification query',
+    '##@GO' === $answer && 1 === $GLOBALS['sessionImageLoads'] && [] === RejoinDb::seen()
 );
+$GLOBALS['sessionImageEngine'] = 'wim';
+list($answer) = checkInWith($QUEUED, 0, 6);
+check(
+    'off: WIM is refused before checking in',
+    'WIM images do not support multicast.' === $answer && !$GLOBALS['fogTask']->checkedIn
+);
+unset($GLOBALS['sessionImageEngine']);
 
 // Require loads the image and asks about the session's master: the node the
 // session's sender and image files come from.
 RejoinBase::$settings['IMAGEVERIFYDEPLOYPOLICY'] = 'require';
+$GLOBALS['sessionImageLoads'] = 0;
 RejoinDb::reset();
 list($answer) = checkInWith($QUEUED, 0, 5);
 check(

@@ -12,7 +12,7 @@
  *  - On v1 a create answers 201 with a Location header. Unversioned
  *    answers 200.
  *  - The request body and the filter parameter say a datetime needs a zone.
- *  - Both documents list the same paths.
+ *  - Both documents list the same shared paths and preserve their version-only paths.
  *  - The request decides: Problem::$strict selects the v1 document.
  *
  * The unversioned document is also proved unchanged against the tree before
@@ -134,6 +134,20 @@ $t->check('v1 documents the Location header once', isset($v1['components']['head
 $t->check('unversioned create stays 200', isset($opost['200']) && !isset($opost['201']));
 $t->check('unversioned has no Location header', !isset($old['components']['headers']['Location']));
 
+foreach (['TaskRequest' => $old, 'HostTaskRequest' => $v1] as $hostSchema => $document) {
+    $schemas = $document['components']['schemas'];
+    $generation = $schemas[$hostSchema]['properties']['generation'] ?? [];
+    $taskPaths = $document['paths'];
+    $t->check('the host task request documents the optional generation in ' . $hostSchema,
+        '#/components/schemas/' . $hostSchema === ($taskPaths['/host/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
+        && 'integer' === ($generation['type'] ?? null) && 0 === ($generation['minimum'] ?? null)
+        && 2147483647 === ($generation['maximum'] ?? null)
+        && !in_array('generation', $schemas[$hostSchema]['required'] ?? [], true));
+}
+$t->check('the v1 group task request keeps the schema without a generation',
+    '#/components/schemas/TaskRequest' === ($v1['paths']['/group/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
+    && !isset($v1['components']['schemas']['TaskRequest']['properties']['generation']));
+
 // Request body and filter.
 $vbody = $v1['paths']['/host']['post']['requestBody']['description'] ?? '';
 $t->check('v1 create body says a datetime needs a zone', false !== strpos($vbody, 'zone') && false !== strpos($vbody, '422'));
@@ -213,15 +227,41 @@ $t->check('unversioned info has no data-layer paragraph', false === strpos($old[
 $agentOnly = ['/agent/enrollments', '/agent/tokens', '/agent/token', '/agent/token/{id}', '/agent/enrollment/{id}/{action}'];
 // And /oauth/token, which only /api/v1 has: /fog/oauth/token answers 404
 // (ADR 0054 D1).
-// And the two image transfer paths (ADR 0055, D3): they exist on /api/v1 only,
-// and the unversioned prefix answers 404, so only the v1 document lists them.
-$v1Only = ['/imagetransfer', '/imagetransfer/{id}'];
+// The image transfer and paired version paths are v1-only, as are peer
+// approval and the metrics (ADR 0067 D1).
+$v1Only = [
+    '/imagetransfer', '/imagetransfer/{id}', '/imagetransfer/versions', '/imagetransfer/settings',
+    '/agent-peer-approval', '/system/metrics',
+];
 $t->check(
-    'both documents list the same paths',
+    'both documents list the same shared paths',
     array_values(array_diff(array_keys($v1['paths']), array_merge(['/oauth/token'], $v1Only)))
         === array_values(array_diff(array_keys($old['paths']), $agentOnly))
 );
 $t->check('the v1 document lists /oauth/token and the unversioned one does not', isset($v1['paths']['/oauth/token']) && !isset($old['paths']['/oauth/token']));
+$t->check(
+    'the peer approval operation is documented only in v1',
+    isset($v1['paths']['/agent-peer-approval']['post']) && !isset($old['paths']['/agent-peer-approval'])
+);
+$t->check(
+    'peer versions are documented as a read-only v1 operation with the pairing permission',
+    array_keys($v1['paths']['/imagetransfer/versions'] ?? []) === ['get']
+    && ($v1['paths']['/imagetransfer/versions']['get']['x-fog-permission'] ?? null) === 'imagetransfer.pull'
+    && !isset($old['paths']['/imagetransfer/versions'])
+);
+$metricsOp = $v1['paths']['/system/metrics']['get'] ?? [];
+$t->check(
+    'the metrics are documented only in v1, for a Bearer or OAuth token that holds system.metrics.view',
+    !isset($old['paths']['/system/metrics'])
+    && 'system.metrics.view' === ($metricsOp['x-fog-permission'] ?? null)
+    && [['bearerAuth' => []], ['oauth2' => ['system.metrics.view']]] === ($metricsOp['security'] ?? null)
+    && isset($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['scopes']['system.metrics.view'])
+);
+$t->check(
+    'the metrics operation describes both text formats and the 401, 403 and 429 answers',
+    ['text/plain', 'application/openmetrics-text'] === array_keys($metricsOp['responses']['200']['content'] ?? [])
+    && isset($metricsOp['responses']['401'], $metricsOp['responses']['403'], $metricsOp['responses']['429'])
+);
 $t->check(
     'the v1 document has the oauth2 clientCredentials scheme with the v1 tokenUrl, and the unversioned has none',
     $v1['servers'][0]['url'] . '/oauth/token' === ($v1['components']['securitySchemes']['oauth2']['flows']['clientCredentials']['tokenUrl'] ?? '')
