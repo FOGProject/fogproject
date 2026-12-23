@@ -105,6 +105,14 @@ msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr "%1$s「%2$s」（ID: %3$s）を保存しました"
 
 #, fuzzy, php-format
+msgid "%1$s %2$s (%3$s): invalid CAB"
+msgstr "%1$s「%2$s」（ID: %3$s）の保存に失敗しました"
+
+#, fuzzy, php-format
+msgid "%1$s %2$s (%3$s): missing CAB"
+msgstr "%1$s「%2$s」（ID: %3$s）を保存しました"
+
+#, fuzzy, php-format
 msgid "%1$s (%2$d hosts)"
 msgstr "%1$s: %2$s"
 
@@ -1109,6 +1117,10 @@ msgstr ""
 
 msgid "A completed download is already staged."
 msgstr ""
+
+#, fuzzy
+msgid "A create must send this field."
+msgstr "ポートの指定は必須です"
 
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
@@ -2578,6 +2590,13 @@ msgstr "既に別のユーザーとして操作しています。先に現在の
 msgid "Already reserved"
 msgstr "既に作成されています"
 
+#, fuzzy, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+msgid "Also answered when one of these names no object: hosts."
+msgstr ""
+
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
 
@@ -3039,6 +3058,10 @@ msgstr "一致する %d 件の MAC アドレスを承認しました！"
 
 msgid "Approved but the signer is unavailable; the agent retries."
 msgstr "承認しましたが、署名機能を利用できません。エージェントが再試行します。"
+
+#, php-format
+msgid "Approved firmware: %1$d fetched, %2$d already cached, %3$d unavailable."
+msgstr ""
 
 msgid "Approved selected agents!"
 msgstr "選択したエージェントを承認しました！"
@@ -3813,6 +3836,10 @@ msgstr "CA パス"
 msgid "CAB"
 msgstr ""
 
+#, php-format
+msgid "CAB files in the local cache: %d."
+msgstr ""
+
 msgid "CPU Cache"
 msgstr "CPU キャッシュ"
 
@@ -3860,6 +3887,9 @@ msgstr "キャッシュの更新に失敗しました"
 
 msgid "Cache Refreshed"
 msgstr "キャッシュを更新しました"
+
+msgid "Cache availability only. FOS verifies firmware signatures, compatibility, and applicable policy during a task."
+msgstr ""
 
 #, fuzzy
 msgid "Cache on this server"
@@ -7331,6 +7361,9 @@ msgstr ""
 msgid "Fast (XPRESS)"
 msgstr ""
 
+msgid "Fetch approved firmware"
+msgstr ""
+
 #, fuzzy
 msgid "Field"
 msgstr "DMI フィールド"
@@ -7480,7 +7513,17 @@ msgstr ""
 msgid "Firmware Releases"
 msgstr "FOS リリース"
 
+#, php-format
+msgid "Firmware cache pulled (%d CAB files from the source)."
+msgstr ""
+
+msgid "Firmware cache transfer requires HTTPS."
+msgstr ""
+
 msgid "Firmware decisions saved."
+msgstr ""
+
+msgid "Firmware offline mode is enabled."
 msgstr ""
 
 #, fuzzy
@@ -7497,6 +7540,14 @@ msgstr ""
 
 #, php-format
 msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
+#, fuzzy
+msgid "Firmware pull failed"
+msgstr "ソフトウェアの更新に失敗しました！"
+
+#, php-format
+msgid "Firmware transfer or SHA-256 verification failed for %s."
 msgstr ""
 
 #, php-format
@@ -8043,6 +8094,10 @@ msgstr "証明書"
 
 msgid "HTTPS netboot is one decision, not three."
 msgstr "HTTPS ネットワークブートの使用可否は、3 つの個別設定ではなく 1 つの設定で決まります。"
+
+#, fuzzy
+msgid "HTTPS or the pairing permission is required."
+msgstr "権限名は必須です。"
 
 msgid "HTTPS service (TCP 443)"
 msgstr ""
@@ -10650,6 +10705,9 @@ msgstr "API トークンを表示する権限がありません。"
 msgid "Lists"
 msgstr "一覧"
 
+msgid "Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission."
+msgstr ""
+
 msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
@@ -11151,6 +11209,10 @@ msgstr "メニューを更新しました！"
 
 msgid "Message"
 msgstr "メッセージ"
+
+#, php-format
+msgid "Metadata cached on %s."
+msgstr ""
 
 msgid "Method Not Allowed"
 msgstr "許可されていないメソッド"
@@ -12005,6 +12067,9 @@ msgstr "利用可能なノードがありません"
 
 msgid "No open slots"
 msgstr "空きスロットがありません"
+
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
+msgstr ""
 
 #, fuzzy
 msgid "No paired FOG servers."
@@ -12989,6 +13054,14 @@ msgstr "オンライン"
 
 #, fuzzy
 msgid "Offline Hosts"
+msgstr "オンライン"
+
+#, fuzzy
+msgid "Offline mode is off."
+msgstr "オンライン"
+
+#, fuzzy
+msgid "Offline mode is on."
 msgstr "オンライン"
 
 msgid "Old key must be a string"
@@ -14385,6 +14458,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull firmware cache"
+msgstr "ソフトウェア名"
+
+#, fuzzy
 msgid "Pull group"
 msgstr "グループ"
 
@@ -14536,6 +14613,9 @@ msgstr "現在の値を維持する場合は空欄にしてください"
 #, fuzzy
 msgid "Read the documentation"
 msgstr "現在の値を維持する場合は空欄にしてください"
+
+msgid "Read the paired server firmware cache"
+msgstr ""
 
 #, fuzzy
 msgid "Read-only"
@@ -16255,9 +16335,15 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 #, fuzzy
 msgid "Send one or more files in this multipart field."
 msgstr "「snapinfiles[]」マルチパートフィールドを使用して、1 つ以上のファイルをアップロードする必要があります"
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
+msgstr ""
 
 msgid "Send test email"
 msgstr ""
@@ -18878,6 +18964,13 @@ msgstr "ファイルが存在しません"
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr "各機能に属する項目の実データです。スナップインの場合は、ホスト自身のジョブに含まれる 1 タスク分のファイルを返し、その取得によってタスクが実行中になります。すべてのペイロード種別に共通のルートを使用し、認証条件はポーリングと同じです。"
 
+msgid "The cache manifest, or the named file when file is supplied."
+msgstr ""
+
+#, fuzzy
+msgid "The cache or file is unavailable."
+msgstr "グループに有効なマスターノードがありません"
+
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
@@ -18896,6 +18989,10 @@ msgstr ""
 
 msgid "The calling user's preferences."
 msgstr "呼び出し元ユーザーの個人設定。"
+
+#, fuzzy
+msgid "The cancel did not finish. Try again."
+msgstr "アーカイブを読み取れませんでした。"
 
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
@@ -19058,6 +19155,10 @@ msgstr "データベースが更新を拒否したため、変更はありませ
 
 #, fuzzy
 msgid "The database refused the write. Nothing was restored."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
+#, fuzzy
+msgid "The database reported an error. The fault log has the details."
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 #, fuzzy
@@ -19286,6 +19387,18 @@ msgstr "呼び出し元から参照可能なフィルター。"
 
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
+
+#, fuzzy
+msgid "The firmware cache could not stage a file."
+msgstr "アーカイブを展開できませんでした。"
+
+#, fuzzy
+msgid "The firmware cache is busy or unavailable."
+msgstr "対象のリソースはキャンセル可能な状態ではありません。"
+
+#, fuzzy
+msgid "The firmware cache staging directory could not be created."
+msgstr "ID プロバイダーに接続できませんでした"
 
 msgid "The firmware policy must be empty, off, required or none."
 msgstr ""
@@ -19916,6 +20029,18 @@ msgid "The menu item to clone does not exist."
 msgstr "ファイルまたはパスが存在しません"
 
 #, fuzzy
+msgid "The metadata age is unknown."
+msgstr "データベースが稼働していることを確認してください"
+
+#, fuzzy
+msgid "The metadata pair is invalid."
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
+msgid "The metadata pair is missing."
+msgstr "ブートディレクトリを読み取れません。"
+
+#, fuzzy
 msgid "The metrics."
 msgstr "イメージ"
 
@@ -20443,6 +20568,13 @@ msgstr "リリースマニフェストを読み取れません"
 msgid "The release signature is not readable"
 msgstr "リリース署名を読み取れません"
 
+msgid "The remote firmware source changed its TLS key."
+msgstr ""
+
+#, fuzzy
+msgid "The remote firmware source does not have a valid HTTPS pairing."
+msgstr "関連付けられたイメージに有効な OS が設定されていません！"
+
 msgid "The renewed certificate, leaf then chain."
 msgstr "更新後の証明書です。リーフ証明書、続いて証明書チェーンの順に格納されています。"
 
@@ -20948,6 +21080,9 @@ msgstr "アーカイブを読み取れませんでした。"
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
+msgid "The source LVFS metadata and signature catalog do not form a complete pair."
+msgstr ""
+
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
@@ -20972,8 +21107,20 @@ msgid "The source does not list this image."
 msgstr "ファイルが存在しません"
 
 #, fuzzy
+msgid "The source firmware cache manifest is incomplete."
+msgstr "リリースマニフェストを読み取れません"
+
+#, fuzzy
+msgid "The source firmware cache manifest is invalid."
+msgstr "イメージが有効ではありません"
+
+#, fuzzy
 msgid "The source folder holds no file"
 msgstr "ファイルが存在しません"
+
+#, fuzzy
+msgid "The source has no exportable firmware cache."
+msgstr "このサーバーはマスターノードではありません"
 
 #, fuzzy
 msgid "The source has no group with this name."
@@ -21271,6 +21418,10 @@ msgstr "タスクを実行できるホストがありません"
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
+#, fuzzy
+msgid "The verified firmware cache could not be published."
+msgstr "アーカイブを読み取れませんでした。"
+
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr "ファイルにバージョンとリリースを記録できなかったため、「不明」と報告されます。PHP のエラーログを確認してください。"
 
@@ -21418,6 +21569,9 @@ msgstr "保存するフィルターがありません"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
 msgstr "代理ログインできるユーザーがいません。対象ユーザーには、あなたが持たない権限や、あなたがアクセスできないサイトへのアクセス権があってはなりません。"
+
+msgid "There is not enough space to stage the firmware cache."
+msgstr ""
 
 msgid "There is nothing to replicate"
 msgstr "レプリケーションする項目はありません"
@@ -21586,6 +21740,10 @@ msgid "This field cannot be null."
 msgstr "この操作は元に戻せません。"
 
 #, fuzzy
+msgid "This field is for a PIN of an image only."
+msgstr "ファイルを読み取れません"
+
+#, fuzzy
 msgid "This field is not known or cannot be set."
 msgstr "ファイルを読み取れません"
 
@@ -21616,6 +21774,10 @@ msgstr ""
 #, fuzzy
 msgid "This field takes a string."
 msgstr "キーフィールドは文字列で指定してください"
+
+#, fuzzy
+msgid "This field takes a whole number of at least 1, or null for no limit."
+msgstr "0～100 の整数で指定してください"
 
 #, fuzzy
 msgid "This field takes a whole number."
@@ -21969,6 +22131,16 @@ msgstr ""
 
 msgid "This object is in the file twice."
 msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+#, fuzzy
+msgid "This operation takes no If-Match"
+msgstr "ファイルが存在しません"
 
 msgid "This page allows you to upload a CSV file into fog."
 msgstr "このページでは CSV ファイルを FOG にアップロードできます。"
@@ -22569,6 +22741,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "レコードを書き込めませんでした。"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "実際のホストと推定される対象を特定できません"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "タスクを更新できません"
+
+#, fuzzy
 msgid "Unable to load background operations."
 msgstr "ネストされたグループの階層数を設定できません。"
 
@@ -22624,6 +22804,10 @@ msgstr "既存のイメージを別の場所へ退避できません"
 #, fuzzy
 msgid "Unable to read Recently Deleted."
 msgstr "選択項目を削除"
+
+#, fuzzy, php-format
+msgid "Unable to read the source firmware cache (HTTP %d)."
+msgstr "ネストされたグループの階層数を設定できません。"
 
 #, fuzzy
 msgid "Unable to record the host recycle bin operation."
@@ -24497,6 +24681,10 @@ msgstr "クライアント"
 msgid "clients"
 msgstr "クライアント"
 
+#, fuzzy, php-format
+msgid "config must be one of: %s"
+msgstr "%1$s（%2$s 時点）"
+
 msgid "confirm"
 msgstr "確認"
 
@@ -24800,6 +24988,9 @@ msgstr "イメージは既に存在しません"
 
 msgid "image replication"
 msgstr "イメージレプリケーション"
+
+msgid "imageID (with hosts)"
+msgstr ""
 
 msgid "images"
 msgstr "イメージ"
@@ -25893,9 +26084,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Check here to see what users can be added"
 #~ msgstr "追加可能なユーザーを確認するにはここをクリックしてください"
-
-#~ msgid "Check that database is running"
-#~ msgstr "データベースが稼働していることを確認してください"
 
 #~ msgid "Checkin Time"
 #~ msgstr "チェックイン時刻"
