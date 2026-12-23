@@ -95,14 +95,20 @@ class CfModel extends \FOG\Base\FOGController
         'secret' => 'cfSecret',
         'port' => 'cfPort',
         'ownerID' => 'cfOwnerID',
-        'clientId' => 'cfClientId'
+        'clientId' => 'cfClientId',
+        'tenantId' => 'cfTenantId',
+        'token' => 'cfToken'
     ];
-    protected $databaseFieldsNotInt = ['clientId'];
+    protected $sealedFields = ['token'];
+    // One by its own name, one by its column: isValid() accepts both.
+    protected $databaseFieldsNotInt = ['clientId', 'cfTenantId'];
     protected $databaseFieldsRequiredWhen = [
         'secret' => ['mode' => ['simple', 'ntlm']],
         'port' => ['mode' => ['tls'], 'secure' => [1]],
         'ownerID' => ['mode' => ['owned']],
-        'clientId' => ['mode' => ['oauth']]
+        'clientId' => ['mode' => ['oauth']],
+        'tenantId' => ['mode' => ['tenant']],
+        'token' => ['mode' => ['token']]
     ];
 }
 class CfNoRules extends CfModel
@@ -147,10 +153,30 @@ foreach ([
     'a foreign key of 0 is empty' => [['mode' => 'owned', 'ownerID' => 0], $refused('ownerID')],
     'a foreign key with an id' => [['mode' => 'owned', 'ownerID' => 3], 'saved'],
     'a string that ends in id' => [['mode' => 'oauth', 'clientId' => 'fog-web'], 'saved'],
+    'the same, declared by its column' => [['mode' => 'tenant', 'tenantId' => 'contoso'], 'saved'],
+    'an empty sealed field' => [['mode' => 'token', 'token' => ''], $refused('token')],
 ] as $label => list($set, $expected)) {
     $got = cfSave($set);
     $t->check("save(), $label: expected '$expected', got '$got'", $expected === $got);
 }
+// A stored secret this server has no key for reads as '', but it is not empty.
+$model = new CfModel();
+$model->set('mode', 'token');
+$data = new \ReflectionProperty(\FOG\Base\FOGController::class, 'data');
+$data->setAccessible(true);
+$data->setValue($model, ['token' => 'fogsec1:' . str_repeat('ab', 16) . '|' . str_repeat('cd', 32)]
+    + $data->getValue($model));
+$readable = $model->get('token');
+$sealed = $model->isSealedUnreadable('token');
+try {
+    $got = false === $model->save() ? 'false' : 'saved';
+} catch (\InvalidArgumentException $e) {
+    $got = $e->getMessage();
+}
+$t->check(
+    "save(), a sealed value this server cannot open is not empty: got '$got'",
+    '' === $readable && $sealed && 'saved' === $got
+);
 $got = cfSave(['mode' => 'simple'], 'CfNoRules');
 $t->check("save(), a model with no rules is unchanged: got '$got'", 'saved' === $got);
 
@@ -199,7 +225,9 @@ function cfImageForm($method, $engine = null)
     @$doc->loadHTML('<?xml encoding="utf-8"?>' . $html);
     $found = [];
     foreach ((new \DOMXPath($doc))->query('//*[@id]') as $el) {
-        $found[$el->getAttribute('id')] = $el;
+        if ($el instanceof \DOMElement) {
+            $found[$el->getAttribute('id')] = $el;
+        }
     }
     return $found;
 }

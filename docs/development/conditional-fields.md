@@ -44,6 +44,9 @@ The rules:
 - A hidden field keeps its value and still posts it. The script never clears
   a field. It takes `required` off a hidden field, and puts it back when the
   field shows.
+- The script owns `required` and the row's `d-none` on a field with a rule.
+  A page script that sets either one loses it at the next change. Put the
+  condition in the rule instead.
 - A rule reads the controller's value, not whether the controller shows. If B
   depends on A, and C depends on B, name both A and B in the rule of C.
 - When a controller is not on the page, the field shows and the rule does not

@@ -6,7 +6,7 @@ marked `yes` in the last column uses the shared rule of `conditional-fields.md`.
 A later change that converts a page updates its rows here.
 
 The audit reads core as it is on `working-1.9` at `79e5c9fa73`, and fog-plugins
-at `3093455c40`, both from 2026-12-22. It lists 159 core fields and 23
+at `3093455c40`, both from 2026-12-22. It lists 168 core fields and 24
 plugin fields.
 
 ## Method
@@ -61,7 +61,7 @@ What the columns mean:
 | fogproject | Software add / edit / create modal | `detectType` | backend = snapin | yes | yes | no |
 | fogproject | Software add / edit / create modal | `detectValue` | backend = snapin | yes | yes | no |
 | fogproject | Software add / edit / create modal | `revision` | backend = snapin | no | no | no |
-| fogproject | Software add / edit / create modal | `cache` | backend = winget (help text: WinGet only) | no | no | no |
+| fogproject | Software add / edit / create modal | `cache` | backend = winget and source empty or `winget`; the server also ignores it while AGENTRELEASESYNCGLOBALENABLED is off | no | no | no |
 | fogproject | User add / create modal | `password` | apionly unchecked (hidden, disabled, not required when checked) | yes | yes | no |
 | fogproject | User add / create modal | `password_name` | apionly unchecked (same) | yes | no | no |
 | fogproject | User edit, OAuth client create modal | `newclientscopes[]` | newclientmode = custom; cells also disabled by the grid Administrator box or the row All box | yes | yes | no |
@@ -133,7 +133,7 @@ What the columns mean:
 | fogproject | Network Settings | `DHCP6_range_end` | DHCP6_range_start not empty, or DHCP6_slaac = yes, or DHCP6_boot_only = yes | yes | yes | no |
 | fogproject | Network Settings | `DHCP6_ra` | DHCP6 range set or DHCP6_stateless = yes; required when DHCP6_slaac = yes | yes | yes | no |
 | fogproject | Network Settings | `DHCP6_slaac` | DHCP6_stateless = no and DHCP6 range and DHCP6_ra set | no | no | no |
-| fogproject | Network Settings | `DHCP6_boot_only` | DHCP6_stateless = no and DHCP6 range set | no | no | no |
+| fogproject | Network Settings | `DHCP6_boot_only` | DHCP6_stateless = no and DHCP6 range set; also DHCP6_slaac = yes when the engine is dnsmasq and DHCP6_ra is set | no | no | no |
 | fogproject | Network Settings | `DHCP6_stateless` | DHCP6 range empty | no | no | no |
 | fogproject | Network Settings | `DHCP_dnsmasq_domain` | DHCP_dnsmasq_dns = yes | no | no | no |
 | fogproject | Network, DHCP Scope modal | `prefix` | family = v4 (read-only and 64 for v6) | yes | yes | no |
@@ -150,6 +150,9 @@ What the columns mean:
 | fogproject | FOG Settings | `FOG_PXE_HIDDENMENU_TIMEOUT` | FOG_PXE_MENU_HIDDEN on | no | no | no |
 | fogproject | FOG Settings | `FOG_KEY_SEQUENCE` | FOG_PXE_MENU_HIDDEN on | no | no | no |
 | fogproject | FOG Settings | `FOG_PXE_MENU_TIMEOUT` | FOG_PXE_MENU_HIDDEN off (or menu opened by key) | no | no | no |
+| fogproject | FOG Settings | `FOG_REGISTRATION_SB_SETUP` | FOG_REGISTRATION_ENABLED on | no | no | no |
+| fogproject | FOG Settings | `FOG_QUICKREG_AUTOPOP` | FOG_REGISTRATION_ENABLED on | no | no | no |
+| fogproject | FOG Settings | `FOG_QUICKREG_PROD_KEY_BIOS` | FOG_REGISTRATION_ENABLED on | no | no | no |
 | fogproject | FOG Settings | `FOG_QUICKREG_IMG_ID` | FOG_QUICKREG_AUTOPOP on | no | no | no |
 | fogproject | FOG Settings | `FOG_QUICKREG_IMG_WHEN_REG` | FOG_QUICKREG_AUTOPOP on and FOG_QUICKREG_IMG_ID set | no | no | no |
 | fogproject | FOG Settings | `FOG_QUICKREG_GROUP_ASSOC` | FOG_QUICKREG_AUTOPOP on | no | no | no |
@@ -164,6 +167,7 @@ What the columns mean:
 | fogproject | FOG Settings | `FOG_API_AUTH_FAIL_LIMIT` | FOG_API_RATE_LIMIT_ENABLED on | no | no | no |
 | fogproject | FOG Settings | `FOG_API_AUTH_FAIL_WINDOW` | FOG_API_RATE_LIMIT_ENABLED on | no | no | no |
 | fogproject | FOG Settings | `FOG_PLUGIN_UI_INSTALL_ENABLED` | FOG_PLUGINSYS_ENABLED on | no | no | no |
+| fogproject | FOG Settings | `PLUGINRUNNERGLOBALENABLED` | FOG_PLUGINSYS_ENABLED on | no | no | no |
 | fogproject | FOG Settings | `FOG_HOST_IDENTIFY_SMBIOS_IGNORE` | FOG_HOST_IDENTIFY_SMBIOS not off | no | no | no |
 | fogproject | FOG Settings | `FOG_DIRECTORY_LDAP_URI` | FOG_DIRECTORY_PLACEMENT_ENABLED on (a plugin can supply the connection) | yes | no | no |
 | fogproject | FOG Settings | `FOG_DIRECTORY_BIND_DN` | FOG_DIRECTORY_PLACEMENT_ENABLED on | yes | no | no |
@@ -189,6 +193,11 @@ What the columns mean:
 | fogproject | FOG Settings | `FOG_DISKHEALTH_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | no |
 | fogproject | FOG Settings | `FOG_RECYCLEBIN_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | no |
 | fogproject | FOG Settings | `FOG_NETDISCOVERY_HISTORY_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | no |
+| fogproject | FOG Settings | `FOG_WEBHOOK_RETENTION_DAYS` | RETENTIONGLOBALENABLED on | no | no | no |
+| fogproject | FOG Settings | `FOG_AGENT_KEEP_VERSIONS` | AGENTRELEASESYNCGLOBALENABLED on | no | no | no |
+| fogproject | FOG Settings | `FOG_MULTICAST_ADDRESS` | MULTICASTGLOBALENABLED on | no | no | no |
+| fogproject | FOG Settings | `FOG_MULTICAST_DUPLEX` | MULTICASTGLOBALENABLED on | no | no | no |
+| fogproject | FOG Settings | `FOG_MULTICAST_BUDGET_ADMISSION` | MULTICASTGLOBALENABLED on | no | no | no |
 | fogproject | FOG Settings | `FOG_TFTP_PXE_KERNEL` | FOG_TFTP_PXE_KERNEL-picker = __fog_manual__, or a stored name not in the list | yes | no | no |
 | fogproject | FOG Settings | `FOG_TFTP_PXE_KERNEL_32` | FOG_TFTP_PXE_KERNEL_32-picker = __fog_manual__, or a stored name not in the list | yes | no | no |
 | fogproject | FOG Settings | `FOG_TFTP_PXE_KERNEL_ARM` | FOG_TFTP_PXE_KERNEL_ARM-picker = __fog_manual__, or a stored name not in the list | yes | no | no |
@@ -218,6 +227,7 @@ What the columns mean:
 | fog-plugins | oidc: provider edit, General tab | `autoRedirect` | enabled checked | no | no | no |
 | fog-plugins | oidc: provider edit, General tab | `singleLogout` | enabled checked | no | no | no |
 | fog-plugins | oidc: provider edit, General tab | `postLogoutUri` | singleLogout checked | no | no | no |
+| fog-plugins | directorygroups: Directory Domain add / edit / create modal | `bindPwd` | bindDN not empty | yes | no | no |
 | fog-plugins | directorygroups: Directory Domain add / edit / create modal | `joinUser` | joinPwd non-empty (or stored) | yes | no | no |
 | fog-plugins | directorygroups: Directory Domain add / edit / create modal | `joinPwd` | joinUser non-empty | yes | no | no |
 | fog-plugins | directorygroups: Host list mass edit | `value[directorygroups]` | action[directorygroups] = set | yes | yes | no |
@@ -258,6 +268,8 @@ subnetgroup, taskstateedit, tasktypeedit, windowskey, wolbroadcast.
 - A field that the task type requires (`account`, `image`, the single snapin).
   The button that opens the form picks the type.
 - The on-demand and the scheduled power action. They are separate forms.
+- The log file, the log device and the sleep time of a service. The service
+  reads them while it is turned off.
 - The client module switches, and the network keys that the installed DHCP
   engine makes editable.
 - `enabled` on an OIDC provider, which turns off every field of the provider.

@@ -935,8 +935,7 @@ class ImageManagement extends FOGPage
             // Read-only: the engine cannot change. data-value makes it the
             // controller of the fields that declare _forEngine().
             self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
-                '<span id="engine" data-engine="' . \Initiator::e($engine)
-                . '" data-value="' . \Initiator::e($engine) . '">'
+                '<span id="engine" data-value="' . \Initiator::e($engine) . '">'
                 . (ImagingEngine::WIM === $engine
                     ? _('WIM (WinPE)') : 'Partclone')
                 . '</span>'

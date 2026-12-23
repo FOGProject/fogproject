@@ -1414,11 +1414,13 @@ abstract class FOGController extends FOGBase
     {
         $key = $this->key($key);
         $val = $this->get($key);
+        $notInt = [];
+        foreach ($this->databaseFieldsNotInt as $name) {
+            $notInt[$this->key($name)] = true;
+        }
         // A foreign key holds an integer >= 1, unless the model says that the
         // key is a string (GH-1153).
-        if (strtolower(substr($key, -2)) === 'id'
-            && !in_array($key, $this->databaseFieldsNotInt, true)
-        ) {
+        if (strtolower(substr($key, -2)) === 'id' && !isset($notInt[$key])) {
             return false === filter_var(
                 $val,
                 FILTER_VALIDATE_INT,
