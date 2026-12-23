@@ -131,8 +131,10 @@ eval(
     . "use FOG\\Items\\Image;\n"
     . "use FOG\\Items\\StorageNode;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
+    . "use FOG\\Managers\\FileHashManager;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
     . "use FOG\\Managers\\ImageRestoreManager;\n"
+    . "use FOG\\Service\\ApiArchiveWrites;\n"
     . "use FOG\\Util\\ImageArchiveStore;\n"
     . "use FOG\\Util\\ImageChunker;\n"
     . "class Svc {\n"
@@ -144,6 +146,8 @@ eval(
     . "    public \$archiveClaimFailed = [];\n"
     . "    public \$archiveMntLogged = [];\n"
     . "    public \$archiveKept = [];\n"
+    . "    public \$archiveNoManifest = [];\n"
+    . "    public static function auditBaseline(...\$row) {}\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$placeStarts = [];\n"
     . "    public function waitDbReady() {}\n"
@@ -190,6 +194,9 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archivePass') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveManifests') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveManifest') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, 'shownName') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
@@ -689,15 +696,18 @@ $t->check('manifest: after the next sweep nothing is under restore/', [] === $le
 $t->check('manifest: the sweep left the placed image folder', $g[2] === arbReadTree($root . '/img7_gen2'));
 
 // ---------------------------------------------------------------------------
-// 2. No capture manifest: the check uses the ingest's .done and says so.
+// 2. No capture manifest. The main server records one from the archive when it
+// archives the generation (#3525). It takes none from a storage node for an
+// older generation, so there the check uses the ingest's .done and says so.
 // ---------------------------------------------------------------------------
+$checkedAs = '1' === getenv('FOG_ARCHIVE_VIA_API') ? 'ingest' : 'manifest';
 $archiveGen(3, $g[3], false);
 $r3 = $request(3);
 $drive($r3['restoreID']);
 $row = arbRestoreRow($pdo, $r3['restoreID']);
 $t->check(
-    'ingest: the restore ends done, checked = ingest, got ' . json_encode($row),
-    ['done', 'ingest', ''] === array_slice((array)$row, 0, 3) && 1 === arbImageEnabled($pdo, $r3['imageID'])
+    "ingest: the restore ends done, checked = $checkedAs, got " . json_encode($row),
+    ['done', $checkedAs, ''] === array_slice((array)$row, 0, 3) && 1 === arbImageEnabled($pdo, $r3['imageID'])
 );
 $t->check('ingest: the files are the originals', $g[3] === arbReadTree($root . '/img7_gen3'));
 $t->check('ingest: the new image has manifest rows read from the placed files', count($g[3]) === arbManifestCount($pdo, $r3['imageID']));
@@ -756,6 +766,7 @@ $negative('store chunk with wrong bytes', 8, 'chunk', 'broken');
 // An empty expected list: no manifest rows and no readable .done.
 $archiveGen(9, $g[9], false);
 unlink($root . '/.chunks/fog-arbA/archive/7/9/.done');
+$pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 7 AND `imfGeneration` = 9');
 $negative('empty expected list', 9, null, 'archived');
 
 // The child itself refuses an empty list, a bad list and a duplicate path.
