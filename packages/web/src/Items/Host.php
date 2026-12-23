@@ -1723,9 +1723,10 @@ class Host extends FOGController
      * @param bool   $isGroupTask     is the tasking a group task
      * @param string $username        the username creating the task
      * @param string $passreset       username that needs password reset
-     * @param mixed  $sessionjoin     true joins the session named $taskName;
-     *                                a MulticastSession joins that one, or
-     *                                its name in another storage group
+     * @param mixed  $sessionjoin     true joins the session named $taskName
+     *                                that sends the host's image; a
+     *                                MulticastSession joins that one, or its
+     *                                name and image in another storage group
      * @param bool   $wol             should we wake the host up
      * @param bool   $bypassbitlocker bypass bitlocker?
      * @param bool   $snapinAbortOnFailure abort remaining snapins on failure?
@@ -2095,10 +2096,15 @@ class Host extends FOGController
                 // port, own local sender.
                 $mcGroupID = $StorageNode->get('storagegroupID');
                 if ($sessionjoin) {
+                    // Two sessions of different images can have one name, so
+                    // the image counts too (#3431). The name is in a list
+                    // because a '%' in a plain value is a wildcard.
+                    // Route::_assertNamedSessionInScope() reads the same.
                     $MCSessions = Route::getList(
                         'multicastsession',
                         [
-                            'name' => $taskName,
+                            'name' => [(string)$taskName],
+                            'image' => $Image->get('id'),
                             'stateID' => $showStates,
                             'storagegroupID' => $mcGroupID
                         ]
@@ -2182,6 +2188,7 @@ class Host extends FOGController
                 $MulticastSession = $newSession = MulticastSession::withPortLock(
                     function () use (
                         $taskName,
+                        $Image,
                         $StorageNode,
                         $sessExpected,
                         $sessMaxwait,
@@ -2192,8 +2199,11 @@ class Host extends FOGController
                         $Session = (new MulticastSession())
                             ->set('name', $taskName)
                             ->set('port', MulticastSession::allocatePort())
-                            ->set('logpath', $this->getImage()->get('path'))
-                            ->set('image', $this->getImage()->get('id'))
+                            // $Image, not getImage(): the save() above loads
+                            // the host's stored image again, and the boot
+                            // menu joins with the session's image (#3431).
+                            ->set('logpath', $Image->get('path'))
+                            ->set('image', $Image->get('id'))
                             ->set('interface', $StorageNode->get('interface'))
                             // QUEUED, never NULL or 0. Same reason as
                             // Group::createImagePackage()'s session: the
@@ -2204,7 +2214,7 @@ class Host extends FOGController
                             ->set('stateID', self::getQueuedState())
                             ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
                             ->set('percent', 0)
-                            ->set('isDD', $this->getImage()->get('imageTypeID'))
+                            ->set('isDD', $Image->get('imageTypeID'))
                             ->set('storagegroupID', $StorageNode->get('storagegroupID'))
                             ->set('clients', -1)
                             // sessclients is what makes a session joinable by

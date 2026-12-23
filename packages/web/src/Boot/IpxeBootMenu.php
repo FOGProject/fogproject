@@ -1915,7 +1915,12 @@ class IpxeBootMenu extends BootMenuBase
         );
         $MulticastSessionID = 0;
         foreach ($Sessions as &$MulticastSession) {
-            if ($MulticastSession->sessclients < 1) {
+            // A '%' in the name made the read a wildcard search, so only the
+            // session with that name counts (#3431).
+            if ($MulticastSession->sessclients < 1
+                || (false !== strpos($sessname, '%')
+                && 0 !== strcasecmp((string)$MulticastSession->name, $sessname))
+            ) {
                 $MulticastSessionID = 0;
                 unset($MulticastSession);
                 continue;

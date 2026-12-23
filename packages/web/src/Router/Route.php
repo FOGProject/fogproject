@@ -13240,7 +13240,8 @@ class Route extends FOGBase
      * has a host outside the caller's scope.
      *
      * The sessions are the ones Host::createImagePackage() would pick from:
-     * this name, not finished, in the storage group the host is served from.
+     * exactly this name, the host's image, not finished, in the storage group
+     * the host is served from.
      * Another site can use the same name in its own group. A group task never
      * joins by name.
      *
@@ -13270,7 +13271,8 @@ class Route extends FOGBase
         $sessions = self::getList(
             'multicastsession',
             [
-                'name' => $task->taskName ?? '',
+                'name' => [(string)($task->taskName ?? '')],
+                'image' => $Host->getImage()->get('id'),
                 'stateID' => self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
