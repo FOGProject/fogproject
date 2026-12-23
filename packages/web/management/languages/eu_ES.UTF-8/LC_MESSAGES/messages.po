@@ -4136,6 +4136,10 @@ msgid "Chocolatey Package Source"
 msgstr ""
 
 #, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
 msgid "Choose a group"
 msgstr "bildet ab zu einer Speichergruppe"
 

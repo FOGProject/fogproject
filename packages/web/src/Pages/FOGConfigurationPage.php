@@ -3120,7 +3120,7 @@ class FOGConfigurationPage extends FOGPage
                 break;
             case 'FOG_COMPANY_COLOR':
                 $input = self::makeInput(
-                    'jscolor {required:false} {refine: false} form-control',
+                    'fog-jscolor form-control',
                     $row['settingID'],
                     '',
                     'text',
