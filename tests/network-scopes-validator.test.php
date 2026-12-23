@@ -86,7 +86,7 @@ $direct = function (array $over = []) {
         'leaseTime' => '',
     ];
 };
-$v = function (array $in, array $cfg = null, array $others = [], array $if = null) use ($config, $ifaces) {
+$v = function (array $in, ?array $cfg = null, array $others = [], ?array $if = null) use ($config, $ifaces) {
     return N::validate($in, null === $cfg ? $config() : $cfg, $others, null === $if ? $ifaces : $if);
 };
 $err = function (array $r) {
@@ -365,7 +365,7 @@ $direct6 = function (array $over = []) {
         'router' => '', 'dns' => '', 'leaseTime' => '',
     ];
 };
-$v6 = function (array $in, array $cfg = null, array $others = [], array $if = null) use ($config6, $if6) {
+$v6 = function (array $in, ?array $cfg = null, array $others = [], ?array $if = null) use ($config6, $if6) {
     return N::validate($in, null === $cfg ? $config6() : $cfg, $others, null === $if ? $if6 : $if);
 };
 $r = $v6($relay6());

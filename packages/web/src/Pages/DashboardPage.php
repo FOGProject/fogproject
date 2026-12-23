@@ -175,7 +175,7 @@ class DashboardPage extends FOGPage
             ['pending' => 1]
         );
         if (DatabaseManager::getColumns('hostMAC', 'hmMAC')) {
-            $pendingMACs = Route::getCount(
+            $pendingMACs = Route::getVisibleCount(
                 'macaddressassociation',
                 ['pending' => 1]
             );
@@ -216,7 +216,7 @@ class DashboardPage extends FOGPage
         // table arrives with schema step 416; before it, there is nothing
         // to count.
         if (DatabaseManager::getColumns('agentEnrollment', 'aeState')) {
-            $pendingAgents = Route::getCount(
+            $pendingAgents = Route::getVisibleCount(
                 'agentenrollment',
                 ['state' => 'pending']
             );
@@ -239,26 +239,7 @@ class DashboardPage extends FOGPage
                 self::displayAlert($title, $agentPend, 'warning', true, true);
             }
         }
-        $pluginsNeedingUpdate = (new PluginManager())
-            ->getPluginsNeedingUpdate();
-        $pluginUpdateCount = count($pluginsNeedingUpdate);
-        if ($pluginUpdateCount > 0) {
-            $title = $pluginUpdateCount
-                . ' '
-                . (
-                    $pluginUpdateCount != 1 ?
-                    _('plugins need a database update') :
-                    _('plugin needs a database update')
-                );
-            $pluginPend = sprintf(
-                '%s <a href="?node=%s"><b>%s</b></a> %s',
-                _('Click'),
-                'plugin',
-                _('here'),
-                _('to apply the update.')
-            );
-            self::displayAlert($title, $pluginPend, 'warning', true, true);
-        }
+        self::_pluginUpdateNotice();
         self::_userTrackingRetentionNotice();
         self::_certExpiryNotice();
         self::_storedSecretNotice();
@@ -969,6 +950,41 @@ class DashboardPage extends FOGPage
         }
         unset($ids, $urls, $datas);
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($versions));
+    }
+    /**
+     * Says that installed plugins need a database update, to a user whom the
+     * update's post accepts.
+     *
+     * @return void
+     */
+    private static function _pluginUpdateNotice()
+    {
+        if (!Authorization::can(
+            Authorization::resolvePagePermission('plugin', 'upgrade', true)
+        )) {
+            return;
+        }
+        $pluginsNeedingUpdate = (new PluginManager())
+            ->getPluginsNeedingUpdate();
+        $pluginUpdateCount = count($pluginsNeedingUpdate);
+        if ($pluginUpdateCount < 1) {
+            return;
+        }
+        $title = $pluginUpdateCount
+            . ' '
+            . (
+                $pluginUpdateCount != 1 ?
+                _('plugins need a database update') :
+                _('plugin needs a database update')
+            );
+        $pluginPend = sprintf(
+            '%s <a href="?node=%s"><b>%s</b></a> %s',
+            _('Click'),
+            'plugin',
+            _('here'),
+            _('to apply the update.')
+        );
+        self::displayAlert($title, $pluginPend, 'warning', true, true);
     }
     /**
      * Tells an upgrading admin that host login records are kept forever.

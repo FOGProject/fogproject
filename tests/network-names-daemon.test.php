@@ -166,7 +166,7 @@ $t->check('B: the removal is applied and the list is empty', 'applied' === $res[
 $t->check('B: the script ran once', 1 === $runs($tree));
 
 // ---- C: the refusals ---------------------------------------------------------------------------
-$refuse = function ($label, array $request, array $cfg = null, $needle = null) use ($tree, $base, $io, $log, $runs, $read, $t) {
+$refuse = function ($label, array $request, ?array $cfg = null, $needle = null) use ($tree, $base, $io, $log, $runs, $read, $t) {
     makeTree($tree, $cfg ?? $base);
     $before = $read($tree . '/.fognetwork');
     $res = R::namesApply($request, $io, $log);
