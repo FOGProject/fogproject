@@ -2205,6 +2205,9 @@ msgstr ""
 msgid "All rights reserved."
 msgstr ""
 
+msgid "All sites"
+msgstr ""
+
 msgid "All task types, including types added later"
 msgstr ""
 
@@ -3714,6 +3717,9 @@ msgid "Choose a profile file"
 msgstr ""
 
 msgid "Choose a profile file."
+msgstr ""
+
+msgid "Choose a site for the session."
 msgstr ""
 
 msgid "Choose a storage group."
@@ -12037,6 +12043,9 @@ msgstr ""
 msgid "Please select a printer level!"
 msgstr ""
 
+msgid "Please select a site"
+msgstr ""
+
 msgid "Please select a software level!"
 msgstr ""
 
@@ -12056,6 +12065,9 @@ msgid "Please select a valid nested group strategy"
 msgstr ""
 
 msgid "Please select a valid printer type."
+msgstr ""
+
+msgid "Please select a valid site"
 msgstr ""
 
 msgid "Please select a valid state."
@@ -14289,6 +14301,9 @@ msgstr ""
 msgid "Session Shutdown"
 msgstr ""
 
+msgid "Session Site"
+msgstr ""
+
 msgid "Session Timeout"
 msgstr ""
 
@@ -15845,6 +15860,9 @@ msgid "That name is too long"
 msgstr ""
 
 msgid "That script type is not valid."
+msgstr ""
+
+msgid "That session belongs to another site"
 msgstr ""
 
 msgid "That session has already started"
@@ -17853,6 +17871,12 @@ msgid "The signing request could not be generated"
 msgstr ""
 
 msgid "The site of the same name as on the source"
+msgstr ""
+
+msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+msgid "The sites of the hosts could not be read. Try again."
 msgstr ""
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
@@ -20672,6 +20696,9 @@ msgstr ""
 msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
+msgid "Your account has no site, so it cannot make a multicast session."
+msgstr ""
+
 #, php-format
 msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
@@ -20686,6 +20713,9 @@ msgid "Your role does not allow sign-in from this network."
 msgstr ""
 
 msgid "Your session has ended. Sign in again."
+msgstr ""
+
+msgid "Your sites could not be read. Try again."
 msgstr ""
 
 msgid "Your stored preferences"

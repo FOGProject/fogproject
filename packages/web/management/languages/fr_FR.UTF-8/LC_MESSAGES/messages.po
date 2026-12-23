@@ -2299,6 +2299,10 @@ msgstr "Tous les ports doivent être numériques, supérieurs à 0 et inférieur
 msgid "All rights reserved."
 msgstr "Tous droits réservés."
 
+#, fuzzy
+msgid "All sites"
+msgstr "Tous les hôtes"
+
 msgid "All task types, including types added later"
 msgstr "Tous les types de tâches, y compris les types ajoutés ultérieurement"
 
@@ -3928,6 +3932,10 @@ msgstr "Choisissez un utilisateur"
 
 #, fuzzy
 msgid "Choose a profile file."
+msgstr "Choisissez un utilisateur"
+
+#, fuzzy
+msgid "Choose a site for the session."
 msgstr "Choisissez un utilisateur"
 
 #, fuzzy
@@ -12842,6 +12850,10 @@ msgid "Please select a printer level!"
 msgstr "Veuillez sélectionner un niveau d'imprimante !"
 
 #, fuzzy
+msgid "Please select a site"
+msgstr "Veuillez sélectionner un état valide."
+
+#, fuzzy
 msgid "Please select a software level!"
 msgstr "Veuillez sélectionner un niveau d'imprimante !"
 
@@ -12862,6 +12874,10 @@ msgstr "Veuillez sélectionner une stratégie de groupe imbriqué valide"
 
 msgid "Please select a valid printer type."
 msgstr "Veuillez sélectionner un type d'imprimante valide."
+
+#, fuzzy
+msgid "Please select a valid site"
+msgstr "Veuillez sélectionner un état valide."
 
 msgid "Please select a valid state."
 msgstr "Veuillez sélectionner un état valide."
@@ -15298,6 +15314,10 @@ msgstr "Nom de session"
 msgid "Session Shutdown"
 msgstr "Arrêt à la fin de la session"
 
+#, fuzzy
+msgid "Session Site"
+msgstr "Nom de session"
+
 msgid "Session Timeout"
 msgstr "Expiration de la session"
 
@@ -16945,6 +16965,10 @@ msgstr "Ce nom est trop long."
 #, fuzzy
 msgid "That script type is not valid."
 msgstr "Le type de tâche n'est pas valide."
+
+#, fuzzy
+msgid "That session belongs to another site"
+msgstr "Téléverser les fichiers du snapin dans un groupe de stockage"
 
 msgid "That session has already started"
 msgstr "Cette session a déjà démarré."
@@ -19163,6 +19187,13 @@ msgstr "La demande de signature n'a pas pu être générée."
 #, fuzzy
 msgid "The site of the same name as on the source"
 msgstr "« Présent » signifie masqué dans la liste de l'interface utilisateur."
+
+msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, fuzzy
+msgid "The sites of the hosts could not be read. Try again."
+msgstr "Impossible de joindre le fournisseur d'identité"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
@@ -22215,6 +22246,9 @@ msgstr "Vous verrez FOG exactement comme la personne que vous avez choisie le vo
 msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
+msgid "Your account has no site, so it cannot make a multicast session."
+msgstr ""
+
 #, php-format
 msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
@@ -22230,6 +22264,10 @@ msgstr "Votre rôle ne vous autorise pas à vous connecter depuis ce réseau."
 
 msgid "Your session has ended. Sign in again."
 msgstr "Votre session est terminée. Veuillez vous reconnecter."
+
+#, fuzzy
+msgid "Your sites could not be read. Try again."
+msgstr "Impossible de créer le compte FOG"
 
 msgid "Your stored preferences"
 msgstr "Vos préférences enregistrées"
@@ -24615,10 +24653,6 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "L'archive est plus volumineuse que la limite %s."
-
-#, fuzzy
-#~ msgid "The permissions of the role could not be read."
-#~ msgstr "Impossible de joindre le fournisseur d'identité"
 
 #~ msgid "The request body is not a JSON object, or it sets name to an empty value."
 #~ msgstr "Le corps de la requête n'est pas un objet JSON, ou bien il attribue à la propriété name une valeur vide."
