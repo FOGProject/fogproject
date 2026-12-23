@@ -857,6 +857,31 @@ foreach (['/plugins' => 'pAnon5', '/tasks' => 'nfsFailures'] as $path => $name) 
     $refused("a filter on $name", $call('GET', "$path?filter[$name]=x"), 422, 'validation.unknown_field');
 }
 
+// Plugin::getPlugins() stores the icon as the HTML of the plugin page. v2
+// answers what the plugin declares, and v1 the stored text.
+$icons = [
+    '<i class="fas fa-flask fa-fw fa-2x" width="66" height="66"></i>' => 'fas fa-flask fa-fw',
+    '<img src="https://example.com/a&b.png" width="66" height="66"/>' => 'https://example.com/a&b.png',
+    '<img src="" width="66" height="66"/>' => null,
+    '' => null,
+    'fas fa-plug' => 'fas fa-plug',
+    '<b>x</b>' => null,
+];
+$store = $pdo->prepare('UPDATE `plugins` SET `pIcon` = ? WHERE `pID` = 1');
+foreach ($icons as $html => $icon) {
+    $store->execute([$html]);
+    $r = $call('GET', '/plugins/1');
+    $t->check("the plugin icon of $html: " . json_encode($r['json']['icon'] ?? 'absent'), array_key_exists('icon', $r['json']) && $icon === $r['json']['icon']);
+    $list = array_column((array)$call('GET', '/plugins?fields=icon,id')['json']['data'], 'icon', 'id');
+    $t->check("the list has the same icon for $html", $icon === ($list[1] ?? null));
+    $old = wsafeRequest(__FILE__, $db, 'GET', '/fog/api/v1/plugin/1', '', ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false);
+    $t->check("v1 answers the stored icon $html", $html === (json_decode($old['body'], true)['icon'] ?? null));
+    $r = $call('PUT', '/plugins/1', $r['json']);
+    $t->check("a PUT of what was read keeps the stored icon $html: " . $r['status'], 200 === $r['status'] && $html === $one('SELECT `pIcon` FROM `plugins` WHERE `pID` = 1'));
+}
+$refused('a write of the icon, which the server sets', $call('PATCH', '/plugins/1', ['icon' => 'fas fa-x']), 422, 'validation.invalid');
+$refused('a filter on the icon', $call('GET', '/plugins?filter[icon]=x'), 422, 'validation.unknown_field');
+
 // Every boolean, not the flags only.
 foreach (['gt', 'gte', 'lt', 'lte', 'like', 'in'] as $operator) {
     $refused("a boolean with $operator", $call('GET', "/hosts?filter[pending][$operator]=true"), 422, 'validation.invalid');

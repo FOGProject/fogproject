@@ -18,6 +18,7 @@ use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
+use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
 use FOG\Webhook\Endpoints;
 use FOG\Webhook\EventBody;
@@ -207,6 +208,8 @@ final class V2Service extends FOGBase
     public static function computed($class)
     {
         switch ($class) {
+            case 'plugin':
+                return ['icon' => null];
             case 'webhookendpoint':
                 return [
                     'events' => [
@@ -292,6 +295,11 @@ final class V2Service extends FOGBase
     public static function shape($class, array $rows)
     {
         switch ($class) {
+            case 'plugin':
+                foreach ($rows as &$row) {
+                    $row['icon'] = Plugin::declaredIcon($row['icon']);
+                }
+                break;
             case 'webhookendpoint':
                 foreach ($rows as &$row) {
                     $events = json_decode((string)$row['events'], true);

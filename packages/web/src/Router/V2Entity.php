@@ -88,6 +88,8 @@ final class V2Entity extends FOGBase
             'nextNumber' => self::CREATE_ONLY,
         ],
         'setting' => ['name' => self::CREATE_ONLY],
+        // Plugin::getPlugins() writes it from the plugin's own files.
+        'plugin' => ['icon' => self::READ_ONLY],
         // The list of the parent writes these links (V2Routes::LINKED_BY_LIST).
         'macaddressassociation' => ['hostID' => self::READ_ONLY, 'mac' => self::READ_ONLY, 'primary' => self::READ_ONLY],
         'snapinassociation' => ['hostID' => self::READ_ONLY, 'snapinID' => self::READ_ONLY],

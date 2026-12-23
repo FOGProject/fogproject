@@ -277,6 +277,14 @@ $reads = static function ($base, $class) use ($send, $names, $note, $doc) {
     if ($next['array']['data'][0]['id'] <= $rows[1]['id'] || $back['array']['data'] !== $rows) {
         $note("$base: the next page and the way back do not meet");
     }
+    // v2 answers data. The web page makes the markup.
+    foreach (array_merge($rows, $next['array']['data']) as $any) {
+        foreach ($any as $field => $value) {
+            if (1 === preg_match('/<[a-z!\\/]|&(#\w+|[a-z]+);/i', (string)json_encode($value, JSON_UNESCAPED_SLASHES))) {
+                $note("$base: $field is markup: " . json_encode($value, JSON_UNESCAPED_SLASHES));
+            }
+        }
+    }
     $row = $rows[0];
     $have = array_keys($row);
     sort($have);
