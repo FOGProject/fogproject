@@ -489,7 +489,7 @@ foreach (['no owner file' => [], 'an empty owner file' => [$owner => '']] as $la
             && 'the new capture' === \FOGTest\Ssh::$paths['/images/img7']
             && 1 === count(\FOGTest\ImageArchive::$rows)
             && 'pending' === \FOGTest\ImageArchive::$rows[0]['state']
-            && '.chunks/fog-test-uuid/pending/img7.img7.gen2' ===\FOGTest\ImageArchive::$rows[0]['pendingPath']
+            && '.chunks/fog-test-uuid/pending/img7.img7.gen2' === \FOGTest\ImageArchive::$rows[0]['pendingPath']
             && [] === \FOGTest\Audit::$outcomes
     );
 }
@@ -686,6 +686,15 @@ $t->check(
         && 'the previous copy' === (\FOGTest\Ssh::$paths[$pending] ?? '')
         && 1 === count(\FOGTest\ImageArchive::$rows)
 );
+// No image, and a copy of an earlier run beside it: this run did not move it.
+$noImage = [$backup => 'the kept copy', $src => 'the new capture'];
+\FOGTest\Ssh::$failMoves = ["$src -> $dest"];
+$error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', $noImage);
+\FOGTest\Ssh::$failMoves = [];
+$t->check(
+    'the capture does not land and there was no image: the kept copy stays where it is and does not become the image',
+    0 === strpos($error, 'Unable to move the captured image into place') && $noImage === \FOGTest\Ssh::$paths
+);
 // A retry after the capture landed: there is no capture to move.
 $landed = [$dest => 'the new capture', $backup => 'the previous copy'];
 $error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', $landed);
@@ -753,6 +762,12 @@ $t->check(
     '' === $error && 'the new capture' === (\FOGTest\Ssh::$paths[$dest] ?? '')
         && 'the previous copy' === (\FOGTest\Ssh::$paths[$pending] ?? '')
         && !isset(\FOGTest\Ssh::$paths[$backup]) && !isset(\FOGTest\Ssh::$paths[$aside])
+);
+$all = [$dest => 'the previous copy', $src => 'the new capture', $backup => 'the kept copy', $aside => 'an older copy'];
+$error = runArchive(2, [], ['delete'], null, 'test-uuid', null, 'img7', $all);
+$t->check(
+    'the .old copy cannot be deleted before the move: the error names that copy, and nothing is moved',
+    "Unable to delete an older kept copy of the image: $aside" === $error && $all === \FOGTest\Ssh::$paths
 );
 $error = runArchive(2, [$aside], ['delete']);
 $t->check(

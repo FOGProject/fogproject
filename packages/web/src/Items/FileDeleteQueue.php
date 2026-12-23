@@ -229,18 +229,17 @@ class FileDeleteQueue extends FOGController
             if ('Image' === $class) {
                 // The replaced copies a capture kept beside the image go too
                 // (#3494). Most images have none: the file deleter then has
-                // nothing to do. A name the column would cut is not queued:
-                // that copy stays on the node, and the log names it.
-                foreach ([Image::ASIDE, Image::ASIDE_OLD] as $aside) {
-                    $kept = rtrim($path, '/') . $aside;
-                    if (mb_strlen($kept, 'UTF-8') > self::PATH_LENGTH) {
-                        error_log('FOG file delete queue: path too long, not queued: ' . $kept);
-                        continue;
-                    }
-                    $paths[] = $kept;
-                }
+                // nothing to do.
+                $paths[] = rtrim($path, '/') . Image::ASIDE;
+                $paths[] = rtrim($path, '/') . Image::ASIDE_OLD;
             }
             foreach ($paths as $path) {
+                // A name the column would cut is not queued: that file stays
+                // on the node, and the log names it.
+                if (mb_strlen($path, 'UTF-8') > self::PATH_LENGTH) {
+                    error_log('FOG file delete queue: path too long, not queued: ' . $path);
+                    continue;
+                }
                 $rows[$groupID . '/' . $path] = (new self())
                     ->set('path', $path)
                     ->set('pathtype', $class)

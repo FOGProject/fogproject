@@ -1045,9 +1045,17 @@ class TaskQueue extends TaskingElement
             if ($hasBackup) {
                 // All three are there only when an earlier capture landed and
                 // stopped before it deleted $old, so $old is due already.
-                if (($hasOld && !self::$FOGSSH->delete($old))
-                    || !self::$FOGSSH->sftp_rename($backup, $old)
-                ) {
+                if ($hasOld && !self::$FOGSSH->delete($old)) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception(
+                        sprintf(
+                            '%s: %s',
+                            _('Unable to delete an older kept copy of the image'),
+                            $old
+                        )
+                    );
+                }
+                if (!self::$FOGSSH->sftp_rename($backup, $old)) {
                     self::$FOGSSH->disconnect();
                     throw new \Exception($notAside);
                 }
@@ -1065,7 +1073,9 @@ class TaskQueue extends TaskingElement
         // checkout moved aside before it stopped. It is the previous copy.
         $moved = $hasDestination || $hasBackup;
         if (!self::$FOGSSH->sftp_rename($src, $dest)) {
-            if ($moved && self::$FOGSSH->sftp_rename($backup, $dest) && $hasOld) {
+            // Only what this run moved goes back: a copy that was at $backup
+            // with no image beside it does not become the live image.
+            if ($hasDestination && self::$FOGSSH->sftp_rename($backup, $dest) && $hasOld) {
                 self::$FOGSSH->sftp_rename($old, $backup);
             }
             self::$FOGSSH->disconnect();

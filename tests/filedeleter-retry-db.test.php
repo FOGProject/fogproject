@@ -164,6 +164,7 @@ $ssh->failDelete = ['10.9.0.2'];
 $text = fdrRun($ssh, $log);
 $t->check('(a) the row stays queued', '1' === fdrState($pdo));
 $t->check('(a) the failed node keeps its hash rows, the other loses them', [2] === fdrNodes($pdo));
+$t->check('(a) a refused delete is not logged as one that cannot be told', false === strpos($text, 'Cannot tell'));
 $t->check('(a) the log says it is kept', false !== strpos($text, 'Kept in the queue'));
 
 // (d) the node recovers on the next cycle.
@@ -202,6 +203,7 @@ $ssh->dropped = ['10.9.0.1'];
 $text = fdrRun($ssh, $log);
 $t->check('(f) a dropped session keeps the row queued', '1' === fdrState($pdo));
 $t->check('(f) the node keeps its hash rows', [1] === fdrNodes($pdo));
+$t->check('(f) the log says it cannot tell, with the path', false !== strpos($text, 'Cannot tell whether the path is gone: /images/img1'));
 $t->check('(f) the log does not say there is nothing to do', false === strpos($text, 'Nothing to do'));
 $ssh->dropped = [];
 

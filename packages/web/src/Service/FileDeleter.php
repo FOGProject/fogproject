@@ -404,6 +404,19 @@ class FileDeleter extends FOGService
                                 _('Will retry on the next cycle')
                             )
                         );
+                        // delete() could not prove it gone, and it is not
+                        // seen either. This can stay so (a parent folder that
+                        // cannot be listed), so an admin must be able to tell
+                        // it from a refused delete and cancel the row (#3494).
+                        if (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
+                            self::outall(
+                                sprintf(
+                                    "\t - %s: %s.",
+                                    _('Cannot tell whether the path is gone'),
+                                    $deleteFile
+                                )
+                            );
+                        }
                         $unfinished = true;
                     } else {
                         self::outall(

@@ -100,9 +100,20 @@ class ImageArchiveStore
      * (#3494). S1 renames the folder before it writes the row, so a younger
      * one may not have its row yet.
      *
+     * Also the slack after the owner file's ctime in which a folder still
+     * counts as older than the claim: a chown of the whole storage sets both
+     * times again, in any order.
+     *
      * @var int
      */
     const ORPHAN_AGE = 86400;
+    /**
+     * The most seconds between the ctime of a waiting copy and the time in
+     * its row, for another node's row to be taken over (#3494).
+     *
+     * @var int
+     */
+    const TAKE_OVER_SLACK = 600;
     /**
      * The most chunk ids the sweep holds in memory at once: about 60 MB at
      * about 116 bytes each, under the 128M memory_limit some php-cli builds
@@ -700,15 +711,15 @@ class ImageArchiveStore
     private function _publishLocked(string $tmp, string $owner): bool
     {
         $lock = $owner . '.lock';
-        $old = static function (string $path) use ($tmp): bool {
+        $isStale = static function (string $path) use ($tmp): bool {
             clearstatcache();
             return !is_link($path) && is_dir($path)
                 && (int)@filemtime($tmp) - (int)@filemtime($path) > self::CLAIM_LOCK_AGE;
         };
         $locked = @mkdir($lock, 0755);
         $away = $lock . '.' . bin2hex(random_bytes(8));
-        if (!$locked && $old($lock) && @rename($lock, $away)) {
-            $locked = $old($away) && @mkdir($lock, 0755);
+        if (!$locked && $isStale($lock) && @rename($lock, $away)) {
+            $locked = $isStale($away) && @mkdir($lock, 0755);
             foreach (self::_names($away) ?? [] as $name) {
                 @rmdir($away . '/' . $name);
             }
@@ -731,7 +742,9 @@ class ImageArchiveStore
             }
             return true;
         } finally {
-            // Neither removes a lock another machine holds: its folder is in it.
+            // A lock with another machine's folder in it stays. One that it
+            // made just now is still empty and can go: that machine then
+            // cannot make its folder, fails, and tries again later.
             @rmdir($mark);
             @rmdir($lock);
         }
@@ -842,6 +855,24 @@ class ImageArchiveStore
         return is_string(
             (new self($root, $serverDir))->_dir(array_slice(explode('/', $rel), 2), false)
         );
+    }
+    /**
+     * When a pending folder was moved there: its ctime (#3494).
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     * @param string $rel       The pending path, relative to the root.
+     *
+     * @return int|null null when pendingExists() says no
+     */
+    public static function pendingTime(string $root, string $serverDir, string $rel): ?int
+    {
+        if (!self::pendingExists($root, $serverDir, $rel)) {
+            return null;
+        }
+        clearstatcache();
+        $st = @lstat($root . '/' . $rel);
+        return false === $st ? null : (int)$st['ctime'];
     }
     /**
      * Whether anything is at the recipe folder of a generation: a folder, a

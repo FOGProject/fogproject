@@ -276,14 +276,15 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param int[] $nodeIDs The nodes to leave out.
      *
-     * @return array each ['id' => int, 'nodeID' => int, 'pendingPath' => string]
+     * @return array each ['id' => int, 'nodeID' => int, 'pendingPath' => string,
+     *               'created' => string]
      */
     public function pendingElsewhere(array $nodeIDs)
     {
         $nodeIDs = array_map('intval', $nodeIDs);
         $rows = [];
         $st = self::$DB->link()->query(
-            "SELECT `iaID`, `iaNodeID`, `iaPendingPath` FROM `imageArchive`"
+            "SELECT `iaID`, `iaNodeID`, `iaPendingPath`, `iaCreated` FROM `imageArchive`"
             . " WHERE `iaState` = 'pending' ORDER BY `iaID`"
         );
         foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
@@ -291,7 +292,8 @@ class ImageArchiveManager extends FOGManagerController
                 $rows[] = [
                     'id' => (int)$row['iaID'],
                     'nodeID' => (int)$row['iaNodeID'],
-                    'pendingPath' => (string)$row['iaPendingPath']
+                    'pendingPath' => (string)$row['iaPendingPath'],
+                    'created' => (string)$row['iaCreated']
                 ];
             }
         }

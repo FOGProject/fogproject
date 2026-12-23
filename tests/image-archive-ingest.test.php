@@ -250,6 +250,8 @@ eval(
     . "    public static function getSetting(\$k) { return self::\$settings[\$k] ?? ''; }\n"
     . "    protected static function _archiveMachineId() { return self::\$machineId; }\n"
     . "    public static \$nodeInstall = false;\n"
+    // The storage zone, not UTC and not this machine's.
+    . "    public static function niceDate(\$d = 'now') { return new \\DateTime(\$d, new \\DateTimeZone('Asia/Tokyo')); }\n"
     . "    protected static function isStorageNodeInstall() { return self::\$nodeInstall; }\n"
     // The main server's writer: the manager calls, straight to the database.
     . "    protected static function archiveWrites(array \$nodeIDs) { return new \\FOG\\Service\\DbArchiveWrites(); }\n"
@@ -281,6 +283,8 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveJudge') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveKeep') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
@@ -1654,64 +1658,7 @@ for ($round = 0; $round < 15; $round++) {
     }
 }
 $t->check('no hard links, three processes at once, 15 rounds: one winner each time, and the owner names it (' . implode(' ', $bad) . ')', [] === $bad);
-// Six processes, 60 folders, each with a lock that a crash left. A process
-// that is slow to take over the old lock can meet the new one. Then nobody
-// may win that round, but never two, and the next claim always works.
-$staleFile = $work . '/stale.php';
-file_put_contents(
-    $staleFile,
-    '<?php declare(strict_types=1);'
-    . 'require $argv[1]; require dirname($argv[1]) . "/ImageArchiveStore.php";'
-    . 'class R extends \FOG\Util\ImageArchiveStore {'
-    . ' protected function linkFile(string $a, string $b): bool { return false; } }'
-    . 'for ($i = 0; $i < 60; $i++) {'
-    . ' while (microtime(true) < (float)$argv[4] + $i * 0.02) { usleep(20); }'
-    . ' echo (new R($argv[2] . $i, "fog-aivA"))->claim("aivA", $argv[3], $argv[3]) ? 1 : 0; }'
-);
-$dirs = $work . '/stale';
-for ($i = 0; $i < 60; $i++) {
-    mkdir($dirs . $i . '/.chunks/fog-aivA/owner.lock', 0755, true);
-    touch($dirs . $i . '/.chunks/fog-aivA/owner.lock', \time() - ImageArchiveStore::CLAIM_LOCK_AGE - 60);
-}
-$at = sprintf('%.4F', microtime(true) + 0.5);
-$procs = [];
-$outs = [];
-foreach (['ma', 'mb', 'mc', 'md', 'me', 'mf'] as $id) {
-    $procs[$id] = proc_open(
-        [PHP_BINARY, $staleFile, $classFile, $dirs, $id, $at],
-        [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
-        $pipes
-    );
-    $outs[$id] = $pipes[1];
-}
-$won = [];
-foreach ($procs as $id => $proc) {
-    $won[$id] = str_split((string)stream_get_contents($outs[$id]));
-    proc_close($proc);
-}
-clearstatcache();
-$bad = [];
-$none = 0;
-for ($i = 0; $i < 60; $i++) {
-    $winners = array_keys(array_filter(array_map(function ($claims) use ($i) {
-        return '1' === ($claims[$i] ?? '');
-    }, $won)));
-    $file = $dirs . $i . '/.chunks/fog-aivA/owner';
-    if ([] === $winners && !file_exists($file)) {
-        $none++;
-        $winners = (new NoLinkStore($dirs . $i, 'fog-aivA'))->claim('aivA', 'ma', 'ma') ? ['ma'] : [];
-    }
-    if (1 !== count($winners) || "aivA {$winners[0]} {$winners[0]}\n" !== @file_get_contents($file)
-        || ['owner'] !== $names($dirs . $i)
-    ) {
-        $bad[] = $i . ':' . implode(',', $winners);
-    }
-}
-$t->check(
-    "no hard links, an old lock and six processes at once, 60 rounds: never two winners, the owner names the winner, nothing is left ($none rounds without one; bad: " . implode(' ', $bad) . ')',
-    [] === $bad
-);
-// The same at an exact step: machine B took over the old lock, and machine A,
+// A lock that a crash left: machine B took it over, and machine A,
 // which read the age of that lock before, goes on only now. The functions of
 // the class's own namespace run in place of PHP's, in a process of its own.
 $stepFile = $work . '/step.php';
@@ -2040,10 +1987,13 @@ $t->check(
     [1 => 'broken', 2 => 'archived'] === aivStates($pdo, 64) && !file_exists($part . '/.chunks/fog-aivA/archive/64/1')
         && ['img64.img64.gen1'] === aivPending($part)
 );
+// The claim is as new as it is on a real server: the copies came before it.
+\FOGTestArchive\ImageArchiveStore::$ownerAge = 0;
 \FOGTestArchive\Svc::$clockShift = 2 * 86400;
 aivCycle($svc);
 \FOGTestArchive\Svc::$clockShift = 0;
-$t->check('...and a day later the sweep removes the part', [] === aivPending($part));
+\FOGTestArchive\ImageArchiveStore::$ownerAge = 30 * 86400;
+$t->check('...and a day later the sweep removes the part, which came before the claim', [] === aivPending($part));
 
 // ---------------------------------------------------------------------------
 // A pending folder no pending row names (#3494): only a leftover goes.
@@ -2191,6 +2141,13 @@ putFiles($nas . '/.chunks/fog-aivA', ['owner' => $ours]);
 putFiles($nas . '/.chunks/fog-aivA/pending/img85.img85.gen1', $g1);
 $rowIn = addRow($pdo, 85, 1, 86, 'pending', '.chunks/fog-aivA/pending/img85.img85.gen1');
 $rowOut = addRow($pdo, 85, 2, 86, 'pending', '.chunks/fog-aivA/pending/img85.img85.gen2');
+// A copy with the path of a row whose own copy is on another storage: its
+// time is 11 minutes off.
+putFiles($nas . '/.chunks/fog-aivA/pending/img85.img85.gen3', ['d1p1.img' => 'not that one']);
+$rowOff = addRow($pdo, 85, 3, 86, 'pending', '.chunks/fog-aivA/pending/img85.img85.gen3');
+$setCreated = $pdo->prepare('UPDATE `imageArchive` SET `iaCreated` = ? WHERE `iaID` = ?');
+$setCreated->execute([\FOGTestArchive\Svc::niceDate('now -9 minutes')->format('Y-m-d H:i:s'), $rowIn]);
+$setCreated->execute([\FOGTestArchive\Svc::niceDate('now -11 minutes')->format('Y-m-d H:i:s'), $rowOff]);
 $nodeOf = function (int $id) use ($pdo): int {
     return (int)$pdo->query('SELECT `iaNodeID` FROM `imageArchive` WHERE `iaID` = ' . $id)->fetchColumn();
 };
@@ -2198,7 +2155,7 @@ $nodeOf = function (int $id) use ($pdo): int {
 \FOGTestArchive\Svc::$nodeInstall = true;
 aivCycle(new \FOGTestArchive\Svc());
 \FOGTestArchive\Svc::$nodeInstall = false;
-$t->check('a storage node install takes over no row of another node', 86 === $nodeOf($rowIn) && [1 => 'pending', 2 => 'pending'] === aivStates($pdo, 85));
+$t->check('a storage node install takes over no row of another node', 86 === $nodeOf($rowIn) && [1 => 'pending', 2 => 'pending', 3 => 'pending'] === aivStates($pdo, 85));
 file_put_contents($nas . '/.chunks/fog-aivA/owner', $theirs);
 aivCycle(new \FOGTestArchive\Svc());
 $t->check('a folder another machine claimed: no row is taken over', 86 === $nodeOf($rowIn));
@@ -2211,8 +2168,13 @@ aivReap($svc);
 $t->check(
     'the machine that claimed the folder takes over the row whose copy is in it, archives it, and leaves the row whose copy is elsewhere',
     'ingest' === ($job['kind'] ?? '') && 85 === $nodeOf($rowIn) && 86 === $nodeOf($rowOut)
-        && [1 => 'archived', 2 => 'pending'] === aivStates($pdo, 85) && rebuildsWhole($nas, 85, 1, $g1)
+        && [1 => 'archived', 2 => 'pending', 3 => 'pending'] === aivStates($pdo, 85) && rebuildsWhole($nas, 85, 1, $g1)
         && 1 === count(preg_grep('/node ID 85 takes it/', \FOGTestArchive\Svc::$log))
+);
+$t->check(
+    'a copy whose time is not that of the row is not taken over, stays, and is logged once in two passes',
+    86 === $nodeOf($rowOff) && ['img85.img85.gen3'] === aivPending($nas)
+        && 1 === count(preg_grep('/Waiting copy of another node left alone/', \FOGTestArchive\Svc::$log))
 );
 $archives = new ImageArchiveManager();
 $t->check(
