@@ -27,7 +27,9 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
 use FOG\Managers\ImageAssociationManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImagePartitionTypeManager;
 use FOG\Managers\ImageTypeManager;
 use FOG\Managers\MulticastSessionManager;
@@ -2676,6 +2678,54 @@ class ImageManagement extends FOGPage
             }
         );
     }
+    /** Generation options keyed by the image selected in the native form. */
+    public static function multicastGenerationSelect(): string
+    {
+        $catalog = [];
+        $archives = new ImageArchiveManager();
+        $offered = [];
+        foreach (Route::getList('image', ['isEnabled' => 1]) as $image) {
+            $id = (int)$image->id;
+            if (!Authorization::objectInScope('image', $id)) {
+                continue;
+            }
+            $choices = $archives->deploymentChoices($id);
+            if ($choices) {
+                $offered[$id] = $choices;
+            }
+        }
+        $sizes = (new ImageManifestFileManager())->generationSizes(array_keys($offered));
+        foreach ($offered as $id => $choices) {
+            foreach ($archives->forImage($id) as $archive) {
+                $generation = $archive['generation'];
+                if (!array_key_exists($generation, $choices)) {
+                    continue;
+                }
+                // The size of the files a client gets, from the manifest.
+                // iaBytes is only what the archive added to the chunk store.
+                // The status is the Generations tab's "Checked against".
+                $size = $sizes[$id][$generation] ?? null;
+                $catalog[$id]['archive:' . $generation] = ImageArchiveManager::multicastOption(
+                    $generation,
+                    $choices[$generation],
+                    $size,
+                    [
+                        $archive['created'],
+                        null === $size ? '' : self::formatByteSize($size),
+                        $archive['label'],
+                        null === $size ? '' : _('Checked against: capture manifest'),
+                    ]
+                );
+            }
+        }
+        $select = self::selectForm('archiveGeneration', ['current' => _('Current')], 'current', true);
+        return str_replace(
+            '<select ',
+            '<select data-multicast-generations="' . \Initiator::e(json_encode($catalog, JSON_THROW_ON_ERROR)) . '" ',
+            $select
+        );
+    }
+
     /**
      * Creates the session create form modal elements.
      *
@@ -2745,6 +2795,8 @@ class ImageManagement extends FOGPage
                 'image',
                 _('Session Image')
             ) => $images,
+            self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))
+                => self::multicastGenerationSelect(),
             self::makeLabel(
                 $labelClass,
                 'shutdown',
@@ -3370,7 +3422,16 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
-        ImagingEngine::assertAllowed($Image, true);
+        $generation = HostManagement::archiveGenerationFor(self::requestParam('archiveGeneration', 'current'), false, true);
+        // For Current and for an archived generation: the user must be able to
+        // see the image the session sends.
+        Authorization::requirePageObjectScope('image', $image);
+        if (null === $generation) {
+            ImagingEngine::assertAllowed($Image, true);
+        } elseif (!$Image->get('isEnabled')) {
+            // As the host and group forms do for an archived generation.
+            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+        }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }
@@ -3383,7 +3444,18 @@ class ImageManagement extends FOGPage
         MulticastSession::assertCapacity();
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = $StorageGroup->getMasterStorageNode();
-        return (new MulticastSession())
+        if (null !== $generation) {
+            // No host here, so no site node: the master, else the holder.
+            $holder = MulticastSession::archiveHolderTarget(
+                $Image,
+                $StorageNode,
+                (new ImageArchiveManager())->deploymentNodeIDs($image, $generation)
+            );
+            if ($holder) {
+                list($StorageGroup, $StorageNode) = $holder;
+            }
+        }
+        $session = (new MulticastSession())
             ->set('name', $sessionname)
             ->set('port', MulticastSession::allocatePort())
             ->set('image', $Image->get('id'))
@@ -3402,6 +3474,10 @@ class ImageManagement extends FOGPage
             ->set('clients', -2)
             ->set('maxwait', $sessiontimeout)
             ->set('shutdown', $sessionshutdown);
+        if (null !== $generation) {
+            $session->set('nodeID', $StorageNode->get('id'))->set('archiveGeneration', $generation);
+        }
+        return $session;
     }
     /**
      * Cancels the selected/passed sessions.
@@ -3467,7 +3543,20 @@ class ImageManagement extends FOGPage
                     MulticastSession::withPortLock(
                         function () use (&$serverFault) {
                             $MulticastSession = $this->sessionCreate();
-                            if (!$MulticastSession->save()) {
+                            $generation = $MulticastSession->archiveGeneration();
+                            if (null !== $generation) {
+                                $node = $MulticastSession->siteNode();
+                                if (null === $node) {
+                                    throw new \FOG\Exception\DeployRefused(_('The multicast sender is unavailable'));
+                                }
+                                $serverFault = true;
+                                try {
+                                    $MulticastSession->saveArchived($node, $generation);
+                                } catch (\FOG\Exception\DeployRefused $refused) {
+                                    $serverFault = false;
+                                    throw $refused;
+                                }
+                            } elseif (!$MulticastSession->save()) {
                                 $serverFault = true;
                                 throw new \Exception(_('Failed to create Session'));
                             }
@@ -3498,11 +3587,16 @@ class ImageManagement extends FOGPage
             $code = 201;
             $hook = 'IMAGE_MULTICAST_SESSION_SUCCESS';
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             $code = ($serverFault ? 500 : 400);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'IMAGE_MULTICAST_SESSION_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => $titleFail
                 ]
             );

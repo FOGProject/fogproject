@@ -18,6 +18,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
+use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
@@ -259,6 +260,14 @@ class IpxeBootMenu extends BootMenuBase
      * @var int[]
      */
     private $_carry = [];
+    /**
+     * The audit row of the session boot PIN whose join runs now, with the
+     * PIN id and the MAC that its text names. Null when no such join runs,
+     * and as soon as _endPinRow() has written the result.
+     *
+     * @var array|null
+     */
+    private $_pinRow = null;
     /**
      * Everything that varies with the booting machine's architecture.
      *
@@ -1789,6 +1798,8 @@ class IpxeBootMenu extends BootMenuBase
      */
     protected function _printDeployRefused($reason)
     {
+        // First: with FOG_NO_MENU on, printDefault() ends the request.
+        $this->_endPinRow(Audit::DENIED, $reason);
         $this->_say(
             'deployrefused',
             ['echo ' . self::_setSafe($reason)],
@@ -1979,6 +1990,21 @@ class IpxeBootMenu extends BootMenuBase
      */
     public function sesscheck($userID = null)
     {
+        try {
+            $this->_sessFind($userID);
+        } catch (\Throwable $e) {
+            $this->_sessError($e);
+        }
+    }
+    /**
+     * The work of sesscheck(), which shows what this throws.
+     *
+     * @param int|null $userID see sesscheck()
+     *
+     * @return void
+     */
+    private function _sessFind($userID)
+    {
         // The operator has already been told the name does not exist and
         // answered the size and wait prompts, so this is a create, not a
         // lookup.
@@ -1994,18 +2020,65 @@ class IpxeBootMenu extends BootMenuBase
             $this->_sessRename();
             return;
         }
-        $findWhere = [
-            // In a list: a '%' in a plain value is a wildcard (#3431).
-            'name' => [$sessname],
-            'stateID' => self::fastmerge(
-                self::getQueuedStates(),
-                (array)self::getProgressState()
-            ),
-        ];
+        // While an archived session has the name, a registered host gets the
+        // choice of Host::sessionsByName(), the one createImagePackage()
+        // makes. A machine with no host has no image and no group to compare,
+        // so the oldest archived session wins, when no other session of the
+        // name sends something else. One with no size counts too: the
+        // "create it" prompt below would start the Current image.
+        $named = MulticastSession::liveArchivedByName($sessname)[0] ?? null;
+        $hasArchived = null !== $named;
+        $registered = self::$Host->isValid() && !self::$Host->get('pending');
+        $refusal = '';
+        if ($hasArchived && $registered && !self::$Host->getImage()->isValid()) {
+            // A host with no image can still join a Current session, which
+            // gives it one.
+            $named = null;
+            $refusal = _('Image is not valid');
+        } elseif ($hasArchived && $registered) {
+            $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
+            if (!$tasktype) {
+                $this->_noTaskType(TaskType::MULTICAST);
+                return;
+            }
+            try {
+                $named = self::$Host->sessionsByName($tasktype, $sessname)[0] ?? null;
+            } catch (\Exception $e) {
+                $this->_sessError($e);
+                return;
+            }
+            // It ended since the read above. The list below would pick a
+            // Current session of any image.
+            if (!$named) {
+                $this->_sessFail(_('The archived multicast session is unavailable for this host'));
+                return;
+            }
+        }
+        // The name is in a list, so it is read as plain text, as
+        // Host::namedSessionFilter() reads it for the join (#3431).
         $Sessions = Route::getList(
             'multicastsession',
-            $findWhere
+            [
+                'name' => [$sessname],
+                'stateID' => self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+            ]
         );
+        if ($hasArchived && !$registered) {
+            // The machine has no image to choose by, so all sessions of the
+            // name must send the same thing.
+            $sent = [];
+            foreach (array_filter((array)$Sessions) as $row) {
+                $found = new MulticastSession($row->id);
+                $sent[json_encode([(int)$found->get('image'), $found->archiveGeneration()])] = true;
+            }
+            if (count($sent) > 1) {
+                $this->_sessFail(_('More than one multicast session has that name and they do not send the same image or generation'));
+                return;
+            }
+        }
         $MulticastSession = new MulticastSession(0);
         // The image this host is set to receive; 0 for a host with none.
         $ownImage = self::$Host->isValid() && !self::$Host->get('pending')
@@ -2013,7 +2086,10 @@ class IpxeBootMenu extends BootMenuBase
             : 0;
         $best = 8;
         foreach ($Sessions as $Found) {
-            if ($Found->sessclients < 1) {
+            // An archived session is only taken as itself, above.
+            if ($Found->sessclients < 1
+                || null !== (new MulticastSession($Found->id))->archiveGeneration()
+            ) {
                 continue;
             }
             // Several sessions can have this name (#3431). One that sends the
@@ -2029,6 +2105,11 @@ class IpxeBootMenu extends BootMenuBase
                 $best = $rank;
                 $MulticastSession = $Session;
             }
+        }
+        $MulticastSession = $named ?: $MulticastSession;
+        if ('' !== $refusal && !$MulticastSession->isValid()) {
+            $this->_sessFail($refusal);
+            return;
         }
         if (!$MulticastSession->isValid()) {
             // No such session. Rather than dumping the operator back out,
@@ -2057,12 +2138,93 @@ class IpxeBootMenu extends BootMenuBase
                 [
                     'echo That session has already started and can no '
                     . 'longer be joined.',
-                    'sleep 3',
+                    'sleep 15',
                 ]
             );
             return;
         }
         $this->multijoin($MulticastSession->get('id'), null, $userID);
+    }
+    /**
+     * Shows why a multicast task was refused, then returns to the menu.
+     *
+     * @param string $reason  the reason
+     * @param string $outcome how a boot PIN join ended: refused, or
+     *                        Audit::FAILED for an error
+     *
+     * @return void
+     */
+    private function _sessFail($reason, $outcome = Audit::DENIED)
+    {
+        $this->_endPinRow($outcome, $reason);
+        $this->_say('sessfail', ['echo ' . self::_setSafe($reason)], 15);
+    }
+    /**
+     * Shows why a task was not made, then returns to the menu.
+     *
+     * @param \Throwable $error what the task threw
+     *
+     * @return void
+     */
+    private function _sessError(\Throwable $error)
+    {
+        $this->_sessFail(
+            self::_failText($error),
+            DeployRefused::isRefusal($error) ? Audit::DENIED : Audit::FAILED
+        );
+    }
+    /**
+     * Writes how the join of a session boot PIN ended to its audit row.
+     *
+     * Called where the join is decided, before the result is printed: a plugin
+     * on IPXE_EDIT can throw, and a screen can end the request. Does nothing
+     * when no boot PIN join runs. The first result counts: a later one is
+     * about the screen, not about the join.
+     *
+     * @param string $outcome one of the Audit outcomes
+     * @param string $detail  why it was refused, or for Audit::ALLOWED the
+     *                        words between the PIN and the MAC
+     *
+     * @return void
+     */
+    private function _endPinRow($outcome, $detail)
+    {
+        if (null === $this->_pinRow) {
+            return;
+        }
+        list($header, $pinID, $mac) = $this->_pinRow;
+        $this->_pinRow = null;
+        if (Audit::DENIED === $outcome) {
+            $detail = "matched but the join was refused: $detail;";
+        } elseif (Audit::FAILED === $outcome) {
+            $detail = 'matched but the join failed;';
+        }
+        // The text is set here and not given to markOutcome(), because
+        // markOutcome() never replaces a text that is there. It saves the row.
+        if ($header) {
+            $header->set('text', sprintf('pin=%d %s mac=%s', $pinID, $detail, $mac));
+        }
+        Audit::restoreCurrent($header);
+        Audit::markOutcome($outcome);
+    }
+    /**
+     * What the screen says about a task that was not made.
+     *
+     * A refusal says its reason, and so does a plain exception with no
+     * database text ("Failed to create task"). Any other error goes to the
+     * log, because anybody can read the screen.
+     *
+     * @param \Throwable $error what the task threw
+     *
+     * @return string
+     */
+    private static function _failText(\Throwable $error)
+    {
+        if (DeployRefused::isRefusal($error) || DeployRefused::isPlainRefusal($error)) {
+            return $error->getMessage();
+        }
+        self::logFault($error->getMessage());
+        return _('The server could not create the task. The reason is in the server log.');
     }
     /**
      * Is a session in the storage group that serves this host its image?
@@ -2093,20 +2255,6 @@ class IpxeBootMenu extends BootMenuBase
         }
         return (int)$target['node']->get('storagegroupID')
             === (int)$Session->get('storagegroupID');
-    }
-    /**
-     * Shows why a session was not joined or created, and returns to the menu.
-     *
-     * @param \Exception $e what createImagePackage() refused with
-     *
-     * @return void
-     */
-    private function _sessFailed(\Exception $e)
-    {
-        $this->_say(
-            'sessfail',
-            [sprintf('echo %s', self::_setSafe($e->getMessage()))]
-        );
     }
     /**
      * Builds and sends an iPXE chain back into the session join flow.
@@ -2261,6 +2409,12 @@ class IpxeBootMenu extends BootMenuBase
         if ($this->_refuseSessionNameOutOfScope($sessname, $userID)) {
             return;
         }
+        // sesscheck() found no session of this name, so an archived one is
+        // new. The operator asked for a new session, not for that one.
+        if (MulticastSession::liveArchivedByName($sessname)) {
+            $this->_sessFail(_('An archived multicast session has taken that name. Join it by its name or use another name.'));
+            return;
+        }
         $shutdown = self::_wantsShutdown(self::_extraArgs());
         $isdebug = self::_wantsDebug(self::_extraArgs());
         $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
@@ -2285,11 +2439,10 @@ class IpxeBootMenu extends BootMenuBase
                 $expected,
                 $minutes * 60
             );
+            $this->_chainBoot(false, true);
         } catch (\Exception $e) {
-            $this->_sessFailed($e);
-            return;
+            $this->_sessError($e);
         }
-        $this->_chainBoot(false, true);
     }
     /**
      * Refuses a join by name when a joinable session with that name carries
@@ -2311,11 +2464,11 @@ class IpxeBootMenu extends BootMenuBase
         if (null === $userID) {
             return false;
         }
+        // In a list: a '%' in a plain value is a wildcard (#3431).
         $Sessions = Route::getList(
             'multicastsession',
             [
-                // In a list: a '%' in a plain value is a wildcard (#3431).
-                'name' => [(string)$name],
+                'name' => [$name],
                 'stateID' => self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
@@ -2330,9 +2483,11 @@ class IpxeBootMenu extends BootMenuBase
         }
         foreach (array_unique($imageIDs) as $imageID) {
             if ($imageID >= 1 && !BootPin::imageInScope($imageID, $userID)) {
+                $this->_endPinRow(Audit::DENIED, 'the image is outside the requester site scope');
                 $this->_say(
                     'sessimageoutofscope',
-                    ['echo That session\'s image is not in a site this account manages.']
+                    ['echo That session\'s image is not in a site this account manages.'],
+                    15
                 );
                 return true;
             }
@@ -2487,26 +2642,33 @@ class IpxeBootMenu extends BootMenuBase
             $this->_pinConfirm($session);
             return;
         }
+        // Before the join: the change log rows of the task and of the join
+        // attach to this row. multijoin() writes how the join ended.
         BootPin::audit(
             Audit::BOOTPIN_USED,
             BootPin::SCOPE_SESSION,
             (int)$row['targetID'],
-            sprintf('pin=%d joined by host mac=%s', $row['id'], $mac),
+            sprintf('pin=%d matched, join requested by host mac=%s', $row['id'], $mac),
             [
                 'createdBy' => (string)$requester->get('name'),
                 'authSource' => 'boot-pin'
             ]
         );
+        $this->_pinRow = [Audit::current(), $row['id'], $mac];
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
-        // The session's image must be in the requester's scope, as for a
-        // join at the menu (#2641): the PIN carries that account's rights.
-        $this->multijoin(
-            (int)$row['targetID'],
-            (string)$requester->get('name'),
-            (int)$requester->get('id')
-        );
+        try {
+            // The session's image must be in the requester's scope, as for a
+            // join at the menu (#2641): the PIN carries that account's rights.
+            $this->multijoin(
+                (int)$row['targetID'],
+                (string)$requester->get('name'),
+                (int)$requester->get('id')
+            );
+        } catch (\Throwable $e) {
+            $this->_sessError($e);
+        }
     }
     /**
      * Loads the two records a matched PIN stands for.
@@ -2651,6 +2813,19 @@ class IpxeBootMenu extends BootMenuBase
         );
     }
     /**
+     * What a session sends: its image, and the generation of an archived one.
+     *
+     * @param MulticastSession $session the session
+     *
+     * @return string
+     */
+    private static function _sessionImageText(MulticastSession $session)
+    {
+        $generation = $session->archiveGeneration();
+        return 'Image: ' . self::_nameSafe($session->getImage()->get('name'))
+            . (null === $generation ? '' : ", archived generation $generation");
+    }
+    /**
      * Shows what a PIN opens and asks the technician to confirm.
      *
      * "Join" posts the PIN again with sessionPinConfirm. "Back" clears the
@@ -2673,8 +2848,7 @@ class IpxeBootMenu extends BootMenuBase
                 'menu Join this multicast session?',
                 'item --gap Multicast session: '
                 . self::_nameSafe($session->get('name')),
-                'item --gap Image: '
-                . self::_nameSafe($session->getImage()->get('name')),
+                'item --gap ' . self::_sessionImageText($session),
                 'item --gap After the deploy: '
                 . ($shutdown ? 'Shutdown' : 'Reboot'),
                 'item --gap',
@@ -2884,7 +3058,12 @@ class IpxeBootMenu extends BootMenuBase
     public function deployImagePin(Image $Image, $username, $askDisk = true)
     {
         if (!self::$Host->isValid() || self::$Host->get('pending')) {
-            $this->falseTasking('', $Image, $username, $askDisk);
+            try {
+                $this->falseTasking('', $Image, $username, $askDisk);
+            } catch (\Throwable $e) {
+                // For example a storage group with no node.
+                $this->_sessError($e);
+            }
             return;
         }
         $shutdown = self::_wantsShutdown(self::_extraArgs());
@@ -2925,7 +3104,7 @@ class IpxeBootMenu extends BootMenuBase
                 'fail',
                 [
                     '#!ipxe',
-                    sprintf('echo %s', self::_setSafe($e->getMessage())),
+                    sprintf('echo %s', self::_setSafe(self::_failText($e))),
                 ],
                 3,
                 false
@@ -3024,7 +3203,8 @@ class IpxeBootMenu extends BootMenuBase
      *                              deploy never asks for the target disk
      *                              (#2640)
      *
-     * @return void
+     * @return bool|null false when it was refused, null while the archived
+     *                   generation is being prepared
      */
     public function falseTasking(
         $mc = false,
@@ -3036,7 +3216,7 @@ class IpxeBootMenu extends BootMenuBase
         $host = self::$Host;
         if ($host && $host->isMaintenanceOnly()) {
             $this->_say('maintenanceonly', ['echo This host is reserved for firmware maintenance.']);
-            return;
+            return false;
         }
         $this->_kernel = str_replace(
             $this->_storage,
@@ -3050,9 +3230,33 @@ class IpxeBootMenu extends BootMenuBase
             $TaskType = new TaskType(8);
             $shutdown = (bool)$mc->get('shutdown');
         }
+        $archive = null;
+        if ($mc && null !== $mc->archiveGeneration()) {
+            if (!$mc->isJoinable()) {
+                $this->_printDeployRefused(_('That session can no longer be joined'));
+                return false;
+            }
+            try {
+                // A pending host has a row, so its architecture is known.
+                if (self::$Host->isValid()) {
+                    self::$Host->assertCanRunSession($mc);
+                }
+                $archive = $mc->archivedSource();
+            } catch (ArchivePreparing $error) {
+                $this->_endPinRow(
+                    Audit::ALLOWED,
+                    'matched but the host has not joined yet: the archived generation is being prepared;'
+                );
+                $this->_printArchivePreparing($error->getMessage());
+                return null;
+            } catch (DeployRefused $error) {
+                $this->_printDeployRefused($error->getMessage());
+                return false;
+            }
+        }
         // A hostless or boot PIN deploy has no registered host, so the
         // creation rule refuses a WIM image here, by name (#3029 U5).
-        $reason = ImagingEngine::taskRefusal(
+        $reason = null !== $archive ? '' : ImagingEngine::taskRefusal(
             $Image,
             (int)$TaskType->get('id'),
             (bool)$mc,
@@ -3060,7 +3264,7 @@ class IpxeBootMenu extends BootMenuBase
         );
         if ('' !== $reason) {
             $this->_printDeployRefused($reason);
-            return;
+            return false;
         }
         $serviceNames = [
             'FOG_DISABLE_CHKDSK',
@@ -3118,6 +3322,13 @@ class IpxeBootMenu extends BootMenuBase
         // here, as before. This path has no Task yet, so it cannot call
         // BootMenuBase::scopeNodeFor(); its `!$mc` gate is the same rule
         // for a boot that is always an imaging deploy.
+        if (null !== $archive) {
+            $StorageNode = $mc->siteNode();
+            if (null === $StorageNode) {
+                $this->_printDeployRefused(_('The multicast sender is unavailable'));
+                return false;
+            }
+        }
         if (!$mc) {
             $scopeHit = self::scopeNode(
                 $Image,
@@ -3140,10 +3351,12 @@ class IpxeBootMenu extends BootMenuBase
             }
             // The hand-off (#2429): last, on the node the boot token and the
             // kernel line below give to FOS. This path has no Task yet.
-            DeployPolicy::assertNodeVerified($Image, $StorageNode, (bool)$mc);
+            if (null === $archive) {
+                DeployPolicy::assertNodeVerified($Image, $StorageNode, (bool)$mc);
+            }
         } catch (DeployRefused $e) {
             $this->_printDeployRefused($e->getMessage());
-            return;
+            return false;
         }
         $osid = $Image->get('osID');
         $osfamily = $Image->getOSFamily();
@@ -3159,8 +3372,9 @@ class IpxeBootMenu extends BootMenuBase
         } catch (\Exception $e) {
             // The message can name a node or session; strip iPXE syntax so
             // it stays one echo line, as the deploy error paths do.
-            $this->_say('mcfamilyfail', ['echo ' . self::_setSafe($e->getMessage())]);
-            return;
+            $this->_endPinRow(Audit::DENIED, $e->getMessage());
+            $this->_say('mcfamilyfail', ['echo ' . self::_setSafe($e->getMessage())], 15);
+            return false;
         }
         // The host is bracketed after escapeshellcmd(), which would put a
         // backslash before each bracket. A name or IPv4 address is unchanged.
@@ -3169,15 +3383,23 @@ class IpxeBootMenu extends BootMenuBase
         ) . escapeshellcmd(
             sprintf(
                 ':/%s/%s',
-                trim($StorageNode->get('path'), '/'),
+                trim($archive['root'] ?? $StorageNode->get('path'), '/'),
                 ''
             )
         );
         $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
-        $img = escapeshellcmd($Image->get('path'));
+        // As taskKernelArgs() and the sender decide it.
+        if (null !== $archive && $mc->skipsRendezvous()) {
+            $mcastrdv = '';
+        }
+        $img = escapeshellcmd($archive['path'] ?? $Image->get('path'));
         $imgFormat = (int)$Image->get('format');
         $imgType = $Image->getImageType()->get('type');
         $imgPartitionType = $Image->getPartitionType();
+        if (null !== $archive) {
+            $values = self::imageValues($Image, $archive['settings'], self::getSetting('FOG_PIGZ_COMP'));
+            list($imgFormat, $imgType, $imgPartitionType, $osid, $osfamily) = $values;
+        }
         $imgid = $Image->get('id');
         $chkdsk = self::chkdskFlag($chkdsk);
         $ftp = $storageip;
@@ -3205,8 +3427,9 @@ class IpxeBootMenu extends BootMenuBase
         // A false tasking is a real hostless Task found by a single-use
         // boot token, so FOS can report progress for it (forum 18086). It
         // comes before _printTasking() because that call may end the
-        // request. null means the task could not be saved: the machine boots
-        // as it did before this existed, with no token and no report.
+        // request. null means the task could not be saved: a deploy boots
+        // as it did before this existed, with no token and no report. A
+        // multicast join does not: the session does not count that machine.
         $fogtoken = BootToken::issue(
             $TaskType,
             $Image,
@@ -3219,6 +3442,11 @@ class IpxeBootMenu extends BootMenuBase
             // The first IP that boots the task owns its FOS secrets (#2607).
             (string)self::$remoteaddr
         );
+        if ($mc && null === $fogtoken) {
+            $this->_sessFail(_('Failed to join the multicast session'), Audit::FAILED);
+            return false;
+        }
+        $this->_endPinRow(Audit::ALLOWED, 'joined by host');
         $kernelArgsArray = [
             "mac=$mac",
             "ftp=$ftp",
@@ -3299,7 +3527,21 @@ class IpxeBootMenu extends BootMenuBase
             $TaskType->get('kernelArgs'),
             $kargs
         ];
+        if (null !== $archive) {
+            $kernelArgsArray = array_merge(
+                $kernelArgsArray,
+                self::archiveArgs($storage, $storageip, $img, (int)$imgid, $values),
+                [
+                    "port=$port",
+                    [
+                        'value' => "mcastrdv=$mcastrdv",
+                        'active' => !empty($mcastrdv)
+                    ]
+                ]
+            );
+        }
         $this->_printTasking($kernelArgsArray);
+        return true;
     }
     /**
      * Prints the image list for the ipxe menu
@@ -3445,13 +3687,15 @@ class IpxeBootMenu extends BootMenuBase
      *                         (#2641). A join by boot PIN passes the account
      *                         that requested the PIN. Null skips the check.
      *
-     * @return void
+     * @return bool|null whether the machine joined; null while the archived
+     *                   generation is being prepared
      */
     public function multijoin($msid, $username = null, $userID = null)
     {
         $MultiSess = new MulticastSession($msid);
         if (!$MultiSess->isValid()) {
-            return;
+            $this->_endPinRow(Audit::DENIED, 'the session cannot be read');
+            return false;
         }
         $msImage = $MultiSess->getImage()->get('id');
         // Before the host is changed and before any task, for a registered
@@ -3459,7 +3703,7 @@ class IpxeBootMenu extends BootMenuBase
         // group joins by name, so every session with this name is checked,
         // not only this one.
         if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID, (int)$msImage)) {
-            return;
+            return false;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
             $h_Image = 0;
@@ -3468,6 +3712,13 @@ class IpxeBootMenu extends BootMenuBase
                 $h_Image = self::$Host->getImage()->get('id');
             }
             if ($msImage != $h_Image) {
+                // A Current session gives the host its image. An archived one
+                // is for hosts that already have it. Compared here, because
+                // createImagePackage() sees the image set below.
+                if (null !== $MultiSess->archiveGeneration()) {
+                    $this->_sessFail(_('That multicast session does not send the image of this host'));
+                    return false;
+                }
                 self::$Host
                     ->set('imagename', $MultiSess->getImage())
                     ->set('imageID', $msImage);
@@ -3478,8 +3729,9 @@ class IpxeBootMenu extends BootMenuBase
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
             $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
             if (!$tasktype) {
+                $this->_endPinRow(Audit::FAILED, '');
                 $this->_noTaskType(TaskType::MULTICAST);
-                return;
+                return false;
             }
             try {
                 self::$Host->createImagePackage(
@@ -3497,12 +3749,31 @@ class IpxeBootMenu extends BootMenuBase
                     true
                 );
             } catch (\Exception $e) {
-                $this->_sessFailed($e);
-                return;
+                $this->_sessError($e);
+                return false;
             }
+            $this->_endPinRow(Audit::ALLOWED, 'joined by host');
             $this->_chainBoot(false, true);
-        } else {
-            $this->falseTasking($MultiSess, false, $username);
+            return true;
+        }
+        // No host record says which image this machine gets, so the screen
+        // does.
+        $this->_say(
+            'sessjoining',
+            [
+                'echo Joining multicast session: '
+                . self::_nameSafe($MultiSess->get('name')),
+                'echo ' . self::_sessionImageText($MultiSess),
+            ],
+            3,
+            false
+        );
+        try {
+            return $this->falseTasking($MultiSess, false, $username);
+        } catch (\Exception $e) {
+            // For example a storage group with no node.
+            $this->_sessError($e);
+            return false;
         }
     }
     /**
@@ -3867,7 +4138,7 @@ class IpxeBootMenu extends BootMenuBase
             // The message is shown and the menu returns.
             $this->_say(
                 'fwfail',
-                [sprintf('echo %s', self::_setSafe($e->getMessage()))]
+                [sprintf('echo %s', self::_setSafe(self::_failText($e)))]
             );
         }
     }
@@ -4186,7 +4457,12 @@ class IpxeBootMenu extends BootMenuBase
         // A pending host is imaged as an unregistered one: a normal task
         // for it can never check in.
         if (!self::$Host->isValid() || self::$Host->get('pending')) {
-            $this->falseTasking('', new Image($imgID));
+            try {
+                $this->falseTasking('', new Image($imgID));
+            } catch (\Throwable $e) {
+                // For example a storage group with no node.
+                $this->_sessError($e);
+            }
             return;
         }
         if (self::$Host->getImage()->get('id') != $imgID) {
@@ -4240,7 +4516,7 @@ class IpxeBootMenu extends BootMenuBase
                 'fail',
                 [
                     '#!ipxe',
-                    sprintf('echo %s', self::_setSafe($e->getMessage())),
+                    sprintf('echo %s', self::_setSafe(self::_failText($e))),
                 ],
                 3,
                 false

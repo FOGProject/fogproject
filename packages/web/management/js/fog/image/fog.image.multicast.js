@@ -34,6 +34,8 @@
         sessionCancelBtn.prop('disabled', disable);
     }
 
+    $.bindMulticastGeneration(sessionCreateForm);
+
     sessionCreateForm.on('submit', function(e) {
         e.preventDefault();
     });
@@ -45,6 +47,7 @@
                 return;
             }
             $('#sessionname, #sessioncount, #sessiontimeout, #image').val('');
+            sessionCreateForm.find('[name="image"]').trigger('change');
             // dropdownParent, or this re-init undoes the one
             // fog.common.js gave #image at page load. The select carries
             // fog-select2, so the shared loop already anchored its dropdown

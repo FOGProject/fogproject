@@ -283,8 +283,8 @@ $cip = (string)substr($cip, 0, (int)strpos($cip, 'private function _cancelReplac
 
 // The third argument is the master rule: a single-host multicast is a group
 // multicast of one (#2429), pinned by tests/host-task-storage-resolution.test.php.
-check('the single-host path calls the shared resolution', 1 === preg_match('/\$target = \$this->resolveStorageTarget\(\s*\$Image,\s*\$TaskType,\s*\(bool\)\$TaskType->isMulticast,\s*\$archiveGeneration\s*\);/', $hostSrc), $fails, $checks);
-check('the group path resolves through the same method', 1 === preg_match('/->resolveStorageTarget\(\$Image, \$type, true\)/', $groupSrc), $fails, $checks);
+check('the single-host path calls the shared resolution', 1 === preg_match('/\$target = \$this->resolveStorageTarget\(\s*\$Image,\s*\$TaskType,\s*\(bool\)\$TaskType->isMulticast,\s*\$archiveGeneration,\s*\$archivedJoin \|\| null !== \$multicastGeneration\s*\);/', $hostSrc), $fails, $checks);
+check('the group path resolves through the same method', 1 === preg_match('/->resolveStorageTarget\(\$Image, \$type, true, null, null !== \$generation\)/', $groupSrc), $fails, $checks);
 // $planned holds one entry for each session: one per group, and a second
 // for a group whose slow hosts get their own (#2391).
 check('the split is refused before anything is allocated or canceled', (int)strpos($cip, 'throw new MulticastSplitRequired(') < (int)strpos($cip, 'MulticastSession::assertCapacity(count($planned))') && (int)strpos($cip, 'MulticastSession::assertCapacity(count($planned))') < (int)strpos($cip, '$this->_cancelReplaced('), $fails, $checks);

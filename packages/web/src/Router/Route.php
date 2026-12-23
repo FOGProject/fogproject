@@ -682,6 +682,7 @@ class Route extends FOGBase
             'firmwareBySetting',
             'firmwareStage',
         ],
+        'multicastsession' => ['archiveGeneration'],
         'storagenode' => [
             'pass',
             'key',
@@ -801,6 +802,7 @@ class Route extends FOGBase
         // the UNIQUE(msParentID, msNodeID) key. A caller setting them, over
         // the API or by CSV import, would make a child no boot path claims.
         'multicastsession' => [
+            'archiveGeneration',
             'nodeID',
             'parentID',
         ],

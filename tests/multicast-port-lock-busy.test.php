@@ -72,7 +72,7 @@ $t->check(
         '/catch \(\\\\Exception \$e\) \{.*?\$newSession instanceof MulticastSession && \$newSession->isValid\(\)\) \{\s*\$newSession->destroy\(\);/s',
         $create
     )
-    && false !== strpos($create, "_('Unable to create association'));\n                    }\n                    \$newSession = null;")
+    && false !== strpos($create, "_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);\n                    }\n                    \$newSession = null;")
 );
 
 // The document, built for real.

@@ -107,7 +107,7 @@ try {
 $t->check('a re-run of the step succeeds', $rerun);
 
 // The positional step cannot create the columns added by the named step.
-$namedColumns = ['rsPeerApprovalPull', 'rsPeerApprovalTokenID'];
+$namedColumns = ['rsPeerApprovalPull', 'rsPeerApprovalTokenID', 'rsReceiveBandwidth'];
 foreach (['remoteServers', 'remoteImages'] as $table) {
     $have = $pdo->query(
         "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
@@ -224,6 +224,24 @@ for ($run = 0; $run < 2; $run++) {
         }
     }
 }
+$bandwidthUpgrade = $namedSteps['gh2331-remote-receive-bandwidth'] ?? null;
+if (!$t->check('the named receive bandwidth step exists', is_callable($bandwidthUpgrade))) {
+    $t->finish();
+}
+DatabaseManager::forgetTableColumns();
+foreach ($bandwidthUpgrade() as $statement) {
+    $pdo->exec($statement);
+}
+$t->check(
+    'the existing peer keeps its name and starts unlimited',
+    ['rsName' => 'srv1', 'rsReceiveBandwidth' => 0] == $pdo->query(
+        'SELECT rsName, rsReceiveBandwidth FROM remoteServers WHERE rsID = 1'
+    )->fetch(\PDO::FETCH_ASSOC)
+);
+$pdo->exec('UPDATE remoteServers SET rsReceiveBandwidth = 2048 WHERE rsID = 1');
+DatabaseManager::forgetTableColumns();
+$t->check('the receive bandwidth step is idempotent and preserves the setting', [] === $bandwidthUpgrade()
+    && 2048 === (int)$pdo->query('SELECT rsReceiveBandwidth FROM remoteServers WHERE rsID = 1')->fetchColumn());
 $have = $pdo->query(
     "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
     . "AND TABLE_NAME = 'remoteServers' ORDER BY ORDINAL_POSITION"

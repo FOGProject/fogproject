@@ -374,6 +374,10 @@ class TaskQueue extends TaskingElement
                     ArchiveUnicast::assertRunner($runner);
                     $this->StorageNode = $this->Task->getStorageNode();
                     ArchiveUnicast::forTask($this->Task, $this->StorageNode);
+                } elseif ($this->Task->isMulticast()
+                    && null !== $this->_multicastSession()->archiveGeneration()
+                ) {
+                    ArchiveUnicast::assertRunner($runner);
                 } else {
                     ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
                 }
@@ -402,7 +406,12 @@ class TaskQueue extends TaskingElement
             if ($this->imagingTask && $this->Task->isMulticast()) {
                 $MulticastSession = $this->_multicastSession();
                 $sessionImage = $MulticastSession->getImage();
-                ImagingEngine::assertAllowed($sessionImage, true, $runner);
+                $archiveMulticast = null !== $MulticastSession->archiveGeneration();
+                if ($archiveMulticast) {
+                    $MulticastSession->archivedSource();
+                } else {
+                    ImagingEngine::assertAllowed($sessionImage, true, $runner);
+                }
                 // The session went on without this host. FOS stops on this
                 // answer before it writes the disk, and reports it, so the
                 // task fails with the reason (#3147).
@@ -426,7 +435,7 @@ class TaskQueue extends TaskingElement
                 // rejoin rule below reads that state, and would otherwise
                 // lock the host out once the master is verified and another
                 // host gets in first.
-                if (DeployPolicy::isRequired()) {
+                if (!$archiveMulticast && DeployPolicy::isRequired()) {
                     DeployPolicy::assertNodeVerified(
                         $sessionImage,
                         $this->StorageNode,
@@ -2081,7 +2090,14 @@ class TaskQueue extends TaskingElement
             // task only for FOS (#3029), as at check-in.
             if ($this->imagingTask) {
                 $runner = ImagingEngine::runnerFromRequest();
-                if (ArchiveUnicast::selected($this->Task)) {
+                // An archived multicast is judged by its own rule too: the
+                // image can have another engine now. The lasting link names
+                // the session after udp-sender's exit completed it.
+                $msID = $this->Task->isMulticast()
+                    ? (int)$this->Task->get('multicastSessionID') : 0;
+                if (ArchiveUnicast::selected($this->Task)
+                    || ($msID > 0 && null !== (new MulticastSession($msID))->archiveGeneration())
+                ) {
                     ArchiveUnicast::assertRunner($runner);
                 } else {
                     ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
