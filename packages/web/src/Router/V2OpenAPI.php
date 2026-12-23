@@ -1124,7 +1124,9 @@ final class V2OpenAPI extends FOGBase
             'cancelSnapins' => 'Capture only: cancel the queued snapins of the host first.',
             'firmwareFirst' => 'Deploy only: install the approved firmware before the image. '
                 . 'With the setting FOG_FIRMWARE_WITH_DEPLOY on before, a Deploy of an image that is not WIM '
-                . 'does this without asking, but it does not wait for the firmware window or limit. true waits.',
+                . 'does this without asking, but it does not wait for the firmware window or limit. true waits. '
+                . 'The setting does the same for a Deploy - No Snapins task and for a Multicast task, '
+                . 'where the host updates before it joins its session.',
             'passreset' => 'Password reset only: the local account name.',
             'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
             'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
