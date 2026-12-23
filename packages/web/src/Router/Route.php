@@ -352,6 +352,14 @@ class Route extends FOGBase
         'task' => 'multicastSessionID',
     ];
     /**
+     * The fields a create may name and an edit may not change: class =>
+     * fields. A session keeps the site it was made for (#3535). No such class
+     * has a CSV import.
+     */
+    const CREATE_ONLY_FIELDS = [
+        'multicastsession' => ['siteID'],
+    ];
+    /**
      * The host id RouteTasking::_rowHosts() names for a row it cannot trace to any host: a
      * group task whose group is deleted or empty, a session with no task
      * host. No site holds it (member tables are int(11)), so a bounded

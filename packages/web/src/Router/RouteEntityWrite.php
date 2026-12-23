@@ -17,6 +17,7 @@
 namespace FOG\Router;
 
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
@@ -28,6 +29,7 @@ use FOG\Items\Group;
 use FOG\Items\HardwareModelBundleAssociation;
 use FOG\Items\Host;
 use FOG\Items\Image;
+use FOG\Items\MulticastSession;
 use FOG\Items\Plugin;
 use FOG\Items\Printer;
 use FOG\Items\RegProfile;
@@ -692,6 +694,19 @@ final class RouteEntityWrite extends FOGBase
             $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
         }
         $serverOwned = RouteFieldPolicy::serverOwnedFields($classname);
+        // A create may name these; an edit never changes them.
+        $createOnly = Route::CREATE_ONLY_FIELDS[$classname] ?? [];
+        // The pair that puts a host in a multicast session, before the body.
+        $joinKeys = isset(Route::SESSION_FIELDS[$classname])
+            ? [
+                Route::SESSION_FIELDS[$classname],
+                'task' === $classname ? 'hostID' : 'taskID'
+            ]
+            : [];
+        $joined = [];
+        foreach ($joinKeys as $joinKey) {
+            $joined[] = (int)$class->get($joinKey);
+        }
         // The loop below rewrites the column names in $classVars into keys;
         // the datetime check needs the columns as declared.
         $columnVars = $classVars;
@@ -713,13 +728,34 @@ final class RouteEntityWrite extends FOGBase
                 unset($key);
                 continue;
             }
-            if (in_array($key, $serverOwned, true)) {
+            // A create stores the catch-all site as none (#3535), so an edit
+            // that sends the same body again changes nothing.
+            if ('siteID' === $key
+                && in_array($key, $createOnly, true)
+                && !$class->get($key)
+                && RouteJoining::_isWholeId($vars->$key)
+                && SiteScope::sitesInUse()
+                && (int)$vars->$key === SiteScope::catchAllID()
+            ) {
+                unset($key);
+                continue;
+            }
+            if (in_array($key, $serverOwned, true)
+                || in_array($key, $createOnly, true)
+            ) {
                 RouteFieldPolicy::_refuseServerOwned($class, $key, $vars->$key, $columnVars);
                 unset($key);
                 continue;
             }
             $class->set($key, $vars->$key);
             unset($key);
+        }
+        // A body that moves a task or a host into a session (#3535).
+        foreach ($joinKeys as $index => $joinKey) {
+            if ((int)$class->get($joinKey) !== $joined[$index]) {
+                self::_assertSessionAccepts($class, $classname);
+                break;
+            }
         }
         // The bulk edit reaches this too.
         if ('filedeletequeue' === $classname) {
@@ -2348,6 +2384,82 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * Refuses a task or an association that puts a host in a session of
+     * another site (#3535). The rule holds for every caller, not only for one
+     * who is limited to sites.
+     *
+     * @param object $class     the row with the body applied
+     * @param string $classname a SESSION_FIELDS key
+     *
+     * @throws \Exception 400
+     *
+     * @return void
+     */
+    private static function _assertSessionAccepts($class, $classname)
+    {
+        $sessionID = (int)$class->get(Route::SESSION_FIELDS[$classname]);
+        if ($sessionID < 1) {
+            return;
+        }
+        $hostID = 'task' === $classname
+            ? (int)$class->get('hostID')
+            : (int)RouteRead::_newEntity('task', (int)$class->get('taskID'))->get('hostID');
+        if (!MulticastSession::acceptsHost($sessionID, $hostID)) {
+            throw new \Exception(
+                _('That session belongs to another site'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Refuses a site for a new session that a user limited to sites does not
+     * have (#3535). 404, as for another reference out of scope.
+     *
+     * @param mixed $siteID the site the body names
+     *
+     * @throws \Exception 404
+     *
+     * @return void
+     */
+    private static function _assertSessionSite($siteID)
+    {
+        $mine = MulticastSession::writerSites();
+        if ('' === $siteID || null === $mine) {
+            return;
+        }
+        if (!RouteJoining::_isWholeId($siteID) || !in_array((int)$siteID, $mine, true)) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+    }
+    /**
+     * Sets the site of a session that a create makes (#3535). A body that
+     * names none gets the only site of a user who is limited to one, and a
+     * user limited to several or to none is refused. The catch-all is every
+     * site, so it is stored as none.
+     *
+     * @param object $Session the session with the body applied
+     * @param object $vars    the decoded request body
+     *
+     * @return void
+     */
+    private static function _setSessionSite($Session, $vars)
+    {
+        $posted = $vars->siteID ?? '';
+        if ('' === $posted) {
+            $site = MulticastSession::unnamedSite();
+            if (null !== $site) {
+                $Session->set('siteID', $site);
+            }
+        } elseif (SiteScope::sitesInUse()
+            && (int)$posted === SiteScope::catchAllID()
+        ) {
+            $Session->set('siteID', null);
+        }
+    }
+    /**
      * Refuses a value that is not a whole number. A check casts to int and
      * the column can round, so "5.9" would be judged as one id and stored as
      * another.
@@ -2988,6 +3100,11 @@ final class RouteEntityWrite extends FOGBase
             if ($key === (Route::SESSION_FIELDS[$classname] ?? null)) {
                 self::_assertSessionInScope($val);
             }
+            // Before the reference check, so another site and a missing one
+            // answer alike for a limited user (#3535).
+            if ('multicastsession' === $classname && 'siteID' === $key) {
+                self::_assertSessionSite($val);
+            }
             // After the scope check, so a hidden object and a missing one
             // answer alike for a bounded caller (#3392). '' stays "required".
             if ('' !== $val
@@ -3617,6 +3734,12 @@ final class RouteEntityWrite extends FOGBase
                         self::_assertCreateRequired($class, $classname, $classVars, $problems);
                     }
                     self::_assertTaskTypeOf($class, $classname);
+                    if ('multicastsession' === $classname) {
+                        self::_setSessionSite($class, $vars);
+                    }
+                    if (isset(Route::SESSION_FIELDS[$classname])) {
+                        self::_assertSessionAccepts($class, $classname);
+                    }
                     self::_assertCaptureAllowed($class, $classname, []);
                     self::_assertFirmwarePolicyOf($class, $classname, '');
                     self::_assertScheduledMulticastOneGroup($class, $classname);

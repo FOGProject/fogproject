@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Architecture;
@@ -2763,6 +2764,13 @@ class ImageManagement extends FOGPage
                 $shutdown
             )
         ];
+        $siteField = self::_sessionSiteField(
+            (string)filter_input(INPUT_POST, 'sessionsite')
+        );
+        if ('' !== $siteField) {
+            $fields[self::makeLabel($labelClass, 'sessionsite', _('Session Site'))]
+                = $siteField;
+        }
         self::$HookManager
             ->processEvent(
                 'IMAGE_MULTICAST_SESSION_FIELDS',
@@ -3401,7 +3409,92 @@ class ImageManagement extends FOGPage
             ->set('storagegroupID', $StorageGroup->get('id'))
             ->set('clients', -2)
             ->set('maxwait', $sessiontimeout)
-            ->set('shutdown', $sessionshutdown);
+            ->set('shutdown', $sessionshutdown)
+            ->set(
+                'siteID',
+                self::_sessionSite((string)filter_input(INPUT_POST, 'sessionsite'))
+            );
+    }
+    /**
+     * The site control of the create form (#3535), '' when there is none. A
+     * user limited to one site sees it as text, a user limited to several
+     * picks one of them, and any other user may also pick all sites.
+     *
+     * @param string $selected The value posted back.
+     *
+     * @return string
+     */
+    private static function _sessionSiteField(string $selected): string
+    {
+        if (!SiteScope::sitesInUse()) {
+            return '';
+        }
+        $names = MulticastSession::siteNames();
+        $mine = MulticastSession::limitedSites();
+        if (null !== $mine) {
+            $names = array_intersect_key($names, array_flip($mine));
+            if (count($names) < 2) {
+                return $names
+                    ? '<p class="form-control-plaintext" id="sessionsite">'
+                        . \Initiator::e((string)reset($names)) . '</p>'
+                    : '';
+            }
+        }
+        $options = sprintf(
+            '<option value="">%s</option>',
+            \Initiator::e(
+                null === $mine ? _('All sites') : _('Please select a site')
+            )
+        );
+        foreach ($names as $id => $name) {
+            $options .= sprintf(
+                '<option value="%d"%s>%s</option>',
+                $id,
+                (string)$id === $selected ? ' selected' : '',
+                \Initiator::e($name)
+            );
+        }
+        return sprintf(
+            '<select class="form-control sessionsite-input" id="sessionsite" '
+            . 'name="sessionsite"%s>%s</select>',
+            null === $mine ? '' : ' required',
+            $options
+        );
+    }
+    /**
+     * The site of the session the form creates (#3535). Null is all sites.
+     *
+     * @param string $posted The posted site.
+     *
+     * @throws \Exception When the user may not name that site.
+     *
+     * @return int|null
+     */
+    private static function _sessionSite(string $posted): ?int
+    {
+        if (!SiteScope::sitesInUse()) {
+            return null;
+        }
+        $mine = MulticastSession::writerSites();
+        $site = ctype_digit($posted) ? (int)$posted : 0;
+        if (null === $mine) {
+            if ('' === $posted || $site === SiteScope::catchAllID()) {
+                return null;
+            }
+            if (isset(MulticastSession::siteNames()[$site])) {
+                return $site;
+            }
+        } else {
+            // One site needs no choice: the form shows it as text. A user
+            // with no site, or several, is refused when none is posted.
+            if ('' === $posted || !$mine) {
+                return MulticastSession::unnamedSite();
+            }
+            if (in_array($site, $mine, true)) {
+                return $site;
+            }
+        }
+        throw new \Exception(_('Please select a valid site'));
     }
     /**
      * Cancels the selected/passed sessions.
@@ -3593,11 +3686,14 @@ class ImageManagement extends FOGPage
         }
         // The rule of sessionCancel(), for a user who may not see every host:
         // the session has a host that the user may see, and none that the
-        // user may not see. Both links are read, as Route::_sessionHostIDs()
-        // does: a canceled task keeps only the first.
+        // user may not see. A session of one of the user's sites also shows
+        // with no host, and a host in no site does not hide it (#3535,
+        // MulticastSession::ownSiteWhere()). Both links are read, as
+        // Route::_sessionHostIDs() does: a canceled task keeps only the first.
         $hostScope = Authorization::scopedObjectWhere('host', '`tasks`.`taskHostID`');
         if ($hostScope) {
             $seen = [];
+            $others = [];
             foreach ([
                 'SELECT 1 FROM `tasks`'
                 . ' WHERE `tasks`.`taskMulticastSessionID` = `multicastSessions`.`msID`',
@@ -3605,11 +3701,16 @@ class ImageManagement extends FOGPage
                 . ' INNER JOIN `tasks` ON `tasks`.`taskID` = `multicastSessionsAssoc`.`tID`'
                 . ' WHERE `multicastSessionsAssoc`.`msID` = `multicastSessions`.`msID`'
             ] as $link) {
-                $where .= " AND NOT EXISTS ($link AND `tasks`.`taskHostID` > 0"
+                $others[] = "NOT EXISTS ($link AND `tasks`.`taskHostID` > 0"
                     . " AND NOT ($hostScope))";
                 $seen[] = "EXISTS ($link AND ($hostScope))";
             }
-            $where .= ' AND (' . implode(' OR ', $seen) . ')';
+            $others = implode(' AND ', $others) . ' AND (' . implode(' OR ', $seen) . ')';
+            $own = MulticastSession::ownSiteWhere();
+            if (null !== $own) {
+                $others = "($others) OR $own";
+            }
+            $where .= " AND ($others)";
         }
 
         // The multicast sessions datatable renders the image link from

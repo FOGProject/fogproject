@@ -811,6 +811,14 @@ final class V2OpenAPI extends FOGBase
                     ImageIntegrity::PROBLEMS
                 );
             }
+            // #3535: who may set it, as in the v1 document.
+            if ('multicastsession' === $class && 'siteID' === $def['key']) {
+                $schema['description'] = 'The site of the session, null for all sites. Only a host of '
+                    . 'that site, or of no site, may join. A user who is limited to sites '
+                    . 'may name one of their own. Without it, a create takes their '
+                    . 'only site, and is refused (400) when they have several or '
+                    . 'none. A limited user never makes a session of all sites.';
+            }
             if (in_array($def['key'], $hidden, true)) {
                 $schema['x-fog-sensitive'] = 'masked';
                 $schema['description'] = 'The answer is null when the value is a secret.';

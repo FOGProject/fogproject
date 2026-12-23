@@ -891,6 +891,18 @@ class MulticastSession extends StubModel
         return true;
     }
     /**
+     * These scenarios have no sites (#3535).
+     *
+     * @param int $sessionID the session
+     * @param int $hostID    the host
+     *
+     * @return bool
+     */
+    public static function acceptsHost($sessionID, $hostID)
+    {
+        return true;
+    }
+    /**
      * The parent's window (#2892): open unless the scenario closes it.
      *
      * @return bool

@@ -2085,6 +2085,8 @@ class Group extends FOGController
                     // session standing, with its tasks, and the later groups get
                     // none. Capacity and the ports are checked above so that the
                     // failures that can be expected leave nothing behind.
+                    // The sites too (#3535): a failed read cancels nothing.
+                    $hostSites = MulticastSession::hostSites($hostids);
                     $hostids = $this->_cancelReplaced(
                         $hostids,
                         $TaskType->initIDs,
@@ -2140,7 +2142,8 @@ class Group extends FOGController
                                 HostImagingRate::predictSeconds(
                                     $bucketHosts,
                                     $imageBytes
-                                )
+                                ),
+                                MulticastSession::siteForHosts($bucketHosts, $hostSites)
                             );
                             $stat['sessions'][] = [
                                 'sessionID' => $made['sessionID'],

@@ -2258,6 +2258,23 @@ class Host extends FOGController
                         )
                     );
                     $assoc = true;
+                    // A session of another site does not take this host, and
+                    // no new session takes its place (#3535).
+                    $named = array_filter($MCSessions);
+                    $MCSessions = array_filter(
+                        $named,
+                        function ($session) {
+                            return MulticastSession::acceptsHost(
+                                (int)$session->id,
+                                (int)$this->get('id')
+                            );
+                        }
+                    );
+                    if ($named && !$MCSessions) {
+                        throw new \Exception(
+                            _('That session belongs to another site')
+                        );
+                    }
                 } else {
                     $MCSessions = Route::getList(
                         'multicastsession',
@@ -2388,7 +2405,13 @@ class Host extends FOGController
                                 : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
                             )
                             ->set('shutdown', (int)$shutdown)
-                            ->set('family', (int)$family);
+                            ->set('family', (int)$family)
+                            ->set(
+                                'siteID',
+                                MulticastSession::siteForHosts(
+                                    [(int)$this->get('id')]
+                                )
+                            );
                         if (!$Session->save()) {
                             $serverFault = true;
                             throw new \Exception(_('Failed to create multicast task'));

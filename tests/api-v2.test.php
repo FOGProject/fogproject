@@ -270,6 +270,14 @@ $pdo->exec("INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`) V
 $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`) VALUES '
     . "(9034, 'g', 1, 8, 1), (9035, 'h', 2, 8, 1)");
 $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (922, 9034), (922, 9035)');
+// A session of the caller's site shows with no host and with a host of no
+// site, and hides with a host of another site (#3535).
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (919, 'v2-other-site')");
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (902, 919)');
+$pdo->exec('INSERT INTO `multicastSessions` (`msID`, `msName`, `msNFSGroupID`, `msSiteID`) VALUES '
+    . "(924, 'own empty', 960, 901), (925, 'other empty', 960, 902), (926, 'own no site', 960, 901), (927, 'own moved', 960, 901)");
+$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskTypeID`, `taskStateID`, `taskMulticastSessionID`) VALUES '
+    . "(9036, 'i', 2, 8, 1, 926), (9037, 'j', 919, 8, 1, 927)");
 $pdo->exec('INSERT INTO `history` (`hID`, `hText`, `hUser`, `hTime`, `hSubjectType`, `hSubjectID`) VALUES '
     . "(9501, 'a', 'u', '2026-01-01 00:00:01', 'host', 1), (9502, 'b', 'u', '2026-01-01 00:00:02', 'host', 2),"
     . " (9503, 'c', 'u', '2026-01-01 00:00:03', 'site', 901), (9504, 'd', 'u', '2026-01-01 00:00:04', 'site', 902),"
@@ -279,7 +287,7 @@ $reader = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',site.view,site.edit,site.de
 foreach (
     [
         '/sites' => [[901], [902], 900],
-        '/multicast-sessions' => [[921, 922], [920, 923], 919],
+        '/multicast-sessions' => [[921, 922, 924, 926], [920, 923, 925, 927], 919],
         '/history-entries' => [[9501, 9503, 9505], [9502, 9504, 9506, 9507, 9508], 9500]
     ] as $path => $rows
 ) {
@@ -313,6 +321,18 @@ $t->check('a hidden site reads as a missing one', $missing === $call('GET', '/si
 $t->check('a hidden site takes no change', 404 === $call('PATCH', '/sites/902', ['name' => 'x'], $reader)['status']);
 $t->check('a hidden site is not deleted', 404 === $call('DELETE', '/sites/902', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `sites` WHERE `siteID` = 902'));
 $t->check('a mixed session is read-only', 404 === $call('DELETE', '/multicast-sessions/922', null, $reader)['status'] && 1 === (int)$one('SELECT COUNT(*) FROM `multicastSessions` WHERE `msID` = 922'));
+$status = [];
+foreach ([924, 926, 925, 927] as $id) {
+    $status[$id] = $call('DELETE', "/multicast-sessions/$id", null, $reader)['status'];
+}
+$t->check(
+    'a site caller deletes a session of the own site, and no other: ' . json_encode($status),
+    [924 => 204, 926 => 204, 925 => 404, 927 => 404] === $status
+);
+$pdo->exec('DELETE FROM `multicastSessions` WHERE `msID` IN (924, 925, 926, 927)');
+$pdo->exec('DELETE FROM `tasks` WHERE `taskID` IN (9036, 9037)');
+$pdo->exec('DELETE FROM `siteHostMembers` WHERE `shmHostID` = 919');
+$pdo->exec('DELETE FROM `hosts` WHERE `hostID` = 919');
 
 // ---- the key of the entity tags.
 $call('GET', '/hosts/1');

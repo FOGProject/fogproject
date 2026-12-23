@@ -418,5 +418,21 @@ foreach ($cases as $what => list($sessions, $method, $argument, $account, $joins
         $joins === $got && $refused === ('none' === $joins) && false === strpos($out, 'img=')
     );
 }
+// A session of another site does not take the host, so its image does not
+// refuse the name (#3535).
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (902, 'two')");
+foreach ([
+    'a name that only another site uses, created' => [[], 'sesscreate', 'lab', 'new lab 950 mine 1'],
+    'a name that another site uses too, chosen' => [[920 => ['lab', 950]], 'multijoin', 920, 920],
+] as $what => list($sessions, $method, $argument, $joins)) {
+    joinSessions($pdo, $sessions + [921 => ['lab', 951, 962]] + $over);
+    $pdo->exec('UPDATE `multicastSessions` SET `msState` = 5 WHERE `msID` = 930');
+    $pdo->exec('UPDATE `multicastSessions` SET `msSiteID` = 902 WHERE `msID` = 921');
+    list($got, $out) = $menu($method, $argument, 'limited');
+    $t->check(
+        "image scope, $what: " . json_encode($got) . ' [' . substr($out, -300) . ']',
+        $joins === $got && false === strpos($out, $refusal)
+    );
+}
 
 $t->finish();

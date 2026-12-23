@@ -44,7 +44,7 @@
             if (err) {
                 return;
             }
-            $('#sessionname, #sessioncount, #sessiontimeout, #image').val('');
+            $('#sessionname, #sessioncount, #sessiontimeout, #image, select#sessionsite').val('');
             // dropdownParent, or this re-init undoes the one
             // fog.common.js gave #image at page load. The select carries
             // fog-select2, so the shared loop already anchored its dropdown
