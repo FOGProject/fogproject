@@ -315,7 +315,10 @@ class FirmwareHold extends FOGBase
         $rows = self::$DB->query(
             'SELECT COUNT(*) AS `n` FROM `tasks` '
             . 'WHERE (`taskTypeID` IN (:fw, :dbx) '
-            . 'OR (`taskTypeID` = :deploy AND `taskFirmwareFirst` = \'1\')) '
+            . 'OR (`taskTypeID` IN (:deploy, :nosnapins) AND `taskFirmwareFirst` = \'1\') '
+            // A multicast host holds a slot only until it joins its session
+            // (#3147). The session is one stream, however many hosts it has.
+            . 'OR (`taskTypeID` = :multicast AND `taskFirmwareStage` = :running)) '
             . 'AND `taskStateID` = :state '
             . 'AND `taskID` <> :id AND `taskCheckIn` >= :cutoff'
             . ($waiting
@@ -328,6 +331,9 @@ class FirmwareHold extends FOGBase
                 ':fw' => self::TYPES[0],
                 ':dbx' => self::TYPES[1],
                 ':deploy' => FirmwareApproval::DEPLOY_TASK,
+                ':nosnapins' => FirmwareApproval::DEPLOY_NO_SNAPINS_TASK,
+                ':multicast' => FirmwareApproval::MULTICAST_TASK,
+                ':running' => FirmwareApproval::STAGE_RUNNING,
                 ':state' => (int)self::getProgressState(),
                 ':id' => $taskID,
                 ':cutoff' => $cutoff

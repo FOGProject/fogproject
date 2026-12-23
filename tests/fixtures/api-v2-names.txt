@@ -39,6 +39,7 @@ task.bootTime bootTime
 task.secretsServed secretsServed
 task.archiveGeneration archiveGeneration
 task.firmwareBySetting firmwareBySetting
+task.firmwareStage firmwareStage
 tasklog.id id
 tasklog.taskID taskId
 tasklog.stateID stateId

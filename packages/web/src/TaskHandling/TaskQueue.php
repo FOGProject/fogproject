@@ -230,6 +230,116 @@ class TaskQueue extends TaskingElement
         );
     }
     /**
+     * Takes the firmware step off a deploy that FOG_FIRMWARE_WITH_DEPLOY
+     * flagged (#3147). The reason goes to the task log with the save, so it
+     * is logged once.
+     *
+     * @param string $reason Why the deploy goes on without firmware updates.
+     *
+     * @return bool|null As Task::saveLive().
+     */
+    private function _dropFirmware(string $reason)
+    {
+        return $this->Task->saveLive(
+            ['firmwareFirst' => 0, 'firmwareBySetting' => 0],
+            function () use ($reason) {
+                TaskError::_logRow(
+                    $this->Task,
+                    TaskLog::TYPE_WARNING,
+                    sprintf(
+                        _('This deploy skips the firmware updates: %s'),
+                        $reason
+                    )
+                );
+            }
+        );
+    }
+    /**
+     * The session of a multicast task.
+     *
+     * @throws \Exception when it has none
+     *
+     * @return MulticastSession
+     */
+    private function _multicastSession(): MulticastSession
+    {
+        $Session = new MulticastSession(
+            self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'))
+        );
+        if (!$Session->isValid()) {
+            throw new \Exception(_('Invalid Multicast Session'));
+        }
+        return $Session;
+    }
+    /**
+     * The check-in for the firmware step of a multicast deploy (#3147).
+     *
+     * The host does not join its session here: it can take long, and it can
+     * reboot for a capsule. Session and join are untouched until the host
+     * checks in again without `fwstage`. The task goes in progress, because
+     * FirmwareCache and HostFirmware serve only such a task. The step never
+     * waits for the firmware window or limit: the session would not wait
+     * with it.
+     *
+     * @throws \Exception when the task ended or could not be saved
+     *
+     * @return string the answer for FOS
+     */
+    private function _firmwareStage(): string
+    {
+        $stage = (int)$this->Task->get('firmwareStage');
+        if (!FirmwareApproval::isFirmwareFirst($this->Task)
+            || FirmwareApproval::STAGE_JOINED === $stage
+        ) {
+            return '##@GO nofirmware';
+        }
+        $answer = '##@GO';
+        $saved = null;
+        $Session = $this->_multicastSession();
+        if (FirmwareApproval::STAGE_RUNNING !== $stage
+            && !$Session->takesHosts()
+        ) {
+            // The host is too late already, so it updates nothing. The stage
+            // makes the check-in that follows fail the task with the reason.
+            // Without the flag, a lost answer is given again.
+            $answer = '##@GO nofirmware';
+            $saved = $this->Task->saveLive([
+                'stateID' => self::getProgressState(),
+                'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
+                'firmwareFirst' => 0,
+                'firmwareBySetting' => 0,
+                'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+            ]);
+        } elseif (FirmwareApproval::STAGE_RUNNING !== $stage) {
+            // A host back from a capsule reboot is never held.
+            try {
+                FirmwareHold::assertMayStart($this->Task);
+            } catch (\Exception $e) {
+                if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)) {
+                    throw $e;
+                }
+                $answer = '##@GO nofirmware';
+                $saved = $this->_dropFirmware(
+                    substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
+                );
+            }
+        }
+        if ('##@GO' === $answer) {
+            $saved = $this->Task->saveLive([
+                'stateID' => self::getProgressState(),
+                'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
+                'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+            ]);
+        }
+        if (false === $saved) {
+            throw $this->_taskEnded();
+        }
+        if (!$saved) {
+            throw new \Exception(_('Failed to update Task'));
+        }
+        return $answer;
+    }
+    /**
      * Handles task checkin
      *
      * @throws Exception
@@ -251,6 +361,13 @@ class TaskQueue extends TaskingElement
                     ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
                 }
             }
+            // A multicast host updates its firmware before it joins (#3147).
+            if ('1' === (string)self::requestParam('fwstage')
+                && $this->Task->isMulticast()
+            ) {
+                echo $this->_firmwareStage();
+                return;
+            }
             /*
              * Read before taskCheckIn() moves it. A multicast task whose
              * state has already left the literal queued state has been
@@ -261,15 +378,22 @@ class TaskQueue extends TaskingElement
              * question being asked here.
              */
             $priorState = (int)$this->Task->get('stateID');
+            // The firmware step moved the state too, and the host has not
+            // joined (#3147).
+            $fromFirmware = FirmwareApproval::STAGE_RUNNING === (int)$this->Task->get('firmwareStage');
             $MulticastSession = null;
             if ($this->imagingTask && $this->Task->isMulticast()) {
-                $msID = self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'));
-                $MulticastSession = new MulticastSession($msID);
-                if (!$MulticastSession->isValid()) {
-                    throw new \Exception(_('Invalid Multicast Session'));
-                }
+                $MulticastSession = $this->_multicastSession();
                 $sessionImage = $MulticastSession->getImage();
                 ImagingEngine::assertAllowed($sessionImage, true, $runner);
+                // The session went on without this host. FOS stops on this
+                // answer before it writes the disk, and reports it, so the
+                // task fails with the reason (#3147).
+                if ($fromFirmware && !$MulticastSession->takesHosts()) {
+                    throw new \Exception(
+                        '##@FAIL ' . _('The multicast session started before this computer joined it. The disk is not changed. Start a new deploy for this computer.')
+                    );
+                }
                 // A session a site node sends (#2892): that node serves the
                 // task, so it is the node the task records and the policy
                 // check below reads.
@@ -320,12 +444,16 @@ class TaskQueue extends TaskingElement
                  * A host of a stream that has ended is not a rejoin of the
                  * stream that another host has asked for since. It gets in
                  * until that one transfers.
+                 *
+                 * A host that comes from its firmware step has not joined
+                 * yet (#3147).
                  */
                 $begun = [
                     (int)self::getCheckedInState(),
                     (int)self::getProgressState()
                 ];
-                if (in_array($priorState, $begun, true)
+                if (!$fromFirmware
+                    && in_array($priorState, $begun, true)
                     && (int)$MulticastSession->get('clients') > 0
                     && !($MulticastSession->isFromEarlierStream($this->Task)
                     && !$MulticastSession->isTransferring())
@@ -341,8 +469,10 @@ class TaskQueue extends TaskingElement
             // The firmware hold (#2457). After taskCheckIn(), so a held task
             // stays checked in, as a queued imaging task does. A task that
             // was already in progress (a host that rebooted mid-flash) is
-            // never held. The hold delays a start; it stops nothing.
-            if (FirmwareHold::appliesTo($this->Task)
+            // never held. The hold delays a start; it stops nothing. A
+            // multicast task asked in _firmwareStage().
+            if (null === $MulticastSession
+                && FirmwareHold::appliesTo($this->Task)
                 && $priorState !== (int)self::getProgressState()
             ) {
                 try {
@@ -357,19 +487,8 @@ class TaskQueue extends TaskingElement
                     ) {
                         throw $e;
                     }
-                    $dropped = $this->Task->saveLive(
-                        ['firmwareFirst' => 0, 'firmwareBySetting' => 0],
-                        // With the save, so the reason is logged once.
-                        function () use ($e) {
-                            TaskError::_logRow(
-                                $this->Task,
-                                TaskLog::TYPE_WARNING,
-                                sprintf(
-                                    _('This deploy skips the firmware updates: %s'),
-                                    substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
-                                )
-                            );
-                        }
+                    $dropped = $this->_dropFirmware(
+                        substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
                     );
                     if (false === $dropped) {
                         throw $this->_taskEnded();
@@ -530,6 +649,18 @@ class TaskQueue extends TaskingElement
                 'subjectLabel' => BootToken::label($this->Task, self::$Host),
                 'renderable' => 1
             ]);
+            if ($fromFirmware) {
+                $fields['firmwareStage'] = FirmwareApproval::STAGE_JOINED;
+            } elseif ($MulticastSession
+                && FirmwareApproval::isFirmwareFirst($this->Task)
+                && FirmwareApproval::STAGE_JOINED !== (int)$this->Task->get('firmwareStage')
+            ) {
+                // An older FOS does not know the step. A newer one gives up
+                // after ten tries.
+                $this->_dropFirmware(
+                    _('this computer did not start them before it joined the session. Its FOS version is too old for this, or its firmware check-in failed')
+                );
+            }
             $fields['stateID'] = self::getProgressState();
             $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
             // In the transaction of the task, whose row a cancel must take

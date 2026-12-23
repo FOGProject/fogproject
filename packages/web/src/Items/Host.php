@@ -2477,8 +2477,9 @@ class Host extends FOGController
                 // #2419: the boot line carries diskselect=1 for mode 1, and
                 // diskselect=multi for mode 2 (#2640).
                 $Task->set('diskselect', $diskSelectMode);
-                // #2457: only a type 1 Deploy keeps the flag. #3147: the
-                // global setting can add it.
+                // #2457: only a type 1 Deploy keeps a person's flag. #3147:
+                // the global setting can add it, also to an archived
+                // generation.
                 foreach (FirmwareApproval::flagsFor(
                     (bool)$firmwareFirst,
                     (int)$TaskType->id,
