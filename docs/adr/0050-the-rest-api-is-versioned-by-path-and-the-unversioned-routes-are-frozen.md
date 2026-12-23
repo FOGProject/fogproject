@@ -142,9 +142,11 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
 
 ### Classes that v1 serves by fixed routes
 
-Webhooks and image generations have a model and a table, but v1 has no generic
-routes for them. v2 gives them the generic list, read and document from the
-same field table as every other class. A **service class** is in
+Webhooks, image generations, boot PINs, agent tokens and agent enrollments have
+a model and a table, but v1 has no generic routes for them. v2 describes them
+from the same field table as every other class, and gives each one only the
+operations it needs: a boot PIN has no list and no read, and an agent token and
+an agent enrollment have a list but no read of one. A **service class** is in
 `V2Routes::SERVICES`, with the v1 route name of each operation, so its
 permission is the v1 permission. Its writes go through the service v1 uses.
 They do not go through the generic edit.
