@@ -13,6 +13,7 @@
 
 namespace FOG\Managers;
 
+use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
@@ -21,6 +22,7 @@ use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
+use FOG\TaskHandling\BootToken;
 use FOG\Webhook\Outbox;
 
 /**
@@ -259,12 +261,61 @@ class TaskManager extends FOGManagerController
      */
     public function cancelTaskRows($taskIDs, &$fileHosts = null)
     {
-        return $this->_endTaskRows(
+        // Not the caller's null: _endTaskRows() would then refresh the U-Boot
+        // files, and a TFTP host that does not answer can end the request
+        // before the audit rows are written.
+        $hostIDs = [];
+        $canceled = [];
+        $done = $this->_endTaskRows(
             $taskIDs,
             (int)self::getCancelledState(),
             Outbox::TASK_CANCELED,
-            $fileHosts
+            $hostIDs,
+            $canceled
         );
+        $this->auditCancel($canceled);
+        if (is_array($fileHosts)) {
+            $fileHosts = self::fastmerge($fileHosts, $hostIDs);
+        } else {
+            UbootTftpSync::removeMany($hostIDs);
+        }
+        return $done;
+    }
+    /**
+     * Writes the audit row of each task that a cancel ended (#3465).
+     *
+     * One batched INSERT for all of them. Pass only the tasks this request
+     * moved: a task that had already ended gets no row.
+     *
+     * @param array $taskIDs The tasks.
+     *
+     * @return void
+     */
+    public function auditCancel($taskIDs)
+    {
+        $taskIDs = self::positiveIntIds($taskIDs);
+        if (count($taskIDs) < 1) {
+            return;
+        }
+        $rows = self::$DB->query(
+            'SELECT `taskID`, `taskHostID`, `taskMAC`, `hostName` FROM `tasks`'
+            . ' LEFT OUTER JOIN `hosts` ON `hostID` = `taskHostID`'
+            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
+            . ' ORDER BY `taskID`'
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $audit = [];
+        foreach ((array)$rows as $row) {
+            $audit[] = [
+                'type' => 'task.cancel',
+                'subjectType' => 'task',
+                'subjectID' => (int)$row['taskID'],
+                'subjectLabel' => (int)$row['taskHostID'] > 0
+                    ? (string)$row['hostName']
+                    : BootToken::hostlessLabel((string)$row['taskMAC']),
+                'renderable' => 1
+            ];
+        }
+        Audit::recordMany($audit);
     }
     /**
      * Completes the task rows themselves, with what a completed task owes.

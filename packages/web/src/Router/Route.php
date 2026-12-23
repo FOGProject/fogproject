@@ -62,6 +62,7 @@ use FOG\Items\Setting;
 use FOG\Items\Site;
 use FOG\Items\Snapin;
 use FOG\Items\SnapinJob;
+use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
@@ -13518,6 +13519,7 @@ class Route extends FOGBase
                     self::_assertTaskTypeOf($class, $classname);
                     $policyBefore = self::_firmwarePolicyBefore($class, $classname);
                     $captureBefore = self::_captureKey($class, $classname);
+                    $stateBefore = self::_editState($class);
                     self::_applyEditFields($class, $classname, $classVars, $vars);
                     self::_assertTaskTypeOf($class, $classname);
                     self::_assertCaptureAllowed($class, $classname, $captureBefore);
@@ -13561,7 +13563,7 @@ class Route extends FOGBase
                     self::_assertPrinterType($class);
                     // Store the data and recreate.
                     // If failed present so.
-                    if (self::_saveEdited($class, $endedTasks)) {
+                    if (self::_saveEdited($class, $endedTasks, $stateBefore)) {
                         // An object that does not read back answers 404 below, so it
                         // is checked before the COMMIT.
                         self::_requireFound(new $class($id));
@@ -13588,53 +13590,108 @@ class Route extends FOGBase
         }
     }
     /**
+     * The table and columns that hold the state of a task, a snapin task or
+     * a snapin job: a run that ends once.
+     *
+     * @param object $class The edited object.
+     *
+     * @return array|null Table, id column and state column; null for others.
+     */
+    private static function _stateColumns($class)
+    {
+        if ($class instanceof Task) {
+            return ['tasks', 'taskID', 'taskStateID'];
+        }
+        if ($class instanceof SnapinTask) {
+            return ['snapinTasks', 'stID', 'stState'];
+        }
+        if ($class instanceof SnapinJob) {
+            return ['snapinJobs', 'sjID', 'sjStateID'];
+        }
+        return null;
+    }
+    /**
+     * The state of an object before an edit applies its fields.
+     *
+     * @param object $class The loaded object.
+     *
+     * @return int The state id, or 0 for a class that _stateColumns() skips.
+     */
+    private static function _editState($class)
+    {
+        return null === self::_stateColumns($class)
+            ? 0
+            : (int)$class->get('stateID');
+    }
+    /**
      * Saves the object of an edit. A task the edit moves to Complete,
      * Canceled or Failed also gets its webhook event, in the transaction of
      * the save (ADR 0051 section 6, #3409).
      *
+     * A task, a snapin task or a snapin job that has ended does not change
+     * its state: 409 (#3448). The same state, or no state, is not a change.
+     *
      * Only the task row is written, as before: its snapin job and its
      * multicast session are not touched. The cancel route does that.
      *
-     * @param object $class      The edited object.
-     * @param array  $endedTasks Takes the host id of each task that moved,
-     *                           by task id, for _finishEndedTasks().
+     * @param object $class       The edited object.
+     * @param array  $endedTasks  Takes the host id of each task that moved,
+     *                            by task id, for _finishEndedTasks().
+     * @param int    $stateBefore The _editState() before the edit's fields.
      *
      * @throws DuplicateKey when a unique value is taken, as save() does
      *
      * @return bool Whether the object was saved.
      */
-    private static function _saveEdited($class, array &$endedTasks)
+    private static function _saveEdited($class, array &$endedTasks, $stateBefore)
     {
+        $columns = self::_stateColumns($class);
+        $stateID = self::_editState($class);
+        // save() writes only the fields that changed, so the stored state
+        // is not touched here.
+        if (null === $columns || $stateID === $stateBefore) {
+            return (bool)$class->save();
+        }
         $wires = [
             (int)self::getCompleteState() => Outbox::TASK_COMPLETED,
             (int)self::getCancelledState() => Outbox::TASK_CANCELED,
             (int)self::getFailedState() => Outbox::TASK_FAILED
         ];
-        $stateID = $class instanceof Task ? (int)$class->get('stateID') : 0;
-        if (!isset($wires[$stateID])) {
-            return (bool)$class->save();
-        }
+        $wire = $class instanceof Task ? ($wires[$stateID] ?? null) : null;
         $moved = false;
         $save = static function () use ($class) {
             return (bool)$class->save();
         };
         try {
             $saved = self::$DB->transaction(
-                static function () use ($class, $wires, $stateID, $save, &$moved) {
+                static function () use ($class, $columns, $wire, $stateID, $save, &$moved) {
                     // The stored state, locked: another process can have
                     // ended the task since the edit loaded it.
+                    list($table, $idColumn, $stateColumn) = $columns;
                     $rows = self::$DB->query(
-                        'SELECT `taskStateID` FROM `tasks`'
-                        . ' WHERE `taskID` = :id FOR UPDATE',
+                        "SELECT `$stateColumn` FROM `$table`"
+                        . " WHERE `$idColumn` = :id FOR UPDATE",
                         [],
                         [':id' => (int)$class->get('id')]
                     )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-                    $stored = array_column((array)$rows, 'taskStateID');
+                    $stored = array_column((array)$rows, $stateColumn);
                     if ($stateID === (int)($stored[0] ?? 0)) {
                         return $save();
                     }
+                    if (isset($stored[0])
+                        && !in_array((int)$stored[0], array_map('intval', self::getLiveStates()), true)
+                    ) {
+                        // Ends the request, which rolls back the edit.
+                        self::setErrorMessage(
+                            _('It has ended, so its state cannot change. Create a new task instead.'),
+                            HTTPResponseCodes::HTTP_CONFLICT
+                        );
+                    }
+                    if (null === $wire) {
+                        return $save();
+                    }
                     $moved = true;
-                    return Outbox::transition($class, $wires[$stateID], $save);
+                    return Outbox::transition($class, $wire, $save);
                 }
             );
         } catch (\PDOException $e) {
@@ -20485,6 +20542,7 @@ class Route extends FOGBase
                         self::_assertEditName($c, $classname, $vars);
                         self::_assertTaskTypeOf($c, $classname);
                         $policyBefore = self::_firmwarePolicyBefore($c, $classname);
+                        $stateBefore = self::_editState($c);
                         self::_applyEditFields(
                             $c,
                             $classname,
@@ -20500,7 +20558,7 @@ class Route extends FOGBase
                         );
                         // Store the data and recreate.
                         // If failed present so.
-                        if (!self::_saveEdited($c, $endedTasks)) {
+                        if (!self::_saveEdited($c, $endedTasks, $stateBefore)) {
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }

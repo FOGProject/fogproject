@@ -18,6 +18,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\SnapinJob;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
+use FOG\Webhook\Outbox;
 
 /**
  * Snapin Task Manager mass management class
@@ -31,7 +32,103 @@ use FOG\Router\Route;
 class SnapinTaskManager extends FOGManagerController
 {
     /**
+     * Runs $save while a snapin run is locked and live (#3447).
+     *
+     * For a write that a client's request makes: it must not bring back what
+     * a cancel ended after the request loaded it. The rows are read under a
+     * row lock, in the transaction of $save. The host task is first, because
+     * a cancel ends it first. An id of 0 is a row that is not part of the run.
+     *
+     * The transaction can run more than once (PDODB::retryTransaction()), so
+     * $save loads each object again before it sets a field, and it may only
+     * write to the database.
+     *
+     * @param int      $snapinTaskID The snapin task.
+     * @param int      $jobID        Its snapin job.
+     * @param int      $taskID       The host task that runs the job.
+     * @param callable $save         Does the saves; returns true when they worked.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return bool|null True when $save worked, false when a row had already
+     *                   ended, null when the write failed.
+     */
+    public function whileLive($snapinTaskID, $jobID, $taskID, callable $save)
+    {
+        $live = implode(',', self::getLiveStates());
+        $run = static function () use ($snapinTaskID, $jobID, $taskID, $save, $live) {
+            if ($taskID > 0
+                && count((new TaskManager())->lockLive($taskID)) < 1
+            ) {
+                return false;
+            }
+            $locks = [
+                'SELECT `sjID` FROM `snapinJobs` WHERE `sjID` = :id'
+                . " AND `sjStateID` IN ($live) FOR UPDATE" => (int)$jobID,
+                'SELECT `stID` FROM `snapinTasks` WHERE `stID` = :id'
+                . " AND `stState` IN ($live) FOR UPDATE" => (int)$snapinTaskID
+            ];
+            foreach ($locks as $sql => $id) {
+                if ($id < 1) {
+                    continue;
+                }
+                $rows = self::$DB->query($sql, [], [':id' => $id])
+                    ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                    ->get();
+                if (count((array)$rows) < 1) {
+                    return false;
+                }
+            }
+            if (!$save()) {
+                // Thrown, so that nothing of this run is committed.
+                throw new \PDOException('the save was refused');
+            }
+            return true;
+        };
+        try {
+            return self::$DB->retryTransaction($run);
+        } catch (\PDOException $e) {
+            Outbox::notSaved(
+                $e,
+                sprintf(
+                    'Snapin job %d, snapin task %d was not saved',
+                    (int)$jobID,
+                    (int)$snapinTaskID
+                )
+            );
+            return null;
+        }
+    }
+    /**
+     * Ends a snapin job, unless it has already ended (#3447).
+     *
+     * @param SnapinJob $SnapinJob The job. It holds the stored state after.
+     * @param int       $stateID   The end state.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return bool|null As for whileLive().
+     */
+    public function endJob(SnapinJob $SnapinJob, $stateID)
+    {
+        $ended = $this->whileLive(
+            0,
+            (int)$SnapinJob->get('id'),
+            0,
+            static function () use ($SnapinJob, $stateID) {
+                $SnapinJob->load();
+                return (bool)$SnapinJob->set('stateID', $stateID)->save();
+            }
+        );
+        if (false === $ended) {
+            $SnapinJob->load();
+        }
+        return $ended;
+    }
+    /**
      * Cancels the passed tasks
+     *
+     * A snapin task or a job that had already ended keeps its state (#3447).
      *
      * @param mixed $snapintaskids the ids to cancel
      *
@@ -68,7 +165,7 @@ class SnapinTaskManager extends FOGManagerController
          * Update our entry to be canceled
          */
         $this->update(
-            $findWhere,
+            $findWhere + ['stateID' => $queuedStates],
             '',
             [
                 'stateID' => $canceled,
@@ -124,7 +221,10 @@ class SnapinTaskManager extends FOGManagerController
         if (count($snapinJobIDs ?: []) > 0) {
             $saved = (new SnapinJobManager())
                 ->update(
-                    ['id' => (array)$snapinJobIDs],
+                    [
+                        'id' => (array)$snapinJobIDs,
+                        'stateID' => $queuedStates
+                    ],
                     '',
                     ['stateID' => $canceled]
                 );

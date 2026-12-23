@@ -132,6 +132,7 @@ class SnapinClient extends FOGClient
                 'error' => 'ns'
             ];
         }
+        $SnapinTaskManager = new SnapinTaskManager();
         $STaskCount = Route::getCount(
             'snapintask',
             [
@@ -156,25 +157,42 @@ class SnapinClient extends FOGClient
                 }
                 $Task->set('stateID', self::getCompleteState());
             }
-            $SnapinJob->set('stateID', self::getCompleteState())->save();
-            self::$EventManager->notify(
-                'HOST_SNAPIN_COMPLETE',
-                [
-                    'Host' => &self::$Host,
-                    'HostName' => &$HostName
-                ]
-            );
+            // A job that a cancel ended first is not announced as complete.
+            if (false !== $SnapinTaskManager->endJob($SnapinJob, self::getCompleteState())) {
+                self::$EventManager->notify(
+                    'HOST_SNAPIN_COMPLETE',
+                    [
+                        'Host' => &self::$Host,
+                        'HostName' => &$HostName
+                    ]
+                );
+            }
             UbootTftpSync::removeMany($fileHosts);
             return ['error' => 'ns'];
         }
         $date = self::niceDate()->format('Y-m-d H:i:s');
-        if ($Task->isValid()) {
-            $Task
-                ->set('stateID', self::getCheckedInState())
-                ->set('checkInTime', $date)
-                ->save();
+        $jobID = (int)$SnapinJob->get('id');
+        $taskID = $Task->isValid() ? (int)$Task->get('id') : 0;
+        // A run that a cancel ended since the load above stays ended, and the
+        // client has nothing to run (#3447).
+        $live = $SnapinTaskManager->whileLive(
+            0,
+            $jobID,
+            $taskID,
+            static function () use ($Task, $taskID, $SnapinJob, $date) {
+                $state = self::getCheckedInState();
+                if ($taskID > 0
+                    && true !== $Task->saveLive(['stateID' => $state, 'checkInTime' => $date])
+                ) {
+                    return false;
+                }
+                $SnapinJob->load();
+                return (bool)$SnapinJob->set('stateID', $state)->save();
+            }
+        );
+        if (false === $live) {
+            return ['error' => 'ns'];
         }
-        $SnapinJob->set('stateID', self::getCheckedInState())->save();
         global $sub;
         if ($sub === 'requestClientInfo'
             || basename(self::$scriptname) === 'snapins.checkin.php'
@@ -208,14 +226,14 @@ class SnapinClient extends FOGClient
                     'sequence'
                 );
                 if (count($SnapinTasks) < 1) {
-                    $SnapinJob
-                        ->set('stateID', self::getCancelledState())
-                        ->save();
-                    return ['error' => _('No valid tasks found')];
+                    // There was one at the count above: a cancel ended it,
+                    // and ends the job.
+                    return ['error' => 'ns'];
                 }
                 $dispatchSequentially = (bool)$SnapinJob->get('abortOnFail');
                 $info = [];
                 $info['snapins'] = [];
+                $ended = false;
                 foreach ($SnapinTasks as &$SnapinTaskData) {
                     $SnapinTask = new SnapinTask($SnapinTaskData->id);
                     if (!$SnapinTask->isValid()) {
@@ -293,10 +311,22 @@ class SnapinClient extends FOGClient
                         $file
                     );
                     $hash = $Snapin->get('hash');
-                    $SnapinTask
-                        ->set('checkin', $date)
-                        ->set('stateID', self::getCheckedInState())
-                        ->save();
+                    // Canceled since the list was read: not sent (#3447).
+                    if (false === $SnapinTaskManager->whileLive(
+                        (int)$SnapinTask->get('id'),
+                        $jobID,
+                        $taskID,
+                        static function () use ($SnapinTask, $date) {
+                            $SnapinTask->load();
+                            return (bool)$SnapinTask
+                                ->set('checkin', $date)
+                                ->set('stateID', self::getCheckedInState())
+                                ->save();
+                        }
+                    )) {
+                        $ended = true;
+                        continue;
+                    }
                     $action = '';
                     if ($Snapin->get('shutdown')) {
                         $action = 'shutdown';
@@ -328,9 +358,10 @@ class SnapinClient extends FOGClient
                     }
                 }
                 if (count($info['snapins']) < 1) {
-                    $SnapinJob
-                        ->set('stateID', self::getCancelledState())
-                        ->save();
+                    if ($ended) {
+                        return ['error' => 'ns'];
+                    }
+                    $SnapinTaskManager->endJob($SnapinJob, self::getCancelledState());
                     return ['error' => _('No valid tasks found')];
                 }
                 return $info;
@@ -419,7 +450,21 @@ class SnapinClient extends FOGClient
         // The state changes -- task complete, abort-on-fail cancellation,
         // job and host task closed -- are the same for fog-agent and live
         // in one place, so the two clients cannot drift.
-        Snapins::close(self::$Host, $SnapinTask, $exitcode, (string)$exitdesc);
+        try {
+            Snapins::close(self::$Host, $SnapinTask, $exitcode, (string)$exitdesc);
+        } catch (\RuntimeException $e) {
+            // Ended since the check above: the same answer.
+            if (409 !== $e->getCode()) {
+                throw $e;
+            }
+            throw new \Exception(
+                sprintf(
+                    '%s: %s',
+                    '#!er',
+                    _('Invalid Snapin Tasking')
+                )
+            );
+        }
     }
 
     /**

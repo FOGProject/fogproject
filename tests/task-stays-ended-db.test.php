@@ -1,0 +1,424 @@
+<?php
+/**
+ * A late check-in or a late move changes nothing that has ended (#3447).
+ *
+ * A snapin check-in loaded the snapin task, its job and its task, and then
+ * saved them, with no second read of the stored state. A cancel that came
+ * between the two was lost. Here a second connection cancels the run after
+ * the request loaded it, and the request goes on:
+ *
+ *   - the fetch of a payload marks nothing, and sends no file (404);
+ *   - a result (complete, retry or reboot) answers 409, and all stays canceled;
+ *   - the check-in of the legacy client answers `ns`, as for no snapin to run,
+ *     also when the cancel comes while it builds the list;
+ *   - a cancel leaves the snapins that already ran as they are;
+ *   - the capture whose upload cannot be moved goes back only while the row
+ *     still holds the Complete of that request.
+ *
+ * Each has its control: a live run is still written.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
+ * The database is fog_staysended_<pid>, one per run (#2532).
+ *
+ * Usage: FOG_TEST_DSN='mysql:host=127.0.0.1;port=3306' php tests/task-stays-ended-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP task stays ended: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require __DIR__ . '/lib/software-snapin-fixture.php';
+require __DIR__ . '/lib/no-rand-wait.php';
+
+use FOG\Agent\Snapins;
+use FOG\Client\SnapinClient;
+use FOG\Items\Host;
+use FOG\Items\Image;
+use FOG\Items\SnapinTask;
+use FOG\Items\StorageNode;
+use FOG\Items\Task;
+use FOG\Managers\SnapinTaskManager;
+
+FogTestHarness::boot('task-stays-ended');
+FogTestHarness::fakeDb();
+error_reporting(E_ALL & ~E_DEPRECATED & ~E_WARNING & ~E_NOTICE);
+
+/**
+ * A connection that refuses the caller, after the second process had its turn.
+ */
+class StaysEndedLink
+{
+    /** @var callable|null what the second process does */
+    public $rival;
+
+    /** @var bool what connect() answers */
+    public $answer = false;
+
+    public function connect()
+    {
+        if (null !== $this->rival) {
+            ($this->rival)();
+        }
+        return $this->answer;
+    }
+
+    public function __call($name, $arguments)
+    {
+        return false;
+    }
+}
+
+/**
+ * A hook manager that lets the second process in while the list is built.
+ */
+class StaysEndedHooks extends \FOG\Base\HookManager
+{
+    /** @var callable|null what the second process does, once */
+    public $rival;
+
+    public function processEvent($event, $arguments = [])
+    {
+        if ('SNAPIN_NODE' === $event && null !== $this->rival) {
+            $rival = $this->rival;
+            $this->rival = null;
+            $rival();
+        }
+    }
+}
+
+/**
+ * The ftp:// file of a snapin.
+ */
+class StaysEndedFtp
+{
+    /** @var resource|null */
+    public $context;
+
+    /** @var bool */
+    private $_read = false;
+
+    public function stream_open($path, $mode, $options, &$opened)
+    {
+        return true;
+    }
+
+    public function stream_read($count)
+    {
+        $out = $this->_read ? '' : 'PAYLOAD';
+        $this->_read = true;
+        return $out;
+    }
+
+    public function stream_eof()
+    {
+        return $this->_read;
+    }
+
+    public function stream_stat()
+    {
+        return [];
+    }
+
+    public function stream_close()
+    {
+    }
+}
+
+// The storage node always answers.
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
+    public function isAvailable($urls)
+    {
+        return [true];
+    }
+});
+
+$cancelRun = static function (\PDO $pdo, $hostID) {
+    $pdo->exec("UPDATE tasks SET taskStateID = 5 WHERE taskHostID = $hostID AND taskStateID IN (0, 1, 2, 3)");
+    $pdo->exec(
+        'UPDATE snapinTasks SET stState = 5 WHERE stState IN (0, 1, 2, 3)'
+        . " AND stJobID IN (SELECT sjID FROM snapinJobs WHERE sjHostID = $hostID)"
+    );
+    $pdo->exec("UPDATE snapinJobs SET sjStateID = 5 WHERE sjHostID = $hostID AND sjStateID IN (0, 1, 2, 3)");
+};
+
+// The agent's fetch, in its own process, because a sent file ends the request.
+if ('--fetch' === ($argv[1] ?? '')) {
+    list(, , $hostID, $race) = $argv;
+    $pdo = directoryTestPdo();
+    $pdo->setAttribute(\PDO::ATTR_EMULATE_PREPARES, false);
+    $pdo->exec("SET SESSION sql_mode=''");
+    directoryTestBindPdodb($pdo);
+    $link = new StaysEndedLink();
+    $link->answer = true;
+    if ('race' === $race) {
+        $link->rival = static function () use ($cancelRun, $hostID) {
+            $cancelRun(directoryTestPdo(), (int)$hostID);
+        };
+    }
+    FogTestHarness::setStatic('FOGBase', 'FOGFTP', $link);
+    stream_wrapper_unregister('ftp');
+    stream_wrapper_register('ftp', 'StaysEndedFtp');
+    try {
+        Snapins::payload(new Host((int)$hostID), (int)$hostID * 10);
+    } catch (\RuntimeException $e) {
+        echo 'refused ' . $e->getCode();
+    }
+    exit(0);
+}
+
+list(, $pdo, $db) = swSnapinFixture('staysended');
+directoryTestBindPdodb($pdo);
+$other = directoryTestPdo();
+$other->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
+$other->exec("SET SESSION sql_mode='', innodb_lock_wait_timeout = 5");
+$hooks = new StaysEndedHooks();
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+$ssh = new StaysEndedLink();
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+
+$t = new FogChecks();
+
+foreach ([1 => 'Queued', 2 => 'Checked In', 3 => 'In-Progress', 4 => 'Complete',
+    5 => 'Canceled', 6 => 'Failed'] as $id => $label) {
+    $other->exec("INSERT INTO taskStates (tsID, tsName) VALUES ($id, '$label')");
+}
+$other->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
+$other->exec(
+    'INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmIsMasterNode, ngmGroupID,'
+    . ' ngmRootPath, ngmFTPPath, ngmSnapinPath, ngmIsEnabled, ngmHostname, ngmUser, ngmPass)'
+    . " VALUES (1, 'node', '1', 1, '/images', '/images', '/snapins', '1', '127.0.0.1', 'u', 'p')"
+);
+foreach ([5, 6] as $id) {
+    $other->exec(
+        'INSERT INTO snapins (sID, sName, sFilePath, sEnabled, sReturnCodes)'
+        . " VALUES ($id, 'probe$id', 'p$id.zip', 1, '1618=retry\n3010=reboot_rerun')"
+    );
+    $other->exec("INSERT INTO snapinGroupAssoc (sgaSnapinID, sgaStorageGroupID, sgaPrimary) VALUES ($id, 1, 1)");
+}
+
+$hosts = 0;
+/**
+ * A host with a queued snapin task: job <id>, snapin tasks <id>0 and <id>1.
+ */
+$run = static function () use ($other, &$hosts) {
+    $id = ++$hosts;
+    $other->exec("INSERT INTO hosts (hostID, hostName) VALUES ($id, 'h$id')");
+    $other->exec(
+        'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskHostID, taskMAC)'
+        . " VALUES ($id, 'snapins', 1, 12, $id, 'aa:bb:cc:dd:ee:ff')"
+    );
+    $other->exec("INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES ($id, $id, 1)");
+    $other->exec(
+        'INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID, stSequence)'
+        . " VALUES ({$id}0, $id, 1, 5, 1), ({$id}1, $id, 1, 6, 2)"
+    );
+    return $id;
+};
+// [task, job, first snapin task, second snapin task]
+$states = static function ($id) use ($other) {
+    return array_map('intval', $other->query(
+        "SELECT (SELECT taskStateID FROM tasks WHERE taskID = $id),"
+        . " (SELECT sjStateID FROM snapinJobs WHERE sjID = $id),"
+        . " (SELECT stState FROM snapinTasks WHERE stID = {$id}0),"
+        . " (SELECT stState FROM snapinTasks WHERE stID = {$id}1)"
+    )->fetch(\PDO::FETCH_NUM));
+};
+// A request that has loaded the task and the job of the host.
+$loaded = static function ($id) {
+    $Host = new Host($id);
+    $Host->get('task')->get('stateID');
+    $Host->get('snapinjob')->get('stateID');
+    return $Host;
+};
+
+// ----------------------------------------------------------- fog-agent: fetch
+
+$fetch = static function ($id, $race) {
+    $proc = proc_open(
+        [PHP_BINARY, __FILE__, '--fetch', (string)$id, $race],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes
+    );
+    fclose($pipes[0]);
+    $said = trim((string)stream_get_contents($pipes[1]));
+    fclose($pipes[1]);
+    proc_close($proc);
+    return $said;
+};
+$id = $run();
+$said = $fetch($id, 'live');
+$t->check("a live snapin is sent, and marked in progress ($said)", 'PAYLOAD' === $said && [3, 3, 3, 1] === $states($id));
+$id = $run();
+$said = $fetch($id, 'race');
+$t->check("a snapin canceled during the fetch is not sent ($said)", 'refused 404' === $said);
+$t->check('and stays canceled, with its job and its task', [5, 5, 5, 5] === $states($id));
+
+$id = $run();
+$Host = $loaded($id);
+$SnapinTask = new SnapinTask($id * 10);
+$other->exec("UPDATE snapinJobs SET sjStateID = 5 WHERE sjID = $id");
+Snapins::markInProgress($Host, $SnapinTask);
+$t->check('a run whose job alone has ended is not marked', [1, 5, 1, 1] === $states($id));
+
+// ---------------------------------------------------------- fog-agent: result
+
+foreach ([0 => 'a success', 1 => 'a failure', 1618 => 'a retry', 3010 => 'a reboot'] as $code => $what) {
+    $id = $run();
+    $Host = $loaded($id);
+    $SnapinTask = new SnapinTask($id * 10);
+    $cancelRun($other, $id);
+    $answer = 'none';
+    try {
+        Snapins::close($Host, $SnapinTask, $code, 'late');
+    } catch (\RuntimeException $e) {
+        $answer = $e->getCode();
+    }
+    $t->check("$what that comes after a cancel answers 409 ($answer)", 409 === $answer);
+    $t->check("and $what brings nothing back", [5, 5, 5, 5] === $states($id));
+}
+$id = $run();
+$Host = $loaded($id);
+$SnapinTask = new SnapinTask($id * 10);
+$other->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $id");
+try {
+    Snapins::close($Host, $SnapinTask, 1618, 'late');
+} catch (\RuntimeException $e) {
+    // The next check looks at the row.
+}
+$t->check(
+    'a retry is not queued when the task of the host has ended',
+    '' === (string)$other->query("SELECT stReturnDetails FROM snapinTasks WHERE stID = {$id}0")->fetchColumn()
+);
+$id = $run();
+Snapins::close($loaded($id), new SnapinTask($id * 10), 1618, 'again');
+$t->check('a retry of a live run goes back to the queue', [1, 1, 1, 1] === $states($id));
+Snapins::close($loaded($id), new SnapinTask($id * 10), 0, 'done');
+$t->check('a success of a live run completes its snapin task', [1, 1, 4, 1] === $states($id));
+Snapins::close($loaded($id), new SnapinTask($id * 10 + 1), 0, 'done');
+$t->check('and the last one completes the job and the task', [4, 4, 4, 4] === $states($id));
+
+// ----------------------------------------------------------- legacy: check-in
+
+$GLOBALS['sub'] = 'requestClientInfo';
+$checkIn = static function (Host $Host) {
+    FogTestHarness::setStatic('FOGBase', 'Host', $Host);
+    $client = (new \ReflectionClass(SnapinClient::class))->newInstanceWithoutConstructor();
+    return (array)$client->json();
+};
+$id = $run();
+$answer = $checkIn($loaded($id));
+$t->check(
+    'a live check-in gets its two snapins, and all is checked in',
+    2 === count($answer['snapins'] ?? []) && [2, 2, 2, 2] === $states($id)
+);
+
+$id = $run();
+$Host = $loaded($id);
+$cancelRun($other, $id);
+$answer = $checkIn($Host);
+$t->check('a check-in after a cancel has nothing to run', ['error' => 'ns'] === $answer);
+$t->check('and the run stays canceled', [5, 5, 5, 5] === $states($id));
+
+// A cancel ends the task first, and its job and snapin tasks after that.
+$id = $run();
+$Host = $loaded($id);
+$other->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $id");
+$answer = $checkIn($Host);
+$t->check('a check-in in the middle of a cancel has nothing to run', ['error' => 'ns'] === $answer);
+$t->check('and writes nothing', [5, 1, 1, 1] === $states($id));
+
+$id = $run();
+$hooks->rival = static function () use ($cancelRun, $other, $id) {
+    $cancelRun($other, $id);
+};
+$answer = $checkIn($loaded($id));
+$t->check('a cancel while the list is built leaves nothing to run', ['error' => 'ns'] === $answer);
+$t->check('and all of it stays canceled', [5, 5, 5, 5] === $states($id));
+
+$id = $run();
+$hooks->rival = static function () use ($other, $id) {
+    $other->exec("UPDATE snapinTasks SET stState = 5 WHERE stID = {$id}0");
+};
+$answer = $checkIn($loaded($id));
+$t->check(
+    'a snapin canceled while the list is built is left out, and the other one is sent',
+    [$id * 10 + 1] === array_map('intval', array_column($answer['snapins'] ?? [], 'jobtaskid'))
+    && [2, 2, 5, 2] === $states($id)
+);
+
+// ------------------------------------- a cancel, and what already ended
+
+$id = $run();
+$other->exec("UPDATE snapinTasks SET stState = 4 WHERE stID = {$id}0");
+(new Task($id))->cancel();
+$t->check('a cancel leaves the snapin that already ran Complete', [5, 5, 4, 5] === $states($id));
+
+$id = $run();
+$other->exec("UPDATE snapinTasks SET stState = 4 WHERE stID = {$id}0");
+(new SnapinTaskManager())->cancel([$id * 10, $id * 10 + 1]);
+$t->check('as a cancel of its snapin tasks does', [5, 5, 4, 5] === $states($id));
+
+$id = $run();
+$other->exec("UPDATE snapinTasks SET stState = 4 WHERE stJobID = $id");
+$other->exec("UPDATE snapinJobs SET sjStateID = 4 WHERE sjID = $id");
+$other->exec("UPDATE tasks SET taskStateID = 4 WHERE taskID = $id");
+(new SnapinTaskManager())->cancel([$id * 10]);
+$t->check('a cancel of a finished snapin run changes nothing', [4, 4, 4, 4] === $states($id));
+
+// ---------------------------------------------- a capture that cannot be moved
+
+$other->exec("INSERT INTO images (imageID, imageName, imagePath) VALUES (1, 'win', 'win')");
+$other->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (1, 1, 1)');
+$_POST['mac'] = 'aa:bb:cc:dd:ee:ff';
+$capture = static function ($id, $rival) use ($ssh) {
+    $ssh->rival = $rival;
+    FogTestHarness::setStatic('FOGBase', 'Host', new Host($id));
+    $queue = (new \ReflectionClass(\FOG\TaskHandling\TaskQueue::class))->newInstanceWithoutConstructor();
+    foreach (['Task' => new Task($id), 'Image' => new Image(1), 'StorageNode' => new StorageNode(1)] as $name => $value) {
+        $property = new \ReflectionProperty(\FOG\TaskHandling\TaskingElement::class, $name);
+        if (PHP_VERSION_ID < 80100) {
+            $property->setAccessible(true);
+        }
+        $property->setValue($queue, $value);
+    }
+    ob_start();
+    $queue->checkout();
+    $ssh->rival = null;
+    return (string)ob_get_clean();
+};
+// [state, percent, task.completed events] of a capture task.
+$stored = static function ($id) use ($other) {
+    return array_map('intval', $other->query(
+        'SELECT taskStateID, taskPCT, (SELECT COUNT(*) FROM webhookEvents'
+        . " WHERE wevTaskID = taskID AND wevWireName = 'task.completed') FROM tasks WHERE taskID = $id"
+    )->fetch(\PDO::FETCH_NUM));
+};
+$newCapture = static function () use ($other, &$hosts) {
+    $id = ++$hosts;
+    $other->exec("INSERT INTO hosts (hostID, hostName) VALUES ($id, 'h$id')");
+    $other->exec(
+        'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskHostID, taskImageID, taskPCT)'
+        . " VALUES ($id, 'capture', 3, 2, $id, 1, 40)"
+    );
+    return $id;
+};
+$id = $newCapture();
+$atMove = null;
+$answer = $capture($id, static function () use ($stored, $id, &$atMove) {
+    $atMove = $stored($id);
+});
+$t->check('premise: the task is Complete when the move starts', [4, 100, 1] === $atMove);
+$t->check("a failed move answers the error ($answer)", false !== strpos($answer, 'Unable to connect to ssh'));
+$t->check('and puts the task back, with no event', [3, 40, 0] === $stored($id));
+
+$id = $newCapture();
+$answer = $capture($id, static function () use ($other, $id) {
+    $other->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $id");
+});
+$t->check("a failed move of a task canceled during it answers the error ($answer)", false !== strpos($answer, 'Unable to connect to ssh'));
+$t->check('and the task stays canceled, with no task.completed event', [5, 100, 0] === $stored($id));
+
+$t->finish();

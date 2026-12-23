@@ -330,7 +330,10 @@ class ContentEndpoint extends FOGBase
         if (false === $fh) {
             return self::_text(503, 'unavailable');
         }
-        $io['markSnapin']($hostID, (int)$taskID);
+        // Canceled since the read above: the answer an ended task gets there.
+        if (false === $io['markSnapin']($hostID, (int)$taskID)) {
+            return $unauthorized;
+        }
         if (!$io['sendSnapin']($fh, $abs)) {
             $io['log'](sprintf('FOG content: could not send a snapin to %s', $who));
             return self::_text(500, 'server error');
@@ -768,13 +771,14 @@ class ContentEndpoint extends FOGBase
                 $root = Snapins::contentSecret(false);
                 return '' === $root ? '' : Snapins::nodeContentKey($nodeID, $root);
             },
-            'markSnapin' => function (int $hostID, int $taskID): void {
+            // False when the task has ended (#3447).
+            'markSnapin' => function (int $hostID, int $taskID): ?bool {
                 // A storage node writes nothing (#2988, ADR 0062): the main
                 // server marks the task. The file streams either way.
                 if (!NodeWrites::route(['op' => 'snapinStart', 'task' => $taskID])) {
-                    return;
+                    return null;
                 }
-                Snapins::markInProgress(new Host($hostID), new SnapinTask($taskID));
+                return Snapins::markInProgress(new Host($hostID), new SnapinTask($taskID));
             },
             'openSnapin' => function (string $path) {
                 return @fopen($path, 'rb');

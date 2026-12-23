@@ -666,24 +666,30 @@ class Task extends TaskType
         // transition stayed the last word on the task, and Task Management's
         // log pane showed a canceled task as still running.
         TaskLog::recordState($this);
+        (new TaskManager())->auditCancel([$this->get('id')]);
         $SnapinJob = $this
             ->getHost()
             ->get('snapinjob');
         if ($SnapinJob instanceof SnapinJob
             && $SnapinJob->isValid()
         ) {
+            // Only what is live: a snapin that already ran keeps its result
+            // (#3447).
             (new SnapinTaskManager())->update(
-                ['jobID' => $SnapinJob->get('id')],
+                [
+                    'jobID' => $SnapinJob->get('id'),
+                    'stateID' => self::getLiveStates()
+                ],
                 '',
                 [
                     'complete' => self::niceDate()->format('Y-m-d H:i:s'),
                     'stateID' => self::getCancelledState()
                 ]
             );
-            $SnapinJob->set(
-                'stateID',
+            (new SnapinTaskManager())->endJob(
+                $SnapinJob,
                 self::getCancelledState()
-            )->save();
+            );
         }
         $this->leaveMulticastSession();
         // TASK_CANCELED is the internal event for the same fact (ADR

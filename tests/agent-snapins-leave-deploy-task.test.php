@@ -37,6 +37,10 @@ $db->responder = function ($sql, $params) use (&$taskUpdates) {
     if (false !== strpos($sql, 'SELECT `taskID`, `taskHostID` FROM `tasks`')) {
         return [['taskID' => 9, 'taskHostID' => 1]];
     }
+    // The locked reads of a live snapin job and snapin task (#3447).
+    if (preg_match('/^SELECT `(sjID|stID)` FROM .* FOR UPDATE$/', $sql, $m)) {
+        return [[$m[1] => (int)$params[':id']]];
+    }
     return null;
 };
 

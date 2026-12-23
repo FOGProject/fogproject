@@ -307,9 +307,14 @@ class NodeReportOps extends FOGBase
         if (false === $held) {
             return self::no();
         }
-        return self::_wrote(
-            Snapins::markInProgress(new Host((int)$row['sjHostID']), new SnapinTask($id)) ? 1 : false
+        $marked = Snapins::markInProgress(
+            new Host((int)$row['sjHostID']),
+            new SnapinTask($id)
         );
+        // Ended since the read above: refused, as an ended one is there.
+        return false === $marked
+            ? self::no()
+            : self::_wrote($marked ? 1 : false);
     }
 
     /**

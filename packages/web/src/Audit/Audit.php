@@ -20,6 +20,7 @@ use FOG\Db\PDODB;
 use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\User;
+use FOG\Managers\AuditLogManager;
 
 /**
  * Writes the audit trail.
@@ -391,6 +392,53 @@ class Audit extends FOGBase
         self::$_current = $keep;
 
         return $audit;
+    }
+    /**
+     * Records many side actions of one request in one batched INSERT (#3465).
+     *
+     * Like recordAside(), no row here becomes the request's header. A failed
+     * write is reported as record() reports it, and does not throw.
+     *
+     * @param array $rows each as record() takes it, with a type
+     *
+     * @return bool false when they did not store
+     */
+    public static function recordMany(array $rows)
+    {
+        if (count($rows) < 1) {
+            return true;
+        }
+        try {
+            $common = [
+                'correlationID' => self::correlationID(),
+                'createdTime' => self::storageNow(),
+                'createdBy' => self::_actor(),
+                'ip' => (string)self::$remoteaddr,
+                'authSource' => self::_authSource(),
+                'type' => '',
+                'subjectType' => '',
+                'subjectID' => 0,
+                'subjectLabel' => '',
+                'permission' => '',
+                'outcome' => self::ALLOWED,
+                'affectedCount' => 0,
+                'renderable' => 0,
+                'text' => '',
+                'actedAs' => Identity::impersonatedUserName(),
+                'spanID' => Identity::spanID()
+            ];
+            $values = [];
+            foreach ($rows as $row) {
+                $values[] = array_values(
+                    array_merge($common, array_intersect_key($row, $common))
+                );
+            }
+            (new AuditLogManager())->insertBatch(array_keys($common), $values);
+        } catch (\Exception $e) {
+            self::_writeFailed((string)$e->getMessage());
+            return false;
+        }
+        return true;
     }
     /**
      * The header this request wrote at its authorization gate.

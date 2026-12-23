@@ -12,7 +12,10 @@
  *  - the snapin job and the multicast session of the task are not touched;
  *  - a refused UPDATE answers 500 and a duplicate answers 409, with no row;
  *  - a bulk edit does the same for each task, and a failure on the last task
- *    leaves every task, event and log row as it was.
+ *    leaves every task, event and log row as it was;
+ *  - a task, a snapin task or a snapin job that has ended does not change its
+ *    state, also when a second process ended it after the edit loaded it: 409,
+ *    and nothing of the edit is written (#3448).
  *
  * Needs FOG_TEST_DSN. Skips without it. The database name carries the pid.
  *
@@ -144,5 +147,123 @@ $t->check(
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM multicastSessions WHERE msState <> 1')->fetchColumn()
     && $made === (int)$pdo->query('SELECT COUNT(*) FROM multicastSessionsAssoc')->fetchColumn()
 );
+
+// ------------------------------------------------- what has ended (#3448)
+
+$pdo->exec("INSERT INTO taskStates (tsID, tsName) VALUES (7, 'No Report')");
+$send = static function ($verb, $uri, array $body) use ($db) {
+    return wsafeRequest(__FILE__, $db, $verb, $uri, json_encode($body));
+};
+$name = static function ($taskID) use ($pdo) {
+    return (string)$pdo->query("SELECT taskName FROM tasks WHERE taskID = $taskID")->fetchColumn();
+};
+// table, id column and state column of the two classes beside `task`.
+$others = [
+    'snapintask' => ['snapinTasks', 'stID', 'stState'],
+    'snapinjob' => ['snapinJobs', 'sjID', 'sjStateID'],
+];
+foreach (['/fog', '/fog/api/v1'] as $base) {
+    foreach ([[4, 1], [5, 3], [6, 2], [7, 1], [4, 5], [5, 4]] as $move) {
+        list($from, $to) = $move;
+        $id = $task($from);
+        $before = $name($id);
+        $r = $send('PUT', "$base/task/$id", ['stateID' => $to, 'name' => 'late']);
+        $t->check(
+            "PUT $base/task/{id} from state $from to $to answers 409 (" . $r['status'] . ')',
+            409 === $r['status'] && false !== strpos($r['body'], 'Create a new task')
+        );
+        $t->check('and writes nothing', [$from, [], []] === $has($id) && $before === $name($id));
+    }
+    $id = $task(4);
+    $r = $send('PATCH', "$base/task/$id", ['stateID' => 1]);
+    $t->check("PATCH $base/task/{id} answers 409 too", 409 === $r['status'] && [4, [], []] === $has($id));
+    $r = $send('PATCH', "$base/task/$id", ['name' => 'later']);
+    $t->check('and an edit with no state is still saved', 200 === $r['status'] && 'later' === $name($id));
+
+    $ids = [$task(1), $task(4)];
+    $r = $send('PUT', "$base/task/join", ['ids' => $ids, 'stateID' => 3]);
+    $t->check("PUT $base/task/join with one ended task answers 409", 409 === $r['status']);
+    $t->check('and moves no task', [[1, [], []], [4, [], []]] === array_map($has, $ids));
+
+    // The rival commits its cancel only while the edit waits for the row, so
+    // the edit has loaded the live state.
+    $id = $task(3);
+    $script = '$p = new PDO(getenv("RIVAL_DSN"), getenv("RIVAL_USER"), getenv("RIVAL_PASS"),'
+        . ' [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);'
+        . '$p->beginTransaction(); $p->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = ' . $id . '");'
+        . 'echo "ready\n"; fgets(STDIN); $p->commit();';
+    $proc = proc_open(
+        [PHP_BINARY, '-r', $script],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w']],
+        $pipes,
+        null,
+        array_merge(getenv(), [
+            'RIVAL_DSN' => rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $db,
+            'RIVAL_USER' => false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
+            'RIVAL_PASS' => (string)getenv('FOG_TEST_PASS')
+        ])
+    );
+    fgets($pipes[1]);
+    // Lets the rival go when a statement of this database waits for its row.
+    // The server caches innodb_trx until 0.1 s pass with no read of it.
+    $watch ='$p = new PDO(getenv("RIVAL_DSN"), getenv("RIVAL_USER"), getenv("RIVAL_PASS"),'
+        . ' [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]); $n = 0; $until = microtime(true) + 20;'
+        . 'while (!$n && microtime(true) < $until) { usleep(150000);$n = (int)$p->query("SELECT COUNT(*)'
+        . ' FROM information_schema.innodb_trx t JOIN information_schema.processlist l'
+        . ' ON l.ID = t.trx_mysql_thread_id WHERE t.trx_state = \'LOCK WAIT\' AND l.DB = DATABASE()")->fetchColumn(); }'
+        . 'echo $n; fwrite(fopen("php://fd/3", "w"), "go\n");';
+    $watcher = proc_open(
+        [PHP_BINARY, '-r', $watch],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 3 => $pipes[0]],
+        $watchPipes,
+        null,
+        array_merge(getenv(), [
+            'RIVAL_DSN' => rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $db,
+            'RIVAL_USER' => false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
+            'RIVAL_PASS' => (string)getenv('FOG_TEST_PASS')
+        ])
+    );
+    $r = $send('PUT', "$base/task/$id", ['stateID' => 2]);
+    $waited = (int)stream_get_contents($watchPipes[1]);
+    proc_close($watcher);
+    fclose($pipes[0]);
+    proc_close($proc);
+    $t->check("premise: the edit waited for the cancel ($waited)", $waited > 0);
+    $t->check(
+        "an edit of a task canceled after it was loaded answers 409 on $base (" . $r['status'] . ')',
+        409 === $r['status'] && [5, [], []] === $has($id)
+    );
+
+    foreach ($others as $class => $columns) {
+        list($table, $idColumn, $stateColumn) = $columns;
+        $row = static function ($stateID) use ($pdo, $class, &$made) {
+            $made++;
+            if ('snapinjob' === $class) {
+                $pdo->exec("INSERT INTO hosts (hostName) VALUES ('h$made')");
+                $pdo->exec('INSERT INTO snapinJobs (sjHostID, sjStateID) VALUES (' . (int)$pdo->lastInsertId() . ", $stateID)");
+            } else {
+                $pdo->exec("INSERT INTO snapins (sName, sFilePath) VALUES ('s$made', 'f')");
+                $pdo->exec(
+                    'INSERT INTO snapinTasks (stJobID, stState, stSnapinID)'
+                    . " VALUES (1, $stateID, " . (int)$pdo->lastInsertId() . ')'
+                );
+            }
+            return (int)$pdo->lastInsertId();
+        };
+        $stored = static function ($id) use ($pdo, $table, $idColumn, $stateColumn) {
+            return (int)$pdo->query("SELECT $stateColumn FROM $table WHERE $idColumn = $id")->fetchColumn();
+        };
+        $id = $row(4);
+        $r = $send('PUT', "$base/$class/$id", ['stateID' => 1]);
+        $t->check("PUT $base/$class/{id} of an ended one answers 409 (" . $r['status'] . ')', 409 === $r['status'] && 4 === $stored($id));
+        $r = $send('PUT', "$base/$class/$id", ['stateID' => 4]);
+        $t->check('and the same state is no change', 200 === $r['status'] && 4 === $stored($id));
+        $ids = [$row(1), $row(5)];
+        $r = $send('PUT', "$base/$class/join", ['ids' => $ids, 'stateID' => 3]);
+        $t->check("PUT $base/$class/join answers 409 and moves none", 409 === $r['status'] && [1, 5] === array_map($stored, $ids));
+        $r = $send('PUT', "$base/$class/$ids[0]", ['stateID' => 4]);
+        $t->check('and a live one still moves', 200 === $r['status'] && 4 === $stored($ids[0]));
+    }
+}
 
 $t->finish();
