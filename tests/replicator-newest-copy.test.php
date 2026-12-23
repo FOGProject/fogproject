@@ -420,7 +420,17 @@ foreach ([
         !array_intersect([51, 12], $sent) && !isset($gone[51]) && !isset($gone[12]) && $waits(51) && $waits(12)
     );
 }
+// A target that Image Verify cannot read now: its last good result counts.
+$noRead = ['unavailable', 0, 3];
+list($sent, $gone) = verifiedPass([51 => $noRead, 12 => $noRead]);
+$t->check(
+    '3s: a target that was verified cannot be read now, and the source is not verified: it is kept (' . json_encode($sent) . ')',
+    !array_intersect([51, 12], $sent) && !isset($gone[51]) && !isset($gone[12]) && $waits(51) && $waits(12)
+);
 foreach ([
+    '3t: the target cannot be read now and the source is verified' => [[11 => ['verified', 0, 3], 51 => $noRead, 12 => $noRead]],
+    '3u: the target cannot be read now and a check is due' => [[51 => ['unavailable', $due, 3], 12 => ['unavailable', $due, 3]]],
+    '3v: the target cannot be read now and was never verified at this generation' => [[51 => ['unavailable', 0, 2], 12 => ['unavailable', 0, 2]]],
     '3n: after Verify now the target reads Failed' => [[11 => $wasGood, 51 => ['failed', 0, 3], 12 => ['failed', 0, 3]]],
     '3o: after Verify now the source has verified' => [[11 => ['verified', 0, 3], 51 => $wasGood, 12 => $wasGood]],
     '3p: a new capture after Verify now' => [[11 => ['pending', $asked, 2], 51 => ['pending', $asked, 2], 12 => ['pending', $asked, 2]], 3, 2],

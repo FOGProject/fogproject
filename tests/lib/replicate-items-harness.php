@@ -209,6 +209,7 @@ final class ReplicateItemsHarness
             . "    const FAILED = '" . \FOG\Util\ImageIntegrity::FAILED . "';\n"
             . "    const VERIFIED = '" . \FOG\Util\ImageIntegrity::VERIFIED . "';\n"
             . "    const PENDING = '" . \FOG\Util\ImageIntegrity::PENDING . "';\n"
+            . "    const UNAVAILABLE = '" . \FOG\Util\ImageIntegrity::UNAVAILABLE . "';\n"
             . "    const REQUESTED = " . \FOG\Util\ImageIntegrity::REQUESTED . ";\n"
             . "    const DUE = " . \FOG\Util\ImageIntegrity::DUE . ";\n"
             . "    public static \$capturing = [];\n"

@@ -3046,6 +3046,9 @@ abstract class FOGService extends FOGBase
      * new result is written. A source must be Verified now: its last result
      * may have been Failed, and the request hides that.
      *
+     * The same holds for a target that is Unavailable: Image Verify could not
+     * read it, for example while its disk was not mounted.
+     *
      * @param object $Obj    The image.
      * @param int    $nodeID The storage node of the copy.
      * @param bool   $target True for the copy that a push would replace.
@@ -3063,8 +3066,10 @@ abstract class FOGService extends FOGBase
             return false;
         }
         if ($target
-            && ImageIntegrity::PENDING === $row['state']
-            && ImageIntegrity::REQUESTED === $row['requested']
+            && ((ImageIntegrity::PENDING === $row['state']
+                && ImageIntegrity::REQUESTED === $row['requested'])
+                || (ImageIntegrity::UNAVAILABLE === $row['state']
+                && ImageIntegrity::DUE !== $row['requested']))
         ) {
             return $generation === $row['lastSuccessGeneration'];
         }
