@@ -748,7 +748,7 @@ The DISM /ConfigFile text that leaves the capture's own folders out, and
 the folder where the FOG agent stages WinPE (#3388).
 #>
 function New-FogDismExclusion {
-    return "[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n\ProgramData\FOG\agent\winpe`r`n"
+    return "[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n"
 }
 
 <#
