@@ -234,6 +234,13 @@ class ImageArchiveStore
      */
     const PLACE_TRIES = 3;
     /**
+     * How many archived generations of one ftppath get a manifest in one pass
+     * (#3525). Each one reads all recipes of the generation.
+     *
+     * @var int
+     */
+    const MANIFESTS_PER_PASS = 20;
+    /**
      * The store statistics file in the per-server folder (S6): the chunk
      * count, their bytes on disk, the rebuilt size of every kept generation,
      * and the time of the sweep that wrote it.
@@ -1000,6 +1007,52 @@ class ImageArchiveStore
             return null;
         }
         return $done;
+    }
+    /**
+     * The manifest an archive proves (#3525): each file of its .done, with
+     * the size its recipe adds up to. The .done holds no sizes.
+     *
+     * @param string $root       The node's ftppath.
+     * @param string $serverDir  The per-server folder.
+     * @param int    $imageID    The image.
+     * @param int    $generation The generation.
+     * @param array  $done       What readDone() returned for it.
+     *
+     * @return array file => ['size' => int, 'sha256' => string]
+     *
+     * @throws \RuntimeException when a recipe is missing or cannot be read
+     */
+    public static function doneManifest(
+        string $root,
+        string $serverDir,
+        int $imageID,
+        int $generation,
+        array $done
+    ): array {
+        $store = new self($root, $serverDir);
+        $files = [];
+        foreach ($done['files'] as $rel => $sha) {
+            $rel = (string)$rel;
+            if (!self::validRelPath($rel) || !is_string($sha) || 1 !== preg_match('/^[0-9a-f]{64}$/D', $sha)) {
+                throw new \RuntimeException(_('Archive path refused') . ': ' . $rel);
+            }
+            $dirs = explode('/', $rel);
+            $name = (string)array_pop($dirs);
+            // Folder by folder, so no link is followed: the caller can be root.
+            $dir = $store->_dir(
+                array_merge([self::ARCHIVE_DIR, (string)$imageID, (string)$generation], $dirs),
+                false
+            );
+            if (!is_string($dir)) {
+                throw new \RuntimeException(_('Archive recipe is missing') . ': ' . $rel);
+            }
+            $size = 0;
+            foreach (self::recipeChunks($dir . '/' . $name . '.idx') as $chunk) {
+                $size += $chunk[1];
+            }
+            $files[$rel] = ['size' => $size, 'sha256' => $sha];
+        }
+        return $files;
     }
     /**
      * Ingests one pending generation: the chunks the store lacks, a recipe

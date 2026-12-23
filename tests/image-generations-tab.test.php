@@ -219,8 +219,8 @@ $t->check(
         && isset($i18n['states']['archived'], $i18n['states']['broken'], $i18n['states']['deleting'])
 );
 $t->check(
-    'checked against: capture manifest and no capture manifest',
-    ['manifest' => 'capture manifest', 'ingest' => 'no capture manifest']
+    'checked against: recorded manifest and no recorded manifest',
+    ['manifest' => 'recorded manifest', 'ingest' => 'no recorded manifest']
         === ($i18n['checked'] ?? null)
 );
 $t->check(

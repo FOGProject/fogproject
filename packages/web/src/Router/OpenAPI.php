@@ -7700,12 +7700,12 @@ class OpenAPI extends FOGBase
                         . 'archive tier keeps as chunks, and the requests to '
                         . 'restore them. `state` is pending, archived, '
                         . 'deleting or broken. `checked` is `manifest` when '
-                        . 'the generation has a capture manifest, else '
-                        . '`ingest` (the checksums recorded when it was '
-                        . 'archived). `restoreSize` is the free space a '
-                        . 'restore needs on the storage node: the manifest '
+                        . 'the generation has a recorded manifest, from Image '
+                        . 'Verify or from the archive, else `ingest` (only '
+                        . 'the checksums in the archive). `restoreSize` is the '
+                        . 'free space a restore needs on the storage node: the manifest '
                         . 'sizes plus a margin of 1 GiB or 5%, whichever is '
-                        . 'more; empty with no capture manifest. A restore '
+                        . 'more; empty with no recorded manifest. A restore '
                         . '`state` is queued, running, placing, done or '
                         . 'failed. Needs image.view.'),
                     [

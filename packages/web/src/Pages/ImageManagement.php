@@ -1941,8 +1941,8 @@ class ImageManagement extends FOGPage
             ],
             // What the files were checked against: S3's `checked`.
             'checked' => [
-                'manifest' => _('capture manifest'),
-                'ingest' => _('no capture manifest')
+                'manifest' => _('recorded manifest'),
+                'ingest' => _('no recorded manifest')
             ],
             'generationHeadings' => [
                 _('Generation'),

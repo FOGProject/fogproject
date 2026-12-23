@@ -664,6 +664,17 @@ final class RouteAuth extends FOGBase
                 _('The API is turned off on this server.')
             );
         }
+        // DatabaseManager lets each path with /ext/ through while a schema
+        // update is pending (#3547). No v2 path is a sign-in page.
+        if (false !== strpos((string)Route::$_logicalRequestPath, Route::PLUGIN_ROUTE_PREFIX)
+            && !self::schemaIsCurrent()
+        ) {
+            RouteResponse::refuse(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                'server.unavailable',
+                _('A database update is pending. Try again when it is done.')
+            );
+        }
         if ('1' !== $allowHttp
             && self::_presentsApiCredential()
             && !HttpsOnly::requestIsHttps($_SERVER, $trustedProxies)
