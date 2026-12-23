@@ -96,18 +96,30 @@
     // Does the rule in this attribute hold? otherwise is the answer when the
     // field has no such rule, or when a controller is not on the page: a
     // plugin can remove a field, and that must not hide or require another.
+    // A rule that cannot be read gets the same answer, and a console line, so
+    // that it does not stop the other fields of the page.
     function holds(field, attribute, otherwise) {
         var json = field.getAttribute(attribute),
-            rules = json ? JSON.parse(json) : null,
             values = {},
-            found = rules !== null && Object.keys(rules).every(function (id) {
+            rules,
+            found;
+        if (!json) {
+            return otherwise;
+        }
+        try {
+            rules = JSON.parse(json);
+            found = Object.keys(rules).every(function (id) {
                 var el = controller(field, id);
                 if (el) {
                     values[id] = FogConditionalFields.controllerValue(el);
                 }
                 return !!el;
             });
-        return found ? FogConditionalFields.evaluate(rules, values) : otherwise;
+            return found ? FogConditionalFields.evaluate(rules, values) : otherwise;
+        } catch (e) {
+            console.error(attribute + ' on #' + field.id + ' is not a valid rule: ' + json);
+            return otherwise;
+        }
     }
 
     function apply() {

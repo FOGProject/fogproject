@@ -5122,11 +5122,8 @@ $.validateForm = function(form, input) {
 //
 // opts.packHide      - also toggle .packhide with the template class (edit form
 //                      only; add / list-create have no .packhide elements).
-// opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Note the snapin
-//                      LIST page's create modal does not pass this even though
-//                      _addFields() does render packTypes there, so its "Snapin
-//                      Pack Template" select goes unwired. Left as-is rather
-//                      than changed on the way past.
+// opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Every caller sets
+//                      it.
 $.fn.initSnapinCommandUI = function(opts) {
   opts = opts || {};
   var root = this,
