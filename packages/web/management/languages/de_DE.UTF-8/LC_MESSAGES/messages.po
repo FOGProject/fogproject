@@ -247,6 +247,10 @@ msgid "%1$s: %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
@@ -2602,9 +2606,29 @@ msgstr "Ein Image mit diesem Namen ist bereits vorhanden!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Ein Gruppenname ist erforderlich!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Betriebssystem"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Ein Gruppenname ist erforderlich!"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "%s ist erforderlich"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Hinzufügen eines Speicherknotens fehlgeschlagen!"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
@@ -18890,6 +18914,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The database refused the update; nothing was changed"
 msgstr ""
+
+#, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
 msgid "The default item must be on the top menu."

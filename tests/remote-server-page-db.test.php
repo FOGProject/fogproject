@@ -548,6 +548,32 @@ $armID = (int)$pdo->query("SELECT `archID` FROM `architectures` WHERE `archName`
 $imageDef += ['archID' => 'arm64', 'sectorsize' => '4096', 'size' => '1:2:3', 'createdTime' => '2026-03-04 05:06:07'];
 
 $seen->reset();
+// The database gives up on every try: the page says so in plain words (#3490).
+$pdo->exec(
+    'CREATE TRIGGER rsp_refuse_image BEFORE INSERT ON images FOR EACH ROW '
+    . "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'rsp driver text'"
+);
+list($status, $body) = $call('pickPost', $pick);
+$t->check(
+    'pick: a database that refuses is 500 with a plain text (' . json_encode($body) . ')',
+    500 === $status && 'Add image failed!' === ($body['error'] ?? '') && 1 === $count('images')
+);
+$pdo->exec('DROP TRIGGER rsp_refuse_image');
+// A read that fails reaches sendFail() itself: a plain text there too, and the
+// database text in the fault log.
+@mkdir(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR, 0700, true);
+$pdo->exec('RENAME TABLE remoteServers TO rspAway');
+list($status, $body) = $call('getRemoteImages', [], ['id' => 1]);
+$pdo->exec('RENAME TABLE rspAway TO remoteServers');
+$faults = '';
+foreach (glob(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR . '/faults-*.log') ?: [] as $file) {
+    $faults .= (string)file_get_contents($file);
+}
+$t->check(
+    "a failed read shows no database text, got $status " . json_encode($body),
+    500 === $status && '' !== (string)($body['error'] ?? '') && false === strpos((string)$body['error'], 'remoteServers')
+);
+$t->check('... and the fault log holds it', false !== strpos($faults, 'remoteServers'));
 list($status, $body) = $call('pickPost', $pick);
 $imageID = (int)($body['imageid'] ?? 0);
 $pickedImageID = $imageID;
@@ -1030,7 +1056,7 @@ $pdo->exec('DELETE FROM `sites` WHERE `siteID` IN (5, 6, 7)');
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab2'");
 
 // Test: each check is a line with a level. A view holder may run it: it
-// writes nothing here and only reads on the source.
+// writes only the contact status here and only reads on the source.
 $levels = function (array $body): array {
     return array_column((array)($body['data'] ?? []), 'level');
 };
@@ -1040,14 +1066,24 @@ $texts = function (array $body): string {
 $setPerms(['remoteserver.view']);
 RspPage::$pin = RSP_PIN_A;
 $snapshot = function () use ($pdo, $server): array {
-    $out = ['row' => $server(9)];
+    $row = $server(9);
+    unset($row['rsLastContact'], $row['rsUnreachableSince'], $row['rsLastError']);
+    $out = ['row' => $row];
     foreach (['remoteServers', 'remoteImages', 'groups', 'hosts', 'globalSettings'] as $table) {
         $out[$table] = (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
     }
     return $out;
 };
 $before = $snapshot();
+$oldStatus = "UPDATE `remoteServers` SET `rsLastContact` = '2026-02-02 02:02:02',"
+    . " `rsUnreachableSince` = '2026-02-02 03:03:03', `rsLastError` = 'http_403' WHERE `rsID` = 9";
+$pdo->exec($oldStatus);
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$row = $server(9);
+$t->check(
+    'test: a source that accepts the token clears an old error and sets the last contact (#3451)',
+    '' === (string)$row['rsLastError'] && null === $row['rsUnreachableSince'] && '2026-02-02 02:02:02' < (string)$row['rsLastContact']
+);
 $t->check(
     'test: a ready server passes every check, ' . $texts($body),
     200 === $status && ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok'] === $levels($body)
@@ -1071,7 +1107,7 @@ $t->check(
     && false !== strpos((string)($countCheck['fix'] ?? ''), 'site')
     && RSP_URL . '/management/index.php?node=user&sub=list' === ($countCheck['link'] ?? '')
 );
-$t->check('test: it changes nothing here: the server row and the counts of the tables a pull writes', $before === $snapshot());
+$t->check('test: it changes nothing else here: the server row and the counts of the tables a pull writes', $before === $snapshot());
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
@@ -1087,7 +1123,13 @@ $t->check(
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
 $seen->reset();
+$pdo->exec($oldStatus);
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$row = $server(9);
+$t->check(
+    'test: a source that is not reached keeps the old status',
+    'http_403' === (string)$row['rsLastError'] && '2026-02-02 03:03:03' === (string)$row['rsUnreachableSince']
+);
 $bearers = array_filter(array_column($seen->all(), 'bearer'));
 $t->check(
     'test: a changed pin fails, and the token is not sent to that key',

@@ -246,6 +246,10 @@ msgid "%1$s: %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
@@ -2368,8 +2372,23 @@ msgstr ""
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+msgid "An image name is required"
+msgstr ""
+
 #, php-format
 msgid "An image named %s exists already."
+msgstr ""
+
+msgid "An image operating system is required"
+msgstr ""
+
+msgid "An image partition type is required"
+msgstr ""
+
+msgid "An image path is required"
+msgstr ""
+
+msgid "An image type is required"
 msgstr ""
 
 msgid "An image with every field null: the session has no image."
@@ -16334,6 +16353,9 @@ msgid "The database refused the result"
 msgstr ""
 
 msgid "The database refused the update; nothing was changed"
+msgstr ""
+
+msgid "The database reported an error. The fault log has the details."
 msgstr ""
 
 msgid "The default item must be on the top menu."
