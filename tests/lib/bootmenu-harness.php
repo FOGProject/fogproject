@@ -1085,6 +1085,11 @@ class NodeAddress
  */
 class StubHost extends StubModel
 {
+    public function isMaintenanceOnly(): bool
+    {
+        return !empty($this->data['maintenanceOnly']);
+    }
+
     /**
      * The host's task, built once. The real Host loads its task once and
      * hands back the same object, so a write the boot menu makes to it is

@@ -410,6 +410,14 @@ final class RouteEntityDelete extends FOGBase
     private static function _cascadeMapFor($classname, $itemIDs)
     {
         switch ($classname) {
+            case 'macaddressassociation':
+            case 'sitehostmember':
+                if ($itemIDs) {
+                    \FOG\Items\Host::assertRegularAssignments(
+                        Route::getIds($classname, ['id' => $itemIDs], 'hostID')
+                    );
+                }
+                return [];
             case 'host':
                 \FOG\Items\Host::assertRegularAssignments((array)$itemIDs);
                 $snapinjobIDs = ['jobID' => Route::getIds('snapinjob', ['hostID' => $itemIDs])];

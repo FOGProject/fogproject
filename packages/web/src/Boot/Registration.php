@@ -126,7 +126,9 @@ class Registration extends FOGBase
                 true
             );
             $this->PriMAC = array_shift($this->MACs);
-            if (self::$Host->get('maintenanceOnly')) {
+            /** @var Host|null $host */
+            $host = self::$Host;
+            if ($host && $host->isMaintenanceOnly()) {
                 echo '##refused';
                 return;
             }

@@ -21,6 +21,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ServerFault;
@@ -36,6 +37,7 @@ use FOG\Managers\TaskManager;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImageSource;
@@ -61,11 +63,11 @@ class Host extends FOGController
     const MAINTENANCE_SITE = 'FOG_FIRMWARE_MAINTENANCE_SITE';
 
     /**
-     * Only the native reservation path may write a maintenance host.
+     * Internal classification of the loaded row.
      *
-     * @var bool
+     * @var bool|null
      */
-    private $reservingMaintenance = false;
+    private $maintenanceOnly;
 
     /**
      * Whether this record belongs exclusively to firmware maintenance.
@@ -74,7 +76,19 @@ class Host extends FOGController
      */
     public function isMaintenanceOnly(): bool
     {
-        return (bool)$this->get('maintenanceOnly');
+        $id = (int)$this->get('id');
+        if ($id < 1) {
+            return false;
+        }
+        if ($this->maintenanceOnly === null) {
+            $row = self::$DB->query(
+                'SELECT hostMaintenanceOnly FROM hosts WHERE hostID = :host',
+                [],
+                [':host' => $id]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            $this->maintenanceOnly = (int)($row['hostMaintenanceOnly'] ?? 0) === 1;
+        }
+        return $this->maintenanceOnly;
     }
 
     /**
@@ -119,7 +133,10 @@ class Host extends FOGController
     {
         return in_array(
             $table,
-            ['tasks', 'groupMembers', 'snapinAssoc', 'snapinJobs', 'softwareAssoc', 'bundleAssoc'],
+            [
+                'tasks', 'groupMembers', 'snapinAssoc', 'snapinJobs', 'softwareAssoc',
+                'bundleAssoc', 'hostMAC', 'siteHostMembers',
+            ],
             true
         );
     }
@@ -136,7 +153,7 @@ class Host extends FOGController
     public static function reserveMaintenance(User $technician, array $macs): self
     {
         $userID = (int)$technician->get('id');
-        if ('1' !== (string)self::getSetting(self::MAINTENANCE_ENABLED)
+        if (NodeWrites::active() || '1' !== (string)self::getSetting(self::MAINTENANCE_ENABLED)
             || !$technician->isValid()
             || !Authorization::canTaskType(TaskType::FIRMWARE_INVENTORY, $userID)
         ) {
@@ -175,26 +192,36 @@ class Host extends FOGController
             }
             self::assertMacsAvailableForMaintenance($addresses);
             $host = new self();
-            $host->reservingMaintenance = true;
-            try {
-                $host->set('name', 'fw-' . bin2hex(random_bytes(6)))
-                    ->set('maintenanceOnly', 1)
-                    ->set('maintenanceSiteID', $site);
-                if (!$host->save()) {
-                    throw new \RuntimeException(_('Failed to save the temporary maintenance host.'));
-                }
-            } finally {
-                $host->reservingMaintenance = false;
+            $host->set('name', 'fw-' . bin2hex(random_bytes(6)));
+            if (!$host->save()) {
+                throw new \RuntimeException(_('Failed to save the temporary maintenance host.'));
             }
             $hostID = (int)$host->get('id');
+            self::$DB->query(
+                'UPDATE hosts SET hostMaintenanceOnly = 1, hostMaintenanceSiteID = :site WHERE hostID = :host',
+                [],
+                [':site' => $site, ':host' => $hostID]
+            );
+            $host->maintenanceOnly = true;
             // Reserve the boot MAC only. The native unique MAC key
             // arbitrates a concurrent reservation or regular registration.
-            self::$DB->query(
-                "INSERT INTO hostMAC (hmHostID, hmMAC, hmDesc, hmPrimary, hmIgnoreClient) "
-                . "VALUES (:host, :mac, '', 1, 1)",
-                [],
-                [':host' => $hostID, ':mac' => $addresses[0]]
-            );
+            $wasQuiet = PDODB::$quietDuplicateKey;
+            PDODB::$quietDuplicateKey = true;
+            try {
+                self::$DB->query(
+                    "INSERT INTO hostMAC (hmHostID, hmMAC, hmDesc, hmPrimary, hmIgnoreClient) "
+                    . "VALUES (:host, :mac, '', 1, 1)",
+                    [],
+                    [':host' => $hostID, ':mac' => $addresses[0]]
+                );
+            } catch (\PDOException $e) {
+                if ((int)($e->errorInfo[1] ?? 0) !== 1062) {
+                    throw $e;
+                }
+                throw new \RuntimeException(_('A host already owns a requested maintenance MAC.'), 409);
+            } finally {
+                PDODB::$quietDuplicateKey = $wasQuiet;
+            }
             if ($site !== null) {
                 self::$DB->query(
                     'INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (:site, :host)',
@@ -202,7 +229,7 @@ class Host extends FOGController
                     [':site' => $site, ':host' => $hostID]
                 );
             }
-            self::recordMaintenance($hostID, $site, (string)$technician->get('name'), 'reserved');
+            self::recordMaintenance($hostID, $site, (string)$technician->get('name'), 'reserved', $addresses[0]);
             return $host;
         });
     }
@@ -237,10 +264,17 @@ class Host extends FOGController
      * @param int|null $site   Recorded site, if scoping is enabled
      * @param string   $actor  Acting account
      * @param string   $event  Lifecycle event
+     * @param string   $mac    Reserved boot MAC, when known
      *
      * @return void
      */
-    private static function recordMaintenance(int $hostID, ?int $site, string $actor, string $event): void
+    private static function recordMaintenance(
+        int $hostID,
+        ?int $site,
+        string $actor,
+        string $event,
+        string $mac = ''
+    ): void
     {
         if (!Audit::recordAside([
             'type' => 'firmware.maintenance.' . $event,
@@ -248,6 +282,7 @@ class Host extends FOGController
             'subjectType' => 'site',
             'subjectID' => $site ?? 0,
             'subjectLabel' => (string)$hostID,
+            'text' => $mac,
         ])) {
             throw new \RuntimeException(_('Failed to record the firmware maintenance event.'));
         }
@@ -260,7 +295,9 @@ class Host extends FOGController
      */
     public static function reapIdleMaintenance(): void
     {
-        if (!in_array((string)self::getSetting(self::MAINTENANCE_ENABLED), ['0', '1'], true)) {
+        if (NodeWrites::active()
+            || !in_array((string)self::getSetting(self::MAINTENANCE_ENABLED), ['0', '1'], true)
+        ) {
             return;
         }
         $cutoff = self::niceDate(BootToken::NO_REPORT_AGE)->format('Y-m-d H:i:s');
@@ -443,9 +480,7 @@ class Host extends FOGController
         'hardwareModelManual' => 'hostHardwareModelManual',
         // The network scope whose site nodes serve the host (#2959). NULL
         // uses the host's address. Appended last for the CSV reason above.
-        'siteScopeID' => 'hostSiteScopeID',
-        'maintenanceOnly' => 'hostMaintenanceOnly',
-        'maintenanceSiteID' => 'hostMaintenanceSiteID',
+        'siteScopeID' => 'hostSiteScopeID'
     ];
     /**
      * The required fields
@@ -796,10 +831,7 @@ class Host extends FOGController
      */
     public function save()
     {
-        if (!$this->reservingMaintenance
-            && ($this->isMaintenanceOnly() || !empty($this->original['maintenanceOnly'])
-                || $this->isDirty('maintenanceSiteID'))
-        ) {
+        if ($this->isMaintenanceOnly()) {
             throw new \RuntimeException(_('A temporary maintenance host cannot be edited.'), 409);
         }
         if (!$this->isHostnameSafe()) {

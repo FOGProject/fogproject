@@ -14,17 +14,45 @@ require __DIR__ . '/lib/named-schema-db.php';
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Items\GroupAssociation;
 use FOG\Items\Host;
+use FOG\Items\MACAddressAssociation;
+use FOG\Items\SoftwareAssociation;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 
 FogTestHarness::boot('maintenance-host-db');
+if (($argv[1] ?? '') === '--reserve') {
+    $dsn = preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN'));
+    $connection = new \PDO(
+        $dsn,
+        getenv('FOG_TEST_USER') ?: 'root',
+        (string)getenv('FOG_TEST_PASS'),
+        [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+    );
+    namedUseDatabase($connection, $argv[2]);
+    FogTestHarness::setStatic(PDODB::class, '_link', $connection);
+    FogTestHarness::setStatic(FOGBase::class, 'DB', new PDODB());
+    $tech = new User(10);
+    echo "ready\n";
+    fgets(STDIN);
+    try {
+        Host::reserveMaintenance($tech, ['02:00:00:00:00:05']);
+        echo "reserved\n";
+    } catch (\RuntimeException $e) {
+        if ($e->getCode() !== 409) {
+            throw $e;
+        }
+        echo "conflict\n";
+    }
+    FogTestHarness::verdict();
+}
 $pdo = namedDbOpen();
 $t = new FogChecks();
 $manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
 foreach ($manifest['tables'] as $table) {
-    $pdo->exec($table['create']);
+    $pdo->exec(portableCreate($pdo, $table['create']));
 }
 foreach (['hostMaintenanceOnly', 'hostMaintenanceSiteID'] as $column) {
     if ($pdo->query("SHOW COLUMNS FROM hosts LIKE '$column'")->fetch()) {
@@ -79,14 +107,48 @@ $id = (int)$host->get('id');
 $t->check('reservation is marked and unscoped when no sites exist', $host->isMaintenanceOnly()
     && $pdo->query("SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = $id")->fetchColumn() === null);
 $t->check('the same MAC cannot reserve a second host', $refused($reservation, 409));
-$t->check('normal task admission refuses', $refused(static function () use ($host): void {
-    $host->createImagePackage(new TaskType(TaskType::FIRMWARE_INVENTORY));
+$workers = [];
+for ($worker = 0; $worker < 2; ++$worker) {
+    $process = proc_open(
+        [PHP_BINARY, __FILE__, '--reserve', DATABASE_NAME],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => STDERR],
+        $pipes
+    );
+    if (!is_resource($process) || trim((string)fgets($pipes[1])) !== 'ready') {
+        throw new \RuntimeException('Maintenance reservation worker failed to start.');
+    }
+    $workers[] = [$process, $pipes];
+}
+foreach ($workers as [, $pipes]) {
+    fwrite($pipes[0], "reserve\n");
+    fclose($pipes[0]);
+}
+$results = [];
+foreach ($workers as [$process, $pipes]) {
+    $results[] = trim((string)stream_get_contents($pipes[1]));
+    fclose($pipes[1]);
+    $t->check('reservation worker exits successfully', proc_close($process) === 0);
+}
+sort($results);
+$t->check('parallel same-MAC requests reserve only one host and leave no orphan',
+    $results === ['conflict', 'reserved']
+    && (int)$pdo->query("SELECT count(*) FROM hostMAC WHERE hmMAC = '02:00:00:00:00:05'")->fetchColumn() === 1
+    && (int)$pdo->query('SELECT count(*) FROM hosts WHERE hostMaintenanceOnly = 1')->fetchColumn() === 2);
+$t->check('deployment admission refuses', $refused(static function () use ($host): void {
+    $host->createImagePackage(new TaskType(TaskType::DEPLOY));
 }, 0));
 $t->check('group links are refused', $refused(static function () use ($id): void {
     (new GroupAssociation())->set('hostID', $id)->set('groupID', 1)->save();
 }, 409));
-$t->check('a host save cannot clear the marker', $refused(static function () use ($id): void {
-    (new Host($id))->set('maintenanceOnly', 0)->save();
+$t->check('software assignment is refused', $refused(static function () use ($id): void {
+    (new SoftwareAssociation())->set('hostID', $id)->set('softwareID', 1)->set('state', 'present')->save();
+}, 409));
+$macID = (int)$pdo->query("SELECT hmID FROM hostMAC WHERE hmHostID = $id")->fetchColumn();
+$t->check('the reserved native MAC cannot be moved to a regular host', $refused(static function () use ($macID): void {
+    (new MACAddressAssociation($macID))->set('hostID', 1)->save();
+}, 409));
+$t->check('a regular host save cannot edit a reserved host', $refused(static function () use ($id): void {
+    (new Host($id))->set('description', 'regular edit')->save();
 }, 409));
 $t->check('registered host saves are unchanged', (bool)(new Host(1))->set('description', 'saved')->save());
 $pdo->exec("INSERT INTO sites (siteID, siteName) VALUES (20, 'one'), (21, 'two')");
@@ -106,7 +168,8 @@ $pdo->exec('UPDATE siteUserMembers SET sumSiteID = 20 WHERE sumUserID = 10');
 SiteScope::forgetCaches();
 $scopedHost = $scoped();
 $scopedID = (int)$scopedHost->get('id');
-$t->check('site snapshot and native host membership are recorded', (int)$scopedHost->get('maintenanceSiteID') === 20
+$t->check('site snapshot and native host membership are recorded',
+    (int)$pdo->query("SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = $scopedID")->fetchColumn() === 20
     && (int)$pdo->query("SELECT shmSiteID FROM siteHostMembers WHERE shmHostID = $scopedID")->fetchColumn() === 20);
 Host::reapIdleMaintenance();
 $t->check('fresh reservations survive reaping', (new Host($scopedID))->isValid());

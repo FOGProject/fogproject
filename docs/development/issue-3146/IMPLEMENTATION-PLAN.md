@@ -11,7 +11,7 @@
 - [x] T05 — Regression and hardware qualification plan. See the [test matrix](TEST-PLAN.md).
 - [x] T06 — Maintainer architecture review. Acceptance and final decisions recorded in #3146.
 - [x] T06a — Upstream integration and baseline revalidation. Synchronize Core, audit FOS, revalidate the native cache and local approval paths, and record baseline tests and the prior hardware evidence.
-- [ ] T07 — Temporary maintenance host implementation. Add schema, lifecycle service, native host and task integration, and hard assignment guards.
+- [x] T07 — Temporary maintenance host implementation. Add the named schema step, MAC reservation and idle cleanup, regular-assignment guards, and automated lifecycle coverage. Record CI for the exact revision in Draft PR #3182.
 - [ ] T08 — Firmware inventory and availability checks. Add independent menu switches and an inventory metadata-only variant with authenticated reports.
 - [ ] T09 — Firmware update authorization and approvals. Wire explicit release approval, task/content authorization, capability gating, and existing safeguards.
 - [ ] T10 — Reboot persistence and task continuation. Bind staging and readback to the same attempt, with a protected resume path and no repeated write.

@@ -1,6 +1,6 @@
 # FOG #3146 — Regression and hardware qualification plan
 
-All cases are planned. Use isolated synthetic hosts, sites, accounts, and firmware fixtures for automated tests. No production firmware, disks, host records, or imaging jobs are test fixtures.
+Use isolated synthetic hosts, sites, accounts, and firmware fixtures for automated tests. No production firmware, disks, host records, or imaging jobs are test fixtures.
 
 ## Automated regression matrix
 
@@ -24,6 +24,10 @@ All cases are planned. Use isolated synthetic hosts, sites, accounts, and firmwa
 | R16 | Online CAB failure followed by a repeat request, a different expected digest, recovery after the retry window, and a valid cached copy. Exercise metadata-only access before and after a native cache generation changes. | Reuse the native retry behavior. Cache publication and readiness leave task authorization intact. An authorized availability check fetches only metadata, and the same session cannot download a CAB. |
 
 Extend `ipxe-firmware-menu-entries.test.php`, `bootmenu-firmware-task-reboot.test.php`, `firmware-endpoint*.test.php`, `firmware-cache*.test.php`, `firmware-approval.test.php`, `firmware-model-policy.test.php`, `firmware-hold.test.php`, `hostinfo-firmware-*.test.php`, `smbios-host-identity.test.php`, and scoped authorization/audit tests as applicable. Add real database cases for native MAC uniqueness and rollback, process-level concurrent requests with synchronized starts, and FOS script fixtures for read-only availability, write grants and capsule verification. Keep parallel tests independent with uniquely scoped fixtures. Prove a new regression test detects its target failure before relying on its passing result. Compare registered behavior with the pinned baseline through actual boot, queue, report and completion entry points.
+
+## T07 lifecycle coverage
+
+The database regression in `tests/maintenance-host-db.test.php` covers the default-off migration, task permission, site configuration and scope, pre-existing regular and pending MACs, parallel reservations, blocked regular assignments, idle cleanup, and retained audit. The iPXE firmware-menu regression also exercises the refusal to route a temporary host through a registered-host firmware action. Task admission using ADR 0044 boot proof, availability reports, and later write and reboot qualification stay in T08–T13.
 
 ## T06a baseline results
 

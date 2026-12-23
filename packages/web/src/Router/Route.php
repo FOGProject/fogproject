@@ -813,8 +813,6 @@ class Route extends FOGBase
             // password. Set by the handshake and by the host page's Approve
             // client action, never by a host edit.
             'sec_vouched',
-            'maintenanceOnly',
-            'maintenanceSiteID',
             'token',
             // Written by FOGPingHosts and by the client's own check-in. The
             // host form has always disabled these two inputs and its comment

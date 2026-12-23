@@ -241,6 +241,8 @@
         "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
         "SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`",
         "SELECT `hmID` FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) AND `hmPending` = :where_1 ORDER BY `hmID` ASC",
+        "SELECT `hmHostID` FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) ORDER BY `hmID` ASC",
+        "SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostID IN (1,2) LIMIT 1",
         "DELETE FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) AND `hmPending` = :where_1 ORDER BY `hmID` ASC"
     ],
     "admin: approve hosts": [
@@ -285,6 +287,7 @@
         "SELECT hdHostID,hdRejoinState FROM hostDirectory WHERE hdHostID IN (:host0,:host1) AND hdRejoinState IS NOT NULL",
         "SELECT DISTINCT dpiHostID FROM directoryPlacementIntent WHERE dpiStatus IN ('MAY_HAVE_RUN','UNKNOWN') AND dpiHostID IN (:host0,:host1)",
         "SELECT DISTINCT `wepOwnerID` FROM `webhookEndpoints` WHERE `wepEnabled` = 1",
+        "SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostID IN (4,5) LIMIT 1",
         "SELECT `sjID` FROM `snapinJobs` WHERE `sjHostID` IN (:where_0_0,:where_0_1) ORDER BY `sjID` ASC",
         "SELECT `nfID` FROM `nfsFailures` WHERE `nfHostID` IN (:where_0_0,:where_0_1) ORDER BY `nfID` ASC",
         "DELETE FROM `nfsFailures` WHERE `nfHostID` IN (:where_0_0,:where_0_1) ORDER BY `nfID` ASC",
@@ -319,6 +322,8 @@
         "SELECT `baID` FROM `bundleAssoc` WHERE `baHostID` IN (:where_0_0,:where_0_1) ORDER BY `baID` ASC",
         "DELETE FROM `bundleAssoc` WHERE `baHostID` IN (:where_0_0,:where_0_1) ORDER BY `baID` ASC",
         "SELECT `shmID` FROM `siteHostMembers` WHERE `shmHostID` IN (:where_0_0,:where_0_1) ORDER BY `shmName` ASC",
+        "SELECT `shmHostID` FROM `siteHostMembers` WHERE `shmID` IN (:where_0_0,:where_0_1) ORDER BY `shmName` ASC",
+        "SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostID IN (4,5) LIMIT 1",
         "DELETE FROM `siteHostMembers` WHERE `shmHostID` IN (:where_0_0,:where_0_1) ORDER BY `shmName` ASC",
         "DELETE FROM `hosts` WHERE `hostID` IN (:where_0_0,:where_0_1) ORDER BY `hostName` ASC",
         "INSERT INTO `webhookEvents` (`wevUuid`, `wevTaskID`, `wevWireName`, `wevPayload`, `wevOccurredAt`, `wevFannedOut`, `wevAudience`) VALUES (:uuid0, NULL, :wire0, :payload0, :at0, 0, :aud0), (:uuid1, NULL, :wire1, :payload1, :at1, 0, :aud1)",
@@ -381,6 +386,8 @@
         "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
         "SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`",
         "SELECT `hmID` FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) AND `hmPending` = :where_1 ORDER BY `hmID` ASC",
+        "SELECT `hmHostID` FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) ORDER BY `hmID` ASC",
+        "SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostID IN (1,2) LIMIT 1",
         "DELETE FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) AND `hmPending` = :where_1 ORDER BY `hmID` ASC"
     ],
     "nosites: approve hosts": [
@@ -427,6 +434,7 @@
         "SELECT hdHostID,hdRejoinState FROM hostDirectory WHERE hdHostID IN (:host0,:host1) AND hdRejoinState IS NOT NULL",
         "SELECT DISTINCT dpiHostID FROM directoryPlacementIntent WHERE dpiStatus IN ('MAY_HAVE_RUN','UNKNOWN') AND dpiHostID IN (:host0,:host1)",
         "SELECT DISTINCT `wepOwnerID` FROM `webhookEndpoints` WHERE `wepEnabled` = 1",
+        "SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostID IN (4,5) LIMIT 1",
         "SELECT `sjID` FROM `snapinJobs` WHERE `sjHostID` IN (:where_0_0,:where_0_1) ORDER BY `sjID` ASC",
         "SELECT `nfID` FROM `nfsFailures` WHERE `nfHostID` IN (:where_0_0,:where_0_1) ORDER BY `nfID` ASC",
         "DELETE FROM `nfsFailures` WHERE `nfHostID` IN (:where_0_0,:where_0_1) ORDER BY `nfID` ASC",
