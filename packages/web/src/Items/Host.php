@@ -1950,7 +1950,13 @@ class Host extends FOGController
                         // 1.5 guarded the whole block on $Task->isValid()
                         // (host.class.php:1359); e959f9d70 lost the guard
                         // while flattening the surrounding branches in 2018.
-                        if (!$Task->isValid()) {
+                        //
+                        // Only a snapin task is relabeled. A Deploy or any
+                        // other task stays as it is, and the snapin goes into
+                        // the host's snapin job (#3524).
+                        if (!$Task->isValid()
+                            || !in_array((int)$Task->get('typeID'), TaskType::SNAPINTASKS, true)
+                        ) {
                             break;
                         }
                         $find = [
