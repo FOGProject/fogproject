@@ -2894,6 +2894,18 @@ abstract class FOGPage extends FOGBase
                                 'btn btn-secondary'
                             );
                         }
+                    }
+                    // The permission that a post of the form needs, from the
+                    // resolver that the server check uses.
+                    if (method_exists($this, 'addModal')
+                        && Authorization::can(
+                            Authorization::resolvePagePermission(
+                                $node,
+                                'add',
+                                true
+                            )
+                        )
+                    ) {
                         $actionbox .= self::makeButton(
                             'createnew',
                             _('Add'),
