@@ -682,9 +682,10 @@ class HostManagement extends FOGPage
     {
         header('Content-type: application/json');
         $data = self::overviewData(
-            RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`'),
+            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
             (bool)self::$fogpingactive,
-            array_merge(self::getQueuedStates(), [self::getProgressState()])
+            array_merge(self::getQueuedStates(), [self::getProgressState()]),
+            Host::regularHostWhere('`hosts`.`hostID`')
         );
         $data['agents']['desired'] = self::agentTarget();
         $this->jsonSend(
@@ -703,12 +704,18 @@ class HostManagement extends FOGPage
      * @param string|null $where        The scope fragment, or null.
      * @param bool        $pingActive   Whether host lookup (ping) is on.
      * @param array       $activeStates The task state ids that are active.
+     * @param string|null $regular      The fragment that hides temporary
+     *                                  firmware hosts (#3146), or null. The
+     *                                  active tasks do not use it: the Active
+     *                                  Tasks page shows the tasks of those
+     *                                  hosts too.
      *
      * @return array the getOverview() JSON, less the agent target
      */
-    public static function overviewData($where, bool $pingActive, array $activeStates)
+    public static function overviewData($where, bool $pingActive, array $activeStates, ?string $regular = null)
     {
-        $scope = (null === $where) ? '' : ' AND (' . $where . ')';
+        $taskScope = (null === $where) ? '' : ' AND (' . $where . ')';
+        $scope = $taskScope . (null === $regular ? '' : ' AND (' . $regular . ')');
 
         // One row per distinct ping code, classified in PHP by the group
         // Overview's own rule, so the two pages cannot count differently.
@@ -739,7 +746,7 @@ class HostManagement extends FOGPage
                     . "WHERE `taskStateID` IN ($stateList)"
                 : "SELECT COUNT(*) AS `n` FROM `tasks` "
                     . "JOIN `hosts` ON `hosts`.`hostID` = `tasks`.`taskHostID` "
-                    . "WHERE `tasks`.`taskStateID` IN ($stateList)" . $scope
+                    . "WHERE `tasks`.`taskStateID` IN ($stateList)" . $taskScope
         )->fetch()->get('n');
 
         $offline = [];
@@ -796,7 +803,7 @@ class HostManagement extends FOGPage
         $diskIssues = count(
             HostDiskHealthManager::issues(
                 HostDiskHealthManager::currentWorst(
-                    HostDiskHealthManager::reportedHostIds($where)
+                    HostDiskHealthManager::reportedHostIds(RouteQuery::_andWhere($where, $regular))
                 )
             )
         );
