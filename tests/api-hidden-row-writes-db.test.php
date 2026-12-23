@@ -6,6 +6,8 @@
  *   - PATCH, PUT and DELETE of a row on another site's host or group are the
  *     404 of a missing id, with an empty body, a field, an If-Match, and
  *     while another connection holds the lock of the row;
+ *   - a cancel and a task start on such a row are the same 404;
+ *   - a bulk update leaves such a row out, as it does a missing one;
  *   - the row is unchanged;
  *   - the answer of an update lists the related rows that a GET lists;
  *   - a row of the caller's site and a caller with full access work as before.
@@ -34,28 +36,35 @@ $db = wsafeSetup();
 $pdo = wsafePdo($db);
 // The fixture rows name only the columns the rules read.
 $pdo->exec("SET SESSION sql_mode = ''");
-// Host 901 and group 901 are on the caller's site. 902 are not.
-$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (901, 'in-site'), (902, 'off-site')");
+// Hosts 901 and 903 and group 901 are on the caller's site. 902 are not.
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (901, 'in-site'), (902, 'off-site'), (903, 'in-site-2')");
 $pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (901, 'in'), (902, 'off')");
 $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (901, 'one')");
 $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (901, 1)');
-$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (901, 901)');
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (901, 901), (901, 903)');
 $pdo->exec('INSERT INTO `siteGroupMembers` (`sgmSiteID`, `sgmGroupID`) VALUES (901, 901)');
 $pdo->exec("INSERT INTO `inventory` (`iID`, `iHostID`, `iPrimaryUser`) VALUES (901, 901, 'canary-in'), (902, 902, 'canary-off')");
 // 912 is on the caller's host, in a group of another site.
 $pdo->exec('INSERT INTO `groupMembers` (`gmID`, `gmHostID`, `gmGroupID`) VALUES (911, 901, 901), (912, 901, 902)');
+// 921 and 924 are of the caller's host. 922 is of a group of another site that
+// has the caller's host in it.
+$pdo->exec(
+    'INSERT INTO `scheduledTasks` (`stID`, `stName`, `stType`, `stMinute`, `stGroupHostID`, `stIsGroup`, `stTaskTypeID`, `stActive`) '
+    . "VALUES (921, 'own', 'C', '5', 901, '0', 1, '1'), (922, 'off', 'C', '5', 902, '1', 1, '1'), (924, 'own2', 'C', '5', 901, '0', 1, '1')"
+);
 
 $perms = [];
-foreach (['host', 'group', 'inventory', 'groupassociation'] as $class) {
+foreach (['host', 'group', 'inventory', 'groupassociation', 'task', 'scheduledtask'] as $class) {
     foreach (['view', 'create', 'edit', 'delete'] as $verb) {
         $perms[] = "$class.$verb";
     }
 }
-$scoped = ['SNAP_PERMS' => implode(',', $perms)];
+$scoped = ['SNAP_PERMS' => implode(',', $perms) . ',task.task,task.cancel,tasktype.1'];
 $rows = static function () use ($pdo) {
     return json_encode([
         $pdo->query('SELECT * FROM `inventory` ORDER BY `iID`')->fetchAll(\PDO::FETCH_NUM),
         $pdo->query('SELECT * FROM `groupMembers` ORDER BY `gmID`')->fetchAll(\PDO::FETCH_NUM),
+        $pdo->query('SELECT * FROM `scheduledTasks` WHERE `stID` = 922')->fetchAll(\PDO::FETCH_NUM),
     ]);
 };
 $before = $rows();
@@ -88,7 +97,28 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
             }
         }
     }
+    foreach ([['DELETE', '/scheduledtask/%d/cancel', null], ['POST', '/scheduledtask/%d/task', ['taskTypeID' => 1]]] as list($verb, $path, $body)) {
+        $r = $call($verb, sprintf($path, 922), $body, $scoped);
+        $gone = $call($verb, sprintf($path, 99999), $body, $scoped);
+        $t->check("$prefix $verb $path of a hidden row is the 404 of a missing row: " . $r['status'] . ' ' . $r['body'], 404 === $r['status'] && $plain($r) === $plain($gone));
+    }
+    foreach (
+        [
+            ['/groupassociation/join', ['ids' => [912], 'hostID' => 903]],
+            ['/inventory/join', ['ids' => [902], 'other1' => 'x']]
+        ] as list($path, $body)
+    ) {
+        $r = $call('PUT', $path, $body, $scoped);
+        $gone = $call('PUT', $path, ['ids' => [99999]] + $body, $scoped);
+        $t->check("$prefix PUT $path with a hidden row is the answer of a missing row: " . $r['status'] . ' ' . $r['body'], $r['status'] === $gone['status'] && $plain($r) === $plain($gone));
+    }
     $t->check("$prefix no refusal changed a row", $before === $rows());
+    // A bulk update of both kinds writes the row of the site only.
+    $r = $call('PUT', '/inventory/join', ['ids' => [901, 902], 'other2' => 'b' . $prefix], $scoped);
+    $t->check("$prefix a bulk update writes the row of the site only: " . $r['status'], ['b' . $prefix, ''] === $pdo->query('SELECT `iOtherTag1` FROM `inventory` ORDER BY `iID`')->fetchAll(\PDO::FETCH_COLUMN));
+    $own = '/fog' === $prefix ? 921 : 924;
+    $r = $call('DELETE', "/scheduledtask/$own/cancel", null, $scoped);
+    $t->check("$prefix a site user can cancel a task of the site: " . $r['status'] . ' ' . $r['body'], $r['status'] < 300 && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `scheduledTasks` WHERE `stID` = $own")->fetchColumn());
 
     // The answer of an update.
     foreach ([$scoped, []] as $env) {

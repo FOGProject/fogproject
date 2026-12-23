@@ -2167,7 +2167,8 @@ class Route extends FOGBase
      * group's member check, the bundle lock's grantor count -- must still
      * see every row, or the check that counts rows outside the caller's
      * sites would never find one. _assertTargetVisible() applies the same
-     * boundary to the row that an update or a delete names.
+     * boundary to the row that a write names, and _joiningUpdate() sets this
+     * for the rows of a bulk update.
      *
      * @var string|null
      */
@@ -2470,8 +2471,8 @@ class Route extends FOGBase
         return sprintf('(%s) AND (%s)', $first, $second);
     }
     /**
-     * Answers a single-row read, update or delete of a row whose stored owner
-     * is outside the caller's scope with 404 (#2719).
+     * Answers a single-row read or write of a row whose stored owner is
+     * outside the caller's scope with 404 (#2719).
      *
      * The single-row form of _ownerScopeWhere(): the same fields, the same
      * hop, the same group scheduled task rule. The same body
@@ -2516,8 +2517,8 @@ class Route extends FOGBase
         }
     }
     /**
-     * Refuses an update or a delete of a row the caller may not see, as a
-     * GET does (#3427).
+     * Refuses an update, a delete, a task start or a cancel of a row the
+     * caller may not see, as a GET does (#3427).
      *
      * The dispatcher calls it, before the object lock and the If-Match
      * compare: a wait or a 412 would show that the row exists. Not in edit()
@@ -2532,7 +2533,13 @@ class Route extends FOGBase
      */
     private static function _assertTargetVisible($target, $class, $id)
     {
-        if (!in_array($target, [[__CLASS__, 'edit'], [__CLASS__, 'delete']], true)) {
+        $writes = [
+            [__CLASS__, 'edit'],
+            [__CLASS__, 'delete'],
+            [__CLASS__, 'task'],
+            [__CLASS__, 'cancel']
+        ];
+        if (!in_array($target, $writes, true)) {
             return;
         }
         $classname = strtolower($class);
@@ -20162,6 +20169,8 @@ class Route extends FOGBase
         self::_assertGrantIdsWhole($classname, $vars);
         // Every id looked up before anything is written (#3392).
         self::_assertListIdsExist($classname, $vars);
+        // Only the rows a GET of the list shows the caller (#3427).
+        self::$_ownerScopeClass = $classname;
         Route::listem(
             $classname,
             ['id' => $ids]
