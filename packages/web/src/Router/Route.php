@@ -677,8 +677,10 @@ class Route extends FOGBase
             'uploadTokenHash',
             // Internal binding until the archive delivery history surface lands.
             'archiveGeneration',
-            // Internal: who set firmwareFirst (#3147).
+            // Internal: who set firmwareFirst, and the firmware step of a
+            // multicast deploy (#3147).
             'firmwareBySetting',
+            'firmwareStage',
         ],
         'multicastsession' => ['archiveGeneration'],
         'storagenode' => [
@@ -841,6 +843,9 @@ class Route extends FOGBase
             // Only the server sets it. A caller choosing it could change
             // firmwareFirst without the Firmware Update permission (#3147).
             'firmwareBySetting',
+            // Only TaskQueue::checkIn() sets it. A caller choosing it could
+            // let a host rejoin a multicast session that runs (#3147).
+            'firmwareStage',
         ],
         'host' => [
             'pub_key',

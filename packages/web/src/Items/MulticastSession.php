@@ -30,6 +30,7 @@ use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
@@ -550,7 +551,16 @@ class MulticastSession extends FOGController
             'passreset',
             // The lasting link to the session (#2259).
             'multicastSessionID',
+            'firmwareFirst',
+            'firmwareBySetting',
         ];
+        // #3147: the global setting can put firmware updates first.
+        $flags = FirmwareApproval::flagsFor(
+            false,
+            (int)$TaskType->id,
+            (int)$Image->get('id'),
+            (bool)$debug
+        );
         $batchTask = [];
         for ($i = 0; $i < $hostCount; ++$i) {
             $batchTask[] = [
@@ -567,6 +577,8 @@ class MulticastSession extends FOGController
                 $debug,
                 $passreset,
                 $sessionID,
+                $flags['firmwareFirst'],
+                $flags['firmwareBySetting'],
             ];
         }
         $ids = [];
@@ -747,6 +759,18 @@ class MulticastSession extends FOGController
     public function isTransferring(): bool
     {
         return (int)$this->get('senderpid') > 0 && !empty($this->get('transferstart'));
+    }
+    /**
+     * Can a host still join, so its firmware step has a point (#3147)?
+     *
+     * Not isWaiting(): a session that starts again keeps the transfer time of
+     * its last sender until the next one starts.
+     *
+     * @return bool
+     */
+    public function takesHosts(): bool
+    {
+        return self::isActive($this->get('stateID')) && !$this->isTransferring();
     }
     /**
      * The sender's first wait for this session, in whole minutes.
@@ -1939,6 +1963,58 @@ class MulticastSession extends FOGController
         return self::isActive($stateID) && empty($transferstart);
     }
     /**
+     * The tasks whose host updates its firmware before it joins (#3147).
+     *
+     * @param array $taskIDs The task ids to look in. An empty list finds none.
+     *
+     * @return int[]
+     */
+    public static function updatingTaskIDs(array $taskIDs): array
+    {
+        return count($taskIDs) < 1 ? [] : array_map(
+            'intval',
+            (array)Route::getIds(
+                'task',
+                [
+                    'id' => $taskIDs,
+                    'stateID' => self::getProgressState(),
+                    'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+                ]
+            )
+        );
+    }
+    /**
+     * The tasks whose host has arrived at its session.
+     *
+     * The one copy of the rule for startNow() and
+     * MulticastTask::startIfAllConnected(). A task is checked in when its host
+     * arrives, and TaskQueue::checkIn() then moves it to in progress. A host
+     * that still updates its firmware is in progress too, and has not arrived.
+     *
+     * @param array $taskIDs The task ids to look in. An empty list finds none.
+     *
+     * @return int[]
+     */
+    public static function arrivedTaskIDs(array $taskIDs): array
+    {
+        return count($taskIDs) < 1 ? [] : array_values(array_diff(
+            array_map(
+                'intval',
+                (array)Route::getIds(
+                    'task',
+                    [
+                        'id' => $taskIDs,
+                        'stateID' => [
+                            self::getCheckedInState(),
+                            self::getProgressState()
+                        ]
+                    ]
+                )
+            ),
+            self::updatingTaskIDs($taskIDs)
+        ));
+    }
+    /**
      * Starts the transfer now, with the hosts that have joined.
      *
      * udp-sender holds for the number of receivers the session was sized
@@ -1982,16 +2058,7 @@ class MulticastSession extends FOGController
         // passed to one.
         $arrived = [];
         if (count($ids)) {
-            $arrived = (array)Route::getIds(
-                'task',
-                [
-                    'id' => $ids,
-                    'stateID' => [
-                        self::getCheckedInState(),
-                        self::getProgressState()
-                    ]
-                ]
-            );
+            $arrived = self::arrivedTaskIDs($ids);
         }
         // With nobody here there is nothing to start, and canceling the
         // rest would empty the session.
@@ -2004,12 +2071,17 @@ class MulticastSession extends FOGController
         $unarrived = [];
         // $ids cannot be empty here: an arrived task came from it, and an
         // empty list already threw 409 above.
-        $queued = (array)Route::getIds(
-            'task',
-            [
-                'id' => $ids,
-                'stateID' => [self::getQueuedState()]
-            ]
+        // A host that still updates its firmware has not joined either
+        // (#3147). FOS ends the update before it asks for its task again.
+        $queued = array_merge(
+            (array)Route::getIds(
+                'task',
+                [
+                    'id' => $ids,
+                    'stateID' => [self::getQueuedState()]
+                ]
+            ),
+            self::updatingTaskIDs($ids)
         );
         foreach ($queued as $queuedID) {
             // A hostless token task from an old FOS never checks in but
@@ -2684,8 +2756,19 @@ class MulticastSession extends FOGController
                     )
                 ]
             );
+            // A host in the firmware step has not joined (#3147), so its
+            // task is not complete. It is not canceled either: the updates
+            // run. The host is told at its check-in that it is late.
+            $updating = (array)Route::getIds(
+                'task',
+                [
+                    'id' => $taskIDs,
+                    'stateID' => self::getProgressState(),
+                    'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+                ]
+            );
             $received = array_values(
-                array_diff($taskIDs, $neverStarted)
+                array_diff($taskIDs, $neverStarted, $updating)
             );
             if ($awaitCheckout && count($received)) {
                 $awaiting = (array)Route::getIds(
@@ -2706,6 +2789,7 @@ class MulticastSession extends FOGController
                     $fileHosts
                 );
             }
+            $awaiting = array_merge($awaiting, $updating);
             $ended = (new TaskManager())->cancelTaskRows(
                 $neverStarted,
                 $fileHosts

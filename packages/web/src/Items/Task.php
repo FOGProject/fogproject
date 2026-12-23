@@ -102,8 +102,8 @@ class Task extends TaskType
         // The link speed in Mb/s that FOS reported (#2391), the optional
         // eighth field of service/progress.php. NULL when FOS sent none.
         'linkMbps' => 'taskLinkMbps',
-        // '1' on a unicast deploy that installs the approved firmware
-        // updates first (#2457, phase 4). '0' on every other task.
+        // '1' on a unicast or multicast deploy that installs the approved
+        // firmware updates first (#2457, #3147). '0' on every other task.
         'firmwareFirst' => 'taskFirmwareFirst',
         // The first IP that booted the task, when it booted, and whether
         // the FOS secrets were sent for that boot (#2607). Server-owned:
@@ -115,7 +115,11 @@ class Task extends TaskType
         'archiveGeneration' => 'taskArchiveGeneration',
         // '1' when FOG_FIRMWARE_WITH_DEPLOY, and no person, set
         // firmwareFirst (#3147). Never '1' without that flag. Server-owned.
-        'firmwareBySetting' => 'taskFirmwareBySetting'
+        'firmwareBySetting' => 'taskFirmwareBySetting',
+        // FirmwareApproval::STAGE_* of a multicast deploy with firmwareFirst
+        // (#3147), 0 before the firmware step and on every other task.
+        // Server-owned: only TaskQueue::checkIn() sets it.
+        'firmwareStage' => 'taskFirmwareStage'
     ];
     /**
      * Fields save() writes on a new task only (#2551).

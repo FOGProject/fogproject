@@ -262,6 +262,14 @@ $detail = static function (array $result): string {
     return $result['status'] . ' ' . substr($result['body'], 0, 240) . ' ' . substr($result['log'], -600);
 };
 $reset();
+// An archived deploy takes the same path, so it updates firmware first too (#3147).
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_FIRMWARE_WITH_DEPLOY', 'before')");
+$result = $post($archiveForm);
+$checks->check('FOG_FIRMWARE_WITH_DEPLOY before flags each archived deploy; got ' . $detail($result),
+    201 === $result['status'] && 2 === (int)$db->query("SELECT COUNT(*) FROM tasks
+        WHERE taskArchiveGeneration = 0 AND taskFirmwareFirst = '1' AND taskFirmwareBySetting = 1")->fetchColumn());
+$db->exec("DELETE FROM globalSettings WHERE settingKey = 'FOG_FIRMWARE_WITH_DEPLOY'");
+$reset();
 
 // A checkout locks the host before the task (#3436), so an archived deploy
 // must do the same. Another process holds the host here. The log table is
