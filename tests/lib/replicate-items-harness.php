@@ -309,7 +309,12 @@ final class ReplicateItemsHarness
             . "    }\n"
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'foldersInside')
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'insideFolder')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'insidePattern')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptPattern')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptName')
+            . "    const ASIDE = \\FOG\\Items\\Image::ASIDE;\n"
             . "}\n"
+            . "class_alias('FOG\\Util\\ImageArchiveStore', 'FOGTest\\ImageArchiveStore');\n"
             . "Image::\$DB = new Image();\n"
             // Nothing answers HTTP, so sizes come from the FTP listing.
             . "class UrlRequests {\n"

@@ -14,12 +14,14 @@
  * The two talk over stdin and stdout, one JSON line per message:
  *
  *  - daemon -> child, once: {"job": {"image", "root", "folder", "manifest",
- *    "nested": [folders], "cached", "sources": [{"folder"}], "class"}} or
- *    {"sweep": {"root", "keep"}}. "sources" are the image folders chunks may
- *    come from, this image first. "class" is the installed ImageChunker.php.
- *    "nested" are the folders of other images in this image's folder,
- *    relative to it and in lower case: nothing in them is deleted or counted.
- *    The daemon leaves their files out of "manifest";
+ *    "nested": [{"folder", "names"}], "cached", "sources": [{"folder"}],
+ *    "class"}} or {"sweep": {"root", "keep"}}. "sources" are the image folders
+ *    chunks may come from, this image first. "class" is the installed
+ *    ImageChunker.php. "nested" are the other images whose folder is in this
+ *    image's folder: "folder" is relative to it and in lower case, "names" is
+ *    the regex of that folder and of the copies kept beside it
+ *    (Image::insidePattern()). Nothing in them is deleted or counted. The
+ *    daemon leaves their files out of "manifest";
  *  - child -> daemon, for each manifest file: {"have": path, "size",
  *    "mtime", "ctime", "sha256"} (live and right), {"staged": path} (checked
  *    in the temporary folder, not live) or {"need": path}, with {"hashing":
@@ -262,9 +264,11 @@ class ImagePullChild
     private $_jobFolder = '';
     /**
      * The folders of other images in the image folder, relative to it and in
-     * lower case (#3549). Their files are not this job's to delete.
+     * lower case, each with the regex of that folder and of the copies kept
+     * beside it: ['folder', 'names'] (#3549). Their files are not this job's
+     * to delete.
      *
-     * @var string[]
+     * @var array
      */
     private $_nested = [];
     /**
@@ -445,7 +449,13 @@ class ImagePullChild
             ];
         }
         $cached = (array)($job['cached'] ?? []);
-        $this->_nested = array_map('strval', (array)($job['nested'] ?? []));
+        $this->_nested = [];
+        foreach ((array)($job['nested'] ?? []) as $inner) {
+            $this->_nested[] = [
+                'folder' => (string)($inner['folder'] ?? ''),
+                'names' => (string)($inner['names'] ?? '')
+            ];
+        }
         $realRoot = realpath($root);
         if ($imageID < 1 || false === $realRoot || !is_dir($realRoot)
             || '' === $folder || false !== strpos($folder, "\0")
@@ -1785,8 +1795,8 @@ class ImagePullChild
     /**
      * Deletes every file below a folder that the manifest does not name, and
      * every folder that holds no manifest path, once it is empty. A symlink
-     * is deleted, never followed. The folder of another image is not entered,
-     * and a symlink on the way to one stays (#3549). A folder that holds one
+     * is deleted, never followed. The folder of another image and a copy kept
+     * beside it are not entered, and a symlink on the way to one stays (#3549). A folder that holds one
      * is not empty, so it stays too.
      *
      * @param string $folder   The real image folder.
@@ -1815,8 +1825,10 @@ class ImagePullChild
             // node's disk can ignore it.
             $plain = mb_strtolower($child, 'UTF-8');
             $link = 0120000 === ($st['mode'] & 0170000);
-            foreach ($this->_nested as $nested) {
-                if ($plain === $nested || ($link && 0 === strpos($nested, $plain . '/'))) {
+            foreach ($this->_nested as $inner) {
+                if (1 === preg_match('/^' . $inner['names'] . '$/Di', $plain)
+                    || ($link && 0 === strpos($inner['folder'], $plain . '/'))
+                ) {
                     continue 2;
                 }
             }

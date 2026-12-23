@@ -577,8 +577,9 @@ class ImagePull extends FOGBase
         if (null === $folder) {
             return $this->_failed($src, $name, $generation, _('The image path cannot be used'), $started);
         }
-        // The folders of other images of this server in the image folder
-        // (#3549). When the read fails, it is not known whose the files are:
+        // The other images of this server whose folder is in the image folder
+        // (#3549). Their files, and the copies a capture kept beside them,
+        // are not this image's. When the read fails, it is not known whose the files are:
         // nothing is recorded, and the next pass tries again.
         try {
             $nested = $this->nestedFolders($imageID, (string)$image['path']);
@@ -597,7 +598,7 @@ class ImagePull extends FOGBase
                 sprintf(
                     _('Image %1$s: these folders inside its folder belong to other images, so they are left out: %2$s'),
                     $name,
-                    addcslashes(implode(', ', $nested), "\0..\37\177")
+                    addcslashes(implode(', ', array_column($nested, 'below')), "\0..\37\177")
                 )
             );
         }
@@ -704,7 +705,16 @@ class ImagePull extends FOGBase
                             'root' => (string)$target->ftppath,
                             'folder' => trim((string)$image['path'], '/'),
                             'manifest' => $files,
-                            'nested' => array_map([StorageNode::class, 'plainPath'], $nested),
+                            'nested' => array_map(
+                                function ($id, $row) {
+                                    return [
+                                        'folder' => StorageNode::plainPath($row['below']),
+                                        'names' => Image::insidePattern((int)$id, $row['below'])
+                                    ];
+                                },
+                                array_keys($nested),
+                                $nested
+                            ),
                             'cached' => (object)$cached,
                             'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
                             'class' => $this->chunkerClassFile()
@@ -1026,19 +1036,19 @@ class ImagePull extends FOGBase
         ];
     }
     /**
-     * The folders of the other images of this server inside the folder of an
-     * image (Image::foldersInside()). A test replaces it.
+     * The other images of this server whose folder is inside the folder of an
+     * image. A test replaces it.
      *
      * @param int    $imageID The image.
      * @param string $path    The image's path.
      *
      * @throws \Exception when the read fails
      *
-     * @return string[] each folder, relative to the image folder
+     * @return array Image::foldersInside()
      */
     protected function nestedFolders(int $imageID, string $path): array
     {
-        return array_column(Image::foldersInside($path, $imageID), 'below');
+        return Image::foldersInside($path, $imageID);
     }
     /**
      * The image folders the child may take chunks from, this image first,

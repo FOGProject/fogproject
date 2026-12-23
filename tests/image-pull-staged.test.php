@@ -41,6 +41,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('image-pull-staged');
 
+use FOG\Items\Image;
 use FOG\Service\ImagePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
@@ -180,7 +181,7 @@ class StagedPull extends ImagePull
     {
         return ['name' => 'Win11', 'path' => 'win11', 'generation' => 4];
     }
-    /** @var string[]|null the folders of other images; null for a failed read */
+    /** @var array|null the images inside, as Image::foldersInside(); null for a failed read */
     public static $nested = [];
     protected function nestedFolders(int $imageID, string $path): array
     {
@@ -808,8 +809,12 @@ $t->check('a failed pull: the sweep removes .fog-pull/10 with its staged file', 
 $inner = ['lab/i.img' => 'INNER', 'lab/deep/j.img' => 'INNER-2', 'a/b/k.img' => 'INNER-3'];
 $gone = ['lab-old/gone.img' => 'x', 'a/gone.img' => 'x'];
 $keptNew = ['lab-old/n.img' => 'NEW-N'];
+$nestedJob = ['nested' => [
+    ['folder' => 'lab', 'names' => Image::insidePattern(11, 'lab')],
+    ['folder' => 'a/b', 'names' => Image::insidePattern(12, 'a/b')]
+]];
 $scene($old + $inner + $gone, $new + $keptNew);
-$r = $drive($job($new + $keptNew) + ['nested' => ['lab', 'a/b']], $new + $keptNew);
+$r = $drive($job($new + $keptNew) + $nestedJob, $new + $keptNew);
 $t->check(
     'the child: the folders of other images stay, one and two levels down; the extra files beside them go',
     $snapOf($new + $keptNew + $inner) === $live()
@@ -823,15 +828,47 @@ mkdir($root . '/elsewhere/b', 0755, true);
 file_put_contents($root . '/elsewhere/b/k.img', 'INNER-3');
 symlink($root . '/elsewhere', $root . '/win11/a');
 symlink($root . '/elsewhere', $root . '/win11/z');
-$drive($job($new) + ['nested' => ['lab', 'a/b']], []);
+$drive($job($new) + $nestedJob, []);
 $t->check(
     'the child: letter case does not matter, and only the symlink on the way to an inner image stays',
     is_file($root . '/win11/LAB/i.img') && is_link($root . '/win11/a') && !is_link($root . '/win11/z')
     && is_file($root . '/elsewhere/b/k.img')
 );
 
+// The copies a capture kept beside an inner image (Image::keptName()).
+$copies = [
+    'lab.movetmp.img11.gen3/i.img' => 'K3',
+    'lab.movetmp.img11.gen12.2/deep/j.img' => 'K12',
+    'a/b.movetmp.img12.gen1.drop/k.img' => 'K1'
+];
+$alike = [
+    'lab.movetmp.img12.gen3/o.img' => 'O1',
+    'lab.movetmp.img110.gen3/o.img' => 'O2',
+    'lab.movetmp.txt' => 'O3',
+    'xlab.movetmp.img11.gen3/o.img' => 'O4'
+];
+$scene($new + $copies + $alike, $new);
+mkdir($root . '/win11/lab.movetmp.img11.gen9', 0755);
+$r = $drive($job($new) + $nestedJob, []);
+$t->check(
+    'the child: the kept copies of inner images stay, an empty one too; names that only look alike go',
+    is_dir($root . '/win11/lab.movetmp.img11.gen9') && rmdir($root . '/win11/lab.movetmp.img11.gen9')
+    && $snapOf($new + $copies) === $live()
+);
+$t->check(
+    'the child: only the names that look alike are counted as extra: ' . json_encode($kinds($r['msgs'], 'ready')),
+    [4] === array_column($kinds($r['msgs'], 'ready'), 'extra')
+);
+StagedPull::$nested = [11 => ['name' => 'Lab', 'below' => 'lab']];
+$here = ['lab.movetmp.img11.gen3/i.img' => 'K3'];
+$scene($old + $here, $new + ['lab.movetmp.img11.gen2/i.img' => 'FROM-THE-MASTER'] + $alike);
+$newPull()->run([$node]);
+$t->check(
+    'the pull: the kept copies of the inner image are neither deleted nor written; names that only look alike are pulled',
+    $snapOf($new + $here + $alike) === $live()
+);
+
 // The daemon: a manifest that names files of the inner image.
-StagedPull::$nested = ['lab'];
 $named = ['lab/i.img' => 'FROM-THE-MASTER', 'lab/only-master.img' => 'M'];
 $scene($old + $inner, $new + $named);
 $log = $plain([]);

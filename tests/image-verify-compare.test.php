@@ -399,9 +399,35 @@ put($lab . '/a.img', 'aaaa', $old);
 put($lab . '/win11-old/o.img', 'oooo', $old);
 put($lab . '/win11/w.img', 'wwww', $old);
 put($lab . '/win11/deep/x.img', 'xxxx', $old);
-$verify = function ($imageID, $canBuild, array $nested) use ($lab, $work, &$mf) {
+$verify = function ($imageID, $canBuild, array $folders) use ($lab, $work, &$mf) {
+    $nested = [];
+    foreach ($folders as $folder) {
+        $nested[11] = ['name' => 'inner', 'below' => $folder];
+    }
     return ImageVerify::verifyFolder(1, $imageID, 1, $lab, $work, false, $canBuild, $mf, null, false, $nested);
 };
+// Two copies a capture kept beside the inner image, 11, and one of image 12.
+foreach (['img11.gen3', 'img11.gen4.1', 'img12.gen3'] as $copy) {
+    mkdir($lab . '/win11.movetmp.' . $copy, 0777);
+    put($lab . '/win11.movetmp.' . $copy . '/k.img', 'kkkk', $old);
+}
+$mf = new FakeManifests();
+$r = $verify(18, true, ['win11']);
+$t->check(
+    'the kept copies of the inner image are not in the manifest; a copy with another ID is',
+    'verified' === $r['state']
+    && ['a.img', 'win11-old/o.img', 'win11.movetmp.img12.gen3/k.img'] === array_keys($mf->sets['18|1'])
+);
+unlink($lab . '/win11.movetmp.img12.gen3/k.img');
+unlink($lab . '/win11.movetmp.img11.gen3/k.img');
+put($lab . '/win11.movetmp.img11.gen4.1/more.img', 'm', $old);
+$r = $verify(18, false, ['win11']);
+$t->check(
+    'a change in a kept copy of the inner image is no problem; one in the other copy is',
+    'failed' === $r['state']
+    && [['path' => 'win11.movetmp.img12.gen3/k.img', 'problem' => 'missing']] === $r['failures']
+);
+exec('rm -rf ' . escapeshellarg($lab) . '/win11.movetmp.*');
 $mf = new FakeManifests();
 $r = $verify(19, true, ['Win11']);
 $t->check(

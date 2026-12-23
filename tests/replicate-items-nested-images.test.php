@@ -230,6 +230,77 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
+// The copies a capture kept beside the inner image (Image::keptName()).
+// ---------------------------------------------------------------------------
+$kept = [
+    'win11.movetmp.img11.gen3/d1.img' => 'k3',
+    'win11.movetmp.img11.gen12.2/deep/d2.img' => 'k12',
+    'win11.movetmp.img11.gen4.drop/d1.img' => 'k4'
+];
+$t->check(
+    'the kept copies are only on the target: nothing is deleted, and lab is in sync',
+    [0, [], [], ''] === push($lab, $lab + $win + $kept, $inner) && 1 === logged('/All files synced/')
+);
+$t->check(
+    'the kept copies are only on the source: they are not missing on the target, and lab is in sync',
+    [0, [], [], ''] === push($lab + $win + $kept, $lab, $inner) && 1 === logged('/All files synced/')
+);
+$alike = [
+    'win11.movetmp.img12.gen3/o.img' => 'o1',
+    'win11.movetmp.img110.gen3/o.img' => 'o2',
+    'win11.movetmp.txt' => 'o3',
+    'xwin11.movetmp.img11.gen3/o.img' => 'o4'
+];
+$names = array_keys($alike);
+sort($names);
+$got = push($lab, $lab + $kept + $alike, $inner);
+$t->check(
+    'a name that only looks alike is a file of lab, so it is deleted: ' . json_encode($got),
+    $names === $got[1]
+);
+$got = push($lab + $kept + $alike, $lab, $inner);
+$t->check(
+    'and it is sent, and lftp leaves out the kept copies only: ' . json_encode($got),
+    [1, [], $names] === array_slice($got, 0, 3)
+        && ['win11/', 'win11.movetmp.img11.gen3/', 'win11.movetmp.img11.gen99.1.drop/'] === left($got[3], [
+            'win11/',
+            'win11.movetmp.img11.gen3/',
+            'win11.movetmp.img11.gen99.1.drop/',
+            'win11.movetmp.img11.gen3x/',
+            'win11.movetmp.img11.gen/',
+            'win11xmovetmp.img11.gen3/',
+            'sub/win11.movetmp.img11.gen3/',
+            'win11.movetmp.img12.gen3/',
+            'win11.movetmp.img110.gen3/',
+            'win11.movetmp.txt',
+            'xwin11.movetmp.img11.gen3/'
+        ])
+);
+$differ = [];
+foreach (['', '.movetmp', '.MOVETMP.img11.gen1'] as $start) {
+    foreach (['', '.img11', '.img11.gen', '.img11.gen0', '.img12.gen5', '.img11.gen5.', '.img11.gen5.7'] as $middle) {
+        foreach (['', '.drop', '.dropx', 'x'] as $end) {
+            $name = 'win11' . $start . $middle . $end;
+            $copy = \FOGTest\Image::keptName($name, 'win11');
+            $is = 'win11' === $name || ($copy && 11 === $copy['image']);
+            if ($is !== (null !== \FOGTest\Image::insideFolder($name . '/f', [11 => ['name' => 'i', 'below' => 'win11']]))) {
+                $differ[] = $name;
+            }
+        }
+    }
+}
+$t->check('insideFolder() and keptName() agree on which names are copies of image 11: ' . json_encode($differ), [] === $differ);
+$got = push(
+    ['b.img' => 'b'] + $lab,
+    $lab + ['lab.movetmp.img10.gen1/o.img' => 'x'],
+    $inner
+);
+$t->check(
+    'a folder in lab with the name of a copy of lab itself is a file of lab, as before: ' . json_encode($got),
+    [1, ['lab.movetmp.img10.gen1/o.img'], ['b.img']] === array_slice($got, 0, 3)
+);
+
+// ---------------------------------------------------------------------------
 // Images that are not inside lab change nothing.
 // ---------------------------------------------------------------------------
 $got = push($lab + $win, $lab + ['win11/gone.img' => 'x'], [11 => 'lab', 12 => 'lab2/win11', 13 => 'win11', 14 => '']);

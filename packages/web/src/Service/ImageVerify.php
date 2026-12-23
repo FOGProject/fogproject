@@ -450,9 +450,10 @@ class ImageVerify extends FOGService
      *                                            image built. A scheduled pass
      *                                            must not baseline a copy that
      *                                            may already be corrupt.
-     * @param array                    $nested    The folders of other images
-     *                                            in the image folder, relative
-     *                                            to it. Their files are not
+     * @param array                    $nested    Image::foldersInside(): the
+     *                                            other images whose folder is
+     *                                            in the image folder. Their
+     *                                            files and kept copies are not
      *                                            this image's: replication
      *                                            does not copy them, so they
      *                                            are neither recorded nor
@@ -3020,10 +3021,7 @@ class ImageVerify extends FOGService
                             (string)$StorageNode->name,
                             // A failed read throws: the image gets no result
                             // in this pass (#3549).
-                            array_column(
-                                Image::foldersInside((string)$Image->get('path'), $imageID),
-                                'below'
-                            )
+                            Image::foldersInside((string)$Image->get('path'), $imageID)
                         );
                     } finally {
                         // A storage node reports the hashes of one image

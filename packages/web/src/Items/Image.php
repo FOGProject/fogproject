@@ -748,24 +748,39 @@ class Image extends FOGController
         return $inside;
     }
     /**
-     * The part of a file's path that names the folder of another image, for
-     * a caller that leaves out the files of images inside a folder (#3549).
+     * The part of a file's path that names the folder of another image, or a
+     * copy of that image that a capture kept beside it (keptName()), for a
+     * caller that leaves out the files of images inside a folder (#3549).
      *
-     * @param string $file    a file or a folder, relative to the outer folder
-     * @param array  $folders the folders in it, each 'below' of foldersInside()
+     * @param string $file   a file or a folder, relative to the outer folder
+     * @param array  $inside the images inside it, as foldersInside() gives them
      *
      * @return string|null that folder, as $file spells it; null when $file is
      *                     in none of them
      */
-    public static function insideFolder(string $file, array $folders): ?string
+    public static function insideFolder(string $file, array $inside): ?string
     {
         $plain = StorageNode::plainPath($file) . '/';
-        foreach ($folders as $folder) {
-            if (0 === strpos($plain, StorageNode::plainPath((string)$folder) . '/')) {
-                return implode('/', array_slice(explode('/', $file), 0, substr_count((string)$folder, '/') + 1));
+        foreach ($inside as $id => $row) {
+            if (1 === preg_match('/^' . self::insidePattern((int)$id, (string)$row['below']) . '\//i', $plain)) {
+                return implode('/', array_slice(explode('/', $file), 0, substr_count((string)$row['below'], '/') + 1));
             }
         }
         return null;
+    }
+    /**
+     * The pattern of the folder of an image inside another one, and of the
+     * copies kept beside it. It has no anchor, and matches a path as
+     * StorageNode::plainPath() gives it. The helper of the HTTPS pull gets it.
+     *
+     * @param int    $imageID the inner image
+     * @param string $below   its folder, relative to the outer folder
+     *
+     * @return string for a regex between two slashes
+     */
+    public static function insidePattern(int $imageID, string $below): string
+    {
+        return preg_quote(StorageNode::plainPath($below), '/') . '(' . self::keptPattern($imageID) . ')?';
     }
     /**
      * Finds a kept copy (keptName()) of an image at any depth in a folder on a
@@ -908,8 +923,7 @@ class Image extends FOGController
     {
         if (0 !== strpos($name, $image)
             || 1 !== preg_match(
-                '/^' . preg_quote(self::ASIDE, '/') . '(?:\.img(\d+)\.gen(\d+)(?:\.(\d+))?)?('
-                    . preg_quote(ImageArchiveStore::DROP, '/') . ')?$/Di',
+                '/^' . self::keptPattern() . '$/Di',
                 substr($name, strlen($image)),
                 $part
             )
@@ -917,11 +931,27 @@ class Image extends FOGController
             return null;
         }
         return [
-            'image' => (int)($part[1] ?? 0),
-            'generation' => '' === ($part[2] ?? '') ? -1 : (int)$part[2],
-            'number' => (int)($part[3] ?? 0),
-            'drop' => '' !== ($part[4] ?? '')
+            'image' => (int)($part[2] ?? 0),
+            'generation' => '' === ($part[3] ?? '') ? -1 : (int)$part[3],
+            'number' => (int)($part[5] ?? 0),
+            'drop' => '' !== ($part[6] ?? '')
         ];
+    }
+    /**
+     * The pattern of what keptName() reads after the image folder. lftp gets
+     * it too, so it has only what a POSIX extended regex knows.
+     *
+     * @param int $imageID an image, for the names with that ID only (#3549);
+     *                     0 for every name
+     *
+     * @return string without anchors, for a regex between two slashes
+     */
+    public static function keptPattern(int $imageID = 0): string
+    {
+        return preg_quote(self::ASIDE, '/')
+            . '(\.img(' . ($imageID > 0 ? $imageID : '[0-9]+') . ')\.gen([0-9]+)(\.([0-9]+))?)'
+            . ($imageID > 0 ? '' : '?')
+            . '(' . preg_quote(ImageArchiveStore::DROP, '/') . ')?';
     }
     /**
      * Loads hosts

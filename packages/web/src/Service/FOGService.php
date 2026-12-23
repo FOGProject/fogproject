@@ -1417,17 +1417,14 @@ abstract class FOGService extends FOGBase
             );
             $recordState($nodeID, 'refused', $reason);
         };
-        // The folders of other images in this image's folder (#3549). Their
-        // files belong to those images: they are not compared, not deleted
-        // and not sent. When the read fails, it is not known whose the files
+        // The other images whose folder is in this image's folder (#3549).
+        // Their files, and the copies a capture kept beside them, are not
+        // this image's: they are not compared, not deleted and not sent. When the read fails, it is not known whose the files
         // are, so the image waits for the next pass.
         $nested = [];
         if ('Image' === $objType) {
             try {
-                $nested = array_column(
-                    Image::foldersInside((string)$myFile, (int)$Obj->get('id')),
-                    'below'
-                );
+                $nested = Image::foldersInside((string)$myFile, (int)$Obj->get('id'));
             } catch (\Throwable $e) {
                 self::outall(
                     ' | ' . sprintf(
@@ -1444,13 +1441,13 @@ abstract class FOGService extends FOGBase
                 ' | ' . sprintf(
                     _('%1$s: these folders inside its folder belong to other images, so they are left out: %2$s'),
                     $shownName,
-                    addcslashes(implode(', ', $nested), "\0..\37\177")
+                    addcslashes(implode(', ', array_column($nested, 'below')), "\0..\37\177")
                 )
             );
         }
         // The same folders for the lftp excludes, as name => true, with each
         // spelling the source has: its disk can ignore letter case.
-        $nestedNames = array_fill_keys($nested, true);
+        $nestedNames = array_fill_keys(array_column($nested, 'below'), true);
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
                 continue;
@@ -2797,6 +2794,12 @@ abstract class FOGService extends FOGBase
                 // in the same way (#3549).
                 foreach ($unreadable + $unsent + ($accountUnreadable ?? []) + $nestedNames as $entry => $true) {
                     $regex = '' === $entry ? '^' : $nameRegex((string)$entry) . '/?$';
+                    $script .= '--exclude "' . addcslashes($regex, '"\\') . '" ';
+                }
+                // The copies kept beside such a folder, of any generation: a
+                // capture can make one after the listing above.
+                foreach ($nested as $id => $row) {
+                    $regex = $nameRegex($row['below']) . Image::keptPattern((int)$id) . '/?$';
                     $script .= '--exclude "' . addcslashes($regex, '"\\') . '" ';
                 }
                 // A sync item or a snapin never copies a symlink. The master's
