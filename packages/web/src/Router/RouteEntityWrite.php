@@ -18,6 +18,7 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\ImageProtected;
@@ -34,10 +35,12 @@ use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
+use FOG\Webhook\Outbox;
 
 /**
  * Creates and edits: the write handlers, body validation and the save path.
@@ -2391,15 +2394,18 @@ final class RouteEntityWrite extends FOGBase
             }
             // One transaction for every write: a refusal at any step leaves
             // the database as it was (#3392).
-            self::$DB->transaction(
+            $endedTasks = [];
+            self::$DB->retryTransaction(
                 static function () use (
                     $class,
                     $classname,
                     $classVars,
                     $id,
                     $ifMatch,
-                    &$vars
+                    &$vars,
+                    &$endedTasks
                 ) {
+                    $endedTasks = [];
                     $class = RouteRead::_newEntity($class, $id);
                     RouteTasking::_requireFound($class);
                     if ('' !== $ifMatch) {
@@ -2461,7 +2467,7 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertPrinterType($class);
                     // Store the data and recreate.
                     // If failed present so.
-                    if ($class->save()) {
+                    if (self::_saveEdited($class, $endedTasks)) {
                         // An object that does not read back answers 404, so it is
                         // checked before the COMMIT.
                         RouteTasking::_requireFound(new $class($id));
@@ -2473,6 +2479,7 @@ final class RouteEntityWrite extends FOGBase
                     }
                 }
             );
+            self::_finishEndedTasks($endedTasks);
             // Read under the lock, so the tag is the one this save made. The
             // related rows are the ones a GET shows the caller (#3427).
             $narrow = $scope->beginNarrow(true);
@@ -2487,10 +2494,105 @@ final class RouteEntityWrite extends FOGBase
             // A MAC another host owns (#2763): nothing was written.
             throw self::_duplicate($e);
         } catch (\Exception $e) {
+            self::_rethrowRestart($e);
             self::_refuseBadReference($classname, $classVars, $vars, $e);
             throw RouteProblem::caughtWrite($e);
         } finally {
             ETag::unlock($lock);
+        }
+    }
+    /**
+     * Saves the object of an edit. A task the edit moves to Complete,
+     * Canceled or Failed also gets its webhook event, in the transaction of
+     * the save (ADR 0051 section 6, #3409).
+     *
+     * Only the task row is written, as before: its snapin job and its
+     * multicast session are not touched. The cancel route does that.
+     *
+     * @param object $class      The edited object.
+     * @param array  $endedTasks Takes the host id of each task that moved,
+     *                           by task id, for _finishEndedTasks().
+     *
+     * @throws DuplicateKey when a unique value is taken, as save() does
+     *
+     * @return bool Whether the object was saved.
+     */
+    public static function _saveEdited($class, array &$endedTasks)
+    {
+        $wires = [
+            (int)self::getCompleteState() => Outbox::TASK_COMPLETED,
+            (int)self::getCancelledState() => Outbox::TASK_CANCELED,
+            (int)self::getFailedState() => Outbox::TASK_FAILED
+        ];
+        $stateID = $class instanceof Task ? (int)$class->get('stateID') : 0;
+        if (!isset($wires[$stateID])) {
+            return (bool)$class->save();
+        }
+        $moved = false;
+        $save = static function () use ($class) {
+            return (bool)$class->save();
+        };
+        try {
+            $saved = self::$DB->transaction(
+                static function () use ($class, $wires, $stateID, $save, &$moved) {
+                    // The stored state, locked: another process can have
+                    // ended the task since the edit loaded it.
+                    $rows = self::$DB->query(
+                        'SELECT `taskStateID` FROM `tasks`'
+                        . ' WHERE `taskID` = :id FOR UPDATE',
+                        [],
+                        [':id' => (int)$class->get('id')]
+                    )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                    $stored = array_column((array)$rows, 'taskStateID');
+                    if ($stateID === (int)($stored[0] ?? 0)) {
+                        return $save();
+                    }
+                    $moved = true;
+                    return Outbox::transition($class, $wires[$stateID], $save);
+                }
+            );
+        } catch (\PDOException $e) {
+            // The whole edit is gone, and runs again (#3437).
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            // Rolled back, and PDODB logged the statement. In a bulk edit
+            // the caller rolls back the other objects on this false.
+            $saved = false;
+        }
+        if ($saved && $moved) {
+            $endedTasks[(int)$class->get('id')] = (int)$class->get('hostID');
+        }
+        return $saved;
+    }
+    /**
+     * Writes the log row of each task an edit ended, and refreshes the
+     * U-Boot files of their hosts. Call it after the COMMIT.
+     *
+     * @param array $endedTasks The host ids by task id, of _saveEdited().
+     *
+     * @return void
+     */
+    public static function _finishEndedTasks(array $endedTasks)
+    {
+        TaskLog::recordStates(array_keys($endedTasks));
+        UbootTftpSync::removeMany(array_values($endedTasks));
+    }
+    /**
+     * Lets a lost write go on as it is to the transaction of a caller, which
+     * runs again (#3437), as FOGController::save() does. An answer made of it
+     * here would hide it from that caller.
+     *
+     * @param \Throwable $e The caught error.
+     *
+     * @throws \Throwable $e, inside an open transaction
+     *
+     * @return void
+     */
+    public static function _rethrowRestart(\Throwable $e)
+    {
+        if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+            throw $e;
         }
     }
     /**
@@ -3310,7 +3412,7 @@ final class RouteEntityWrite extends FOGBase
             $classVars = RouteRead::_classVars($class);
             // One transaction for every write: a refusal at any step leaves
             // nothing stored (#3392).
-            $id = self::$DB->transaction(
+            $id = self::$DB->retryTransaction(
                 static function () use (
                     $class,
                     $classname,
@@ -3388,6 +3490,7 @@ final class RouteEntityWrite extends FOGBase
         } catch (DuplicateKey $e) {
             throw self::_duplicate($e);
         } catch (\Exception $e) {
+            self::_rethrowRestart($e);
             self::_refuseBadReference($classname, $classVars, $vars, $e);
             throw RouteProblem::caughtWrite($e);
         }

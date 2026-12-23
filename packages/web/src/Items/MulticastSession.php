@@ -1441,7 +1441,8 @@ class MulticastSession extends FOGController
      * still holds the start, up to --max-wait.
      *
      * @throws \Exception 404 for no such session, 409 when the session has
-     *                    started, is not active, or no host has joined.
+     *                    started, is not active, or no host has joined, 500
+     *                    when a task could not be canceled.
      *
      * @return int How many tasks were canceled.
      */
@@ -1507,8 +1508,13 @@ class MulticastSession extends FOGController
             }
             $unarrived[] = $queuedID;
         }
-        if (count($unarrived)) {
-            (new TaskManager())->cancel($unarrived);
+        // Before sessclients is lowered, so the session does not start with a
+        // task that is still active.
+        if (count($unarrived) && !(new TaskManager())->cancel($unarrived)) {
+            throw new \Exception(
+                _('The cancel did not finish. Try again.'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
         }
         // A session joined by name expects machines that have no task, so
         // the cancel above did not lower sessclients far enough. Written
@@ -2039,7 +2045,9 @@ class MulticastSession extends FOGController
     /**
      * Cancels this particular session.
      *
-     * @return bool|object What save() returns: false on a failed save.
+     * @return bool|object What save() returns: false on a failed save. False
+     *                     too when a task could not be ended: the session is
+     *                     then left open.
      */
     public function cancel()
     {
@@ -2049,18 +2057,24 @@ class MulticastSession extends FOGController
             $find,
             'taskID'
         );
-        (new TaskManager())->cancelTaskRows($taskIDs);
+        // A session whose tasks could not be canceled stays open (#3409).
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
+            return false;
+        }
         Route::deletemass(
             'multicastsessionassociation',
             ['msID' => $this->get('id')]
         );
         $this->_rereadShutdown();
-        return $this
+        $saved = $this
             ->set('stateID', self::getCancelledState())
             ->set('name', '')
             ->set('clients', 0)
             ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
             ->save();
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
     /**
      * Completes this particular session.
@@ -2079,13 +2093,16 @@ class MulticastSession extends FOGController
      *
      * @param bool $awaitCheckout leave received tasks for the client.
      *
-     * @return bool|object What save() returns: false on a failed save.
+     * @return bool|object What save() returns: false on a failed save. False
+     *                     too when a task could not be ended: the session is
+     *                     then left open.
      */
     public function complete($awaitCheckout = false)
     {
         $taskIDs = $this->getAssociatedTaskIDs();
         $awaiting = [];
-        $now = self::niceDate()->format('Y-m-d H:i:s');
+        $ended = true;
+        $fileHosts = [];
         // An association row is not proof the host ever received anything.
         // A task that never even checked in was never on the wire, so
         // completing it reports a deployment that did not happen.
@@ -2125,16 +2142,21 @@ class MulticastSession extends FOGController
                     ]
                 );
             } elseif (count($received)) {
-                (new TaskManager())->update(
-                    ['id' => $received],
-                    '',
-                    [
-                        'stateID' => self::getCompleteState(),
-                        'stateChangedTime' => $now
-                    ]
+                // Only a live task moves: one that already ended keeps its
+                // state (#3409).
+                $ended = (new TaskManager())->completeTaskRows(
+                    $received,
+                    $fileHosts
                 );
             }
-            (new TaskManager())->cancelTaskRows($neverStarted);
+            $ended = (new TaskManager())->cancelTaskRows(
+                $neverStarted,
+                $fileHosts
+            ) && $ended;
+        }
+        if (!$ended) {
+            UbootTftpSync::removeMany($fileHosts);
+            return false;
         }
         $find = ['msID' => $this->get('id')];
         if (count($awaiting)) {
@@ -2144,11 +2166,13 @@ class MulticastSession extends FOGController
             Route::deletemass('multicastsessionassociation', $find);
         }
         $this->_rereadShutdown();
-        return $this
+        $saved = $this
             ->set('stateID', self::getCompleteState())
             ->set('name', '')
             ->set('clients', 0)
             ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
             ->save();
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
 }

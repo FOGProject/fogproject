@@ -1431,7 +1431,7 @@ class RemoteServerManagement extends FOGPage
             $compress = (int)($definition['compress'] ?? 6);
             $wasEnabled = (int)(1 === (int)($definition['isEnabled'] ?? 1));
             $groupID = (int)$row['rsStorageGroupID'];
-            $created = self::$DB->transaction(
+            $created = self::$DB->retryTransaction(
                 function () use ($name, $path, $definition, $ids, $format, $compress, $groupID, $row, $remoteID, $listed, $wasEnabled, $auto) {
                     $Image = (new Image())
                         ->set('name', $name)

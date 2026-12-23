@@ -3357,9 +3357,12 @@ class ImageManagement extends FOGPage
                 'host',
                 Route::rowHostIDs('multicastsession', (array)$tasks)
             );
-            (new MulticastSessionManager())->cancel(
-                $tasks
-            );
+            if (!(new MulticastSessionManager())->cancel($tasks)) {
+                self::sendFail(
+                    new \Exception(_('The cancel did not finish. Try again.')),
+                    _('Session Cancel Fail')
+                );
+            }
         }
     }
     /**

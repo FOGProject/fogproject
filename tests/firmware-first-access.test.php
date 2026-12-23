@@ -124,6 +124,11 @@ function ffaRestChild($case)
     $taskRow['taskTypeID'] = 1;
     $taskRow['taskFirmwareFirst'] = '0';
     $db->responder = function ($sql, $params) use ($taskRow) {
+        // A bulk update's row query: the fixture holds task 7.
+        $ids = fogFakeJoinIds($sql, $params, 'tasks', 'taskID');
+        if (null !== $ids) {
+            return in_array(7, $ids, true) ? [['taskID' => 7]] : [];
+        }
         if (false !== strpos($sql, 'FROM `tasks`')
             && false !== strpos($sql, ':id')
         ) {

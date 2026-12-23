@@ -151,6 +151,13 @@ $db->responder = function ($sql, $params) use ($fixture, &$inserts, &$updates) {
     }
     if ('tasks' === $table) {
         $rows = $GLOBALS['activeTasks'];
+        // A read by id gets only the rows it names.
+        if (preg_match('/`taskID` IN \(([\d,]+)\)/', $sql, $in)) {
+            $ids = explode(',', $in[1]);
+            $rows = array_values(array_filter($rows, function ($row) use ($ids) {
+                return in_array((string)$row['taskID'], $ids, true);
+            }));
+        }
     } else {
         $rows = $fixture[$table] ?? [];
     }

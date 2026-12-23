@@ -501,10 +501,32 @@ class Task extends TaskType
     /**
      * Cancels the task.
      *
-     * @return object
+     * The task is saved first. Its snapin job and its multicast session are
+     * touched only after that, so they stay open while the task could not be
+     * canceled, and the next cancel finds all of them (#3409).
+     *
+     * @return bool|object This task, or false when it could not be canceled.
      */
     public function cancel()
     {
+        // The save and the task.canceled webhook event are one transaction
+        // (ADR 0051 section 6), so the event row is written with the state.
+        $this->set('stateID', self::getCancelledState());
+        if (!Outbox::transition(
+            $this,
+            Outbox::TASK_CANCELED,
+            function () {
+                return $this->save();
+            }
+        )) {
+            return false;
+        }
+        // Recorded only if the save actually happened, so the log cannot
+        // claim a transition the database never took. Before this, canceling
+        // wrote nothing to taskLog at all: the row for the In-Progress
+        // transition stayed the last word on the task, and Task Management's
+        // log pane showed a canceled task as still running.
+        TaskLog::recordState($this);
         $SnapinJob = $this
             ->getHost()
             ->get('snapinjob');
@@ -525,45 +547,29 @@ class Task extends TaskType
             )->save();
         }
         $this->leaveMulticastSession();
-        // Recorded only if the save actually happened, so the log cannot
-        // claim a transition the database never took. Before this, canceling
-        // wrote nothing to taskLog at all: the row for the In-Progress
-        // transition stayed the last word on the task, and Task Management's
-        // log pane showed a canceled task as still running.
-        // The save and the task.canceled webhook event are one transaction
-        // (ADR 0051 section 6), so the event row is written with the state.
-        // TASK_CANCELED is the internal event for the same fact; nothing in
-        // core listens, a plugin can. The PXE file is removed by a direct
-        // call, not a listener, because it must go either way -- same
-        // reasoning as the materialize() call at task creation. Neither
-        // effect can be rolled back, so inside a transaction both wait for
-        // its COMMIT (#3402).
-        $this->set('stateID', self::getCancelledState());
-        if (Outbox::transition(
-            $this,
-            Outbox::TASK_CANCELED,
-            function () {
-                return $this->save();
+        // TASK_CANCELED is the internal event for the same fact (ADR
+        // 0051 section 6); nothing in core listens, a plugin can. The PXE
+        // file is removed by a direct call, not a listener, because it must
+        // go either way -- same reasoning as the materialize() call at task
+        // creation. Neither effect can be rolled back, so inside a
+        // transaction both wait for its COMMIT (#3402). Last, because a TFTP
+        // host that does not answer can end the request here.
+        $work = function (): void {
+            try {
+                self::$EventManager->notify(
+                    'TASK_CANCELED',
+                    [
+                        'Task' => $this,
+                        'Host' => $this->getHost()
+                    ]
+                );
+            } finally {
+                // notify() does not catch a listener's \Error.
+                UbootTftpSync::remove($this->getHost());
             }
-        )) {
-            TaskLog::recordState($this);
-            $work = function (): void {
-                try {
-                    self::$EventManager->notify(
-                        'TASK_CANCELED',
-                        [
-                            'Task' => $this,
-                            'Host' => $this->getHost()
-                        ]
-                    );
-                } finally {
-                    // notify() does not catch a listener's \Error.
-                    UbootTftpSync::remove($this->getHost());
-                }
-            };
-            if (!PDODB::afterCommit($work)) {
-                $work();
-            }
+        };
+        if (!PDODB::afterCommit($work)) {
+            $work();
         }
 
         return $this;
