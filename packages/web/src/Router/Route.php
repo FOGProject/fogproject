@@ -13548,6 +13548,14 @@ class Route extends FOGBase
             self::_sendCaught($e);
             return;
         }
+        // The other tasking classes have a cancel but nothing to image
+        // (#3429). Before this check the call below was a fatal error.
+        if (!method_exists($class, 'createImagePackage')) {
+            self::setErrorMessage(
+                _('Only a host or a group can start a task'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
         // Group only (#2213): `conflicts` is absent, "exclude" or "replace".
         // Both refusals sit out here with the check above, so no result
         // wrapper (ADR 0011) can turn them into a 500.
