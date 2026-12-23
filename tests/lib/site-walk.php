@@ -1,0 +1,318 @@
+<?php
+/**
+ * Two sites, one row of each kind in each site, and one web request at a
+ * time as one of five people.
+ *
+ * The world. Site 10 (north) holds hosts 1, 3 and 4 and group 1. Site 11
+ * (south) holds hosts 2 and 5 and group 2. Hosts 4 and 5 are pending. Host 99
+ * is deleted. In each table row 1 is of the north and row 2 of the south; the
+ * other rows are named where they are added.
+ *
+ * The people (see siteWalkPeople()):
+ *  - admin: holds '*'.
+ *  - member: a direct member of site 10.
+ *  - role: reaches site 10 only through a role.
+ *  - usergroup: reaches site 10 only through a user group.
+ *  - nosites: the member's account, on an install with no sites.
+ *
+ * A request runs in a child process, because a page ends with exit. The child
+ * writes the status, the body and the SQL it ran to a file.
+ *
+ * A test that requires this file must name FOG_TEST_DSN in its own source
+ * and skip before requiring, and must call siteWalkChild() first.
+ */
+
+use FOG\Items\Host;
+use FOG\Items\User;
+use FOG\Router\Route;
+
+require_once __DIR__ . '/edit-field-db.php';
+require_once __DIR__ . '/pages-filter-input-array-fixture.php';
+
+/**
+ * A statement that notes its SQL text when it runs.
+ */
+class SiteWalkStatement extends \PDOStatement
+{
+    /** @var string[] */
+    public static $log = [];
+    /** @var string A statement that holds this text fails; '' for none. */
+    public static $fail = '';
+
+    protected function __construct()
+    {
+    }
+
+    #[\ReturnTypeWillChange]
+    public function execute($params = null)
+    {
+        self::$log[] = (string)preg_replace('/\s+/', ' ', trim($this->queryString));
+        if ('' !== self::$fail && false !== strpos($this->queryString, self::$fail)) {
+            throw new \PDOException('this read fails');
+        }
+        return parent::execute($params);
+    }
+}
+
+/**
+ * The five people: name => user id.
+ *
+ * @return array
+ */
+function siteWalkPeople()
+{
+    return ['admin' => 1, 'member' => 2, 'role' => 3, 'usergroup' => 4, 'nosites' => 2];
+}
+
+/**
+ * Puts the whole world back.
+ *
+ * @param \PDO $pdo   the connection
+ * @param bool $sites false for an install with no sites
+ *
+ * @return void
+ */
+function siteWalkSeed(\PDO $pdo, $sites = true)
+{
+    $pdo->exec("SET sql_mode = ''");
+    foreach ([
+        'users', 'hosts', 'groups', 'groupMembers', 'sites', 'siteUserMembers', 'siteHostMembers',
+        'siteGroupMembers', 'siteRoleGrants', 'siteUserGroupGrants', 'roles', 'roleUserAssoc',
+        'userGroups', 'userGroupMembers', 'hostMAC', 'userTracking', 'inventory', 'software',
+        'softwareStatus', 'tasks', 'taskLog', 'taskStates', 'taskTypes', 'scheduledTasks',
+        'powerManagement', 'agentEnrollment', 'hostAgents',
+    ] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    $rows = [
+        "INSERT INTO `users` (`uId`, `uName`, `uPass`) VALUES (1, 'admin', 'x'), (2, 'member', 'x'), "
+            . "(3, 'byrole', 'x'), (4, 'bygroup', 'x'), (5, 'southerner', 'x')",
+        "INSERT INTO `roles` (`rID`, `rName`) VALUES (5, 'north role'), (6, 'south role')",
+        'INSERT INTO `roleUserAssoc` (`ruaID`, `ruaRoleID`, `ruaUserID`) VALUES (1, 5, 3), (2, 6, 5)',
+        "INSERT INTO `userGroups` (`ugID`, `ugName`) VALUES (7, 'north people'), (8, 'south people')",
+        'INSERT INTO `userGroupMembers` (`ugmID`, `ugmGroupID`, `ugmUserID`) VALUES (1, 7, 4), (2, 8, 5)',
+        "INSERT INTO `hosts` (`hostID`, `hostName`, `hostPending`) VALUES (1, 'north-1', 0), (2, 'south-1', 0), "
+            . "(3, 'north-2', 0), (4, 'north-new', 1), (5, 'south-new', 1)",
+        "INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'north'), (2, 'south')",
+        'INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 1), (2, 2)',
+        // 3 has no host. 4 is not pending.
+        'INSERT INTO `hostMAC` (`hmID`, `hmHostID`, `hmMAC`, `hmPending`, `hmPrimary`) VALUES '
+            . "(1, 1, '02:00:00:00:00:01', 1, 0), (2, 2, '02:00:00:00:00:02', 1, 0), "
+            . "(3, 0, '02:00:00:00:00:03', 1, 0), (4, 1, '02:00:00:00:00:04', 0, 1)",
+        "INSERT INTO `userTracking` (`utID`, `utHostID`, `utUserName`, `utAction`) VALUES (1, 1, 'ann', '1'), (2, 2, 'bob', '1')",
+        'INSERT INTO `inventory` (`iID`, `iHostID`) VALUES (1, 1), (2, 2)',
+        "INSERT INTO `software` (`swID`, `swName`) VALUES (1, 'sw')",
+        'INSERT INTO `softwareStatus` (`sstID`, `sstHostID`, `sstSoftwareID`) VALUES (1, 1, 1), (2, 2, 1)',
+        "INSERT INTO `taskStates` (`tsID`, `tsName`) VALUES (1, 'Queued')",
+        "INSERT INTO `taskTypes` (`ttID`, `ttName`) VALUES (1, 'Deploy')",
+        // Task 3 has no host.
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES '
+            . "(1, 'n', 1, 1, 1), (2, 's', 2, 1, 1), (3, 'none', NULL, 1, 1)",
+        // 3: a north host whose task is gone. 4: a deleted south host. 5: a
+        // task with no host. 6: no task and no host.
+        'INSERT INTO `taskLog` (`id`, `taskID`, `taskStateID`, `logType`, `logHostID`, `logHostName`) VALUES '
+            . "(1, 1, 1, 'error', 1, 'north-1'), (2, 2, 1, 'error', 2, 'south-1'), "
+            . "(3, 77, 1, 'error', 1, 'north-1'), (4, 88, 1, 'error', 99, 'south-gone'), "
+            . "(5, 3, 1, 'error', NULL, ''), (6, 0, 1, 'error', NULL, '')",
+        // 3 and 4 are group tasks.
+        'INSERT INTO `scheduledTasks` (`stID`, `stName`, `stGroupHostID`, `stActive`, `stIsGroup`) VALUES '
+            . "(1, 'n', 1, '1', '0'), (2, 's', 2, '1', '0'), (3, 'ng', 1, '1', '1'), (4, 'sg', 2, '1', '1')",
+        // 3 is of host 3, the other north host.
+        "INSERT INTO `powerManagement` (`pmID`, `pmHostID`, `pmAction`) VALUES (1, 1, 'wol'), (2, 2, 'wol'), (3, 3, 'wol')",
+        // 3 has no host.
+        'INSERT INTO `agentEnrollment` (`aeID`, `aeHostID`, `aeFingerprint`, `aeCSR`, `aeIdentity`, `aeState`) VALUES '
+            . "(1, 1, 'f1', 'csr', '{}', 'pending'), (2, 2, 'f2', 'csr', '{}', 'pending'), (3, NULL, 'f3', 'csr', '{}', 'pending')",
+        "INSERT INTO `hostAgents` (`haID`, `haHostID`, `haOS`, `haFingerprint`) VALUES (1, 1, 'linux', 'a1'), (2, 2, 'linux', 'a2')",
+    ];
+    if ($sites) {
+        $rows[] = "INSERT INTO `sites` (`siteID`, `siteName`) VALUES (10, 'north'), (11, 'south')";
+        $rows[] = 'INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (10, 2), (11, 5)';
+        $rows[] = 'INSERT INTO `siteRoleGrants` (`srgSiteID`, `srgRoleID`) VALUES (10, 5), (11, 6)';
+        $rows[] = 'INSERT INTO `siteUserGroupGrants` (`suggSiteID`, `suggGroupID`) VALUES (10, 7), (11, 8)';
+        $rows[] = 'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (10, 1), (10, 3), (10, 4), (11, 2), (11, 5)';
+        $rows[] = 'INSERT INTO `siteGroupMembers` (`sgmSiteID`, `sgmGroupID`) VALUES (10, 1), (11, 2)';
+    }
+    foreach ($rows as $sql) {
+        $pdo->exec($sql);
+    }
+}
+
+/**
+ * The rows the bulk actions write: "table:id" => value.
+ *
+ * @param \PDO $pdo the connection
+ *
+ * @return array
+ */
+function siteWalkState(\PDO $pdo)
+{
+    $out = [];
+    foreach ([
+        'hosts' => ['hostID', 'hostPending'], 'hostMAC' => ['hmID', 'hmPending'],
+        'agentEnrollment' => ['aeID', 'aeState'], 'powerManagement' => ['pmID', 'pmAction'],
+        'hostAgents' => ['haID', 'haFingerprint'],
+    ] as $table => list($id, $value)) {
+        foreach ($pdo->query("SELECT `$id`, `$value` FROM `$table` ORDER BY `$id`")->fetchAll(\PDO::FETCH_NUM) as $row) {
+            $out[$table . ':' . $row[0]] = (string)$row[1];
+        }
+    }
+    return $out;
+}
+
+/**
+ * Runs one request in a child process.
+ *
+ * @param string $file    the test file, which calls siteWalkChild()
+ * @param \PDO   $pdo     the connection
+ * @param int    $userID  the signed-in user, 0 for none
+ * @param array  $request kind (page, route, get, owners), and its fields.
+ *                        refuse: a host a plugin listener refuses. fail: the
+ *                        text of a statement that fails. without: the
+ *                        permissions the person does not hold
+ * @param bool   $machine declare FOG_MACHINE_REQUEST, as a daemon does
+ *
+ * @return array status, body, sql, ids (the row ids of a list), total (its
+ *               count query)
+ */
+function siteWalkRun($file, \PDO $pdo, $userID, array $request, $machine = false)
+{
+    $out = (string)tempnam(sys_get_temp_dir(), 'sitewalk-');
+    $env = array_merge(getenv(), [
+        'SITE_WALK' => json_encode([
+            'database' => $pdo->query('SELECT DATABASE()')->fetchColumn(),
+            'user' => $userID, 'request' => $request, 'machine' => $machine, 'out' => $out,
+        ]),
+    ]);
+    $proc = proc_open(
+        [PHP_BINARY, $file],
+        [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        null,
+        $env
+    );
+    proc_close($proc);
+    $got = json_decode((string)file_get_contents($out), true);
+    @unlink($out);
+    if (!is_array($got)) {
+        return ['status' => -1, 'body' => 'the child wrote no answer', 'sql' => [], 'ids' => null];
+    }
+    $body = json_decode($got['body'], true);
+    $rows = is_array($body) ? ($body['data'] ?? null) : null;
+    $got['ids'] = null;
+    if (is_array($rows)) {
+        $got['ids'] = array_map(static function ($row) {
+            return (int)(is_array($row) ? $row['id'] : $row);
+        }, $rows);
+        sort($got['ids']);
+    }
+    $got['total'] = is_array($body) ? ($body['recordsFiltered'] ?? null) : null;
+    return $got;
+}
+
+/**
+ * In a child process: runs the request the parent named, and ends. In the
+ * parent: does nothing.
+ *
+ * @return void
+ */
+function siteWalkChild()
+{
+    $spec = json_decode((string)getenv('SITE_WALK'), true);
+    if (!is_array($spec)) {
+        return;
+    }
+    FogTestHarness::boot('site-walk-child');
+    if ($spec['machine']) {
+        define('FOG_MACHINE_REQUEST', true);
+    }
+    $user = getenv('FOG_TEST_USER');
+    $pass = getenv('FOG_TEST_PASS');
+    $dsn = rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';');
+    $pdo = new \PDO(
+        $dsn . ';dbname=' . $spec['database'],
+        false === $user ? 'root' : $user,
+        false === $pass ? '' : $pass,
+        [
+            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+            \PDO::ATTR_EMULATE_PREPARES => false,
+            \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => true,
+            \PDO::ATTR_STATEMENT_CLASS => [SiteWalkStatement::class],
+        ]
+    );
+    $pdo->exec("SET sql_mode = ''");
+    efdBind($pdo, $spec['database']);
+    $some = ['host.view', 'host.edit', 'host.delete', 'task.view', 'usertracking.view'];
+    $some = array_values(array_diff($some, $spec['request']['without'] ?? []));
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => $some, 3 => $some, 4 => $some]);
+    FogTestHarness::setStatic('FOGBase', 'FOGUser', $spec['user'] > 0 ? new User($spec['user']) : null);
+    FogTestHarness::setStatic('FOGBase', 'ajax', true);
+
+    $request = $spec['request'];
+    $get = $request['get'] ?? [];
+    $post = $request['post'] ?? [];
+    $GLOBALS['filter_input_fixture'] = [INPUT_GET => $get, INPUT_POST => $post];
+    $GLOBALS['filter_input_array_fixture'] = $request['lists'] ?? [];
+    $_POST = $post;
+    FogTestHarness::setStatic('FOGBase', 'post', count($post) > 0);
+    if (isset($request['refuse'])) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OBJECT_SCOPE_CHECK',
+            static function ($arguments) use ($request) {
+                if ('host' === $arguments['node'] && $request['refuse'] === (int)$arguments['id']) {
+                    $arguments['allowed'] = false;
+                }
+            }
+        );
+    }
+
+    SiteWalkStatement::$fail = $request['fail'] ?? '';
+    SiteWalkStatement::$log = [];
+    ob_start();
+    $base = ob_get_level();
+    register_shutdown_function(static function () use ($spec, $base) {
+        while (ob_get_level() > $base) {
+            ob_end_flush();
+        }
+        $body = (string)ob_get_clean();
+        $last = error_get_last();
+        if (null !== $last && in_array($last['type'], [E_ERROR, E_COMPILE_ERROR], true)) {
+            $body .= ' FATAL ' . $last['message'];
+        }
+        file_put_contents($spec['out'], json_encode([
+            'status' => (int)http_response_code(), 'body' => $body, 'sql' => SiteWalkStatement::$log,
+        ], JSON_INVALID_UTF8_SUBSTITUTE));
+    });
+    if ('route' === $request['kind']) {
+        // A direct call: a list answers in Route::$data, a wrapper returns.
+        $answer = Route::{$request['method']}(...$request['args']);
+        echo null === $answer ? Route::getData() : json_encode(['data' => $answer]);
+    } elseif ('owners' === $request['kind']) {
+        // The site rule of each class that has one: class => SQL. The API
+        // has no agentenrollment class of its own.
+        $rules = [];
+        foreach (array_merge(Route::$validClasses, ['agentenrollment']) as $class) {
+            $rules[$class] = Route::visibleWhere($class);
+        }
+        echo json_encode(['rules' => array_filter($rules, 'is_string')]);
+    } elseif ('get' === $request['kind']) {
+        // GET /<class>/<id>, as the dispatcher calls it.
+        Route::captureOwnerScopeRead('indiv', $request['class']);
+        Route::indiv($request['class'], $request['id']);
+        echo Route::getData();
+    } else {
+        $class = $request['class'];
+        $page = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+        if (isset($request['host'])) {
+            $obj = new \ReflectionProperty($class, 'obj');
+            $obj->setAccessible(true);
+            $obj->setValue($page, new Host($request['host']));
+        }
+        $method = new \ReflectionMethod($class, $request['method']);
+        $method->setAccessible(true);
+        $answer = $method->invoke($page);
+        if (null !== $answer) {
+            echo json_encode($answer);
+        }
+    }
+    exit(0);
+}

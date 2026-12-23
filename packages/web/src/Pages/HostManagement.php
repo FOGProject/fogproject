@@ -937,10 +937,19 @@ class HostManagement extends FOGPage
         // separate blocks, ahead of the delete and the approve below, so that
         // a delete cannot run before the approve ids are judged.
         if (isset($_POST['confirmdel'])) {
-            Authorization::requirePageObjectScopeMass('host', (array)$remitems);
+            // The route needs host.edit. A delete needs host.delete too.
+            try {
+                Authorization::assertPermission(
+                    'host.delete',
+                    _('You do not have permission to delete hosts. Nothing was deleted.')
+                );
+            } catch (\Exception $e) {
+                self::sendFail($e, _('Delete Host Fail'), HTTPResponseCodes::HTTP_FORBIDDEN, Audit::DENIED);
+            }
+            Route::assertRowsVisible('host', (array)$remitems);
         }
         if (isset($_POST['approvepending'])) {
-            Authorization::requirePageObjectScopeMass('host', (array)$pending);
+            Route::assertRowsVisible('host', (array)$pending);
         }
         if (isset($_POST['confirmdel'])) {
             Route::deletemass(
@@ -1116,10 +1125,7 @@ class HostManagement extends FOGPage
                     ['removing' => &$remitems]
                 );
                 // A MAC is judged by its host, one id out of scope refuses all.
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('macaddressassociation', (array)$remitems)
-                );
+                Route::assertRowsVisible('macaddressassociation', (array)$remitems);
                 Route::deletemass(
                     'macaddressassociation',
                     [
@@ -1137,10 +1143,7 @@ class HostManagement extends FOGPage
             }
             if (isset($_POST['approvepending'])) {
                 $errt = _('Approve MAC Fail');
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('macaddressassociation', (array)$pending)
-                );
+                Route::assertRowsVisible('macaddressassociation', (array)$pending);
                 (new MACAddressAssociationManager())->update(
                     [
                         'id' => $pending,
@@ -1340,10 +1343,7 @@ class HostManagement extends FOGPage
         $pending = array_map('intval', (array)($items['pending'] ?? []));
         // An enrollment is bound to a host. Every row first: one host out of
         // scope refuses the request, before any approve or deny.
-        Authorization::requirePageObjectScopeMass(
-            'host',
-            Route::rowHostIDs('agentenrollment', $pending)
-        );
+        Route::assertRowsVisible('agentenrollment', $pending);
         $by = (string)self::$FOGUser->get('name');
         $approve = isset($_POST['approvepending']);
         $errt = $approve ? _('Approve Agent Fail') : _('Deny Agent Fail');
@@ -1419,7 +1419,7 @@ class HostManagement extends FOGPage
             self::methodNotAllowed();
         }
         $hostID = (int)filter_input(INPUT_GET, 'id');
-        Authorization::requirePageObjectScope('host', $hostID);
+        Route::assertRowsVisible('host', [$hostID]);
         // The OS must be sent, as a string. An empty string names the seat a
         // migration left blank. A missing key, or an array, is refused.
         $os = filter_input(INPUT_POST, 'os');
@@ -5862,8 +5862,16 @@ class HostManagement extends FOGPage
                 INPUT_POST,
                 ['rempowermanagements' => $flags]
             );
-            $pmid = $pmid['rempowermanagements'];
-            Route::deletemass('powermanagement', ['id' => $pmid]);
+            $pmid = (array)$pmid['rempowermanagements'];
+            Route::assertRowsVisible('powermanagement', $pmid);
+            // Only the schedules of the host this page edits.
+            Route::deletemass(
+                'powermanagement',
+                [
+                    'id' => $pmid,
+                    'hostID' => $this->obj->get('id')
+                ]
+            );
         }
     }
     /**

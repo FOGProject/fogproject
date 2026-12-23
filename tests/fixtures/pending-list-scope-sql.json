@@ -1,0 +1,412 @@
+{
+    "admin: the Pending MACs page": [
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+    ],
+    "admin: the Pending MACs report": [
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+    ],
+    "admin: the REST pendingmacs list": [
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+    ],
+    "admin: the Pending Hosts page": [
+        "SELECT `hostID`,`hostID`,`hostName`,`hostName`,`hostDesc`,`hostIP`,`hostImage`,`hostImage`,`hostBuilding`,`hostCreateDate`,`hostLastDeploy`,`hostCreateBy`,`hostProductKey`,`hostPrinterLevel`,`hostKernelArgs`,`hostKernel`,`hostDevice`,`hostInit`,`hostPending`,`hostSecTokenPrev`,`hostPingCode`,`hostPingCode`,`hostPingCode`,`hostPingMethod`,`hostLastPing`,`hostLastCheckin`,`hostArchID`,`hostArchID`,`hostSbState`,`hostSbState`,`hostSbStateTime`,`hostSbEnrolled`,`hostSbEnrollCert`,`hostSbEnrollCert`,`hostSbEnrollVia`,`hostExitBios`,`hostExitEfi`,`hostEnforce`,`hostInfoLock`,`hostInfoLockTime`,`hostAgentFingerprint`,`hostAgentNotAfter`,`hostAgentVersion`,`hostAgentDesiredVersion`,`hostAgentUpdateRing`,`hostAgentCheckin`,`hostAgentUpdateState`,`hostAuthFailSince`,`hostAuthFailCode`,`hostAuthFailCount`,`hostAuthFailIP`,`hostSoftwareLevel`,`hostHardwareModelID`,`hostHardwareModelManual`,`hostSiteScopeID`,`hostSiteScopeID`,`imageName`,`hmMAC`,`hmMAC` FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1' WHERE `hostPending` = '1' ORDER BY `hostName` ASC, `hostID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hostID`) FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1' WHERE `hostPending` = '1'",
+        "SELECT COUNT(`hostID`) FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1'",
+        "SELECT `gmHostID`,`gmGroupID` FROM `groupMembers` WHERE `gmHostID` IN (4,5)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "admin: the Pending Agents page": [
+        "SELECT `aeID`,`aeID`,`aeHostID`,`aeHostID`,`aeFingerprint`,`aeCSR`,`aeIdentity`,`aeHostname`,`aeOS`,`aeArch`,`aeAgentVersion`,`aeRemoteIP`,`aeReason`,`aeState`,`aeCert`,`aeCreated`,`aeUpdated`,`aeDecided`,`aeDecidedBy`,`aeDecidedVia` FROM `agentEnrollment` WHERE `aeState` = 'pending' ORDER BY `aeID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`aeID`) FROM `agentEnrollment` WHERE `aeState` = 'pending'",
+        "SELECT COUNT(`aeID`) FROM `agentEnrollment`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)"
+    ],
+    "admin: the user tracking list": [
+        "SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`",
+        "SELECT `utID`,`utID`,`utHostID`,`utHostID`,`utUserName`,`utAction`,`utDateTime`,`utDesc`,`utDate`,`utAnon3`,`utCreatedBy`,`utIP`,`utHostName`,`utUserName`,`utHostID`,`utAction` FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID` ORDER BY `utID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`utID`) FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID`",
+        "SELECT COUNT(`utID`) FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "admin: the task log list on the Activity page": [
+        "SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`",
+        "SELECT `id`,`id`,`taskID`,`taskStateID`,`ip`,`createTime`,`createdBy`,`logType`,`logText`,`logHostID`,`logHostID`,`logHostName`,`logTaskTypeName`,`logImageName`,`logMAC`,`logTaskTypeID`,`logImageID`,`logImageID`,`logStorageGroupID`,`logStorageGroupID`,`logStorageNodeID`,`logStorageNodeID`,`taskStateID` FROM `taskLog` LEFT OUTER JOIN `hosts` ON `taskLog`.`logHostID` = `hosts`.`hostID` ORDER BY `id` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`id`) FROM `taskLog` LEFT OUTER JOIN `hosts` ON `taskLog`.`logHostID` = `hosts`.`hostID`",
+        "SELECT COUNT(`id`) FROM `taskLog` LEFT OUTER JOIN `hosts` ON `taskLog`.`logHostID` = `hosts`.`hostID`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1,:loadmany2)",
+        "SELECT `taskStates`.* FROM `taskStates` WHERE `tsID`=:id",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "admin: the task log list on the Task page": [
+        "SELECT `id`,`logTime`,`logHostName`,`logHostID`,`logMAC`,`logMAC`,`logTypeName`,`logTypeIcon`,`logStateName`,`logStateIcon`,`logType`,`logText`,`logBy`,`logTaskID` FROM ( SELECT `taskLog`.`id` AS `id`, `taskLog`.`createTime` AS `logTime`, `taskLog`.`createdBy` AS `logBy`, `taskLog`.`logType` AS `logType`, `taskLog`.`logText` AS `logText`, `taskLog`.`taskID` AS `logTaskID`, `taskStates`.`tsName` AS `logStateName`, `taskStates`.`tsIcon` AS `logStateIcon`, COALESCE( NULLIF(`taskLog`.`logTaskTypeName`, ''), `taskTypes`.`ttName` ) AS `logTypeName`, COALESCE( `reportType`.`ttIcon`, `taskTypes`.`ttIcon` ) AS `logTypeIcon`, `hosts`.`hostID` AS `logHostID`, COALESCE( NULLIF(`taskLog`.`logHostName`, ''), `hosts`.`hostName` ) AS `logHostName`, `taskLog`.`logMAC` AS `logMAC` FROM `taskLog` LEFT OUTER JOIN `taskStates` ON `taskLog`.`taskStateID` = `taskStates`.`tsID` LEFT OUTER JOIN `tasks` ON `taskLog`.`taskID` = `tasks`.`taskID` LEFT OUTER JOIN `taskTypes` ON `tasks`.`taskTypeID` = `taskTypes`.`ttID` LEFT OUTER JOIN `taskTypes` AS `reportType` ON `reportType`.`ttName` = NULLIF(`taskLog`.`logTaskTypeName`, '') LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = COALESCE( `taskLog`.`logHostID`, `tasks`.`taskHostID` ) ) AS `taskLogView` WHERE `logType` IN ('error','warning') ORDER BY `id` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`id`) FROM ( SELECT `taskLog`.`id` AS `id`, `taskLog`.`createTime` AS `logTime`, `taskLog`.`createdBy` AS `logBy`, `taskLog`.`logType` AS `logType`, `taskLog`.`logText` AS `logText`, `taskLog`.`taskID` AS `logTaskID`, `taskStates`.`tsName` AS `logStateName`, `taskStates`.`tsIcon` AS `logStateIcon`, COALESCE( NULLIF(`taskLog`.`logTaskTypeName`, ''), `taskTypes`.`ttName` ) AS `logTypeName`, COALESCE( `reportType`.`ttIcon`, `taskTypes`.`ttIcon` ) AS `logTypeIcon`, `hosts`.`hostID` AS `logHostID`, COALESCE( NULLIF(`taskLog`.`logHostName`, ''), `hosts`.`hostName` ) AS `logHostName`, `taskLog`.`logMAC` AS `logMAC` FROM `taskLog` LEFT OUTER JOIN `taskStates` ON `taskLog`.`taskStateID` = `taskStates`.`tsID` LEFT OUTER JOIN `tasks` ON `taskLog`.`taskID` = `tasks`.`taskID` LEFT OUTER JOIN `taskTypes` ON `tasks`.`taskTypeID` = `taskTypes`.`ttID` LEFT OUTER JOIN `taskTypes` AS `reportType` ON `reportType`.`ttName` = NULLIF(`taskLog`.`logTaskTypeName`, '') LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = COALESCE( `taskLog`.`logHostID`, `tasks`.`taskHostID` ) ) AS `taskLogView` WHERE `logType` IN ('error','warning')",
+        "SELECT COUNT(`id`) FROM ( SELECT `taskLog`.`id` AS `id`, `taskLog`.`createTime` AS `logTime`, `taskLog`.`createdBy` AS `logBy`, `taskLog`.`logType` AS `logType`, `taskLog`.`logText` AS `logText`, `taskLog`.`taskID` AS `logTaskID`, `taskStates`.`tsName` AS `logStateName`, `taskStates`.`tsIcon` AS `logStateIcon`, COALESCE( NULLIF(`taskLog`.`logTaskTypeName`, ''), `taskTypes`.`ttName` ) AS `logTypeName`, COALESCE( `reportType`.`ttIcon`, `taskTypes`.`ttIcon` ) AS `logTypeIcon`, `hosts`.`hostID` AS `logHostID`, COALESCE( NULLIF(`taskLog`.`logHostName`, ''), `hosts`.`hostName` ) AS `logHostName`, `taskLog`.`logMAC` AS `logMAC` FROM `taskLog` LEFT OUTER JOIN `taskStates` ON `taskLog`.`taskStateID` = `taskStates`.`tsID` LEFT OUTER JOIN `tasks` ON `taskLog`.`taskID` = `tasks`.`taskID` LEFT OUTER JOIN `taskTypes` ON `tasks`.`taskTypeID` = `taskTypes`.`ttID` LEFT OUTER JOIN `taskTypes` AS `reportType` ON `reportType`.`ttName` = NULLIF(`taskLog`.`logTaskTypeName`, '') LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = COALESCE( `taskLog`.`logHostID`, `tasks`.`taskHostID` ) ) AS `taskLogView`"
+    ],
+    "admin: the scheduled task list": [
+        "SELECT `stID`,`stID`,`stName`,`stName`,`stDesc`,`stType`,`stTaskTypeID`,`stMinute`,`stHour`,`stDOM`,`stMonth`,`stDOW`,`stIsGroup`,`stGroupHostID`,`stGroupHostID`,`stShutDown`,`stOther1`,`stOther2`,`stOther3`,`stOther4`,`stOther5`,`stDateTime`,`stActive`,`stImageID`,`stImageID`,`stCancelSnapins`,`stGroupHostID`,`stType`,`stID`,`stTaskTypeID`,`stActive` FROM `scheduledTasks` WHERE `stActive` = '1' ORDER BY `stName` ASC, `stID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`stID`) FROM `scheduledTasks` WHERE `stActive` = '1'",
+        "SELECT COUNT(`stID`) FROM `scheduledTasks`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `groups`.* FROM `groups` WHERE `groupID` IN (:loadmany0,:loadmany1)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "admin: the hardware report": [
+        "SELECT `iID`,`iID`,`iHostID`,`iHostID`,`iPrimaryUser`,`iOtherTag`,`iOtherTag1`,`iCreateDate`,`iDeleteDate`,`iSysman`,`iSysproduct`,`iSysversion`,`iSysserial`,`iSystemUUID`,`iSystype`,`iBiosversion`,`iBiosvendor`,`iBiosdate`,`iMbman`,`iMbproductname`,`iMbversion`,`iMbserial`,`iMbasset`,`iCpuman`,`iCpuversion`,`iCpucurrent`,`iCpumax`,`iMem`,`iHdmodel`,`iHdserial`,`iHdfirmware`,`iCaseman`,`iCasever`,`iCaseserial`,`iCaseasset`,`iMemSerials`,`iGpuvendors`,`iGpuproducts`,`hostName`,`hostID` FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID` ORDER BY `iID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`",
+        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "admin: the hosts and users report": [
+        "SELECT `utID`,`utID`,`utHostID`,`utHostID`,`utUserName`,`utAction`,`utDateTime`,`utDesc`,`utDate`,`utAnon3`,`utCreatedBy`,`utIP`,`utHostName`,`utUserName`,`utHostID`,`utAction` FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID` ORDER BY `utID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`utID`) FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID`",
+        "SELECT COUNT(`utID`) FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "admin: the software status list": [
+        "SELECT `sstID`,`sstID`,`sstHostID`,`sstHostID`,`sstSoftwareID`,`sstSoftwareID`,`sstInstalledVersion`,`sstStatus`,`sstReturnCode`,`sstDetails`,`sstChecked` FROM `softwareStatus` WHERE `sstSoftwareID` = '1' ORDER BY `sstID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`sstID`) FROM `softwareStatus` WHERE `sstSoftwareID` = '1'",
+        "SELECT COUNT(`sstID`) FROM `softwareStatus`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `software`.* FROM `software` WHERE `swID` IN (:loadmany0)"
+    ],
+    "admin: a direct ids() read": [
+        "SELECT `hmID` FROM `hostMAC` ORDER BY `hmID` ASC"
+    ],
+    "admin: a direct names() read": [
+        "SELECT `stID`,`stName` FROM `scheduledTasks` ORDER BY `stName` ASC"
+    ],
+    "nosites: the Pending MACs page": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+    ],
+    "nosites: the Pending MACs report": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+    ],
+    "nosites: the REST pendingmacs list": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
+    ],
+    "nosites: the Pending Hosts page": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hostID`,`hostID`,`hostName`,`hostName`,`hostDesc`,`hostIP`,`hostImage`,`hostImage`,`hostBuilding`,`hostCreateDate`,`hostLastDeploy`,`hostCreateBy`,`hostProductKey`,`hostPrinterLevel`,`hostKernelArgs`,`hostKernel`,`hostDevice`,`hostInit`,`hostPending`,`hostSecTokenPrev`,`hostPingCode`,`hostPingCode`,`hostPingCode`,`hostPingMethod`,`hostLastPing`,`hostLastCheckin`,`hostArchID`,`hostArchID`,`hostSbState`,`hostSbState`,`hostSbStateTime`,`hostSbEnrolled`,`hostSbEnrollCert`,`hostSbEnrollCert`,`hostSbEnrollVia`,`hostExitBios`,`hostExitEfi`,`hostEnforce`,`hostInfoLock`,`hostInfoLockTime`,`hostAgentFingerprint`,`hostAgentNotAfter`,`hostAgentVersion`,`hostAgentDesiredVersion`,`hostAgentUpdateRing`,`hostAgentCheckin`,`hostAgentUpdateState`,`hostAuthFailSince`,`hostAuthFailCode`,`hostAuthFailCount`,`hostAuthFailIP`,`hostSoftwareLevel`,`hostHardwareModelID`,`hostHardwareModelManual`,`hostSiteScopeID`,`hostSiteScopeID`,`imageName`,`hmMAC`,`hmMAC` FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1' WHERE `hostPending` = '1' ORDER BY `hostName` ASC, `hostID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hostID`) FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1' WHERE `hostPending` = '1'",
+        "SELECT COUNT(`hostID`) FROM `hosts` LEFT OUTER JOIN `images` ON `hosts`.`hostImage` = `images`.`imageID` LEFT JOIN `hostMAC` ON `hosts`.`hostID` = `hostMAC`.`hmHostID` AND `hostMAC`.`hmPrimary` = '1'",
+        "SELECT `gmHostID`,`gmGroupID` FROM `groupMembers` WHERE `gmHostID` IN (4,5)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "nosites: the Pending Agents page": [
+        "SELECT `aeID`,`aeID`,`aeHostID`,`aeHostID`,`aeFingerprint`,`aeCSR`,`aeIdentity`,`aeHostname`,`aeOS`,`aeArch`,`aeAgentVersion`,`aeRemoteIP`,`aeReason`,`aeState`,`aeCert`,`aeCreated`,`aeUpdated`,`aeDecided`,`aeDecidedBy`,`aeDecidedVia` FROM `agentEnrollment` WHERE `aeState` = 'pending' ORDER BY `aeID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`aeID`) FROM `agentEnrollment` WHERE `aeState` = 'pending'",
+        "SELECT COUNT(`aeID`) FROM `agentEnrollment`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL"
+    ],
+    "nosites: the user tracking list": [
+        "SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`",
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `utID`,`utID`,`utHostID`,`utHostID`,`utUserName`,`utAction`,`utDateTime`,`utDesc`,`utDate`,`utAnon3`,`utCreatedBy`,`utIP`,`utHostName`,`utUserName`,`utHostID`,`utAction` FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID` ORDER BY `utID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`utID`) FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID`",
+        "SELECT COUNT(`utID`) FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "nosites: the task log list on the Activity page": [
+        "SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`",
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `id`,`id`,`taskID`,`taskStateID`,`ip`,`createTime`,`createdBy`,`logType`,`logText`,`logHostID`,`logHostID`,`logHostName`,`logTaskTypeName`,`logImageName`,`logMAC`,`logTaskTypeID`,`logImageID`,`logImageID`,`logStorageGroupID`,`logStorageGroupID`,`logStorageNodeID`,`logStorageNodeID`,`taskStateID` FROM `taskLog` LEFT OUTER JOIN `hosts` ON `taskLog`.`logHostID` = `hosts`.`hostID` ORDER BY `id` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`id`) FROM `taskLog` LEFT OUTER JOIN `hosts` ON `taskLog`.`logHostID` = `hosts`.`hostID`",
+        "SELECT COUNT(`id`) FROM `taskLog` LEFT OUTER JOIN `hosts` ON `taskLog`.`logHostID` = `hosts`.`hostID`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1,:loadmany2)",
+        "SELECT `taskStates`.* FROM `taskStates` WHERE `tsID`=:id",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "nosites: the task log list on the Task page": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `id`,`logTime`,`logHostName`,`logHostID`,`logMAC`,`logMAC`,`logTypeName`,`logTypeIcon`,`logStateName`,`logStateIcon`,`logType`,`logText`,`logBy`,`logTaskID` FROM ( SELECT `taskLog`.`id` AS `id`, `taskLog`.`createTime` AS `logTime`, `taskLog`.`createdBy` AS `logBy`, `taskLog`.`logType` AS `logType`, `taskLog`.`logText` AS `logText`, `taskLog`.`taskID` AS `logTaskID`, `taskStates`.`tsName` AS `logStateName`, `taskStates`.`tsIcon` AS `logStateIcon`, COALESCE( NULLIF(`taskLog`.`logTaskTypeName`, ''), `taskTypes`.`ttName` ) AS `logTypeName`, COALESCE( `reportType`.`ttIcon`, `taskTypes`.`ttIcon` ) AS `logTypeIcon`, `hosts`.`hostID` AS `logHostID`, COALESCE( NULLIF(`taskLog`.`logHostName`, ''), `hosts`.`hostName` ) AS `logHostName`, `taskLog`.`logMAC` AS `logMAC` FROM `taskLog` LEFT OUTER JOIN `taskStates` ON `taskLog`.`taskStateID` = `taskStates`.`tsID` LEFT OUTER JOIN `tasks` ON `taskLog`.`taskID` = `tasks`.`taskID` LEFT OUTER JOIN `taskTypes` ON `tasks`.`taskTypeID` = `taskTypes`.`ttID` LEFT OUTER JOIN `taskTypes` AS `reportType` ON `reportType`.`ttName` = NULLIF(`taskLog`.`logTaskTypeName`, '') LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = COALESCE( `taskLog`.`logHostID`, `tasks`.`taskHostID` ) ) AS `taskLogView` WHERE `logType` IN ('error','warning') ORDER BY `id` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`id`) FROM ( SELECT `taskLog`.`id` AS `id`, `taskLog`.`createTime` AS `logTime`, `taskLog`.`createdBy` AS `logBy`, `taskLog`.`logType` AS `logType`, `taskLog`.`logText` AS `logText`, `taskLog`.`taskID` AS `logTaskID`, `taskStates`.`tsName` AS `logStateName`, `taskStates`.`tsIcon` AS `logStateIcon`, COALESCE( NULLIF(`taskLog`.`logTaskTypeName`, ''), `taskTypes`.`ttName` ) AS `logTypeName`, COALESCE( `reportType`.`ttIcon`, `taskTypes`.`ttIcon` ) AS `logTypeIcon`, `hosts`.`hostID` AS `logHostID`, COALESCE( NULLIF(`taskLog`.`logHostName`, ''), `hosts`.`hostName` ) AS `logHostName`, `taskLog`.`logMAC` AS `logMAC` FROM `taskLog` LEFT OUTER JOIN `taskStates` ON `taskLog`.`taskStateID` = `taskStates`.`tsID` LEFT OUTER JOIN `tasks` ON `taskLog`.`taskID` = `tasks`.`taskID` LEFT OUTER JOIN `taskTypes` ON `tasks`.`taskTypeID` = `taskTypes`.`ttID` LEFT OUTER JOIN `taskTypes` AS `reportType` ON `reportType`.`ttName` = NULLIF(`taskLog`.`logTaskTypeName`, '') LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = COALESCE( `taskLog`.`logHostID`, `tasks`.`taskHostID` ) ) AS `taskLogView` WHERE `logType` IN ('error','warning')",
+        "SELECT COUNT(`id`) FROM ( SELECT `taskLog`.`id` AS `id`, `taskLog`.`createTime` AS `logTime`, `taskLog`.`createdBy` AS `logBy`, `taskLog`.`logType` AS `logType`, `taskLog`.`logText` AS `logText`, `taskLog`.`taskID` AS `logTaskID`, `taskStates`.`tsName` AS `logStateName`, `taskStates`.`tsIcon` AS `logStateIcon`, COALESCE( NULLIF(`taskLog`.`logTaskTypeName`, ''), `taskTypes`.`ttName` ) AS `logTypeName`, COALESCE( `reportType`.`ttIcon`, `taskTypes`.`ttIcon` ) AS `logTypeIcon`, `hosts`.`hostID` AS `logHostID`, COALESCE( NULLIF(`taskLog`.`logHostName`, ''), `hosts`.`hostName` ) AS `logHostName`, `taskLog`.`logMAC` AS `logMAC` FROM `taskLog` LEFT OUTER JOIN `taskStates` ON `taskLog`.`taskStateID` = `taskStates`.`tsID` LEFT OUTER JOIN `tasks` ON `taskLog`.`taskID` = `tasks`.`taskID` LEFT OUTER JOIN `taskTypes` ON `tasks`.`taskTypeID` = `taskTypes`.`ttID` LEFT OUTER JOIN `taskTypes` AS `reportType` ON `reportType`.`ttName` = NULLIF(`taskLog`.`logTaskTypeName`, '') LEFT OUTER JOIN `hosts` ON `hosts`.`hostID` = COALESCE( `taskLog`.`logHostID`, `tasks`.`taskHostID` ) ) AS `taskLogView`"
+    ],
+    "nosites: the scheduled task list": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `stID`,`stID`,`stName`,`stName`,`stDesc`,`stType`,`stTaskTypeID`,`stMinute`,`stHour`,`stDOM`,`stMonth`,`stDOW`,`stIsGroup`,`stGroupHostID`,`stGroupHostID`,`stShutDown`,`stOther1`,`stOther2`,`stOther3`,`stOther4`,`stOther5`,`stDateTime`,`stActive`,`stImageID`,`stImageID`,`stCancelSnapins`,`stGroupHostID`,`stType`,`stID`,`stTaskTypeID`,`stActive` FROM `scheduledTasks` WHERE `stActive` = '1' ORDER BY `stName` ASC, `stID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`stID`) FROM `scheduledTasks` WHERE `stActive` = '1'",
+        "SELECT COUNT(`stID`) FROM `scheduledTasks`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `groups`.* FROM `groups` WHERE `groupID` IN (:loadmany0,:loadmany1)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "nosites: the hardware report": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `iID`,`iID`,`iHostID`,`iHostID`,`iPrimaryUser`,`iOtherTag`,`iOtherTag1`,`iCreateDate`,`iDeleteDate`,`iSysman`,`iSysproduct`,`iSysversion`,`iSysserial`,`iSystemUUID`,`iSystype`,`iBiosversion`,`iBiosvendor`,`iBiosdate`,`iMbman`,`iMbproductname`,`iMbversion`,`iMbserial`,`iMbasset`,`iCpuman`,`iCpuversion`,`iCpucurrent`,`iCpumax`,`iMem`,`iHdmodel`,`iHdserial`,`iHdfirmware`,`iCaseman`,`iCasever`,`iCaseserial`,`iCaseasset`,`iMemSerials`,`iGpuvendors`,`iGpuproducts`,`hostName`,`hostID` FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID` ORDER BY `iID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`",
+        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "nosites: the hosts and users report": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `utID`,`utID`,`utHostID`,`utHostID`,`utUserName`,`utAction`,`utDateTime`,`utDesc`,`utDate`,`utAnon3`,`utCreatedBy`,`utIP`,`utHostName`,`utUserName`,`utHostID`,`utAction` FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID` ORDER BY `utID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`utID`) FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID`",
+        "SELECT COUNT(`utID`) FROM `userTracking` LEFT OUTER JOIN `hosts` ON `userTracking`.`utHostID` = `hosts`.`hostID`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
+        "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
+        "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
+    ],
+    "nosites: the software status list": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `sstID`,`sstID`,`sstHostID`,`sstHostID`,`sstSoftwareID`,`sstSoftwareID`,`sstInstalledVersion`,`sstStatus`,`sstReturnCode`,`sstDetails`,`sstChecked` FROM `softwareStatus` WHERE `sstSoftwareID` = '1' ORDER BY `sstID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`sstID`) FROM `softwareStatus` WHERE `sstSoftwareID` = '1'",
+        "SELECT COUNT(`sstID`) FROM `softwareStatus`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `software`.* FROM `software` WHERE `swID` IN (:loadmany0)"
+    ],
+    "nosites: a direct ids() read": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hmID` FROM `hostMAC` ORDER BY `hmID` ASC"
+    ],
+    "nosites: a direct names() read": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `stID`,`stName` FROM `scheduledTasks` ORDER BY `stName` ASC"
+    ],
+    "admin: approve MACs": [
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0,:id_1) AND `hostMAC`.`hmPending`=:pending"
+    ],
+    "admin: delete MACs": [
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "SELECT `hmID` FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) AND `hmPending` = :where_1 ORDER BY `hmID` ASC",
+        "DELETE FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) AND `hmPending` = :where_1 ORDER BY `hmID` ASC"
+    ],
+    "admin: approve hosts": [
+        "UPDATE `hosts` SET `hosts`.`hostPending`=:update_pending WHERE `hosts`.`hostID` IN (:id_0,:id_1) AND `hosts`.`hostPending`=:pending"
+    ],
+    "admin: delete hosts": [
+        "SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`",
+        "SELECT `hostID` FROM `hosts` WHERE `hostID` IN (:where_0_0,:where_0_1) AND `hostPending` = :where_1 ORDER BY `hostName` ASC",
+        "SELECT hdHostID,hdRejoinState FROM hostDirectory WHERE hdHostID IN (?,?) AND hdRejoinState IS NOT NULL",
+        "SELECT DISTINCT dpiHostID FROM directoryPlacementIntent WHERE dpiStatus IN ('MAY_HAVE_RUN','UNKNOWN') AND dpiHostID IN (?,?)",
+        "SELECT `sjID` FROM `snapinJobs` WHERE `sjHostID` IN (:where_0_0,:where_0_1) ORDER BY `sjID` ASC",
+        "SELECT `nfID` FROM `nfsFailures` WHERE `nfHostID` IN (:where_0_0,:where_0_1) ORDER BY `nfID` ASC",
+        "DELETE FROM `nfsFailures` WHERE `nfHostID` IN (:where_0_0,:where_0_1) ORDER BY `nfID` ASC",
+        "SELECT `stID` FROM `snapinTasks` WHERE 1=0 ORDER BY `stID` ASC",
+        "DELETE FROM `snapinTasks` WHERE 1=0 ORDER BY `stID` ASC",
+        "SELECT `sjID` FROM `snapinJobs` WHERE `sjHostID` IN (:where_0_0,:where_0_1) ORDER BY `sjID` ASC",
+        "DELETE FROM `snapinJobs` WHERE `sjHostID` IN (:where_0_0,:where_0_1) ORDER BY `sjID` ASC",
+        "SELECT `taskID` FROM `tasks` WHERE `taskHostID` IN (:where_0_0,:where_0_1) ORDER BY `taskName` ASC",
+        "DELETE FROM `tasks` WHERE `taskHostID` IN (:where_0_0,:where_0_1) ORDER BY `taskName` ASC",
+        "SELECT `stID` FROM `scheduledTasks` WHERE `stGroupHostID` IN (:where_0_0,:where_0_1) AND `stIsGroup` = :where_1 ORDER BY `stName` ASC",
+        "DELETE FROM `scheduledTasks` WHERE `stGroupHostID` IN (:where_0_0,:where_0_1) AND `stIsGroup` = :where_1 ORDER BY `stName` ASC",
+        "SELECT `haloID` FROM `hostAutoLogOut` WHERE `haloHostID` IN (:where_0_0,:where_0_1) ORDER BY `haloID` ASC",
+        "DELETE FROM `hostAutoLogOut` WHERE `haloHostID` IN (:where_0_0,:where_0_1) ORDER BY `haloID` ASC",
+        "SELECT `gmID` FROM `groupMembers` WHERE `gmHostID` IN (:where_0_0,:where_0_1) ORDER BY `gmID` ASC",
+        "DELETE FROM `groupMembers` WHERE `gmHostID` IN (:where_0_0,:where_0_1) ORDER BY `gmID` ASC",
+        "SELECT `saID` FROM `snapinAssoc` WHERE `saHostID` IN (:where_0_0,:where_0_1) ORDER BY `saID` ASC",
+        "DELETE FROM `snapinAssoc` WHERE `saHostID` IN (:where_0_0,:where_0_1) ORDER BY `saID` ASC",
+        "SELECT `paID` FROM `printerAssoc` WHERE `paHostID` IN (:where_0_0,:where_0_1) ORDER BY `paID` ASC",
+        "DELETE FROM `printerAssoc` WHERE `paHostID` IN (:where_0_0,:where_0_1) ORDER BY `paID` ASC",
+        "SELECT `msID` FROM `moduleStatusByHost` WHERE `msHostID` IN (:where_0_0,:where_0_1) ORDER BY `msID` ASC",
+        "DELETE FROM `moduleStatusByHost` WHERE `msHostID` IN (:where_0_0,:where_0_1) ORDER BY `msID` ASC",
+        "SELECT `iID` FROM `inventory` WHERE `iHostID` IN (:where_0_0,:where_0_1) ORDER BY `iID` ASC",
+        "DELETE FROM `inventory` WHERE `iHostID` IN (:where_0_0,:where_0_1) ORDER BY `iID` ASC",
+        "SELECT `hmID` FROM `hostMAC` WHERE `hmHostID` IN (:where_0_0,:where_0_1) ORDER BY `hmID` ASC",
+        "DELETE FROM `hostMAC` WHERE `hmHostID` IN (:where_0_0,:where_0_1) ORDER BY `hmID` ASC",
+        "SELECT `pmID` FROM `powerManagement` WHERE `pmHostID` IN (:where_0_0,:where_0_1) ORDER BY `pmID` ASC",
+        "DELETE FROM `powerManagement` WHERE `pmHostID` IN (:where_0_0,:where_0_1) ORDER BY `pmID` ASC",
+        "SELECT `hnnID` FROM `hostNetworkNeighbor` WHERE `hnnHostID` IN (:where_0_0,:where_0_1) ORDER BY `hnnID` ASC",
+        "DELETE FROM `hostNetworkNeighbor` WHERE `hnnHostID` IN (:where_0_0,:where_0_1) ORDER BY `hnnID` ASC",
+        "SELECT `hncID` FROM `hostNetworkConnection` WHERE `hncHostID` IN (:where_0_0,:where_0_1) ORDER BY `hncID` ASC",
+        "DELETE FROM `hostNetworkConnection` WHERE `hncHostID` IN (:where_0_0,:where_0_1) ORDER BY `hncID` ASC",
+        "SELECT `baID` FROM `bundleAssoc` WHERE `baHostID` IN (:where_0_0,:where_0_1) ORDER BY `baID` ASC",
+        "DELETE FROM `bundleAssoc` WHERE `baHostID` IN (:where_0_0,:where_0_1) ORDER BY `baID` ASC",
+        "SELECT `shmID` FROM `siteHostMembers` WHERE `shmHostID` IN (:where_0_0,:where_0_1) ORDER BY `shmName` ASC",
+        "DELETE FROM `siteHostMembers` WHERE `shmHostID` IN (:where_0_0,:where_0_1) ORDER BY `shmName` ASC",
+        "DELETE FROM `hosts` WHERE `hostID` IN (:where_0_0,:where_0_1) AND `hostPending` = :where_1 ORDER BY `hostName` ASC"
+    ],
+    "admin: deny agents": [
+        "SELECT `agentEnrollment`.* FROM `agentEnrollment` WHERE `aeID`=:id",
+        "SELECT `agentEnrollment`.* FROM `agentEnrollment` WHERE `aeID`=:id",
+        "SELECT `agentEnrollment`.* FROM `agentEnrollment` WHERE `aeID`=:id",
+        "UPDATE `agentEnrollment` SET `aeState`=:aeState_set,`aeDecided`=:aeDecided_set,`aeDecidedBy`=:aeDecidedBy_set,`aeDecidedVia`=:aeDecidedVia_set WHERE `aeID`=:fog_pk_id",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID`=:id",
+        "INSERT INTO `auditLog` (`alCreatedTime`,`alCreatedBy`,`alIP`,`alAuthSource`,`alType`,`alSubjectType`,`alSubjectID`,`alSubjectLabel`,`alPermission`,`alOutcome`,`alCorrelationID`,`alAffectedCount`,`alRenderable`,`alText`,`alActedAs`,`alSpanID`) VALUES (:alCreatedTime_insert,:alCreatedBy_insert,:alIP_insert,:alAuthSource_insert,:alType_insert,:alSubjectType_insert,:alSubjectID_insert,:alSubjectLabel_insert,:alPermission_insert,:alOutcome_insert,:alCorrelationID_insert,:alAffectedCount_insert,:alRenderable_insert,:alText_insert,:alActedAs_insert,:alSpanID_insert) ON DUPLICATE KEY UPDATE `alCreatedTime`=VALUES(`alCreatedTime`),`alCreatedBy`=VALUES(`alCreatedBy`),`alIP`=VALUES(`alIP`),`alAuthSource`=VALUES(`alAuthSource`),`alType`=VALUES(`alType`),`alSubjectType`=VALUES(`alSubjectType`),`alSubjectID`=VALUES(`alSubjectID`),`alSubjectLabel`=VALUES(`alSubjectLabel`),`alPermission`=VALUES(`alPermission`),`alOutcome`=VALUES(`alOutcome`),`alCorrelationID`=VALUES(`alCorrelationID`),`alAffectedCount`=VALUES(`alAffectedCount`),`alRenderable`=VALUES(`alRenderable`),`alText`=VALUES(`alText`),`alActedAs`=VALUES(`alActedAs`),`alSpanID`=VALUES(`alSpanID`),`alID`=LAST_INSERT_ID(`alID`)",
+        "SELECT `agentEnrollment`.* FROM `agentEnrollment` WHERE `aeID`=:id",
+        "UPDATE `agentEnrollment` SET `aeState`=:aeState_set,`aeDecided`=:aeDecided_set,`aeDecidedBy`=:aeDecidedBy_set,`aeDecidedVia`=:aeDecidedVia_set WHERE `aeID`=:fog_pk_id",
+        "INSERT INTO `auditChange` (`acAuditID`,`acSubjectType`,`acSubjectID`,`acSubjectLabel`,`acField`,`acOldValue`,`acNewValue`,`acRedacted`) VALUES (:acAuditID_insert,:acSubjectType_insert,:acSubjectID_insert,:acSubjectLabel_insert,:acField_insert,:acOldValue_insert,:acNewValue_insert,:acRedacted_insert) ON DUPLICATE KEY UPDATE `acAuditID`=VALUES(`acAuditID`),`acSubjectType`=VALUES(`acSubjectType`),`acSubjectID`=VALUES(`acSubjectID`),`acSubjectLabel`=VALUES(`acSubjectLabel`),`acField`=VALUES(`acField`),`acOldValue`=VALUES(`acOldValue`),`acNewValue`=VALUES(`acNewValue`),`acRedacted`=VALUES(`acRedacted`),`acID`=LAST_INSERT_ID(`acID`)",
+        "INSERT INTO `auditChange` (`acAuditID`,`acSubjectType`,`acSubjectID`,`acSubjectLabel`,`acField`,`acOldValue`,`acNewValue`,`acRedacted`) VALUES (:acAuditID_insert,:acSubjectType_insert,:acSubjectID_insert,:acSubjectLabel_insert,:acField_insert,:acOldValue_insert,:acNewValue_insert,:acRedacted_insert) ON DUPLICATE KEY UPDATE `acAuditID`=VALUES(`acAuditID`),`acSubjectType`=VALUES(`acSubjectType`),`acSubjectID`=VALUES(`acSubjectID`),`acSubjectLabel`=VALUES(`acSubjectLabel`),`acField`=VALUES(`acField`),`acOldValue`=VALUES(`acOldValue`),`acNewValue`=VALUES(`acNewValue`),`acRedacted`=VALUES(`acRedacted`),`acID`=LAST_INSERT_ID(`acID`)",
+        "INSERT INTO `auditChange` (`acAuditID`,`acSubjectType`,`acSubjectID`,`acSubjectLabel`,`acField`,`acOldValue`,`acNewValue`,`acRedacted`) VALUES (:acAuditID_insert,:acSubjectType_insert,:acSubjectID_insert,:acSubjectLabel_insert,:acField_insert,:acOldValue_insert,:acNewValue_insert,:acRedacted_insert) ON DUPLICATE KEY UPDATE `acAuditID`=VALUES(`acAuditID`),`acSubjectType`=VALUES(`acSubjectType`),`acSubjectID`=VALUES(`acSubjectID`),`acSubjectLabel`=VALUES(`acSubjectLabel`),`acField`=VALUES(`acField`),`acOldValue`=VALUES(`acOldValue`),`acNewValue`=VALUES(`acNewValue`),`acRedacted`=VALUES(`acRedacted`),`acID`=LAST_INSERT_ID(`acID`)",
+        "INSERT INTO `auditChange` (`acAuditID`,`acSubjectType`,`acSubjectID`,`acSubjectLabel`,`acField`,`acOldValue`,`acNewValue`,`acRedacted`) VALUES (:acAuditID_insert,:acSubjectType_insert,:acSubjectID_insert,:acSubjectLabel_insert,:acField_insert,:acOldValue_insert,:acNewValue_insert,:acRedacted_insert) ON DUPLICATE KEY UPDATE `acAuditID`=VALUES(`acAuditID`),`acSubjectType`=VALUES(`acSubjectType`),`acSubjectID`=VALUES(`acSubjectID`),`acSubjectLabel`=VALUES(`acSubjectLabel`),`acField`=VALUES(`acField`),`acOldValue`=VALUES(`acOldValue`),`acNewValue`=VALUES(`acNewValue`),`acRedacted`=VALUES(`acRedacted`),`acID`=LAST_INSERT_ID(`acID`)",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID`=:id",
+        "INSERT INTO `auditLog` (`alCreatedTime`,`alCreatedBy`,`alIP`,`alAuthSource`,`alType`,`alSubjectType`,`alSubjectID`,`alSubjectLabel`,`alPermission`,`alOutcome`,`alCorrelationID`,`alAffectedCount`,`alRenderable`,`alText`,`alActedAs`,`alSpanID`) VALUES (:alCreatedTime_insert,:alCreatedBy_insert,:alIP_insert,:alAuthSource_insert,:alType_insert,:alSubjectType_insert,:alSubjectID_insert,:alSubjectLabel_insert,:alPermission_insert,:alOutcome_insert,:alCorrelationID_insert,:alAffectedCount_insert,:alRenderable_insert,:alText_insert,:alActedAs_insert,:alSpanID_insert) ON DUPLICATE KEY UPDATE `alCreatedTime`=VALUES(`alCreatedTime`),`alCreatedBy`=VALUES(`alCreatedBy`),`alIP`=VALUES(`alIP`),`alAuthSource`=VALUES(`alAuthSource`),`alType`=VALUES(`alType`),`alSubjectType`=VALUES(`alSubjectType`),`alSubjectID`=VALUES(`alSubjectID`),`alSubjectLabel`=VALUES(`alSubjectLabel`),`alPermission`=VALUES(`alPermission`),`alOutcome`=VALUES(`alOutcome`),`alCorrelationID`=VALUES(`alCorrelationID`),`alAffectedCount`=VALUES(`alAffectedCount`),`alRenderable`=VALUES(`alRenderable`),`alText`=VALUES(`alText`),`alActedAs`=VALUES(`alActedAs`),`alSpanID`=VALUES(`alSpanID`),`alID`=LAST_INSERT_ID(`alID`)"
+    ],
+    "admin: delete power schedules": [
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID`=:id",
+        "SELECT `powerManagement`.* FROM `powerManagement` WHERE `pmID`=:id",
+        "SELECT `powerManagement`.* FROM `powerManagement` WHERE `pmID`=:id",
+        "SELECT `pmID` FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC",
+        "DELETE FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC"
+    ],
+    "admin: approve a missing MAC": [
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0) AND `hostMAC`.`hmPending`=:pending"
+    ],
+    "admin: approve all": [
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
+        "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0,:id_1,:id_2) AND `hostMAC`.`hmPending`=:pending"
+    ],
+    "nosites: approve MACs": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0,:id_1) AND `hostMAC`.`hmPending`=:pending"
+    ],
+    "nosites: delete MACs": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "SELECT `hmID` FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) AND `hmPending` = :where_1 ORDER BY `hmID` ASC",
+        "DELETE FROM `hostMAC` WHERE `hmID` IN (:where_0_0,:where_0_1) AND `hmPending` = :where_1 ORDER BY `hmID` ASC"
+    ],
+    "nosites: approve hosts": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "UPDATE `hosts` SET `hosts`.`hostPending`=:update_pending WHERE `hosts`.`hostID` IN (:id_0,:id_1) AND `hosts`.`hostPending`=:pending"
+    ],
+    "nosites: delete hosts": [
+        "SELECT `ttID`, `ttName` FROM `taskTypes` ORDER BY `ttID`",
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hostID` FROM `hosts` WHERE `hostID` IN (:where_0_0,:where_0_1) AND `hostPending` = :where_1 ORDER BY `hostName` ASC",
+        "SELECT hdHostID,hdRejoinState FROM hostDirectory WHERE hdHostID IN (?,?) AND hdRejoinState IS NOT NULL",
+        "SELECT DISTINCT dpiHostID FROM directoryPlacementIntent WHERE dpiStatus IN ('MAY_HAVE_RUN','UNKNOWN') AND dpiHostID IN (?,?)",
+        "SELECT `sjID` FROM `snapinJobs` WHERE `sjHostID` IN (:where_0_0,:where_0_1) ORDER BY `sjID` ASC",
+        "SELECT `nfID` FROM `nfsFailures` WHERE `nfHostID` IN (:where_0_0,:where_0_1) ORDER BY `nfID` ASC",
+        "DELETE FROM `nfsFailures` WHERE `nfHostID` IN (:where_0_0,:where_0_1) ORDER BY `nfID` ASC",
+        "SELECT `stID` FROM `snapinTasks` WHERE 1=0 ORDER BY `stID` ASC",
+        "DELETE FROM `snapinTasks` WHERE 1=0 ORDER BY `stID` ASC",
+        "SELECT `sjID` FROM `snapinJobs` WHERE `sjHostID` IN (:where_0_0,:where_0_1) ORDER BY `sjID` ASC",
+        "DELETE FROM `snapinJobs` WHERE `sjHostID` IN (:where_0_0,:where_0_1) ORDER BY `sjID` ASC",
+        "SELECT `taskID` FROM `tasks` WHERE `taskHostID` IN (:where_0_0,:where_0_1) ORDER BY `taskName` ASC",
+        "DELETE FROM `tasks` WHERE `taskHostID` IN (:where_0_0,:where_0_1) ORDER BY `taskName` ASC",
+        "SELECT `stID` FROM `scheduledTasks` WHERE `stGroupHostID` IN (:where_0_0,:where_0_1) AND `stIsGroup` = :where_1 ORDER BY `stName` ASC",
+        "DELETE FROM `scheduledTasks` WHERE `stGroupHostID` IN (:where_0_0,:where_0_1) AND `stIsGroup` = :where_1 ORDER BY `stName` ASC",
+        "SELECT `haloID` FROM `hostAutoLogOut` WHERE `haloHostID` IN (:where_0_0,:where_0_1) ORDER BY `haloID` ASC",
+        "DELETE FROM `hostAutoLogOut` WHERE `haloHostID` IN (:where_0_0,:where_0_1) ORDER BY `haloID` ASC",
+        "SELECT `gmID` FROM `groupMembers` WHERE `gmHostID` IN (:where_0_0,:where_0_1) ORDER BY `gmID` ASC",
+        "DELETE FROM `groupMembers` WHERE `gmHostID` IN (:where_0_0,:where_0_1) ORDER BY `gmID` ASC",
+        "SELECT `saID` FROM `snapinAssoc` WHERE `saHostID` IN (:where_0_0,:where_0_1) ORDER BY `saID` ASC",
+        "DELETE FROM `snapinAssoc` WHERE `saHostID` IN (:where_0_0,:where_0_1) ORDER BY `saID` ASC",
+        "SELECT `paID` FROM `printerAssoc` WHERE `paHostID` IN (:where_0_0,:where_0_1) ORDER BY `paID` ASC",
+        "DELETE FROM `printerAssoc` WHERE `paHostID` IN (:where_0_0,:where_0_1) ORDER BY `paID` ASC",
+        "SELECT `msID` FROM `moduleStatusByHost` WHERE `msHostID` IN (:where_0_0,:where_0_1) ORDER BY `msID` ASC",
+        "DELETE FROM `moduleStatusByHost` WHERE `msHostID` IN (:where_0_0,:where_0_1) ORDER BY `msID` ASC",
+        "SELECT `iID` FROM `inventory` WHERE `iHostID` IN (:where_0_0,:where_0_1) ORDER BY `iID` ASC",
+        "DELETE FROM `inventory` WHERE `iHostID` IN (:where_0_0,:where_0_1) ORDER BY `iID` ASC",
+        "SELECT `hmID` FROM `hostMAC` WHERE `hmHostID` IN (:where_0_0,:where_0_1) ORDER BY `hmID` ASC",
+        "DELETE FROM `hostMAC` WHERE `hmHostID` IN (:where_0_0,:where_0_1) ORDER BY `hmID` ASC",
+        "SELECT `pmID` FROM `powerManagement` WHERE `pmHostID` IN (:where_0_0,:where_0_1) ORDER BY `pmID` ASC",
+        "DELETE FROM `powerManagement` WHERE `pmHostID` IN (:where_0_0,:where_0_1) ORDER BY `pmID` ASC",
+        "SELECT `hnnID` FROM `hostNetworkNeighbor` WHERE `hnnHostID` IN (:where_0_0,:where_0_1) ORDER BY `hnnID` ASC",
+        "DELETE FROM `hostNetworkNeighbor` WHERE `hnnHostID` IN (:where_0_0,:where_0_1) ORDER BY `hnnID` ASC",
+        "SELECT `hncID` FROM `hostNetworkConnection` WHERE `hncHostID` IN (:where_0_0,:where_0_1) ORDER BY `hncID` ASC",
+        "DELETE FROM `hostNetworkConnection` WHERE `hncHostID` IN (:where_0_0,:where_0_1) ORDER BY `hncID` ASC",
+        "SELECT `baID` FROM `bundleAssoc` WHERE `baHostID` IN (:where_0_0,:where_0_1) ORDER BY `baID` ASC",
+        "DELETE FROM `bundleAssoc` WHERE `baHostID` IN (:where_0_0,:where_0_1) ORDER BY `baID` ASC",
+        "SELECT `shmID` FROM `siteHostMembers` WHERE `shmHostID` IN (:where_0_0,:where_0_1) ORDER BY `shmName` ASC",
+        "DELETE FROM `siteHostMembers` WHERE `shmHostID` IN (:where_0_0,:where_0_1) ORDER BY `shmName` ASC",
+        "DELETE FROM `hosts` WHERE `hostID` IN (:where_0_0,:where_0_1) AND `hostPending` = :where_1 ORDER BY `hostName` ASC"
+    ],
+    "nosites: deny agents": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `agentEnrollment`.* FROM `agentEnrollment` WHERE `aeID`=:id",
+        "SELECT `agentEnrollment`.* FROM `agentEnrollment` WHERE `aeID`=:id",
+        "SELECT `agentEnrollment`.* FROM `agentEnrollment` WHERE `aeID`=:id",
+        "UPDATE `agentEnrollment` SET `aeState`=:aeState_set,`aeDecided`=:aeDecided_set,`aeDecidedBy`=:aeDecidedBy_set,`aeDecidedVia`=:aeDecidedVia_set WHERE `aeID`=:fog_pk_id",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID`=:id",
+        "INSERT INTO `auditLog` (`alCreatedTime`,`alCreatedBy`,`alIP`,`alAuthSource`,`alType`,`alSubjectType`,`alSubjectID`,`alSubjectLabel`,`alPermission`,`alOutcome`,`alCorrelationID`,`alAffectedCount`,`alRenderable`,`alText`,`alActedAs`,`alSpanID`) VALUES (:alCreatedTime_insert,:alCreatedBy_insert,:alIP_insert,:alAuthSource_insert,:alType_insert,:alSubjectType_insert,:alSubjectID_insert,:alSubjectLabel_insert,:alPermission_insert,:alOutcome_insert,:alCorrelationID_insert,:alAffectedCount_insert,:alRenderable_insert,:alText_insert,:alActedAs_insert,:alSpanID_insert) ON DUPLICATE KEY UPDATE `alCreatedTime`=VALUES(`alCreatedTime`),`alCreatedBy`=VALUES(`alCreatedBy`),`alIP`=VALUES(`alIP`),`alAuthSource`=VALUES(`alAuthSource`),`alType`=VALUES(`alType`),`alSubjectType`=VALUES(`alSubjectType`),`alSubjectID`=VALUES(`alSubjectID`),`alSubjectLabel`=VALUES(`alSubjectLabel`),`alPermission`=VALUES(`alPermission`),`alOutcome`=VALUES(`alOutcome`),`alCorrelationID`=VALUES(`alCorrelationID`),`alAffectedCount`=VALUES(`alAffectedCount`),`alRenderable`=VALUES(`alRenderable`),`alText`=VALUES(`alText`),`alActedAs`=VALUES(`alActedAs`),`alSpanID`=VALUES(`alSpanID`),`alID`=LAST_INSERT_ID(`alID`)",
+        "SELECT `agentEnrollment`.* FROM `agentEnrollment` WHERE `aeID`=:id",
+        "UPDATE `agentEnrollment` SET `aeState`=:aeState_set,`aeDecided`=:aeDecided_set,`aeDecidedBy`=:aeDecidedBy_set,`aeDecidedVia`=:aeDecidedVia_set WHERE `aeID`=:fog_pk_id",
+        "INSERT INTO `auditChange` (`acAuditID`,`acSubjectType`,`acSubjectID`,`acSubjectLabel`,`acField`,`acOldValue`,`acNewValue`,`acRedacted`) VALUES (:acAuditID_insert,:acSubjectType_insert,:acSubjectID_insert,:acSubjectLabel_insert,:acField_insert,:acOldValue_insert,:acNewValue_insert,:acRedacted_insert) ON DUPLICATE KEY UPDATE `acAuditID`=VALUES(`acAuditID`),`acSubjectType`=VALUES(`acSubjectType`),`acSubjectID`=VALUES(`acSubjectID`),`acSubjectLabel`=VALUES(`acSubjectLabel`),`acField`=VALUES(`acField`),`acOldValue`=VALUES(`acOldValue`),`acNewValue`=VALUES(`acNewValue`),`acRedacted`=VALUES(`acRedacted`),`acID`=LAST_INSERT_ID(`acID`)",
+        "INSERT INTO `auditChange` (`acAuditID`,`acSubjectType`,`acSubjectID`,`acSubjectLabel`,`acField`,`acOldValue`,`acNewValue`,`acRedacted`) VALUES (:acAuditID_insert,:acSubjectType_insert,:acSubjectID_insert,:acSubjectLabel_insert,:acField_insert,:acOldValue_insert,:acNewValue_insert,:acRedacted_insert) ON DUPLICATE KEY UPDATE `acAuditID`=VALUES(`acAuditID`),`acSubjectType`=VALUES(`acSubjectType`),`acSubjectID`=VALUES(`acSubjectID`),`acSubjectLabel`=VALUES(`acSubjectLabel`),`acField`=VALUES(`acField`),`acOldValue`=VALUES(`acOldValue`),`acNewValue`=VALUES(`acNewValue`),`acRedacted`=VALUES(`acRedacted`),`acID`=LAST_INSERT_ID(`acID`)",
+        "INSERT INTO `auditChange` (`acAuditID`,`acSubjectType`,`acSubjectID`,`acSubjectLabel`,`acField`,`acOldValue`,`acNewValue`,`acRedacted`) VALUES (:acAuditID_insert,:acSubjectType_insert,:acSubjectID_insert,:acSubjectLabel_insert,:acField_insert,:acOldValue_insert,:acNewValue_insert,:acRedacted_insert) ON DUPLICATE KEY UPDATE `acAuditID`=VALUES(`acAuditID`),`acSubjectType`=VALUES(`acSubjectType`),`acSubjectID`=VALUES(`acSubjectID`),`acSubjectLabel`=VALUES(`acSubjectLabel`),`acField`=VALUES(`acField`),`acOldValue`=VALUES(`acOldValue`),`acNewValue`=VALUES(`acNewValue`),`acRedacted`=VALUES(`acRedacted`),`acID`=LAST_INSERT_ID(`acID`)",
+        "INSERT INTO `auditChange` (`acAuditID`,`acSubjectType`,`acSubjectID`,`acSubjectLabel`,`acField`,`acOldValue`,`acNewValue`,`acRedacted`) VALUES (:acAuditID_insert,:acSubjectType_insert,:acSubjectID_insert,:acSubjectLabel_insert,:acField_insert,:acOldValue_insert,:acNewValue_insert,:acRedacted_insert) ON DUPLICATE KEY UPDATE `acAuditID`=VALUES(`acAuditID`),`acSubjectType`=VALUES(`acSubjectType`),`acSubjectID`=VALUES(`acSubjectID`),`acSubjectLabel`=VALUES(`acSubjectLabel`),`acField`=VALUES(`acField`),`acOldValue`=VALUES(`acOldValue`),`acNewValue`=VALUES(`acNewValue`),`acRedacted`=VALUES(`acRedacted`),`acID`=LAST_INSERT_ID(`acID`)",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID`=:id",
+        "INSERT INTO `auditLog` (`alCreatedTime`,`alCreatedBy`,`alIP`,`alAuthSource`,`alType`,`alSubjectType`,`alSubjectID`,`alSubjectLabel`,`alPermission`,`alOutcome`,`alCorrelationID`,`alAffectedCount`,`alRenderable`,`alText`,`alActedAs`,`alSpanID`) VALUES (:alCreatedTime_insert,:alCreatedBy_insert,:alIP_insert,:alAuthSource_insert,:alType_insert,:alSubjectType_insert,:alSubjectID_insert,:alSubjectLabel_insert,:alPermission_insert,:alOutcome_insert,:alCorrelationID_insert,:alAffectedCount_insert,:alRenderable_insert,:alText_insert,:alActedAs_insert,:alSpanID_insert) ON DUPLICATE KEY UPDATE `alCreatedTime`=VALUES(`alCreatedTime`),`alCreatedBy`=VALUES(`alCreatedBy`),`alIP`=VALUES(`alIP`),`alAuthSource`=VALUES(`alAuthSource`),`alType`=VALUES(`alType`),`alSubjectType`=VALUES(`alSubjectType`),`alSubjectID`=VALUES(`alSubjectID`),`alSubjectLabel`=VALUES(`alSubjectLabel`),`alPermission`=VALUES(`alPermission`),`alOutcome`=VALUES(`alOutcome`),`alCorrelationID`=VALUES(`alCorrelationID`),`alAffectedCount`=VALUES(`alAffectedCount`),`alRenderable`=VALUES(`alRenderable`),`alText`=VALUES(`alText`),`alActedAs`=VALUES(`alActedAs`),`alSpanID`=VALUES(`alSpanID`),`alID`=LAST_INSERT_ID(`alID`)"
+    ],
+    "nosites: delete power schedules": [
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID`=:id",
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `powerManagement`.* FROM `powerManagement` WHERE `pmID`=:id",
+        "SELECT `powerManagement`.* FROM `powerManagement` WHERE `pmID`=:id",
+        "SELECT `pmID` FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC",
+        "DELETE FROM `powerManagement` WHERE `pmID` IN (:where_0_0,:where_0_1) AND `pmHostID` = :where_1 ORDER BY `pmID` ASC"
+    ],
+    "nosites: approve a missing MAC": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hostMAC`.* FROM `hostMAC` WHERE `hmID`=:id",
+        "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0) AND `hostMAC`.`hmPending`=:pending"
+    ],
+    "nosites: approve all": [
+        "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
+        "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
+        "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0,:id_1,:id_2) AND `hostMAC`.`hmPending`=:pending"
+    ]
+}
