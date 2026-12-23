@@ -372,7 +372,9 @@ class RecycleBinManagement extends FOGPage
         // webhook endpoints (D7), and the runtime rows.
         $omittedRows = (array)($report['omitted'] ?? []);
         $hooks = (int)($omittedRows['webhookEndpoints'] ?? 0);
-        unset($omittedRows['webhookEndpoints']);
+        // A transfer grant is not a sign-in credential, and the other server
+        // asks for a new one: there is nothing to tell (#3523).
+        unset($omittedRows['webhookEndpoints'], $omittedRows['contentTransfers']);
         $credentials = array_sum(array_intersect_key($omittedRows, array_flip(RecyclePolicy::CREDENTIAL_TABLES)));
         if ($credentials) {
             $skipped[] = sprintf(
