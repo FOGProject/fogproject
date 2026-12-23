@@ -2425,6 +2425,10 @@ msgstr "带宽应该是数字和大于0"
 msgid "All rights reserved."
 msgstr ""
 
+#, fuzzy
+msgid "All sites"
+msgstr "所有主机"
+
 msgid "All task types, including types added later"
 msgstr ""
 
@@ -4153,6 +4157,10 @@ msgstr "接口"
 #, fuzzy
 msgid "Choose a profile file."
 msgstr "接口"
+
+#, fuzzy
+msgid "Choose a site for the session."
+msgstr "最新版本"
 
 #, fuzzy
 msgid "Choose a storage group."
@@ -13832,6 +13840,10 @@ msgid "Please select a printer level!"
 msgstr "选择一个有效的图像"
 
 #, fuzzy
+msgid "Please select a site"
+msgstr "选择一个有效的图像"
+
+#, fuzzy
 msgid "Please select a software level!"
 msgstr "选择一个有效的图像"
 
@@ -13857,6 +13869,10 @@ msgstr "选择一个有效的图像"
 
 #, fuzzy
 msgid "Please select a valid printer type."
+msgstr "选择一个有效的图像"
+
+#, fuzzy
+msgid "Please select a valid site"
 msgstr "选择一个有效的图像"
 
 #, fuzzy
@@ -16463,6 +16479,10 @@ msgid "Session Shutdown"
 msgstr "关掉"
 
 #, fuzzy
+msgid "Session Site"
+msgstr "会话名称"
+
+#, fuzzy
 msgid "Session Timeout"
 msgstr "会话超时"
 
@@ -18324,6 +18344,10 @@ msgstr ""
 #, fuzzy
 msgid "That script type is not valid."
 msgstr "任务类型是无效"
+
+#, fuzzy
+msgid "That session belongs to another site"
+msgstr "管理单元存储组"
 
 #, fuzzy
 msgid "That session has already started"
@@ -20553,6 +20577,13 @@ msgstr "无法读取临时文件"
 #, fuzzy
 msgid "The site of the same name as on the source"
 msgstr "有此服务器上没有组。"
+
+msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, fuzzy
+msgid "The sites of the hosts could not be read. Try again."
+msgstr "无法读取临时文件"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
@@ -23737,6 +23768,9 @@ msgstr ""
 msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
+msgid "Your account has no site, so it cannot make a multicast session."
+msgstr ""
+
 #, php-format
 msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
@@ -23752,6 +23786,10 @@ msgstr ""
 
 msgid "Your session has ended. Sign in again."
 msgstr ""
+
+#, fuzzy
+msgid "Your sites could not be read. Try again."
+msgstr "无法读取临时文件"
 
 msgid "Your stored preferences"
 msgstr ""
@@ -26157,10 +26195,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "没有FOGPage类中找到此节点"
-
-#, fuzzy
-#~ msgid "The permissions of the role could not be read."
-#~ msgstr "无法读取临时文件"
 
 #, fuzzy
 #~ msgid "The request is dismissed."

@@ -2272,6 +2272,10 @@ msgstr "すべてのポートは 1～65535 の範囲の数値で指定してく�
 msgid "All rights reserved."
 msgstr "すべての権利を留保します。"
 
+#, fuzzy
+msgid "All sites"
+msgstr "すべてのホスト"
+
 msgid "All task types, including types added later"
 msgstr "後から追加されるタイプも含む、すべてのタスクタイプ"
 
@@ -3907,6 +3911,10 @@ msgstr "ユーザーを選択してください"
 
 #, fuzzy
 msgid "Choose a profile file."
+msgstr "ユーザーを選択してください"
+
+#, fuzzy
+msgid "Choose a site for the session."
 msgstr "ユーザーを選択してください"
 
 #, fuzzy
@@ -12845,6 +12853,10 @@ msgid "Please select a printer level!"
 msgstr "有効なプリンタータイプを選択してください。"
 
 #, fuzzy
+msgid "Please select a site"
+msgstr "有効な状態を選択してください。"
+
+#, fuzzy
 msgid "Please select a software level!"
 msgstr "有効なプリンタータイプを選択してください。"
 
@@ -12865,6 +12877,10 @@ msgstr "有効なネストグループ照合方式を選択してください"
 
 msgid "Please select a valid printer type."
 msgstr "有効なプリンタータイプを選択してください。"
+
+#, fuzzy
+msgid "Please select a valid site"
+msgstr "有効な状態を選択してください。"
 
 msgid "Please select a valid state."
 msgstr "有効な状態を選択してください。"
@@ -15305,6 +15321,10 @@ msgstr "セッション名"
 msgid "Session Shutdown"
 msgstr "セッションのシャットダウン"
 
+#, fuzzy
+msgid "Session Site"
+msgstr "セッション名"
+
 msgid "Session Timeout"
 msgstr "セッションタイムアウト"
 
@@ -16958,6 +16978,10 @@ msgstr "その名前は長すぎます"
 #, fuzzy
 msgid "That script type is not valid."
 msgstr "タスクタイプが無効です"
+
+#, fuzzy
+msgid "That session belongs to another site"
+msgstr "スナップインファイルをストレージグループへアップロード"
 
 msgid "That session has already started"
 msgstr "そのセッションは既に開始されています"
@@ -19170,6 +19194,13 @@ msgstr "証明書署名要求を生成できませんでした"
 #, fuzzy
 msgid "The site of the same name as on the source"
 msgstr "「あり」の場合は UI の一覧から非表示になります。"
+
+msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, fuzzy
+msgid "The sites of the hosts could not be read. Try again."
+msgstr "ID プロバイダーに接続できませんでした"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
@@ -22230,6 +22261,9 @@ msgstr "選択したユーザーとまったく同じ視点で FOG が表示さ�
 msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
+msgid "Your account has no site, so it cannot make a multicast session."
+msgstr ""
+
 #, php-format
 msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
@@ -22245,6 +22279,10 @@ msgstr ""
 
 msgid "Your session has ended. Sign in again."
 msgstr "セッションが終了しました。再度サインインしてください。"
+
+#, fuzzy
+msgid "Your sites could not be read. Try again."
+msgstr "FOG アカウントを作成できませんでした"
 
 msgid "Your stored preferences"
 msgstr "保存済みの個人設定"
@@ -25671,10 +25709,6 @@ msgstr[0] "数値ではありません"
 #, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "以下の項目は旧クライアントでのみ使用されます。"
-
-#, fuzzy
-#~ msgid "The permissions of the role could not be read."
-#~ msgstr "ID プロバイダーに接続できませんでした"
 
 #, fuzzy
 #~ msgid "The request is dismissed."

@@ -2401,6 +2401,10 @@ msgstr "Larghezza di banda deve essere numerico e maggiore di 0"
 msgid "All rights reserved."
 msgstr ""
 
+#, fuzzy
+msgid "All sites"
+msgstr "tutti gli host"
+
 msgid "All task types, including types added later"
 msgstr ""
 
@@ -4118,6 +4122,10 @@ msgstr "Interfaccia"
 #, fuzzy
 msgid "Choose a profile file."
 msgstr "Interfaccia"
+
+#, fuzzy
+msgid "Choose a site for the session."
+msgstr "Ultima versione"
 
 #, fuzzy
 msgid "Choose a storage group."
@@ -13660,6 +13668,10 @@ msgid "Please select a printer level!"
 msgstr "Selezionare un'immagine valida"
 
 #, fuzzy
+msgid "Please select a site"
+msgstr "Selezionare un'immagine valida"
+
+#, fuzzy
 msgid "Please select a software level!"
 msgstr "Selezionare un'immagine valida"
 
@@ -13684,6 +13696,10 @@ msgstr "Selezionare un'immagine valida"
 
 #, fuzzy
 msgid "Please select a valid printer type."
+msgstr "Selezionare un'immagine valida"
+
+#, fuzzy
+msgid "Please select a valid site"
 msgstr "Selezionare un'immagine valida"
 
 #, fuzzy
@@ -16267,6 +16283,10 @@ msgid "Session Shutdown"
 msgstr "Spegnimento"
 
 #, fuzzy
+msgid "Session Site"
+msgstr "Nome sessione"
+
+#, fuzzy
 msgid "Session Timeout"
 msgstr "Timeout della sessione"
 
@@ -18076,6 +18096,10 @@ msgstr ""
 #, fuzzy
 msgid "That script type is not valid."
 msgstr "Task Type non è valido"
+
+#, fuzzy
+msgid "That session belongs to another site"
+msgstr "Snap in un gruppo di archiviazione"
 
 #, fuzzy
 msgid "That session has already started"
@@ -20305,6 +20329,13 @@ msgstr "Impossibile leggere il file temporaneo"
 #, fuzzy
 msgid "The site of the same name as on the source"
 msgstr "Non ci sono gruppi su questo server"
+
+msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, fuzzy
+msgid "The sites of the hosts could not be read. Try again."
+msgstr "Impossibile leggere il file temporaneo"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
@@ -23455,6 +23486,9 @@ msgstr ""
 msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
+msgid "Your account has no site, so it cannot make a multicast session."
+msgstr ""
+
 #, php-format
 msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
@@ -23470,6 +23504,10 @@ msgstr ""
 
 msgid "Your session has ended. Sign in again."
 msgstr ""
+
+#, fuzzy
+msgid "Your sites could not be read. Try again."
+msgstr "Impossibile leggere il file temporaneo"
 
 msgid "Your stored preferences"
 msgstr ""
@@ -25887,10 +25925,6 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "Nessun FOGPage Classe trovato per questo nodo"
-
-#, fuzzy
-#~ msgid "The permissions of the role could not be read."
-#~ msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
 #~ msgid "The request is dismissed."
