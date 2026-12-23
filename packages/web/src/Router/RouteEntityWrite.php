@@ -677,7 +677,7 @@ final class RouteEntityWrite extends FOGBase
      *  - a 1 from a user with the Firmware Update permission makes it that
      *    person's request, which waits for the window. From another user, who
      *    may only send back what a read gave, it changes nothing. Neither does
-     *    it on a Multicast task, which never waits;
+     *    it on another type, where a person may not ask for the flag;
      *  - an edit to a type or an image that cannot have it takes it away;
      *  - turning it off needs the Firmware Update permission, as every
      *    change of the flag by a person does.

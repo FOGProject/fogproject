@@ -129,6 +129,23 @@ class FirmwareApproval extends FOGBase
      */
     const MULTICAST_TASK = 8;
     /**
+     * The task type id of Deploy - No Snapins, which only DEPLOY_SETTING
+     * flags as well (#3147). A literal, as above.
+     *
+     * @var int
+     */
+    const DEPLOY_NO_SNAPINS_TASK = 17;
+    /**
+     * The task types that can carry the firmware first flag.
+     *
+     * @var array
+     */
+    const FIRST_TYPES = [
+        self::DEPLOY_TASK,
+        self::MULTICAST_TASK,
+        self::DEPLOY_NO_SNAPINS_TASK
+    ];
+    /**
      * Task field firmwareStage: the host of a flagged multicast deploy runs
      * the firmware step and has not joined its session (#3147).
      *
@@ -196,8 +213,8 @@ class FirmwareApproval extends FOGBase
         return strtolower(trim((string)self::getSetting(self::DEPLOY_SETTING)));
     }
     /**
-     * Whether the setting may flag a task (#3147): a Deploy or a Multicast
-     * whose image is not WIM, because WinPE cannot run the firmware step.
+     * Whether the setting may flag a task (#3147): one of FIRST_TYPES whose
+     * image is not WIM, because WinPE cannot run the firmware step.
      *
      * @param int $typeID  the task type id
      * @param int $imageID the image the task deploys
@@ -206,7 +223,7 @@ class FirmwareApproval extends FOGBase
      */
     public static function settingMayFlag(int $typeID, int $imageID): bool
     {
-        return in_array($typeID, [self::DEPLOY_TASK, self::MULTICAST_TASK], true)
+        return in_array($typeID, self::FIRST_TYPES, true)
             && ImagingEngine::WIM !== (new Image($imageID))->get('engine');
     }
     /**
@@ -241,17 +258,12 @@ class FirmwareApproval extends FOGBase
      *
      * @param object|null $task the host's task
      *
-     * @return bool true for a unicast or multicast deploy with
-     *              firmwareFirst '1'
+     * @return bool true for one of FIRST_TYPES with firmwareFirst '1'
      */
     public static function isFirmwareFirst($task): bool
     {
         return $task
-            && in_array(
-                (int)$task->get('typeID'),
-                [self::DEPLOY_TASK, self::MULTICAST_TASK],
-                true
-            )
+            && in_array((int)$task->get('typeID'), self::FIRST_TYPES, true)
             && '1' === (string)$task->get('firmwareFirst');
     }
     /**

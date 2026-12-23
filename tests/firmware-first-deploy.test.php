@@ -86,7 +86,7 @@ namespace {
     // constants to "always true".
     $t->check(
         'FirmwareApproval constants equal the task types',
-        json_encode([$FW, $DEPLOY]) === json_encode([FirmwareApproval::FIRMWARE_UPDATE_TASK, FirmwareApproval::DEPLOY_TASK])
+        json_encode([$FW, $DEPLOY, TaskType::MULTICAST, TaskType::DEPLOY_NO_SNAPINS]) === json_encode(array_merge([FirmwareApproval::FIRMWARE_UPDATE_TASK], FirmwareApproval::FIRST_TYPES))
     );
     $t->check('a Firmware Update task is a firmware task', FirmwareApproval::isFirmwareTask($taskOf($FW, '0')));
     $t->check('a flagged deploy is a firmware task', FirmwareApproval::isFirmwareTask($taskOf($DEPLOY, '1')));
@@ -95,6 +95,8 @@ namespace {
     $t->check('a dbx Update task is not (it keeps its own handling)', !FirmwareApproval::isFirmwareTask($taskOf($DBX, '0')));
     $t->check('a flag on a Capture does not count', !FirmwareApproval::isFirmwareTask($taskOf(TaskType::CAPTURE, '1')));
     $t->check('a flag on a multicast deploy counts (#3147)', FirmwareApproval::isFirmwareTask($taskOf(TaskType::MULTICAST, '1')));
+    $t->check('a flag on a Deploy - No Snapins counts (#3147)', FirmwareApproval::isFirmwareTask($taskOf(TaskType::DEPLOY_NO_SNAPINS, '1')));
+    $t->check('a flag on a Deploy - Debug does not count', !FirmwareApproval::isFirmwareTask($taskOf(TaskType::DEPLOY_DEBUG, '1')));
 
     // 2. The kernel line and the hostinfo reply, through the real render.
     $rows = [
@@ -123,6 +125,9 @@ namespace {
             && [['guid' => 'a1', 'version' => '2', 'state' => 'approved']] === json_decode(base64_decode((string)($hf['fwdecisions'] ?? '')), true)
     );
     $t->check('BootMenuBase::TASK_KEYS lists fwfirst', in_array('fwfirst', taskKeysFrom($out), true));
+
+    list($kv, $hf) = $render(['id' => TaskType::DEPLOY_NO_SNAPINS] + PARITY_DEPLOY, ['firmwareFirst' => '1']);
+    $t->check('flagged Deploy - No Snapins: fwfirst=1 and the approval (#3147)', '1' === ($kv['fwfirst'] ?? null) && '1' === ($hf['fwfirst'] ?? null) && 'required' === ($hf['fwapproval'] ?? null));
 
     list($kv, $hf) = $render(PARITY_DEPLOY, ['firmwareFirst' => '0']);
     $t->check('unflagged deploy: no fwfirst on the kernel line or in the reply', !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf));

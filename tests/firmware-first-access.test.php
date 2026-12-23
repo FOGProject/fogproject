@@ -67,12 +67,16 @@ function ffaBoot($userID)
     FogTestHarness::setStatic('Authorization', '_taskTypes', [
         1 => 'Deploy',
         2 => 'Capture',
+        TaskType::DEPLOY_DEBUG => 'Deploy - Debug',
+        TaskType::DEPLOY_NO_SNAPINS => 'Deploy - No Snapins',
         TaskType::FIRMWARE_UPDATE => 'Firmware Update',
         TaskType::DBX_UPDATE => 'Secure Boot dbx Update',
     ]);
     FogTestHarness::setStatic('Authorization', '_registry', null);
     FogTestHarness::setStatic('Authorization', '_permCache', [
-        FFA_DEPLOY_ONLY => ['task.*', 'host.*', 'group.*', 'tasktype.1', 'tasktype.2'],
+        FFA_DEPLOY_ONLY => [
+            'task.*', 'host.*', 'group.*', 'tasktype.1', 'tasktype.2', 'tasktype.15', 'tasktype.17'
+        ],
         FFA_DEPLOY_AND_FIRMWARE => [
             'task.*', 'host.*', 'group.*', 'tasktype.1', 'tasktype.2', 'tasktype.30'
         ],
@@ -720,8 +724,8 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
         }
     }
     // ---- FOG_FIRMWARE_WITH_DEPLOY (#3147) ----
-    // `before` flags every Deploy, for a caller who holds tasktype.1 only and
-    // does not ask. It never flags another type or a WIM image, and it never
+    // `before` flags every Deploy and Deploy - No Snapins, for a caller who
+    // holds no tasktype.30 and does not ask. It never flags another type or a WIM image, and it never
     // refuses either.
     foreach ([
         ["host:$u:1:off", ['0'], 'off: a host deploy is unflagged'],
@@ -730,6 +734,9 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
         ["host:$u:1:before", ['1'], 'before: a host deploy is flagged'],
         ["group:$u:1:off", ['0'], 'off: a group deploy is unflagged'],
         ["group:$u:1:before", ['1'], 'before: a group deploy is flagged'],
+        ["host:$u:17:before", ['1'], 'before: a host Deploy - No Snapins is flagged'],
+        ["group:$u:17:before", ['1'], 'before: a group Deploy - No Snapins is flagged'],
+        ["host:$u:15:before", ['0'], 'before: a Deploy - Debug is unflagged'],
         ["host:$u:2:before", ['0'], 'before: a Capture is unflagged'],
         ["host:$u:1:before:wim", ['0'], 'before: a WIM deploy is made, unflagged'],
         ["group:$u:1:before:mixed", ['1', '0'], 'before: a mixed group flags only the host without a WIM image'],

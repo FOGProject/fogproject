@@ -5433,8 +5433,9 @@ class OpenAPI extends FOGBase
                         . 'Deploy of an image that is not WIM does this '
                         . 'without asking, but it does not wait for the '
                         . 'firmware window or limit. A 1 waits. The setting '
-                        . 'does the same for a Multicast task: the host '
-                        . 'updates before it joins its session.')
+                        . 'does the same for a Deploy - No Snapins task and '
+                        . 'for a Multicast task, where the host updates '
+                        . 'before it joins its session.')
                 ],
                 // Group only: the image every host receives (#2213). Omitted
                 // or 0 keeps the old choice, the lowest image id among the
