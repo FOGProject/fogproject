@@ -11,6 +11,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Boot\FosTlsPin;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\StorageNode;
 use FOG\Managers\StorageNodeManager;
@@ -18,6 +19,7 @@ use FOG\Net\NodeRecordRules;
 use FOG\Router\Route;
 use FOG\Service\FOGService;
 use FOG\Service\NodeRegisterClient;
+use FOG\Util\StoragePaths;
 
 /**
  * Creates or updates nodes.
@@ -41,10 +43,12 @@ use FOG\Service\NodeRegisterClient;
 // installer has always sent them, now plain text with no base64):
 //
 //   newNode    name path ftppath snapinpath sslpath ip maxClients user pass
-//              interface bandwidth webroot storagegroupID
+//              interface bandwidth webroot storagegroupID filesystemUUID
 //   nodePass   ip user pass
 //   nodeIp     oldip ip interface
 //   listGroups (no fields)
+//   poolPlan   ip mode (local installer export and send configuration)
+//   replacePoolUuid nodeID poolID expectedUUID filesystemUUID (root on main server)
 //
 // --pass=- takes the password from stdin (all of it, trimmed) instead of the
 // argument list.
@@ -71,10 +75,10 @@ register_shutdown_function(function () {
 require __DIR__ . '/../commons/base.inc.php';
 define('FOG_MAINTENANCE_BOOTED', true);
 
-$usage = "usage: create_update_node.php newNode|nodePass|nodeIp|listGroups"
+$usage = "usage: create_update_node.php newNode|nodePass|nodeIp|listGroups|poolPlan|replacePoolUuid"
     . " [--field=value ...]\n";
 $command = $argv[1] ?? '';
-if (!in_array($command, ['newNode', 'nodePass', 'nodeIp', 'listGroups'], true)) {
+if (!in_array($command, ['newNode', 'nodePass', 'nodeIp', 'listGroups', 'poolPlan', 'replacePoolUuid'], true)) {
     fwrite(STDERR, $usage);
     exit(2);
 }
@@ -237,7 +241,12 @@ function moveNodeAddress($oldip, $ip, $interface, $holdsIp)
 function registerNewNode(array $stripped)
 {
     $ip = $stripped['ip'] ?? '';
+    $uuid = (string)($stripped['filesystemUUID'] ?? '');
+    $path = (string)($stripped['path'] ?? '');
     if ((new StorageNodeManager())->exists($ip, '', 'ip')) {
+        if ('' !== $uuid) {
+            StoragePaths::recordInstallerUuid($ip, $path, $uuid);
+        }
         return [200, ''];
     }
     $groupIDs = array_map('intval', (array) Route::getIds('storagegroup', false));
@@ -267,6 +276,9 @@ function registerNewNode(array $stripped)
         // No posted value in the reason: $ip is not validated here, and a
         // '<' in the body reads to the installer as an interception.
         return [500, 'failed: the master did not save the new node record'];
+    }
+    if ('' !== $uuid) {
+        StoragePaths::recordInstallerUuid($ip, $path, $uuid);
     }
     return [200, ''];
 }
@@ -417,7 +429,69 @@ function askMaster($command, array $fields)
 $ip = $stripped['ip'] ?? '';
 $user = $stripped['user'] ?? '';
 $pass = $stripped['pass'] ?? '';
-if ('newNode' === $command) {
+if ('poolPlan' === $command || 'replacePoolUuid' === $command) {
+    try {
+        if ('poolPlan' === $command) {
+            if (!holdsAddress($ip)) {
+                throw new \RuntimeException(_('The storage address is not local to this machine'));
+            }
+            $paths = [];
+            $manual = ($stripped['mode'] ?? '') === 'manual';
+            foreach (StoragePaths::installerPools($ip) as $pool) {
+                $path = rtrim($pool['snpPath'], '/');
+                if ($path === rtrim($pool['ngmRootPath'], '/')) {
+                    continue;
+                }
+                if (!preg_match('~^/(?:[A-Za-z0-9._ -]+/)*[A-Za-z0-9._ -]+$~D', $path)) {
+                    throw new \RuntimeException(sprintf(_('Storage pool %s is not ready to provision'), $path));
+                }
+                if (!$manual) {
+                    if (realpath($path) !== $path || realpath($path . '/dev') !== $path . '/dev'
+                        || !is_dir($path . '/dev') || null === $pool['snpFilesystemUUID']
+                    ) {
+                        throw new \RuntimeException(sprintf(_('Storage pool %s is not ready to provision'), $path));
+                    }
+                    StoragePaths::assertFilesystem($path, $pool['snpFilesystemUUID']);
+                    StoragePaths::assertFilesystem($path . '/dev', $pool['snpFilesystemUUID']);
+                }
+                $paths[$path] = $paths[$path] ?? (int)$pool['snpID'];
+            }
+            foreach ($paths as $path => $id) {
+                printf("%d\t%s\n", $id, $path);
+            }
+        } else {
+            if (!function_exists('posix_geteuid') || 0 !== posix_geteuid() || FOGService::onStorageNodeInstall()) {
+                throw new \RuntimeException(_('Replace a storage pool UUID as root on the main server'));
+            }
+            $nodeID = (int)($stripped['nodeID'] ?? 0);
+            $poolID = (int)($stripped['poolID'] ?? 0);
+            $expected = $stripped['expectedUUID'] ?? '';
+            $observed = $stripped['filesystemUUID'] ?? '';
+            $node = new StorageNode($nodeID);
+            if (!$node->wasFound() || $poolID < 1) {
+                throw new \RuntimeException(_('The selected storage pool could not be found'));
+            }
+            if (FosTlsPin::isLocalHost((string)$node->get('ip'))) {
+                $matches = array_filter(
+                    StoragePaths::installerPools((string)$node->get('ip')),
+                    static function (array $pool) use ($poolID) {
+                        return (int)$pool['snpID'] === $poolID;
+                    }
+                );
+                if (!$matches) {
+                    throw new \RuntimeException(_('The selected local storage pool is unavailable'));
+                }
+                $path = (string)reset($matches)['snpPath'];
+                StoragePaths::assertFilesystem($path, strtolower($observed));
+            }
+            StoragePaths::replaceFilesystemUuid($nodeID, $poolID, $expected, $observed);
+        }
+    } catch (\Exception $e) {
+        echo $e->getMessage();
+        exit(1);
+    }
+    exit(0);
+} elseif ('newNode' === $command) {
     $result = askMaster('newNode', $stripped) ?? registerNewNode($stripped);
 } elseif ('nodePass' === $command) {
     $result = askMaster('nodePass', ['ip' => $ip, 'user' => $user, 'pass' => $pass])

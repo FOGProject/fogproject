@@ -122,6 +122,14 @@ class Audit extends FOGBase
     const OAUTH_TOKEN_ISSUED = 'oauth.token.issued';
     const OAUTH_TOKEN_REFUSED = 'oauth.token.refused';
     /*
+     * The Create replication token card on Remote FOG Servers (#3043). It
+     * makes an API-only user, grants it the role Remote Image Replication and
+     * issues one token (APIToken::generate writes TOKEN_ISSUED). The token
+     * is never recorded.
+     */
+    const REMOTE_PULL_USER_CREATED = 'remoteserver.pulluser.created';
+    const REMOTE_PULL_ROLE_GRANTED = 'remoteserver.pulluser.role';
+    /*
      * Boot PIN lifecycle (#2213). A PIN is a credential the iPXE menu
      * accepts for one multicast session. Recorded on issue and revoke, on a
      * use, and on a refusal -- a wrong PIN, or a key that is locked out. The
@@ -351,22 +359,32 @@ class Audit extends FOGBase
 
         $before = self::$_current;
         self::$_current = $audit;
+        if (self::DENIED === (string)($row['outcome'] ?? '')) {
+            // A refusal inside a transaction throws, and the rollback would
+            // take this row with it. Write it again after the rollback.
+            PDODB::afterRollback(static function () use ($row, $audit) {
+                $again = self::recordAside($row);
+                // If the rolled-back row was the request's header, the copy
+                // becomes the header. Otherwise a later identify() writes
+                // the gone row again under its old id, a second DENIED row.
+                // A change row then points at an id that does not exist.
+                if (self::$_current === $audit) {
+                    self::$_current = $again ?: null;
+                }
+            });
+        }
 
         // A rollback takes the row with it. Give the header back to the row
-        // that is still stored, and write a refusal again (#3392).
+        // that is still stored (#3392). A refusal is written again, here or in
+        // identify(), and stays the header.
         PDODB::afterTransaction(
-            static function ($committed) use ($row, $audit, $before) {
-                if ($committed) {
-                    return;
-                }
-                $header = self::$_current === $audit;
-                if ($header) {
+            static function ($committed) use ($audit, $before) {
+                if (!$committed
+                    && self::$_current === $audit
+                    && self::DENIED !== (string)$audit->get('outcome')
+                ) {
                     self::$_current = $before;
                 }
-                if (self::DENIED !== ($row['outcome'] ?? '')) {
-                    return;
-                }
-                $header ? self::record($row) : self::recordAside($row);
             }
         );
 
@@ -404,6 +422,24 @@ class Audit extends FOGBase
     public static function current()
     {
         return self::$_current;
+    }
+    /**
+     * Makes a header the request's current row again.
+     *
+     * record() makes each row it writes current, so a write that records its
+     * own row (APIToken::generate()) leaves the request's header behind. A
+     * caller that must mark the header afterward, success or failure, holds
+     * current() before the write and hands it back here. Anything that is not
+     * a row restores "no current row", so a later markOutcome() can never
+     * land on the row the write left current (a rolled-back one included).
+     *
+     * @param object|null $row The row current() returned earlier.
+     *
+     * @return void
+     */
+    public static function restoreCurrent($row)
+    {
+        self::$_current = $row instanceof AuditLog ? $row : null;
     }
     /**
      * Names the subject on a header written before the subject existed.
@@ -497,6 +533,21 @@ class Audit extends FOGBase
                 self::$_current->set('text', self::_trim($detail));
             }
             self::$_current->save();
+            if (self::DENIED === (string)$outcome) {
+                // A refusal inside a transaction rolls this UPDATE back, and
+                // the router does not mark a 403, so the header would read
+                // allowed. Save it again after the rollback. record() made
+                // the header and never loaded it, so save() writes the whole
+                // row: the denial, and the row itself if the rollback took it.
+                $header = self::$_current;
+                PDODB::afterRollback(static function () use ($header) {
+                    try {
+                        $header->save();
+                    } catch (\Exception $e) {
+                        self::_writeFailed((string)$e->getMessage());
+                    }
+                });
+            }
         } catch (\Exception $e) {
             self::_writeFailed((string)$e->getMessage());
         }

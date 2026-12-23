@@ -1,31 +1,38 @@
 (function($) {
   // The Deleted Menu Items list under iPXE Menu (#2445). Auto-loaded by
   // the js/fog/<node>/fog.<node>.<sub>.js convention, so nothing registers
-  // this file. Driven by registerTable() like the Boot PINs grid, and for the
-  // same reason: the rows come from sub=recentlydeletedlist, not from
-  // sub=list.
+  // this file. Driven by $.registerListPage() with its own row url, because
+  // the rows come from sub=recentlydeletedlist, not from sub=list. Purge is
+  // the page's "delete selected"; Restore follows the same selection.
   //
-  // CLIENT-SIDE (no serverSide flag): the endpoint returns every row once.
+  // CLIENT-SIDE (serverSide:false): the endpoint returns every row once.
   // The bin holds only what was deleted in the retention window.
-  var table,
-    purgeBtn = $('#recentlyDeletedPurge'),
-    restoreBtn = $('#recentlyDeletedRestore');
+  var restoreBtn = $('#recentlyDeletedRestore'),
+    purgeBtn = $('#recentlyDeletedPurge');
 
-  function disableButtons(disable) {
-    purgeBtn.prop('disabled', disable);
-    restoreBtn.prop('disabled', disable);
-  }
-  disableButtons(true);
-
-  table = $('#dataTable').registerTable(function(selected) {
-    disableButtons(selected.count() === 0);
-  }, {
+  var table = $.registerListPage({
     order: [[4, 'desc']],
     rowId: 'id',
-    ajax: {
+    url: '../management/index.php?node=' + Common.node
+      + '&sub=recentlydeletedlist',
+    serverSide: false,
+    createModal: false,
+    deleteButton: '#recentlyDeletedPurge',
+    // The grid is fed by ajax, so pull the rows again rather than redrawing
+    // a cache that still holds the removed ones.
+    reloadAfterDelete: true,
+    deleteOpts: {
+      node: Common.node,
       url: '../management/index.php?node=' + Common.node
-        + '&sub=recentlydeletedlist',
-      type: 'post'
+        + '&sub=recentlydeletedpurge',
+      // Named modal and explicit noun rather than the page-wide #deleteModal
+      // and Common.node, which here is 'ipxe'.
+      modal: '#recentlyDeletedPurgeModal',
+      confirmSel: '#confirmRecentlyDeletedPurge',
+      noun: 'item'
+    },
+    onSelect: function(selected) {
+      restoreBtn.prop('disabled', selected.count() === 0);
     },
     // Every column is plain text, and the item name is typed by whoever made
     // the item. escapedColumn() escapes at the renderer (fog.common.js), so
@@ -40,13 +47,16 @@
       $.escapedColumn('networks')
     ]
   });
+  // Restore starts disabled, as Purge does.
+  restoreBtn.prop('disabled', true);
 
   restoreBtn.on('click', function() {
     var ids = table.rows({selected: true}).ids().toArray();
     if (ids.length < 1) {
       return;
     }
-    disableButtons(true);
+    restoreBtn.prop('disabled', true);
+    purgeBtn.prop('disabled', true);
     // apiCall shows the server's message for each item, success or refusal.
     $.apiCall(
       'post',
@@ -55,34 +65,13 @@
       {remitems: ids},
       function(err) {
         // Redrawn either way: a restored item has left the bin. On a
-        // failure the selection is still live, so the buttons come back
-        // through the select handler rather than being forced on here.
+        // failure the selection is still live, so the buttons come back.
         table.ajax.reload(null, false);
         if (err) {
-          disableButtons(false);
+          restoreBtn.prop('disabled', false);
+          purgeBtn.prop('disabled', false);
         }
       }
     );
-  });
-
-  purgeBtn.on('click', function() {
-    disableButtons(true);
-    $.deleteSelected(table, function(err) {
-      // The grid is fed by ajax, so pull the rows again rather than
-      // redrawing a cache that still holds the removed ones.
-      table.ajax.reload(null, false);
-      if (err) {
-        disableButtons(false);
-      }
-    }, {
-      node: Common.node,
-      url: '../management/index.php?node=' + Common.node
-        + '&sub=recentlydeletedpurge',
-      // Named modal and explicit noun rather than the page-wide #deleteModal
-      // and Common.node, which here is 'ipxe'.
-      modal: '#recentlyDeletedPurgeModal',
-      confirmSel: '#confirmRecentlyDeletedPurge',
-      noun: 'item'
-    });
   });
 })(jQuery);

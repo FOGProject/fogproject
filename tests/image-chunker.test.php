@@ -890,6 +890,7 @@ eval(
     // The pass: every node this machine is, and for each the hook of
     // _verifyNode() after its image loop (pinned in the source checks).
     . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _checkDeployments(array \$nodes) {}\n"
     . "    private function _verifyNode(\$n) { \$this->_chunkIndexNode(\$n, [1]); }\n"
     // The archive step (#2331) has its own test, image-archive-ingest.
     . "    private function _archivePass(array \$n) { }\n"
@@ -1346,12 +1347,15 @@ $t->check(
         && 1 === preg_match('/\|\| \(int\)self::getSetting\(\'IMAGECHUNKINDEX\'\) < 1\s*\) \{\s*return;/', $body('_chunkIndexSweep'))
 );
 $t->check(
-    'the hook is in _verifyNode(), after its loop over the images; the sweep is in _commonOutput(), after its loop over the nodes and the archive step (#2331); they and the archive step are the only starts',
+    'deployment work comes first, then per-node verification and indexing, archive work, and the index sweep',
     1 === preg_match('/foreach \(\$imageIDs as \$imageID\) \{\s*\$this->_verifyImage\(\$StorageNode, \(int\)\$imageID\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexNode\(\$StorageNode, \$imageIDs\);/', $body('_verifyNode'))
         && 1 === preg_match('/foreach \(\$nodes as \$StorageNode\) \{\s*\$this->_verifyNode\(\$StorageNode\);\s*\}\s*(?:\/\/[^\n]*\n\s*)*\$this->_archivePass\(\$nodes\);\s*(?:\/\/[^\n]*\n\s*)*\$this->_chunkIndexSweep\(\);/', $body('_commonOutput'))
         && 1 === substr_count($iv, '->_chunkIndexNode(')
         && 1 === substr_count($iv, '->_chunkIndexSweep(')
-        && 8 === substr_count($iv, '->startChunkIndex(')
+        && strpos($body('_commonOutput'), '$this->_checkDeployments($nodes);')
+            < strpos($body('_commonOutput'), 'foreach ($nodes as $StorageNode)')
+        && 10 === substr_count($iv, '->startChunkIndex(')
+        && 2 === substr_count($body('_deploymentPass'), '->startChunkIndex(')
         // The claim ahead of the capture hand-off (#2857), called by _archivePass().
         && 1 === substr_count($body('_archiveClaim'), '->startChunkIndex(')
         && 1 === substr_count($body('_chunkIndexNode'), '->startChunkIndex(')
@@ -1364,9 +1368,10 @@ $t->check(
 $look = $body('waitUntilDue') . $body('serveNodeRequests') . $body('_serveRequests')
     . $body('serveImage') . $body('_verifyImage');
 $t->check(
-    'serveImage(), _verifyImage() and the $tick look never start the child; the look only reaps',
+    'the tick can dispatch a deployment but ordinary verification still cannot start a child',
     0 === preg_match('/startChunkIndex|_chunkIndexNode|_chunkIndexSweep/', $look)
         && false !== strpos($body('waitUntilDue'), '$this->reapChunkIndex();')
+        && false !== strpos($body('waitUntilDue'), '$this->_checkDeployments(')
 );
 $t->check(
     'the root daemon opens an index without blocking, and refuses a handle that is not a regular file',

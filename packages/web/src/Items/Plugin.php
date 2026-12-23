@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Db\NodeReadSchema;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Plugin class.
@@ -1046,6 +1047,34 @@ class Plugin extends FOGController
         return $blockers;
     }
     /**
+     * The icon a plugin declares, from the HTML getPlugins() stores for it.
+     *
+     * @param string $stored The stored icon.
+     *
+     * @return string|null The icon classes or the image address, or null when
+     *                     there is none or it is neither of them.
+     */
+    public static function declaredIcon($stored)
+    {
+        $stored = trim((string)$stored);
+        $icon = $stored;
+        if (preg_match('#^<i\s[^>]*?class="([^"]*)"#', $stored, $match)) {
+            $icon = trim((string)preg_replace('#\sfa-2x$#', '', $match[1]));
+        } elseif (preg_match('#^<img\s[^>]*?src="([^"]*)"#', $stored, $match)) {
+            $icon = trim($match[1]);
+        } elseif (false !== strpos($stored, '<')) {
+            $icon = '';
+        }
+
+        // The plugin writes the text, so only what an icon can be goes out:
+        // classes, or an address that is relative or http(s) and has no
+        // character that HTML gives a meaning.
+        $classes = '#^[\w -]+$#D';
+        $address = '#^(?:https?://|(?!//)(?![a-z][a-z0-9+.-]*:))(?!.*&[\#\w]+;)[^\s<>"\'`]+$#Di';
+
+        return preg_match($classes, $icon) || preg_match($address, $icon) ? $icon : null;
+    }
+    /**
      * Gets plugins.
      *
      * Reads every existing `plugins` row up front, in ONE query, and keys it
@@ -1288,6 +1317,8 @@ class Plugin extends FOGController
                 ? (bool)$manager->install()
                 : true;
             NodeReadSchema::rebuildQuietly(self::$DB->link());
+            // The plugin's own sealed fields are in the sweep (#3156).
+            StoredSecret::sweepQuietly(self::$DB->link());
             return $done;
         }
         $applied = (int)$this->get('schema');
@@ -1296,6 +1327,7 @@ class Plugin extends FOGController
             $this->set('schema', $res['applied'])->save();
         }
         NodeReadSchema::rebuildQuietly(self::$DB->link());
+        StoredSecret::sweepQuietly(self::$DB->link());
         return $res['error'] === null;
     }
     /**

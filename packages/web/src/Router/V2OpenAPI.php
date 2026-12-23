@@ -1,0 +1,1381 @@
+<?php
+/**
+ * The OpenAPI 3.1 document of /api/v2.
+ *
+ * PHP version 7.4+
+ *
+ * @category V2OpenAPI
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+namespace FOG\Router;
+
+use FOG\Auth\Authorization;
+use FOG\Base\FOGBase;
+use FOG\Items\BootPin;
+use FOG\Util\ImageIntegrity;
+use FOG\Webhook\EventBody;
+
+/**
+ * Generates the v2 document from V2Routes and V2Entity (ADR 0050).
+ *
+ * A path comes from the route table and a schema from the field table the
+ * handlers read. Only the parts that belong to no class are written here: the
+ * page envelope, the task start, the problem body and the parameters.
+ *
+ * Written in the 3.0 spelling (`nullable`), as OpenAPI writes its own, and
+ * turned into 3.1 by the same function.
+ *
+ * @category V2OpenAPI
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+final class V2OpenAPI extends FOGBase
+{
+    /**
+     * The description of each tag, by resource group.
+     */
+    const TAGS = [
+        'meta' => 'This document.',
+        'server' => 'Settings, plugins, event names, history and facts about the server.',
+        'tasks' => 'Imaging and other tasks, their schedules and their multicast sessions.',
+        'groups' => 'Groups of hosts and the tasks they start.',
+        'hosts' => 'Hosts, their hardware inventory and the data recorded for each one.',
+        'images' => 'Disk images, their types, generations and integrity checks.',
+        'snapins' => 'Snapins, their assignments and their jobs.',
+        'printers' => 'Printers and the hosts that use them.',
+        'modules' => 'Client modules and where they are turned on.',
+        'storage' => 'Storage groups, storage nodes and sync paths.',
+        'software' => 'Software packages, bundles and their assignments.',
+        'hardware' => 'Hardware manufacturers, models and the rules that match them.',
+        'users' => 'Users, user groups, roles, sites and sign-in tracking.',
+        'boot' => 'Boot menu entries, boot PINs, key sequences and registration profiles.',
+        'agents' => 'The sign-up of agents: the tokens that approve it and the requests that wait.',
+        'webhooks' => 'Webhook endpoints and their deliveries.',
+        'plugins' => 'Resources that installed plugins add.',
+    ];
+    /**
+     * What an enum of values the server writes says about itself.
+     */
+    const OPEN = 'The list is open: a newer server or a plugin can answer a value that '
+        . 'is not here, so a client must accept it.';
+    /**
+     * A value for each field with a pattern, which a generator cannot make.
+     */
+    const EXAMPLES = ['host' => ['name' => 'lab-pc-01']];
+    /**
+     * What a field says in v2. For a field of V2Entity::NAMED, v1 describes
+     * the stored text in OpenAPI, by the same field name: change both.
+     */
+    const TEXTS = [
+        'hardwaremodel' => [
+            'firmwarePolicy' => 'The firmware policy of the model. It only tightens. A host gets the '
+                . 'stricter of this value and the FOG_FIRMWARE_APPROVAL setting, compared as off, then '
+                . 'required, then none. `inherit` uses the setting. `none` lets the host take inventory '
+                . 'and flashes nothing. A value that is looser than the setting has no effect while the '
+                . 'setting is stricter. An excluded release is never allowed. A change needs the '
+                . 'firmware.approve permission as well as hardwaremodel.edit (or .create); without it '
+                . 'the answer is a 403.',
+        ],
+        'plugin' => [
+            'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '
+                . 'address of an image. It is null when there is none.',
+        ],
+        'webhookendpoint' => [
+            'apiVersion' => 'The version of the event bodies this webhook gets. `v2` is the bodies '
+                . 'of this document, and what POST /webhooks gives a new webhook. `v1` is the bodies '
+                . 'that the version 1 document describes, and what a webhook made in the web page or '
+                . 'with version 1 has. A change applies from the next pass of the webhook sender.',
+        ],
+        'agentenrolltoken' => [
+            'uses' => 'How many more agents the token approves. null is no limit, and 0 is none. A '
+                . 'create that leaves it out makes a token for one agent.',
+            'expiresTime' => 'When the token ends. A create takes a time in the future only.',
+        ],
+        'bootpin' => [
+            'expiresTime' => 'When the PIN ends.',
+        ],
+    ];
+    /**
+     * What a create that answers a secret says: what to do when the answer is
+     * lost (ADR 0050).
+     */
+    const ISSUES = [
+        'webhookendpoint' => 'If the answer is lost, find the webhook in GET /webhooks by its url, delete it and '
+            . 'make it again.',
+        'bootpin' => 'It makes a PIN that starts one image or joins one multicast session at the boot menu. '
+            . 'If the answer is lost, revoke the PIN on the Boot PINs page of the web interface, or let it end. '
+            . 'No operation lists the PINs.',
+        'agentenrolltoken' => 'An agent that sends the token at its sign-up needs no approval. If the answer is '
+            . 'lost, find the token in GET /agent-tokens by its name, delete it and make it again.',
+    ];
+    /**
+     * What every operation that answers a secret says.
+     */
+    const SECRET_TEXT = ' The answer holds a secret that no later answer has. So this operation takes no '
+        . 'Idempotency-Key: a request with one is a 422 and changes nothing.';
+    /**
+     * What each secret is, by the class that has it.
+     */
+    const SECRET_TEXTS = [
+        'webhookendpoint' => 'The signing secret of the webhook. It is shown once, in this answer only.',
+        'bootpin' => 'The PIN. It is shown once, in this answer only.',
+        'agentenrolltoken' => 'The token. It is shown once, in this answer only.',
+    ];
+    /**
+     * The format of every text that is a secret: a client hides it.
+     */
+    const SECRET_FORMAT = 'password';
+    /**
+     * What each event body says about the webhooks that get another one.
+     */
+    const V1_BODY = ' This is the body for a webhook with `apiVersion: v2`. A webhook with '
+        . '`apiVersion: v1` gets the body that the version 1 document describes.';
+    /**
+     * A value for the MAC pattern (V2Entity::MAC_PATTERN).
+     */
+    const MAC_EXAMPLE = '00:11:22:aa:bb:cc';
+    /**
+     * What a create-only field of a write body says.
+     */
+    const CREATE_ONLY_TEXT = 'It is set on create. A later write may leave it out, or send the stored value.';
+    /**
+     * What an object schema says about `required`.
+     */
+    const EVERY_PROPERTY = 'Without the `fields` parameter the answer holds every property.';
+    /**
+     * The document.
+     *
+     * @return array
+     */
+    public static function document()
+    {
+        $paths = [];
+        $schemas = self::_sharedSchemas();
+        $tags = [];
+        foreach (V2Routes::all() as $route) {
+            $paths[$route['path']][strtolower($route['method'])] = self::_operation($route, $schemas);
+            $tags[$route['group']] = ['name' => $route['group'], 'description' => self::TAGS[$route['group']]];
+            if ('list' === $route['op']) {
+                self::_classSchemas($route['class'], $schemas);
+            }
+        }
+        $schemas += self::_bootPinSchemas();
+        $webhooks = self::_webhooks($schemas);
+        ksort($schemas);
+
+        return OpenAPI::to31(
+            [
+                'openapi' => OpenAPI::OAS_VERSION_V1,
+                'info' => [
+                    'title' => 'FOG Project API',
+                    'version' => '2.0.0',
+                    'x-fog-stability' => ApiVersion::V2_STABILITY,
+                    'x-fog-version' => defined('FOG_VERSION') ? FOG_VERSION : 'unknown',
+                    'description' => 'Version 2 of the FOG API. It is a '
+                        . 'preview: it can change without a deprecation '
+                        . 'period. Version 1 stays supported.',
+                    'license' => ['name' => 'GPL-3.0', 'identifier' => 'GPL-3.0-only'],
+                ],
+                'servers' => [['url' => V2Router::base()]],
+                'security' => [['bearerAuth' => []], ['clientCredentials' => []]],
+                'x-fog-paging' => [
+                    'defaultLimit' => V2Handler::LIMIT_DEFAULT,
+                    'maxLimit' => V2Handler::LIMIT_MAX,
+                ],
+                'tags' => array_values($tags),
+                'paths' => $paths,
+                'webhooks' => $webhooks,
+                'components' => [
+                    'securitySchemes' => [
+                        'bearerAuth' => [
+                            'type' => 'http',
+                            'scheme' => 'bearer',
+                            'description' => 'A fog_ API token.',
+                        ],
+                        'clientCredentials' => [
+                            'type' => 'oauth2',
+                            'description' => 'The token endpoint is on version 1. Version 2 takes the tokens it issues.',
+                            'flows' => [
+                                'clientCredentials' => [
+                                    'tokenUrl' => OpenAPI::tokenUrl(),
+                                    'scopes' => new \stdClass(),
+                                ],
+                            ],
+                        ],
+                    ],
+                    'parameters' => self::_parameters(),
+                    'headers' => self::_headers(),
+                    'schemas' => $schemas,
+                ],
+            ]
+        );
+    }
+    /**
+     * One operation.
+     *
+     * @param array $route   An entry of V2Routes::all().
+     * @param array $schemas The components, which gain the enums it uses.
+     *
+     * @return array
+     */
+    private static function _operation(array $route, array &$schemas)
+    {
+        $class = $route['class'];
+        $op = $route['op'];
+        $name = '' === $class ? '' : V2Routes::noun($class);
+        $parameters = [];
+        if (false !== strpos($route['path'], '{id}')) {
+            $parameters[] = 'Id';
+        }
+        if ('list' === $op) {
+            array_push($parameters, 'Limit', 'Cursor');
+        } elseif ('get' === $op) {
+            $parameters[] = 'IfNoneMatch';
+        } elseif (in_array($op, ['replace', 'patch', 'delete'], true)) {
+            if (V2Routes::hasTag($class)) {
+                $parameters[] = 'IfMatch';
+            }
+        } elseif ('POST' === $route['method'] && !$route['secret']) {
+            $parameters[] = 'IdempotencyKey';
+        }
+        $parameters = array_map(
+            static function ($parameter) {
+                return ['$ref' => '#/components/parameters/' . $parameter];
+            },
+            $parameters
+        );
+        if ('list' === $op || 'get' === $op) {
+            $parameters = array_merge($parameters, self::_fieldParameters($class, $op, $schemas));
+        }
+        $permission = Authorization::resolveApiPermission($route['route'], $class);
+        $operation = [
+            'operationId' => self::_operationId($route, $name),
+            'summary' => self::_summary($op, $route),
+            'tags' => [$route['group']],
+        ];
+        if (null !== $permission) {
+            $operation['x-fog-permission'] = $permission;
+        }
+        $tokenScope = Authorization::tokenScopeFor($route['route']);
+        if (null !== $tokenScope) {
+            $operation['x-fog-token-scope'] = $tokenScope;
+        }
+        if (isset(V2Routes::ACTIONS[$route['path']])) {
+            $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
+        }
+        if ($route['secret']) {
+            $operation['description'] = ($operation['description'] ?? self::ISSUES[$class]) . self::SECRET_TEXT;
+        }
+        if ($parameters) {
+            $operation['parameters'] = $parameters;
+        }
+        $bodies = [
+            'create' => $name . 'Create',
+            'replace' => $name . 'Replace',
+            'patch' => $name . 'Patch',
+            'startTask' => $name . 'TaskStart',
+            'removeAgentSeat' => 'AgentSeatRemoval',
+        ];
+        if (isset($bodies[$op])) {
+            $operation['requestBody'] = [
+                'required' => true,
+                'content' => self::_json(['$ref' => '#/components/schemas/' . $bodies[$op]]),
+            ];
+        }
+        if ('uploadSnapinFiles' === $op) {
+            $operation['description'] = 'Name the multipart field `snapinFiles[]` to send several files, one part '
+                . 'for each. `snapinFiles` without the brackets is one file. When that name is there more than '
+                . 'once, the server gets only the last file and cannot tell that there were others.';
+            $operation['requestBody'] = [
+                'required' => true,
+                'content' => [
+                    // PHP reads a repeated field as a list only with the [].
+                    'multipart/form-data' => [
+                        'schema' => ['$ref' => '#/components/schemas/SnapinFilesUpload'],
+                    ],
+                ],
+            ];
+        }
+        $operation['responses'] = self::_responses($route, $name);
+
+        return $operation;
+    }
+    /**
+     * The id of an operation, as `<Noun>_<Action>`: Host_List, Host_StartTask,
+     * Host_CancelTask. A generator splits it at the underscore.
+     *
+     * @param array  $route The entry of V2Routes::all().
+     * @param string $name  The noun of its class.
+     *
+     * @return string
+     */
+    private static function _operationId(array $route, $name)
+    {
+        switch ($route['op']) {
+            case 'openapi':
+                return 'Meta_GetOpenApi';
+            case 'serverInformation':
+                return 'Server_GetInformation';
+            case 'startTask':
+                return $name . '_StartTask';
+            case 'uploadSnapinFiles':
+                return $name . '_UploadSnapinFiles';
+        }
+        // An action is named by the last segment of its path.
+        $action = false === strpos($route['path'], '/actions/')
+            ? $route['op']
+            : substr((string)strrchr($route['path'], '/'), 1);
+
+        return $name . '_' . V2Name::pascal($action);
+    }
+    /**
+     * The one-line summary of an operation.
+     *
+     * @param string $op    The operation.
+     * @param array  $route The entry of V2Routes::all().
+     *
+     * @return string
+     */
+    private static function _summary($op, array $route)
+    {
+        $path = $route['path'];
+        $texts = [
+            'openapi' => 'Get this document.',
+            'list' => 'List ' . $path . '.',
+            'get' => 'Get one object of ' . $path . '.',
+            'create' => 'Create an object in ' . $path . '.',
+            'replace' => 'Replace an object. The body holds every writable field.',
+            'patch' => 'Change the fields the body holds.',
+            'delete' => 'Delete an object.',
+            'startTask' => 'Start a task.',
+            'cancel' => 'Cancel. The answer is a 409 when nothing is active.',
+            'test' => 'Send a test event.',
+            'redeliver' => 'Send a delivery again.',
+            'verify' => 'Check every copy of an image.',
+            'install' => 'Install a plugin.',
+            'rotateSecret' => 'Make a new signing secret for a webhook.',
+            'approve' => 'Approve the sign-up of an agent.',
+            'deny' => 'Deny the sign-up of an agent.',
+            'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
+            'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
+            'serverInformation' => 'Get the version and the facts of the server that answers.',
+        ];
+
+        return $texts[$op];
+    }
+    /**
+     * What a 400 of an operation can mean. A value of a field that is not
+     * valid is a 422, but a rule of a model can refuse the write with a 400.
+     *
+     * @param array $route The entry of V2Routes::all().
+     *
+     * @return string
+     */
+    private static function _badRequest(array $route)
+    {
+        $op = $route['op'];
+        $texts = [];
+        if (!in_array($op, V2Handler::WITH_BODY, true)) {
+            $texts[] = 'The request has a body that is not a JSON object. The operation takes no body.';
+        } elseif ('uploadSnapinFiles' !== $op) {
+            // The body of an upload is a form.
+            $texts[] = 'The body is not a JSON object.';
+        }
+        if ('POST' === $route['method'] && !$route['secret']) {
+            $texts[] = 'The Idempotency-Key is not valid.';
+        }
+        // V2Service turns a rule of these two classes into a 422.
+        $ruled = in_array($op, ['create', 'replace', 'patch'], true)
+            && !$route['secret']
+            && !in_array($route['class'], ['webhookendpoint', 'imagearchive'], true);
+        if ($ruled || 'startTask' === $op || ('delete' === $op && 'setting' === $route['class'])) {
+            $texts[] = 'A rule of the server refuses the request, and `detail` says why.';
+        }
+
+        return implode(' Or: ', $texts);
+    }
+    /**
+     * The responses of an operation.
+     *
+     * @param array  $route The entry of V2Routes::all().
+     * @param string $name  The noun of its class.
+     *
+     * @return array
+     */
+    private static function _responses(array $route, $name)
+    {
+        $op = $route['op'];
+        $class = $route['class'];
+        $read = V2Routes::hasTag($class);
+        // Idempotency works on every POST but the ones that answer a secret.
+        $keyed = 'POST' === $route['method'] && !$route['secret'];
+        $ref = static function ($schema) {
+            return self::_json(['$ref' => '#/components/schemas/' . $schema]);
+        };
+        $etag = ['ETag' => ['$ref' => '#/components/headers/ETag']];
+        $location = ['Location' => ['$ref' => '#/components/headers/Location']];
+        $errors = ['401', '403', '422', '429', '500', '503'];
+        switch ($op) {
+            case 'openapi':
+                $out = ['200' => ['description' => 'The document.', 'content' => $ref('OpenApiDocument')]];
+                break;
+            case 'list':
+                $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
+                break;
+            case 'get':
+                $out = [
+                    '200' => ['description' => 'The object.', 'headers' => $etag, 'content' => $ref($name)],
+                    '304' => ['description' => 'The object did not change.', 'headers' => $etag],
+                ];
+                $errors[] = '404';
+                break;
+            case 'create':
+                $out = [
+                    '201' => ['description' => 'The new object.']
+                        + ($read ? ['headers' => $location] : [])
+                        + ['content' => $ref($name . ($route['secret'] ? 'Issued' : ''))]
+                ];
+                array_push($errors, '400', '409');
+                break;
+            case 'rotateSecret':
+                $out = ['200' => ['description' => 'The webhook and its new secret.', 'content' => $ref($name . 'Issued')]];
+                array_push($errors, '400', '404');
+                break;
+            case 'approve':
+            case 'deny':
+                $out = ['200' => ['description' => 'The decision.', 'content' => $ref('AgentEnrollmentDecision')]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'removeAgentSeat':
+                $out = ['204' => ['description' => 'The agent is removed.']];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'replace':
+            case 'patch':
+                $out = ['200' => ['description' => 'The saved object.', 'headers' => $etag, 'content' => $ref($name)]];
+                array_push($errors, '400', '404', '409', '412');
+                break;
+            case 'delete':
+                $out = isset(V2Routes::SERVICES[$class]['deletesLater'])
+                    ? ['202' => ['description' => 'The server removes the files later. Until then the object stays, with the state `deleting`.', 'content' => $ref($name)]]
+                    : ['204' => ['description' => 'Deleted.']];
+                array_push($errors, '400', '404', ...($read ? ['409', '412'] : []));
+                break;
+            case 'startTask':
+                $out = [
+                    '200' => ['description' => 'No new task: a held one was reused, or none was needed.', 'content' => $ref('StartedTasks')],
+                    '201' => ['description' => 'The tasks it made. Location is there for exactly one.', 'headers' => $location, 'content' => $ref('StartedTasks')],
+                ];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'serverInformation':
+                $out = ['200' => ['description' => 'The facts. One the server does not know is null.', 'content' => $ref('ServerInformation')]];
+                break;
+            case 'test':
+                $out = ['202' => ['description' => 'The delivery. The server sends it later.', 'content' => $ref(V2Routes::noun('webhookdelivery'))]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'redeliver':
+                $out = ['202' => ['description' => 'The delivery. The server sends it later.', 'content' => $ref($name)]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'verify':
+                $out = ['202' => ['description' => 'The storage nodes check their copies later.']];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'install':
+                $out = ['200' => ['description' => 'The installed plugin.', 'content' => $ref($name)]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'uploadSnapinFiles':
+                $out = ['204' => ['description' => 'The files are on the node.']];
+                array_push($errors, '400', '404', '409');
+                break;
+            default:
+                $out = ['204' => ['description' => 'Canceled.']];
+                array_push($errors, '400', '404', '409');
+        }
+        $texts = [
+            '400' => self::_badRequest($route),
+            '401' => 'No Bearer token, or a bad one.',
+            '403' => 'The role, the token scope or the network does not allow it, or the request is plain HTTP.',
+            '404' => 'No such object, or it is outside the caller\'s sites.',
+            '409' => 'It conflicts with the stored state.',
+            '412' => 'The object changed since the If-Match tag was read.',
+            '422' => 'A field or a query parameter is not valid. `errors` names each one.',
+            '429' => 'Too many requests.',
+            '500' => 'An internal error. The body holds the request id, not the cause.',
+            '503' => 'The API is off, or the server is busy.',
+        ];
+        if ($route['secret']) {
+            $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
+                . 'request has an Idempotency-Key (`idempotency.key_refused`).';
+        } elseif ('delete' === $op && !$read) {
+            $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
+                . 'request has an If-Match (`request.if_match_refused`): no operation gives the tag of this object.';
+        }
+        foreach ($errors as $status) {
+            $out[$status] = [
+                'description' => $texts[$status],
+                'content' => ['application/problem+json' => ['schema' => ['$ref' => '#/components/schemas/Problem']]],
+            ];
+        }
+        ksort($out);
+        foreach (array_keys($out) as $status) {
+            $headers = ['FOG-Request-Id' => 'RequestId', 'FOG-API-Stability' => 'Stability'];
+            // The caller is counted right after the sign-in, before the
+            // operation runs, so every later answer has them. A 401 is always
+            // before the count. Some 403 and 503 answers are, and some not.
+            if (401 !== $status) {
+                $headers += ['RateLimit-Policy' => 'RateLimitPolicy', 'RateLimit' => 'RateLimit'];
+            }
+            // A 503 has it when a lock was busy. Only these take a lock. A
+            // POST answers 409 with it while its Idempotency-Key is in use.
+            if (429 === $status
+                || (409 === $status && $keyed)
+                || (503 === $status && in_array($op, ['replace', 'patch', 'delete', 'startTask', 'rotateSecret'], true))
+            ) {
+                $headers['Retry-After'] = 'RetryAfter';
+            }
+            // Idempotency stores every answer below 500 that comes after the
+            // sign-in and the rate limit, and sends it again.
+            if ($keyed && $status < 500 && 401 !== $status && 429 !== $status) {
+                $headers['Idempotent-Replayed'] = 'IdempotentReplayed';
+            }
+            if ($route['secret'] && $status < 300) {
+                $headers['Cache-Control'] = 'CacheControl';
+            }
+            foreach ($headers as $header => $component) {
+                $out[$status]['headers'][$header] = ['$ref' => '#/components/headers/' . $component];
+            }
+        }
+
+        return $out;
+    }
+    /**
+     * The parameters whose values are the fields of a class.
+     *
+     * @param string $class   The lowercased class.
+     * @param string $op      `list` or `get`.
+     * @param array  $schemas The components, which gain the enums.
+     *
+     * @return array
+     */
+    private static function _fieldParameters($class, $op, array &$schemas)
+    {
+        $noun = V2Routes::noun($class);
+        $readable = V2Entity::readable($class);
+        $out = [
+            self::_listParameter(
+                'fields',
+                'The fields to answer, separated by commas. The id is always there.',
+                self::_enum(
+                    $schemas,
+                    $noun . 'Field',
+                    array_merge($readable, array_keys(V2Entity::relations($class))),
+                    true
+                )
+            )
+        ];
+        if ('list' !== $op) {
+            return $out;
+        }
+        $sortable = V2Entity::sortable($class);
+        $out[] = self::_listParameter(
+            'sort',
+            sprintf(
+                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. The default is id.',
+                Route::SORT_MAX_KEYS
+            ),
+            self::_enum(
+                $schemas,
+                $noun . 'SortField',
+                array_merge(
+                    $sortable,
+                    array_map(
+                        static function ($name) {
+                            return '-' . $name;
+                        },
+                        $sortable
+                    )
+                ),
+                true
+            )
+        );
+        $out[] = [
+            'name' => 'filter',
+            'in' => 'query',
+            'style' => 'deepObject',
+            'explode' => true,
+            'description' => 'filter[field]=value is an equal test. '
+                . 'filter[field][operator]=value uses one of: '
+                . implode(', ', V2Routes::FILTER_KINDS['Text'])
+                . '. The schema of the field names the ones it takes. '
+                . 'In a like, * matches any text. All tests must match.',
+            'schema' => [
+                'type' => 'object',
+                'properties' => self::_filterProperties($class),
+                'additionalProperties' => false,
+            ],
+        ];
+
+        return $out;
+    }
+    /**
+     * What a filter on each field takes: a value for the equal test, or the
+     * operators with their values. V2Handler::_filter() holds the rules.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array
+     */
+    private static function _filterProperties($class)
+    {
+        $fields = V2Entity::fields($class);
+        $properties = [];
+        foreach (V2Entity::filterable($class) as $name) {
+            $properties[$name] = ['$ref' => '#/components/schemas/' . V2Entity::filterKind($fields[$name]) . 'Filter'];
+        }
+
+        return $properties;
+    }
+    /**
+     * The filter of one kind of value: the value of an equal test, or an
+     * object of the operators. Two components for each kind.
+     *
+     * @return array
+     */
+    private static function _filterSchemas()
+    {
+        $values = [
+            'Integer' => ['type' => 'integer'],
+            'Boolean' => ['type' => 'boolean'],
+            'Date' => ['type' => 'string', 'format' => 'date-time', 'example' => '2026-12-12T14:03:00Z'],
+            'Day' => ['type' => 'string', 'format' => 'date', 'example' => '2026-12-12'],
+        ];
+        $texts = [
+            'Name' => 'One of the values the field answers.',
+            'Date' => 'A date and time is RFC 3339 with a zone (Z or an offset).',
+            'Day' => 'A day is YYYY-MM-DD, with no time and no zone.',
+        ];
+        $schemas = [];
+        foreach (V2Routes::FILTER_KINDS as $kind => $operators) {
+            $value = $values[$kind] ?? ['type' => 'string'];
+            $text = isset($texts[$kind]) ? ['description' => $texts[$kind]] : [];
+            $schemas[$kind . 'Filter'] = [
+                'oneOf' => [$value, ['$ref' => '#/components/schemas/' . $kind . 'FilterOperators']]
+            ] + $text;
+            $schemas[$kind . 'FilterOperators'] = self::_object(array_fill_keys($operators, $value), []) + $text;
+        }
+
+        return $schemas;
+    }
+    /**
+     * A query parameter that takes a comma list of known names.
+     *
+     * @param string $name  The parameter.
+     * @param string $text  Its description.
+     * @param array  $names The $ref of the enum of the names.
+     *
+     * @return array
+     */
+    private static function _listParameter($name, $text, array $names)
+    {
+        return [
+            'name' => $name,
+            'in' => 'query',
+            'style' => 'form',
+            'explode' => false,
+            'description' => $text,
+            'schema' => ['type' => 'array', 'items' => $names],
+        ];
+    }
+    /**
+     * Makes a component and answers the $ref to it.
+     *
+     * Two that are the same share the name. A different one that wants a taken
+     * name gets a number, so neither is lost. The schema of a class keeps its
+     * name; only `fields` and `sort` take <Noun>Field and <Noun>SortField.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The name it wants.
+     * @param array  $schema  The component.
+     * @param bool   $owner   Whether the name is one of a class, for itself.
+     *
+     * @return array
+     */
+    private static function _component(array &$schemas, $name, array $schema, $owner = false)
+    {
+        $free = $name;
+        for ($i = 2; (!$owner && V2Routes::isSchemaName($free))
+            || (isset($schemas[$free]) && $schemas[$free] !== $schema); $i++
+        ) {
+            $free = $name . $i;
+        }
+        if ($free !== $name) {
+            error_log(sprintf('FOG API v2: the schema name %s is taken, so one schema is named %s.', $name, $free));
+        }
+        $schemas[$free] = $schema;
+
+        return ['$ref' => '#/components/schemas/' . $free];
+    }
+    /**
+     * A string enum as a component.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The name it wants.
+     * @param array  $values  The values.
+     * @param bool   $owner   See _component().
+     *
+     * @return array
+     */
+    private static function _enum(array &$schemas, $name, array $values, $owner = false)
+    {
+        return self::_component($schemas, $name, ['type' => 'string', 'enum' => array_values($values)], $owner);
+    }
+    /**
+     * Moves each enum and object of a field schema into a component. What else
+     * the schema says stays where the field is.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The noun and the field.
+     * @param array  $schema  The schema of the field.
+     *
+     * @return array
+     */
+    private static function _named(array &$schemas, $name, array $schema)
+    {
+        if (isset($schema['enum'])) {
+            $ref = self::_component($schemas, $name, array_intersect_key($schema, ['type' => 1, 'enum' => 1]));
+
+            return $ref + array_diff_key($schema, ['type' => 1, 'enum' => 1]);
+        }
+        if (isset($schema['items'])) {
+            // The item of `failureEntries` is a FailureEntry.
+            $schema['items'] = self::_named($schemas, V2Name::noun($name), $schema['items']);
+
+            return $schema;
+        }
+        if (isset($schema['properties'])) {
+            foreach ($schema['properties'] as $property => $value) {
+                $schema['properties'][$property] = self::_named($schemas, $name . ucfirst($property), $value);
+            }
+
+            return self::_component($schemas, $name, $schema);
+        }
+
+        return $schema;
+    }
+    /**
+     * Adds the schemas of a class: the object, its page and its request
+     * bodies.
+     *
+     * @param string $class   The lowercased class.
+     * @param array  $schemas The components.
+     *
+     * @return void
+     */
+    private static function _classSchemas($class, array &$schemas)
+    {
+        $name = V2Routes::noun($class);
+        $read = $create = $update = $replaced = [];
+        $hidden = RouteFieldPolicy::_hiddenValueFields($class);
+        foreach (V2Entity::fields($class) as $field => $def) {
+            $schema = $def['schema'] ?? self::_fieldSchema($class, $field, $def);
+            unset($schema['readOnly'], $schema['writeOnly'], $schema['nullable']);
+            if (isset(self::EXAMPLES[$class][$field])) {
+                $schema['example'] = self::EXAMPLES[$class][$field];
+            }
+            $values = V2Entity::values($class, $field);
+            if (null !== $values) {
+                $enum = $name . ucfirst($field);
+                if ('webhookevent' === $class) {
+                    $schema = ['$ref' => '#/components/schemas/WebhookEventType'];
+                } elseif (isset($schema['items'])) {
+                    $schema['items'] = self::_openEnum($schemas, 'WebhookSubscription', $values, true);
+                } else {
+                    $schema = self::_openEnum($schemas, $enum, $values)
+                        + array_diff_key($schema, ['type' => 1, 'enum' => 1]);
+                }
+            }
+            if ('imageverification' === $class && 'failures' === $field) {
+                $schema['properties']['items']['items']['properties']['problem'] = self::_openEnum(
+                    $schemas,
+                    $name . 'FailuresItemProblem',
+                    ImageIntegrity::PROBLEMS
+                );
+            }
+            if (in_array($def['key'], $hidden, true)) {
+                $schema['x-fog-sensitive'] = 'masked';
+                $schema['description'] = 'The answer is null when the value is a secret.';
+            }
+            $schema = self::_named($schemas, $name . ucfirst($field), $schema);
+            $answer = $schema;
+            // A zero date answers null, and so does a masked setting value.
+            if ($def['nullable']
+                || in_array($schema['format'] ?? '', ['date', 'date-time'], true)
+                || in_array($def['key'], $hidden, true)
+            ) {
+                $answer['nullable'] = true;
+            }
+            if ($def['nullable'] && !$def['required']) {
+                $schema['nullable'] = true;
+            }
+            if (V2Entity::WRITE_ONLY === $def['mode']) {
+                $schema['writeOnly'] = true;
+                // Only a secret is write-only, and no answer holds one.
+                $schema['x-fog-sensitive'] = 'always';
+                $schema['description'] = 'Never returned by the API.';
+                if ('string' === ($schema['type'] ?? '')) {
+                    $schema['format'] = self::SECRET_FORMAT;
+                }
+                $create[$field] = $update[$field] = $schema;
+                continue;
+            }
+            $read[$field] = V2Entity::READ_ONLY === $def['mode'] ? ['readOnly' => true] + $answer : $answer;
+            if (V2Entity::READ_ONLY === $def['mode']) {
+                // Taken back with the value the object has.
+                $update[$field] = ['readOnly' => true] + $answer;
+                continue;
+            }
+            $create[$field] = $schema;
+            $update[$field] = in_array($def['key'], $hidden, true) ? $answer : $schema;
+            if (V2Entity::CREATE_ONLY === $def['mode']) {
+                // Not the v1 text: v1 ignores another value, v2 refuses it.
+                $update[$field] = ['readOnly' => true, 'description' => self::CREATE_ONLY_TEXT] + $update[$field];
+            }
+            if (V2Entity::WRITABLE === $def['mode']) {
+                $replaced[] = $field;
+            }
+        }
+        foreach (V2Entity::relations($class) as $field => $relation) {
+            $list = [
+                'type' => 'array',
+                'items' => 'macs' === $field
+                    ? ['type' => 'string', 'pattern' => V2Entity::MAC_PATTERN, 'example' => self::MAC_EXAMPLE]
+                    : ['type' => 'integer', 'minimum' => 1],
+                'description' => 'macs' === $field
+                    ? 'Every MAC address of the host. The first one is the primary.'
+                    : 'The whole list. A write replaces it.',
+            ];
+            if (V2Entity::READ_ONLY === ($relation['mode'] ?? '')) {
+                $list['description'] = 'Read-only. ' . V2Entity::READ_ONLY_LISTS[$class][$field];
+                $read[$field] = ['readOnly' => true] + $list;
+                $update[$field] = ['readOnly' => true] + $list;
+                continue;
+            }
+            $read[$field] = $create[$field] = $update[$field] = $list;
+            $replaced[] = $field;
+        }
+        $schemas[$name] = self::_object($read, ['id']) + ['description' => self::EVERY_PROPERTY];
+        $schemas[$name . 'List'] = self::_object(
+            [
+                'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $name]],
+                'page' => ['$ref' => '#/components/schemas/Page'],
+                'links' => ['$ref' => '#/components/schemas/PageLinks'],
+            ],
+            ['data', 'page', 'links']
+        );
+        $ops = V2Routes::operations($class);
+        if (in_array('replace', $ops, true)) {
+            $schemas[$name . 'Replace'] = self::_object($update, $replaced);
+            $schemas[$name . 'Patch'] = self::_object($update, []);
+        }
+        if (isset(V2Service::SECRETS[$class])) {
+            $schemas[$name . 'Issued'] = self::_issued($class, $read);
+        }
+        if ('webhookendpoint' === $class) {
+            // A new webhook is not paused, and gets the bodies of this version.
+            unset($create['paused']);
+            $create['apiVersion']['default'] = EventBody::VERSION;
+        }
+        if ('agentenrolltoken' === $class) {
+            $create['uses']['minimum'] = 1;
+        }
+        if (in_array('create', $ops, true)) {
+            $required = array_keys(
+                array_filter(
+                    V2Entity::fields($class),
+                    static function (array $field) {
+                        return $field['required'];
+                    }
+                )
+            );
+            $schemas[$name . 'Create'] = self::_object(
+                $create,
+                array_values(array_intersect($required, array_keys($create)))
+            );
+        }
+        if (in_array('startTask', $ops, true)) {
+            $schemas[$name . 'TaskStart'] = self::_taskStart($class, $schemas);
+        }
+    }
+    /**
+     * The answer that shows a secret: the object and the secret. The schema
+     * of the object never has it.
+     *
+     * @param string $class The lowercased class.
+     * @param array  $read  The properties of the object.
+     *
+     * @return array
+     */
+    private static function _issued($class, array $read)
+    {
+        $secret = V2Service::SECRETS[$class];
+
+        return self::_object(
+            $read + [
+                $secret => [
+                    'type' => 'string',
+                    'format' => self::SECRET_FORMAT,
+                    'description' => self::SECRET_TEXTS[$class],
+                ],
+            ],
+            ['id', $secret]
+        ) + ['description' => 'This answer holds every property.'];
+    }
+    /**
+     * The schemas of a boot PIN. No answer but the one of the create has a
+     * PIN, so there is no schema of the object and no page.
+     *
+     * @return array
+     */
+    private static function _bootPinSchemas()
+    {
+        $texts = [
+            'imageId' => 'The image the PIN deploys. Send this or `multicastSessionId`.',
+            'multicastSessionId' => 'The multicast session the PIN joins. Send this or `imageId`.',
+            'minutes' => sprintf(
+                'How many minutes the PIN works, up to the FOG_BOOT_PIN_MAX_MINUTES setting (%d on a new '
+                . 'server). A body without it uses the FOG_BOOT_PIN_MINUTES setting.',
+                BootPin::DEFAULT_MAX_MINUTES
+            ),
+            'unattended' => 'With `imageId` only: true starts the deploy with no question at the computer.',
+        ];
+        $create = [];
+        foreach (V2Service::PIN_FIELDS as $name => $type) {
+            $create[$name] = ['type' => $type, 'description' => $texts[$name]]
+                + ('integer' === $type ? ['minimum' => 1] : []);
+        }
+        $read = [];
+        foreach (V2Entity::fields('bootpin') as $name => $def) {
+            $read[$name] = ['readOnly' => true] + self::_fieldSchema('bootpin', $name, $def);
+        }
+
+        return [
+            'BootPinCreate' => self::_object($create, [])
+                + ['description' => 'Exactly one of `imageId` and `multicastSessionId` is there.'],
+            'BootPinIssued' => self::_issued('bootpin', $read),
+        ];
+    }
+    /**
+     * The schema of a stored field: the one v1 has, unless v2 gives the value
+     * a type or names of its own.
+     *
+     * @param string $class The lowercased class.
+     * @param string $name  The v2 name.
+     * @param array  $def   The entry of V2Entity::fields().
+     *
+     * @return array
+     */
+    private static function _fieldSchema($class, $name, array $def)
+    {
+        $schema = OpenAPI::versionedFieldSchema($class, $def['key'], $def['definition']);
+        if ($def['flag'] || null !== $def['names']) {
+            $own = ['type' => $def['flag'] ? 'boolean' : 'string'];
+            if (isset($schema['default'])) {
+                $own['default'] = V2Entity::shown($def, $schema['default']);
+            }
+            $schema = $own;
+        }
+        if (isset(self::TEXTS[$class][$name])) {
+            $schema['description'] = self::TEXTS[$class][$name];
+        }
+
+        return $schema;
+    }
+    /**
+     * An enum of values the server writes, as a component a client must not
+     * treat as the whole list.
+     *
+     * @param array  $schemas The components.
+     * @param string $name    The name it wants.
+     * @param array  $values  The values.
+     * @param bool   $owner   See _component().
+     *
+     * @return array
+     */
+    private static function _openEnum(array &$schemas, $name, array $values, $owner = false)
+    {
+        return self::_component(
+            $schemas,
+            $name,
+            [
+                'type' => 'string',
+                'description' => self::OPEN,
+                'enum' => array_values(array_unique($values)),
+            ],
+            $owner
+        );
+    }
+    /**
+     * The webhooks of the document: the requests FOG sends to a webhook with
+     * apiVersion v2. They are the ones of v1 (OpenAPI::webhookParts()) with
+     * the body EventBody makes and the names v2 gives its components and
+     * paths.
+     *
+     * @param array $schemas The components, which gain the event schemas.
+     *
+     * @return array Wire name => Path Item.
+     */
+    private static function _webhooks(array &$schemas)
+    {
+        $parts = OpenAPI::webhookParts();
+        $type = self::_openEnum($schemas, 'WebhookEventType', array_keys($parts), true);
+        $paths = [
+            'PUT /webhook/{id}' => 'PATCH /webhooks/{id}',
+            'POST /webhook/{id}/test' => 'POST /webhooks/{id}/actions/test',
+            '`data.stateID`' => '`data.stateId`',
+            '`data.endpoint` is the endpoint id' => '`data.webhookId` is the webhook id',
+            '`data.endpoint`' => '`data.webhookId`',
+        ];
+        $texts = [
+            'endpoint' => 'The id of the webhook the test is for.',
+            'fields' => 'The names version 2 has for the properties that changed, sorted. Never their '
+                . 'values. A property that version 2 does not have is left out, so the list can be '
+                . 'empty. The properties that the server writes itself (for example a ping or a '
+                . 'check-in time) are not listed, and a change to only those sends no event.',
+        ];
+        $webhooks = [];
+        foreach ($parts as $wire => list($item, $body)) {
+            $name = V2Routes::eventName($wire);
+            $data = $body['properties']['data'];
+            $properties = [];
+            foreach ($data['properties'] as $key => $property) {
+                if (isset($texts[$key])) {
+                    $property['description'] = $texts[$key];
+                }
+                $properties[EventBody::name($key)] = $property;
+            }
+            $data['properties'] = $properties;
+            $data['required'] = array_map([EventBody::class, 'name'], $data['required']);
+            // A later release can add a member to the event or to its data.
+            unset($data['unevaluatedProperties'], $body['unevaluatedProperties']);
+            $schemas[$name . 'Data'] = $data;
+            $body['description'] .= self::V1_BODY;
+            $body['required'] = ['id', 'type', 'apiVersion', 'occurredAt', 'data'];
+            $body['properties'] = [
+                'id' => $body['properties']['id'],
+                'type' => ['type' => 'string', 'const' => $wire],
+                'apiVersion' => [
+                    'type' => 'string',
+                    'const' => EventBody::VERSION,
+                    'description' => 'The version of this body.',
+                ],
+                'occurredAt' => $body['properties']['occurredAt'],
+                'data' => ['$ref' => '#/components/schemas/' . $name . 'Data'],
+            ];
+            $schemas[$name] = $body;
+            $envelope = $body;
+            $post = $item['post'];
+            $post['tags'] = ['webhooks'];
+            $post['description'] = strtr($post['description'], $paths) . self::V1_BODY;
+            $post['responses']['default']['description'] = strtr($post['responses']['default']['description'], $paths);
+            foreach ($post['parameters'] as $i => $parameter) {
+                if (isset($parameter['schema']['enum'])) {
+                    $post['parameters'][$i]['schema'] = ['type' => 'string', 'const' => $wire];
+                }
+                // A generator reads the example beside the pattern.
+                if (isset($parameter['schema']['pattern'])) {
+                    $post['parameters'][$i]['schema']['example'] = $parameter['example'];
+                }
+            }
+            $post['requestBody']['content'] = self::_json(['$ref' => '#/components/schemas/' . $name]);
+            $webhooks[$wire] = ['post' => $post];
+        }
+        $envelope['description'] = 'The body of any delivery. `type` names the event, and `data` '
+            . 'is the schema of that event (Event<Name>Data). A consumer must ignore a member it '
+            . 'does not know.' . self::V1_BODY;
+        $envelope['properties']['type'] = $type;
+        $envelope['properties']['data'] = ['type' => 'object'];
+        $schemas['Event'] = $envelope;
+
+        return $webhooks;
+    }
+    /**
+     * The body of a task start.
+     *
+     * @param string $class   `host` or `group`.
+     * @param array  $schemas The components, which gain the enum.
+     *
+     * @return array
+     */
+    private static function _taskStart($class, array &$schemas)
+    {
+        $texts = [
+            'taskTypeID' => 'The id of the task type, from /task-types.',
+            'deploySnapins' => 'true for every snapin of the host, or the id of one.',
+            'cancelSnapins' => 'Capture only: cancel the queued snapins of the host first.',
+            'firmwareFirst' => 'Deploy only: install the approved firmware before the image.',
+            'passreset' => 'Password reset only: the local account name.',
+            'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
+            'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
+            'imageID' => 'The image every host receives.',
+            'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
+            'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',
+        ];
+        $properties = [];
+        foreach (V2Handler::taskFields($class) as $key => $types) {
+            $schema = 1 === count($types)
+                ? ['type' => $types[0]]
+                : [
+                    'oneOf' => array_map(
+                        static function ($type) {
+                            return ['type' => $type];
+                        },
+                        $types
+                    )
+                ];
+            if ('conflicts' === $key) {
+                $schema = self::_enum($schemas, V2Routes::noun($class) . 'Conflicts', V2Handler::CONFLICTS);
+            }
+            if ('generation' === $key) {
+                $schema['minimum'] = 0;
+                $schema['maximum'] = 2147483647;
+            }
+            if (isset($texts[$key])) {
+                $schema['description'] = $texts[$key];
+            }
+            $properties[V2Name::field($key)] = $schema;
+        }
+
+        return self::_object($properties, ['taskTypeId']);
+    }
+    /**
+     * A closed object schema.
+     *
+     * @param array $properties The properties.
+     * @param array $required   The required names.
+     *
+     * @return array
+     */
+    private static function _object(array $properties, array $required)
+    {
+        $schema = ['type' => 'object', 'properties' => $properties, 'additionalProperties' => false];
+        if ($required) {
+            $schema['required'] = $required;
+        }
+
+        return $schema;
+    }
+    /**
+     * JSON content of one schema.
+     *
+     * @param array $schema The schema.
+     *
+     * @return array
+     */
+    private static function _json(array $schema)
+    {
+        return ['application/json' => ['schema' => $schema]];
+    }
+    /**
+     * The schemas of no one class.
+     *
+     * @return array
+     */
+    private static function _sharedSchemas()
+    {
+        $text = ['type' => 'string'];
+        $textOrNull = ['type' => 'string', 'nullable' => true];
+
+        return [
+            'Page' => self::_object(
+                [
+                    'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => V2Handler::LIMIT_MAX],
+                    'returned' => ['type' => 'integer', 'minimum' => 0],
+                    'total' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The rows the filter matches.'],
+                    'nextCursor' => $textOrNull,
+                    'prevCursor' => $textOrNull,
+                ],
+                ['limit', 'returned', 'total', 'nextCursor', 'prevCursor']
+            ),
+            'ServerInformation' => self::_object(
+                array_fill_keys(
+                    array_keys(V2Service::SERVER_INFORMATION),
+                    ['type' => 'string', 'nullable' => true]
+                ),
+                array_keys(V2Service::SERVER_INFORMATION)
+            ),
+            'PageLinks' => self::_object(['next' => $textOrNull, 'prev' => $textOrNull], ['next', 'prev']),
+            'StartedTasks' => self::_object(
+                [
+                    'tasks' => [
+                        'type' => 'array',
+                        'items' => ['$ref' => '#/components/schemas/StartedTask'],
+                    ],
+                ],
+                ['tasks']
+            ),
+            'AgentSeatRemoval' => self::_object(
+                [
+                    'os' => [
+                        'type' => 'string',
+                        'description' => 'The operating system of the agent, as the agent reported it. An agent '
+                            . 'that reported none has an empty text.',
+                        'example' => 'linux',
+                    ],
+                ],
+                ['os']
+            ),
+            'AgentEnrollmentDecision' => self::_object(
+                [
+                    'id' => ['type' => 'integer', 'description' => 'The id of the request.'],
+                    'hostId' => ['type' => 'integer', 'nullable' => true, 'description' => 'The host of the agent.'],
+                    'state' => [
+                        'type' => 'string',
+                        'description' => '`issued` after an approval, or `denied`. GET /agent-enrollments shows the request no more.',
+                    ],
+                ],
+                ['id', 'hostId', 'state']
+            ),
+            'OpenApiDocument' => ['type' => 'object', 'description' => 'An OpenAPI 3.1 document.'],
+            'SnapinFilesUpload' => self::_object(
+                [
+                    V2Service::UPLOAD_FIELD . '[]' => [
+                        'type' => 'array',
+                        'minItems' => 1,
+                        'items' => ['type' => 'string', 'format' => 'binary'],
+                        'description' => 'One or more files.',
+                    ],
+                    V2Service::UPLOAD_FIELD => [
+                        'type' => 'string',
+                        'format' => 'binary',
+                        'description' => 'One file.',
+                    ],
+                ],
+                []
+            ) + ['description' => 'One of the two properties.', 'minProperties' => 1, 'maxProperties' => 1],
+            'ProblemCode' => [
+                'type' => 'string',
+                'description' => 'The code of a problem. The list is open: a newer server or a '
+                    . 'plugin can answer a code that is not here, so a client must accept it.',
+                'enum' => ProblemCode::all(true),
+            ],
+            'StartedTask' => self::_object(['id' => ['type' => 'integer'], 'url' => $text], ['id', 'url']),
+            // Every errors[].code is a code of the registry too.
+            'ProblemField' => self::_object(
+                [
+                    'field' => $text,
+                    'code' => ['$ref' => '#/components/schemas/ProblemCode'],
+                    'message' => $text,
+                ],
+                ['field', 'code', 'message']
+            ),
+            'Problem' => [
+                'type' => 'object',
+                'description' => 'An RFC 9457 problem. A program branches on `code`.',
+                'required' => ['type', 'title', 'status', 'detail', 'instance', 'code'],
+                'properties' => [
+                    'type' => $text,
+                    'title' => $text,
+                    'status' => ['type' => 'integer'],
+                    'detail' => $text,
+                    'instance' => ['type' => 'string', 'description' => 'urn:fog:request: and the request id.'],
+                    'code' => ['$ref' => '#/components/schemas/ProblemCode'],
+                    'traceId' => ['type' => 'string', 'description' => 'The trace id the request sent.'],
+                    'errors' => [
+                        'type' => 'array',
+                        'items' => ['$ref' => '#/components/schemas/ProblemField'],
+                    ],
+                ],
+            ],
+        ] + self::_filterSchemas();
+    }
+    /**
+     * The parameters more than one operation has.
+     *
+     * @return array
+     */
+    private static function _parameters()
+    {
+        $header = static function ($name, $text) {
+            return ['name' => $name, 'in' => 'header', 'description' => $text, 'schema' => ['type' => 'string']];
+        };
+
+        return [
+            'Id' => [
+                'name' => 'id',
+                'in' => 'path',
+                'required' => true,
+                'schema' => ['type' => 'integer', 'minimum' => 1],
+            ],
+            'Limit' => [
+                'name' => 'limit',
+                'in' => 'query',
+                'description' => 'The rows of one page.',
+                'schema' => [
+                    'type' => 'integer',
+                    'minimum' => 1,
+                    'maximum' => V2Handler::LIMIT_MAX,
+                    'default' => V2Handler::LIMIT_DEFAULT,
+                ],
+            ],
+            'Cursor' => [
+                'name' => 'cursor',
+                'in' => 'query',
+                'description' => 'nextCursor or prevCursor of an earlier page, with the same sort.',
+                'schema' => ['type' => 'string'],
+            ],
+            'IdempotencyKey' => $header(
+                'Idempotency-Key',
+                'Makes a retry safe: the same key and request answers the first answer again for 24 hours.'
+            ),
+            'IfMatch' => $header('If-Match', 'The ETag of the version to change. Another version answers 412.'),
+            'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),
+        ];
+    }
+    /**
+     * The response headers.
+     *
+     * @return array
+     */
+    private static function _headers()
+    {
+        $header = static function ($text) {
+            return ['description' => $text, 'schema' => ['type' => 'string']];
+        };
+
+        return [
+            'ETag' => $header('The version of the object.'),
+            'Location' => $header('The path of the new object.'),
+            'CacheControl' => $header('`no-store`: the answer holds a secret.'),
+            'RequestId' => $header('The id of this request, for support.'),
+            'Stability' => $header('`preview`: version 2 can change without notice.'),
+            'RetryAfter' => [
+                'description' => 'Seconds to wait before the same request is tried again.',
+                'schema' => ['type' => 'integer'],
+            ],
+            'RateLimitPolicy' => $header(
+                'The limit the request counted against, as "<name>";q=<quota>;w=<window in seconds>. '
+                . 'Sent when the rate limit is on and the request was counted: a 403 or 503 '
+                . 'from before the count has none.'
+            ),
+            'RateLimit' => $header(
+                'What is left of the limit, as "<name>";r=<remaining>;t=<seconds until it resets>. '
+                . 'Sent when the rate limit is on and the request was counted: a 403 or 503 '
+                . 'from before the count has none.'
+            ),
+            'IdempotentReplayed' => $header(
+                '`true` when this is the stored answer of an earlier request with the same '
+                . 'Idempotency-Key, and this request ran nothing.'
+            ),
+        ];
+    }
+}

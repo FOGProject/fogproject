@@ -39,6 +39,10 @@ use FOG\Base\FOGController;
 class ImageArchive extends FOGController
 {
     /**
+     * The states ImageArchiveManager and TaskQueue write.
+     */
+    const STATES = ['pending', 'archived', 'broken', 'deleting'];
+    /**
      * The table.
      *
      * @var string
@@ -57,7 +61,10 @@ class ImageArchive extends FOGController
         'state' => 'iaState',
         'pendingPath' => 'iaPendingPath',
         'bytes' => 'iaBytes',
-        'created' => 'iaCreated'
+        'created' => 'iaCreated',
+        'protected' => 'iaProtected',
+        'label' => 'iaLabel',
+        'captureSettings' => 'iaCaptureSettings'
     ];
     /**
      * The required fields. iaCreated is a NOT NULL date, so it is required

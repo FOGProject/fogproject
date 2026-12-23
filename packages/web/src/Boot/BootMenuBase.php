@@ -14,6 +14,7 @@
 namespace FOG\Boot;
 
 use FOG\Base\FOGBase;
+use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -21,13 +22,17 @@ use FOG\Items\MulticastSession;
 use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskType;
+use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentToken;
 use FOG\Net\NetworkScopes;
 use FOG\Net\TaskBootArm;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\ImagingEngine;
 
 /**
  * Transport-agnostic half of the FOG boot menu
@@ -66,7 +71,7 @@ abstract class BootMenuBase extends FOGBase
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
-        'diskselect', 'fwfirst',
+        'diskselect', 'fwfirst', 'captureautorepair', 'wimcompress',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -120,6 +125,14 @@ abstract class BootMenuBase extends FOGBase
     abstract protected function _printDeployRefused($reason);
 
     /**
+     * Show waiting for preparation. Boot formats that can rechain may retry.
+     */
+    protected function _printArchivePreparing($reason)
+    {
+        $this->_printDeployRefused($reason);
+    }
+
+    /**
      * Render a kernel chain for a task.
      *
      * @param array $kernelArgsArray the argument set getTasking() computed
@@ -140,6 +153,77 @@ abstract class BootMenuBase extends FOGBase
     abstract protected function _printMemtestTasking();
 
     /**
+     * The renderer for a task-specific WinPE boot, when supported.
+     *
+     * @return callable|null
+     */
+    protected function _winpeTaskRenderer(): ?callable
+    {
+        return null;
+    }
+
+    /**
+     * Why this client cannot boot WinPE for a WIM task, '' when it can.
+     *
+     * wimboot is x86 only. The base answer is a refusal: the U-Boot menu
+     * serves ARM boards. IpxeBootMenu answers for an iPXE client.
+     *
+     * @return string
+     */
+    protected function _winpeClientRefusal(): string
+    {
+        return _('WIM imaging needs an x86_64 client: wimboot does not run on ARM or 32-bit UEFI.');
+    }
+
+    /**
+     * The web address and bare pin this boot gives WinPE, ['', ''] when it
+     * has none. The transport guard refuses ['', ''].
+     *
+     * @return array [string web, string pin]
+     */
+    protected function _winpeWeb(): array
+    {
+        return ['', ''];
+    }
+
+    /**
+     * Why a WIM task cannot boot WinPE, before any node is chosen; '' when
+     * it can (#3029 U2). Only a unicast deploy or capture of a registered
+     * host boots WinPE. The checks that need the node are
+     * ImagingEngine::wimTransportRefusal(), later.
+     *
+     * @param object $Task     the task
+     * @param object $TaskType its type
+     * @param object $Image    its image
+     *
+     * @return string
+     */
+    private function _winpeTaskRefusal($Task, $TaskType, $Image): string
+    {
+        $reason = ImagingEngine::refusal(
+            $Image,
+            false,
+            ImagingEngine::RUNNER_WINPE
+        );
+        if ('' !== $reason) {
+            return $reason;
+        }
+        // The client first: an ARM board can never boot it, whatever the
+        // task holds.
+        $reason = $this->_winpeClientRefusal();
+        if ('' !== $reason) {
+            return $reason;
+        }
+        // The host, the task and the image.
+        return ImagingEngine::hostTaskRefusal(
+            $Task,
+            $TaskType,
+            $Image,
+            self::$Host
+        );
+    }
+
+    /**
      * Get's a current tasking if any
      *
      * @return void
@@ -150,16 +234,22 @@ abstract class BootMenuBase extends FOGBase
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();
         } else {
+            $TaskType = $Task->getTaskType();
+            $archived = ArchiveUnicast::selected($Task);
+            $imagingTasks = $TaskType->isImagingTask();
             if (self::$Host->get('mac')->isImageIgnored()) {
                 $this->_printImageIgnored();
+                if ($archived || ($imagingTasks && ImagingEngine::WIM === $Task->getImage()->get('engine'))) {
+                    return;
+                }
             }
             $this->_kernel = str_replace(
                 $this->_storage,
                 '',
                 $this->_kernel
             );
-            $TaskType = $Task->getTaskType();
-            $imagingTasks = $TaskType->isImagingTask();
+            $winpe = null;
+            $MulticastSession = null;
             if ($TaskType->isMulticast()) {
                 $msaID = self::maxId(Route::getIds('multicastsessionassociation', ['taskID' => $Task->get('id')]));
                 $MulticastSessionAssoc = new MulticastSessionAssociation($msaID);
@@ -168,226 +258,111 @@ abstract class BootMenuBase extends FOGBase
                 // reaches the boot through reconcileMulticastImage() (#2213).
             }
             if ($TaskType->isInitNeededTasking()) {
+                $Image = $Task->getImage();
+                if ($TaskType->isMulticast()) {
+                    $reason = ImagingEngine::refusal($Image, true);
+                    if ('' !== $reason) {
+                        $this->_printDeployRefused($reason);
+                        return;
+                    }
+                }
                 $Image = self::reconcileMulticastImage(
                     $Task,
-                    isset($MulticastSession) ? $MulticastSession : null,
-                    $Task->getImage()
-                );
-                $StorageGroup = null;
-                $StorageNode = null;
-                self::$HookManager->processEvent(
-                    'BOOT_TASK_NEW_SETTINGS',
-                    [
-                        'Host' => &self::$Host,
-                        'StorageNode' => &$StorageNode,
-                        'StorageGroup' => &$StorageGroup,
-                        'TaskType' => &$TaskType
-                    ]
-                );
-                // A multicast client in a network scope moves into a child of
-                // its session that a site node sends (#2892). A plugin's node
-                // from the first hook wins, so this runs only when that hook
-                // left none. On a hit the node, the group and the session are
-                // the child's, and the master pick below is skipped.
-                // #2991: only a live boot request from the client chooses or
-                // changes the task's node. A render-only pass (a TFTP file)
-                // keeps the recorded node and group, never moves the task into
-                // a child, never saves, and never arms the boot token.
-                $renderOnly = self::$renderOnly;
-                if ($renderOnly && (!$StorageNode || !$StorageNode->isValid())) {
-                    $Recorded = new StorageNode($Task->get('storagenodeID'));
-                    if ($Recorded->isValid()
-                        && '1' === (string)$Recorded->get('isEnabled')
-                        && (int)$Task->get('storagegroupID') > 0
-                        && (int)$Recorded->get('storagegroupID')
-                            === (int)$Task->get('storagegroupID')
-                    ) {
-                        $StorageNode = $Recorded;
-                        $StorageGroup = new StorageGroup(
-                            $Task->get('storagegroupID')
-                        );
-                    }
-                }
-                if ($TaskType->isMulticast()
-                    && (!$StorageNode || !$StorageNode->isValid())
-                ) {
-                    $childHit = $renderOnly ? null : self::multicastSiteChild(
-                        $Task,
-                        $TaskType,
-                        $Image,
-                        isset($MulticastSession) ? $MulticastSession : null,
-                        (string)self::$remoteaddr,
-                        self::$Host
-                    );
-                    if ($childHit) {
-                        list($StorageGroup, $StorageNode, $MulticastSession) = $childHit;
-                    } elseif (isset($MulticastSession)
-                        && $MulticastSession->siteNode()
-                    ) {
-                        // The task is already in a child (a host that boots
-                        // again): it keeps the site node and its group.
-                        $StorageNode = $MulticastSession->siteNode();
-                        $StorageGroup = new StorageGroup(
-                            $MulticastSession->get('storagegroupID')
-                        );
-                    }
-                }
-                if (!$StorageGroup || !$StorageGroup->isValid()) {
-                    $StorageGroup = $Image->getStorageGroup();
-                }
-                $getter = 'getOptimalStorageNode';
-                if ($Task->isCapture()
-                    || $TaskType->isCapture()
-                ) {
-                    // A capture goes to the master of the host's site, when
-                    // that master is in one of the image's groups, and
-                    // otherwise to the master of the image's primary group
-                    // (#2961). The task records the site's group, so check-out
-                    // finds the same node. When the capture lands, that group
-                    // holds the newest copy and replication copies from it
-                    // (ImageSource, ADR 0060). A node a plugin set in the
-                    // first hook wins, as for a deploy.
-                    $captureHit = null;
-                    if (!$StorageNode || !$StorageNode->isValid()) {
-                        $captureHit = self::captureSiteMaster(
-                            $Image,
-                            (string)self::$remoteaddr,
-                            self::$Host
-                        );
-                    }
-                    if ($captureHit) {
-                        list($StorageGroup, $StorageNode) = $captureHit;
-                    } else {
-                        $StorageGroup = $Image->getPrimaryStorageGroup();
-                    }
-                    $getter = 'getMasterStorageNode';
-                }
-                if ($TaskType->isMulticast()) {
-                    $getter = 'getMasterStorageNode';
-                }
-                // The image a deploy reads, for the deploy policy (#2429).
-                // Null for a capture and for a task that images nothing: the
-                // policy is about the copy a deploy reads.
-                $deployImageID = DeployPolicy::deployImageID(
-                    $imagingTasks,
-                    $Task,
-                    $TaskType,
+                    $MulticastSession ?? null,
                     $Image
                 );
-                // The least-loaded site node of the client's network scope,
-                // when the image can use one. A plugin's node from the first
-                // hook wins, so this runs only when that hook left none. FOS
-                // mounts `storage=` once, so a client on a remote site must
-                // get its site's node now: it cannot move later without
-                // crossing the WAN. Only an imaging deploy takes it (the
-                // overflow gate below): capture and multicast use a master
-                // (captureSiteMaster() for a capture, #2961), and a debug,
-                // wipe or inventory boot keeps today's node.
-                $scopeNodeID = 0;
-                if ((!$StorageNode || !$StorageNode->isValid())
-                    && 'getOptimalStorageNode' === $getter
-                ) {
-                    // A render has no client address: the host's pin wins, else
-                    // the address the task booted from (#2991). This only
-                    // shapes the file's storage= line when the recorded node
-                    // is unusable; nothing is saved.
-                    $scopeHit = self::scopeNodeFor(
+                if ($imagingTasks || $TaskType->isMulticast()) {
+                    if (!$TaskType->isMulticast()
+                        && !$archived && ImagingEngine::WIM === $Image->get('engine')
+                    ) {
+                        // Each refusal names its reason (#3029 U2), so an
+                        // admin can fix the one thing that is missing.
+                        $reason = $this->_winpeTaskRefusal($Task, $TaskType, $Image);
+                        $winpe = '' === $reason && !self::$renderOnly
+                            ? $this->_winpeTaskRenderer()
+                            : null;
+                        if (null === $winpe) {
+                            $this->_printDeployRefused(
+                                '' !== $reason
+                                    ? $reason
+                                    : _('No complete WinPE media is set to "Use for WIM imaging".')
+                            );
+                            return;
+                        }
+                    } elseif (!$archived) {
+                        $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast());
+                        if ('' !== $reason) {
+                            $this->_printDeployRefused($reason);
+                            return;
+                        }
+                    }
+                }
+                // #2991: only a live boot request from the client chooses or
+                // changes the task's node, and a WinPE boot saves it only
+                // once it is bound, below.
+                $refusedNodeIDs = [];
+                try {
+                    list($StorageGroup, $StorageNode, $MulticastSession) = self::chooseTaskNode(
+                        self::$Host,
                         $Task,
                         $TaskType,
                         $Image,
-                        $renderOnly
-                            ? (string)$Task->get('bootIP')
-                            : (string)self::$remoteaddr,
-                        self::$Host
+                        $MulticastSession,
+                        (string)self::$remoteaddr,
+                        self::$renderOnly,
+                        !self::$renderOnly && null === $winpe,
+                        $refusedNodeIDs
                     );
-                    if ($scopeHit) {
-                        list($StorageGroup, $StorageNode) = $scopeHit;
-                        $scopeNodeID = (int)$StorageNode->get('id');
-                    }
-                }
-                if (!$StorageNode || !$StorageNode->isValid()) {
-                    try {
-                        // A null image id is the old, unfiltered pick.
-                        $StorageNode = 'getOptimalStorageNode' === $getter
-                            ? $StorageGroup->getOptimalStorageNode($deployImageID)
-                            : $StorageGroup->{$getter}();
-                    } catch (DeployRefused $e) {
-                        // Require Verified and no verified node in the group.
-                        $this->_printDeployRefused($e->getMessage());
-                        return;
-                    }
-                }
-                if (!$renderOnly) {
-                    if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
-                        $Task->set('storagenodeID', $StorageNode->get('id'));
-                    }
-                    if ($Task->get('storagegroupID') != $StorageGroup->get('id')) {
-                        $Task->set('storagegroupID', $StorageGroup->get('id'));
-                    }
-                    self::_saveTaskNode($Task);
-                }
-                self::$HookManager->processEvent(
-                    'BOOT_TASK_NEW_SETTINGS',
-                    [
-                        'Host' => &self::$Host,
-                        'StorageNode' => &$StorageNode,
-                        'StorageGroup' => &$StorageGroup,
-                        'TaskType' => &$TaskType
-                    ]
-                );
-                // The node chosen here is the node the client images from:
-                // it goes into `storage=` below, and FOS never asks again.
-                // So a unicast deploy whose node is over capacity moves now,
-                // to a free node in the same group (forums 18310). This runs
-                // after the second hook because a plugin, such as a location
-                // with a fixed node, sets the node again there. Captures and
-                // multicast stay on the master. A node the scope chose is not
-                // moved while it is still the node after the second hook: the
-                // scope already took the least-loaded site node, so when it is
-                // full every site node is, and its clients queue at check-in.
-                // Overflow picks any node in the group, which can be another
-                // site across the WAN. A plugin that sets another node in
-                // either hook gets the overflow step as before.
-                if (!$renderOnly
-                    && 'getOptimalStorageNode' === $getter
-                    && $imagingTasks
-                    && !($scopeNodeID
-                        && (int)$StorageNode->get('id') === $scopeNodeID)
-                ) {
-                    $Overflow = $StorageGroup->getOverflowNode(
-                        $StorageNode,
-                        self::$Host->get('id'),
-                        $deployImageID
-                    );
-                    if ($Overflow) {
-                        $StorageNode = $Overflow;
-                    }
-                }
-                // The task records the node the client will actually use,
-                // so slot counts and the task list match the real load.
-                if (!$renderOnly
-                    && $Task->get('storagenodeID') != $StorageNode->get('id')
-                ) {
-                    $Task->set('storagenodeID', $StorageNode->get('id'));
-                    self::_saveTaskNode($Task);
-                }
-                // The hand-off (#2429): the node is final, and the kernel
-                // line below gives it to FOS. A plugin's node from either
-                // hook, a scope node and an overflow node all end up here, so
-                // this is the guarantee that FOS never mounts a node without
-                // a verified copy under Require Verified. Warn is not logged
-                // here: TaskQueue::checkIn writes the one line of a deploy.
-                if (null !== $deployImageID) {
-                    try {
-                        DeployPolicy::assertNodeVerified(
+                } catch (ArchivePreparing $e) {
+                    $this->_printArchivePreparing($e->getMessage());
+                    return;
+                } catch (DeployRefused $e) {
+                    // Require Verified and no verified node. A WIM deploy
+                    // whose new copy is still being verified on a node the
+                    // refusal was about waits, as the WIM transport guard
+                    // does (#3323). Nothing is saved or armed.
+                    if (null !== $winpe
+                        && self::_wimVerificationPending(
                             $Image,
-                            $StorageNode,
-                            $TaskType->isMulticast()
-                        );
-                    } catch (DeployRefused $e) {
-                        $this->_printDeployRefused($e->getMessage());
+                            $refusedNodeIDs
+                        )
+                    ) {
+                        $winpe(true);
                         return;
                     }
+                    $this->_printDeployRefused($e->getMessage());
+                    return;
+                }
+                if (null !== $winpe) {
+                    list($winpeWeb, $winpePin) = $this->_winpeWeb();
+                    $verificationPending = false;
+                    $reason = self::bindWinpeNode(
+                        $Task,
+                        $TaskType,
+                        $Image,
+                        $StorageGroup,
+                        $StorageNode,
+                        $winpeWeb,
+                        $winpePin,
+                        $verificationPending
+                    );
+                    if ('' !== $reason) {
+                        if ($verificationPending) {
+                            $winpe(true);
+                        } else {
+                            $this->_printDeployRefused($reason);
+                        }
+                        return;
+                    }
+                    // Armed as a FOS boot is (#2607), below.
+                    TaskBootArm::arm(
+                        (int)$Task->get('id'),
+                        (string)self::$remoteaddr,
+                        true,
+                        (string)self::$Host->get('name')
+                    );
+                    $winpe();
+                    return;
                 }
             }
             // The first IP that boots a task owns its FOS secrets (#2607).
@@ -435,6 +410,353 @@ abstract class BootMenuBase extends FOGBase
                 $this->_printTasking($kernelArgsArray);
             }
         }
+    }
+
+    /**
+     * The storage node, and its group, that this task boot uses.
+     *
+     * The one choice of getTasking() and of service/hostinfo.php for a
+     * locally staged WinPE (#3388), which no boot menu chose a node for. The
+     * order: the BOOT_TASK_NEW_SETTINGS hook, a render's recorded node, a
+     * multicast site child, a capture's site master, the network scope, the
+     * optimal or master pick, the hook again, the overflow step and the
+     * verified-copy check. An archived task (#3332) keeps its pinned node
+     * instead, saves nothing, and is checked by ArchiveUnicast::forTask().
+     *
+     * @param object      $Host             the booting host; a hook may
+     *                                      replace it
+     * @param object      $Task             the host's task
+     * @param object      $TaskType         its type; a hook may replace it
+     * @param Image       $Image            the image the task uses
+     * @param object|null $MulticastSession the task's session
+     * @param string      $ip               the booting client's address
+     * @param bool        $renderOnly       keep the recorded node and move
+     *                                      nothing (#2991)
+     * @param bool        $save             whether to save the node on the
+     *                                      task as it is chosen
+     * @param int[]       $refusedNodeIDs   set when this throws: the nodes
+     *                                      the refusal was about (#3323)
+     *
+     * @throws ArchivePreparing while the archive of the task is prepared
+     * @throws DeployRefused    under Require Verified, with no verified node,
+     *                          and for an archive that is unavailable
+     *
+     * @return array [group, node, multicast session]
+     */
+    public static function chooseTaskNode(
+        &$Host,
+        $Task,
+        &$TaskType,
+        $Image,
+        $MulticastSession,
+        string $ip,
+        bool $renderOnly,
+        bool $save,
+        array &$refusedNodeIDs = []
+    ): array {
+        // Read before the hooks, which may replace the task type.
+        $imagingTasks = $TaskType->isImagingTask();
+        $archived = ArchiveUnicast::selected($Task);
+        $StorageGroup = null;
+        $StorageNode = null;
+        self::$HookManager->processEvent(
+            'BOOT_TASK_NEW_SETTINGS',
+            [
+                'Host' => &$Host,
+                'StorageNode' => &$StorageNode,
+                'StorageGroup' => &$StorageGroup,
+                'TaskType' => &$TaskType
+            ]
+        );
+        // A multicast client in a network scope moves into a child of
+        // its session that a site node sends (#2892). A plugin's node
+        // from the first hook wins, so this runs only when that hook
+        // left none. On a hit the node, the group and the session are
+        // the child's, and the master pick below is skipped.
+        // #2991: only a live boot request from the client chooses or
+        // changes the task's node. A render-only pass (a TFTP file)
+        // keeps the recorded node and group, never moves the task into
+        // a child, never saves, and never arms the boot token.
+        if ($archived) {
+            [$StorageNode, $StorageGroup] = self::_pinnedArchiveNode($Task);
+            if (!$StorageNode->isValid()) {
+                throw new DeployRefused(_('Archived deployment source is unavailable on this node'));
+            }
+            // Throws ArchivePreparing while the copy is being made.
+            ArchiveUnicast::forTask($Task, $StorageNode, true);
+        } elseif ($renderOnly && (!$StorageNode || !$StorageNode->isValid())) {
+            $Recorded = new StorageNode($Task->get('storagenodeID'));
+            if ($Recorded->isValid()
+                && '1' === (string)$Recorded->get('isEnabled')
+                && (int)$Task->get('storagegroupID') > 0
+                && (int)$Recorded->get('storagegroupID')
+                    === (int)$Task->get('storagegroupID')
+            ) {
+                $StorageNode = $Recorded;
+                $StorageGroup = new StorageGroup(
+                    $Task->get('storagegroupID')
+                );
+            }
+        }
+        if ($MulticastSession && (!$StorageNode || !$StorageNode->isValid())) {
+            $childHit = $renderOnly ? null : self::multicastSiteChild(
+                $Task,
+                $TaskType,
+                $Image,
+                $MulticastSession,
+                $ip,
+                $Host
+            );
+            if ($childHit) {
+                list($StorageGroup, $StorageNode, $MulticastSession) = $childHit;
+            } elseif ($MulticastSession->siteNode()) {
+                // The task is already in a child (a host that boots
+                // again): it keeps the site node and its group.
+                $StorageNode = $MulticastSession->siteNode();
+                $StorageGroup = new StorageGroup(
+                    $MulticastSession->get('storagegroupID')
+                );
+            }
+        }
+        if (!$StorageGroup || !$StorageGroup->isValid()) {
+            $StorageGroup = $Image->getStorageGroup();
+        }
+        $getter = 'getOptimalStorageNode';
+        if ($Task->isCapture()
+            || $TaskType->isCapture()
+        ) {
+            // A capture goes to the master of the host's site, when
+            // that master is in one of the image's groups, and
+            // otherwise to the master of the image's primary group
+            // (#2961). The task records the site's group, so check-out
+            // finds the same node. When the capture lands, that group
+            // holds the newest copy and replication copies from it
+            // (ImageSource, ADR 0060). A node a plugin set in the
+            // first hook wins, as for a deploy.
+            $captureHit = null;
+            if (!$StorageNode || !$StorageNode->isValid()) {
+                $captureHit = self::captureSiteMaster(
+                    $Image,
+                    $ip,
+                    $Host
+                );
+            }
+            if ($captureHit) {
+                list($StorageGroup, $StorageNode) = $captureHit;
+            } else {
+                $StorageGroup = $Image->getPrimaryStorageGroup();
+            }
+            $getter = 'getMasterStorageNode';
+        }
+        if ($TaskType->isMulticast()) {
+            $getter = 'getMasterStorageNode';
+        }
+        // The image a deploy reads, for the deploy policy (#2429).
+        // Null for a capture and for a task that images nothing: the
+        // policy is about the copy a deploy reads.
+        $deployImageID = DeployPolicy::deployImageID(
+            $imagingTasks,
+            $Task,
+            $TaskType,
+            $Image
+        );
+        // The least-loaded site node of the client's network scope,
+        // when the image can use one. A plugin's node from the first
+        // hook wins, so this runs only when that hook left none. FOS
+        // mounts `storage=` once, so a client on a remote site must
+        // get its site's node now: it cannot move later without
+        // crossing the WAN. Only an imaging deploy takes it (the
+        // overflow gate below): capture and multicast use a master
+        // (captureSiteMaster() for a capture, #2961), and a debug,
+        // wipe or inventory boot keeps today's node.
+        $scopeNodeID = 0;
+        if ((!$StorageNode || !$StorageNode->isValid())
+            && 'getOptimalStorageNode' === $getter
+        ) {
+            // A render has no client address: the host's pin wins, else
+            // the address the task booted from (#2991). This only
+            // shapes the file's storage= line when the recorded node
+            // is unusable; nothing is saved.
+            $scopeHit = self::scopeNodeFor(
+                $Task,
+                $TaskType,
+                $Image,
+                $renderOnly
+                    ? (string)$Task->get('bootIP')
+                    : $ip,
+                $Host
+            );
+            if ($scopeHit) {
+                list($StorageGroup, $StorageNode) = $scopeHit;
+                $scopeNodeID = (int)$StorageNode->get('id');
+            }
+        }
+        if (!$StorageNode || !$StorageNode->isValid()) {
+            try {
+                // A null image id is the old, unfiltered pick.
+                $StorageNode = 'getOptimalStorageNode' === $getter
+                    ? $StorageGroup->getOptimalStorageNode($deployImageID)
+                    : $StorageGroup->{$getter}();
+            } catch (DeployRefused $e) {
+                $refusedNodeIDs = array_map('intval', (array)$StorageGroup->deployNodeIDs());
+                throw $e;
+            }
+        }
+        if (!$archived && $save) {
+            if ($Task->get('storagenodeID') != $StorageNode->get('id')) {
+                $Task->set('storagenodeID', $StorageNode->get('id'));
+            }
+            if ($Task->get('storagegroupID') != $StorageGroup->get('id')) {
+                $Task->set('storagegroupID', $StorageGroup->get('id'));
+            }
+            self::_saveTaskNode($Task);
+        }
+        self::$HookManager->processEvent(
+            'BOOT_TASK_NEW_SETTINGS',
+            [
+                'Host' => &$Host,
+                'StorageNode' => &$StorageNode,
+                'StorageGroup' => &$StorageGroup,
+                'TaskType' => &$TaskType
+            ]
+        );
+        // An archived task keeps the node pinned when it was made
+        // (#3332): a node a listener set again here is replaced, not
+        // refused. The node is read again, so a change the listener
+        // made to the object cannot reach the hand-off check below.
+        if ($archived) {
+            [$StorageNode, $StorageGroup] = self::_pinnedArchiveNode($Task);
+        }
+        // The node chosen here is the node the client images from:
+        // getTasking() puts it in `storage=`, and FOS never asks again.
+        // So a unicast deploy whose node is over capacity moves now,
+        // to a free node in the same group (forums 18310). This runs
+        // after the second hook because a plugin, such as a location
+        // with a fixed node, sets the node again there. Captures and
+        // multicast stay on the master. A node the scope chose is not
+        // moved while it is still the node after the second hook: the
+        // scope already took the least-loaded site node, so when it is
+        // full every site node is, and its clients queue at check-in.
+        // Overflow picks any node in the group, which can be another
+        // site across the WAN. A plugin that sets another node in
+        // either hook gets the overflow step as before.
+        if (!$archived && !$renderOnly
+            && 'getOptimalStorageNode' === $getter
+            && $imagingTasks
+            && !($scopeNodeID
+                && (int)$StorageNode->get('id') === $scopeNodeID)
+        ) {
+            $Overflow = $StorageGroup->getOverflowNode(
+                $StorageNode,
+                $Host->get('id'),
+                $deployImageID
+            );
+            if ($Overflow) {
+                $StorageNode = $Overflow;
+            }
+        }
+        // The task records the node the client will actually use,
+        // so slot counts and the task list match the real load.
+        if (!$archived && $save
+            && $Task->get('storagenodeID') != $StorageNode->get('id')
+        ) {
+            $Task->set('storagenodeID', $StorageNode->get('id'));
+            self::_saveTaskNode($Task);
+        }
+        // The hand-off (#2429): the node is final. getTasking() gives it
+        // to FOS on the kernel line. A plugin's node from either
+        // hook, a scope node and an overflow node all end up here, so
+        // this is the guarantee that FOS never mounts a node without
+        // a verified copy under Require Verified. Warn is not logged
+        // here: TaskQueue::checkIn writes the one line of a deploy.
+        if ($archived) {
+            try {
+                ArchiveUnicast::forTask($Task, $StorageNode, true);
+            } catch (ArchivePreparing $e) {
+                // Only the first check above shows the waiting screen.
+                throw new DeployRefused($e->getMessage(), 0, $e);
+            }
+        } elseif (null !== $deployImageID) {
+            try {
+                DeployPolicy::assertNodeVerified(
+                    $Image,
+                    $StorageNode,
+                    $TaskType->isMulticast()
+                );
+            } catch (DeployRefused $e) {
+                $refusedNodeIDs = [(int)$StorageNode->get('id')];
+                throw $e;
+            }
+        }
+        return [$StorageGroup, $StorageNode, $MulticastSession];
+    }
+
+    /**
+     * Binds a WinPE task to its chosen node, or says why it cannot.
+     *
+     * getTasking() and service/hostinfo.php (#3388) both ask this before
+     * the script gets anything. A refusal by the transport guard leaves the
+     * task's node and group as they were.
+     *
+     * @param object $Task         the task
+     * @param object $TaskType     its type
+     * @param object $Image        its image
+     * @param object $StorageGroup the chosen group
+     * @param object $StorageNode  the chosen node
+     * @param string $web          the web address WinPE gets
+     * @param string $pin          the bare TLS pin WinPE gets
+     * @param bool|null $verificationPending pass false to learn whether the
+     *                             refusal is an open verification request (#3323)
+     *
+     * @return string '' when bound, else the refusal
+     */
+    public static function bindWinpeNode(
+        $Task,
+        $TaskType,
+        $Image,
+        $StorageGroup,
+        $StorageNode,
+        string $web,
+        string $pin,
+        ?bool &$verificationPending = null
+    ): string {
+        if (!$StorageGroup->isValid() || !$StorageNode->isValid()
+            || '1' !== (string)$StorageNode->get('isEnabled')
+            || (int)$StorageGroup->get('id') !== (int)$StorageNode->get('storagegroupID')
+        ) {
+            return _('No eligible storage node for the WinPE task.');
+        }
+        $previousNodeID = $Task->get('storagenodeID');
+        $previousGroupID = $Task->get('storagegroupID');
+        $moved = (int)$previousNodeID !== (int)$StorageNode->get('id')
+            || (int)$previousGroupID !== (int)$StorageGroup->get('id');
+        // Set before the transport guard: it checks that the
+        // node is the task's, as the token classes do later.
+        $Task->set('storagenodeID', $StorageNode->get('id'))
+            ->set('storagegroupID', $StorageGroup->get('id'));
+        // The transport guard (#3029 U2), before anything is
+        // written: the node serves HTTPS with a pin; a capture
+        // node accepts HTTPS captures into its root path; a
+        // deploy node holds a verified copy of this generation.
+        $reason = ImagingEngine::wimTransportRefusal(
+            $Task,
+            $TaskType,
+            $Image,
+            $StorageNode,
+            $web,
+            $pin,
+            [],
+            $verificationPending
+        );
+        if ('' !== $reason) {
+            $Task->set('storagenodeID', $previousNodeID)
+                ->set('storagegroupID', $previousGroupID);
+            return $reason;
+        }
+        if ($moved && !self::_saveTaskNode($Task)) {
+            return _('Could not bind the WinPE task to its storage node.');
+        }
+        return '';
     }
 
     /**
@@ -757,6 +1079,9 @@ abstract class BootMenuBase extends FOGBase
      * @param object|null $StorageNode      the chosen node, used by init tasks
      * @param object|null $MulticastSession the multicast session, when multicast
      * @param string $extraArgs        the extraargs the chain arrived with
+     * @param string $runner           the runner: the boot menu boots FOS;
+     *                                 hostinfo.php passes the one its
+     *                                 request declared (#3029)
      *
      * @return array the argument set, for flattenKernelArgs()
      */
@@ -766,9 +1091,17 @@ abstract class BootMenuBase extends FOGBase
         $Image,
         $StorageNode,
         $MulticastSession,
-        $extraArgs
+        $extraArgs,
+        string $runner = ImagingEngine::RUNNER_FOS
     ) {
         $imagingTasks = $TaskType->isImagingTask();
+        $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode, true) : null;
+        $archiveArgs = [];
+        if (null !== $archive) {
+            ArchiveUnicast::assertRunner($runner);
+        } elseif ($imagingTasks || $TaskType->isMulticast()) {
+            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
+        }
         if ($TaskType->isInitNeededTasking()) {
             // No OS (a task with no image, or an image with no OS set) sends
             // an empty osid, not 0: FOS treats any id it is given as one to
@@ -783,6 +1116,7 @@ abstract class BootMenuBase extends FOGBase
             $imgPartitionType = '';
             $serviceNames = [
                 'FOG_CAPTUREIGNOREPAGEHIBER',
+                'FOG_CAPTURE_AUTO_REPAIR',
                 'FOG_CAPTURERESIZEPCT',
                 'FOG_CHANGE_HOSTNAME_EARLY',
                 'FOG_DISABLE_CHKDSK',
@@ -796,6 +1130,7 @@ abstract class BootMenuBase extends FOGBase
             ];
             list(
                 $cappage,
+                $capautorepair,
                 $capresz,
                 $hosterl,
                 $chkdsk,
@@ -840,7 +1175,7 @@ abstract class BootMenuBase extends FOGBase
                     . escapeshellcmd(
                         sprintf(
                             ':/%s/%s',
-                            trim($StorageNode->get('path'), '/'),
+                            trim($archive['root'] ?? $StorageNode->get('path'), '/'),
                             (
                                 $TaskType->isCapture() ?
                                 'dev/' :
@@ -860,7 +1195,7 @@ abstract class BootMenuBase extends FOGBase
                     $mcastrdv = '';
                 }
                 $img = escapeshellcmd(
-                    $Image->get('path')
+                    $archive['path'] ?? $Image->get('path')
                 );
                 $imgFormat = (int)$Image
                     ->get('format');
@@ -872,6 +1207,24 @@ abstract class BootMenuBase extends FOGBase
                 $imgid = $Image
                     ->get('id');
                 $image_PIGZ = $Image->get('compress');
+                if (null !== $archive) {
+                    $settings = $archive['settings'];
+                    if (isset($settings['imageTypeID'])) {
+                        $imgType = (new \FOG\Items\ImageType((int)$settings['imageTypeID']))->get('type');
+                    }
+                    if (isset($settings['imagePartitionTypeID'])) {
+                        $imgPartitionType = (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type');
+                    }
+                    // A recorded null is the generation's own unset OS: send
+                    // an empty osid, as an image with no OS gets (fos#300),
+                    // not the current OS.
+                    if (array_key_exists('osID', $settings)) {
+                        $osid = (int)$settings['osID'] ?: '';
+                        $osfamily = $osid ? (new \FOG\Items\OS($osid))->get('family') : '';
+                    }
+                    $imgFormat = array_key_exists('format', $settings) ? (int)$settings['format'] : $imgFormat;
+                    $image_PIGZ = array_key_exists('compress', $settings) ? $settings['compress'] : $image_PIGZ;
+                }
                 if (is_numeric($image_PIGZ) && $image_PIGZ > -1) {
                     $PIGZ_COMP = $image_PIGZ;
                 }
@@ -879,6 +1232,29 @@ abstract class BootMenuBase extends FOGBase
                     if ($PIGZ_COMP > 9) {
                         $PIGZ_COMP = 9;
                     }
+                }
+                if (null !== $archive) {
+                    // Keep the verified source's arguments after any task
+                    // type, site or host overrides.
+                    $archiveArgs = [
+                        "ftp=$ftp",
+                        "storage=$storage",
+                        "storageip=$storageip",
+                        "img=$img",
+                        "imgid=$imgid",
+                        "imgFormat=$imgFormat",
+                        "imgType=$imgType",
+                        "imgPartitionType=$imgPartitionType",
+                        "osid=$osid",
+                        "osfamily=$osfamily",
+                        "PIGZ_COMP=-$PIGZ_COMP",
+                        'taskinfo=1',
+                    ];
+                }
+                // The DISM /Compress level, for the WinPE script only
+                // (#3384). FOS never gets it: its kernel line is unchanged.
+                if (ImagingEngine::WIM === $Image->get('engine')) {
+                    $wimcompress = (string)$Image->get('wimCompress');
                 }
             } else {
                 // These setup so postinit scripts can operate.
@@ -944,7 +1320,7 @@ abstract class BootMenuBase extends FOGBase
             self::$Host->get('kernelArgs')
         );
         // Keep TASK_KEYS in step with the keys in this array.
-        return [
+        $args = [
             "mac=$mac",
             "ftp=" . (isset($ftp) ? $ftp : ''),
             "storage=" . (isset($storage) ? $storage : ''),
@@ -996,6 +1372,10 @@ abstract class BootMenuBase extends FOGBase
                 'active' => $imagingTaskActive,
             ],
             [
+                'value' => 'wimcompress=' . (isset($wimcompress) ? $wimcompress : ''),
+                'active' => isset($wimcompress) && '' !== $wimcompress,
+            ],
+            [
                 'value' => 'shutdown=1',
                 'active' => $Task->get('shutdown') || (isset($shutdown) ? $shutdown : false),
             ],
@@ -1041,6 +1421,13 @@ abstract class BootMenuBase extends FOGBase
                     )
                 ),
                 'active' => $imagingTaskActive && $TaskType->isCapture(),
+            ],
+            [
+                // On repairs a damaged partition table, and FOS does that
+                // when the argument is absent, so only off is sent.
+                'value' => 'captureautorepair=0',
+                'active' => $imagingTaskActive && $TaskType->isCapture()
+                    && isset($capautorepair) && '0' === (string)$capautorepair,
             ],
             [
                 'value' => sprintf(
@@ -1121,6 +1508,7 @@ abstract class BootMenuBase extends FOGBase
             isset($kargs) ? $kargs : '',
             self::$Host->get('kernelArgs'),
         ];
+        return array_merge($args, $archiveArgs);
     }
 
     /**
@@ -1239,11 +1627,56 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * The node pinned on an archived task, read again from the database by
+     * the task's node ID, and its group (#3332).
+     *
+     * @param \FOG\Items\Task $Task The archived task.
+     *
+     * @return array{0: StorageNode, 1: mixed} The node and its group.
+     */
+    private static function _pinnedArchiveNode($Task): array
+    {
+        $StorageNode = new StorageNode($Task->get('storagenodeID'));
+        return [$StorageNode, $StorageNode->getStorageGroup()];
+    }
+
+    /**
+     * Whether a WIM deploy that Require Verified refused waits instead
+     * (#3323): one of the nodes has an open verification request for the
+     * image's current generation. Any other refusal keeps its text, and a
+     * failed read keeps the refusal.
+     *
+     * @param object $Image   The image the task deploys.
+     * @param array  $nodeIDs The nodes the refusal was about.
+     *
+     * @return bool
+     */
+    private static function _wimVerificationPending($Image, array $nodeIDs): bool
+    {
+        try {
+            $rows = ContentToken::defaultIo()['rows'];
+            foreach ($nodeIDs as $nodeID) {
+                if (ImageVerificationManager::hasOpenRequestForCopy(
+                    (int)$Image->get('id'),
+                    (int)$nodeID,
+                    (int)$Image->get('generation'),
+                    $rows
+                )) {
+                    return true;
+                }
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+        return false;
+    }
+
+    /**
      * Saves the node and the group a boot request chose for a task.
      *
      * @param \FOG\Items\Task $Task The task, with its new node set.
      *
-     * @return void
+     * @return bool Whether the main server stored the assignment
      */
     protected static function _saveTaskNode($Task)
     {
@@ -1258,11 +1691,12 @@ abstract class BootMenuBase extends FOGBase
                 'op' => 'taskBind',
                 'task' => (int)$Task->get('id'),
                 'node' => (int)$Task->get('storagenodeID'),
-            ]
+            ],
+            $result
         )) {
-            return;
+            return NodeWrites::accepted($result);
         }
-        $Task->save();
+        return (bool)$Task->save();
     }
     /**
      * The extraargs the chain arrived with, '' when there were none.

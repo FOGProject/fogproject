@@ -24,6 +24,7 @@ use FOG\Net\CertExpiry;
 use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Presents the home/dashboard page.
@@ -134,6 +135,13 @@ class DashboardPage extends FOGPage
                 ($StorageNode->isMaster ? ' data-master="1"' : ''),
                 \Initiator::e($StorageNode->name)
             );
+            // The bandwidth graph polls status/bandwidth.php, which an
+            // external node (a NAS) does not have. Skip it for the graph; the
+            // three lists below stay parallel to each other.
+            if ($StorageNode->isExternal) {
+                unset($StorageNode);
+                continue;
+            }
             self::$_nodeNames[] = $StorageNode->name;
             self::$_nodeURLs[] = sprintf(
                 '%sstatus/bandwidth.php?dev=%s',
@@ -253,6 +261,7 @@ class DashboardPage extends FOGPage
         }
         self::_userTrackingRetentionNotice();
         self::_certExpiryNotice();
+        self::_storedSecretNotice();
         $SystemUptime = self::$FOGCore->systemUptime();
         $fields = [
             _('Web Server') => filter_input(
@@ -616,6 +625,24 @@ class DashboardPage extends FOGPage
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($data));
     }
     /**
+     * The disk usage answer for an external node: free space is unknown.
+     *
+     * @return array
+     */
+    public static function externalDiskUsage(): array
+    {
+        return [
+            '_labels' => [
+                _('Free'),
+                _('Used')
+            ],
+            'free' => 0,
+            'used' => 0,
+            'error' => _('Free space is not available for external storage'),
+            'title' => _('External storage')
+        ];
+    }
+    /**
      * Gets the disk usage of the selected node.
      *
      * @return void
@@ -623,6 +650,14 @@ class DashboardPage extends FOGPage
     public function diskusage()
     {
         header('Content-type: application/json');
+        // An external node has no freespace.php to ask: say so, with a 200,
+        // so the chart shows the message instead of an offline node.
+        if ($this->obj->get('isExternal')) {
+            $this->jsonSend(
+                HTTPResponseCodes::HTTP_SUCCESS,
+                json_encode(self::externalDiskUsage())
+            );
+        }
         $url = sprintf(
             '%s://%s/fog/status/freespace.php?path=%s',
             self::$httpproto,
@@ -987,6 +1022,36 @@ class DashboardPage extends FOGPage
                     . 'keeping them is what you want.')
             ),
             'warning',
+            true,
+            true
+        );
+    }
+    /**
+     * Warns an admin that stored.key is missing, or is another server's key,
+     * while sealed values exist (#3156). No banner before the first sweep
+     * sealed anything.
+     *
+     * @return void
+     */
+    private static function _storedSecretNotice()
+    {
+        try {
+            // The canary row exists once the sweep sealed anything, in the
+            // core or in a plugin. One settings read, and no scan of the
+            // columns that hold sealed values.
+            if (!StoredSecret::hasCanary() || StoredSecret::usable()) {
+                return;
+            }
+        } catch (\Throwable $ex) {
+            // The check cannot tell: no banner.
+            return;
+        }
+        self::displayAlert(
+            _('Stored secret key missing or wrong'),
+            \Initiator::e(
+                _('AD joins, LDAP binds, storage-node logins fail. Restore /etc/fog/pki/secrets/stored.key.')
+            ),
+            'danger',
             true,
             true
         );

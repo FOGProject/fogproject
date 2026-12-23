@@ -335,6 +335,13 @@ usage() {
     echo -e "\t                       \t\tthat matches this FOG release) or latest"
     echo -e "\t                       \t\t(the newest FOS build). Recorded in"
     echo -e "\t                       \t\t.fogsettings, so updates keep it"
+    echo -e "\t      --auto-update[=channel]\tOpt in to unattended updates: a root-side systemd"
+    echo -e "\t                       \t\ttimer (fog-update.timer, 03:00 plus up to 1h) runs"
+    echo -e "\t                       \t\tupdatefog.sh --unattended from /etc/fog/update.conf."
+    echo -e "\t                       \t\tchannel is stable, patches or beta; omit it to follow"
+    echo -e "\t                       \t\tthe tracked channel. Off by default, recorded in"
+    echo -e "\t                       \t\t.fogsettings. Needs systemd"
+    echo -e "\t      --no-auto-update\t\tTurn unattended updates off and disable the timer"
     echo -e "\t      --channel\t\t\tUpdate channel this server tracks: stable,"
     echo -e "\t                       \t\tpatches, beta or rc. Recorded in .fogsettings"
     echo -e "\t                       \t\tand used by bin/updatefog.sh to pick a branch."
@@ -398,7 +405,7 @@ sextraServerNames=()
 sextraServerIps=()
 
 shortopts="h?odEUHSCKYyXTFf:c:W:D:B:s:e:N:l"
-longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,extra-server-ip:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,netboot-proto:,boot-delay:,ipxe-ntp:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
+longopts="help,uninstall,purge-db,purge-images,purge-snapins,purge-ssl,purge-user,purge-all,dry-run,force,mysqldbname:,ssl-path:,oldcopy,no-vhost,no-defaults,no-upgrade,no-htmldoc,force-https,no-force-https,https-redirect,no-https-redirect,public-web-cert,no-public-web-cert,rebuild-ipxe-with-my-ca,no-rebuild-ipxe-with-my-ca,install-mode:,recreate-keys,recreate-CA,recreate-Ca,recreate-cA,recreate-ca,external-ca,ca-cert:,ca-key:,ca-root:,autoaccept,file:,docroot:,webroot:,backuppath:,startrange:,endrange:,no-exportbuild,exitFail,skip-php-check,no-tftpbuild,list-packages,fogprogramdir:,secure-boot-key:,secure-boot-cert:,no-secure-boot,hostname:,server-ip:,update-dhcp-subnet,extra-server-name:,extra-server-ip:,kernel-backup-count:,restore-kernel-backup,fos-channel:,channel:,auto-update::,no-auto-update,netboot-proto:,boot-delay:,ipxe-ntp:,uefi-bootfile:,dhcp6-range:,dhcp6-dns:,dhcp-engine:,dhcp-proxy,no-dhcp-proxy,dnsmasq-dns,no-dnsmasq-dns,dnsmasq-domain:,no-dnsmasq-domain,dhcp6-stateless,no-dhcp6-stateless,dhcp6-ra:,no-dhcp6-ra,dhcp6-slaac,no-dhcp6-slaac,dhcp6-boot-only,no-dhcp6-boot-only,reissue-web-ca,web-ca-cert:,web-ca-key:,web-ca-root:,secureboot-ca-cert:,internal-domain:,internal-subnet:"
 
 optargs=$(getopt -o $shortopts -l $longopts -n "$0" -- "$@")
 [[ $? -ne 0 ]] && { usage; exit 3; }
@@ -998,6 +1005,25 @@ while :; do
             fi
             shift 2
             ;;
+        --auto-update)
+            # getopt hands an optional argument over as $2, empty when absent.
+            if [[ -z ${2} ]]; then
+                sAutoUpdate=on
+            elif validAutoUpdateChannel "$(normalizeChannel "${2}" 2>/dev/null)"; then
+                sAutoUpdate="$(normalizeChannel "${2}")"
+            else
+                echo "$1 requires one of: stable, patches, beta"
+                usage
+                exit 3
+            fi
+            sNoAutoUpdate=""
+            shift 2
+            ;;
+        --no-auto-update)
+            sNoAutoUpdate=1
+            sAutoUpdate=""
+            shift
+            ;;
         --kernel-backup-count)
             if [[ -n "${2}" && "${2}" =~ ^[0-9]+$ && "${2}" -ge 1 ]]; then
                 sBOOT_kernel_backups_kept="${2}"
@@ -1491,6 +1517,8 @@ fi
 # silently retargets a server that already chose a channel. config.sh has
 # already derived a default from the checked-out branch for a first install.
 [[ -n ${sFOG_update_channel} ]] && FOG_update_channel=${sFOG_update_channel}
+# After --channel, so a bare --auto-update follows the channel just given.
+resolveAutoUpdate || { usage; exit 3; }
 # Applied here, after .fogsettings is sourced, so an explicit flag beats a
 # persisted value. A persisted value does NOT beat the computed default any
 # more: netbootproto is re-derived every run unless netbootProtoForced records
@@ -1911,6 +1939,7 @@ while [[ -z $blGo ]]; do
                     installInitScript
                     installFOGServices
                     configureFOGService
+                    suspendManagedStoragePoolExports
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -1927,6 +1956,7 @@ while [[ -z $blGo ]]; do
                     # one offerRevert should name. See FOG_last_good_commit.
                     markInstallCommit
                     writeUpdateFile
+                    configureAutoUpdate
                     linkOptFogDir
                     installUtilities
                     # Every run, upgrades included (#2537). registerStorageNode
@@ -1938,6 +1968,7 @@ while [[ -z $blGo ]]; do
                     # instead of registering a duplicate.
                     updateStorageNodeAddress
                     registerStorageNode
+                    configureAdditionalStoragePools
                     updateStorageNodeCredentials
                     # AFTER registration: the master only issues to a node it
                     # already knows, and this is the first point on a node's
@@ -2160,6 +2191,7 @@ while [[ -z $blGo ]]; do
                     configureUDPCast
                     installInitScript
                     configureFOGService
+                    suspendManagedStoragePoolExports
                     configureNFS
                     # GH-964 sibling: after every service is configured, so
                     # the port set matches what was actually installed, and
@@ -2171,12 +2203,14 @@ while [[ -z $blGo ]]; do
                     # one offerRevert should name. See FOG_last_good_commit.
                     markInstallCommit
                     writeUpdateFile
+                    configureAutoUpdate
                     linkOptFogDir
                     installUtilities
                     # Forum 18327: before the credentials, which match the
                     # node by its address.
                     updateStorageNodeAddress
                     updateStorageNodeCredentials
+                    configureAdditionalStoragePools
                     # Master only: the scripts FOS runs as root live on the
                     # FOG server, never on a share. The folder is made after
                     # configureHttpd (the web user and the web root exist)
@@ -2187,6 +2221,7 @@ while [[ -z $blGo ]]; do
                     _importFosScripts
                     recordGitUpdateSettings
                     applyNewInstallDefaults
+                    applyNewInstallNodeDefaults
                     # Beside recordGitUpdateSettings because it is the same kind
                     # of write -- a record, not a control -- and this is the
                     # earliest point where both halves it needs are in place: the

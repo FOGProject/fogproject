@@ -63,6 +63,7 @@ if (!defined('FOG_PLUGIN_DIR')) {
 }
 
 require_once $init;
+require_once __DIR__ . '/lib/route-source.php';
 new Initiator();
 
 $failures = [];
@@ -376,7 +377,7 @@ if (class_exists('FOG\Pages\SiteManagement', true)) {
 }
 
 $listJs = $webroot . '/management/js/fog/site/fog.site.list.js';
-$routeSrc = file_get_contents($webroot . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 check(
     'the site list JS exists',
     is_readable($listJs),
