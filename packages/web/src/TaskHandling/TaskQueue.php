@@ -838,69 +838,447 @@ class TaskQueue extends TaskingElement
         );
     }
     /**
-     * Deletes the oldest waiting copies of the image beyond its keep number
-     * while no machine has claimed the archive folder (#3494).
+     * The generation of a copy that an earlier capture left at Image::ASIDE
+     * beside an image that is there (#3494).
      *
-     * Nothing ingests the copies in an unclaimed folder, so a service that
-     * never runs would fill the disk. In a claimed folder the service may be
-     * reading them, so nothing is deleted here. Never fatal: the capture has
-     * landed.
+     * It is the one before the image's own: its capture landed and went on.
+     * But a request that ended before it raised the number left the copy of
+     * the image's own generation. Then the history or a kept copy has the one
+     * before.
      *
-     * @param string $ftppath    The node's ftppath.
-     * @param string $serverDir  The per-server archive folder.
-     * @param string $pendingRel The copy just moved there; never deleted.
-     * @param int    $keep       The image's keep number, above 0.
-     *
-     * @return string What went wrong, for the audit row; '' for nothing
+     * @return int
      */
-    private function _trimWaiting($ftppath, $serverDir, $pendingRel, $keep)
+    private function _asideGeneration()
     {
+        $own = (int)$this->Image->get('generation');
+        if ($own < 1) {
+            return $own;
+        }
         try {
-            if (!\FOG\Util\ImageArchiveStore::remoteUnclaimed(self::$FOGSSH, $ftppath, $serverDir)) {
-                return '';
-            }
-            $archives = new ImageArchiveManager();
-            $waiting = $archives->pendingTrimCandidates(
-                (int)$this->Image->get('id'),
-                (int)$this->StorageNode->get('id'),
-                $keep
-            );
-            foreach ($waiting as $row) {
-                // Only a path in this server's pending folder.
-                if ($row['pendingPath'] === $pendingRel
-                    || !\FOG\Util\ImageArchiveStore::validPending($serverDir, $row['pendingPath'])
-                ) {
-                    continue;
-                }
-                // Broken first, so the service does not archive it now. Then
-                // another name: a delete that stops part way leaves part of a
-                // copy, and what is at the path of the row must always be a
-                // whole one. The service puts a whole one back to pending,
-                // and its sweep deletes what is left at the other name. The
-                // row goes only when the folder is gone.
-                $archives->markBroken($row['id']);
-                $folder = $ftppath . '/' . $row['pendingPath'];
-                $drop = $folder . \FOG\Util\ImageArchiveStore::DROP;
-                if (!self::$FOGSSH->isGone($folder)
-                    && !self::$FOGSSH->sftp_rename($folder, $drop)
-                ) {
-                    throw new \RuntimeException($folder);
-                }
-                if (!self::$FOGSSH->delete($drop)) {
-                    throw new \RuntimeException($drop);
-                }
-                $archives->dropBroken($row['id']);
+            $taken = (new ImageArchiveManager())->hasGeneration((int)$this->Image->get('id'), $own - 1);
+            foreach ($taken ? [] : $this->_keptCopies() ?? [] as $copy) {
+                $taken = $taken || $own - 1 === $copy['generation'];
             }
         } catch (\Throwable $e) {
-            return sprintf(
-                '%s: %s',
-                // Untranslated: the Audit Log shows this text as stored
-                // (ADR 0021).
-                'Image captured; an older waiting copy was not deleted',
-                $e->getMessage()
-            );
+            $taken = true;
+        }
+        return $taken ? $own : $own - 1;
+    }
+    /**
+     * The copies that earlier captures kept beside the image (#3494), the
+     * oldest first. The folder of another image is never one. Neither is a
+     * copy with a higher generation than the image's own: an image that had
+     * this path before left it, and its files go with a delete of the image.
+     *
+     * @param bool $dropped true for those that a delete began on instead
+     *
+     * @throws \Exception when the images cannot be read
+     *
+     * @return array|null each ['path' => the absolute path, 'generation' =>
+     *                    int, 'number' => int]; null when the folder that
+     *                    holds the image cannot be listed
+     */
+    private function _keptCopies($dropped = false)
+    {
+        $rel = trim((string)$this->Image->get('path'), '/');
+        $slash = strrpos($rel, '/');
+        $parent = false === $slash ? '' : substr($rel, 0, $slash + 1);
+        $root = rtrim((string)$this->StorageNode->get('ftppath'), '/') . '/';
+        $names = self::$FOGSSH->listDir(rtrim($root . $parent, '/'));
+        if (null === $names) {
+            return null;
+        }
+        $copies = [];
+        foreach ($names as $name) {
+            $copy = \FOG\Items\Image::keptName((string)$name, substr($rel, strlen($parent)));
+            if (null === $copy || $copy['drop'] !== $dropped
+                || (!$dropped && $copy['generation'] < 0)
+                || $copy['generation'] > (int)$this->Image->get('generation')
+                || $this->_isImageFolder($parent . $name)
+            ) {
+                continue;
+            }
+            $copies[] = [
+                'path' => $root . $parent . $name,
+                'generation' => $copy['generation'],
+                'number' => $copy['number']
+            ];
+        }
+        usort($copies, [self::class, '_byAge']);
+        return $copies;
+    }
+    /**
+     * Whether an image has this folder, or one in it, as its own (#3494).
+     *
+     * @param string $rel the folder, relative to the node's ftppath
+     *
+     * @throws \Exception when the images cannot be read
+     *
+     * @return bool
+     */
+    private function _isImageFolder($rel)
+    {
+        return null !== Image::folderUsedAt(
+            $rel,
+            (int)$this->StorageNode->get('storagegroupID'),
+            (string)$this->StorageNode->get('ip'),
+            (string)$this->StorageNode->get('ftppath'),
+            false
+        );
+    }
+    /**
+     * Orders two copies, the oldest first.
+     *
+     * @param array $a ['generation' => int, 'number' => int]
+     * @param array $b the same
+     *
+     * @return int
+     */
+    private static function _byAge(array $a, array $b)
+    {
+        return [$a['generation'], $a['number']] <=> [$b['generation'], $b['number']];
+    }
+    /**
+     * Gives a replaced copy a name of its own beside the image (#3494):
+     * <image>.movetmp.gen<G>, or the first free .gen<G>.<n>. It never writes
+     * over a name that is there.
+     *
+     * @param string $from       Where the copy is.
+     * @param string $dest       The image folder.
+     * @param int    $generation The generation of the copy.
+     *
+     * @return string the new path; '' when the copy could not be moved
+     */
+    private function _parkCopy($from, $dest, $generation)
+    {
+        $name = $dest . \FOG\Items\Image::ASIDE . '.gen' . (int)$generation;
+        for ($n = 1; $n < 1000; $n++) {
+            $to = 1 === $n ? $name : $name . '.' . $n;
+            if (false === @self::$FOGSSH->sftp_lstat($to)) {
+                return self::$FOGSSH->sftp_rename($from, $to) ? $to : '';
+            }
         }
         return '';
+    }
+    /**
+     * Deletes a replaced copy (#3494). It gets another name first, so what is
+     * at the name of a copy is always whole: a delete can stop part way.
+     *
+     * @param string $path The copy.
+     *
+     * @return string '' when it is gone, else where it is now
+     */
+    private function _dropCopy($path)
+    {
+        $drop = $path . \FOG\Util\ImageArchiveStore::DROP;
+        // What a delete before this one left at that name.
+        self::$FOGSSH->delete($drop);
+        if (!self::$FOGSSH->isGone($path) && !self::$FOGSSH->sftp_rename($path, $drop)) {
+            return $path;
+        }
+        return self::$FOGSSH->delete($drop) ? '' : $drop;
+    }
+    /**
+     * Archives or deletes the replaced copies of the image, after the new
+     * capture has landed.
+     *
+     * The archive tier (#2331): with the image's keep number above 0 (its
+     * own, else IMAGEARCHIVEGENERATIONS; ImageGenerations::keepFor()) a
+     * replaced copy goes to the node's .chunks/fog-<ID>/pending folder, and
+     * the node's FOGImageVerify ingests it later. The generation of the
+     * previous copy is the one BEFORE this capture's increment.
+     *
+     * A copy the archive does not take is not deleted (#3494). It stays beside
+     * the image under a name of its own (_parkCopy()), the run is PARTIAL, and
+     * each later capture tries it again, the oldest first. Only the keep
+     * number deletes one (_trimCopies()).
+     *
+     * With the keep number 0 the previous copy is deleted. Copies that were
+     * kept while the history was on are left alone.
+     *
+     * @param string $dest   The image folder.
+     * @param string $parked Where a copy went that was at Image::ASIDE when
+     *                       this capture began; '' for none.
+     * @param int    $keep   The image's keep number.
+     *
+     * @return string[] What went wrong, for the audit row. Untranslated: the
+     *                  Audit Log shows this text as stored (ADR 0021).
+     */
+    private function _settleCopies($dest, $parked, $keep)
+    {
+        $previous = $dest . \FOG\Items\Image::ASIDE;
+        $texts = [];
+        try {
+            if ($keep < 1) {
+                // The likeliest cause of a failure is ownership: the copy has
+                // the owner of the folder it was, and the storage node's user
+                // cannot empty a folder of root.
+                if ('' !== ($left = $this->_dropCopy($previous))) {
+                    $texts[] = 'Image captured; previous copy needs manual removal: ' . $left;
+                }
+                if ('' !== $parked && '' !== ($left = $this->_dropCopy($parked))) {
+                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $left;
+                }
+                $kept = $this->_keptCopies() ?? [];
+                if ($kept) {
+                    $texts[] = sprintf(
+                        'Image captured; the history of this image is off, and %d older kept copies stay, the first at %s',
+                        count($kept),
+                        $kept[0]['path']
+                    );
+                }
+                return $texts;
+            }
+            foreach ($this->_keptCopies(true) ?? [] as $copy) {
+                if (!self::$FOGSSH->delete($copy['path'])) {
+                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $copy['path'];
+                }
+            }
+            $kept = $this->_keptCopies();
+            if (null === $kept) {
+                $texts[] = 'Image captured; the folder of the image could not be listed, so older kept copies were not looked for: '
+                    . dirname($dest);
+            }
+            $stay = [];
+            $why = '';
+            foreach ($kept ?? [] as $copy) {
+                list($now, $error) = $this->_archiveCopy($copy['path'], $copy['generation']);
+                if ('' === $error) {
+                    continue;
+                }
+                $why = $why ?: sprintf('%s: %s', $now, $error);
+                if ($now === $copy['path']) {
+                    $stay[] = $copy;
+                }
+            }
+            if ('' !== $why) {
+                $texts[] = 'Image captured; older kept copies were not archived. FOG tries again at the next capture. The first is at ' . $why;
+            }
+            $generation = (int)$this->Image->get('generation');
+            list($now, $error) = $this->_archiveCopy($previous, $generation);
+            if ('' !== $error) {
+                if ($now === $previous) {
+                    $now = $this->_parkCopy($previous, $dest, $generation) ?: $previous;
+                }
+                // First: the audit row cuts a long text.
+                array_unshift(
+                    $texts,
+                    sprintf(
+                        'Image captured; the previous copy was not archived and is kept at %s: %s. FOG tries again at the next capture',
+                        $now,
+                        $error
+                    )
+                );
+            }
+            // An empty previous copy is gone and does not count.
+            return array_merge($texts, $this->_trimCopies($stay, '' === $now ? $keep : $keep - 1));
+        } catch (\Throwable $e) {
+            $texts[] = sprintf(
+                'Image captured; the replaced copies beside %s were not all handled, and nothing more was deleted: %s',
+                $dest,
+                $e->getMessage()
+            );
+            return $texts;
+        }
+    }
+    /**
+     * Hands one replaced copy to the archive: a rename into the pending
+     * folder on the same filesystem, so it takes no time, and one pending row.
+     * A folder or a row that is there for the generation is never written over.
+     *
+     * @param string $from       Where the copy is.
+     * @param int    $generation The generation of the copy.
+     *
+     * @return array [string where the copy is now, string why it was not
+     *               archived; '' when it was, or when it held nothing]
+     */
+    private function _archiveCopy($from, $generation)
+    {
+        // An empty folder is no copy. This works on an empty folder only.
+        if (@self::$FOGSSH->sftp_rmdir($from)) {
+            return ['', ''];
+        }
+        $archived = false;
+        // Everything the archive writes lives in one folder per FOG
+        // server: .chunks/fog-<ID>, <ID> from FOG_UUID. The node
+        // machine's id comes over the SFTP session this task already
+        // holds (no remote command), and the owner file, which only the
+        // node service writes, must not name another machine. Two FOG
+        // servers cloned from one database share a FOG_UUID, so a
+        // folder one node machine's service sweeps is the only one that
+        // stays safe: the other server keeps its copy out of it.
+        $ftppath = (string)$this->StorageNode->get('ftppath');
+        $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+        $machineId = '' === $serverDir ? '' : \FOG\Util\ImageArchiveStore::remoteMachineId(self::$FOGSSH);
+        // A folder no machine has claimed yet is free (#3494): the copy
+        // waits in it until the node service claims it and ingests it.
+        $claimError = function () use ($ftppath, $serverDir, $machineId): string {
+            $claim = \FOG\Util\ImageArchiveStore::remoteClaimedBy(
+                self::$FOGSSH,
+                $ftppath,
+                $serverDir,
+                $machineId
+            );
+            return null === $claim
+                ? ''
+                : sprintf('archive folder claimed by another FOG server (%s)', $claim);
+        };
+        // An image path can be stored as '/img' or 'a//img'. The service
+        // reads a pending path only without empty parts (#3494). The
+        // image ID tells this image's copies from those of another one
+        // that had the same path before.
+        $pendingRel = sprintf(
+            '.chunks/%s/pending/%s.img%d.gen%d',
+            $serverDir,
+            implode('/', array_diff(explode('/', (string)$this->Image->get('path')), [''])),
+            (int)$this->Image->get('id'),
+            $generation
+        );
+        $pendingAbs = sprintf(
+            '%s/%s',
+            $ftppath,
+            $pendingRel
+        );
+        if ('' === $serverDir) {
+            $error = 'the FOG_UUID setting gives no archive folder name';
+        } elseif ('' === $machineId) {
+            $error = 'the storage node machine id could not be read';
+        } elseif ('' !== ($error = $claimError())) {
+            // Another machine sweeps the folder and would delete a copy
+            // it does not know. $error says whose folder it is.
+        } elseif (mb_strlen($pendingRel, 'UTF-8') > \FOG\Items\ImageArchive::PENDING_PATH_LENGTH) {
+            // The row would hold a cut path, and nothing would find it.
+            $error = 'the image path is too long for the history';
+        } elseif (self::$FOGSSH->exists($pendingAbs)) {
+            $error = 'a pending folder for this generation exists';
+        } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
+            && !self::$FOGSSH->sftp_mkdir(dirname($pendingAbs), 0775, true)
+        ) {
+            $error = 'the pending folder could not be created';
+        } elseif (!self::$FOGSSH->sftp_rename($from, $pendingAbs)) {
+            $error = 'the previous copy could not be moved';
+        } else {
+            // Looked at again after the move: another machine can claim
+            // a free folder between the first look and the move.
+            $error = $claimError();
+            // save() returns false on some failures instead of
+            // throwing, so both are checked. A plain insert: a generation
+            // number can come back (an imported or restored database), and
+            // an upsert would turn the entry of the archived copy back to
+            // pending (#3494).
+            try {
+                $archived = '' === $error && false !== (new ImageArchive())
+                    ->plainInsert()
+                    ->set('imageID', (int)$this->Image->get('id'))
+                    ->set('generation', $generation)
+                    ->set('nodeID', (int)$this->StorageNode->get('id'))
+                    ->set('state', 'pending')
+                    ->set('pendingPath', $pendingRel)
+                    ->set('created', self::niceDate()->format('Y-m-d H:i:s'))
+                    ->save();
+                if (!$archived && '' === $error) {
+                    $error = 'the archive row was not saved';
+                }
+            } catch (\FOG\Exception\DuplicateKey $e) {
+                $error = 'the history already has this generation';
+            } catch (\Throwable $e) {
+                // An exception with no message must still record a PARTIAL.
+                $error = $e->getMessage() ?: 'the archive row was not saved';
+            }
+            // A folder with no row is never ingested; the service only
+            // keeps it and logs it. Put it back, with one retry. When
+            // it cannot be put back, the pending path is where it is.
+            if (!$archived
+                && !self::$FOGSSH->sftp_rename($pendingAbs, $from)
+                && !self::$FOGSSH->sftp_rename($pendingAbs, $from)
+            ) {
+                $from = $pendingAbs;
+            }
+        }
+        return [$archived ? $pendingAbs : $from, $error];
+    }
+    /**
+     * Deletes the oldest copies of the image beyond its keep number (#3494).
+     *
+     * The copies that wait for the service and those kept beside the image
+     * count together, so a copy the archive could not take never lowers the
+     * number. A waiting one is deleted only while no machine has claimed the
+     * archive folder: nothing ingests it there, so a service that never runs
+     * would fill the disk. In a claimed folder the service may be reading it.
+     *
+     * @param array $stay What _keptCopies() gave and is still there.
+     * @param int   $keep How many copies stay, without the one that this
+     *                    capture replaced.
+     *
+     * @return string[] What went wrong, for the audit row
+     */
+    private function _trimCopies(array $stay, $keep)
+    {
+        $ftppath = (string)$this->StorageNode->get('ftppath');
+        $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+        $free = function () use ($ftppath, $serverDir): bool {
+            return '' !== $serverDir
+                && \FOG\Util\ImageArchiveStore::remoteUnclaimed(self::$FOGSSH, $ftppath, $serverDir);
+        };
+        $archives = new ImageArchiveManager();
+        $copies = $stay;
+        foreach (
+            $archives->waitingCopies(
+                (int)$this->Image->get('id'),
+                (int)$this->StorageNode->get('id')
+            ) as $row
+        ) {
+            // Only a path in this server's pending folder, and not the copy
+            // that this capture replaced: the caller counted that one.
+            if ($row['generation'] === (int)$this->Image->get('generation')
+                || !\FOG\Util\ImageArchiveStore::validPending($serverDir, $row['pendingPath'])
+            ) {
+                continue;
+            }
+            $row['number'] = 0;
+            $row['path'] = $ftppath . '/' . $row['pendingPath'];
+            // The row of a copy that is gone counts for nothing. A delete
+            // that did not end left the rest at the other name.
+            if ($row['broken'] && self::$FOGSSH->isGone($row['path'])) {
+                $drop = $row['path'] . \FOG\Util\ImageArchiveStore::DROP;
+                if (!self::$FOGSSH->isGone($drop) && $free() && self::$FOGSSH->delete($drop)) {
+                    $archives->dropBroken($row['id']);
+                }
+                continue;
+            }
+            $copies[] = $row;
+        }
+        usort($copies, [self::class, '_byAge']);
+        $texts = [];
+        foreach (array_slice($copies, 0, max(0, count($copies) - $keep)) as $copy) {
+            if (!isset($copy['id'])) {
+                $left = $this->_dropCopy($copy['path']);
+                if ('' !== $left) {
+                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $left;
+                }
+                continue;
+            }
+            // Looked at for each copy: the service can claim the folder now.
+            if (!$free()) {
+                continue;
+            }
+            // Broken first, so the service does not archive it now. The row
+            // goes only when the folder is gone. The service puts a whole
+            // copy back to pending, and its sweep deletes what is left at the
+            // other name.
+            $archives->markBroken($copy['id']);
+            if (!$free()) {
+                $archives->putBack($copy['id']);
+                continue;
+            }
+            $left = $this->_dropCopy($copy['path']);
+            if ('' !== $left) {
+                $texts[] = 'Image captured; an older waiting copy was not deleted: ' . $left;
+                continue;
+            }
+            $archives->dropBroken($copy['id']);
+        }
+        return $texts;
     }
     /**
      * Function moves the images from dev into root when upload
@@ -1022,12 +1400,13 @@ class TaskQueue extends TaskingElement
         // rename below fails we can put it back, rather than having destroyed
         // the previous image for a capture that never landed.
         //
-        // The copy of an earlier capture can still be at $backup (#3494). It
-        // steps aside to $old and is deleted only after this capture landed.
-        // So a retry, or a crash between two steps, never costs a copy that
-        // no landed capture replaced.
+        // The copy of an earlier capture can still be at $backup (#3494): the
+        // request ended early, or a delete failed. It gets a name of its own
+        // ($parked), and nothing is deleted before this capture landed. So a
+        // retry, or a crash between two steps, never costs a copy that no
+        // landed capture replaced.
         $backup = $dest . \FOG\Items\Image::ASIDE;
-        $old = $dest . \FOG\Items\Image::ASIDE_OLD;
+        $parked = '';
         $notAside = sprintf(
             '%s: %s',
             _('Unable to move the existing image aside'),
@@ -1049,43 +1428,45 @@ class TaskQueue extends TaskingElement
         // A lookup that failed reads as "not there". That is safe: a rename
         // onto a folder that is there fails.
         $hasBackup = false !== @self::$FOGSSH->sftp_lstat($backup);
-        $hasOld = false !== @self::$FOGSSH->sftp_lstat($old);
+        // With no image at $dest, a copy at $backup is the image that a
+        // checkout moved aside before it stopped. It is the previous copy.
+        $moved = $hasDestination || $hasBackup;
+        $keep = $moved ? \FOG\Util\ImageGenerations::keepFor($this->Image) : 0;
         if ($hasDestination) {
             if ($hasBackup) {
-                // All three are there only when an earlier capture landed and
-                // stopped before it deleted $old, so $old is due already.
-                if ($hasOld && !self::$FOGSSH->delete($old)) {
+                // With the history off that copy goes when this one has
+                // landed. When the delete of the one before it cannot end,
+                // stop here: else each capture would leave one more.
+                $drop = $backup . \FOG\Util\ImageArchiveStore::DROP;
+                if ($keep < 1 && !self::$FOGSSH->delete($drop)) {
                     self::$FOGSSH->disconnect();
                     throw new \Exception(
                         sprintf(
                             '%s: %s',
                             _('Unable to delete an older kept copy of the image'),
-                            $old
+                            $drop
                         )
                     );
                 }
-                if (!self::$FOGSSH->sftp_rename($backup, $old)) {
+                $parked = $this->_parkCopy($backup, $dest, $this->_asideGeneration());
+                if ('' === $parked) {
                     self::$FOGSSH->disconnect();
                     throw new \Exception($notAside);
                 }
-                $hasOld = true;
             }
             if (!self::$FOGSSH->sftp_rename($dest, $backup)) {
-                if ($hasOld) {
-                    self::$FOGSSH->sftp_rename($old, $backup);
+                if ('' !== $parked) {
+                    self::$FOGSSH->sftp_rename($parked, $backup);
                 }
                 self::$FOGSSH->disconnect();
                 throw new \Exception($notAside);
             }
         }
-        // With no image at $dest, a copy at $backup is the image that a
-        // checkout moved aside before it stopped. It is the previous copy.
-        $moved = $hasDestination || $hasBackup;
         if (!self::$FOGSSH->sftp_rename($src, $dest)) {
             // Only what this run moved goes back: a copy that was at $backup
             // with no image beside it does not become the live image.
-            if ($hasDestination && self::$FOGSSH->sftp_rename($backup, $dest) && $hasOld) {
-                self::$FOGSSH->sftp_rename($old, $backup);
+            if ($hasDestination && self::$FOGSSH->sftp_rename($backup, $dest) && '' !== $parked) {
+                self::$FOGSSH->sftp_rename($parked, $backup);
             }
             self::$FOGSSH->disconnect();
             throw new \Exception($notLanded);
@@ -1114,181 +1495,11 @@ class TaskQueue extends TaskingElement
                 }
             }
         }
-        // The archive tier (#2331): with the image's keep number above 0 (its
-        // own, else IMAGEARCHIVEGENERATIONS; ImageGenerations::keepFor()) the
-        // replaced generation is handed to the node's
-        // .chunks/fog-<ID>/pending folder
-        // instead of being deleted, and the node's FOGImageVerify ingests it
-        // later. Only a rename on the same filesystem, so the capture task
-        // ends as fast as it does today. The generation is the one BEFORE
-        // this capture's increment below: it names the copy that was just
-        // replaced. With the setting absent or 0 nothing here runs, and the
-        // delete below is today's behavior.
-        //
-        // Never fatal, for the reason of the delete below: the capture has
-        // landed. With history on, no failure here deletes the previous copy
-        // (#3494): it stays where it is, and the run is PARTIAL with the path
-        // and the reason. The next capture of this image deletes that copy
-        // once it has landed itself, so one such copy stays there per image.
-        // A folder that is already pending for this image and generation is
-        // never overwritten, and neither is its row.
-        // $leftover is where the previous copy is NOW: the .movetmp path, or
-        // the pending path when a failed archive could not put it back.
-        $archived = false;
-        $archiveError = '';
-        $leftover = $backup;
-        $keep = $moved ? \FOG\Util\ImageGenerations::keepFor($this->Image) : 0;
-        if ($keep > 0) {
-            $archiveGen = (int)$this->Image->get('generation');
-            // Everything the archive writes lives in one folder per FOG
-            // server: .chunks/fog-<ID>, <ID> from FOG_UUID. The node
-            // machine's id comes over the SFTP session this task already
-            // holds (no remote command), and the owner file, which only the
-            // node service writes, must not name another machine. Two FOG
-            // servers cloned from one database share a FOG_UUID, so a
-            // folder one node machine's service sweeps is the only one that
-            // stays safe: the other server keeps its copy out of it.
-            $ftppath = (string)$this->StorageNode->get('ftppath');
-            $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
-            $machineId = '' === $serverDir ? '' : \FOG\Util\ImageArchiveStore::remoteMachineId(self::$FOGSSH);
-            // A folder no machine has claimed yet is free (#3494): the copy
-            // waits in it until the node service claims it and ingests it.
-            $claimError = function () use ($ftppath, $serverDir, $machineId): string {
-                $claim = \FOG\Util\ImageArchiveStore::remoteClaimedBy(
-                    self::$FOGSSH,
-                    $ftppath,
-                    $serverDir,
-                    $machineId
-                );
-                return null === $claim
-                    ? ''
-                    : sprintf('archive folder claimed by another FOG server (%s)', $claim);
-            };
-            // An image path can be stored as '/img' or 'a//img'. The service
-            // reads a pending path only without empty parts (#3494). The
-            // image ID tells this image's copies from those of another one
-            // that had the same path before.
-            $pendingRel = sprintf(
-                '.chunks/%s/pending/%s.img%d.gen%d',
-                $serverDir,
-                implode('/', array_diff(explode('/', (string)$this->Image->get('path')), [''])),
-                (int)$this->Image->get('id'),
-                $archiveGen
-            );
-            $pendingAbs = sprintf(
-                '%s/%s',
-                $ftppath,
-                $pendingRel
-            );
-            if ('' === $serverDir) {
-                $archiveError = 'the FOG_UUID setting gives no archive folder name';
-            } elseif ('' === $machineId) {
-                $archiveError = 'the storage node machine id could not be read';
-            } elseif ('' !== ($archiveError = $claimError())) {
-                // Another machine sweeps the folder and would delete a copy
-                // it does not know. $archiveError says whose folder it is.
-            } elseif (mb_strlen($pendingRel, 'UTF-8') > \FOG\Items\ImageArchive::PENDING_PATH_LENGTH) {
-                // The row would hold a cut path, and nothing would find it.
-                $archiveError = 'the image path is too long for the history';
-            } elseif (self::$FOGSSH->exists($pendingAbs)) {
-                $archiveError = 'a pending folder for this generation exists';
-            } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
-                && !self::$FOGSSH->sftp_mkdir(dirname($pendingAbs), 0775, true)
-            ) {
-                $archiveError = 'the pending folder could not be created';
-            } elseif (!self::$FOGSSH->sftp_rename($backup, $pendingAbs)) {
-                $archiveError = 'the previous copy could not be moved';
-            } else {
-                // Looked at again after the move: another machine can claim
-                // a free folder between the first look and the move.
-                $archiveError = $claimError();
-                // save() returns false on some failures instead of
-                // throwing, so both are checked. A plain insert: a generation
-                // number can come back (an imported or restored database), and
-                // an upsert would turn the entry of the archived copy back to
-                // pending (#3494).
-                try {
-                    $archived = '' === $archiveError && false !== (new ImageArchive())
-                        ->plainInsert()
-                        ->set('imageID', (int)$this->Image->get('id'))
-                        ->set('generation', $archiveGen)
-                        ->set('nodeID', (int)$this->StorageNode->get('id'))
-                        ->set('state', 'pending')
-                        ->set('pendingPath', $pendingRel)
-                        ->set('created', self::niceDate()->format('Y-m-d H:i:s'))
-                        ->save();
-                    if (!$archived && '' === $archiveError) {
-                        $archiveError = 'the archive row was not saved';
-                    }
-                } catch (\FOG\Exception\DuplicateKey $e) {
-                    $archiveError = 'the history already has this generation';
-                } catch (\Throwable $e) {
-                    // An exception with no message must still record a PARTIAL.
-                    $archiveError = $e->getMessage() ?: 'the archive row was not saved';
-                }
-                // A folder with no row is never ingested; the service only
-                // keeps it and logs it. Put it back, with one retry. When
-                // it cannot be put back, the pending path is where it is.
-                if (!$archived
-                    && !self::$FOGSSH->sftp_rename($pendingAbs, $backup)
-                    && !self::$FOGSSH->sftp_rename($pendingAbs, $backup)
-                ) {
-                    $leftover = $pendingAbs;
-                }
-            }
-            if ($archived) {
-                $trimError = $this->_trimWaiting($ftppath, $serverDir, $pendingRel, $keep);
-                if ('' !== $trimError) {
-                    array_unshift($partial, $trimError);
-                }
-            }
-        }
-        if ($moved && !$archived) {
-            if ('' !== $archiveError) {
-                // Untranslated, as below.
-                array_unshift(
-                    $partial,
-                    sprintf(
-                        'Image captured; the previous copy was not archived and is kept at %s: %s',
-                        $leftover,
-                        $archiveError
-                    )
-                );
-            } elseif (!self::$FOGSSH->delete($backup)) {
-                // Deliberately NOT fatal. By this line the rename above has
-                // already put the captured image at its final path -- the
-                // capture succeeded, and all that is left is removing the
-                // previous copy. Failing the task for that trades a stale
-                // directory (disk, which an admin can reclaim) for a task
-                // stuck short of Complete after a good capture (an hour of
-                // imaging, which nobody can reclaim).
-                //
-                // It is not silent either: the run is marked PARTIAL, so the
-                // audit trail names the leftover and says the capture itself
-                // was fine. The likeliest cause is ownership -- .movetmp
-                // inherits the permissions of whatever it was renamed from,
-                // and a root-owned directory cannot be emptied by the storage
-                // node's user.
-                array_unshift(
-                    $partial,
-                    sprintf(
-                        '%s: %s',
-                        // Untranslated: the Audit Log shows this text as
-                        // stored (ADR 0021).
-                        'Image captured; previous copy needs manual removal',
-                        $backup
-                    )
-                );
-            }
-        }
-        // The capture has landed, so the copy before the previous one goes.
-        if ($hasOld && !self::$FOGSSH->delete($old)) {
-            // Untranslated, as above.
-            $partial[] = sprintf(
-                '%s: %s',
-                'Image captured; an older kept copy needs manual removal',
-                $old
-            );
+        // The replaced copies: this one, and any that an earlier capture kept.
+        // Never fatal: the capture has landed, so a throw here would trade a
+        // folder on the disk for a task that never ends.
+        if ($moved) {
+            $partial = array_merge($this->_settleCopies($dest, $parked, $keep), $partial);
         }
         if ($partial) {
             Audit::markOutcome(Audit::PARTIAL, implode('; ', $partial));

@@ -256,38 +256,51 @@ class ImageArchiveManager extends FOGManagerController
         );
     }
     /**
-     * The waiting copies of an image on one node beyond the newest $keep
-     * (#3494): the unprotected `pending` rows. The capture deletes them while
-     * no machine has claimed the archive folder, so a service that never
-     * runs cannot fill the disk.
+     * The unprotected waiting copies of an image on one node, the newest
+     * first (#3494): the `pending` rows, and the `broken` ones that still name
+     * a pending folder. The capture counts them against the keep number.
      *
      * @param int $imageID The image.
      * @param int $nodeID  The node.
-     * @param int $keep    How many unprotected waiting copies to keep.
      *
-     * @return array each ['id' => int, 'pendingPath' => string]; none when
-     *               $keep is below 1
+     * @return array each ['id' => int, 'generation' => int, 'broken' => bool,
+     *               'pendingPath' => string]
      */
-    public function pendingTrimCandidates($imageID, $nodeID, $keep)
+    public function waitingCopies($imageID, $nodeID)
     {
-        if ((int)$keep < 1) {
-            return [];
-        }
         $st = self::$DB->link()->prepare(
-            "SELECT `iaID`, `iaPendingPath` FROM `imageArchive`"
+            "SELECT `iaID`, `iaGeneration`, `iaState`, `iaPendingPath` FROM `imageArchive`"
             . " WHERE `iaImageID` = ? AND `iaNodeID` = ?"
-            . " AND `iaState` = 'pending' AND `iaProtected` = 0"
-            . " ORDER BY `iaGeneration` DESC"
+            . " AND `iaState` IN ('pending', 'broken') AND `iaPendingPath` <> ''"
+            . " AND `iaProtected` = 0 ORDER BY `iaGeneration` DESC"
         );
         $st->execute([(int)$imageID, (int)$nodeID]);
         $rows = [];
-        foreach (array_slice($st->fetchAll(\PDO::FETCH_ASSOC), (int)$keep) as $row) {
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $rows[] = [
                 'id' => (int)$row['iaID'],
+                'generation' => (int)$row['iaGeneration'],
+                'broken' => 'broken' === $row['iaState'],
                 'pendingPath' => (string)$row['iaPendingPath']
             ];
         }
         return $rows;
+    }
+    /**
+     * Whether the history has a row of a generation, in any state (#3494).
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The generation.
+     *
+     * @return bool
+     */
+    public function hasGeneration($imageID, $generation)
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT COUNT(*) FROM `imageArchive` WHERE `iaImageID` = ? AND `iaGeneration` = ?'
+        );
+        $st->execute([(int)$imageID, (int)$generation]);
+        return (int)$st->fetchColumn() > 0;
     }
     /**
      * Deletes the row of a waiting copy. The caller marked it broken, then

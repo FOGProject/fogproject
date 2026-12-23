@@ -15,7 +15,9 @@
  *  - (f) a row that is removed or canceled while the pass works on an earlier
  *    one is left alone, and the pass goes on with the next row (#3489);
  *  - (g) a row removed or canceled during its own delete does not go back to
- *    the queue.
+ *    the queue;
+ *  - (h) a dropped session keeps the row queued;
+ *  - (i) the copies that captures kept beside the image go with it (#3494).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -59,6 +61,13 @@ class FdrSsh
     }
     // The session of a host in $dropped is lost after the connect.
     public $dropped = [];
+    // What the folder of the images holds, by host.
+    public $names = [];
+    public $noList = [];
+    public function listDir($path)
+    {
+        return in_array($this->host, array_merge($this->noList, $this->dropped), true) ? null : $this->names[$this->host] ?? [];
+    }
     public function isGone($path)
     {
         return in_array($this->host, $this->absent, true);
@@ -280,5 +289,55 @@ $t->check('(h) the node keeps its hash rows', [1] === fdrNodes($pdo));
 $t->check('(h) the log says it cannot tell, with the path', false !== strpos($text, 'Cannot tell whether the path is gone: /images/img1'));
 $t->check('(h) the log does not say there is nothing to do', false === strpos($text, 'Nothing to do'));
 $ssh->dropped = [];
+
+// (i) the copies that captures kept beside the image go with it, and nothing
+// else that is in that folder (#3494).
+fdrSeed($pdo);
+$copies = [
+    'img1.movetmp', 'img1.movetmp.drop', 'img1.movetmp.gen0', 'img1.movetmp.gen12', 'img1.movetmp.gen12.2', 'img1.movetmp.gen3.drop'
+];
+$others = [
+    'img1', 'img10', 'img10.movetmp.gen1', 'ximg1.movetmp.gen1', 'img1.movetmp.gen', 'img1.movetmp.gen1x', 'img1.movetmp.gen1.2.3',
+    'img1.movetmp.old', 'img1.movetmp.general', 'img1.movetmpgen1', 'img1.bak', "img1.movetmp.gen1\n"
+];
+$ssh->names = ['10.9.0.1' => array_merge($others, $copies)];
+fdrRun($ssh, $log);
+$want = array_map(function ($name) {
+    return '10.9.0.1 /images/' . $name;
+}, array_merge(['img1'], $copies));
+$got = preg_grep('/^10\.9\.0\.1 /', $ssh->deleted);
+sort($want);
+sort($got);
+$t->check('(i) exactly the copies of the image are deleted with it (' . json_encode($got) . ')', $want === $got && '4' === fdrState($pdo));
+// An image has the name of a copy as its own path.
+fdrSeed($pdo);
+$pdo->exec("SET SESSION sql_mode = ''");
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (8, 'odd', 'img1.movetmp.gen0')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (8, 1, 1)');
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.gen0', 'img1.movetmp.gen1']];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(i) the folder of an image with such a path stays, and the log names it',
+    in_array('10.9.0.1 /images/img1.movetmp.gen1', $ssh->deleted, true)
+        && !in_array('10.9.0.1 /images/img1.movetmp.gen0', $ssh->deleted, true)
+        && false !== strpos($text, 'img1.movetmp.gen0 on n1: image odd (id 8) still uses it.')
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 8');
+// The image folder is gone already, and its copies are not.
+fdrSeed($pdo);
+$ssh->absent = ['10.9.0.1'];
+fdrRun($ssh, $log);
+$t->check('(i) the image folder is gone: its copies still go', in_array('10.9.0.1 /images/img1.movetmp.gen1', $ssh->deleted, true));
+$ssh->absent = [];
+// The folder cannot be listed: that is no answer.
+fdrSeed($pdo);
+$ssh->noList = ['10.9.0.1'];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(i) the folder cannot be listed: the row stays queued, and the log says so',
+    '1' === fdrState($pdo) && false !== strpos($text, 'Cannot list /images on n1')
+);
+$ssh->noList = [];
+$ssh->names = [];
 
 $t->finish();

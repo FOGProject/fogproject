@@ -1757,7 +1757,10 @@ eval(
     . "    public static \$outcomes = [];\n"
     . "    public static function markOutcome(\$o, \$d = '') { self::\$outcomes[] = [\$o, \$d]; }\n"
     . "}\n"
-    . "class Image { public static function parseSectorSize(\$dump) { return 0; } }\n"
+    . "class Image {\n"
+    . "    public static function parseSectorSize(\$dump) { return 0; }\n"
+    . "    public static function folderUsedAt(\$f, \$g, \$ip, \$root, \$kept = true) { return null; }\n"
+    . "}\n"
     . "class ImageManifestFileManager { public function purgeOlder(\$i, \$g) { } }\n"
     . "class ImageSource { public static function landed(\$i, \$g) { return true; } }\n"
     . "class ImageVerificationManager { public function markDue(\$i, \$n) { } }\n"
@@ -1793,6 +1796,10 @@ eval(
     . "    public function exists(\$p) { clearstatcache(); return file_exists(\$p); }\n"
     . "    public function isGone(\$p) { return false === \$this->sftp_lstat(\$p); }\n"
     . "    public function sftp_lstat(\$p) { clearstatcache(); return @lstat(\$p); }\n"
+    . "    public function sftp_rmdir(\$p) { return @rmdir(\$p); }\n"
+    . "    public function listDir(\$p) {\n"
+    . "        \$n = @scandir(\$p); return false === \$n ? null : array_values(array_diff(\$n, ['.', '..']));\n"
+    . "    }\n"
     . "    public function sftp_mkdir(\$p, \$m = 0777, \$r = false) { return @mkdir(\$p, \$m, \$r); }\n"
     // $die: the request ends there, in the bound: before the rename to the
     // name that is deleted, after it, or after the delete.
@@ -1810,7 +1817,9 @@ eval(
     . "    public static \$stop = false;\n"
     . "    public function delete(\$p) {\n"
     . "        if (self::\$stop && is_file(\$p . '/d1.mbr')) { unlink(\$p . '/d1p1.img'); return false; }\n"
-    . "        \\aivRmTree(\$p); self::dies('deleted', \$p); return !\$this->exists(\$p);\n"
+    . "        \$was = \$this->exists(\$p); \\aivRmTree(\$p);\n"
+    . "        if (\$was) { self::dies('deleted', \$p); }\n"
+    . "        return !\$this->exists(\$p);\n"
     . "    }\n"
     . "}\n"
     . "class Q {\n"
@@ -1821,7 +1830,15 @@ eval(
     . "    public static function requestParam(\$k) { return 'aa:bb:cc:dd:ee:ff'; }\n"
     . "    public static function niceDate() { return new \\DateTime('2030-01-01 10:00:00'); }\n"
     . \FogTestHarness::liftMethod($queueSrc, '_moveUpload') . "\n"
-    . \FogTestHarness::liftMethod($queueSrc, '_trimWaiting') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_asideGeneration') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_keptCopies') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_isImageFolder') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_byAge') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_parkCopy') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_dropCopy') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_settleCopies') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_archiveCopy') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_trimCopies') . "\n"
     . "    public function run() { \$this->_moveUpload(); }\n"
     . "}\n"
 );
@@ -2010,6 +2027,102 @@ $t->check(
     ['lab'] === aivPending($part) && [] === array_diff(scandir($part . '/.chunks/fog-aivA/pending/lab'), ['.', '..'])
 );
 $pdo->exec('DELETE FROM `images` WHERE `imageID` = 65');
+
+// ---------------------------------------------------------------------------
+// Two captures in a row that the archive refuses: both replaced copies stay
+// beside the image, and the capture after them archives each one.
+// ---------------------------------------------------------------------------
+$retry = $work . '/retry';
+mkdir($retry);
+aivImage($pdo, 94, 'img94');
+aivGlobalKeep(5);
+putFiles($retry . '/img94', $whole(1));
+putFiles($retry . '/.chunks/fog-aivA', ['owner' => "aivA other-machine other-host\n"]);
+$first = aivCapture($retry, 94, 94, 1, 5, $whole(2));
+$second = aivCapture($retry, 94, 94, 2, 5, $whole(3));
+$t->check(
+    'the archive refuses two captures in a row: both copies are whole beside the image, and each PARTIAL names the newest',
+    'copy 1' === @file_get_contents($retry . '/img94.movetmp.gen1/d1p1.img')
+        && 'copy 2' === @file_get_contents($retry . '/img94.movetmp.gen2/d1p1.img')
+        && 'copy 3' === file_get_contents($retry . '/img94/d1p1.img') && [] === aivStates($pdo, 94)
+        && false !== strpos($first[0][1] ?? '', $retry . '/img94.movetmp.gen1: ')
+        && false !== strpos($second[0][1] ?? '', $retry . '/img94.movetmp.gen2: ')
+);
+file_put_contents($retry . '/.chunks/fog-aivA/owner', $ours);
+$third = aivCapture($retry, 94, 94, 3, 5, $whole(4));
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 94, 'ftppath' => $retry, 'name' => 'n94']];
+$svc = new \FOGTestArchive\Svc();
+for ($i = 0; $i < 6; $i++) {
+    aivCycle($svc);
+}
+$t->check(
+    'the archive takes copies again: all three go in with their own generation, and each rebuilds to its files',
+    [] === $third && [1 => 'archived', 2 => 'archived', 3 => 'archived'] === aivStates($pdo, 94)
+        && [] === glob($retry . '/img94.movetmp*') && rebuildsWhole($retry, 94, 1, $whole(1))
+        && rebuildsWhole($retry, 94, 2, $whole(2)) && rebuildsWhole($retry, 94, 3, $whole(3))
+);
+
+// ---------------------------------------------------------------------------
+// A copy that cannot be read whole is never recorded as archived (#3494).
+// ---------------------------------------------------------------------------
+$odd = $work . '/odd';
+putFiles($odd . '/.chunks/fog-aivA', ['owner' => $ours]);
+$oddCases = [
+    'a file that cannot be looked at' => function (string $dir) {
+        // Listed, but not searchable: opendir() works and lstat() fails.
+        putFiles($dir . '/sub', ['d1p2.img' => 'x']);
+        chmod($dir . '/sub', 0444);
+    },
+    'a pipe' => function (string $dir) {
+        posix_mkfifo($dir . '/pipe', 0644);
+    },
+    'no file' => function (string $dir) {
+        unlink($dir . '/d1p1.img');
+    }
+];
+$n = 0;
+foreach ($oddCases as $what => $break) {
+    $n++;
+    $rel = '.chunks/fog-aivA/pending/img95.img95.gen' . $n;
+    putFiles($odd . '/' . $rel, ['d1p1.img' => 'copy']);
+    $break($odd . '/' . $rel);
+    if (1 === $n && 0 === posix_geteuid()) {
+        continue;
+    }
+    list($rc, $err) = aivRun($script, [$classFile, $odd, 'archive-ingest', 'fog-aivA', 'aivA', $rel, '95', (string)$n]);
+    @chmod($odd . '/' . $rel . '/sub', 0755);
+    $t->check(
+        "a waiting copy with $what: the ingest fails, there is no .done, and the copy stays",
+        0 !== $rc && !file_exists($odd . '/.chunks/fog-aivA/archive/95/' . $n) && is_dir($odd . '/' . $rel)
+    );
+}
+// The storage goes away while the copy is read: another folder is at its path
+// when the .done is due. array_keys() in the class's namespace is the step
+// between the last file and the .done.
+file_put_contents(
+    $work . '/swap.php',
+    '<?php namespace FOG\Util;'
+    . 'function array_keys($a) { global $swap; if ($swap && is_dir($swap[1])) {'
+    . ' $s = $swap; $swap = null; \rename($s[0], $s[0] . ".away"); \mkdir($s[0]); } return \array_keys($a); }'
+    . 'require $argv[1]; require dirname($argv[1]) . "/ImageArchiveStore.php";'
+    . '$swap = [$argv[2] . "/" . $argv[3], $argv[2] . "/.chunks/fog-aivA/archive/95/9"];'
+    . '$ok = (new ImageArchiveStore($argv[2], "fog-aivA"))->ingest($argv[3], 95, 9);'
+    . 'echo $ok ? "done" : "failed", null === $swap ? "" : " step not met";'
+);
+$rel = '.chunks/fog-aivA/pending/img95.img95.gen9';
+putFiles($odd . '/' . $rel, ['d1p1.img' => 'copy 9']);
+$got = (string)shell_exec(
+    escapeshellarg(PHP_BINARY) . ' ' . implode(' ', array_map('escapeshellarg', [$work . '/swap.php', $classFile, $odd, $rel])) . ' 2>/dev/null'
+);
+$t->check(
+    "another folder is at the path of the copy when the .done is due: no .done is written (got $got)",
+    'failed' === substr($got, -6) && !file_exists($odd . '/.chunks/fog-aivA/archive/95/9')
+        && is_file($odd . '/' . $rel . '.away/d1p1.img')
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 94');
+$pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 94');
+aivGlobalKeep(2);
+
 // The request of the capture ends inside the bound. A copy that still has its
 // own name is whole: it is archived. After the rename it is never archived.
 foreach (['rename' => 'archived', 'renamed' => 'broken', 'deleted' => 'broken'] as $at => $want) {
@@ -2087,6 +2200,13 @@ $t->check(
     [1 => 'archived'] === aivStates($pdo, 93) && is_dir($boot . '/.chunks/fog-aivA/archive/93/1')
         && 1 === count(preg_grep('/waiting copy of generation 1 of image ID 93 .* is there again/', \FOGTestArchive\Svc::$log))
 );
+// The copy was archived, the folder is gone, and the row was marked broken.
+$pdo->prepare("UPDATE `imageArchive` SET `iaState` = 'broken', `iaPendingPath` = ? WHERE `iaImageID` = 93")->execute([$bootRel]);
+aivCycle(new \FOGTestArchive\Svc());
+$t->check('a broken row whose .done is there: archived', [1 => 'archived'] === aivStates($pdo, 93));
+$pdo->exec("UPDATE `imageArchive` SET `iaState` = 'broken' WHERE `iaImageID` = 93");
+aivCycle(new \FOGTestArchive\Svc());
+$t->check('a generation that a restore marked broken stays broken', [1 => 'broken'] === aivStates($pdo, 93));
 
 // ---------------------------------------------------------------------------
 // A pending folder no pending row names (#3494): only a leftover goes.

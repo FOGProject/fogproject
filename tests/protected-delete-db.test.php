@@ -113,12 +113,6 @@ $queue = 'SELECT `fdqPathName` FROM `fileDeleteQueue` ORDER BY `fdqID`';
 // An image queues the two names of a copy a capture kept beside it too (#3494).
 $holds = static function ($class, $want, $got) {
     $want = '' === $want ? [] : explode(',', $want);
-    if ('Image' === $class) {
-        foreach ($want as $path) {
-            $want[] = preg_replace('/^[^@]+/', '$0.movetmp', $path);
-            $want[] = preg_replace('/^[^@]+/', '$0.movetmp.old', $path);
-        }
-    }
     $got = '' === $got ? [] : explode(',', $got);
     sort($want);
     sort($got);

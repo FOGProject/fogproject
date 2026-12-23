@@ -1027,7 +1027,14 @@ class ImageArchiveStore
         }
         try {
             $files = [];
+            clearstatcache();
+            $folder = @lstat($pending);
             self::_walk($pending, '', $files);
+            if (!$files) {
+                // The capture hands over no empty folder, so the storage is
+                // most likely not mounted (#3494).
+                throw new \RuntimeException(_('Archive found no file in the folder') . ': ' . $pending);
+            }
             ksort($files, SORT_STRING);
             $synced = [];
             $bytes = 0;
@@ -1052,6 +1059,15 @@ class ImageArchiveStore
             // run made, so a new store or recipe folder survives a crash.
             foreach (array_keys($synced + $this->_madeIn) as $dir) {
                 self::_syncDir((string)$dir);
+            }
+            // The same folder must still be there (#3494): the storage can go
+            // away while it is read, and the .done lets the sweep delete it.
+            clearstatcache();
+            $now = @lstat($pending);
+            if (false === $folder || false === $now
+                || [$folder['dev'], $folder['ino']] !== [$now['dev'], $now['ino']]
+            ) {
+                throw new \RuntimeException(_('Archive cannot read the folder') . ': ' . $pending);
             }
             $this->_writeFile(
                 $recipeDir . '/' . self::DONE,
@@ -2413,6 +2429,8 @@ class ImageArchiveStore
     }
     /**
      * The regular files below a folder, links skipped and never followed.
+     * Anything that cannot be looked at, or is no file, folder or link,
+     * stops the walk: without it a copy would look whole and is not (#3494).
      *
      * @param string $dir     The folder.
      * @param string $rel     Its path below the walk's start; '' for it.
@@ -2423,7 +2441,7 @@ class ImageArchiveStore
      *
      * @return void
      *
-     * @throws \RuntimeException when a folder cannot be read
+     * @throws \RuntimeException when a folder or an entry cannot be read
      */
     private static function _walk(string $dir, string $rel, array &$files, bool $strict = false): void
     {
@@ -2435,7 +2453,12 @@ class ImageArchiveStore
             $path = $dir . '/' . $name;
             $sub = '' === $rel ? $name : $rel . '/' . $name;
             clearstatcache();
-            if (is_link($path)) {
+            $st = @lstat($path);
+            if (false === $st) {
+                throw new \RuntimeException(_('Archive cannot read the file') . ': ' . $path);
+            }
+            $type = $st['mode'] & 0170000;
+            if (0120000 === $type) {
                 // In the kept recipe folders a link can hide recipes (a
                 // linked generation folder): the sweep stops, so no chunk
                 // they list is deleted.
@@ -2444,10 +2467,12 @@ class ImageArchiveStore
                 }
                 continue;
             }
-            if (is_dir($path)) {
+            if (0040000 === $type) {
                 self::_walk($path, $sub, $files, $strict);
-            } elseif (is_file($path)) {
+            } elseif (0100000 === $type) {
                 $files[$sub] = $path;
+            } else {
+                throw new \RuntimeException(_('Archive refuses a special file') . ': ' . $path);
             }
         }
     }

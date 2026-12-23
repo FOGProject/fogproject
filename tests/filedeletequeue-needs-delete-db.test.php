@@ -193,29 +193,19 @@ $reset();
 $as('image.delete');
 $got = $code($image);
 $t->check(
-    "an image delete queues its folder, and the copies a capture kept beside it (#3494), for an image.delete holder, got $got",
-    0 === $got && [['Image', 'imgfolder'], ['Image', 'imgfolder.movetmp'], ['Image', 'imgfolder.movetmp.old']] === $rows()
+    "an image delete queues its folder for an image.delete holder, got $got",
+    0 === $got && [['Image', 'imgfolder']] === $rows()
 );
 // The column holds 255 characters. A longer name would be cut, and could name
-// another folder: a kept copy with such a name is not queued, and an image with
-// such a path is refused. 247 + 8 fits, 247 + 12 does not (#3494).
+// another folder: an image with such a path is refused (#3494).
 // A server that is not strict cuts without an error, a strict one refuses the
 // row after the image is gone. $bound is the connection of the model.
 $bound->exec("SET SESSION sql_mode = ''");
-foreach ([247 => 2, 248 => 1, 243 => 3, 255 => 1] as $length => $want) {
-    $reset();
-    $long = str_repeat('é', $length);
-    $pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([$long]);
-    $got = $code($image);
-    $t->check(
-        "an image path of $length characters: $want rows, each whole, got " . count($rows()),
-        0 === $got && array_slice(
-            [['Image', $long], ['Image', $long . '.movetmp'], ['Image', $long . '.movetmp.old']],
-            0,
-            $want
-        ) === $rows()
-    );
-}
+$long = str_repeat('é', 255);
+$pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([$long]);
+$reset();
+$got = $code($image);
+$t->check('an image path of 255 characters: its row is whole', 0 === $got && [['Image', $long]] === $rows());
 $reset();
 $pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([str_repeat('é', 256)]);
 $refused = '';
@@ -234,7 +224,7 @@ $reset();
 $code($image);
 $as('snapin.delete');
 $got = $code($snapin);
-$t->check("a snapin delete queues its file for a snapin.delete holder, got $got", 0 === $got && 4 === count($rows()));
+$t->check("a snapin delete queues its file for a snapin.delete holder, got $got", 0 === $got && 2 === count($rows()));
 
 $odd = static function () {
     (new FileDeleteQueue())->set('path', 'x')->set('pathtype', 'other')->set('storagegroupID', 1)->save();
@@ -273,10 +263,7 @@ try {
 $t->check(
     "a mass delete of images queues their folders for an image.delete holder, got $status",
     200 === $status
-    && [
-        ['Image', 'stored'], ['Image', 'stored.movetmp'], ['Image', 'stored.movetmp.old'],
-        ['Image', 'else'], ['Image', 'else.movetmp'], ['Image', 'else.movetmp.old'],
-    ] === $rows()
+    && [['Image', 'stored'], ['Image', 'else']] === $rows()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `images` WHERE `imageID` IN (3, 4)')->fetchColumn()
 );
 $reset();

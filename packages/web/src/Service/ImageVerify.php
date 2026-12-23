@@ -1520,7 +1520,7 @@ class ImageVerify extends FOGService
     /**
      * Brings the archive rows of one ftppath in line with its files.
      *
-     * - A broken row whose waiting copy is there goes back to pending
+     * - A broken row whose waiting copy or .done is there goes back to pending
      *   (#3494). The copy is whole (ImageArchiveManager::brokenPaths()): a
      *   boot without the mount, or one failed read on NFS, marked the row
      *   broken. Only the main server does this. A storage node may not write
@@ -1546,15 +1546,24 @@ class ImageVerify extends FOGService
         $label = addcslashes($ftppath, "\0..\37\177");
         $writes = static::archiveWrites($nodeIDs);
         foreach ($archives->rowsInState($nodeIDs, 'broken') as $row) {
-            if (!ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])) {
+            if ('' === $row['pendingPath']) {
+                // A restore marked it broken: it was archived long ago.
+                continue;
+            }
+            $there = ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath']);
+            if (!$there
+                && null === ImageArchiveStore::readDone($ftppath, $serverDir, $row['imageID'], $row['generation'])
+            ) {
                 continue;
             }
             if (static::isStorageNodeInstall()) {
-                $this->_archiveLogKept(
-                    $ftppath,
-                    $row['pendingPath'],
-                    _('Waiting copy kept, its history entry is marked broken: %s')
-                );
+                if ($there) {
+                    $this->_archiveLogKept(
+                        $ftppath,
+                        $row['pendingPath'],
+                        _('Waiting copy kept, its history entry is marked broken: %s')
+                    );
+                }
             } elseif ($archives->putBack($row['id'])) {
                 self::outall(
                     sprintf(

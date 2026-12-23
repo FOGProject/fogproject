@@ -183,6 +183,91 @@ class FileDeleter extends FOGService
         return self::validDate($stored) ? max($queued, self::viewerDate($shown)) : $queued;
     }
     /**
+     * Deletes the copies that captures kept beside a deleted image folder on
+     * a node (#3494). The folder that holds the image is listed, and only a
+     * name that Image::keptName() knows goes. A folder that an image has as
+     * its own path stays.
+     *
+     * @param object $filedelete  the queue row
+     * @param object $StorageNode the node; the session to it is open
+     * @param string $deleteFile  the absolute path of the image folder
+     *
+     * @return bool false when one is still there or that cannot be told: the
+     *              row stays queued
+     */
+    private function _deleteKept($filedelete, $StorageNode, $deleteFile)
+    {
+        $deleteFile = rtrim($deleteFile, '/');
+        $slash = (int)strrpos($deleteFile, '/');
+        $parent = substr($deleteFile, 0, $slash);
+        $names = self::$FOGSSH->listDir($parent);
+        if (null === $names) {
+            if (self::$FOGSSH->isGone($parent)) {
+                return true;
+            }
+            self::outall(
+                sprintf(
+                    _('Cannot list %1$s on %2$s, so FOG cannot tell whether older copies of the image are there. Will retry on the next cycle.'),
+                    $parent,
+                    $StorageNode->name
+                )
+            );
+            return false;
+        }
+        $root = rtrim((string)$StorageNode->ftppath, '/') . '/';
+        $done = true;
+        foreach ($names as $name) {
+            if (null === Image::keptName((string)$name, substr($deleteFile, $slash + 1))) {
+                continue;
+            }
+            $copy = $parent . '/' . $name;
+            try {
+                $other = Image::folderUsedAt(
+                    substr($copy, strlen($root)),
+                    (int)$filedelete->storagegroupID,
+                    (string)$StorageNode->ip,
+                    (string)$StorageNode->ftppath
+                );
+            } catch (\Throwable $e) {
+                // Fail closed: no check, no delete.
+                self::outall(
+                    sprintf(
+                        _('Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s'),
+                        $copy,
+                        $StorageNode->name,
+                        $e->getMessage()
+                    )
+                );
+                $done = false;
+                continue;
+            }
+            if (null !== $other) {
+                self::outall(
+                    sprintf(
+                        _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
+                        $copy,
+                        $StorageNode->name,
+                        $other['name'],
+                        $other['id']
+                    )
+                );
+                continue;
+            }
+            $gone = self::$FOGSSH->delete($copy);
+            self::outall(
+                sprintf(
+                    $gone
+                        ? _('Older copy of the image removed from %1$s: %2$s')
+                        : _('Failed to remove an older copy of the image from %1$s: %2$s. Will retry on the next cycle.'),
+                    $StorageNode->name,
+                    $copy
+                )
+            );
+            $done = $done && $gone;
+        }
+        return $done;
+    }
+    /**
      * Makes the output for this service
      *
      * @return void
@@ -446,6 +531,9 @@ class FileDeleter extends FOGService
                             $StorageNode->id,
                             $deleteFile
                         );
+                    }
+                    if (!$isSnapin && !$this->_deleteKept($filedelete, $StorageNode, $deleteFile)) {
+                        $unfinished = true;
                     }
                     if (!self::$FOGSSH->disconnect()) {
                         continue;

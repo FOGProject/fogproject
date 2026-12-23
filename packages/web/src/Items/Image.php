@@ -21,6 +21,7 @@ use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
@@ -45,14 +46,10 @@ class Image extends FOGController
     const FORMAT_MAX = 6;
     /**
      * What a capture adds to the image path to name the replaced copy while
-     * the new one lands. A copy the archive cannot take stays there (#3494).
+     * the new one lands. A copy the archive cannot take then gets a name of
+     * its own: keptName() (#3494).
      */
     const ASIDE = '.movetmp';
-    /**
-     * The name a copy that is already at ASIDE gets while the next capture
-     * lands. It is deleted only after that (#3494).
-     */
-    const ASIDE_OLD = self::ASIDE . '.old';
     /**
      * The image table
      *
@@ -402,6 +399,20 @@ class Image extends FOGController
                     400
                 );
             }
+            // A capture keeps replaced copies beside the image folder, and a
+            // capture or a delete of that image can delete them (#3494).
+            foreach (explode('/', $path) as $folder) {
+                $aside = strripos($folder, self::ASIDE);
+                if (false !== $aside && null !== self::keptName($folder, substr($folder, 0, $aside))) {
+                    throw new \InvalidArgumentException(
+                        sprintf(
+                            _('The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp.'),
+                            $path
+                        ),
+                        400
+                    );
+                }
+            }
             $why = SyncPathRules::overlapReason(
                 $path,
                 SyncPath::itemEntries(SyncPath::others())
@@ -581,13 +592,15 @@ class Image extends FOGController
      * FOGFileDeleter asks this before it deletes an image folder on a node.
      * StorageNode::itemsAt() says which images count: disabled ones and those
      * of any site do. Letter case does not matter: see plainPath().
-     * The copies a capture kept beside an image (ASIDE, ASIDE_OLD) are that
+     * The copies a capture kept beside an image (keptName()) are that
      * image's too: a new image can have the path of a deleted one (#3494).
      *
      * @param string $folder  the folder the delete would remove
      * @param int    $groupId the node's group
      * @param string $ip      the node's address
      * @param string $path    the node's image path (ftppath)
+     * @param bool   $kept    false to ask only for the folders themselves,
+     *                        not for the copies kept beside them
      *
      * @throws \Exception when the read fails, so the caller refuses
      *
@@ -598,18 +611,52 @@ class Image extends FOGController
         string $folder,
         int $groupId,
         string $ip,
-        string $path
+        string $path,
+        bool $kept = true
     ): ?array {
-        $folder = StorageNode::plainPath($folder) . '/';
+        $folder = StorageNode::plainPath($folder);
         foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
-            if (0 === strpos($row['path'] . '/', $folder)
-                || $row['path'] . self::ASIDE . '/' === $folder
-                || $row['path'] . self::ASIDE_OLD . '/' === $folder
+            if (0 === strpos($row['path'] . '/', $folder . '/')
+                || ($kept && null !== self::keptName($folder, $row['path']))
             ) {
                 return ['id' => $row['id'], 'name' => $row['name']];
             }
         }
         return null;
+    }
+    /**
+     * Reads the name of a copy that a capture kept beside an image (#3494):
+     *
+     * - <image>.movetmp: the replaced copy while the new one lands.
+     * - <image>.movetmp.gen<G>, or .gen<G>.<n> when that name was taken: the
+     *   copy of generation G, which the archive could not take.
+     * - Each of them with ImageArchiveStore::DROP: a delete of it began.
+     *
+     * The whole name must match, so an image with a longer name is not one.
+     *
+     * @param string $name  the name or the path of a folder
+     * @param string $image the image folder, in the same form
+     *
+     * @return array|null ['generation' => int, -1 for none, 'number' => int,
+     *                    'drop' => bool]; null when it is no such name
+     */
+    public static function keptName(string $name, string $image): ?array
+    {
+        if (0 !== strpos($name, $image)
+            || 1 !== preg_match(
+                '/^' . preg_quote(self::ASIDE, '/') . '(?:\.gen(\d+)(?:\.(\d+))?)?('
+                    . preg_quote(ImageArchiveStore::DROP, '/') . ')?$/Di',
+                substr($name, strlen($image)),
+                $part
+            )
+        ) {
+            return null;
+        }
+        return [
+            'generation' => '' === ($part[1] ?? '') ? -1 : (int)$part[1],
+            'number' => (int)($part[2] ?? 0),
+            'drop' => '' !== ($part[3] ?? '')
+        ];
     }
     /**
      * Loads hosts

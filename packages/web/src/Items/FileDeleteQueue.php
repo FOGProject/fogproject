@@ -176,19 +176,16 @@ class FileDeleteQueue extends FOGController
 
     /**
      * The rows that delete the files of these images or snapins: one for each
-     * path and storage group, not saved, and for an image two more for the
-     * copies a capture kept beside it (Image::ASIDE, Image::ASIDE_OLD). An
-     * item with no group row uses the lowest group, as
-     * Image::loadStoragegroups() does.
+     * path and storage group, not saved. An item with no group row uses the
+     * lowest group, as Image::loadStoragegroups() does. The file deleter also
+     * deletes the copies a capture kept beside an image (#3494).
      *
      * Call it before the delete, which removes what it reads, and queueRows()
      * after it. A failed read and a path that cannot be queued both refuse
      * here, while the items are still there. So it does not use the models:
      * a model answers a failed read like a missing row.
      *
-     * A path longer than PATH_LENGTH cannot be queued, so it refuses too. The
-     * two kept copies can be too long when the path itself is not. Such a
-     * copy is not queued: it stays on the node, and the log names it.
+     * A path longer than PATH_LENGTH cannot be queued, so it refuses too.
      *
      * @param string $class Image or Snapin
      * @param array  $ids   the item ids
@@ -235,29 +232,13 @@ class FileDeleteQueue extends FOGController
             } catch (\Exception $e) {
                 throw new \Exception(\Initiator::e($name) . ': ' . $e->getMessage());
             }
-            $paths = [$path];
-            if ('Image' === $class) {
-                // The replaced copies a capture kept beside the image go too
-                // (#3494). Most images have none: the file deleter then has
-                // nothing to do.
-                foreach ([Image::ASIDE, Image::ASIDE_OLD] as $aside) {
-                    $kept = rtrim($path, '/') . $aside;
-                    if (mb_strlen($kept, 'UTF-8') > self::PATH_LENGTH) {
-                        error_log('FOG file delete queue: path too long, not queued: ' . $kept);
-                        continue;
-                    }
-                    $paths[] = $kept;
-                }
-            }
-            foreach ($paths as $path) {
-                $rows[$groupID . '/' . $path] = (new self())
-                    ->set('path', $path)
-                    ->set('pathtype', $class)
-                    ->set('createdTime', self::storageNow())
-                    ->set('stateID', self::getQueuedState())
-                    ->set('createdBy', self::$FOGUser->get('name'))
-                    ->set('storagegroupID', $groupID);
-            }
+            $rows[$groupID . '/' . $path] = (new self())
+                ->set('path', $path)
+                ->set('pathtype', $class)
+                ->set('createdTime', self::storageNow())
+                ->set('stateID', self::getQueuedState())
+                ->set('createdBy', self::$FOGUser->get('name'))
+                ->set('storagegroupID', $groupID);
         }
         return array_values($rows);
     }

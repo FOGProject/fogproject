@@ -1466,9 +1466,24 @@ $t->check(
         return (new FOG\Items\Image(5))->set('path', '.fog-pull/legacy');
     })
 );
-foreach (['win10/.chunks', 'chunks', '.chunksx', 'win10/.fog-pull', 'fog-pull', '.fog-pullx'] as $path) {
+// A capture keeps replaced copies beside the image under these names (#3494).
+foreach (['win10.movetmp', 'win10.movetmp.gen3', 'win10.MOVETMP.gen3.2.drop', 'lab/win10.movetmp.drop', 'win10.movetmp/x'] as $path) {
     $t->check(
-        "Image::save() takes $path: only a first folder named .chunks or .fog-pull is reserved",
+        "Image::save() refuses a new image at $path",
+        0 === strpos(
+            $save(function () use ($path) {
+                return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
+                    ->set('imageTypeID', 1)->set('osID', 9);
+            }),
+            "The image path $path has a folder name that FOG gives to replaced copies"
+        )
+    );
+}
+foreach (
+    ['win10/.chunks', 'chunks', '.chunksx', 'win10/.fog-pull', 'fog-pull', '.fog-pullx', 'win10.movetmpx', 'win10.movetmp.genx'] as $path
+) {
+    $t->check(
+        "Image::save() takes $path: only the reserved names are refused",
         'wrote' === $save(function () use ($path) {
             return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
                 ->set('imageTypeID', 1)->set('osID', 9);
