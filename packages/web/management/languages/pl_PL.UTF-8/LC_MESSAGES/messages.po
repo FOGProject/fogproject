@@ -8910,6 +8910,10 @@ msgstr "Nieprawidłowe przesłanie pliku."
 msgid "Invalid value for splitByStorageGroup"
 msgstr "Nieprawidłowy element: grupa magazynowania"
 
+#, fuzzy
+msgid "Invalid value for taskName"
+msgstr "Nieprawidłowy element: grupa magazynowania"
+
 msgid "Inventoried"
 msgstr "Zinwentaryzowano"
 
