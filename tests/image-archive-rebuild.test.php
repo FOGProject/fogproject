@@ -146,6 +146,7 @@ eval(
     . "    public function waitDbReady() {}\n"
     . "    protected function releaseDbWhileIdle() {}\n"
     . "    public \$_archiveLast = '';\n"
+    . "    public \$_foldersOwned = false;\n"
     . "    public \$_chunkSweepDue = [];\n"
     . "    public \$_chunkSweepLast = 0;\n"
     . "    public static \$log = [];\n"

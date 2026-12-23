@@ -241,6 +241,7 @@ eval(
     . "    public \$archiveMntLogged = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_archiveLast = '';\n"
+    . "    public \$_foldersOwned = false;\n"
     . "    public \$_chunkSweepDue = [];\n"
     . "    public \$_chunkSweepLast = 0;\n"
     . "    public static \$clockShift = 0;\n"
@@ -702,7 +703,14 @@ try {
 } catch (\Throwable $e) {
     $threw = true;
 }
+$svc = new \FOGTestArchive\Svc();
+$passLog = \FOGTestArchive\Svc::$log;
+\FOGTestArchive\Svc::$log = [];
+$svc->look();
+$lookQuiet = [] === \FOGTestArchive\Svc::$log && null === $svc->chunkIndexProc && 1 === $svc->served;
+\FOGTestArchive\Svc::$log = $passLog;
 $pdo->exec('ALTER TABLE `images` ADD COLUMN `imageArchiveKeep` int DEFAULT NULL');
+$t->check('the same error in a look: no line, no claim, and the requests are served', $lookQuiet);
 $t->check(
     'the image keep numbers cannot be read: the pass does not abort, starts no child, and logs one line with the error text',
     !$threw && null === $svc->chunkIndexProc
@@ -841,7 +849,16 @@ $t->check(
     'the look on a claimed folder: no child, no log line, nothing changes',
     null === aivLook($svc) && [] === \FOGTestArchive\Svc::$log && $before === aivSnapshot($look)
 );
+\FOGTestArchive\Svc::$nodesError = true;
+\FOGTestArchive\Svc::$log = [];
+$svc->look();
+\FOGTestArchive\Svc::$nodesError = false;
+$t->check(
+    'with every folder claimed, the next look reads no node',
+    [] === \FOGTestArchive\Svc::$log
+);
 file_put_contents($look . '/.chunks/fog-aivA/owner', "aivA some-other-machine other-host\n");
+$svc = new \FOGTestArchive\Svc();
 $before = aivSnapshot($look);
 \FOGTestArchive\Svc::$log = [];
 $t->check(
@@ -849,6 +866,7 @@ $t->check(
     null === aivLook($svc) && [] === \FOGTestArchive\Svc::$log && $before === aivSnapshot($look)
 );
 aivRmTree($look . '/.chunks');
+$svc = new \FOGTestArchive\Svc();
 \FOGTestArchive\Svc::$settings['IMAGEVERIFYGLOBALENABLED'] = 0;
 $t->check('the look with image verification globally off: no claim', null === aivLook($svc));
 \FOGTestArchive\Svc::$settings['IMAGEVERIFYGLOBALENABLED'] = 1;

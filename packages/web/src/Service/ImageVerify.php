@@ -231,6 +231,13 @@ class ImageVerify extends FOGService
      */
     private $_archiveLast = '';
     /**
+     * True when the last look found an owner file in every folder, so the
+     * next looks need no node read (#3494). A full pass clears it.
+     *
+     * @var bool
+     */
+    private $_foldersOwned = false;
+    /**
      * The job of the last restore or place child that was reaped, until
      * _restoreFollow() ran the next step of that ftppath. Set by the reap,
      * which does no database work.
@@ -831,7 +838,7 @@ class ImageVerify extends FOGService
             // same look.
             $this->_markSchedule();
             $this->_serveRequests();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             self::outall(sprintf(' * %s', $e->getMessage()));
         }
         $this->releaseDbWhileIdle();
@@ -1264,6 +1271,7 @@ class ImageVerify extends FOGService
         // and starts the restore steps, so a pending follow-up is moot.
         $this->reapChunkIndex();
         $this->restoreFollow = null;
+        $this->_foldersOwned = false;
         $paths = [];
         foreach ($nodes as $StorageNode) {
             $paths[(string)$StorageNode->ftppath][] = (int)$StorageNode->id;
@@ -1342,7 +1350,9 @@ class ImageVerify extends FOGService
                 // for the place or the retry time, and no other archive work
                 // this pass.
                 if ($archiveOn && !ImageArchiveStore::ownerExists($ftppath, $serverDir)) {
-                    $this->_claimUnowned($ftppath, $serverDir, $uuid, $paths[$ftppath][0]);
+                    if ($this->_claimUnowned($ftppath, $serverDir, $uuid, $paths[$ftppath][0])) {
+                        $this->_archiveLast = $ftppath;
+                    }
                     continue;
                 }
                 $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
@@ -1383,11 +1393,22 @@ class ImageVerify extends FOGService
      */
     private function _claimLook()
     {
-        // The archive off costs one setting read and one image query.
-        if ((int)self::getSetting('IMAGEARCHIVEGENERATIONS') <= 0
-            && !(new ImageArchiveManager())->anyImageKeeps()
-        ) {
+        // Every folder had an owner file at the last look: nothing to do
+        // until a full pass looks again.
+        if ($this->_foldersOwned) {
             return;
+        }
+        // The archive off costs one setting read and one image query.
+        if ((int)self::getSetting('IMAGEARCHIVEGENERATIONS') <= 0) {
+            try {
+                if (!(new ImageArchiveManager())->anyImageKeeps()) {
+                    return;
+                }
+            } catch (\Throwable $e) {
+                // The archive counts as off. The full pass logs why; a line
+                // here would repeat every minute.
+                return;
+            }
         }
         // The same gates as the full pass, which logs why it skips.
         if ((int)self::getSetting('IMAGEVERIFYGLOBALENABLED') < 1
@@ -1404,12 +1425,15 @@ class ImageVerify extends FOGService
         foreach ($this->_myNodes() as $StorageNode) {
             $paths[(string)$StorageNode->ftppath][] = (int)$StorageNode->id;
         }
+        $owned = count($paths) > 0;
         foreach ($paths as $ftppath => $nodeIDs) {
             $ftppath = (string)$ftppath;
             if (!ImageArchiveStore::ownerExists($ftppath, $serverDir)) {
+                $owned = false;
                 $this->_claimUnowned($ftppath, $serverDir, $uuid, $nodeIDs[0]);
             }
         }
+        $this->_foldersOwned = $owned;
     }
     /**
      * The claim step of an ftppath with no owner file (#2857), for the full
@@ -1425,7 +1449,7 @@ class ImageVerify extends FOGService
      * @param string $uuid      The FOG_UUID setting.
      * @param int    $nodeID    A node of the ftppath.
      *
-     * @return void
+     * @return bool True when the claim child started
      */
     private function _claimUnowned($ftppath, $serverDir, $uuid, $nodeID)
     {
@@ -1442,11 +1466,9 @@ class ImageVerify extends FOGService
                     )
                 );
             }
-            return;
+            return false;
         }
-        if ($this->_archiveClaim($ftppath, $serverDir, $uuid, $nodeID)) {
-            $this->_archiveLast = $ftppath;
-        }
+        return $this->_archiveClaim($ftppath, $serverDir, $uuid, $nodeID);
     }
     /**
      * Starts the archive-claim child for an ftppath, if it may (#2857): no
