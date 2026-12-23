@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
+use FOG\Items\User;
 use FOG\Router\Route;
 
 /**
@@ -68,7 +69,8 @@ class BootPinManager extends FOGManagerController
     }
 
     /**
-     * Every PIN whose target the acting user may see, newest first.
+     * Every PIN whose target the acting user may see, and their own, newest
+     * first.
      *
      * Plain rows rather than model objects: a read-only list, with the
      * requester's name and the session's name from joins no model carries.
@@ -90,7 +92,7 @@ class BootPinManager extends FOGManagerController
         $images = array_flip($this->visibleImageIDs());
         $rows = self::$DB
             ->query(
-                'SELECT `p`.`bpID`,`p`.`bpScope`,`p`.`bpTargetID`,'
+                'SELECT `p`.`bpID`,`p`.`bpScope`,`p`.`bpTargetID`,`p`.`bpCreatedBy`,'
                 . '`p`.`bpCreatedTime`,`p`.`bpExpires`,`p`.`bpRevoked`,'
                 . '`p`.`bpUnattended`,'
                 // Whether a Reveal PIN copy exists. The ciphertext itself
@@ -111,11 +113,19 @@ class BootPinManager extends FOGManagerController
             ->fetch('', 'fetch_all')
             ->get();
         $out = [];
+        $seen = [];
         foreach ((array)$rows as $row) {
-            if (BootPin::SCOPE_SESSION === (string)$row['bpScope']
-                && !isset($sessions[(int)$row['bpTargetID']])
-            ) {
-                continue;
+            if (BootPin::SCOPE_SESSION === (string)$row['bpScope']) {
+                $target = (int)$row['bpTargetID'];
+                if (!isset($sessions[$target])) {
+                    continue;
+                }
+                // The site and the hosts of the session (#3535), once each.
+                if (!self::_isOwn($row)
+                    && !($seen[$target] ?? ($seen[$target] = $this->sessionVisible($target)))
+                ) {
+                    continue;
+                }
             }
             if (BootPin::SCOPE_IMAGE === (string)$row['bpScope']
                 && !isset($images[(int)$row['bpTargetID']])
@@ -186,7 +196,7 @@ class BootPinManager extends FOGManagerController
     {
         $row = self::$DB
             ->query(
-                'SELECT `bpScope`,`bpTargetID` FROM `bootPins`'
+                'SELECT `bpScope`,`bpTargetID`,`bpCreatedBy` FROM `bootPins`'
                 . ' WHERE `bpID` = :id',
                 [],
                 [':id' => (int)$id]
@@ -203,7 +213,24 @@ class BootPinManager extends FOGManagerController
             // A scope this code does not know is not one it can vouch for.
             return false;
         }
-        return $this->sessionVisible((int)$row['bpTargetID']);
+        return self::_isOwn($row) || $this->sessionVisible((int)$row['bpTargetID']);
+    }
+
+    /**
+     * Did the acting user request this session PIN?
+     *
+     * They keep it when a host of another site joins the session later, so
+     * they can still revoke it (#3535).
+     *
+     * @param array $row The PIN row, with bpCreatedBy.
+     *
+     * @return bool
+     */
+    private static function _isOwn(array $row)
+    {
+        return self::$FOGUser instanceof User
+            && self::$FOGUser->isValid()
+            && (int)($row['bpCreatedBy'] ?? 0) === (int)self::$FOGUser->get('id');
     }
 
     /**
@@ -221,7 +248,7 @@ class BootPinManager extends FOGManagerController
     }
 
     /**
-     * May the acting user see this multicast session (site scope)?
+     * May the acting user act on this multicast session (its site and hosts)?
      *
      * Its own method so a test can answer it without a router behind it.
      *
@@ -231,6 +258,6 @@ class BootPinManager extends FOGManagerController
      */
     protected function sessionVisible($sessionID)
     {
-        return BootPin::sessionInScope($sessionID);
+        return BootPin::mayUseSession($sessionID);
     }
 }

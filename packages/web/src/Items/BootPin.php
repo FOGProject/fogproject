@@ -583,8 +583,8 @@ class BootPin extends FOGController
     /**
      * May the acting user see this multicast session (site scope)?
      *
-     * The one copy of the test: requireSession() and
-     * BootPinManager::sessionVisible() both call it.
+     * Only the first half of the answer: a session has no site in the API's
+     * own scope, so mayUseSession() also asks its site and its hosts.
      *
      * @param int $sessionID The session.
      *
@@ -599,7 +599,10 @@ class BootPin extends FOGController
     }
 
     /**
-     * Refuses an action on a multicast session that is not the acting user's.
+     * May the acting user act on this multicast session?
+     *
+     * The one copy of the test: requireSession() and BootPinManager (the PIN
+     * list, reveal and revoke) both ask it.
      *
      * A PIN, Start Now, a retry and Shutdown after deploy act on the whole
      * session, so every host in it must be in the user's sites, as for its
@@ -611,11 +614,9 @@ class BootPin extends FOGController
      *
      * @param int $sessionID The session.
      *
-     * @throws \Exception 404, the same for a session that does not exist.
-     *
-     * @return void
+     * @return bool
      */
-    public static function requireSession($sessionID)
+    public static function mayUseSession($sessionID)
     {
         $sessionID = (int)$sessionID;
         $allowed = self::sessionInScope($sessionID);
@@ -636,7 +637,21 @@ class BootPin extends FOGController
                 $allowed = $allowed && Authorization::objectInScope('host', $host);
             }
         }
-        if (!$allowed) {
+        return $allowed;
+    }
+
+    /**
+     * Refuses an action on a multicast session that is not the acting user's.
+     *
+     * @param int $sessionID The session.
+     *
+     * @throws \Exception 404, the same for a session that does not exist.
+     *
+     * @return void
+     */
+    public static function requireSession($sessionID)
+    {
+        if (!self::mayUseSession($sessionID)) {
             throw new \Exception(
                 _('No such multicast session, or it has hosts outside your sites.'),
                 HTTPResponseCodes::HTTP_NOT_FOUND
