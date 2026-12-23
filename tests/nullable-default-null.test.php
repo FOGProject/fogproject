@@ -51,7 +51,7 @@ function implicitNullable($source)
         $type = '';
         for (; $j < $count; $j++) {
             $part = $text($tokens[$j]);
-            if (in_array($part, ['(', '[', '{'], true)) {
+            if (in_array($part, ['(', '[', '{', '#['], true)) {
                 $depth++;
             } elseif (in_array($part, [')', ']', '}'], true)) {
                 if (0 === --$depth) {
@@ -85,11 +85,12 @@ $fail = [];
 // The scan itself: what it must find, and what it must leave alone.
 $bad = '<?php class A { function __construct(private B $a = null) {}'
     . ' function f(array $a = null, \C\D &$b = NULL, int $c = 1) {} }'
-    . ' $f = fn(string $a = null) => 1; $g = function ($x, callable $y = null) use ($z) {};';
+    . ' $f = fn(string $a = null) => 1; $g = function ($x, callable $y = null) use ($z) {};'
+    . " function h(#[D]\n int \$i, array \$j = null) {}";
 $good = '<?php use function a\b; function f(?array $a = null, $b = null, B|null $c = null,'
     . ' mixed $d = null, int $e = 1, array $g = [null], ?C $h = null) { $x = null; }';
 list(, $found) = implicitNullable($bad);
-if (5 !== count($found)) {
+if (6 !== count($found)) {
     $fail[] = 'the scan misses a form, it found only ' . implode(' / ', $found);
 }
 list(, $found) = implicitNullable($good);
