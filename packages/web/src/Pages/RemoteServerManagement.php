@@ -1032,6 +1032,10 @@ class RemoteServerManagement extends FOGPage
                 _('Pull Pick Success'),
                 ['imageid' => $created]
             );
+        } catch (\PDOException $e) {
+            // A database error: its text is for the log, not the page (#3490).
+            self::logFault('Remote image not added: ' . $e->getMessage());
+            self::sendFail(new \Exception(_('Add image failed!')), _('Pull Pick Fail'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Pull Pick Fail'));
         }

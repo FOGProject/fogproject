@@ -2604,9 +2604,29 @@ msgstr "An image already exists with this name!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "An image name is required!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "A hostname with that name already exists."
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Operating System"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "An image name is required!"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "%s is required"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Add snapin failed!"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
@@ -2633,6 +2653,9 @@ msgstr ""
 #, fuzzy
 msgid "An issuer URL is required"
 msgstr "%s is required"
+
+msgid "An item in this request was not found. Nothing was changed."
+msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr ""
@@ -5451,6 +5474,10 @@ msgid "Delete Generation Failed"
 msgstr "Host Registration"
 
 #, fuzzy
+msgid "Delete Host Fail"
+msgstr "Delete file data"
+
+#, fuzzy
 msgid "Delete MAC Fail"
 msgstr "Delete file data"
 
@@ -6335,9 +6362,6 @@ msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
-msgstr ""
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
@@ -9619,6 +9643,10 @@ msgstr "Invalid Class"
 
 #, fuzzy
 msgid "Invalid value for splitByStorageGroup"
+msgstr "Invalid Storage Group"
+
+#, fuzzy
+msgid "Invalid value for taskName"
 msgstr "Invalid Storage Group"
 
 #, fuzzy
@@ -18876,6 +18904,10 @@ msgid "The database refused the update; nothing was changed"
 msgstr ""
 
 #, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "Could not read temp file"
+
+#, fuzzy
 msgid "The default item must be on the top menu."
 msgstr "Event must be a string"
 
@@ -18953,6 +18985,9 @@ msgstr ""
 #, fuzzy
 msgid "The enrollment is no longer pending."
 msgstr " no longer exists"
+
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr ""
 
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
@@ -19938,6 +19973,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr "has failed to save"
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 #, fuzzy
@@ -21082,6 +21120,9 @@ msgid "This host has finished deploying image %s."
 msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
+msgstr ""
+
+msgid "This host has none of the selected schedules."
 msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."

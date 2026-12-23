@@ -548,6 +548,32 @@ $armID = (int)$pdo->query("SELECT `archID` FROM `architectures` WHERE `archName`
 $imageDef += ['archID' => 'arm64', 'sectorsize' => '4096', 'size' => '1:2:3', 'createdTime' => '2026-03-04 05:06:07'];
 
 $seen->reset();
+// The database gives up on every try: the page says so in plain words (#3490).
+$pdo->exec(
+    'CREATE TRIGGER rsp_refuse_image BEFORE INSERT ON images FOR EACH ROW '
+    . "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'rsp driver text'"
+);
+list($status, $body) = $call('pickPost', $pick);
+$t->check(
+    'pick: a database that refuses is 500 with a plain text (' . json_encode($body) . ')',
+    500 === $status && 'Add image failed!' === ($body['error'] ?? '') && 1 === $count('images')
+);
+$pdo->exec('DROP TRIGGER rsp_refuse_image');
+// A read that fails reaches sendFail() itself: a plain text there too, and the
+// database text in the fault log.
+@mkdir(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR, 0700, true);
+$pdo->exec('RENAME TABLE remoteServers TO rspAway');
+list($status, $body) = $call('getRemoteImages', [], ['id' => 1]);
+$pdo->exec('RENAME TABLE rspAway TO remoteServers');
+$faults = '';
+foreach (glob(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR . '/faults-*.log') ?: [] as $file) {
+    $faults .= (string)file_get_contents($file);
+}
+$t->check(
+    "a failed read shows no database text, got $status " . json_encode($body),
+    500 === $status && '' !== (string)($body['error'] ?? '') && false === strpos((string)$body['error'], 'remoteServers')
+);
+$t->check('... and the fault log holds it', false !== strpos($faults, 'remoteServers'));
 list($status, $body) = $call('pickPost', $pick);
 $imageID = (int)($body['imageid'] ?? 0);
 $pickedImageID = $imageID;

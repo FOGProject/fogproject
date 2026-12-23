@@ -2368,8 +2368,23 @@ msgstr ""
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+msgid "An image name is required"
+msgstr ""
+
 #, php-format
 msgid "An image named %s exists already."
+msgstr ""
+
+msgid "An image operating system is required"
+msgstr ""
+
+msgid "An image partition type is required"
+msgstr ""
+
+msgid "An image path is required"
+msgstr ""
+
+msgid "An image type is required"
 msgstr ""
 
 msgid "An image with every field null: the session has no image."
@@ -2394,6 +2409,9 @@ msgid "An internal error. The body carries a request id, not the cause."
 msgstr ""
 
 msgid "An issuer URL is required"
+msgstr ""
+
+msgid "An item in this request was not found. Nothing was changed."
 msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
@@ -4824,6 +4842,9 @@ msgstr ""
 msgid "Delete Generation Failed"
 msgstr ""
 
+msgid "Delete Host Fail"
+msgstr ""
+
 msgid "Delete MAC Fail"
 msgstr ""
 
@@ -5593,9 +5614,6 @@ msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
-msgstr ""
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
@@ -8395,6 +8413,9 @@ msgid "Invalid upload."
 msgstr ""
 
 msgid "Invalid value for splitByStorageGroup"
+msgstr ""
+
+msgid "Invalid value for taskName"
 msgstr ""
 
 msgid "Inventoried"
@@ -16330,6 +16351,9 @@ msgstr ""
 msgid "The database refused the update; nothing was changed"
 msgstr ""
 
+msgid "The database reported an error. The fault log has the details."
+msgstr ""
+
 msgid "The default item must be on the top menu."
 msgstr ""
 
@@ -16396,6 +16420,9 @@ msgid "The endpoints the caller owns. A holder of `*` sees every endpoint. The p
 msgstr ""
 
 msgid "The enrollment is no longer pending."
+msgstr ""
+
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "The event id, as in `X-FOG-Delivery`."
@@ -17295,6 +17322,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr ""
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -18325,6 +18355,9 @@ msgid "This host has finished deploying image %s."
 msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
+msgstr ""
+
+msgid "This host has none of the selected schedules."
 msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
