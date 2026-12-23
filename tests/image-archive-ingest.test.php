@@ -1591,7 +1591,18 @@ $t->check(
         && "aivA machine-b host-b\n" === file_get_contents($noLink2 . '/.chunks/fog-aivA/owner')
         && ['owner'] === $names($noLink2)
 );
-// Two real processes at once, many times: exactly one owner each time.
+// The same, one step later: B publishes and frees the lock just before A
+// takes it. A holds the lock, sees B's owner and does not rename over it.
+file_put_contents($noLink2 . '/a.tmp', "aivA machine-a host-a\n");
+$locked = new \ReflectionMethod(ImageArchiveStore::class, '_publishLocked');
+$locked->setAccessible(true);
+$t->check(
+    'no hard links, an owner that landed just before the lock was taken: it is not replaced, and the lock is released',
+    false === $locked->invoke($a, $noLink2 . '/a.tmp', $noLink2 . '/.chunks/fog-aivA/owner')
+        && "aivA machine-b host-b\n" === file_get_contents($noLink2 . '/.chunks/fog-aivA/owner')
+        && ['owner'] === $names($noLink2)
+);
+// Three real processes at once, many times: exactly one owner each time.
 $racerFile = $work . '/racer.php';
 file_put_contents(
     $racerFile,
