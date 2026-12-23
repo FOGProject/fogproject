@@ -28,7 +28,7 @@ nodeReportRigNode($db, 1, 1, true);
 nodeReportRigNode($db, 2, 1, false, '10.0.0.2');
 nodeReportRigImage($db, 10, 4, 1);
 $db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_UUID', 'archived-multicast-test')");
-$db->exec("UPDATE images SET imageFormat = 5, imageCompress = 3, imageOSID = 1 WHERE imageID = 10");
+$db->exec("UPDATE images SET imageFormat = 5, imageCompress = 3, imageOSID = 1, imageEngine = 'wim' WHERE imageID = 10");
 $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings)"
     . " VALUES (12, 10, 0, 2, 'archived', '{\"engine\":\"partclone\",\"format\":0,\"compress\":-1,\"osID\":null,"
     . "\"imageTypeID\":1,\"imagePartitionTypeID\":1}'), (13, 10, 1, 2, 'archived', NULL)");
@@ -122,6 +122,7 @@ $db->exec('DELETE FROM imageDeploySources WHERE idsOwnerID = ' . (int)$second->g
 $refuses('a lost source row cannot fall back to Current', static function () use ($second): void {
     (new MulticastSession($second->get('id')))->archivedSource();
 });
+$db->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 10");
 $current = $newSession('Current', 1, 4014);
 $checks->check('Current remains the default and does not create an archive source',
     $current->save() && null === (new MulticastSession($current->get('id')))->archiveGeneration()

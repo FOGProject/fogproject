@@ -1046,7 +1046,10 @@ class MulticastSession extends FOGController
             ) {
                 throw new DeployRefused(_('The archived generation is unavailable for native multicast'));
             }
-            if (!$this->set('archiveGeneration', $generation)->save()) {
+            $this->set('archiveGeneration', $generation);
+            // The snapshot has passed the native engine check. The image's
+            // Current engine can have changed since that generation.
+            if (!parent::save()) {
                 throw new \RuntimeException(_('Failed to create multicast task'));
             }
             $archives->holdForDeployment(
@@ -1080,6 +1083,9 @@ class MulticastSession extends FOGController
             }
             $image = $this->getImage();
             $imageID = (int)$this->get('image');
+            if ($imageID < 1 || $imageID !== (int)$image->get('id')) {
+                throw new DeployRefused(_('Archived deployment source is unavailable'));
+            }
             $nodeID = (int)$node->get('id');
             $sessionID = (int)$this->get('id');
             $root = StoragePaths::resolve($image, $node)['path'];

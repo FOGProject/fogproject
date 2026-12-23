@@ -241,19 +241,6 @@ class MulticastTask extends FOGService
                     count(MulticastSession::familyTaskIDs((int)$Task->parentID))
                 );
             }
-            // An invalid or incompatible image prevents only its own
-            // session from starting. Refs #907, #3029 and ADR 0011.
-            $imageModel = new Image($Task->image);
-            if (!$imageModel->isValid()) {
-                self::outall(
-                    sprintf(
-                        ' | ' . _('Image %s for session %s is missing or invalid; skipping'),
-                        $Task->image,
-                        $Task->name
-                    )
-                );
-                continue;
-            }
             $session = new MulticastSession($Task->id);
             $archive = null;
             if (null !== $session->archiveGeneration()) {
@@ -263,7 +250,22 @@ class MulticastTask extends FOGService
                 } catch (DeployRefused $error) {
                     continue;
                 }
+                $osID = (int)$archive['settings']['osID'];
             } else {
+                // An invalid or incompatible image prevents only its own
+                // session from starting. Refs #907, #3029 and ADR 0011.
+                $imageModel = new Image($Task->image);
+                if (!$imageModel->isValid()) {
+                    self::outall(
+                        sprintf(
+                            ' | ' . _('Image %s for session %s is missing or invalid; skipping'),
+                            $Task->image,
+                            $Task->name
+                        )
+                    );
+                    continue;
+                }
+                $osID = $imageModel->get('osID');
                 $reason = ImagingEngine::refusal($imageModel, true);
                 if ('' !== $reason) {
                     self::outall(' | ' . $reason);
@@ -304,7 +306,7 @@ class MulticastTask extends FOGService
                 $sessionInterface,
                 $count,
                 $archive['settings']['imageTypeID'] ?? $Task->isDD,
-                null !== $archive ? (int)$archive['settings']['osID'] : $imageModel->get('osID'),
+                $osID,
                 ($Task->clients == -2 ? 1 : 0),
                 $taskIDs,
                 $myStorageNodeID,
