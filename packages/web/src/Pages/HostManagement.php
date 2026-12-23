@@ -9316,14 +9316,11 @@ class HostManagement extends FOGPage
      */
     public function getPendingList()
     {
-        Route::listem(
-            'host',
-            ['pending' => 1]
-        );
+        $listed = self::_pendingRows('host');
         // listem() returns host rows whole, secrets included: strip them
         // as the REST emitter does. The pending grid shows name, primac
         // and description only.
-        echo self::stripGridPayload(Route::getData());
+        echo self::stripGridPayload($listed);
         exit;
     }
     /**
@@ -9333,12 +9330,28 @@ class HostManagement extends FOGPage
      */
     public function getPendingMacList()
     {
-        Route::listem(
-            'macaddressassociation',
-            ['pending' => 1]
-        );
-        echo Route::getData();
+        echo self::_pendingRows('macaddressassociation');
         exit;
+    }
+    /**
+     * The pending rows of a class as a grid payload.
+     *
+     * listem() counts the whole table in recordsTotal, so the grid said that
+     * its rows were "filtered from" every host. Here the total is the pending
+     * rows too, before the search of the grid (#3486).
+     *
+     * @param string $class host or macaddressassociation
+     *
+     * @return string JSON
+     */
+    private static function _pendingRows($class)
+    {
+        Route::listem($class, ['pending' => 1]);
+        $listed = json_decode((string)Route::getData());
+        if (is_object($listed)) {
+            $listed->recordsTotal = Route::getCount($class, ['pending' => 1]);
+        }
+        return (string)json_encode($listed, JSON_UNESCAPED_UNICODE);
     }
     /**
      * The pending agents grid's rows.
