@@ -6445,6 +6445,12 @@ class IpxeBootMenu extends BootMenuBase
         if (false !== $next) {
             $lines = array_slice($lines, 0, $next);
         }
+        // A line after a jump is not sent by a computer that jumps there. One
+        // that goes on sends both lines, and PHP keeps the script's own.
+        $jump = array_key_first(preg_grep('/^[^#]*\bgoto\b/', $lines));
+        if (null !== $jump) {
+            $lines = array_slice($lines, 0, $jump);
+        }
         return array_values(
             array_filter(
                 array_merge(self::_platformParams(), self::_smbiosParams()),

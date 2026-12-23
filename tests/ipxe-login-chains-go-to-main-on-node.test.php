@@ -218,6 +218,10 @@ $own = implode("\n", $sc->invoke($m, item($ownItem), '', [':fog.custom']));
 $bad = badFields($own, $fields);
 $t->check('a custom item keeps its own platform line and gets the other fields; not so: ' . implode(' ', $bad), [] === $bad
     && false !== strpos($own, "\nparam platform custom\n") && false === strpos($own, 'param platform ${platform}'));
+$late = implode("\n", $sc->invoke($m, item("params\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nparam sysuuid own"), '', [':fog.custom']));
+$t->check('a field that a custom item sends only after a jump is also sent before it, and the own line stays last',
+    strpos($late, 'param sysuuid ${uuid}') < strpos($late, '|| goto ') && false !== strpos($late, 'param sysuuid ${uuid}')
+    && strpos($late, 'param sysuuid own') > strpos($late, '|| goto '));
 $t->check('an item without a login ends with goto bootme', 'goto bootme' === substr($own, -11));
 $two = implode("\n", $sc->invoke($m, item("params\nparam platform custom\nparams\nparam a 1"), '', [':fog.custom']));
 $lists = explode("\nparams\n", $two);
