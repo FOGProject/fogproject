@@ -20431,6 +20431,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Le compte rendu n'a pas pu être établi."
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "Impossible de déterminer le véritable hôte présumé"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "Impossible de mettre à jour la tâche"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "Impossible de définir la profondeur des groupes imbriqués."
 

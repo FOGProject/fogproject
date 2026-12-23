@@ -21870,6 +21870,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "Fehler beim Aktualisieren des Tasks"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "Fehler beim Aktualisieren des Tasks"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "Datei kann zum Lesen nicht geöffnet werden"
 

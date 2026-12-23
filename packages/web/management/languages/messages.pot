@@ -19029,6 +19029,12 @@ msgstr ""
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr ""
 
+msgid "Unable to list the MAC addresses of a host"
+msgstr ""
+
+msgid "Unable to list the active tasks"
+msgstr ""
+
 msgid "Unable to load the generations of this image."
 msgstr ""
 
