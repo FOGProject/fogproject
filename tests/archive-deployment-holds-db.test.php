@@ -77,12 +77,15 @@ if (method_exists($archives, 'holdForDeployment')) {
     $image = new Image(3);
     $image->set('format', 4);
     $image->set('compress', 2);
+    $image->set('archID', 2);
     $archives->recordCaptureSettings($image);
     $settings = $archives->capturedSettings(3, 3);
     $t->check('format and compression are recorded on the captured generation', is_string($settings)
         && 4 === (json_decode($settings, true)['format'] ?? null)
         && 2 === (json_decode($settings, true)['compress'] ?? null));
     $t->check('older generations are not given the current captured settings', null === $archives->capturedSettings(3, 2));
+    $t->check('the architecture is recorded on the captured generation', is_string($settings)
+        && 2 === (json_decode($settings, true)['archID'] ?? null));
     $zero = new Image(3);
     $zero->set('format', 0);
     $zero->set('compress', 0);
@@ -91,10 +94,12 @@ if (method_exists($archives, 'holdForDeployment')) {
     $t->check('format 0 (Partclone Gzip) is stored as 0, not null',
         0 === $zeroSettings['format'] && 0 === $zeroSettings['compress'] && 0 === $zeroSettings['osID']);
     $unset = new Image(3);
-    foreach (['format', 'compress', 'osID'] as $field) {
+    foreach (['format', 'compress', 'osID', 'archID'] as $field) {
         $unset->set($field, null);
     }
     $unsetSettings = ImageArchiveManager::captureSettings($unset);
+    $t->check('a NULL architecture is stored as JSON null, with its key',
+        array_key_exists('archID', $unsetSettings) && null === $unsetSettings['archID']);
     $t->check('a NULL format, compression and OS are stored as JSON null',
         null === $unsetSettings['format'] && null === $unsetSettings['compress'] && null === $unsetSettings['osID']
         && false !== strpos((string)json_encode($unsetSettings), '"format":null'));

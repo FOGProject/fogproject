@@ -9682,8 +9682,8 @@ msgstr "Descrição da imagem"
 msgid "Image is invalid"
 msgstr "A imagem não é válida"
 
-#, fuzzy
-msgid "Image is not compatible with this host"
+#, fuzzy, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "Não foi possível encontrar um nó de armazenamento Existe um ativado dentro deste grupo de armazenamento"
 
 msgid "Image is not enabled"
@@ -26216,10 +26216,6 @@ msgid "host \"%s\""
 msgstr "anfitrião"
 
 #, fuzzy
-msgid "host is"
-msgstr "anfitrião"
-
-#, fuzzy
 msgid "host no longer exists"
 msgstr " não existe mais"
 
@@ -26294,10 +26290,6 @@ msgstr "Impressora já existe"
 
 msgid "image file found, file"
 msgstr ""
-
-#, fuzzy
-msgid "image is"
-msgstr "imagens"
 
 #, fuzzy
 msgid "image no longer exists"
@@ -28413,6 +28405,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "falhou para ser destruído"
 
 #, fuzzy
+#~ msgid "host is"
+#~ msgstr "anfitrião"
+
+#, fuzzy
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "atualização Snapin falhou"
 
@@ -28430,6 +28426,10 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "iPXE config successfully stored!"
 #~ msgstr "foi atualizado com sucesso"
+
+#, fuzzy
+#~ msgid "image is"
+#~ msgstr "imagens"
 
 #, fuzzy
 #~ msgid "min (all)"

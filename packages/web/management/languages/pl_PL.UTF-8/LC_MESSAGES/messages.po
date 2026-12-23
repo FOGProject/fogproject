@@ -9054,8 +9054,9 @@ msgstr "Opis obrazu"
 msgid "Image is invalid"
 msgstr "Obraz jest nieprawidłowy"
 
-msgid "Image is not compatible with this host"
-msgstr "Obraz nie jest zgodny z tym komputerem"
+#, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
+msgstr "Obraz nie jest zgodny z tym komputerem: obraz jest %1$s, komputer jest %2$s"
 
 msgid "Image is not enabled"
 msgstr "Obraz jest wyłączony"
@@ -24598,9 +24599,6 @@ msgstr "komputer"
 msgid "host \"%s\""
 msgstr "komputer „%s”"
 
-msgid "host is"
-msgstr "komputer jest"
-
 msgid "host no longer exists"
 msgstr "komputer już nie istnieje"
 
@@ -24667,9 +24665,6 @@ msgstr "%1$s: %2$s na %3$s"
 
 msgid "image file found, file"
 msgstr "znaleziono plik obrazu, plik"
-
-msgid "image is"
-msgstr "obraz jest"
 
 msgid "image no longer exists"
 msgstr "obraz już nie istnieje"
@@ -25723,6 +25718,9 @@ msgstr[2] "Problem"
 #~ msgid "Image captured; previous copy needs manual removal"
 #~ msgstr "Obraz przechwycono; poprzednią kopię należy usunąć ręcznie"
 
+#~ msgid "Image is not compatible with this host"
+#~ msgstr "Obraz nie jest zgodny z tym komputerem"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Importuj konfigurację"
 
@@ -26127,6 +26125,9 @@ msgstr[2] "Problem"
 #~ msgid "either because you have updated"
 #~ msgstr "albo dlatego, że zaktualizowano"
 
+#~ msgid "host is"
+#~ msgstr "komputer jest"
+
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "Aktualizacja konfiguracji iPXE nie powiodła się"
 
@@ -26144,6 +26145,9 @@ msgstr[2] "Problem"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "przy nieprawidłowym użyciu może potencjalnie"
+
+#~ msgid "image is"
+#~ msgstr "obraz jest"
 
 #~ msgid "in the TFTP root instead (arm64: arm64-efi/snponly.efi). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot"
 #~ msgstr "zamiast tego w katalogu głównym TFTP (arm64: arm64-efi/snponly.efi). Przebudowany iPXE zawiera Twój CA i jest podpisany kluczem tego serwera, więc klient z Secure Boot musi zarejestrować MOK serwera przed rozruchem sieciowym"

@@ -9059,8 +9059,9 @@ msgstr "Description de l'image"
 msgid "Image is invalid"
 msgstr "L'image est invalide."
 
-msgid "Image is not compatible with this host"
-msgstr "L'image n'est pas compatible avec cet hôte."
+#, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
+msgstr "L'image n'est pas compatible avec cet hôte : l'image est %1$s, l'hôte est %2$s"
 
 msgid "Image is not enabled"
 msgstr "L'image n'est pas activée."
@@ -24673,9 +24674,6 @@ msgstr "hôte"
 msgid "host \"%s\""
 msgstr "hôte \"%s\""
 
-msgid "host is"
-msgstr "l'hôte est"
-
 msgid "host no longer exists"
 msgstr "L'hôte n'existe plus."
 
@@ -24741,9 +24739,6 @@ msgstr "%1$s : %2$s sur %3$s"
 
 msgid "image file found, file"
 msgstr "fichier image trouvé, fichier"
-
-msgid "image is"
-msgstr "l'image est"
 
 msgid "image no longer exists"
 msgstr "L'image n'existe plus."
@@ -26198,6 +26193,9 @@ msgstr[1] "Problème"
 #~ msgid "Image captured; previous copy needs manual removal"
 #~ msgstr "Image capturée ; la copie précédente doit être supprimée manuellement."
 
+#~ msgid "Image is not compatible with this host"
+#~ msgstr "L'image n'est pas compatible avec cet hôte."
+
 #, fuzzy
 #~ msgid "Imaging History"
 #~ msgstr "Hôte Histoire Imaging"
@@ -26922,6 +26920,9 @@ msgstr[1] "Problème"
 #~ msgid "has failed to destroy"
 #~ msgstr "n'a pas réussi à détruire"
 
+#~ msgid "host is"
+#~ msgstr "l'hôte est"
+
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "Échec de la mise à jour de la configuration iPXE"
 
@@ -26939,6 +26940,9 @@ msgstr[1] "Problème"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "Utilisée incorrectement, elle pourrait potentiellement"
+
+#~ msgid "image is"
+#~ msgstr "l'image est"
 
 #~ msgid "in the TFTP root instead (arm64: arm64-efi/snponly.efi). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot"
 #~ msgstr "Dans le répertoire racine TFTP (arm64 : arm64-efi/snponly.efi). L’image iPXE reconstruite contient votre autorité de certification et est signée avec la clé de ce serveur. Par conséquent, un client Secure Boot a besoin de la clé MOK de ce serveur pour pouvoir démarrer sur le réseau."

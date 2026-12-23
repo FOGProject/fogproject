@@ -9682,8 +9682,8 @@ msgstr "图片说明"
 msgid "Image is invalid"
 msgstr "图片无效"
 
-#, fuzzy
-msgid "Image is not compatible with this host"
+#, fuzzy, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 msgid "Image is not enabled"
@@ -26216,10 +26216,6 @@ msgid "host \"%s\""
 msgstr "主办"
 
 #, fuzzy
-msgid "host is"
-msgstr "主办"
-
-#, fuzzy
 msgid "host no longer exists"
 msgstr "不复存在"
 
@@ -26294,10 +26290,6 @@ msgstr "打印机已经存在"
 
 msgid "image file found, file"
 msgstr ""
-
-#, fuzzy
-msgid "image is"
-msgstr "图片"
 
 #, fuzzy
 msgid "image no longer exists"
@@ -28413,6 +28405,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "未能被销毁"
 
 #, fuzzy
+#~ msgid "host is"
+#~ msgstr "主办"
+
+#, fuzzy
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "管理单元更新失败"
 
@@ -28430,6 +28426,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "iPXE config successfully stored!"
 #~ msgstr "已成功更新"
+
+#, fuzzy
+#~ msgid "image is"
+#~ msgstr "图片"
 
 #, fuzzy
 #~ msgid "min (all)"

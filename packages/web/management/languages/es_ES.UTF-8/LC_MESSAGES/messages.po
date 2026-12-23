@@ -9722,8 +9722,8 @@ msgstr "Descripción de la imagen"
 msgid "Image is invalid"
 msgstr "La imagen no está habilitada"
 
-#, fuzzy
-msgid "Image is not compatible with this host"
+#, fuzzy, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "Grupo de almacenamiento primaria"
 
 msgid "Image is not enabled"
@@ -26313,10 +26313,6 @@ msgid "host \"%s\""
 msgstr "anfitrión"
 
 #, fuzzy
-msgid "host is"
-msgstr "anfitrión"
-
-#, fuzzy
 msgid "host no longer exists"
 msgstr "Impresora ya existe"
 
@@ -26391,10 +26387,6 @@ msgstr "Impresora ya existe"
 
 msgid "image file found, file"
 msgstr ""
-
-#, fuzzy
-msgid "image is"
-msgstr "Imagen"
 
 #, fuzzy
 msgid "image no longer exists"
@@ -28482,6 +28474,10 @@ msgstr[1] "No un número"
 #~ msgstr "ha dejado de ser destruido"
 
 #, fuzzy
+#~ msgid "host is"
+#~ msgstr "anfitrión"
+
+#, fuzzy
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "actualización de servicio no pudo"
 
@@ -28500,6 +28496,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "iPXE config successfully stored!"
 #~ msgstr "se ha actualizado correctamente"
+
+#, fuzzy
+#~ msgid "image is"
+#~ msgstr "Imagen"
 
 #, fuzzy
 #~ msgid "min (all)"

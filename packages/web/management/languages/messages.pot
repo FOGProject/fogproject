@@ -8481,7 +8481,8 @@ msgstr ""
 msgid "Image is invalid"
 msgstr ""
 
-msgid "Image is not compatible with this host"
+#, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr ""
 
 msgid "Image is not enabled"
@@ -22828,9 +22829,6 @@ msgstr ""
 msgid "host \"%s\""
 msgstr ""
 
-msgid "host is"
-msgstr ""
-
 msgid "host no longer exists"
 msgstr ""
 
@@ -22892,9 +22890,6 @@ msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr ""
 
 msgid "image file found, file"
-msgstr ""
-
-msgid "image is"
 msgstr ""
 
 msgid "image no longer exists"

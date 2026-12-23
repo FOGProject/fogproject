@@ -9681,8 +9681,8 @@ msgstr "Image Description"
 msgid "Image is invalid"
 msgstr "Image is not valid"
 
-#, fuzzy
-msgid "Image is not compatible with this host"
+#, fuzzy, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
 msgid "Image is not enabled"
@@ -26227,10 +26227,6 @@ msgid "host \"%s\""
 msgstr "host"
 
 #, fuzzy
-msgid "host is"
-msgstr "host"
-
-#, fuzzy
 msgid "host no longer exists"
 msgstr " no longer exists"
 
@@ -26305,10 +26301,6 @@ msgstr "Printer already exists"
 
 msgid "image file found, file"
 msgstr ""
-
-#, fuzzy
-msgid "image is"
-msgstr "Images"
 
 #, fuzzy
 msgid "image no longer exists"
@@ -28424,6 +28416,10 @@ msgstr[1] "Not a number"
 #~ msgstr "has failed to be destroyed"
 
 #, fuzzy
+#~ msgid "host is"
+#~ msgstr "host"
+
+#, fuzzy
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "Snapin update failed"
 
@@ -28441,6 +28437,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "iPXE config successfully stored!"
 #~ msgstr "has been successfully updated"
+
+#, fuzzy
+#~ msgid "image is"
+#~ msgstr "Images"
 
 #, fuzzy
 #~ msgid "min (all)"

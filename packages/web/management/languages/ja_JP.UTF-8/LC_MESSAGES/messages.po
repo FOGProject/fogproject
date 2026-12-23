@@ -9036,8 +9036,9 @@ msgstr "イメージ全般"
 msgid "Image is invalid"
 msgstr "イメージが無効です"
 
-msgid "Image is not compatible with this host"
-msgstr "このイメージはホストと互換性がありません"
+#, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
+msgstr "このイメージはホストと互換性がありません: イメージは %1$s、ホストは %2$s"
 
 msgid "Image is not enabled"
 msgstr "イメージが有効ではありません"
@@ -24674,9 +24675,6 @@ msgstr "ホスト"
 msgid "host \"%s\""
 msgstr "ホスト「%s」"
 
-msgid "host is"
-msgstr "ホストは"
-
 msgid "host no longer exists"
 msgstr "ホストは既に存在しません"
 
@@ -24741,9 +24739,6 @@ msgstr "%1$s: %2$s（%3$s 上）"
 
 msgid "image file found, file"
 msgstr "イメージファイルが見つかりました。ファイル"
-
-msgid "image is"
-msgstr "イメージは"
 
 msgid "image no longer exists"
 msgstr "イメージは既に存在しません"
@@ -26608,6 +26603,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Image captured; previous copy needs manual removal"
 #~ msgstr "イメージのキャプチャが完了しました。以前のコピーは手動で削除する必要があります"
 
+#~ msgid "Image is not compatible with this host"
+#~ msgstr "このイメージはホストと互換性がありません"
+
 #~ msgid "Image to DMI Mappings"
 #~ msgstr "イメージと DMI のマッピング"
 
@@ -28182,6 +28180,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "help with any aspect of FOG"
 #~ msgstr "FOG に関するあらゆるサポート"
 
+#~ msgid "host is"
+#~ msgstr "ホストは"
+
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "iPXE 構成の更新に失敗しました"
 
@@ -28214,6 +28215,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "誤って使用すると、次の問題が発生する可能性があります"
+
+#~ msgid "image is"
+#~ msgstr "イメージは"
 
 #~ msgid "install or update the FOG database"
 #~ msgstr "FOG データベースをインストールまたは更新"

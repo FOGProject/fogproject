@@ -9582,8 +9582,8 @@ msgstr "Descrizione dell'immagine"
 msgid "Image is invalid"
 msgstr "L'immagine non è valida"
 
-#, fuzzy
-msgid "Image is not compatible with this host"
+#, fuzzy, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 
 msgid "Image is not enabled"
@@ -25926,10 +25926,6 @@ msgid "host \"%s\""
 msgstr "hosts"
 
 #, fuzzy
-msgid "host is"
-msgstr "hosts"
-
-#, fuzzy
 msgid "host no longer exists"
 msgstr "non è più in esecuzione"
 
@@ -26000,10 +25996,6 @@ msgstr "Questo host esiste già"
 
 msgid "image file found, file"
 msgstr ""
-
-#, fuzzy
-msgid "image is"
-msgstr "immagini"
 
 #, fuzzy
 msgid "image no longer exists"
@@ -28170,6 +28162,10 @@ msgstr[1] "Non è un numero"
 #~ msgstr "è fallita la distruzione"
 
 #, fuzzy
+#~ msgid "host is"
+#~ msgstr "hosts"
+
+#, fuzzy
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "Aggiornamento Snapin fallito"
 
@@ -28190,6 +28186,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "se usato non correttamente può potenzialmente"
+
+#, fuzzy
+#~ msgid "image is"
+#~ msgstr "immagini"
 
 #~ msgid "it will distribute its store"
 #~ msgstr "Distribuirà i suoi dati"
