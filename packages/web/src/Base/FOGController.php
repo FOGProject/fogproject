@@ -1841,14 +1841,25 @@ abstract class FOGController extends FOGBase
                 // this is where all three are in hand. Same two fields the
                 // sentence above uses, so the row and its prose cannot
                 // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_UPDATE_FAILED,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
+                $write = function () use ($msg) {
+                    self::logHistory(
+                        $msg,
+                        [
+                            'type' => History::TYPE_UPDATE_FAILED,
+                            'subjectType' => strtolower(self::shortName($this)),
+                            'subjectID' => (int)$this->get('id'),
+                            'subjectLabel' => (string)$this->get('name')
+                        ]
+                    );
+                };
+                $write();
+                // A rollback takes the row with it. Write it again (#3392).
+                PDODB::afterTransaction(
+                    static function ($committed) use ($write) {
+                        if (!$committed) {
+                            $write();
+                        }
+                    }
                 );
             }
 
@@ -3148,16 +3159,28 @@ abstract class FOGController extends FOGBase
         if (!count($added ?: []) && !count($removed ?: [])) {
             return $this;
         }
-        self::$HookManager->processEvent(
-            'ASSOCIATION_UPDATED',
-            [
-                'association' => $classCall,
-                'owner' => $this,
-                'item' => $alterItem,
-                'added' => array_values(array_map('intval', (array)$added)),
-                'removed' => array_values(array_map('intval', (array)$removed))
-            ]
+        $event = [
+            'association' => $classCall,
+            'owner' => $this,
+            'item' => $alterItem,
+            'added' => array_values(array_map('intval', (array)$added)),
+            'removed' => array_values(array_map('intval', (array)$removed))
+        ];
+        $fire = static function () use ($event) {
+            self::$HookManager->processEvent('ASSOCIATION_UPDATED', $event);
+        };
+        // Inside a transaction the rows can still be rolled back, so the
+        // listeners hear of them after the COMMIT, or not at all (#3392).
+        $held = PDODB::afterTransaction(
+            static function ($committed) use ($fire) {
+                if ($committed) {
+                    $fire();
+                }
+            }
         );
+        if (!$held) {
+            $fire();
+        }
         return $this;
     }
     /**

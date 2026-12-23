@@ -974,6 +974,10 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+#, fuzzy
+msgid "A create must send this field."
+msgstr "Należy podać port"
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
@@ -2279,6 +2283,13 @@ msgstr "Trwa już podszywanie się pod innego użytkownika; najpierw zakończ bi
 #, fuzzy
 msgid "Already reserved"
 msgstr "Już utworzono"
+
+#, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr ""
+
+msgid "Also answered when one of these names no object: hosts."
+msgstr ""
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
@@ -11968,6 +11979,9 @@ msgstr ""
 msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
+msgid "Only a host or a group can start a task"
+msgstr ""
+
 msgid "Only a sign-in links an account to a directory."
 msgstr ""
 
@@ -17331,6 +17345,9 @@ msgstr "Element nie jest aktywnym wpisem tego komputera."
 msgid "The cursor parameter cannot be used with start."
 msgstr "Plik lub ścieżka są niedostępne"
 
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
+
 #, fuzzy
 msgid "The database could not be read"
 msgstr "Nie udało się odczytać archiwum."
@@ -20348,6 +20365,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "Nie można jednoznacznie ustalić właściwego komputera"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "Nie można zaktualizować zadania"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 
@@ -22063,6 +22088,10 @@ msgstr "klient"
 msgid "clients"
 msgstr "klienci"
 
+#, fuzzy, php-format
+msgid "config must be one of: %s"
+msgstr "%1$s (stan na %2$s)"
+
 msgid "confirm"
 msgstr "potwierdź"
 
@@ -22366,6 +22395,9 @@ msgstr "obraz już nie istnieje"
 
 msgid "image replication"
 msgstr "replikacja obrazów"
+
+msgid "imageID (with hosts)"
+msgstr ""
 
 msgid "images"
 msgstr "obrazy"

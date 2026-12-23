@@ -333,8 +333,16 @@ foreach (['/fog/' => 400, '/fog/api/v1/' => 422] as $prefix => $refused) {
     // A key that ends in "id" is made 0 or NULL by save() unless it is an
     // integer, so only a number past the column is refused (imageOSID is
     // mediumint).
-    $passedCase('PUT', $img, ['osID' => 'abc'], 'osID');
-    $passedCase('PUT', $img, ['osID' => ''], 'osID');
+    // Image requires osID, so the reference check refuses a value that is no
+    // id (#3392). Only that check may: the column check does not.
+    foreach (['abc', ''] as $noID) {
+        $r = apiRouteRun(__FILE__, 'PUT', $img, json_encode(['osID' => $noID]), true);
+        $refusedHere = in_array($r['status'], [400, 422], true) && false !== strpos($r['body'], 'osID');
+        $t->check(
+            "PUT $img osID " . json_encode($noID) . " is not refused for its column (got {$r['status']} {$r['body']})",
+            !$refusedHere || false !== strpos($r['body'], 'A referenced object does not exist.')
+        );
+    }
     $passedCase('PUT', $img, ['osID' => '8388607'], 'osID');
     $refusedCase('PUT', $img, ['osID' => '8388608'], 'osID');
 

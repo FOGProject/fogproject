@@ -1312,9 +1312,13 @@ list($line, $writes) = restCall(
     ['groupID' => 1, 'bundleID' => '2.5'],
     ['perms' => ['*']]
 );
+// The scope rule does not refuse it: save() does, and the API answers that as
+// a bad reference (#3392).
 $t->check(
-    "POST groupbundleassociation bundleID \"2.5\" for a '*' holder: as today",
-    500 === markerStatus($line) && 0 === writesTo($writes, 'groupBundleAssoc')
+    "POST groupbundleassociation bundleID \"2.5\" for a '*' holder: no whole-number refusal",
+    400 === markerStatus($line)
+    && !refusedStatus($line, 400, WHOLE_ID_MSG)
+    && 0 === writesTo($writes, 'groupBundleAssoc')
 );
 list($line, $writes) = restCall(
     'joining',

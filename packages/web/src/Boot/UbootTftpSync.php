@@ -110,6 +110,39 @@ class UbootTftpSync extends FOGBase
      */
     private static $_stageDirReady = false;
 
+    /**
+     * The hosts to sync at release(), or null when nothing is held (#3413).
+     *
+     * @var int[]|null
+     */
+    private static $_held = null;
+
+    /**
+     * Holds the work of materializeMany() and removeMany() until release().
+     *
+     * For a caller with a database lock: a slow TFTP server must not make
+     * the next caller wait for that lock (#3413).
+     *
+     * @return void
+     */
+    public static function hold()
+    {
+        self::$_held = self::$_held ?? [];
+    }
+
+    /**
+     * Does the held work. removeMany() serves both kinds: it deletes the
+     * file of each host and writes it again for a host with a live task.
+     *
+     * @return void
+     */
+    public static function release()
+    {
+        $hostIDs = (array)self::$_held;
+        self::$_held = null;
+        self::removeMany($hostIDs);
+    }
+
     private static function _connect()
     {
         self::$_staged = [];
@@ -152,7 +185,13 @@ class UbootTftpSync extends FOGBase
     private static function _pxeFileNames(Host $Host)
     {
         $names = [];
-        foreach ((array)$Host->getMyMacs() as $rawMac) {
+        $macs = (array)$Host->getMyMacs();
+        // A failed query also answers an empty list. Read as "this host has
+        // no file", that would cost a host its file.
+        if (false !== self::$DB->error) {
+            throw new \Exception(_('Unable to list the MAC addresses of a host'));
+        }
+        foreach ($macs as $rawMac) {
             $mac = new MACAddress($rawMac);
             if (!$mac->isValid()) {
                 continue;
@@ -284,11 +323,71 @@ class UbootTftpSync extends FOGBase
                 self::_write($dir . '/' . $name, $built['content']);
             }
         } else {
-            foreach ($names as $name) {
-                $path = $dir . '/' . $name;
-                if (self::$FOGSSH->exists($path)) {
-                    self::$FOGSSH->unlinkFile($path);
-                }
+            self::_clear($dir, $names);
+        }
+    }
+
+    /**
+     * Syncs one host of a batch. A failure is logged with the host and does
+     * not reach the caller, so it does not cost the other hosts their file
+     * (#3413). The failed host is left with no file: an old one can describe
+     * an ended task.
+     *
+     * @param string $dir    the remote pxelinux.cfg directory
+     * @param int    $hostID the host to sync
+     * @param string $caller the batch method, for the log line
+     *
+     * @return void
+     */
+    private static function _syncOrClear($dir, $hostID, $caller)
+    {
+        try {
+            self::_syncOne($dir, new Host($hostID));
+        } catch (\Throwable $e) {
+            self::_logHostFault($caller, $hostID, $e);
+            try {
+                self::_clear($dir, self::_pxeFileNames(new Host($hostID)));
+            } catch (\Throwable $e) {
+                self::_logHostFault($caller, $hostID, $e);
+            }
+        }
+    }
+
+    /**
+     * Logs why one host of a batch failed.
+     *
+     * @param string     $caller the batch method
+     * @param int        $hostID the host
+     * @param \Throwable $e      the failure
+     *
+     * @return void
+     */
+    private static function _logHostFault($caller, $hostID, \Throwable $e)
+    {
+        self::logFault(
+            sprintf(
+                'UbootTftpSync::%s: host %d: %s',
+                $caller,
+                $hostID,
+                $e->getMessage()
+            )
+        );
+    }
+
+    /**
+     * Deletes the named files that exist.
+     *
+     * @param string   $dir   the remote pxelinux.cfg directory
+     * @param string[] $names the file names
+     *
+     * @return void
+     */
+    private static function _clear($dir, array $names)
+    {
+        foreach ($names as $name) {
+            $path = $dir . '/' . $name;
+            if (self::$FOGSSH->exists($path)) {
+                self::$FOGSSH->unlinkFile($path);
             }
         }
     }
@@ -335,10 +434,14 @@ class UbootTftpSync extends FOGBase
         if (!$hostIDs) {
             return;
         }
+        if (null !== self::$_held) {
+            self::$_held = array_merge(self::$_held, $hostIDs);
+            return;
+        }
         try {
             $dir = self::_connect();
             foreach ($hostIDs as $hostID) {
-                self::_syncOne($dir, new Host($hostID));
+                self::_syncOrClear($dir, $hostID, 'materializeMany');
             }
             self::$FOGSSH->disconnect();
         } catch (\Throwable $e) {
@@ -364,16 +467,17 @@ class UbootTftpSync extends FOGBase
         if (!$hostIDs) {
             return;
         }
+        if (null !== self::$_held) {
+            self::$_held = array_merge(self::$_held, $hostIDs);
+            return;
+        }
         try {
             $dir = self::_connect();
+            // Every read comes before the first delete: a failed one must
+            // not cost a host with a live task its file.
+            $names = [];
             foreach ($hostIDs as $hostID) {
-                $Host = new Host($hostID);
-                foreach (self::_pxeFileNames($Host) as $name) {
-                    $path = $dir . '/' . $name;
-                    if (self::$FOGSSH->exists($path)) {
-                        self::$FOGSSH->unlinkFile($path);
-                    }
-                }
+                $names[] = self::_pxeFileNames(new Host($hostID));
             }
             // Plain SQL: Route::getIds() would add the caller's site scope.
             $live = self::$DB->query(
@@ -392,20 +496,12 @@ class UbootTftpSync extends FOGBase
                     )
                 ) . ')'
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            if (false !== self::$DB->error) {
+                throw new \Exception(_('Unable to list the active tasks'));
+            }
+            self::_clear($dir, array_merge(...$names));
             foreach (array_column((array)$live, 'taskHostID') as $hostID) {
-                // One host that cannot be rendered must not cost the others
-                // their file.
-                try {
-                    self::_syncOne($dir, new Host($hostID));
-                } catch (\Throwable $e) {
-                    self::logFault(
-                        sprintf(
-                            'UbootTftpSync::removeMany: host %d: %s',
-                            $hostID,
-                            $e->getMessage()
-                        )
-                    );
-                }
+                self::_syncOrClear($dir, $hostID, 'removeMany');
             }
             self::$FOGSSH->disconnect();
         } catch (\Throwable $e) {
@@ -443,19 +539,40 @@ class UbootTftpSync extends FOGBase
                     )
                 )
             );
+            // getIds() answers a failed query with an empty list. Read as
+            // "no active task", that would delete the file of every host.
+            if (false !== self::$DB->error) {
+                throw new \Exception(_('Unable to list the active tasks'));
+            }
             $keep = [];
             foreach ($activeHostIDs as $hostID) {
+                // Outside the per-host catch: without this host's file names
+                // the cleanup below cannot tell which files to leave.
                 $Host = new Host($hostID);
                 $names = self::_pxeFileNames($Host);
                 if (!$names) {
                     continue;
                 }
-                // Render-only: the task keeps its recorded node (#2991).
-                $built = UbootBootMenu::buildForHost($Host, true, true);
-                self::_stageBootFiles(dirname($dir), $built['files']);
-                foreach ($names as $name) {
-                    $keep[$name] = true;
-                    self::_write($dir . '/' . $name, $built['content']);
+                // One host that cannot be rendered must not cost the others
+                // their file (#3413). Its own is not in $keep, so the
+                // cleanup below deletes it.
+                try {
+                    // Render-only: the task keeps its recorded node (#2991).
+                    $built = UbootBootMenu::buildForHost($Host, true, true);
+                    try {
+                        self::_stageBootFiles(dirname($dir), $built['files']);
+                    } catch (\Throwable $e) {
+                        // The kernel is shared, so this fails for every host
+                        // at once. The files already there still boot.
+                        $keep += array_fill_keys($names, true);
+                        throw $e;
+                    }
+                    foreach ($names as $name) {
+                        self::_write($dir . '/' . $name, $built['content']);
+                        $keep[$name] = true;
+                    }
+                } catch (\Throwable $e) {
+                    self::_logHostFault('reconcile', $hostID, $e);
                 }
             }
             foreach (self::$FOGSSH->scanFilesystem($dir) as $path) {

@@ -665,6 +665,8 @@ class Endpoints extends FOGBase
      */
     public static function rotate($id)
     {
+        // Before the lock: a wait would show that a hidden webhook exists.
+        self::findOrFail($id);
         // Two rotations at once would both keep the same old secret, and the
         // new secret of one of them would be stored nowhere.
         $lock = ETag::lock('webhookEndpoints', (int)$id);

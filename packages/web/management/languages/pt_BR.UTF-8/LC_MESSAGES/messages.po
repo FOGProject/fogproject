@@ -969,6 +969,10 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+#, fuzzy
+msgid "A create must send this field."
+msgstr "Nenhuma imagem especificada"
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
@@ -2405,6 +2409,13 @@ msgstr ""
 #, fuzzy
 msgid "Already reserved"
 msgstr "Já está registado como"
+
+#, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr ""
+
+msgid "Also answered when one of these names no object: hosts."
+msgstr ""
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
@@ -12964,6 +12975,9 @@ msgstr ""
 msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
+msgid "Only a host or a group can start a task"
+msgstr ""
+
 msgid "Only a sign-in links an account to a directory."
 msgstr ""
 
@@ -18797,6 +18811,9 @@ msgstr "Nenhuma tarefa ativa encontrada para o Host"
 msgid "The cursor parameter cannot be used with start."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
+
 #, fuzzy
 msgid "The database could not be read"
 msgstr "Não foi possível ler arquivo temporário"
@@ -21848,6 +21865,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "Falha ao atualizar tarefa"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "Falha ao atualizar tarefa"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "Não é possível abrir arquivo para leitura"
 
@@ -23695,6 +23720,10 @@ msgstr "Cliente"
 msgid "clients"
 msgstr "Cliente"
 
+#, fuzzy, php-format
+msgid "config must be one of: %s"
+msgstr "Impressora já existe"
+
 #, fuzzy
 msgid "confirm"
 msgstr "tarefa inválido"
@@ -24037,6 +24066,9 @@ msgstr " não existe mais"
 #, fuzzy
 msgid "image replication"
 msgstr "Replicator imagem"
+
+msgid "imageID (with hosts)"
+msgstr ""
 
 #, fuzzy
 msgid "images"
