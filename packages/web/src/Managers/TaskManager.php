@@ -103,7 +103,7 @@ class TaskManager extends FOGManagerController
      * snapin job canceled. A task that ended first, by its checkout for
      * example, keeps both, and its place in its session (#3436).
      *
-     * A snapin-only task takes the job at its place with it
+     * A snapin-only task takes its job with it, if no other task needs it
      * (SnapinTaskManager::jobsOfTasks()). A task of another type takes every
      * open snapin job of its host, and the snapin-only tasks with them.
      *
@@ -167,10 +167,11 @@ class TaskManager extends FOGManagerController
         $allJobHosts = array_values(array_intersect($hostIDs, $allJobHosts));
         // The jobs at the places of the snapin-only tasks.
         $pairedJobs = [];
+        $isCanceled = array_flip($taskids);
         foreach (array_diff($hostIDs, $allJobHosts) as $hostID) {
-            foreach ($jobsOfTasks[$hostID] ?? [] as $taskID => $jobIDs) {
-                if (in_array($taskID, $taskids, true)) {
-                    $pairedJobs = array_merge($pairedJobs, $jobIDs);
+            foreach (array_intersect_key($jobsOfTasks[$hostID] ?? [], $isCanceled) as $jobIDs) {
+                foreach ($jobIDs as $jobID) {
+                    $pairedJobs[] = $jobID;
                 }
             }
         }

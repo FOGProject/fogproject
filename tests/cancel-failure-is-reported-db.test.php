@@ -287,9 +287,9 @@ $cases = [
     'activesnapinsPost' => [
         ['task', 'activesnapinsPost', [3]], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 5],
     ],
-    // Task 9, a second snapin task of the host, is not this cancel's (#3447).
+    // Both snapin tasks of the host: the job stays for one that is left (#3447).
     'activePost, a snapin job it closes' => [
-        ['task', 'activePost', [6]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5, 'task 9' => 1],
+        ['task', 'activePost', [6, 9]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5, 'task 9' => 5],
     ],
     'activesnapinsPost, the job itself' => [
         ['task', 'activesnapinsPost', [3]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5],
@@ -307,7 +307,8 @@ $cases = [
         ['rest', 'task', 3], 'task 3', $unfinished, ['task 3' => 1, 'clients 1' => 2], ['task 3' => 5, 'clients 1' => 1],
     ],
     'REST cancel of a host' => [
-        ['rest', 'host', 2], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 5],
+        // Task 9 is left, and keeps the only job (#3447).
+        ['rest', 'host', 2], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 1, 'task 9' => 1],
     ],
     'REST cancel of a group' => [
         ['rest', 'group', 1], 'task 8', $unfinished, ['task 7' => 2, 'task 8' => 1], ['task 7' => 5, 'task 8' => 5],

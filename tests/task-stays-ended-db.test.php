@@ -556,6 +556,21 @@ $pair = static function ($jobs = 2, $tasks = 2) use ($run, $addJob, $addTask) {
     }
     return $id;
 };
+// A third job and a third snapin task, both with the id <id>6.
+$addThird = static function ($id) use ($other) {
+    $other->exec("INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES ({$id}6, $id, 1)");
+    $other->exec("INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID) VALUES ({$id}6, {$id}6, 1, 5)");
+    $other->exec(
+        'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskHostID)'
+        . " VALUES ({$id}6, 'snapins', 1, 13, $id)"
+    );
+};
+$third = static function ($id) use ($other) {
+    return array_map('intval', $other->query(
+        "SELECT (SELECT taskStateID FROM tasks WHERE taskID = {$id}6),"
+        . " (SELECT sjStateID FROM snapinJobs WHERE sjID = {$id}6)"
+    )->fetch(\PDO::FETCH_NUM));
+};
 foreach ($cancelTask as $class => $cancel) {
     $id = $pair();
     $cancel((int)"{$id}5");
@@ -573,14 +588,32 @@ foreach ($cancelTask as $class => $cancel) {
     $is("$class: a task whose place has no job ends no job", [1, 5, 1, 0], $id);
     $id = $pair(1);
     $cancel($id);
-    $is("$class: the job that ends takes no second task with it", [5, 1, 5, 0], $id);
+    $is("$class: the only job stays for the task that is left", [5, 1, 1, 0], $id);
     $id = $pair(2, 1);
     $cancel($id);
     $is("$class: a cancel of the only task ends every job", [5, 0, 5, 5], $id);
+    // The person cancels the second one made, whatever its name is.
+    $id = $run();
+    $addJob($id, 1, 1);
+    $addTask($id, 'a first one');
+    $cancel((int)"{$id}5");
+    $is("$class: a task ends the job made with it, not the one its name sorts to", [1, 5, 1, 5], $id);
+    // A deploy with snapins, and one or two snapin taskings after it.
     $id = $pair();
     $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
     $cancel((int)"{$id}5");
-    $is("$class: also beside a deploy task, which stays", [1, 5, 5, 5], $id);
+    $is("$class: the job of a deploy stays when the snapin task is canceled", [1, 5, 1, 5], $id);
+    $id = $pair();
+    $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
+    $addThird($id);
+    $cancel((int)"{$id}5");
+    $is("$class: also with two snapin tasks", [1, 5, 1, 5], $id);
+    $t->check("$class: and the other snapin task keeps its job", [1, 1] === $third($id));
+    $id = $pair(1);
+    $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
+    $cancel($id);
+    $is("$class: a deploy that ends the only job leaves no snapin task without one", [5, 5, 5, 0], $id);
+    $t->check("$class: and that task has its audit row", 1 === count($source("{$id}5")));
     $id = $pair();
     $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
     $cancel($id);
@@ -592,12 +625,18 @@ foreach ($cancelTask as $class => $cancel) {
 }
 $id = $pair();
 $next = $pair();
-$third = $pair();
-$other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $third");
-(new TaskManager())->cancel([(int)"{$id}5", $next, (int)"{$next}5", $third, (int)"{$third}5"]);
+$deploy = $pair();
+$other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $deploy");
+(new TaskManager())->cancel([(int)"{$id}5", $next, (int)"{$next}5", $deploy, (int)"{$deploy}5"]);
 $is('a bulk cancel ends the job of one task of a host', [1, 5, 1, 5], $id);
 $is('both jobs of a host whose two tasks it cancels', [5, 5, 5, 5], $next);
-$is('and all of a host with a deploy and a snapin task', [5, 5, 5, 5], $third);
+$is('and all of a host with a deploy and a snapin task', [5, 5, 5, 5], $deploy);
+$id = $pair();
+$addThird($id);
+$other->exec("DELETE FROM tasks WHERE taskID = {$id}6");
+(new TaskManager())->cancel([$id, (int)"{$id}5"]);
+$is('a cancel of all tasks ends the jobs that have no task too', [5, 5, 5, 5], $id);
+$t->check('and the third job', 5 === $jobState((int)"{$id}6"));
 
 $id = $run();
 $addJob($id, 1, 1);

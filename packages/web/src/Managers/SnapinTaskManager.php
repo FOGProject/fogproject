@@ -207,20 +207,21 @@ class SnapinTaskManager extends FOGManagerController
             'SELECT `sjHostID` AS `host` FROM `snapinJobs`'
             . ' WHERE `sjID` IN (' . implode(',', $jobIDs) . ')'
         );
+        $ending = array_flip($jobIDs);
         $surplus = [];
         foreach ($tasks as $hostID => $hostTasks) {
             $open = $jobs[$hostID] ?? [];
-            $ends = array_intersect($open, $jobIDs);
+            // The jobs that end, by their place.
+            $ends = array_flip(array_intersect_key(array_flip($open), $ending));
             $count = count($hostTasks) - (count($open) - count($ends));
             if ($count < 1) {
                 continue;
             }
             $first = array_intersect_key($hostTasks, $ends);
-            $rest = array_reverse(array_diff($hostTasks, $first));
-            $surplus = array_merge(
-                $surplus,
-                array_slice(array_merge($first, $rest), 0, $count)
-            );
+            $rest = array_reverse(array_diff_key($hostTasks, $ends));
+            foreach (array_slice(array_merge($first, $rest), 0, $count) as $taskID) {
+                $surplus[] = $taskID;
+            }
         }
         return $surplus;
     }
@@ -228,10 +229,15 @@ class SnapinTaskManager extends FOGManagerController
      * The snapin jobs that end when some snapin-only tasks are canceled
      * (#3447): the other direction of surplusTasks().
      *
-     * Each task has the open job at its own place, or none. When $taskIDs
-     * holds every active snapin-only task of a host, the jobs without a task
-     * go with the last one, so that no job is left with no task. Call it
+     * A task ends at most the open job at its own place, and only while the
+     * open jobs outnumber the snapin-only tasks that remain: each of those
+     * keeps a job. When none remains, every job of _queues() ends. Call it
      * before the tasks end, and give the jobs to cancelJobs() after.
+     *
+     * The places here go by id: the first task made is for the first job
+     * made, so a cancel ends the snapins that the person picked.
+     * surplusTasks() goes by name, as Host::loadTask() does: it chooses a
+     * task, and that must not be the one the host runs now.
      *
      * @param array $taskIDs The tasks to cancel. Other types are left out.
      *
@@ -247,14 +253,22 @@ class SnapinTaskManager extends FOGManagerController
             'SELECT `taskHostID` AS `host` FROM `tasks`'
             . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
         );
+        $canceled = array_flip($taskIDs);
         $ends = [];
         foreach ($tasks as $hostID => $hostTasks) {
+            sort($hostTasks);
             $open = $jobs[$hostID] ?? [];
-            foreach (array_intersect($hostTasks, $taskIDs) as $place => $taskID) {
-                $ends[$hostID][$taskID] = array_slice($open, $place, 1);
+            $places = array_intersect_key(array_flip($hostTasks), $canceled);
+            $remain = count($hostTasks) - count($places);
+            $room = count($open) - $remain;
+            foreach ($places as $taskID => $place) {
+                $ends[$hostID][$taskID] = $room > 0 ? array_slice($open, $place, 1) : [];
+                $room -= count($ends[$hostID][$taskID]);
             }
-            if (count(array_diff($hostTasks, $taskIDs)) < 1) {
-                $ends[$hostID][end($hostTasks)] = array_slice($open, count($hostTasks) - 1);
+            if ($remain < 1) {
+                // With the jobs that have no task of their own.
+                $last = count($hostTasks) - 1;
+                $ends[$hostID][$hostTasks[$last]] = array_slice($open, $last);
             }
         }
         return $ends;
@@ -263,6 +277,11 @@ class SnapinTaskManager extends FOGManagerController
      * The active snapin-only tasks and the open snapin jobs of hosts, each in
      * the order in which the host takes them, as Host::loadTask() and
      * Host::loadSnapinjob() read them.
+     *
+     * The job of a live deploy is left out: no snapin-only task is for it. A
+     * deploy cancels all older jobs before it makes its own, so its job is
+     * the oldest one. A job does not name its task, so a deploy counts as
+     * having one only when there are more open jobs than snapin-only tasks.
      *
      * @param string $hostSql The query for the hosts, in a column `host`.
      *
@@ -298,6 +317,18 @@ class SnapinTaskManager extends FOGManagerController
                 . ' ORDER BY `sjID`'
             ) as $row) {
                 $jobs[(int)$row['sjHostID']][] = (int)$row['sjID'];
+            }
+        }
+        if (count($jobs) > 0) {
+            foreach ($read(
+                'SELECT DISTINCT `taskHostID` FROM `tasks`'
+                . " WHERE `taskHostID` IN ($hosts) AND `taskStateID` IN ($live)"
+                . ' AND `taskTypeID` IN (' . implode(',', TaskType::DEPLOYTASKS) . ')'
+            ) as $row) {
+                $hostID = (int)$row['taskHostID'];
+                if (count($jobs[$hostID] ?? []) > count($tasks[$hostID] ?? [])) {
+                    array_shift($jobs[$hostID]);
+                }
             }
         }
         return [$tasks, $jobs];

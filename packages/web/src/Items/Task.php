@@ -652,9 +652,9 @@ class Task extends TaskType
      * A task that had already ended is a success, and nothing changes: this
      * object then holds the stored state (#3436).
      *
-     * A snapin-only task takes the job at its place with it
+     * A snapin-only task takes its job with it, if no other task needs it
      * (SnapinTaskManager::jobsOfTasks()). A task of another type takes the
-     * job that the host runs now.
+     * job that the host runs now, and a snapin-only task that then has none.
      *
      * @return bool|object This task, or false when it could not be canceled.
      */
@@ -685,6 +685,16 @@ class Task extends TaskType
             $jobIDs = $jobs[(int)$this->get('hostID')][(int)$this->get('id')] ?? [];
         } else {
             $jobIDs = $hasJob ? [$SnapinJob->get('id')] : [];
+            // A snapin-only task that has no job then. First, so that the job
+            // stays open while its task could not be canceled (#3409). The
+            // U-Boot file is the one of this host, which goes last, below.
+            $fileHosts = [];
+            if (!(new TaskManager())->cancelTaskRows(
+                $SnapinTaskManager->surplusTasks($jobIDs),
+                $fileHosts
+            )) {
+                $jobIDs = [];
+            }
         }
         $SnapinTaskManager->cancelJobs($jobIDs);
         if ($hasJob) {
