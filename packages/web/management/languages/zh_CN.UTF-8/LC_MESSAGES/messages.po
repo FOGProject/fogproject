@@ -3416,6 +3416,10 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "检查数据库运行"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "图片更新"
@@ -3702,6 +3706,10 @@ msgstr "没有文件被上传"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "已成功更新"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "插件名称"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -6311,6 +6319,10 @@ msgstr "菜单创建失败"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "新建%s"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "删除所选"
 
 msgid "Deliveries"
 msgstr ""
@@ -9637,6 +9649,10 @@ msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
+msgid "Image Archive"
+msgstr "受保护"
+
+#, fuzzy
 msgid "Image Associated"
 msgstr "图像协会"
 
@@ -9712,6 +9728,10 @@ msgstr "受保护"
 #, fuzzy
 msgid "Image Replicate"
 msgstr "图像复制"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "历史形象"
 
 #, fuzzy
 msgid "Image Size"
@@ -14863,6 +14883,9 @@ msgstr ""
 msgid "Placement"
 msgstr "任务管理"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "任务管理"
@@ -15819,9 +15842,16 @@ msgstr "删除所选"
 msgid "Recommended line:"
 msgstr "未发现记录，错误： %s"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Record not found"
 msgstr "未发现记录，错误： %s"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "当前记录"
 
 msgid "Recorded By"
 msgstr ""
@@ -16524,6 +16554,10 @@ msgstr "删除选定snapins"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "CPU版本"
 
 #, fuzzy
 msgid "Restore this version"
@@ -28050,9 +28084,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Image Association"
 #~ msgstr "图像协会"
 
-#~ msgid "Image History"
-#~ msgstr "历史形象"
-
 #~ msgid "Image Replicator"
 #~ msgstr "图像复制"
 
@@ -28301,10 +28332,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Recorded Source Generation"
 #~ msgstr "主机注册"
-
-#, fuzzy
-#~ msgid "Recorded."
-#~ msgstr "当前记录"
 
 #, fuzzy
 #~ msgid "Remove Selected"

@@ -3293,6 +3293,10 @@ msgstr "Brakuje klucza os lub jego wartość nie jest ciągiem znaków."
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Stan bezpiecznego kanału nieznany"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "Import nie powiódł się!"
@@ -3563,6 +3567,10 @@ msgstr "Dostępne pliki do pobrania"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "Nie udało się usunąć instancji agenta."
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Oczekiwanie na ponowne uruchomienie"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -5984,6 +5992,10 @@ msgstr "Usuwanie pliku zdalnego"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Certyfikat jest używany"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Usuń zaznaczone"
 
 msgid "Deliveries"
 msgstr ""
@@ -9034,6 +9046,10 @@ msgstr ""
 msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
+#, fuzzy
+msgid "Image Archive"
+msgstr "Architektura obrazu"
+
 msgid "Image Associated"
 msgstr "Obraz powiązany"
 
@@ -9099,6 +9115,10 @@ msgstr "Obraz chroniony"
 
 msgid "Image Replicate"
 msgstr "Replikuj obraz"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Historia obrazów"
 
 msgid "Image Size"
 msgstr "Rozmiar obrazu"
@@ -13858,6 +13878,9 @@ msgstr "Przypięty — każdy komputer uruchamia FOG_AGENT_DESIRED_VERSION"
 msgid "Placement"
 msgstr "Umiejscowienie"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Umiejscowienie"
@@ -14719,8 +14742,15 @@ msgstr "Usuń zaznaczone"
 msgid "Recommended line:"
 msgstr "zalecane"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
 msgstr "Nie znaleziono rekordu"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Zapisane przez"
 
 msgid "Recorded By"
 msgstr "Zapisane przez"
@@ -15392,6 +15422,10 @@ msgstr "Usuń wybrane"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "Stan bezpiecznego kanału nieznany"
 
 #, fuzzy
 msgid "Restore this version"
@@ -26012,9 +26046,6 @@ msgstr[2] "Problem"
 
 #~ msgid "Image Association"
 #~ msgstr "Powiązanie obrazu"
-
-#~ msgid "Image History"
-#~ msgstr "Historia obrazów"
 
 #~ msgid "Image Replicator"
 #~ msgstr "Replikacja obrazów"

@@ -3238,6 +3238,10 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "データベースが稼働していることを確認してください"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "インポートに失敗しました！"
@@ -3509,6 +3513,10 @@ msgstr "ダウンロード可能なファイル"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "%s を削除できませんでした。"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "プラグインアーカイブ"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -5944,6 +5952,10 @@ msgstr "リモートファイルを削除しています"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "使用中の証明書"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "選択項目を削除"
 
 msgid "Deliveries"
 msgstr ""
@@ -9016,6 +9028,10 @@ msgstr ""
 msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
+#, fuzzy
+msgid "Image Archive"
+msgstr "イメージのアーキテクチャ"
+
 msgid "Image Associated"
 msgstr "イメージ関連付け済み"
 
@@ -9081,6 +9097,10 @@ msgstr "イメージ保護"
 
 msgid "Image Replicate"
 msgstr "イメージをレプリケーション"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "イメージ履歴"
 
 msgid "Image Size"
 msgstr "イメージサイズ"
@@ -13878,6 +13898,9 @@ msgstr "バージョン固定（すべてのホストで FOG_AGENT_DESIRED_VERSI
 msgid "Placement"
 msgstr "配置"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "配置"
@@ -14745,8 +14768,15 @@ msgstr "選択項目を削除"
 msgid "Recommended line:"
 msgstr "推奨"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
 msgstr "レコードが見つかりません"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "記録者"
 
 msgid "Recorded By"
 msgstr "記録者"
@@ -15431,6 +15461,10 @@ msgstr "選択した項目を削除"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "目標エージェントバージョン"
 
 #, fuzzy
 msgid "Restore this version"
@@ -26883,9 +26917,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Image Desc"
 #~ msgstr "イメージの説明"
-
-#~ msgid "Image History"
-#~ msgstr "イメージ履歴"
 
 #~ msgid "Image ID"
 #~ msgstr "イメージ ID"
