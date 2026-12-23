@@ -657,7 +657,12 @@ $t->check('its own check-out takes it off the count' . $say([$answer, $got]), '#
 
 // Both hosts of a stream reboot after it: each one gets in again, until the new
 // sender transfers. The time of the old transfer stays in the row until then.
-foreach (['no sender yet' => [0, true], 'a sender that waits' => [77, false], 'a sender that transfers' => [77, true]] as $name => list($pid, $sent)) {
+foreach ([
+    'no sender yet' => [0, true, 5, true],
+    'a sender that waits' => [77, false, 5, true],
+    'a sender that transfers' => [77, true, 5, false],
+    'a sender past its max wait' => [77, false, 700, false]
+] as $name => list($pid, $sent, $age, $in)) {
     $seed();
     $session([1, 1]);
     $checkin(1);
@@ -665,10 +670,10 @@ foreach (['no sender yet' => [0, true], 'a sender that waits' => [77, false], 'a
     (new MulticastSession(1))->complete(true);
     $pdo->exec("UPDATE tasks SET taskCheckIn = '2020-01-01 10:00:00'");
     $first = $checkin(1);
-    $pdo->exec("UPDATE multicastSessions SET msSenderPID = $pid, msTransferStart = " . ($sent ? "'2020-01-01 10:00:00'" : 'NULL'));
+    $pdo->exec("UPDATE multicastSessions SET msSenderPID = $pid, msTransferStart = " . ($sent ? "'2020-01-01 10:00:00'" : 'NULL')
+        . ", msSenderStart = '" . FOGBase::niceDate()->modify("-$age seconds")->format('Y-m-d H:i:s') . "'");
     $second = $checkin(2);
     $got = $row('SELECT msClients FROM multicastSessions');
-    $in = !($pid && $sent);
     $t->check(
         "two hosts come back, $name: the second one is " . ($in ? 'let in' : 'refused') . $say([$first, $second, $got]),
         '##@GO' === $first && [$in ? 2 : 1] === $got
@@ -704,12 +709,15 @@ foreach ([
 $seed();
 $session([4], 4);
 $pdo->exec("UPDATE multicastSessions SET msCompleteDateTime = '2020-01-01 10:00:00'");
-$pdo->exec("INSERT INTO multicastSessions (msID, msName, msState, msImage, msLogPath, msIsDD, msNFSGroupID, msBasePort) VALUES (2, 'mcends', 3, 1, 'img', 1, 1, 63102)");
-$done = (new MulticastSessionManager())->cancel([1, 2]);
-$got = $row(
-    "SELECT SUM(msID = 1 AND msState = 4 AND msCompleteDateTime = '2020-01-01 10:00:00'), SUM(msID = 2 AND msState = 5) FROM multicastSessions"
+$pdo->exec(
+    'INSERT INTO multicastSessions (msID, msName, msState, msImage, msLogPath, msIsDD, msNFSGroupID, msBasePort)'
+    . " VALUES (2, 'mcends', 3, 1, 'img', 1, 1, 63102), (3, 'mcends', NULL, 1, 'img', 1, 1, 63104)"
 );
-$t->check('a cancel of many leaves a completed session as it is' . $say($got), $done && [1, 1] === $got);
+$done = (new MulticastSessionManager())->cancel([1, 2, 3]);
+$got = $row(
+    "SELECT SUM(msID = 1 AND msState = 4 AND msCompleteDateTime = '2020-01-01 10:00:00'), SUM(msID > 1 AND msState = 5) FROM multicastSessions"
+);
+$t->check('a cancel of many leaves a completed session as it is' . $say($got), $done && [1, 2] === $got);
 
 foreach (['complete()' => 100, 'cancel()' => 9] as $name => $percent) {
     $seed();

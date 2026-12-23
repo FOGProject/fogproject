@@ -693,16 +693,24 @@ class MulticastSession extends FOGController
             < ($startAt + (int)$this->get('maxwait'));
     }
     /**
-     * Does a sender transfer this session's image now?
+     * Can the sender of this session have started its transfer?
      *
      * A session keeps the transfer time of its last sender until the next one
-     * starts, so the time counts only while there is a sender.
+     * starts, so the time counts only while there is a sender. The manager
+     * writes it once per pass. So a sender past its max wait counts too.
      *
      * @return bool
      */
-    public function isTransferring(): bool
+    public function mayBeTransferring(): bool
     {
-        return (int)$this->get('senderpid') > 0 && !empty($this->get('transferstart'));
+        if ((int)$this->get('senderpid') < 1) {
+            return false;
+        }
+        $start = self::_storedTime($this->get('senderstart'));
+        $wait = (int)$this->get('maxwait') ?: 60 * $this->maxwaitMinutes();
+        return !empty($this->get('transferstart'))
+            || null === $start
+            || self::niceDate()->getTimestamp() >= $start + $wait;
     }
     /**
      * The sender's first wait for this session, in whole minutes.

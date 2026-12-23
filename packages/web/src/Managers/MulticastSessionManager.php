@@ -79,7 +79,7 @@ class MulticastSessionManager extends FOGManagerController
             $open = self::$DB->query(
                 'SELECT `msID` FROM `multicastSessions`'
                 . ' WHERE `msID` IN (' . implode(',', $findWhere['id']) . ')'
-                . ' AND `msState` NOT IN (' . implode(',', self::getTerminalStates()) . ')'
+                . ' AND (`msState` IS NULL OR `msState` NOT IN (' . implode(',', self::getTerminalStates()) . '))'
                 . ' FOR UPDATE'
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
             $open = self::positiveIntIds(array_column((array)$open, 'msID'));

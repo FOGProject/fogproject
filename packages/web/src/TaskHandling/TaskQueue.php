@@ -286,7 +286,7 @@ class TaskQueue extends TaskingElement
                 if (in_array($priorState, $begun, true)
                     && (int)$MulticastSession->get('clients') > 0
                     && !($MulticastSession->isFromEarlierStream($this->Task)
-                    && !$MulticastSession->isTransferring())
+                    && !$MulticastSession->mayBeTransferring())
                 ) {
                     throw new \Exception(
                         _('This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished.')

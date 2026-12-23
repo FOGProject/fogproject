@@ -148,7 +148,7 @@ class SessionTables
             );
         }
         // MulticastSessionManager::cancel(): the sessions that have not ended.
-        if (preg_match('/`msID` IN \(([0-9,]+)\) AND `msState` NOT IN \(([0-9,]+)\) FOR UPDATE$/', $sql, $m)) {
+        if (preg_match('/`msID` IN \(([0-9,]+)\) AND \(`msState` IS NULL OR `msState` NOT IN \(([0-9,]+)\)\) FOR UPDATE$/', $sql, $m)) {
             return array_values(array_filter(
                 $this->rows['multicastSessions'],
                 static function ($row) use ($m) {

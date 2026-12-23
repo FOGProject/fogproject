@@ -1810,8 +1810,9 @@ class MulticastTask extends FOGService
         if (!is_readable($logfile)) {
             return false;
         }
-        $state = self::senderLogState(file_get_contents($logfile));
-        if (!$state['started']) {
+        // The whole log, which is of this sender only: a small first stream can
+        // start and end between two passes, and the next one then waits.
+        if (false === strpos((string)file_get_contents($logfile), 'Starting transfer')) {
             return false;
         }
         // Written by id, not saved from the first-sighting copy.
