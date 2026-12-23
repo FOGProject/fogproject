@@ -71,8 +71,11 @@ field another way than v1, and a webhook body had the v1 names for everyone. So
 a client of v2 read `hostId` in an answer and `hostID` in an event.
 
 - **One version for each webhook.** `webhookEndpoints.wepApiVersion` is `v1` or
-  `v2`. Every webhook that existed is `v1`, and so is a new one, because a
-  receiver in use must not see its body change. Stripe has the same model.
+  `v2`. Every webhook that existed is `v1`, because a receiver in use must not
+  see its body change. Stripe has the same model.
+- **A new webhook has the version of the API that makes it.** `POST
+  /api/v2/webhooks` makes a `v2` one, and takes `apiVersion` for another. The
+  web page and the v1 and unversioned routes make a `v1` one.
 - **The v1 body does not change.** It is the text in `wevPayload`, byte for
   byte.
 - **The v2 body** is `id`, `type`, `apiVersion` (`"v2"`), `occurredAt` and
@@ -88,10 +91,9 @@ a client of v2 read `hostId` in an answer and `hostID` in an event.
   the next pass of the sender, and the owner and site checks read what they read before. The
   event id, the headers, the signature and the retries do not change. The
   signature is of the bytes sent.
-- **Where it is set.** The web page and `PUT` and `PATCH /api/v2/webhooks/{id}`.
-  The v1 and unversioned routes do not show it, refuse it as any unknown field,
-  and do not change it. v2 has no create of a webhook (ADR 0050), so a webhook
-  made by API starts as `v1`.
+- **Where it is set.** The web page, `POST /api/v2/webhooks`, and `PUT` and
+  `PATCH /api/v2/webhooks/{id}`. The v1 and unversioned routes do not show it,
+  refuse it as any unknown field, and do not change it.
 
 Rejected: a v2 body for every webhook, because it breaks the receivers in use;
 and both sets of names in one body, because the old names could then never go.

@@ -112,31 +112,53 @@ final class V2Members extends FOGBase
         }
     }
     /**
-     * Clears the flag of the other rows when a write makes one row the primary
-     * storage group or the default printer. The parent has one of each, and
-     * the edit service writes only the named row.
+     * Whether a write makes one row the primary storage group or the default
+     * printer, so keepOneFlag() has to run after it.
+     *
+     * @param string $class The lowercased class.
+     * @param object $body  What V2Entity::body() answered.
+     *
+     * @return bool
+     */
+    public static function setsOneFlag($class, $body)
+    {
+        $flags = ['imageassociation' => 'primary', 'snapingroupassociation' => 'primary', 'printerassociation' => 'isDefault'];
+
+        return isset($flags[$class]) && !empty($body->{$flags[$class]});
+    }
+    /**
+     * Clears the flag of the other rows of the parent. The parent has one
+     * primary storage group and one default printer, and the edit service
+     * writes only the named row.
+     *
+     * Call it in the transaction of the edit, when setsOneFlag() says so. A
+     * statement the database refuses throws there, and
+     * Host::updateDefault() relies on that: it does not answer a failure.
      *
      * @param string $class The lowercased class.
      * @param object $row   The row as it was read.
-     * @param object $body  What V2Entity::body() answered.
+     *
+     * @throws \PDOException when a row could not be written: a 500, as for any
+     *                       statement the database refuses
      *
      * @return void
      */
-    public static function keepOneFlag($class, $row, $body)
+    public static function keepOneFlag($class, $row)
     {
-        if (empty($body->primary) && empty($body->isDefault)) {
-            return;
-        }
+        $written = true;
         switch ($class) {
             case 'imageassociation':
-                Image::setPrimaryGroup($row->get('storagegroupID'), $row->get('imageID'));
+                $written = Image::setPrimaryGroup($row->get('storagegroupID'), $row->get('imageID'));
                 break;
             case 'snapingroupassociation':
-                Snapin::setPrimaryGroup($row->get('storagegroupID'), $row->get('snapinID'));
+                $written = Snapin::setPrimaryGroup($row->get('storagegroupID'), $row->get('snapinID'));
                 break;
             case 'printerassociation':
                 (new Host($row->get('hostID')))->updateDefault($row->get('printerID'));
                 break;
+        }
+        if (!$written) {
+            throw new \PDOException(sprintf('The primary storage group of %s %d was not written.', $class, $row->get('id')));
         }
     }
     /**

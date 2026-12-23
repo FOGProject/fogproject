@@ -114,6 +114,11 @@ final class V2Name
         'usergroup' => 'user_group',
     ];
     /**
+     * Whole names with another word in v2. `expires` says no kind of value:
+     * the end of a thing is a time, as completeTime and startTime are.
+     */
+    const NAMES = ['expires' => 'expiresTime'];
+    /**
      * Plural words that no rule of noun() turns back into their singular.
      */
     const SINGULARS = [
@@ -130,6 +135,9 @@ final class V2Name
     public static function field($name)
     {
         $name = (string)$name;
+        if (isset(self::NAMES[$name])) {
+            return self::NAMES[$name];
+        }
         $words = [];
         foreach (self::_split($name) as $word) {
             $word = strtolower($word);

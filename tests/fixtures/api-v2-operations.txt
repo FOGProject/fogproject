@@ -1,5 +1,7 @@
+DELETE /agent-tokens/{id} AgentToken_Delete
 DELETE /agent-wakes/{id} AgentWake_Delete
 DELETE /architectures/{id} Architecture_Delete
+DELETE /boot-pins/{id} BootPin_Delete
 DELETE /bundle-associations/{id} BundleAssociation_Delete
 DELETE /bundle-items/{id} BundleItem_Delete
 DELETE /bundles/{id} Bundle_Delete
@@ -60,6 +62,8 @@ DELETE /tasks/{id} Task_Delete
 DELETE /user-groups/{id} UserGroup_Delete
 DELETE /users/{id} User_Delete
 DELETE /webhooks/{id} Webhook_Delete
+GET /agent-enrollments AgentEnrollment_List
+GET /agent-tokens AgentToken_List
 GET /agent-wakes AgentWake_List
 GET /agent-wakes/{id} AgentWake_Get
 GET /architectures Architecture_List
@@ -283,8 +287,12 @@ PATCH /tasks/{id} Task_Patch
 PATCH /user-groups/{id} UserGroup_Patch
 PATCH /users/{id} User_Patch
 PATCH /webhooks/{id} Webhook_Patch
+POST /agent-enrollments/{id}/actions/approve AgentEnrollment_Approve
+POST /agent-enrollments/{id}/actions/deny AgentEnrollment_Deny
+POST /agent-tokens AgentToken_Create
 POST /agent-wakes AgentWake_Create
 POST /architectures Architecture_Create
+POST /boot-pins BootPin_Create
 POST /bundle-associations BundleAssociation_Create
 POST /bundle-items BundleItem_Create
 POST /bundles Bundle_Create
@@ -310,6 +318,7 @@ POST /host-spoolers HostSpooler_Create
 POST /host-user-sessions HostUserSession_Create
 POST /hosts Host_Create
 POST /hosts/{id}/actions/cancel-task Host_CancelTask
+POST /hosts/{id}/actions/remove-agent-seat Host_RemoveAgentSeat
 POST /hosts/{id}/tasks Host_StartTask
 POST /image-partition-types ImagePartitionType_Create
 POST /image-restores ImageRestore_Create
@@ -355,6 +364,8 @@ POST /tasks/{id}/actions/cancel Task_Cancel
 POST /user-groups UserGroup_Create
 POST /users User_Create
 POST /webhook-deliveries/{id}/actions/redeliver WebhookDelivery_Redeliver
+POST /webhooks Webhook_Create
+POST /webhooks/{id}/actions/rotate-secret Webhook_RotateSecret
 POST /webhooks/{id}/actions/test Webhook_Test
 PUT /agent-wakes/{id} AgentWake_Replace
 PUT /architectures/{id} Architecture_Replace

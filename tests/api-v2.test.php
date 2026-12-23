@@ -564,9 +564,9 @@ $refused('no test of it', $call('POST', '/webhooks/2/actions/test', null, $mayEd
 $refused('no redelivery of it', $call('POST', '/webhook-deliveries/2/actions/redeliver', null, $mayEdit), 404, 'webhook_delivery.not_found');
 $refused('webhook.view changes nothing', $call('PATCH', '/webhooks/1', ['name' => 'x'], $own), 403, 'auth.forbidden');
 $refused('and tests nothing', $call('POST', '/webhooks/1/actions/test', null, $own), 403, 'auth.forbidden');
-// A webhook is made on v1, where the secret is answered.
-$refused('v2 makes no webhook', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $own), 405, 'request.method_not_allowed');
-$refused('which a caller without the view is not told', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $perms('host.view')), 403, 'auth.forbidden');
+// tests/api-v2-secrets.test.php makes one.
+$refused('webhook.view makes no webhook', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $own), 403, 'auth.forbidden');
+$refused('nor does a caller without it', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $perms('host.view')), 403, 'auth.forbidden');
 // The text a webhook answered.
 $r = $call('GET', '/webhook-attempts/1', null, $own)['json'];
 $t->check('the answer of a webhook needs webhook.edit: ' . json_encode($r), null === $r['response'] && null === $r['error'] && 500 === $r['status']);
@@ -856,6 +856,39 @@ foreach (['/plugins' => 'pAnon5', '/tasks' => 'nfsFailures'] as $path => $name) 
     $refused("a write of $name", $call('PATCH', $path . '/1', [$name => 'x']), 422, 'validation.unknown_field');
     $refused("a filter on $name", $call('GET', "$path?filter[$name]=x"), 422, 'validation.unknown_field');
 }
+
+// Plugin::getPlugins() stores the icon as the HTML of the plugin page. v2
+// answers what the plugin declares, and v1 the stored text.
+$icons = [
+    // What a plugin can write that is no icon.
+    '<i class="fas <script>alert(1)</script> fa-2x" width="66" height="66"></i>' => null,
+    '<img src="javascript:alert(1)" width="66" height="66"/>' => null,
+    '<img src="javascript&#58;alert(1)" width="66" height="66"/>' => null,
+    '<img src="data:image/svg+xml;base64,AAAA" width="66" height="66"/>' => null,
+    '<img src="//other.example.test/x.png" width="66" height="66"/>' => null,
+    '<img src="x.png&quot;onerror=y" width="66" height="66"/>' => null,
+    '<img src="https://example.test/x.png?a=1&b=2" width="66" height="66"/>' => 'https://example.test/x.png?a=1&b=2',
+    '<i class="fas fa-flask fa-fw fa-2x" width="66" height="66"></i>' => 'fas fa-flask fa-fw',
+    '<img src="https://example.com/a&b.png" width="66" height="66"/>' => 'https://example.com/a&b.png',
+    '<img src="" width="66" height="66"/>' => null,
+    '' => null,
+    'fas fa-plug' => 'fas fa-plug',
+    '<b>x</b>' => null,
+];
+$store = $pdo->prepare('UPDATE `plugins` SET `pIcon` = ? WHERE `pID` = 1');
+foreach ($icons as $html => $icon) {
+    $store->execute([$html]);
+    $r = $call('GET', '/plugins/1');
+    $t->check("the plugin icon of $html: " . json_encode($r['json']['icon'] ?? 'absent'), array_key_exists('icon', $r['json']) && $icon === $r['json']['icon']);
+    $list = array_column((array)$call('GET', '/plugins?fields=icon,id')['json']['data'], 'icon', 'id');
+    $t->check("the list has the same icon for $html", $icon === ($list[1] ?? null));
+    $old = wsafeRequest(__FILE__, $db, 'GET', '/fog/api/v1/plugin/1', '', ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false);
+    $t->check("v1 answers the stored icon $html", $html === (json_decode($old['body'], true)['icon'] ?? null));
+    $r = $call('PUT', '/plugins/1', $r['json']);
+    $t->check("a PUT of what was read keeps the stored icon $html: " . $r['status'], 200 === $r['status'] && $html === $one('SELECT `pIcon` FROM `plugins` WHERE `pID` = 1'));
+}
+$refused('a write of the icon, which the server sets', $call('PATCH', '/plugins/1', ['icon' => 'fas fa-x']), 422, 'validation.invalid');
+$refused('a filter on the icon', $call('GET', '/plugins?filter[icon]=x'), 422, 'validation.unknown_field');
 
 // Every boolean, not the flags only.
 foreach (['gt', 'gte', 'lt', 'lte', 'like', 'in'] as $operator) {

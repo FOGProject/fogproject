@@ -18,6 +18,7 @@ use FOG\Base\FOGPage;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\WebhookEndpoint;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\RouteProblem;
 use FOG\Webhook\Endpoints;
 
 /**
@@ -669,14 +670,20 @@ class WebhookManagement extends FOGPage
      */
     private function _webhookFail(\Exception $e)
     {
+        $message = $e->getMessage();
         $status = $e instanceof WebhookProblem ? (int)$e->status : 500;
+        if ($e instanceof RouteProblem) {
+            // Another request has the webhook: 503 server.busy.
+            $status = (int)$e->getCode();
+            $message = $e->text();
+        }
         if ($status < 400 || $status > 599) {
             $status = HTTPResponseCodes::HTTP_BAD_REQUEST;
         }
         $this->_jsonExit(
             $status,
             [
-                'error' => $e->getMessage(),
+                'error' => $message,
                 'title' => _('Webhook Failed')
             ]
         );

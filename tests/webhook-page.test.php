@@ -104,6 +104,8 @@ $t->check('only create and rotate answer a secret', 2 === preg_match_all("/'secr
 $t->check('the page reads its rows from the service, which lists an owner\'s endpoints', false !== strpos((string)$body('webhooklistPost'), 'Endpoints::rows(') && false !== strpos((string)$body('webhookdeliveriesPost'), 'Endpoints::deliveries('));
 $t->check('the sender last run line has an unknown fallback', false !== strpos((string)$body('webhooks'), "Endpoints::senderLastRun()") && false !== strpos((string)$body('webhooks'), "_('unknown')"));
 
+$t->check('a busy webhook answers its own status and the plain message', 1 === preg_match('/instanceof RouteProblem\) \{.*?getCode\(\);\s*\$message = \$e->text\(\);/s', (string)$body('_webhookFail')));
+
 // The script.
 $t->check('the script posts to every mutating sub and reads both lists', (function () use ($js, $mutating) {
     foreach (array_merge($mutating, ['webhooklist', 'webhookdeliveries']) as $sub) {
