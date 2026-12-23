@@ -1538,4 +1538,26 @@ $t->check(
     0 === count($deployHost->calls) && false !== strpos($out, 'selected archive generation is unavailable')
 );
 
+$deployHost->forget();
+$out = postPin(array_replace($archivedPost, ['archiveGeneration' => 'current']), newMenu(), '10.0.5.8');
+$t->check(
+    'explicit Current survives a missing archive manifest',
+    1 === count($deployHost->calls) && null === ($deployHost->calls[0][20] ?? null)
+    && 21 === ($deployHost->calls[0][17] ?? null)
+);
+
+$hooks->hidden = [21];
+$deployHost->forget();
+$_POST = ['archiveGeneration' => '0'];
+$_GET = [];
+$select = new \ReflectionMethod(IpxeBootMenu::class, '_selectPxeDeploy');
+$select->setAccessible(true);
+ob_start();
+$select->invoke(newMenu(), 21, 5);
+$out = (string)ob_get_clean();
+$t->check(
+    'the logged-in Deploy Image entry rechecks image scope on archive submission',
+    0 === count($deployHost->calls) && false !== strpos($out, 'not in a site this account manages')
+);
+
 $t->finish();
