@@ -281,4 +281,106 @@ foreach ([
     );
 }
 
+// A missing required field is a 400 that names the field, and nothing is
+// written (#3495). The general tab first, then the create page. A name or a
+// path is missing when it is absent or blank; a select also when it is 0.
+$required = [
+    'image' => ['An image name is required', [null, '', '  ']],
+    'path' => ['An image path is required', [null, '', '  ']],
+    'os' => ['An image operating system is required', [null, '', '0']],
+    'imagetype' => ['An image type is required', [null, '', '0']],
+];
+efiSeed($pdo, true);
+$rows = [];
+foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list($tab, $form)) {
+    if ('image-general' === $tab) {
+        $rows = efdElements($form);
+    }
+}
+$full = efdDefaults($rows);
+foreach ($required as $name => list($message, $values)) {
+    foreach ($values as $value) {
+        efiSeed($pdo, true);
+        $before = efdRow($pdo, 'images', 'imageID');
+        $post = $full;
+        // A second change, so a partial write would show.
+        $post['description'] = 'changed description';
+        $post[$name] = $value;
+        if (null === $value) {
+            unset($post[$name]);
+        }
+        list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
+        $t->check(
+            "general save: $name " . var_export($value, true)
+            . " is a 400 that names it and writes nothing (got status $status, $error)",
+            400 === $status && $message === $error
+            && $before === efdRow($pdo, 'images', 'imageID')
+        );
+    }
+}
+efiSeed($pdo, true);
+$post = $full;
+$post['description'] = 'changed description';
+list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
+$t->check(
+    "general save: a complete post still saves (got status $status, $error)",
+    202 === $status && 'changed description' === efdRow($pdo, 'images', 'imageID')['imageDesc']
+);
+
+/**
+ * One real create POST.
+ *
+ * @param array $post the POST fields
+ *
+ * @return array [status, error]
+ */
+function efiAdd(array $post)
+{
+    efdRequest('image', '', $post);
+    $GLOBALS['sub'] = 'add';
+    try {
+        (new EfiPage())->addPost();
+    } catch (EfdSent $sent) {
+        return [$sent->status, (string)($sent->body['error'] ?? '')];
+    }
+    return [0, ''];
+}
+
+$pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'default')");
+$new = [
+    'image' => 'efnew',
+    'path' => 'efnew',
+    'os' => '1',
+    'imagetype' => '1',
+    'imagepartitiontype' => '1',
+    'storagegroup' => '1',
+    'imagemanage' => '5',
+    'compression' => '6',
+];
+$count = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `images`')->fetchColumn();
+};
+foreach ($required as $name => list($message, $values)) {
+    foreach ($values as $value) {
+        efiSeed($pdo, true);
+        $post = $new;
+        $post[$name] = $value;
+        if (null === $value) {
+            unset($post[$name]);
+        }
+        list($status, $error) = efiAdd($post);
+        $t->check(
+            "create: $name " . var_export($value, true)
+            . " is a 400 that names it and adds no row (got status $status, $error)",
+            400 === $status && $message === $error && 1 === $count()
+        );
+    }
+}
+efiSeed($pdo, true);
+list($status, $error) = efiAdd($new);
+$t->check(
+    "create: a complete post still saves (got status $status, $error)",
+    201 === $status && 2 === $count()
+);
+
 $t->finish();
