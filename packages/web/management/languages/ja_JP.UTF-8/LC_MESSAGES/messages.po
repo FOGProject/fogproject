@@ -17334,6 +17334,10 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr "呼び出し元ユーザーの個人設定。"
 
+#, fuzzy
+msgid "The cancel did not finish. Try again."
+msgstr "アーカイブを読み取れませんでした。"
+
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
 msgstr ""
