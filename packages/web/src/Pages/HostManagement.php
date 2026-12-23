@@ -10916,6 +10916,9 @@ class HostManagement extends FOGPage
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 )
             );
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [

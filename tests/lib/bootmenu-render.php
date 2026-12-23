@@ -320,12 +320,13 @@ $sessionFixtures = array_merge(
 );
 foreach ($sessionFixtures as $js) {
     Route::$rows['multicastsession'][] = (object)[
-        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
+        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => $js['sessclients'] ?? 2,
         'stateID' => 1,
     ];
     Route::$rows['multicastsessionassociation'][] = (object)[
         'id' => 90 + $js['id'], 'msID' => $js['id'], 'name' => $js['name'],
         'image' => $js['image'],
+        'archiveGeneration' => $js['archiveGeneration'] ?? null,
         'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
     ];
 }

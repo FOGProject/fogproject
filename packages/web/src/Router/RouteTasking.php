@@ -171,6 +171,8 @@ final class RouteTasking extends FOGBase
             }
             if ($class instanceof Host) {
                 self::_assertNamedSessionInScope($class, $TaskType, $task);
+            } elseif (null === $generation && $TaskType->isMulticast && !empty($task->sessionjoin)) {
+                self::_refuseGroupArchivedJoin((string)($task->taskName ?? ''));
             }
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
@@ -552,10 +554,9 @@ final class RouteTasking extends FOGBase
      * Refuses a multicast task that joins a session by name, when the session
      * has a host outside the caller's scope.
      *
-     * The sessions are the ones Host::createImagePackage() would pick from:
-     * this name, not finished, in the storage group the host is served from.
-     * Another site can use the same name in its own group. A group task never
-     * joins by name.
+     * The sessions are the ones Host::createImagePackage() would pick from
+     * (Host::sessionsByName()). Another site can use the same name in its own
+     * group. A group task never joins by name.
      *
      * @param Host     $Host     the host the task is for
      * @param object   $TaskType the task type, as the REST read answers it
@@ -581,8 +582,37 @@ final class RouteTasking extends FOGBase
             return;
         }
         foreach ($sessions as $session) {
-            RouteEntityWrite::_assertSessionInScope((int)$session->id);
+            RouteEntityWrite::_assertSessionInScope((int)$session->get('id'));
         }
+    }
+    /**
+     * Refuses a group task that names a live archived session to join.
+     *
+     * A group never joins by name: the flag is ignored and Current starts.
+     * For a name that means an archived generation, that is the wrong image.
+     *
+     * @param string $name the session name
+     *
+     * @throws \Exception 404 when a host of the session is out of scope, else
+     *                    400
+     *
+     * @return void
+     */
+    private static function _refuseGroupArchivedJoin(string $name): void
+    {
+        $sessions = MulticastSession::liveArchivedByName($name);
+        if (count($sessions) < 1) {
+            return;
+        }
+        if (null !== Authorization::scopedObjectIDs('host')) {
+            foreach ($sessions as $session) {
+                RouteEntityWrite::_assertSessionInScope((int)$session->get('id'));
+            }
+        }
+        throw new \Exception(
+            _('A group cannot join an archived multicast session by name'),
+            HTTPResponseCodes::HTTP_BAD_REQUEST
+        );
     }
     /**
      * The host of every task in a multicast session.

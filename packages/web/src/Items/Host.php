@@ -2084,21 +2084,22 @@ class Host extends FOGController
                 : $this->getImage();
             // A join by name of an archived session is judged by the values
             // recorded for it, as a join of the session itself is. The name
-            // finds it before the checks of the Current image below.
-            if ($TaskType->isMulticast && $sessionjoin && !($sessionjoin instanceof MulticastSession)) {
-                try {
-                    $named = $this->sessionsByName($TaskType, (string)$taskName);
-                } catch (\Exception $e) {
-                    // The same resolution below refuses it, with its reason.
-                    $named = [];
-                }
-                $named = $named ? new MulticastSession($named[0]->id) : null;
+            // finds it before the checks of the Current image below. A
+            // lookup that fails refuses the task: a new Current session must
+            // not take the place of the one the caller named.
+            if ($TaskType->isMulticast && $sessionjoin && !($sessionjoin instanceof MulticastSession)
+                && MulticastSession::liveArchivedByName((string)$taskName)
+            ) {
+                $named = $this->sessionsByName($TaskType, (string)$taskName)[0] ?? null;
                 if ($named && null !== $named->archiveGeneration()) {
                     $sessionjoin = $named;
                 }
             }
             $archivedJoin = $sessionjoin instanceof MulticastSession
                 && null !== $sessionjoin->archiveGeneration();
+            if ($archivedJoin && (int)$sessionjoin->get('image') !== (int)$Image->get('id')) {
+                throw new DeployRefused(_('That multicast session does not send the image of this host'));
+            }
             $imagingTypes = $TaskType->isImagingTask;
             $isCapture = $TaskType->isCapture;
             if ($imagingTypes) {
@@ -2243,8 +2244,18 @@ class Host extends FOGController
                 // for the image existed first. Scoped, each site's hosts
                 // converge on their own session -- same name, own group, own
                 // port, own local sender.
+                //
+                // An archived session is the exception: the node that holds
+                // the generation sends it, whatever its group. The session
+                // is already known, so only its state is read again.
                 $mcGroupID = $StorageNode->get('storagegroupID');
-                if ($sessionjoin) {
+                if ($archivedJoin) {
+                    $MCSessions = Route::getList(
+                        'multicastsession',
+                        ['id' => $sessionjoin->get('id'), 'stateID' => $showStates]
+                    );
+                    $assoc = true;
+                } elseif ($sessionjoin) {
                     $MCSessions = Route::getList(
                         'multicastsession',
                         [
@@ -2288,7 +2299,8 @@ class Host extends FOGController
                 }
                 if (null !== $multicastGeneration) {
                     $MultiSessJoin = [];
-                } elseif (!$sessionjoin) {
+                } elseif (!($sessionjoin instanceof MulticastSession)) {
+                    // sessionsByName() already chose Current over these.
                     $MultiSessJoin = array_values(array_filter($MultiSessJoin, static function ($session) {
                         return null === (new MulticastSession($session->id))->archiveGeneration();
                     }));
@@ -2772,7 +2784,16 @@ class Host extends FOGController
     /**
      * The open multicast sessions a join by name picks from for this host.
      *
-     * This name, not finished, in the storage group the host is served from.
+     * This name, not finished. The first of these that has a session wins:
+     *  - archived, of the host's image, in the group the host is served from;
+     *  - archived, of the host's image, in another group;
+     *  - Current, in the group the host is served from;
+     *  - archived, of another image, which the join then refuses.
+     *
+     * Archived wins over Current because a caller who names an archived
+     * session must not get the Current image. An archived session of another
+     * image does not take a Current session away from its own hosts.
+     *
      * createImagePackage() joins the first one. RouteTasking checks the
      * caller's scope on all of them, so both read this one list.
      *
@@ -2786,26 +2807,43 @@ class Host extends FOGController
      *
      * @throws \Exception When the host has no storage target.
      *
-     * @return array The session rows.
+     * @return MulticastSession[]
      */
     public function sessionsByName($TaskType, string $name): array
     {
-        $target = $this->resolveStorageTarget($this->getImage(), $TaskType, true, null, true);
-        return array_values(
-            array_filter(
-                (array)Route::getList(
-                    'multicastsession',
-                    [
-                        'name' => $name,
-                        'stateID' => self::fastmerge(
-                            self::getQueuedStates(),
-                            (array)self::getProgressState()
-                        ),
-                        'storagegroupID' => $target['node']->get('storagegroupID')
-                    ]
-                )
-            )
+        $Image = $this->getImage();
+        $target = $this->resolveStorageTarget($Image, $TaskType, true, null, true);
+        $groupID = (int)$target['node']->get('storagegroupID');
+        $imageID = (int)$Image->get('id');
+        $archived = MulticastSession::liveArchivedByName($name);
+        $sameImage = array_values(array_filter($archived, static function ($session) use ($imageID) {
+            return $imageID === (int)$session->get('image');
+        }));
+        $sameGroup = array_values(array_filter($sameImage, static function ($session) use ($groupID) {
+            return $groupID === (int)$session->get('storagegroupID');
+        }));
+        if ($sameImage) {
+            return $sameGroup ?: $sameImage;
+        }
+        $current = [];
+        $rows = Route::getList(
+            'multicastsession',
+            [
+                'name' => $name,
+                'stateID' => self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+                'storagegroupID' => $groupID
+            ]
         );
+        foreach (array_filter((array)$rows) as $row) {
+            $session = new MulticastSession($row->id);
+            if (null === $session->archiveGeneration()) {
+                $current[] = $session;
+            }
+        }
+        return $current ?: $archived;
     }
 
     /**

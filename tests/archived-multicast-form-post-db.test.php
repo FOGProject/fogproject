@@ -390,6 +390,10 @@ foreach ($forms as $name => $form) {
         $clear();
     }
 }
+$result = $post(['node' => 'host', 'sub' => 'deployMulti', 'type' => 8], ['hosts' => [101, 102], 'image' => 10]);
+$checks->check('bulk host form: a busy port lock answers 503 with Retry-After' . $told($result),
+    503 === $result['status'] && false !== stripos(json_encode($result['headers']), 'retry-after') && '0,0,0' === $written());
+$clear();
 $fixture = ['MC_FORM_HIDE_IMAGE' => '10'];
 $result = $forms['named session form']('archive:0');
 $checks->check('named session form: an archived generation of an image out of scope is refused' . $told($result),
@@ -411,6 +415,19 @@ try {
     }
 } finally {
     $db->exec('DROP TRIGGER mc_form_short');
+}
+// The server refuses the session row itself.
+$db->exec("CREATE TRIGGER mc_form_refuse BEFORE INSERT ON multicastSessions FOR EACH ROW
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'multicast form write fixture'");
+try {
+    foreach (['archive:0', 'current'] as $generation) {
+        $result = $forms['group form']($generation);
+        $checks->check("group form: a session that cannot be saved answers 500 for $generation" . $told($result),
+            500 === $result['status'] && '0,0,0' === $written());
+        $clear();
+    }
+} finally {
+    $db->exec('DROP TRIGGER mc_form_refuse');
 }
 
 // Which node sends the generation. The hosts are in a network scope with site
@@ -434,7 +451,7 @@ $sender = static function () use ($db): string {
         GROUP BY msNodeID, msNFSGroupID')->fetch(\PDO::FETCH_NUM));
 };
 $sends = static function (string $what, int $generation, string $expected) use ($forms, $checks, $told, $sender, $written, $taskCount, $clear): void {
-    foreach (['host form', 'group form'] as $name) {
+    foreach (array_keys($forms) as $name) {
         $result = $forms[$name]('archive:' . $generation);
         $got = $sender();
         $checks->check("$name: $what; sender $got" . $told($result),
@@ -453,6 +470,92 @@ $sends('the site node that holds the generation sends it', 30, '2,1,1');
 $sends('a holder in a group the image is not in is refused', 31, '');
 $db->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (10, 2, 0)');
 $sends('a holder in another group of the image sends it, in that group', 31, '5,2,1');
+
+// A join by name of a session that the holder sends from another group. The
+// host resolves to group 1; the session is on node 5, in group 2.
+$db->exec('INSERT INTO images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageGeneration, imageEnabled, imageOSID)
+    SELECT 11, \'other\', \'other\', imageTypeID, imagePartitionTypeID, 1, 1, imageOSID FROM images WHERE imageID = 10');
+$db->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (11, 1, 1)');
+$sessionRow = static function (string $name, ?int $generation): int {
+    $session = (new MulticastSession())->set('name', $name)->set('stateID', 1)
+        ->set('image', 10)->set('storagegroupID', null === $generation ? 1 : 2)->set('port', 63100 + 2 * random_int(1, 50))
+        ->set('maxwait', 600)->set('starttime', date('Y-m-d H:i:s'));
+    if (null === $generation) {
+        $session->save();
+    } else {
+        $session->set('nodeID', 5)->saveArchived(new StorageNode(5), $generation);
+    }
+    return (int)$session->get('id');
+};
+$joinNamed = static function (string $name) use ($db): string {
+    try {
+        (new Host(102))->createImagePackage(Route::getItem('tasktype', 8), $name, false, false, -1, false, 'fixture', '', true);
+    } catch (\Exception $error) {
+        return $error->getMessage();
+    }
+    return 'joined ' . (int)$db->query('SELECT taskMulticastSessionID FROM tasks WHERE taskHostID = 102')->fetchColumn()
+        . ' node ' . (int)$db->query('SELECT taskNFSMemberID FROM tasks WHERE taskHostID = 102')->fetchColumn();
+};
+$sessions = static function () use ($db): int {
+    return (int)$db->query('SELECT COUNT(*) FROM multicastSessions')->fetchColumn();
+};
+$id = $sessionRow('far', 31);
+$got = $joinNamed('far');
+$checks->check("a join by name finds the archived session in the holder's group; got '$got', " . $written(),
+    "joined $id node 5" === $got && 1 === $sessions());
+$clear();
+$sessionRow('far', null);
+$id = $sessionRow('far', 31);
+$got = $joinNamed('far');
+$checks->check("an archived session wins over an older Current one of the name; got '$got'",
+    "joined $id node 5" === $got && 2 === $sessions());
+$clear();
+$refusedJoins = [
+    'has already started' => ["UPDATE multicastSessions SET msSenderPID = 99, msTransferStart = NOW()", 'UPDATE hosts SET hostImage = 10 WHERE hostID = 102'],
+    'does not send the image of this host' => ['UPDATE hosts SET hostImage = 11 WHERE hostID = 102', 'UPDATE hosts SET hostImage = 10 WHERE hostID = 102'],
+    'sender is unavailable' => ["UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 5", "UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = 5"],
+];
+foreach ($refusedJoins as $reason => list($break, $mend)) {
+    $sessionRow('far', 31);
+    $db->exec($break);
+    $got = $joinNamed('far');
+    $db->exec($mend);
+    $checks->check("a named archived session the host cannot join is refused, and no new one starts; got '$got', " . $written(),
+        false !== strpos($got, $reason) && '1,0,1' === $written());
+    $clear();
+}
+$db->exec('UPDATE images SET imageArchID = 2');
+$sessionRow('far', 31);
+$db->exec('UPDATE images SET imageArchID = NULL');
+$got = $joinNamed('far');
+$checks->check("an archived session of another architecture is refused, and no new one starts; got '$got', " . $written(),
+    false !== strpos($got, 'image is arm64, host is x86_64') && '1,0,1' === $written());
+$clear();
+// The archived session is of another image: the hosts of the Current one keep it.
+$db->exec('UPDATE hosts SET hostImage = 11 WHERE hostID = 102');
+$sessionRow('far', 31);
+$id = $sessionRow('far', null);
+$db->exec("UPDATE multicastSessions SET msImage = 11 WHERE msID = $id");
+$got = $joinNamed('far');
+$checks->check("an archived session of another image takes no Current session away; got '$got'",
+    0 === strpos($got, "joined $id ") && 2 === $sessions());
+$clear();
+// That Current session is in another group, so the host cannot join it either.
+$sessionRow('far', 31);
+$id = $sessionRow('far', null);
+$db->exec("UPDATE multicastSessions SET msImage = 11, msNFSGroupID = 2 WHERE msID = $id");
+$got = $joinNamed('far');
+$checks->check("a Current session in another group does not hide the refusal; got '$got'",
+    false !== strpos($got, 'does not send the image of this host') && 2 === $sessions());
+$db->exec('UPDATE hosts SET hostImage = 10 WHERE hostID = 102');
+$clear();
+// Current keeps its group: a session in another group is not joined.
+$id = $sessionRow('near', null);
+$db->exec('UPDATE multicastSessions SET msNFSGroupID = 2');
+$got = $joinNamed('near');
+$checks->check("a Current session in another group is not joined; got '$got'",
+    0 === strpos($got, 'joined ') && 0 !== strpos($got, "joined $id ") && 2 === $sessions());
+$clear();
 $db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 5");
 $sends('a disabled holder is refused', 31, '');
 

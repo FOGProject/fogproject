@@ -1101,6 +1101,21 @@ foreach (['Current is WIM' => ['wim', 'off'], 'Require Verified is on' => ['part
     $pdo->exec('DELETE FROM tasks WHERE taskHostID = 981');
 }
 $pdo->exec("DELETE FROM globalSettings WHERE settingKey = 'IMAGEVERIFYDEPLOYPOLICY'");
+// The same session in another storage group than the hosts': still found by
+// name, so still refused to the site user. A group cannot join it at all.
+$pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (986, 'archive API holder')");
+$pdo->exec("UPDATE multicastSessions SET msNFSGroupID = 986 WHERE msID = $otherSession");
+$r = $call('POST', '/hosts/981/tasks', $joinOther, $tasker8);
+$t->check("a site user may not join another site's archived session in another group, got " . $r['status'] . ' ' . $r['body'],
+    404 === $r['status'] && [0, 1, 1] === $mcRows());
+foreach ([404 => $tasker8, 422 => []] as $status => $env) {
+    $r = $call('POST', '/groups/983/tasks', $joinOther, $env);
+    $t->check("a group that names an archived session to join is refused with $status, got " . $r['status'] . ' ' . $r['body'],
+        in_array($r['status'], 404 === $status ? [404] : [400, 422], true) && [0, 1, 1] === $mcRows());
+}
+$r = $call('POST', '/hosts/981/tasks', $joinOther);
+$t->check('an administrator joins it from the other group, got ' . $r['status'] . ' ' . $r['body'],
+    201 === $r['status'] && $otherSession === (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
 $pdo->exec('DELETE FROM multicastSessionsAssoc WHERE msID = ' . $otherSession);
 $pdo->exec('DELETE FROM tasks WHERE taskHostID = 985');
 $mcClear();

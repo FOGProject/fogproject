@@ -531,7 +531,10 @@ class MulticastSession extends FOGController
             $MulticastSession->set('nodeID', $StorageNode->get('id'));
             $MulticastSession->saveArchived($StorageNode, $archiveGeneration);
         } elseif (!$MulticastSession->save()) {
-            throw new \Exception(_('Failed to create multicast task'));
+            throw new \RuntimeException(
+                _('Failed to create multicast task'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
         }
         $sessionID = (int)$MulticastSession->get('id');
         $batchFields = [
@@ -1051,8 +1054,24 @@ class MulticastSession extends FOGController
             $host,
             true
         );
-        if ($site || in_array($masterID, $holders, true)) {
-            return $site;
+        return $site ?? self::archiveHolderTarget($image, $master, $holders);
+    }
+
+    /**
+     * The holder of an archived generation, when the master does not hold it.
+     *
+     * @param Image       $image   The image.
+     * @param StorageNode $master  The master Current would be sent from.
+     * @param int[]       $holders The nodes that hold the generation.
+     *
+     * @return array|null [StorageGroup, StorageNode], or null for the master:
+     *                    it holds the generation, or no usable node does and
+     *                    saveArchived() refuses it.
+     */
+    public static function archiveHolderTarget(Image $image, StorageNode $master, array $holders): ?array
+    {
+        if (in_array((int)$master->get('id'), $holders, true)) {
+            return null;
         }
         $groups = array_map('intval', (array)$image->get('storagegroups'));
         foreach ($holders as $nodeID) {
@@ -1063,6 +1082,39 @@ class MulticastSession extends FOGController
             }
         }
         return null;
+    }
+
+    /**
+     * The archived sessions of this name that have not finished, oldest first.
+     *
+     * In every storage group: the node that holds the generation sends it,
+     * and that node can be in another group than the host's.
+     *
+     * @param string $name The session name.
+     *
+     * @return MulticastSession[]
+     */
+    public static function liveArchivedByName(string $name): array
+    {
+        $rows = Route::getList(
+            'multicastsession',
+            [
+                'name' => $name,
+                'stateID' => self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                )
+            ]
+        );
+        $sessions = [];
+        foreach (array_filter((array)$rows) as $row) {
+            $session = new MulticastSession($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $sessions[(int)$row->id] = $session;
+            }
+        }
+        ksort($sessions);
+        return array_values($sessions);
     }
 
     /** Returns the explicit generation, including zero, or null for Current. */

@@ -853,11 +853,41 @@ class SiteChildLedger
 /**
  * Multicast session stub.
  */
-class MulticastSession extends StubModel
+class MulticastSession extends StubModel implements \JsonSerializable
 {
     public function archiveGeneration(): ?int
     {
-        return null;
+        return $this->data['archiveGeneration'] ?? null;
+    }
+
+    /**
+     * The fields, so that a printed task argument names its session.
+     *
+     * @return array
+     */
+    #[\ReturnTypeWillChange]
+    public function jsonSerialize()
+    {
+        return $this->data;
+    }
+
+    /**
+     * The scenario's archived sessions of one name.
+     *
+     * @param string $name the name
+     *
+     * @return MulticastSession[]
+     */
+    public static function liveArchivedByName(string $name): array
+    {
+        $found = [];
+        foreach (Route::getList('multicastsession', ['name' => $name]) as $row) {
+            $session = new self($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $found[] = $session;
+            }
+        }
+        return $found;
     }
 
     /**
@@ -879,6 +909,7 @@ class MulticastSession extends StubModel
                         'family' => $assoc->family ?? 0,
                         'name' => $assoc->name ?? '',
                         'imageRow' => (array)($assoc->imageRow ?? []),
+                        'archiveGeneration' => $assoc->archiveGeneration ?? null,
                     ] + SiteChildLedger::siteFields((array)$assoc);
                     break;
                 }
@@ -1217,6 +1248,26 @@ class StubHost extends StubModel
         // Positional, as the caller passed them: slot 19 is index 18.
         self::$packageArgs[] = func_get_args();
         return '';
+    }
+    /**
+     * The real choice reads the storage groups and has its own test
+     * (archived-multicast-form-post-db). Here every archived session counts.
+     *
+     * @param mixed  $TaskType the task type row
+     * @param string $name     the session name
+     *
+     * @return MulticastSession[]
+     */
+    public function sessionsByName($TaskType, string $name): array
+    {
+        $found = [];
+        foreach (Route::getList('multicastsession', ['name' => $name]) as $row) {
+            $session = new MulticastSession($row->id);
+            if (null !== $session->archiveGeneration()) {
+                $found[] = $session;
+            }
+        }
+        return $found;
     }
     /**
      * Returns the assigned image.

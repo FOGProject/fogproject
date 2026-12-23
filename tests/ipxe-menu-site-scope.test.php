@@ -314,6 +314,19 @@ foreach ($joinHosts as $kind => $hostSc) {
 $out = scopeRender(scopePost($joinPost, ['joinSession' => $joinSess, 'printPackageArgs' => true]));
 $args = 1 === preg_match('/^#package-args (.*)$/m', $out, $m) ? json_decode($m[1], true) : null;
 $check(is_array($args[0][8] ?? null), 'sessionJoin: the tasking gets the session, not only its name', $out);
+// The name of an archived session joins it: not an older Current session of
+// that name, and not the "create it" prompt, which would start Current. A
+// session made from a task form has no size.
+$archivedLab = ['id' => 9, 'name' => 'lab', 'image' => 1, 'archiveGeneration' => 0, 'sessclients' => 0];
+foreach (['alone' => ['joinSession' => $archivedLab], 'beside a Current one' => ['joinSession' => $joinSess, 'moreSessions' => [$archivedLab]]] as $what => $sessions) {
+    $out = scopeRender(scopePost($joinPost, $sessions + ['printPackageArgs' => true]));
+    $args = 1 === preg_match('/^#package-args (.*)$/m', $out, $m) ? json_decode($m[1], true) : null;
+    $check(9 === ($args[0][8]['id'] ?? null) && 1 === count($args), "sessionJoin: an archived session $what is the one joined", $out);
+}
+$out = scopeRender(
+    scopePost($joinPost, $joinHosts['unregistered'] + ['joinSession' => $archivedLab, 'outOfScopeImages' => [1]])
+);
+$check(false !== strpos($out, $sessRefusal), 'sessionJoin: a machine with no host finds the archived session too, and its scope is checked', $out);
 // A session whose image row is gone (id 0) has no image to scope: no site
 // refusal, the old behavior.
 $out = scopeRender(

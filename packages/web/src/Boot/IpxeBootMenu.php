@@ -1990,6 +1990,7 @@ class IpxeBootMenu extends BootMenuBase
             $this->_sessRename();
             return;
         }
+        $archivedID = $this->_archivedSessionNamed($sessname);
         $findWhere = [
             'name' => $sessname,
             'stateID' => self::fastmerge(
@@ -2011,6 +2012,9 @@ class IpxeBootMenu extends BootMenuBase
             $MulticastSessionID = $MulticastSession->id;
             unset($MulticastSession);
             break;
+        }
+        if ($archivedID > 0) {
+            $MulticastSessionID = $archivedID;
         }
         $MulticastSession = new MulticastSession($MulticastSessionID);
         if (!$MulticastSession->isValid()) {
@@ -2045,6 +2049,35 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         $this->multijoin($MulticastSession->get('id'), null, $userID);
+    }
+    /**
+     * The archived session a typed name joins, 0 when it joins Current.
+     *
+     * A registered host gets the choice of Host::sessionsByName(), the one
+     * createImagePackage() makes. A machine with no host has no image and no
+     * group to compare, so the oldest archived session wins. A session with
+     * no size counts too: it has no place in the "create it" prompt, which
+     * would start the Current image.
+     *
+     * @param string $name the session name
+     *
+     * @return int the session ID
+     */
+    private function _archivedSessionNamed(string $name): int
+    {
+        $named = MulticastSession::liveArchivedByName($name);
+        $tasktype = $named ? Route::getItem('tasktype', TaskType::MULTICAST) : null;
+        if ($tasktype && self::$Host->isValid() && !self::$Host->get('pending')) {
+            try {
+                $named = self::$Host->sessionsByName($tasktype, $name);
+            } catch (\Exception $e) {
+                // The join refuses the host for the same reason.
+                unset($e);
+            }
+        }
+        return $named && null !== $named[0]->archiveGeneration()
+            ? (int)$named[0]->get('id')
+            : 0;
     }
     /**
      * Builds and sends an iPXE chain back into the session join flow.
