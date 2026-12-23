@@ -1,26 +1,26 @@
 {
     "admin: the Pending MACs page": [
-        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' ORDER BY `hmID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`"
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))"
     ],
     "admin: the Pending MACs report": [
-        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1') AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`"
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))"
     ],
     "admin: the REST pendingmacs list": [
-        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1') AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
     ],
@@ -78,9 +78,9 @@
         "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_DEFAULT_LOCALE')"
     ],
     "admin: the hardware report": [
-        "SELECT `iID`,`iID`,`iHostID`,`iHostID`,`iPrimaryUser`,`iOtherTag`,`iOtherTag1`,`iCreateDate`,`iDeleteDate`,`iSysman`,`iSysproduct`,`iSysversion`,`iSysserial`,`iSystemUUID`,`iSystype`,`iBiosversion`,`iBiosvendor`,`iBiosdate`,`iMbman`,`iMbproductname`,`iMbversion`,`iMbserial`,`iMbasset`,`iCpuman`,`iCpuversion`,`iCpucurrent`,`iCpumax`,`iMem`,`iHdmodel`,`iHdserial`,`iHdfirmware`,`iCaseman`,`iCasever`,`iCaseserial`,`iCaseasset`,`iMemSerials`,`iGpuvendors`,`iGpuproducts`,`hostName`,`hostID` FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID` ORDER BY `iID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`",
-        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`",
+        "SELECT `iID`,`iID`,`iHostID`,`iHostID`,`iPrimaryUser`,`iOtherTag`,`iOtherTag1`,`iCreateDate`,`iDeleteDate`,`iSysman`,`iSysproduct`,`iSysversion`,`iSysserial`,`iSystemUUID`,`iSystype`,`iBiosversion`,`iBiosvendor`,`iBiosdate`,`iMbman`,`iMbproductname`,`iMbversion`,`iMbserial`,`iMbasset`,`iCpuman`,`iCpuversion`,`iCpucurrent`,`iCpumax`,`iMem`,`iHdmodel`,`iHdserial`,`iHdfirmware`,`iCaseman`,`iCasever`,`iCaseserial`,`iCaseasset`,`iMemSerials`,`iGpuvendors`,`iGpuproducts`,`hostName`,`hostID` FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID` WHERE (`inventory`.`iHostID` IS NULL OR `inventory`.`iHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `iID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID` WHERE (`inventory`.`iHostID` IS NULL OR `inventory`.`iHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`WHERE (`inventory`.`iHostID` IS NULL OR `inventory`.`iHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
         "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
@@ -103,36 +103,36 @@
         "SELECT `software`.* FROM `software` WHERE `swID` IN (:loadmany0)"
     ],
     "admin: a direct ids() read": [
-        "SELECT `hmID` FROM `hostMAC` ORDER BY `hmID` ASC"
+        "SELECT `hmID` FROM `hostMAC` WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC"
     ],
     "admin: a direct names() read": [
         "SELECT `stID`,`stName` FROM `scheduledTasks` ORDER BY `stName` ASC"
     ],
     "nosites: the Pending MACs page": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
-        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' ORDER BY `hmID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`"
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))"
     ],
     "nosites: the Pending MACs report": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
-        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1') AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`"
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))"
     ],
     "nosites: the REST pendingmacs list": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
-        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') ORDER BY `hmID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1')",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` IN ('1') AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` IN ('1') AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)"
     ],
@@ -197,9 +197,9 @@
     ],
     "nosites: the hardware report": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
-        "SELECT `iID`,`iID`,`iHostID`,`iHostID`,`iPrimaryUser`,`iOtherTag`,`iOtherTag1`,`iCreateDate`,`iDeleteDate`,`iSysman`,`iSysproduct`,`iSysversion`,`iSysserial`,`iSystemUUID`,`iSystype`,`iBiosversion`,`iBiosvendor`,`iBiosdate`,`iMbman`,`iMbproductname`,`iMbversion`,`iMbserial`,`iMbasset`,`iCpuman`,`iCpuversion`,`iCpucurrent`,`iCpumax`,`iMem`,`iHdmodel`,`iHdserial`,`iHdfirmware`,`iCaseman`,`iCasever`,`iCaseserial`,`iCaseasset`,`iMemSerials`,`iGpuvendors`,`iGpuproducts`,`hostName`,`hostID` FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID` ORDER BY `iID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`",
-        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`",
+        "SELECT `iID`,`iID`,`iHostID`,`iHostID`,`iPrimaryUser`,`iOtherTag`,`iOtherTag1`,`iCreateDate`,`iDeleteDate`,`iSysman`,`iSysproduct`,`iSysversion`,`iSysserial`,`iSystemUUID`,`iSystype`,`iBiosversion`,`iBiosvendor`,`iBiosdate`,`iMbman`,`iMbproductname`,`iMbversion`,`iMbserial`,`iMbasset`,`iCpuman`,`iCpuversion`,`iCpucurrent`,`iCpumax`,`iMem`,`iHdmodel`,`iHdserial`,`iHdfirmware`,`iCaseman`,`iCasever`,`iCaseserial`,`iCaseasset`,`iMemSerials`,`iGpuvendors`,`iGpuproducts`,`hostName`,`hostID` FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID` WHERE (`inventory`.`iHostID` IS NULL OR `inventory`.`iHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `iID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID` WHERE (`inventory`.`iHostID` IS NULL OR `inventory`.`iHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`iID`) FROM `inventory` LEFT OUTER JOIN `hosts` ON `inventory`.`iHostID` = `hosts`.`hostID`WHERE (`inventory`.`iHostID` IS NULL OR `inventory`.`iHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('FOG_TIME_FORMAT')",
         "SELECT `upValue` FROM `userPrefs` WHERE `upUserID` = :uid AND `upKey` = :key",
@@ -225,7 +225,7 @@
     ],
     "nosites: a direct ids() read": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
-        "SELECT `hmID` FROM `hostMAC` ORDER BY `hmID` ASC"
+        "SELECT `hmID` FROM `hostMAC` WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC"
     ],
     "nosites: a direct names() read": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
@@ -367,9 +367,9 @@
         "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0) AND `hostMAC`.`hmPending`=:pending"
     ],
     "admin: approve all": [
-        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' ORDER BY `hmID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
         "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0,:id_1,:id_2) AND `hostMAC`.`hmPending`=:pending"
@@ -516,9 +516,9 @@
     ],
     "nosites: approve all": [
         "SELECT COUNT(*) AS `cnt` FROM `sites` WHERE `siteCatchAll` IS NULL",
-        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' ORDER BY `hmID` ASC LIMIT 0, 10000",
-        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1'",
-        "SELECT COUNT(`hmID`) FROM `hostMAC`",
+        "SELECT `hmID`,`hmID`,`hmHostID`,`hmHostID`,`hmMAC`,`hmDesc`,`hmPending`,`hmPrimary`,`hmIgnoreClient`,`hmIgnoreImaging`,`hmMAC` FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)) ORDER BY `hmID` ASC LIMIT 0, 10000",
+        "SELECT COUNT(`hmID`) FROM `hostMAC` WHERE `hmPending` = '1' AND (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
+        "SELECT COUNT(`hmID`) FROM `hostMAC`WHERE (`hostMAC`.`hmHostID` IS NULL OR `hostMAC`.`hmHostID` NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1))",
         "SELECT `hosts`.*,`hostMAC`.*,`images`.*,`os`.*,`imagePartitionTypes`.*,`imageTypes`.*,`architectures`.*,`hostAutoLogOut`.*,`inventory`.* FROM `hosts` LEFT OUTER JOIN `hostMAC` ON `hostMAC`.`hmHostID`=`hosts`.`hostID` AND `hostMAC`.`hmPrimary` = '1' LEFT OUTER JOIN `images` ON `images`.`imageID`=`hosts`.`hostImage` LEFT OUTER JOIN `os` ON `os`.`osID`=`images`.`imageOSID` LEFT OUTER JOIN `imagePartitionTypes` ON `imagePartitionTypes`.`imagePartitionTypeID`=`images`.`imagePartitionTypeID` LEFT OUTER JOIN `imageTypes` ON `imageTypes`.`imageTypeID`=`images`.`imageTypeID` LEFT OUTER JOIN `architectures` ON `architectures`.`archID`=`images`.`imageArchID` LEFT OUTER JOIN `hostAutoLogOut` ON `hostAutoLogOut`.`haloHostID`=`hosts`.`hostID` LEFT OUTER JOIN `inventory` ON `inventory`.`iHostID`=`hosts`.`hostID` WHERE `hostID` IN (:loadmany0,:loadmany1)",
         "SELECT `oui`.* FROM `oui` WHERE `ouiMACPrefix` IN (:loadmany0)",
         "UPDATE `hostMAC` SET `hostMAC`.`hmPending`=:update_pending WHERE `hostMAC`.`hmID` IN (:id_0,:id_1,:id_2) AND `hostMAC`.`hmPending`=:pending"

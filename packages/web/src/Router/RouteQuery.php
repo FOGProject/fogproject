@@ -21,6 +21,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Db\DatabaseManager;
+use FOG\Items\Host;
 use FOG\Items\User;
 
 /**
@@ -77,6 +78,12 @@ final class RouteQuery extends FOGBase
      * @var string|null
      */
     private static $_requestFilter = null;
+    /**
+     * The routed classes whose rows describe one host. A row of a temporary
+     * maintenance host is hidden as the host is (#3146). Its tasks stay in
+     * the lists: an administrator cancels them there.
+     */
+    const HOST_DETAIL_CLASSES = ['macaddressassociation', 'inventory'];
     /**
      * Records the dispatched route's ?filter=, if it takes one.
      *
@@ -211,6 +218,14 @@ final class RouteQuery extends FOGBase
             );
             if (null !== $part) {
                 $parts[] = $part;
+            }
+        }
+        // Reads only: a bulk write asks for each of its rows to match, and a
+        // row that is gone would then refuse a write that passes today.
+        if (!$write && in_array($classname, self::HOST_DETAIL_CLASSES, true)) {
+            $regular = Host::regularHostWhere($col($fields['hostID']));
+            if (null !== $regular) {
+                $parts[] = sprintf('(%s IS NULL OR %s)', $col($fields['hostID']), $regular);
             }
         }
         return count($parts) ? implode(' AND ', $parts) : null;
@@ -381,6 +396,14 @@ final class RouteQuery extends FOGBase
             foreach (RouteEntityWrite::_hopHostIDs($classname, [$class->get($hop)]) as $id) {
                 $owners['host'][] = $id;
             }
+        }
+        if (in_array($classname, self::HOST_DETAIL_CLASSES, true)
+            && (new Host())->set('id', (int)$class->get('hostID'))->isMaintenanceOnly()
+        ) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound(Problem::entity())
+            );
         }
         foreach ($owners as $node => $ids) {
             foreach (RouteEntityWrite::_positiveIds($ids) as $id) {
@@ -1446,7 +1469,7 @@ final class RouteQuery extends FOGBase
     {
         $where = 'cli' === PHP_SAPI ? null : Authorization::scopedObjectWhere($classname, $idExpr);
         return 'host' === $classname
-            ? self::_andWhere($where, \FOG\Items\Host::regularHostWhere($idExpr)) : $where;
+            ? self::_andWhere($where, Host::regularHostWhere($idExpr)) : $where;
     }
     /**
      * Builds the sql statement.

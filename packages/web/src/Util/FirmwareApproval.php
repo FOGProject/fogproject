@@ -15,6 +15,7 @@ namespace FOG\Util;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Items\Host;
 use FOG\Managers\FirmwareDecisionManager;
 
 /**
@@ -649,9 +650,14 @@ class FirmwareApproval extends FOGBase
         // Decisions are server-wide, so a decided release offered only to
         // hosts outside the user's sites would still list, with Hosts 0 and
         // the other site's approver and date. Drop it. A decided release that
-        // no host is offered anywhere stays: it belongs to no site.
+        // no host is offered anywhere stays: it belongs to no site. An offer
+        // to a temporary maintenance host (#3146) is no offer here: it is in
+        // no list, and it must not take a decided release out of this one.
         $offeredAnywhere = array_flip(
-            array_column(self::groups(self::offerRows(), []), 'key')
+            array_column(
+                self::groups(self::offerRows(Host::regularHostWhere('`firmwareOffer`.`foHostID`')), []),
+                'key'
+            )
         );
         return array_values(
             array_filter(

@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Router\RouteQuery;
 use FOG\Util\FirmwareApproval;
 
 /**
@@ -177,7 +178,7 @@ class FirmwareManagement extends FOGPage
             json_encode(
                 [
                     'data' => FirmwareApproval::hostDeviceRows(
-                        Authorization::scopedObjectWhere(
+                        RouteQuery::_requestScopeWhere(
                             'host',
                             '`hostFirmware`.`hfHostID`'
                         )
@@ -197,7 +198,7 @@ class FirmwareManagement extends FOGPage
     {
         header('Content-type: application/json');
         $groups = FirmwareApproval::scopedGroups(
-            Authorization::scopedObjectWhere(
+            RouteQuery::_requestScopeWhere(
                 'host',
                 '`firmwareOffer`.`foHostID`'
             )

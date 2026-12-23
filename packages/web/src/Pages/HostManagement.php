@@ -58,6 +58,7 @@ use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Router\RouteQuery;
 use FOG\Util\FOGCron;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
@@ -436,10 +437,8 @@ class HostManagement extends FOGPage
         echo self::overviewListModal(['host']);
     }
     /**
-     * The hosts behind the Online or Offline tile, as JSON.
-     *
-     * The get prefix maps to host.view in Authorization, the permission of
-     * this page. A state that is not online or offline is a 400.
+     * The temporary firmware maintenance hosts, with their read-only report
+     * and a button to release each one (#3146). For administrators only.
      *
      * @return void
      */
@@ -455,6 +454,9 @@ class HostManagement extends FOGPage
             echo '<p>' . \Initiator::e(_('There are no temporary firmware maintenance hosts.')) . '</p>';
             return;
         }
+        echo '<p>' . \Initiator::e(
+            _('FOG removes a temporary host, its report and its MAC reservation no later than 24 hours after its task ends.')
+        ) . '</p>';
         $ids = array_map('intval', array_column($rows, 'hostID'));
         $firmware = [];
         foreach (['hostfirmware' => _('Installed'), 'firmwareoffer' => _('Available')] as $class => $label) {
@@ -479,12 +481,18 @@ class HostManagement extends FOGPage
                 . '</td><td><form method="post" action="?node=host&amp;sub=firmwareMaintenance">'
                 . '<input type="hidden" name="_csrf" value="' . \Initiator::e(CSRF::token()) . '">'
                 . '<input type="hidden" name="maintenanceHostID" value="' . (int)$row['hostID'] . '">'
-                . '<button type="submit" class="btn btn-outline-danger">' . \Initiator::e(_('Release Reservation'))
+                . '<button type="submit" class="btn btn-danger float-start">' . \Initiator::e(_('Release Reservation'))
                 . '</button></form></td></tr>';
         }
         echo '</tbody></table>';
     }
-
+    /**
+     * Releases one temporary host, as the button of firmwareMaintenance()
+     * asks. A missing CSRF token, a live task and a host in another site are
+     * refused.
+     *
+     * @return void
+     */
     public function firmwareMaintenancePost()
     {
         self::requirePostMethod();
@@ -506,7 +514,14 @@ class HostManagement extends FOGPage
         }
         self::redirect('?node=host&sub=firmwareMaintenance');
     }
-
+    /**
+     * The hosts behind the Online or Offline tile, as JSON.
+     *
+     * The get prefix maps to host.view in Authorization, the permission of
+     * this page. A state that is not online or offline is a 400.
+     *
+     * @return void
+     */
     public function getOverviewPingHosts()
     {
         header('Content-type: application/json');
@@ -524,10 +539,7 @@ class HostManagement extends FOGPage
                 [
                     'data' => self::overviewPingHosts(
                         $state,
-                        \FOG\Router\RouteQuery::_andWhere(
-                            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
-                            Host::regularHostWhere('`hosts`.`hostID`')
-                        )
+                        RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`')
                     )
                 ]
             )
@@ -640,10 +652,7 @@ class HostManagement extends FOGPage
     {
         header('Content-type: application/json');
         $data = self::overviewData(
-            \FOG\Router\RouteQuery::_andWhere(
-                Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
-                Host::regularHostWhere('`hosts`.`hostID`')
-            ),
+            RouteQuery::_requestScopeWhere('host', '`hosts`.`hostID`'),
             (bool)self::$fogpingactive,
             array_merge(self::getQueuedStates(), [self::getProgressState()])
         );

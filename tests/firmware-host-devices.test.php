@@ -337,11 +337,11 @@ $page = (string)file_get_contents($web . '/src/Pages/FirmwareManagement.php');
 $t->check(
     'the page passes the host scope to both lists',
     1 === preg_match(
-        "/hostDeviceRows\(\s*Authorization::scopedObjectWhere\(\s*'host',\s*'`hostFirmware`\.`hfHostID`'/",
+        "/hostDeviceRows\(\s*RouteQuery::_requestScopeWhere\(\s*'host',\s*'`hostFirmware`\.`hfHostID`'/",
         $page
     )
         && 1 === preg_match(
-            "/scopedGroups\(\s*Authorization::scopedObjectWhere\(\s*'host',\s*'`firmwareOffer`\.`foHostID`'/",
+            "/scopedGroups\(\s*RouteQuery::_requestScopeWhere\(\s*'host',\s*'`firmwareOffer`\.`foHostID`'/",
             $page
         )
 );
