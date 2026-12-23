@@ -20160,7 +20160,8 @@ class Route extends FOGBase
         $table = $classVars['databaseTable'];
         $column = $classVars['databaseFields']['id'];
         $rows = [];
-        foreach (array_chunk($ids, 1000) as $chunk) {
+        // An id named twice is one row, also when a chunk lies between.
+        foreach (array_chunk(array_unique($ids), 1000) as $chunk) {
             $sql = self::_buildSql(
                 sprintf('SELECT `%s` FROM `%s`', $column, $table),
                 $classVars,

@@ -6,7 +6,8 @@
  * 202, and about 2,500 ids ran out of memory. Now it reads the ids alone:
  *
  *   - ?start=, ?length=, ?sort= and ?filter= of the request change nothing;
- *   - 3,000 ids all write, with the memory limit of a FOG server.
+ *   - 3,000 ids all write, with the memory limit of a FOG server;
+ *   - an id named twice is one row.
  *
  * Drives the real router against a real per-run database, on both prefixes.
  *
@@ -59,6 +60,11 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
         $n = $written($prefix . $query);
         $t->check("$prefix/inventory/join$query writes all 60 rows: {$r['status']} wrote $n", 202 === $r['status'] && 60 === $n);
     }
+    // The second 5001 is in another chunk. Two saves of one host would clash
+    // on the MAC.
+    $mac = '/fog' === $prefix ? '00:11:22:33:44:01' : '00:11:22:33:44:02';
+    $r = wsafeRequest(__FILE__, $db, 'PUT', "$prefix/host/join", json_encode(['ids' => array_merge([5001], range(90001, 91005), [5001]), 'macs' => [$mac]]));
+    $t->check("$prefix an id named twice is one row: {$r['status']} " . substr((string)$r['body'], 0, 200), 202 === $r['status']);
     $r = $put('', $ids, $prefix . 'all');
     $n = $written($prefix . 'all');
     $t->check("$prefix 3,000 ids all write: {$r['status']} wrote $n " . substr((string)$r['body'], 0, 200), 202 === $r['status'] && 3000 === $n);
