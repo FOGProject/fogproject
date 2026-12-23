@@ -3218,6 +3218,8 @@ class ImageManagement extends FOGPage
         if (!$image) {
             throw new \Exception(_('Please choose an image'));
         }
+        // The id comes from the browser: checked like the image page.
+        Authorization::requirePageObjectScope('image', $image);
         $Image = new Image($image);
         if (!$Image->isValid()) {
             throw new \Exception(

@@ -434,7 +434,12 @@ class StorageGroupManagement extends FOGPage
                     ]
                 ]
             );
-            $images = $images['additems'];
+            $images = array_map('intval', (array)$images['additems']);
+            // A new image is checked like the image page.
+            Authorization::requirePageObjectScopeMass(
+                'image',
+                array_diff($images, (array)$this->obj->get('images'))
+            );
             if (count($images ?: []) > 0) {
                 $this->obj->addImage($images);
             }
@@ -462,7 +467,9 @@ class StorageGroupManagement extends FOGPage
                     ]
                 ]
             );
-            $images = $images['additems'];
+            $images = array_map('intval', (array)$images['additems']);
+            // Every one: the primary group of an image already here changes.
+            Authorization::requirePageObjectScopeMass('image', $images);
             $imagesToAssoc = array_diff(
                 $images,
                 $this->obj->get('images')
