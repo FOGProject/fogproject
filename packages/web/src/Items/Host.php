@@ -521,7 +521,7 @@ class Host extends FOGController
      *
      * @throws \RuntimeException Names each host that failed, after every host was tried.
      */
-    public static function reapIdleMaintenance(): void
+    public static function reapEndedMaintenance(): void
     {
         if (NodeWrites::active()
             || !in_array((string)self::getSetting(self::MAINTENANCE_ENABLED), ['0', '1'], true)

@@ -231,7 +231,7 @@ class TaskScheduler extends FOGService
                 }
                 // A failure here must not stop the scheduled tasks below.
                 try {
-                    Host::reapIdleMaintenance();
+                    Host::reapEndedMaintenance();
                 } catch (\Throwable $e) {
                     self::outall(
                         sprintf(

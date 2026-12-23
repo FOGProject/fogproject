@@ -215,7 +215,7 @@ $scopedID = (int)$scopedHost->get('id');
 $t->check('site snapshot and native host membership are recorded',
     (int)$pdo->query("SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = $scopedID")->fetchColumn() === 20
     && (int)$pdo->query("SELECT shmSiteID FROM siteHostMembers WHERE shmHostID = $scopedID")->fetchColumn() === 20);
-Host::reapIdleMaintenance();
+Host::reapEndedMaintenance();
 $t->check('fresh reservations survive reaping', (new Host($scopedID))->isValid());
 $pdo->exec("UPDATE hosts SET hostCreateDate = '2000-01-01 00:00:00' WHERE hostMaintenanceOnly = 1");
 // The first host cannot be removed: the others still are, and the caller hears of it.
@@ -223,15 +223,15 @@ $pdo->exec("CREATE TRIGGER keepFirst BEFORE DELETE ON hostMAC FOR EACH ROW"
     . " IF OLD.hmHostID = $id THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'kept'; END IF");
 $failed = '';
 try {
-    Host::reapIdleMaintenance();
+    Host::reapEndedMaintenance();
 } catch (\RuntimeException $e) {
     $failed = $e->getMessage();
 }
 $t->check('one host that cannot be removed does not keep the others, and is reported by ID', 0 === strpos($failed, $id . ': ')
     && (new Host($id))->isValid() && !(new Host($scopedID))->isValid());
 $pdo->exec('DROP TRIGGER keepFirst');
-Host::reapIdleMaintenance();
-Host::reapIdleMaintenance();
+Host::reapEndedMaintenance();
+Host::reapEndedMaintenance();
 $t->check('the expired host and MAC are gone', !(new Host($scopedID))->isValid()
     && 0 === (int)$pdo->query("SELECT count(*) FROM hostMAC WHERE hmHostID = $scopedID")->fetchColumn());
 $t->check('the audit survives removal and records the site', 1 === (int)$pdo->query(
@@ -491,7 +491,7 @@ $t->check('its log row names the host', 1 === (int)$pdo->query(
     "SELECT count(*) FROM taskLog WHERE logType = 'error' AND logHostID = "
     . $hosts['a queued task that never started for 25 hours']
 )->fetchColumn());
-Host::reapIdleMaintenance();
+Host::reapEndedMaintenance();
 foreach ($cases as $label => $case) {
     $id = $hosts[$label];
     $kept = [
