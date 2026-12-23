@@ -353,6 +353,7 @@ class UserManagement extends FOGPage
         }
 
         $serverFault = false;
+        $User = null;
         try {
             if (!preg_match($userPat, $user)) {
                 throw new \Exception($userErr);
