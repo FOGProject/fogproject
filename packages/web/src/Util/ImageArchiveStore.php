@@ -1362,7 +1362,7 @@ class ImageArchiveStore
     {
         $store = new self($root, $serverDir);
         $directory = $store->_dir([self::DEPLOY_DIR], false);
-        if (false === $directory || !is_readable($directory)) {
+        if (!is_string($directory) || !is_readable($directory)) {
             return [];
         }
         $ids = [];
