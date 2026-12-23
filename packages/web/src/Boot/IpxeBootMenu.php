@@ -2170,7 +2170,7 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Writes how the join of a session boot PIN ended to its audit row.
      *
-     * Called where the join is decided, before anything is printed: a plugin
+     * Called where the join is decided, before the result is printed: a plugin
      * on IPXE_EDIT can throw, and a screen can end the request. Does nothing
      * when no boot PIN join runs. The first result counts: a later one is
      * about the screen, not about the join.
@@ -2204,9 +2204,9 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * What the screen says about a task that was not made.
      *
-     * A refusal says its reason, and so does a fault with a text of FOG's own
-     * ("Failed to create task"). Any other error, such as one of the
-     * database, goes to the log, because anybody can read the screen.
+     * A refusal says its reason, and so does a plain exception with no
+     * database text ("Failed to create task"). Any other error goes to the
+     * log, because anybody can read the screen.
      *
      * @param \Throwable $error what the task threw
      *
