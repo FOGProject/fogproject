@@ -193,6 +193,27 @@ $t->check('a session shows only the tasks the caller may see: ' . $r['body'], [9
 $t->check('an administrator sees all of them', [9001, 9002] === ($call('GET', '/multicast-sessions/9001')['json']['taskIds'] ?? null));
 $refused('a write of the tasks', $call('PATCH', '/multicast-sessions/9001', ['taskIds' => []]), 422, 'validation.invalid');
 $tasker = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',tasktype.1,tasktype.8'];
+// A deploy that FOG_FIRMWARE_WITH_DEPLOY flagged (#3147). It reads as true, so a
+// true is no change of the value, but from a PATCH it is a person's request.
+$flags = static function () use ($pdo) {
+    return $pdo->query('SELECT CONCAT(`taskFirmwareFirst`, `taskFirmwareBySetting`) FROM `tasks` WHERE `taskID` = 9004')->fetchColumn();
+};
+$saved = $pdo->query('SELECT `taskTypeID`, `taskFirmwareFirst`, `taskFirmwareBySetting` FROM `tasks` WHERE `taskID` = 9004')->fetch(\PDO::FETCH_NUM);
+$flag = "UPDATE `tasks` SET `taskTypeID` = 1, `taskFirmwareFirst` = '1', `taskFirmwareBySetting` = 1 WHERE `taskID` = 9004";
+// tasktype.30 exists only with the task type.
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`) VALUES (30, 'Firmware Update', 'x', 'fog')");
+$pdo->exec($flag);
+$r = $call('PATCH', '/tasks/9004', ['name' => 'renamed']);
+$t->check('a flag of the setting stays when a PATCH does not name it: ' . $r['status'] . ' ' . $flags(), 200 === $r['status'] && '11' === $flags());
+$r = $call('PATCH', '/tasks/9004', ['firmwareFirst' => true]);
+$t->check('a PATCH of firmwareFirst true makes it a request: ' . $r['status'] . ' ' . $flags(), 200 === $r['status'] && '10' === $flags());
+$pdo->exec($flag);
+$r = $call('PATCH', '/tasks/9004', ['firmwareFirst' => true], $tasker);
+$t->check('not from a user without tasktype.30: ' . $r['status'] . ' ' . $flags(), 200 === $r['status'] && '11' === $flags());
+$read = $call('GET', '/tasks/9004')['json'];
+$r = $call('PUT', '/tasks/9004', $read);
+$t->check('nor from a PUT of what a GET gave: ' . $r['status'] . ' ' . $r['code'] . ' ' . $flags(), 200 === $r['status'] && '11' === $flags());
+$pdo->prepare('UPDATE `tasks` SET `taskTypeID` = ?, `taskFirmwareFirst` = ?, `taskFirmwareBySetting` = ? WHERE `taskID` = 9004')->execute($saved);
 $r = $call('PATCH', '/tasks/9001', ['multicastSessionId' => null], $tasker);
 $t->check(
     'null takes a task out of its session: ' . $r['status'],

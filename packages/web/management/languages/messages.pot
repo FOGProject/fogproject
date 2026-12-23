@@ -3100,6 +3100,9 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+msgid "Archive state unknown"
+msgstr ""
+
 #, php-format
 msgid "Archive step failed for %s"
 msgstr ""
@@ -3351,6 +3354,9 @@ msgid "Available downloads"
 msgstr ""
 
 msgid "Available versions could not be loaded."
+msgstr ""
+
+msgid "Awaiting archive"
 msgstr ""
 
 msgid "Awaiting index, activity unconfirmed"
@@ -5581,6 +5587,9 @@ msgstr ""
 
 #, php-format
 msgid "Deletion of generation %d requested."
+msgstr ""
+
+msgid "Deletion recorded"
 msgstr ""
 
 msgid "Deliveries"
@@ -8456,6 +8465,9 @@ msgstr ""
 msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
+msgid "Image Archive"
+msgstr ""
+
 msgid "Image Associated"
 msgstr ""
 
@@ -8517,6 +8529,9 @@ msgid "Image Protected"
 msgstr ""
 
 msgid "Image Replicate"
+msgstr ""
+
+msgid "Image Restore"
 msgstr ""
 
 msgid "Image Size"
@@ -12940,6 +12955,9 @@ msgstr ""
 msgid "Placement"
 msgstr ""
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Placing"
 msgstr ""
 
@@ -13757,7 +13775,14 @@ msgstr ""
 msgid "Recommended line:"
 msgstr ""
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
+msgstr ""
+
+#, php-format
+msgid "Recorded %s"
 msgstr ""
 
 msgid "Recorded By"
@@ -14365,6 +14390,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore state unknown"
 msgstr ""
 
 msgid "Restore this version"

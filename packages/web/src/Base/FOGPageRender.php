@@ -40,6 +40,7 @@ use FOG\Managers\SiteManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\FirmwareApproval;
 
 trait FOGPageRender
 {
@@ -1830,7 +1831,8 @@ trait FOGPageRender
         // Update firmware first (#2457, phase 4): a unicast Deploy only, for
         // a user who may also start a Firmware Update task. Not offered for
         // multicast. The scheduling radios disable it: a scheduled task has
-        // no place to store it.
+        // no place to store it. With the setting on before (#3147), every
+        // deploy does it, and the box asks to wait for the firmware window.
         if (TaskType::DEPLOY == $type
             && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
         ) {
@@ -1840,7 +1842,9 @@ trait FOGPageRender
                     self::makeLabel(
                         $labelClass,
                         'firmwarefirst',
-                        _('Update firmware first')
+                        FirmwareApproval::beforeEveryDeploy()
+                            ? _('Wait for the firmware update window')
+                            : _('Update firmware first')
                     ) => self::makeInput(
                         '',
                         'firmwarefirst',

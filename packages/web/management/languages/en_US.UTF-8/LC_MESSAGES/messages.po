@@ -3416,6 +3416,10 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Check that database is running"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "Image updated"
@@ -3702,6 +3706,10 @@ msgstr "No file was uploaded"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "has been successfully updated"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Plugin Name"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -6310,6 +6318,10 @@ msgstr "Menu create failed"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Create New %s"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Delete Selected"
 
 msgid "Deliveries"
 msgstr ""
@@ -9636,6 +9648,10 @@ msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
+msgid "Image Archive"
+msgstr "Protected"
+
+#, fuzzy
 msgid "Image Associated"
 msgstr "Image Association"
 
@@ -9711,6 +9727,10 @@ msgstr "Protected"
 #, fuzzy
 msgid "Image Replicate"
 msgstr "Image Replicator"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Image History"
 
 #, fuzzy
 msgid "Image Size"
@@ -14875,6 +14895,9 @@ msgstr ""
 msgid "Placement"
 msgstr "Task Management"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Task Management"
@@ -15831,9 +15854,16 @@ msgstr "Delete Selected"
 msgid "Recommended line:"
 msgstr "Record not found, Error: %s"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Record not found"
 msgstr "Record not found, Error: %s"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Current Records"
 
 msgid "Recorded By"
 msgstr ""
@@ -16536,6 +16566,10 @@ msgstr "Remove selected snapins"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "CPU Version"
 
 #, fuzzy
 msgid "Restore this version"
@@ -28061,9 +28095,6 @@ msgstr[1] "Not a number"
 #~ msgid "Image Association"
 #~ msgstr "Image Association"
 
-#~ msgid "Image History"
-#~ msgstr "Image History"
-
 #~ msgid "Image Replicator"
 #~ msgstr "Image Replicator"
 
@@ -28312,10 +28343,6 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Recorded Source Generation"
 #~ msgstr "Host Registration"
-
-#, fuzzy
-#~ msgid "Recorded."
-#~ msgstr "Current Records"
 
 #, fuzzy
 #~ msgid "Remove Selected"

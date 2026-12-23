@@ -3391,6 +3391,10 @@ msgstr ""
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
 
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Controllare che database è in esecuzione"
+
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
 msgstr "immagine aggiornata"
@@ -3677,6 +3681,10 @@ msgstr "Nessun file è stato caricato"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "è stato cancellato"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Nome Plugin"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -6257,6 +6265,10 @@ msgstr "Eliminazione di file remoti"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Crea nuova posizione"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Cancella selezionato"
 
 msgid "Deliveries"
 msgstr ""
@@ -9545,6 +9557,10 @@ msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
+msgid "Image Archive"
+msgstr "Protetta"
+
+#, fuzzy
 msgid "Image Associated"
 msgstr "Associazione immagine"
 
@@ -9618,6 +9634,10 @@ msgstr "Protetta"
 #, fuzzy
 msgid "Image Replicate"
 msgstr "immagine Replicator"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "Storia immagine"
 
 msgid "Image Size"
 msgstr "Dimensioni immagine"
@@ -14692,6 +14712,9 @@ msgstr ""
 msgid "Placement"
 msgstr "Gestione dei compiti"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Gestione dei compiti"
@@ -15639,8 +15662,15 @@ msgstr "Cancella selezionato"
 msgid "Recommended line:"
 msgstr "Consigliato"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
 msgstr "Record non trovato"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Consigliato"
 
 msgid "Recorded By"
 msgstr ""
@@ -16340,6 +16370,10 @@ msgstr "Rimuovi i selezionati"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "Versione client"
 
 #, fuzzy
 msgid "Restore this version"
@@ -27756,9 +27790,6 @@ msgstr[1] "Non è un numero"
 #~ msgid "Image Association"
 #~ msgstr "Associazione immagine"
 
-#~ msgid "Image History"
-#~ msgstr "Storia immagine"
-
 #~ msgid "Image Replicator"
 #~ msgstr "immagine Replicator"
 
@@ -28019,10 +28050,6 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "Recorded Source Generation"
 #~ msgstr "registrazione Host"
-
-#, fuzzy
-#~ msgid "Recorded."
-#~ msgstr "Consigliato"
 
 #~ msgid "Register must be managed from hooks or events"
 #~ msgstr "Registro deve essere gestito da hook o eventi"

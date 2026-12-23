@@ -37,6 +37,7 @@ use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 
@@ -2309,14 +2310,26 @@ class Group extends FOGController
                     'isDebug',
                     'passreset',
                     'NFSLastMemberID',
-                    'firmwareFirst'
+                    'firmwareFirst',
+                    'firmwareBySetting'
                 ];
-                // #2457: only a type 1 Deploy keeps the flag.
-                $fwFirst = ($firmwareFirst && TaskType::DEPLOY == $TaskType->id)
-                    ? 1
-                    : 0;
+                // #2457: only a type 1 Deploy keeps the flag. #3147: the
+                // global setting can add it, by image: image id => flags.
+                $fwFirst = [];
                 $batchTask = [];
                 for ($i = 0; $i < $hostCount; ++$i) {
+                    // A picked image (#2213) goes on every row; otherwise
+                    // each row keeps its host's own image as before.
+                    $rowImageID = (int)($chosenImageID > 0
+                        ? $chosenImageID
+                        : ($imageMap[$hostIDs[$i]] ?? 0));
+                    $fwFirst[$rowImageID] = $fwFirst[$rowImageID]
+                        ?? FirmwareApproval::flagsFor(
+                            (bool)$firmwareFirst,
+                            (int)$TaskType->id,
+                            $rowImageID,
+                            (bool)$debug
+                        );
                     $batchTask[] = [
                         $taskName,
                         $username,
@@ -2327,16 +2340,13 @@ class Group extends FOGController
                         $StorageNode->getStorageGroup()->get('id'),
                         $StorageNode->get('id'),
                         $wol,
-                        // A picked image (#2213) goes on every row; otherwise
-                        // each row keeps its host's own image as before.
-                        $chosenImageID > 0
-                            ? $chosenImageID
-                            : ($imageMap[$hostIDs[$i]] ?? 0),
+                        $rowImageID,
                         $shutdown,
                         $debug,
                         $passreset,
                         $StorageNode->get('id'),
-                        $fwFirst
+                        $fwFirst[$rowImageID]['firmwareFirst'],
+                        $fwFirst[$rowImageID]['firmwareBySetting']
                     ];
                 }
                 if (count($batchTask ?: []) > 0) {
