@@ -16,6 +16,7 @@ namespace FOG\Managers;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
@@ -180,10 +181,15 @@ class TaskManager extends FOGManagerController
             // this arm cancels a whole group and rebuilding a Task per id to
             // write its row cost five queries apiece.
             TaskLog::recordStates($canceledIDs);
-            // Batched for the same reason as Group::createImagePackage()'s
-            // materializeMany() call: a bulk cancel can span many hosts, and
-            // this should open one SSH session, not one per host.
-            UbootTftpSync::removeMany($hostIDs);
+            // One SSH session for the batch, not one per host. An image
+            // delete cancels inside its transaction, so the files wait for
+            // the COMMIT (#3402).
+            $removeFiles = static function () use ($hostIDs): void {
+                UbootTftpSync::removeMany($hostIDs);
+            };
+            if (!PDODB::afterCommit($removeFiles)) {
+                $removeFiles();
+            }
         }
         $findWhere = [
             'hostID' => $hostIDs,
