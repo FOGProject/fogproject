@@ -969,6 +969,10 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+#, fuzzy
+msgid "A create must send this field."
+msgstr "Nenhuma imagem especificada"
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
@@ -2405,6 +2409,13 @@ msgstr ""
 #, fuzzy
 msgid "Already reserved"
 msgstr "Já está registado como"
+
+#, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr ""
+
+msgid "Also answered when one of these names no object: hosts."
+msgstr ""
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
@@ -23698,6 +23709,10 @@ msgstr "Cliente"
 msgid "clients"
 msgstr "Cliente"
 
+#, fuzzy, php-format
+msgid "config must be one of: %s"
+msgstr "Impressora já existe"
+
 #, fuzzy
 msgid "confirm"
 msgstr "tarefa inválido"
@@ -24040,6 +24055,9 @@ msgstr " não existe mais"
 #, fuzzy
 msgid "image replication"
 msgstr "Replicator imagem"
+
+msgid "imageID (with hosts)"
+msgstr ""
 
 #, fuzzy
 msgid "images"

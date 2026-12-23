@@ -84,6 +84,11 @@ function installResponder($db, array &$world, array &$calls)
 {
     $db->responder = function ($sql, $params) use (&$calls, &$world) {
         $calls[] = [preg_replace('/\s+/', ' ', trim($sql)), $params];
+        // The check that each id a body names has a row (#3392): every one
+        // does here.
+        if (false !== strpos($sql, 'IN (:ref_0')) {
+            return array_values($params);
+        }
         // The host list's group names (not the group itself). Before the
         // scope answers: its own scope clause carries AS `oid`.
         if (0 === strpos($sql, 'SELECT `groupID`,`groupName` FROM `groups`')) {
