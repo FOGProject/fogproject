@@ -11182,9 +11182,7 @@ class Route extends FOGBase
         if (property_exists($vars, 'name')) {
             // The name the writer stores (see _requestName()).
             $name = self::_requestName($vars->name);
-            $exists = self::getClass($classname)
-                ->getManager()
-                ->exists($name);
+            $exists = self::_nameExists($classname, $name);
             $var_name = strtolower($name);
             if (!$var_name) {
                 self::setErrorMessage(
@@ -11747,8 +11745,7 @@ class Route extends FOGBase
                         ->addModule($vars->modules);
                 }
                 if (isset($vars->imageID)) {
-                    $class
-                        ->addImage($vars->imageID);
+                    self::_addGroupImage($class, $vars->imageID);
                 }
                 break;
             case 'image':
@@ -13883,9 +13880,10 @@ class Route extends FOGBase
         $exists = false;
         if (property_exists($vars, 'name')) {
             // The name the writer stores (see _requestName()).
-            $exists = self::getClass($classname)
-                ->getManager()
-                ->exists(self::_requestName($vars->name));
+            $exists = self::_nameExists(
+                $classname,
+                self::_requestName($vars->name)
+            );
         }
         $uniqueNames = !in_array($classname, self::$nonUniqueNameClasses);
         if ($exists && $uniqueNames) {
@@ -13893,6 +13891,46 @@ class Route extends FOGBase
                 _('Already created'),
                 HTTPResponseCodes::HTTP_CONFLICT
             );
+        }
+    }
+    /**
+     * Whether a row of the class has this name. A class with no name field
+     * has none: exists() would build a query on an empty column, which the
+     * database refuses, and in a transaction that fails the request (#3392).
+     *
+     * @param string $classname The lowercased class name.
+     * @param string $name      The name, as the writer stores it.
+     *
+     * @return bool
+     */
+    private static function _nameExists($classname, $name)
+    {
+        if (!isset(self::_classVars($classname)['databaseFields']['name'])) {
+            return false;
+        }
+        return (bool)self::getClass($classname)->getManager()->exists($name);
+    }
+    /**
+     * Sets the image of a group's hosts for an edit or a create.
+     *
+     * '' and false are not ids. The database gets them as before, and a
+     * server that refuses one keeps the images and answers success. In a
+     * transaction the refusal throws, so it is dropped here (#3392).
+     * PUT /group/join was in a transaction already and does not use this.
+     *
+     * @param Group $class   The group.
+     * @param mixed $imageID The sent value.
+     *
+     * @return void
+     */
+    private static function _addGroupImage($class, $imageID)
+    {
+        try {
+            $class->addImage($imageID);
+        } catch (\PDOException $e) {
+            if ('' !== $imageID && false !== $imageID) {
+                throw $e;
+            }
         }
     }
     /**
@@ -14289,7 +14327,7 @@ class Route extends FOGBase
                 if (isset($vars->hosts)) {
                     $class->addHost($vars->hosts);
                     if (isset($vars->imageID)) {
-                        $class->addImage($vars->imageID);
+                        self::_addGroupImage($class, $vars->imageID);
                     }
                 }
                 break;
@@ -14388,7 +14426,7 @@ class Route extends FOGBase
             && (!$create || isset($vars->hosts))
         ) {
             $image = $vars->imageID;
-            // '' and false clear the image, as Group::addImage() reads them.
+            // '' and false are not ids. See _addGroupImage().
             if ('' !== $image
                 && false !== $image
                 && !((is_int($image) || (is_scalar($image) && ctype_digit((string)$image)))

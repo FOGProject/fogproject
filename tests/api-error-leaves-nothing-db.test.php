@@ -26,7 +26,13 @@
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
 /**
- * Records every ASSOCIATION_UPDATED the child fires.
+ * Records every ASSOCIATION_UPDATED the child fires, and points the script
+ * store at a folder of the test.
+ *
+ * The events go to a table of the scratch database, on a connection of their
+ * own: a rollback does not take them, and a full /tmp does not lose them (a
+ * file there made the event checks fail for a time in a review run). After
+ * each event a statement fails, as a listener's can: the listener goes on.
  *
  * @param object $db The rig's database.
  *
@@ -34,10 +40,14 @@ require_once __DIR__ . '/lib/api-write-safety-db.php';
  */
 function apiRouteRigHook($db)
 {
-    $log = (string)getenv('SNAP_EVENT_LOG');
-    if ('' === $log) {
+    $scripts = (string)getenv('SNAP_SCRIPT_ROOT');
+    if ('' !== $scripts) {
+        FogTestHarness::setStatic('FosScriptStore', '_root', $scripts);
+    }
+    if ('1' !== (string)getenv('SNAP_EVENTS')) {
         return;
     }
+    $log = wsafePdo((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic(
         'FOGBase',
         'HookManager',
@@ -47,13 +57,29 @@ function apiRouteRigHook($db)
             public function __construct($log)
             {
                 $this->_log = $log;
+                $this->_add('installed');
+            }
+
+            private function _add($item)
+            {
+                $this->_log->prepare('INSERT INTO `zzEvents` (`item`) VALUES (?)')->execute([$item]);
             }
 
             public function processEvent($event, $args = [])
             {
-                if ('ASSOCIATION_UPDATED' === $event) {
-                    file_put_contents($this->_log, $args['item'] . "\n", FILE_APPEND);
+                if ('ASSOCIATION_UPDATED' !== $event) {
+                    return;
                 }
+                $this->_add($args['item']);
+                $app = \Closure::bind(
+                    static function () {
+                        return self::$DB;
+                    },
+                    null,
+                    \FOG\Base\FOGBase::class
+                )();
+                $app->query('SELECT `nothing` FROM `zzEvents`');
+                $this->_add('after-' . $args['item']);
             }
 
             public function __call($name, $args)
@@ -111,6 +137,7 @@ $tables = [
     'images', 'imageGroupAssoc', 'snapins', 'snapinGroupAssoc', 'printers',
     'scheduledTasks', 'tasks',
 ];
+$pdo->exec('CREATE TABLE `zzEvents` (`id` INT AUTO_INCREMENT PRIMARY KEY, `item` VARCHAR(60) NOT NULL)');
 $seed = static function () use ($pdo, $tables) {
     $pdo->exec('SET SESSION foreign_key_checks = 0');
     foreach (array_merge($tables, ['modules']) as $table) {
@@ -122,7 +149,7 @@ $seed = static function () use ($pdo, $tables) {
             "INSERT INTO `images` (`imageID`,`imageName`,`imagePath`,`imageTypeID`,`imagePartitionTypeID`,`imageOSID`) VALUES (1,'i1','i1',1,1,1),(2,'i2','i2',1,1,1)",
             "INSERT INTO `hosts` (`hostID`,`hostName`,`hostImage`) VALUES (1,'host1',1),(2,'host2',1)",
             "INSERT INTO `hostMAC` (`hmHostID`,`hmMAC`,`hmPrimary`) VALUES (1,'00:00:00:00:00:01','1'),(1,'00:00:00:00:00:11','0'),(2,'00:00:00:00:00:02','1')",
-            "INSERT INTO `groups` (`groupID`,`groupName`) VALUES (1,'group1')",
+            "INSERT INTO `groups` (`groupID`,`groupName`) VALUES (1,'group1'),(2,'group2')",
             "INSERT INTO `snapins` (`sID`,`sName`,`sFilePath`) VALUES (1,'s1','f'),(2,'s2','g')",
             "INSERT INTO `printers` (`pID`,`pAlias`,`pConfig`) VALUES (1,'p1','Local'),(2,'p2','Local')",
             "INSERT INTO `modules` (`id`,`name`,`short_name`) VALUES (1,'m1','m1')",
@@ -158,24 +185,26 @@ $changed = static function ($before, $after) {
 $one = static function ($sql) use ($pdo) {
     return $pdo->query($sql)->fetchColumn();
 };
-$eventLog = tempnam(sys_get_temp_dir(), 'fog-events-');
-$run = static function ($method, $uri, $body, array $env = [], $pre = null) use ($db, $seed, $dump, $changed, $eventLog) {
+$run = static function ($method, $uri, $body, array $env = [], $pre = null) use ($db, $pdo, $seed, $dump, $changed) {
     $seed();
     if ($pre) {
         $pre();
     }
-    file_put_contents($eventLog, '');
+    $pdo->exec('DELETE FROM `zzEvents`');
     $before = $dump();
-    $r = wsafeRequest(__FILE__, $db, $method, $uri, json_encode((object)$body), $env + ['SNAP_EVENT_LOG' => $eventLog]);
+    $r = wsafeRequest(__FILE__, $db, $method, $uri, json_encode((object)$body), $env + ['SNAP_EVENTS' => '1']);
     $r['changed'] = $changed($before, $dump());
-    $r['events'] = array_values(array_filter(explode("\n", (string)file_get_contents($eventLog))));
+    $fired = $pdo->query('SELECT `item` FROM `zzEvents` ORDER BY `id`')->fetchAll(\PDO::FETCH_COLUMN);
+    // Without this, "no event" would pass when the listener never ran.
+    $r['listening'] = in_array('installed', $fired, true);
+    $r['events'] = array_values(array_diff($fired, ['installed']));
     $r['json'] = json_decode($r['body'], true) ?: [];
     return $r;
 };
 $refused = static function ($label, $r, $status) use ($t) {
     $t->check("$label: answers $status (got {$r['status']} {$r['body']})", $status === $r['status']);
     $t->check("$label: no row changes (got " . implode(',', $r['changed']) . ')', [] === $r['changed']);
-    $t->check("$label: no association event (got " . implode(',', $r['events']) . ')', [] === $r['events']);
+    $t->check("$label: no association event (got " . implode(',', $r['events']) . ')', $r['listening'] && [] === $r['events']);
 };
 $mac = static function ($n) {
     return '00:00:00:00:00:' . $n;
@@ -217,16 +246,39 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $p => $v1) {
     $t->check("$label host edit: the image is stored", 2 === (int)$one('SELECT `hostImage` FROM `hosts` WHERE `hostID` = 1'));
     $t->check("$label host edit: the MAC is stored", 1 === (int)$one("SELECT COUNT(*) FROM `hostMAC` WHERE `hmMAC` = '{$mac('22')}'"));
     $t->check("$label host edit: the snapin event fires", in_array('snapin', $r['events'], true));
+    $t->check("$label host edit: a failed statement does not stop the listener", in_array('after-snapin', $r['events'], true));
     $r = $run('POST', "$p/group/join", ['names' => ['a', 'b'], 'hosts' => [2]]);
     $t->check("$label group join: 201 (got {$r['status']})", 201 === $r['status']);
-    $t->check("$label group join: two groups are stored", 3 === (int)$one('SELECT COUNT(*) FROM `groups`'));
+    $t->check("$label group join: two groups are stored", 4 === (int)$one('SELECT COUNT(*) FROM `groups`'));
     $t->check("$label group join: events fire", [] !== $r['events']);
 
-    // An empty imageID clears the image, as null does. It was bound as '',
-    // which a strict server refuses.
-    $r = $run('PUT', "$p/group/1", ['imageID' => '']);
-    $t->check("$label group imageID empty: 200 (got {$r['status']} {$r['body']})", 200 === $r['status']);
-    $t->check("$label group imageID empty: the member has no image", null === $one('SELECT `hostImage` FROM `hosts` WHERE `hostID` = 1'));
+    // No value here sets or clears an image. The answers are the ones of
+    // before the transaction: '' and false were refused by the database,
+    // and only the group join reported it.
+    $ok = $v1 ? [201] : [200];
+    foreach (
+        [
+            'empty' => [['imageID' => ''], [200], $v1 ? 500 : 406],
+            'false' => [['imageID' => false], [200], $v1 ? 500 : 406],
+            'null' => [['imageID' => null], [200], 202],
+            '0' => [['imageID' => 0], [$invalid], $invalid],
+            '"0"' => [['imageID' => '0'], [$invalid], $invalid],
+            'missing' => [[], [200], 202],
+        ] as $how => list($extra, $edit, $join)
+    ) {
+        $create = 200 === $edit[0] ? $ok : $edit;
+        foreach (
+            [
+                'edit' => ['PUT', "$p/group/1", ['description' => 'd'] + $extra, $edit[0]],
+                'join' => ['PUT', "$p/group/join", ['ids' => [1], 'description' => 'd'] + $extra, $join],
+                'create' => ['POST', "$p/group", ['name' => 'g9', 'hosts' => [1]] + $extra, $create[0]],
+            ] as $route => list($method, $uri, $body, $status)
+        ) {
+            $r = $run($method, $uri, $body);
+            $t->check("$label group $route, imageID $how: $status (got {$r['status']})", $status === $r['status']);
+            $t->check("$label group $route, imageID $how: the image is kept", 1 === (int)$one('SELECT `hostImage` FROM `hosts` WHERE `hostID` = 1'));
+        }
+    }
 
     // A printer of no known type is refused, with nothing stored.
     foreach (['no type' => [], 'bad type' => ['config' => 'zz']] as $how => $extra) {
@@ -251,6 +303,76 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $p => $v1) {
         $t->check("$label $method scheduledtask: a denied audit row stays", (int)$one($denied) > $was);
     }
 
+    // POST /group/join: the second name is taken between the lookup and its
+    // INSERT, so the request fails after the first group was written.
+    $rival = [
+        'SNAP_RACE_MATCH' => '/^\s*INSERT INTO `groups`/',
+        'SNAP_RACE_SKIP' => '1',
+        'SNAP_RACE_OWN_CONN' => '1',
+        'SNAP_RACE_SQL' => "INSERT INTO `groups` (`groupName`) VALUES ('b')",
+    ];
+    $r = $run('POST', "$p/group/join", ['names' => ['a', 'b'], 'hosts' => [2]], $rival);
+    $t->check("$label group join, second name taken: 409 (got {$r['status']})", 409 === $r['status']);
+    $t->check("$label group join, second name taken: the first group is not stored", 0 === (int)$one("SELECT COUNT(*) FROM `groups` WHERE `groupName` = 'a'"));
+    $t->check("$label group join, second name taken: no event", $r['listening'] && [] === $r['events']);
+
+    // A refusal after the host has joined a group: the snapin goes away
+    // between the reference check and its row. No event fires.
+    $r = $run('PUT', "$p/host/1", ['groups' => [1, 2], 'snapins' => [2]], [
+        'SNAP_RACE_MATCH' => '/INSERT.*INTO `snapinAssoc`/s',
+        'SNAP_RACE_OWN_CONN' => '1',
+        'SNAP_RACE_SQL' => 'DELETE FROM `snapins` WHERE `sID` = 2',
+    ]);
+    $t->check("$label host edit, snapin deleted midway: an error (got {$r['status']})", $r['status'] >= 400);
+    $t->check("$label host edit, snapin deleted midway: the group is not joined", 1 === (int)$one('SELECT COUNT(*) FROM `groupMembers` WHERE `gmHostID` = 1'));
+    $t->check("$label host edit, snapin deleted midway: no event", $r['listening'] && [] === $r['events']);
+
+    // save() itself fails: the image goes away before the row is written.
+    // The "failed to save" history row stays.
+    $failed = "SELECT COUNT(*) FROM `history` WHERE `hText` LIKE '%has failed to save%'";
+    $was = (int)$one($failed);
+    $r = $run('PUT', "$p/host/1", ['imageID' => 2], [
+        'SNAP_RACE_MATCH' => '/^\s*(INSERT INTO|UPDATE) `hosts`/',
+        'SNAP_RACE_OWN_CONN' => '1',
+        'SNAP_RACE_SQL' => 'DELETE FROM `images` WHERE `imageID` = 2',
+    ]);
+    $t->check("$label host save fails: an error (got {$r['status']})", $r['status'] >= 400);
+    $t->check("$label host save fails: the history row stays", (int)$one($failed) === $was + 1);
+
+    // A statement the database refuses outside save() answers 500, not 406.
+    $pdo->exec('RENAME TABLE `os` TO `os_hidden`');
+    $r = $run('POST', "$p/os", ['name' => 'n1']);
+    $pdo->exec('RENAME TABLE `os_hidden` TO `os`');
+    $t->check("$label POST with the table gone: 500 (got {$r['status']})", 500 === $r['status']);
+
+    // A row that does not read back: 404 and nothing stored.
+    $r = $run('POST', "$p/module", ['name' => 'z', 'shortName' => '0']);
+    $t->check("$label module that does not load: an error (got {$r['status']})", $r['status'] >= 400);
+    $t->check("$label module that does not load: nothing stored", 0 === (int)$one("SELECT COUNT(*) FROM `modules` WHERE `name` = 'z'"));
+
+    // A new storage group gets its script folders after the COMMIT only.
+    $root = tempnam(sys_get_temp_dir(), 'fog-scripts-');
+    unlink($root);
+    mkdir($root);
+    $store = ['SNAP_SCRIPT_ROOT' => $root];
+    $r = $run('POST', "$p/storagegroup", ['name' => 'sg-refused'], $store + [
+        'SNAP_RACE_MATCH' => '/FROM `nfsGroups`\s+WHERE `nfsGroups`\.`ngID`|FROM `nfsGroups`.*`ngID`=:/s',
+        'SNAP_RACE_SQL' => "DELETE FROM `nfsGroups` WHERE `ngName` = 'sg-refused'",
+    ]);
+    $t->check("$label storage group refused after save: an error (got {$r['status']})", $r['status'] >= 400);
+    $t->check("$label storage group refused after save: no folder", [] === array_values(array_diff(scandir($root), ['.', '..'])));
+    $r = $run('POST', "$p/storagegroup", ['name' => 'sg-made'], $store);
+    $id = (int)$one("SELECT `ngID` FROM `nfsGroups` WHERE `ngName` = 'sg-made'");
+    $t->check("$label storage group: its folders are made (got {$r['status']})", is_dir("$root/$id/postinit"));
+    exec('rm -rf ' . escapeshellarg($root));
+    $pdo->exec('DELETE FROM `nfsGroups` WHERE `ngID` <> 1');
+
+    // A name sent to a class with no name field is ignored.
+    foreach (['groupassociation' => ['hostID' => 2, 'groupID' => 2], 'snapinassociation' => ['hostID' => 2, 'snapinID' => 1]] as $class => $body) {
+        $r = $run('POST', "$p/$class", $body + ['name' => 'n']);
+        $t->check("$label $class with a name: created (got {$r['status']} {$r['body']})", ($v1 ? 201 : 200) === $r['status']);
+    }
+
     // The three fields with a rule of their own answer request.invalid.
     foreach (['hardwareModelID', 'siteScopeID'] as $field) {
         $r = $run('PUT', "$p/host/1", [$field => 999999]);
@@ -259,6 +381,25 @@ foreach (['/fog' => false, '/fog/api/v1' => true] as $p => $v1) {
         $t->check("$label host.$field: no row changes", [] === $r['changed']);
     }
 }
-@unlink($eventLog);
+// Every API class: a `name` it has no field for changes no answer.
+$route = file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
+preg_match('/\$validClasses\s*=\s*\[(.*?)\];/s', $route, $m);
+preg_match_all("/'([a-z0-9]+)'/", $m[1], $found);
+FogTestHarness::boot('api-error-leaves-nothing');
+$checked = 0;
+foreach (array_unique($found[1]) as $class) {
+    if (isset(\FOG\Base\FOGCore::getClass($class, '', true)['databaseFields']['name'])) {
+        continue;
+    }
+    foreach (['/fog', '/fog/api/v1'] as $p) {
+        foreach (['POST' => "$p/$class", 'PUT' => "$p/$class/1"] as $method => $uri) {
+            $plain = wsafeRequest(__FILE__, $db, $method, $uri, '{}');
+            $named = wsafeRequest(__FILE__, $db, $method, $uri, '{"name":"n"}');
+            $t->check("$method $uri with a name answers {$plain['status']} as without (got {$named['status']})", $plain['status'] === $named['status']);
+            ++$checked;
+        }
+    }
+}
+$t->check('classes with no name field were checked', $checked > 40);
 
 $t->finish();

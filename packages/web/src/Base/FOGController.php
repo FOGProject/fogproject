@@ -1840,14 +1840,20 @@ abstract class FOGController extends FOGBase
                 // this is where all three are in hand. Same two fields the
                 // sentence above uses, so the row and its prose cannot
                 // disagree.
-                self::logHistory(
-                    $msg,
-                    [
-                        'type' => History::TYPE_UPDATE_FAILED,
-                        'subjectType' => strtolower(self::shortName($this)),
-                        'subjectID' => (int)$this->get('id'),
-                        'subjectLabel' => (string)$this->get('name')
-                    ]
+                $about = [
+                    'type' => History::TYPE_UPDATE_FAILED,
+                    'subjectType' => strtolower(self::shortName($this)),
+                    'subjectID' => (int)$this->get('id'),
+                    'subjectLabel' => (string)$this->get('name')
+                ];
+                self::logHistory($msg, $about);
+                // A rollback takes the row with it. Write it again (#3392).
+                PDODB::afterTransaction(
+                    static function ($committed) use ($msg, $about) {
+                        if (!$committed) {
+                            self::logHistory($msg, $about);
+                        }
+                    }
                 );
             }
 

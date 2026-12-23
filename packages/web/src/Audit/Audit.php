@@ -349,26 +349,21 @@ class Audit extends FOGBase
             return false;
         }
 
-        $before = self::$_current;
         self::$_current = $audit;
 
-        // A rollback takes the row with it. Give the header back to the row
-        // that is still stored, and write a refusal again (#3392).
-        PDODB::afterTransaction(
-            static function ($committed) use ($row, $audit, $before) {
-                if ($committed) {
-                    return;
+        // A rollback takes a refusal's row with it. Write it again (#3392).
+        if (self::DENIED === ($row['outcome'] ?? '')) {
+            PDODB::afterTransaction(
+                static function ($committed) use ($row, $audit) {
+                    if ($committed) {
+                        return;
+                    }
+                    self::$_current === $audit
+                        ? self::record($row)
+                        : self::recordAside($row);
                 }
-                $header = self::$_current === $audit;
-                if ($header) {
-                    self::$_current = $before;
-                }
-                if (self::DENIED !== ($row['outcome'] ?? '')) {
-                    return;
-                }
-                $header ? self::record($row) : self::recordAside($row);
-            }
-        );
+            );
+        }
 
         return $audit;
     }
