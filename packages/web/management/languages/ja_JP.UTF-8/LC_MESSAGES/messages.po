@@ -6317,6 +6317,10 @@ msgstr "FOG バージョン情報"
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "このイメージがサーバー上で使用しているディスク容量です。"
 
+#, php-format
+msgid "FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again."
+msgstr ""
+
 msgid "FOG cannot store this subject."
 msgstr ""
 

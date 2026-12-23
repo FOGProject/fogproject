@@ -14,6 +14,7 @@ namespace FOG\Service;
 
 use FOG\Audit\Audit;
 use FOG\Items\Image;
+use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
@@ -561,6 +562,21 @@ class ImageVerify extends FOGService
                     'message' => '',
                     'superseded' => true
                 ];
+            }
+            // One name that the database cannot hold means no manifest, so
+            // the result names the file (#3469).
+            foreach (array_keys($actual) as $rel) {
+                if (!FileHashManager::storablePath($rel)) {
+                    return [
+                        'state' => ImageIntegrity::UNAVAILABLE,
+                        'read' => count($actual),
+                        'failures' => [],
+                        'message' => sprintf(
+                            _('FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again.'),
+                            mb_substr(self::shownName((string)$rel), 0, 500)
+                        )
+                    ];
+                }
             }
             $manifests->replace($imageID, $generation, $actual);
             // A node's report can be refused: then nothing was written, and
@@ -2739,13 +2755,31 @@ class ImageVerify extends FOGService
                 (int)self::getSetting('IMAGEVERIFYMAXJOBS'),
                 $name
             );
-        } catch (\RuntimeException $e) {
+        } catch (\Throwable $e) {
             // The main server did not take the first baseline: nothing was
             // written and no result is recorded. The next pass tries again.
+            // Any other error is logged, and the images after this one are
+            // still verified (#3469).
             if (ApiArchiveWrites::E_UNAVAILABLE !== $e->getCode()) {
-                throw $e;
+                self::outall(sprintf(' | %s: %s', $name, $e->getMessage()));
             }
         }
+    }
+    /**
+     * A file name as a text column can hold it.
+     *
+     * A name that the database cannot hold is written as JSON: a byte that is
+     * not UTF-8 is \ufffd, and a character above U+FFFF is its two \u codes.
+     *
+     * @param string $name The relative path.
+     *
+     * @return string
+     */
+    public static function shownName(string $name): string
+    {
+        return FileHashManager::storablePath($name)
+            ? $name
+            : (string)json_encode($name, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
     }
     /**
      * Runs one verification inside a cluster-wide slot (IMAGEVERIFYMAXJOBS).
@@ -3140,7 +3174,7 @@ class ImageVerify extends FOGService
                     self::_nodeLabel($nodeName, $nodeID),
                     $problems,
                     $first['problem'] ?? '',
-                    $first['path'] ?? ''
+                    self::shownName((string)($first['path'] ?? ''))
                 ),
                 Audit::FAILED
             );
