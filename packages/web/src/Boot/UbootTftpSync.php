@@ -349,6 +349,11 @@ class UbootTftpSync extends FOGBase
     /**
      * Removes many hosts' tasking files in one SSH session.
      *
+     * A host has one file but can have more than one live task. When the
+     * ended task was not its last, the file is written again for the one
+     * that is left (#3406). It is not simply kept: it can describe the
+     * ended task.
+     *
      * @param int[] $hostIDs the hosts whose tasks just ended
      *
      * @return void
@@ -368,6 +373,38 @@ class UbootTftpSync extends FOGBase
                     if (self::$FOGSSH->exists($path)) {
                         self::$FOGSSH->unlinkFile($path);
                     }
+                }
+            }
+            // Plain SQL: Route::getIds() would add the caller's site scope.
+            $live = self::$DB->query(
+                'SELECT DISTINCT `taskHostID` FROM `tasks`'
+                . ' WHERE `taskHostID` IN ('
+                . implode(',', array_map('intval', $hostIDs)) . ')'
+                . ' AND `taskStateID` IN ('
+                . implode(
+                    ',',
+                    array_map(
+                        'intval',
+                        self::fastmerge(
+                            self::getQueuedStates(),
+                            (array)self::getProgressState()
+                        )
+                    )
+                ) . ')'
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            foreach (array_column((array)$live, 'taskHostID') as $hostID) {
+                // One host that cannot be rendered must not cost the others
+                // their file.
+                try {
+                    self::_syncOne($dir, new Host($hostID));
+                } catch (\Throwable $e) {
+                    self::logFault(
+                        sprintf(
+                            'UbootTftpSync::removeMany: host %d: %s',
+                            $hostID,
+                            $e->getMessage()
+                        )
+                    );
                 }
             }
             self::$FOGSSH->disconnect();

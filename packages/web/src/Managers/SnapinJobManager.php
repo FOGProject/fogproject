@@ -134,18 +134,7 @@ class SnapinJobManager extends FOGManagerController
                 $hostTasks[] = $Task->get('id');
             }
         }
-        if (count($hostTasks ?: [])) {
-            (new TaskManager())
-                ->update(
-                    ['id' => $hostTasks],
-                    '',
-                    [
-                        'stateID' => $canceled,
-                        'stateChangedTime' => self::niceDate()
-                            ->format('Y-m-d H:i:s')
-                    ]
-                );
-        }
+        (new TaskManager())->cancelTaskRows($hostTasks);
         return true;
     }
 }

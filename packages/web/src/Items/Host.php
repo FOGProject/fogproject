@@ -1324,22 +1324,10 @@ class Host extends FOGController
             $find
         );
         $MyTask = $this->get('task')->get('id');
-        (new TaskManager())
-            ->update(
-                [
-                    'id' => array_diff(
-                        (array)$AllTasks,
-                        (array)$MyTask
-                    )
-                ],
-                '',
-                [
-                    'stateID' => self::getCancelledState(),
-                    'stateChangedTime' => self::niceDate()->format(
-                        'Y-m-d H:i:s'
-                    )
-                ]
-            );
+        // The host keeps $MyTask, so its U-Boot file is written again.
+        (new TaskManager())->cancelTaskRows(
+            array_diff((array)$AllTasks, (array)$MyTask)
+        );
     }
     /**
      * Returns the hosts that still have a queued or in-progress snapin job
@@ -1447,19 +1435,7 @@ class Host extends FOGController
                 ]
             ]
         );
-        if (count((array)$SnapinTasks) > 0) {
-            (new TaskManager())
-                ->update(
-                    ['id' => $SnapinTasks],
-                    '',
-                    [
-                        'stateID' => self::getCancelledState(),
-                        'stateChangedTime' => self::niceDate()->format(
-                            'Y-m-d H:i:s'
-                        )
-                    ]
-                );
-        }
+        (new TaskManager())->cancelTaskRows($SnapinTasks);
     }
     /**
      * Creates the snapin tasking as needed
