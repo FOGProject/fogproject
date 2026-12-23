@@ -382,6 +382,42 @@ class Image extends FOGController
         }));
     }
     /**
+     * Refuses a path inside the folder of another image, or around it (#3531).
+     *
+     * A capture or a delete of the outer image takes its whole folder, so the
+     * files of the inner one would go with it. Every image counts, whatever
+     * its storage groups are: a group can be added later, and that checks no
+     * path. Two images with the same path are not refused here.
+     *
+     * @param string $path the new path
+     *
+     * @throws \InvalidArgumentException code 400
+     *
+     * @return void
+     */
+    private function _assertPathNotNested(string $path)
+    {
+        $mine = StorageNode::plainPath($path);
+        $query = self::$DB->link()->prepare(
+            'SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` <> ? ORDER BY `imageID`'
+        );
+        $query->execute([(int)$this->get('id')]);
+        foreach ($query->fetchAll(\PDO::FETCH_NUM) as list($name, $other)) {
+            $theirs = StorageNode::plainPath((string)$other);
+            if ('' === $theirs) {
+                continue;
+            }
+            if (0 === strpos($mine, $theirs . '/')) {
+                $text = _('The image path %1$s is inside %2$s, the folder of image %3$s. A capture or a delete of that image would remove the files of this one. Use a path outside that folder.');
+            } elseif (0 === strpos($theirs, $mine . '/')) {
+                $text = _('The image path %1$s contains %2$s, the folder of image %3$s. A capture or a delete of this image would remove the files of that one. Use another path.');
+            } else {
+                continue;
+            }
+            throw new \InvalidArgumentException(sprintf($text, $path, $other, $name), 400);
+        }
+    }
+    /**
      * Stores data into the database
      *
      * @return bool|object
@@ -484,6 +520,7 @@ class Image extends FOGController
             if (null !== $why) {
                 throw new \InvalidArgumentException($why, 400);
             }
+            $this->_assertPathNotNested($path);
         }
         // The keep number is NULL (inherit), or a whole number 0 to 100. The
         // REST PUT and PATCH and the edit page save through here, so they

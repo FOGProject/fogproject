@@ -17,7 +17,8 @@
  *  - (g) a row removed or canceled during its own delete does not go back to
  *    the queue;
  *  - (h) a dropped session keeps the row queued;
- *  - (i) the copies that captures kept beside the image go with it (#3494).
+ *  - (i) the copies that captures kept beside the image go with it (#3494);
+ *  - (j) an image folder that holds the folder of another image stays (#3531).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -353,5 +354,15 @@ $t->check(
 );
 $ssh->noList = [];
 $ssh->names = [];
+
+// (j) another image has its folder inside the deleted one (#3531).
+fdrSeed($pdo);
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (10, 'inner', '/Img1//win11/')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1)');
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(j) the folder of an image that holds another image stays, and the log names that one',
+    [] === $ssh->deleted && false !== strpos($text, 'Not deleting image folder img1 on n1: image inner (id 10) still uses it.')
+);
 
 $t->finish();
