@@ -33,5 +33,7 @@ use FOG\TaskHandling\TaskQueue;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
+// A task that is gone is named in a header, for the FOG WinPE script (#3388).
+TaskQueue::$signalNoTask = true;
 (new TaskQueue())
     ->checkIn();

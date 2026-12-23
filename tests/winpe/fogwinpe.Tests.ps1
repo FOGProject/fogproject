@@ -315,7 +315,7 @@ Check 'capture safety (fails open): dir printing nothing but blank lines capture
 $r = Get-FogOfflineRefusal @('C:\Users\a\OneDrive\Documents\x.pptx', 'C:\Users\b\OneDrive\y.docx')
 Check 'capture safety (edge): OneDrive placeholders stop, with the count and a path' ($r -like '2 files*only in the cloud*C:\Users\a\OneDrive\Documents\x.pptx*capture again.')
 Check 'capture safety (two at once): a text line from dir is not counted as a file' ((Get-FogOfflineRefusal @('File Not Found', 'C:\x')) -like '1 files*')
-Check 'capture: the exclusion list leaves out the capture folders' ("[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n" -ceq (New-FogDismExclusion))
+Check 'capture: the exclusion list leaves out the capture folders and the staged WinPE' ("[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n" -ceq (New-FogDismExclusion))
 
 # ----- integrity guard: the manifest
 
@@ -393,6 +393,104 @@ Check 'end: no header follows the task shutdown=1' ('shutdown' -eq (Get-FogEndAc
 Check 'end: no header and no shutdown reboots' ('reboot' -eq (Get-FogEndAction '' ''))
 $f = [ordered]@{ mac = 'aa:bb|cc:dd'; text = 'a=b&c d' }
 Check 'form: values are URL-encoded' ('mac=aa%3Abb%7Ccc%3Add&text=a%3Db%26c%20d' -eq (ConvertTo-FogForm $f))
+
+# ----- the hostinfo.php request: who chose the storage node (#3388)
+
+$menu = 'mac=m&hosttoken=k&taskinfo=1&report=1&content=1&contentup=1&engine=wim&winpever=1'
+$local = 'mac=m&hosttoken=k&report=1&content=1&contentup=1&engine=wim&winpever=1'
+Check 'task info: no boot key sends taskinfo=1' ($menu -ceq (ConvertTo-FogForm (New-FogTaskInfoFields 'm' 'k' '')))
+Check 'task info: boot=local leaves taskinfo out' ($local -ceq (ConvertTo-FogForm (New-FogTaskInfoFields 'm' 'k' 'local')))
+foreach ($boot in 'LOCAL', 'Local', 'local2', 'pxe') {
+    Check "task info (edge): boot=$boot sends taskinfo=1" ($menu -ceq (ConvertTo-FogForm (New-FogTaskInfoFields 'm' 'k' $boot)))
+}
+$i = ConvertFrom-FogIni "[fog]`nboot=local`n"
+Check 'task info: fog.ini gives the boot value' ('local' -ceq [string]$i['boot'])
+
+# ----- a failed task: restart or stay (#3388)
+
+Check 'failure: local boot before the check-in reboots' ('reboot' -ceq (Get-FogFailAction 'local' $false))
+Check 'failure: local boot after the check-in stays' ('stay' -ceq (Get-FogFailAction 'local' $true))
+foreach ($boot in '', 'pxe', 'LOCAL') {
+    Check "failure (edge): boot='$boot' stays before the check-in" ('stay' -ceq (Get-FogFailAction $boot $false))
+    Check "failure (edge): boot='$boot' stays after the check-in" ('stay' -ceq (Get-FogFailAction $boot $true))
+}
+
+# ----- the real Invoke-FogMain and Stop-FogTask, with Windows stubbed (#3388)
+
+$pwsh = (Get-Process -Id $PID).Path
+$runner = Join-Path $PSScriptRoot 'fogwinpe.Run.ps1'
+function Invoke-Run {
+    param([string[]]$Arguments)
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('fogwinpe-' + [Guid]::NewGuid())
+    $null = New-Item -ItemType Directory -Path $root
+    $out = Join-Path $root 'calls.txt'
+    try {
+        $null = & $pwsh -NoProfile -NonInteractive -File $runner -Out $out -Root $root @Arguments 2>&1
+        if (-not (Test-Path -LiteralPath $out)) { return '' }
+        return (@(Get-Content -LiteralPath $out) -join '; ')
+    } finally {
+        Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+function CheckRun {
+    param([string]$Label, [string]$Want, [string[]]$Arguments)
+    $got = Invoke-Run $Arguments
+    Check "$Label [$got]" ($Want -ceq $got)
+}
+
+CheckRun 'local boot, no storage cmdlets: restarts' 'wpeutil reboot' @('-Boot', 'local', '-NoDisk')
+CheckRun 'PXE boot, no storage cmdlets: command prompt' 'cmd.exe' @('-NoDisk')
+foreach ($type in 'down', 'up') {
+    CheckRun "local boot, no HTTPS transfer ($type): warning, restart, no check-in" `
+        'report warning; wpeutil reboot' @('-Boot', 'local', '-Type', $type, '-NoContent')
+    CheckRun "PXE boot, no HTTPS transfer ($type): error, prompt, no check-in" `
+        'report error; cmd.exe' @('-Type', $type, '-NoContent')
+}
+CheckRun 'local boot: hostinfo.php is asked to choose the node (no taskinfo)' `
+    'hostinfo taskinfo=; report warning; wpeutil reboot' @('-Boot', 'local', '-NoContent', '-ShowInfo')
+CheckRun 'PXE boot: hostinfo.php keeps the boot menu node (taskinfo=1)' `
+    'hostinfo taskinfo=1; report error; cmd.exe' @('-NoContent', '-ShowInfo')
+CheckRun 'local boot, task canceled before the check-in: the loop ends, warning, restart' `
+    'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; report warning; wpeutil reboot' `
+    @('-Boot', 'local', '-CheckIn', 'none,none')
+CheckRun 'local boot, one no-task answer between others: keeps waiting' `
+    'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
+    @('-Boot', 'local', '-CheckIn', 'none,wait,none,go')
+CheckRun 'local boot, a refusal with no header: keeps waiting' `
+    'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' `
+    @('-Boot', 'local', '-CheckIn', 'wait,go')
+CheckRun 'PXE boot, no active task: keeps waiting' `
+    'post service/Pre_Stage1.php; post service/Pre_Stage1.php; post service/Pre_Stage1.php; deploy checkedin=True; report error; cmd.exe' `
+    @('-CheckIn', 'none,none,go')
+CheckRun 'local boot, failure after the check-in: error, prompt' `
+    'post service/Pre_Stage1.php taskid=9; deploy checkedin=True; report error; cmd.exe' @('-Boot', 'local')
+CheckRun 'local boot, capture failure after the check-in: error, prompt' `
+    'post service/Pre_Stage1.php taskid=9; capture checkedin=True; report error; cmd.exe' @('-Boot', 'local', '-Type', 'up')
+
+# The header, read by the real Get-FogAnswer from a real response.
+foreach ($value in 'none', '') {
+    $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $header = ''
+    if ('' -ne $value) { $header = "X-FOG-Task: $value`r`n" }
+    $reply = "HTTP/1.1 200 OK`r`n${header}Content-Length: 2`r`nConnection: close`r`n`r`nno"
+    $server = Start-ThreadJob -ArgumentList $listener, $reply -ScriptBlock {
+        param($listener, $reply)
+        $client = $listener.AcceptTcpClient()
+        $stream = $client.GetStream()
+        $null = $stream.Read((New-Object byte[] 4096), 0, 4096)
+        $bytes = [Text.Encoding]::ASCII.GetBytes($reply)
+        $stream.Write($bytes, 0, $bytes.Length)
+        $client.Close()
+    }
+    $request = [Net.WebRequest]::Create("http://127.0.0.1:$($listener.LocalEndpoint.Port)/")
+    $request.Timeout = 10000
+    $answer = Get-FogAnswer $request
+    $null = Wait-Job $server -Timeout 10
+    Remove-Job $server -Force
+    $listener.Stop()
+    Check "Get-FogAnswer: X-FOG-Task '$value'" ('no' -ceq $answer.Body -and $value -ceq $answer.Task)
+}
 
 Write-Output ''
 if ($script:Fails -gt 0) {

@@ -17400,6 +17400,9 @@ msgstr ""
 msgid "The WinPE media is not valid."
 msgstr ""
 
+msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
+msgstr ""
+
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
@@ -18011,6 +18014,9 @@ msgstr ""
 msgid "The fog-export document."
 msgstr ""
 
+msgid "The fog.ini values service/winpe/config.php serves, without ip."
+msgstr ""
+
 #, php-format
 msgid "The folder %s cannot be listed."
 msgstr ""
@@ -18300,6 +18306,9 @@ msgid "The images."
 msgstr ""
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
 msgstr ""
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
@@ -19646,6 +19655,9 @@ msgstr ""
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr ""
 
+msgid "The task this machine started is no longer active."
+msgstr ""
+
 msgid "The task type ids that need an init image."
 msgstr ""
 
@@ -19842,6 +19854,9 @@ msgstr ""
 msgid "The webhook signing key is not available on this server."
 msgstr ""
 
+msgid "The wim, sdi and bcd files, and the FOG script and winpeshl.ini that PXE injects. Each path is relative to the FOG web root."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -19961,6 +19976,9 @@ msgid "This DNS record does not exist."
 msgstr ""
 
 msgid "This Idempotency-Key was used for a different request."
+msgstr ""
+
+msgid "This MAC is set to be ignored for imaging."
 msgstr ""
 
 msgid "This VLAN does not exist."
