@@ -13,8 +13,8 @@
  * WHAT THIS DRIVES, for a flagged deploy (type 1, firmwareFirst '1'), an
  * unflagged deploy and a Firmware Update task (type 30):
  *
- *  - FirmwareApproval::isFirmwareTask(), and a flag on a Capture or a
- *    multicast task, which never counts.
+ *  - FirmwareApproval::isFirmwareTask(), and a flag on a Capture, which
+ *    never counts, and on a multicast deploy, which does (#3147).
  *  - The real boot menu render and service/hostinfo.php's merge block (the
  *    parity rig): `fwfirst=1` on the kernel line and in the reply for the
  *    flagged deploy only, and fwapproval / fwdecisions for the flagged deploy
@@ -94,7 +94,7 @@ namespace {
     $t->check('a deploy with an empty flag is not', !FirmwareApproval::isFirmwareTask($taskOf($DEPLOY, '')));
     $t->check('a dbx Update task is not (it keeps its own handling)', !FirmwareApproval::isFirmwareTask($taskOf($DBX, '0')));
     $t->check('a flag on a Capture does not count', !FirmwareApproval::isFirmwareTask($taskOf(TaskType::CAPTURE, '1')));
-    $t->check('a flag on a multicast deploy does not count', !FirmwareApproval::isFirmwareTask($taskOf(TaskType::MULTICAST, '1')));
+    $t->check('a flag on a multicast deploy counts (#3147)', FirmwareApproval::isFirmwareTask($taskOf(TaskType::MULTICAST, '1')));
 
     // 2. The kernel line and the hostinfo reply, through the real render.
     $rows = [
@@ -146,7 +146,8 @@ namespace {
         ['firmwareFirst' => '1', 'imageID' => 1],
         ['mcastAssoc' => [['id' => 1, 'taskID' => 1, 'msID' => 1, 'image' => 1, 'port' => 53000, 'maxwait' => 7]]]
     );
-    $t->check('a flag on a multicast deploy sends no fwfirst and no approval', !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf) && '' === ($hf['fwapproval'] ?? null));
+    // An older FOS runs the step on fwfirst=1, after it joined the session.
+    $t->check('a flag on a multicast deploy sends fwfirst=mc and the approval (#3147)', 'mc' === ($kv['fwfirst'] ?? null) && '' !== ($hf['fwapproval'] ?? ''));
 
     // 3. The CAB cache.
     $spy = new class {

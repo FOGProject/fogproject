@@ -25,6 +25,7 @@ use FOG\Managers\TaskManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 
 /**
@@ -530,7 +531,15 @@ class MulticastSession extends FOGController
             'passreset',
             // The lasting link to the session (#2259).
             'multicastSessionID',
+            'firmwareFirst',
+            'firmwareBySetting',
         ];
+        // #3147: the global setting can put firmware updates first.
+        $flags = FirmwareApproval::flagsFor(
+            false,
+            (int)$TaskType->id,
+            (int)$Image->get('id')
+        );
         $batchTask = [];
         for ($i = 0; $i < $hostCount; ++$i) {
             $batchTask[] = [
@@ -547,6 +556,8 @@ class MulticastSession extends FOGController
                 $debug,
                 $passreset,
                 $sessionID,
+                $flags['firmwareFirst'],
+                $flags['firmwareBySetting'],
             ];
         }
         // The exact id of every task row, not range(first, first + rows - 1):
@@ -2128,8 +2139,19 @@ class MulticastSession extends FOGController
                     )
                 ]
             );
+            // A host in the firmware step has not joined (#3147), so its
+            // task is not complete. It is not canceled either: the updates
+            // run. The host is told at its check-in that it is late.
+            $updating = (array)Route::getIds(
+                'task',
+                [
+                    'id' => $taskIDs,
+                    'stateID' => self::getProgressState(),
+                    'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+                ]
+            );
             $received = array_values(
-                array_diff($taskIDs, $neverStarted)
+                array_diff($taskIDs, $neverStarted, $updating)
             );
             if ($awaitCheckout && count($received)) {
                 $awaiting = (array)Route::getIds(
@@ -2150,6 +2172,7 @@ class MulticastSession extends FOGController
                     $fileHosts
                 );
             }
+            $awaiting = array_merge($awaiting, $updating);
             $ended = (new TaskManager())->cancelTaskRows(
                 $neverStarted,
                 $fileHosts

@@ -114,12 +114,33 @@ class FirmwareApproval extends FOGBase
      */
     const FIRMWARE_UPDATE_TASK = 30;
     /**
-     * The task type id of the unicast deploy, the only type that may carry
-     * the firmware first flag. A literal for the same reason as above.
+     * The task type id of the unicast deploy, the only type a person may set
+     * the firmware first flag on. A literal for the same reason as above.
      *
      * @var int
      */
     const DEPLOY_TASK = 1;
+    /**
+     * The task type id of the multicast deploy. Only DEPLOY_SETTING flags it
+     * (#3147): a flag from a person waits for the firmware window, and a host
+     * that waits would miss its session. A literal, as above.
+     *
+     * @var int
+     */
+    const MULTICAST_TASK = 8;
+    /**
+     * Task field firmwareStage: the host of a flagged multicast deploy runs
+     * the firmware step and has not joined its session (#3147).
+     *
+     * @var int
+     */
+    const STAGE_RUNNING = 1;
+    /**
+     * Task field firmwareStage: that host has joined its session.
+     *
+     * @var int
+     */
+    const STAGE_JOINED = 2;
     /**
      * The globalSettings key that puts firmware on every deploy (#3147).
      *
@@ -175,8 +196,8 @@ class FirmwareApproval extends FOGBase
         return strtolower(trim((string)self::getSetting(self::DEPLOY_SETTING)));
     }
     /**
-     * Whether the setting may flag a task (#3147): a Deploy whose image is
-     * not WIM, because WinPE cannot run the firmware step.
+     * Whether the setting may flag a task (#3147): a Deploy or a Multicast
+     * whose image is not WIM, because WinPE cannot run the firmware step.
      *
      * @param int $typeID  the task type id
      * @param int $imageID the image the task deploys
@@ -185,14 +206,15 @@ class FirmwareApproval extends FOGBase
      */
     public static function settingMayFlag(int $typeID, int $imageID): bool
     {
-        return self::DEPLOY_TASK === $typeID
+        return in_array($typeID, [self::DEPLOY_TASK, self::MULTICAST_TASK], true)
             && ImagingEngine::WIM !== (new Image($imageID))->get('engine');
     }
     /**
      * The firmware first fields of a new task (#3147).
      *
-     * Host::createImagePackage() and Group::createImagePackage() ask this for
-     * each task row, so every path that creates a deploy follows the setting.
+     * Host::createImagePackage(), Group::createImagePackage() and
+     * MulticastSession::createForHosts() ask this for each task row, so every
+     * path that creates a deploy follows the setting.
      * The setting skips a WIM image, so it never refuses a deploy. A request
      * for the flag on a WIM image is refused before this, by
      * ImagingEngine::taskRefusal().
@@ -207,7 +229,6 @@ class FirmwareApproval extends FOGBase
     {
         $asked = $asked && self::DEPLOY_TASK === $typeID;
         $bySetting = !$asked
-            && self::DEPLOY_TASK === $typeID
             && self::beforeEveryDeploy()
             && self::settingMayFlag($typeID, $imageID);
         return [
@@ -220,17 +241,22 @@ class FirmwareApproval extends FOGBase
      *
      * @param object|null $task the host's task
      *
-     * @return bool true for a unicast deploy with firmwareFirst '1'
+     * @return bool true for a unicast or multicast deploy with
+     *              firmwareFirst '1'
      */
     public static function isFirmwareFirst($task): bool
     {
         return $task
-            && self::DEPLOY_TASK === (int)$task->get('typeID')
+            && in_array(
+                (int)$task->get('typeID'),
+                [self::DEPLOY_TASK, self::MULTICAST_TASK],
+                true
+            )
             && '1' === (string)$task->get('firmwareFirst');
     }
     /**
      * Whether a task runs firmware updates: a Firmware Update task (ttID 30)
-     * or a unicast deploy with the firmware first flag. A dbx Update task
+     * or a deploy with the firmware first flag. A dbx Update task
      * (ttID 32) is not one; it keeps its own handling.
      *
      * @param object $task the host's task

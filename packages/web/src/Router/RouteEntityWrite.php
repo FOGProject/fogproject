@@ -676,7 +676,8 @@ final class RouteEntityWrite extends FOGBase
      *  - an edit that leaves it alone needs no extra permission;
      *  - a 1 from a user with the Firmware Update permission makes it that
      *    person's request, which waits for the window. From another user, who
-     *    may only send back what a read gave, it changes nothing;
+     *    may only send back what a read gave, it changes nothing. Neither does
+     *    it on a Multicast task, which never waits;
      *  - an edit to a type or an image that cannot have it takes it away;
      *  - turning it off needs the Firmware Update permission, as every
      *    change of the flag by a person does.
@@ -699,14 +700,17 @@ final class RouteEntityWrite extends FOGBase
         );
         $on = 1 === (int)$Task->get('firmwareFirst');
         if ($may && $on) {
-            if ($sent && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)) {
+            if ($sent
+                && TaskType::DEPLOY === (int)$Task->get('typeID')
+                && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
+            ) {
                 $Task->set('firmwareBySetting', 0);
             }
             return;
         }
         if ($may) {
-            self::_assertFirmwareFirstFor(
-                $Task->get('typeID'),
+            Authorization::assertTaskType(
+                TaskType::FIRMWARE_UPDATE,
                 'task',
                 (int)$Task->get('id')
             );
