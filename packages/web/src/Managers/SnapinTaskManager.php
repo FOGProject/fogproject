@@ -189,10 +189,9 @@ class SnapinTaskManager extends FOGManagerController
      * $jobIDs, and the surplus is the answer. Call it before the jobs end:
      * they stay open when their tasks could not be ended (#3409).
      *
-     * Both lists are in the order in which the host takes them, as
-     * Host::loadSnapinjob() and Host::loadTask() read them. The surplus is
-     * the task at the place of each job that ends, else the last one. So the
-     * task that the host runs now does not end for a job that waits.
+     * The surplus is the task at the place of each job that ends, in the
+     * order of _queues(), else the last one. So the task that the host runs
+     * now does not end for a job that waits.
      *
      * @param array $jobIDs The jobs that end, of any number of hosts.
      *
@@ -204,44 +203,9 @@ class SnapinTaskManager extends FOGManagerController
         if (count($jobIDs) < 1) {
             return [];
         }
-        $read = static function ($sql, $key, $value) {
-            $byHost = [];
-            $rows = self::$DB->query($sql)
-                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
-                ->get();
-            foreach ((array)$rows as $row) {
-                $byHost[(int)$row[$key]][] = (int)$row[$value];
-            }
-            return $byHost;
-        };
-        $hosts = $read(
-            'SELECT DISTINCT `sjHostID`, `sjHostID` AS `host` FROM `snapinJobs`'
-            . ' WHERE `sjHostID` > 0 AND `sjID` IN (' . implode(',', $jobIDs) . ')',
-            'sjHostID',
-            'host'
-        );
-        if (count($hosts) < 1) {
-            return [];
-        }
-        $hosts = implode(',', array_keys($hosts));
-        $live = implode(',', self::getLiveStates());
-        $tasks = $read(
-            'SELECT `taskID`, `taskHostID` FROM `tasks`'
-            . " WHERE `taskHostID` IN ($hosts) AND `taskStateID` IN ($live)"
-            . ' AND `taskTypeID` IN (' . implode(',', TaskType::SNAPINTASKS) . ')'
-            . ' ORDER BY `taskName`, `taskID`',
-            'taskHostID',
-            'taskID'
-        );
-        if (count($tasks) < 1) {
-            return [];
-        }
-        $jobs = $read(
-            'SELECT `sjID`, `sjHostID` FROM `snapinJobs`'
-            . " WHERE `sjHostID` IN ($hosts) AND `sjStateID` IN ($live)"
-            . ' ORDER BY `sjID`',
-            'sjHostID',
-            'sjID'
+        list($tasks, $jobs) = $this->_queues(
+            'SELECT `sjHostID` AS `host` FROM `snapinJobs`'
+            . ' WHERE `sjID` IN (' . implode(',', $jobIDs) . ')'
         );
         $surplus = [];
         foreach ($tasks as $hostID => $hostTasks) {
@@ -259,6 +223,113 @@ class SnapinTaskManager extends FOGManagerController
             );
         }
         return $surplus;
+    }
+    /**
+     * The snapin jobs that end when some snapin-only tasks are canceled
+     * (#3447): the other direction of surplusTasks().
+     *
+     * Each task has the open job at its own place, or none. When $taskIDs
+     * holds every active snapin-only task of a host, the jobs without a task
+     * go with the last one, so that no job is left with no task. Call it
+     * before the tasks end, and give the jobs to cancelJobs() after.
+     *
+     * @param array $taskIDs The tasks to cancel. Other types are left out.
+     *
+     * @return array The job ids by host id and task id.
+     */
+    public function jobsOfTasks($taskIDs)
+    {
+        $taskIDs = self::positiveIntIds($taskIDs);
+        if (count($taskIDs) < 1) {
+            return [];
+        }
+        list($tasks, $jobs) = $this->_queues(
+            'SELECT `taskHostID` AS `host` FROM `tasks`'
+            . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
+        );
+        $ends = [];
+        foreach ($tasks as $hostID => $hostTasks) {
+            $open = $jobs[$hostID] ?? [];
+            foreach (array_intersect($hostTasks, $taskIDs) as $place => $taskID) {
+                $ends[$hostID][$taskID] = array_slice($open, $place, 1);
+            }
+            if (count(array_diff($hostTasks, $taskIDs)) < 1) {
+                $ends[$hostID][end($hostTasks)] = array_slice($open, count($hostTasks) - 1);
+            }
+        }
+        return $ends;
+    }
+    /**
+     * The active snapin-only tasks and the open snapin jobs of hosts, each in
+     * the order in which the host takes them, as Host::loadTask() and
+     * Host::loadSnapinjob() read them.
+     *
+     * @param string $hostSql The query for the hosts, in a column `host`.
+     *
+     * @return array [task ids by host id, job ids by host id]
+     */
+    private function _queues($hostSql)
+    {
+        $read = static function ($sql) {
+            return (array)self::$DB->query($sql)
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                ->get();
+        };
+        $hosts = self::positiveIntIds(array_column($read($hostSql), 'host'));
+        if (count($hosts) < 1) {
+            return [[], []];
+        }
+        $hosts = implode(',', $hosts);
+        $live = implode(',', self::getLiveStates());
+        $tasks = [];
+        foreach ($read(
+            'SELECT `taskID`, `taskHostID` FROM `tasks`'
+            . " WHERE `taskHostID` IN ($hosts) AND `taskStateID` IN ($live)"
+            . ' AND `taskTypeID` IN (' . implode(',', TaskType::SNAPINTASKS) . ')'
+            . ' ORDER BY `taskName`, `taskID`'
+        ) as $row) {
+            $tasks[(int)$row['taskHostID']][] = (int)$row['taskID'];
+        }
+        $jobs = [];
+        if (count($tasks) > 0) {
+            foreach ($read(
+                'SELECT `sjID`, `sjHostID` FROM `snapinJobs`'
+                . " WHERE `sjHostID` IN ($hosts) AND `sjStateID` IN ($live)"
+                . ' ORDER BY `sjID`'
+            ) as $row) {
+                $jobs[(int)$row['sjHostID']][] = (int)$row['sjID'];
+            }
+        }
+        return [$tasks, $jobs];
+    }
+    /**
+     * Cancels snapin jobs and their snapin tasks, and no task of a host.
+     *
+     * For a cancel that starts at the task: cancel() would look for a task to
+     * end with each job. What had already ended keeps its state (#3447).
+     *
+     * @param array $jobIDs The jobs.
+     *
+     * @return bool False when a write failed.
+     */
+    public function cancelJobs($jobIDs)
+    {
+        $jobIDs = self::positiveIntIds($jobIDs);
+        if (count($jobIDs) < 1) {
+            return true;
+        }
+        $live = self::getLiveStates();
+        $canceled = self::getCancelledState();
+        $done = $this->update(
+            ['jobID' => $jobIDs, 'stateID' => $live],
+            '',
+            ['complete' => self::storageNow(), 'stateID' => $canceled]
+        );
+        return (new SnapinJobManager())->update(
+            ['id' => $jobIDs, 'stateID' => $live],
+            '',
+            ['stateID' => $canceled]
+        ) && $done;
     }
     /**
      * Cancels the passed tasks

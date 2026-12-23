@@ -9724,6 +9724,10 @@ msgstr ""
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
 msgstr ""
 
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
 msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 

@@ -13975,7 +13975,9 @@ class Route extends FOGBase
                     if (isset($stored[0]) && in_array((int)$stored[0], $ends, true)) {
                         // Ends the request, which rolls back the edit.
                         self::setErrorMessage(
-                            _('It has ended, so its state cannot change. Create a new task instead.'),
+                            $class instanceof Task
+                                ? _('It has ended, so its state cannot change. Create a new task instead.')
+                                : _('It has ended, so its state cannot change.'),
                             HTTPResponseCodes::HTTP_CONFLICT
                         );
                     }

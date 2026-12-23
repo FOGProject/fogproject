@@ -15,7 +15,8 @@
  *     of the host when it runs another job;
  *   - a check-in with no valid snapin ends the task of the host with the job;
  *   - a host with several jobs keeps one snapin-only task for each open job,
- *     when a job is canceled and when it completes;
+ *     when a job is canceled and when it completes, and a cancel of one of its
+ *     tasks ends the job at the place of that task;
  *   - the capture whose upload cannot be moved goes back only while the row
  *     still holds the Complete of that request.
  *
@@ -54,6 +55,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
+use FOG\Managers\TaskManager;
 
 FogTestHarness::boot('task-stays-ended');
 FogTestHarness::fakeDb();
@@ -533,6 +535,69 @@ foreach ($cancelJob as $manager => $cancel) {
     $cancel([$id, $second]);
     $is("$manager: a deploy task is not touched", [1, 0, 5, 5], $id);
 }
+
+// The other direction: a cancel that starts at the task.
+$cancelTask = [
+    'Task' => static function ($taskID) {
+        (new Task($taskID))->cancel();
+    },
+    'TaskManager' => static function ($taskID) {
+        (new TaskManager())->cancel([$taskID]);
+    }
+];
+// A host with a pair of each kind, or with one job or one task less.
+$pair = static function ($jobs = 2, $tasks = 2) use ($run, $addJob, $addTask) {
+    $id = $run();
+    if ($jobs > 1) {
+        $addJob($id, 1, 1);
+    }
+    if ($tasks > 1) {
+        $addTask($id);
+    }
+    return $id;
+};
+foreach ($cancelTask as $class => $cancel) {
+    $id = $pair();
+    $cancel((int)"{$id}5");
+    $is("$class: a cancel of the second task ends the second job only", [1, 5, 1, 5], $id);
+    $t->check(
+        'and the snapin tasks of that job only',
+        [1, 1, 1, 1] === $states($id)
+        && 5 === (int)$other->query("SELECT stState FROM snapinTasks WHERE stID = {$id}5")->fetchColumn()
+    );
+    $id = $pair();
+    $cancel($id);
+    $is("$class: a cancel of the first task ends the first job only", [5, 1, 5, 1], $id);
+    $id = $pair(1);
+    $cancel((int)"{$id}5");
+    $is("$class: a task whose place has no job ends no job", [1, 5, 1, 0], $id);
+    $id = $pair(1);
+    $cancel($id);
+    $is("$class: the job that ends takes no second task with it", [5, 1, 5, 0], $id);
+    $id = $pair(2, 1);
+    $cancel($id);
+    $is("$class: a cancel of the only task ends every job", [5, 0, 5, 5], $id);
+    $id = $pair();
+    $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
+    $cancel((int)"{$id}5");
+    $is("$class: also beside a deploy task, which stays", [1, 5, 5, 5], $id);
+    $id = $pair();
+    $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
+    $cancel($id);
+    $is(
+        "$class: a cancel of the deploy task does what it did",
+        'Task' === $class ? [5, 1, 5, 1] : [5, 5, 5, 5],
+        $id
+    );
+}
+$id = $pair();
+$next = $pair();
+$third = $pair();
+$other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $third");
+(new TaskManager())->cancel([(int)"{$id}5", $next, (int)"{$next}5", $third, (int)"{$third}5"]);
+$is('a bulk cancel ends the job of one task of a host', [1, 5, 1, 5], $id);
+$is('both jobs of a host whose two tasks it cancels', [5, 5, 5, 5], $next);
+$is('and all of a host with a deploy and a snapin task', [5, 5, 5, 5], $third);
 
 $id = $run();
 $addJob($id, 1, 1);

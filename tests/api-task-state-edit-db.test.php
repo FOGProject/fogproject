@@ -298,6 +298,10 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         $id = $row(4);
         $r = $send('PUT', "$base/$class/$id", ['stateID' => 1]);
         $t->check("PUT $base/$class/{id} of an ended one answers 409 (" . $r['status'] . ')', 409 === $r['status'] && 4 === $stored($id));
+        $t->check(
+            'and says why, with no task advice',
+            false !== strpos($r['body'], 'so its state cannot change.') && false === strpos($r['body'], 'new task')
+        );
         $r = $send('PUT', "$base/$class/$id", ['stateID' => 4]);
         $t->check('and the same state is no change', 200 === $r['status'] && 4 === $stored($id));
         $ids = [$row(1), $row(5)];

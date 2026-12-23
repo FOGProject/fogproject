@@ -33,8 +33,8 @@ $activeType = 0;
 $db->responder = function ($sql, $params) use (&$taskUpdates, &$activeType) {
     // The reads of SnapinTaskManager::surplusTasks(): the host of the job, and
     // its active tasks of the types that the query names.
-    if (0 === strpos($sql, 'SELECT DISTINCT `sjHostID`')) {
-        return [['sjHostID' => 1, 'host' => 1]];
+    if (0 === strpos($sql, 'SELECT `sjHostID` AS `host`')) {
+        return [['host' => 1]];
     }
     if (preg_match('/^SELECT `taskID`, `taskHostID` FROM `tasks`.*`taskTypeID` IN \(([\d,]+)\)/', $sql, $m)
         && !in_array((string)$activeType, explode(',', $m[1]), true)

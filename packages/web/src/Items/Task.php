@@ -652,10 +652,20 @@ class Task extends TaskType
      * A task that had already ended is a success, and nothing changes: this
      * object then holds the stored state (#3436).
      *
+     * A snapin-only task takes the job at its place with it
+     * (SnapinTaskManager::jobsOfTasks()). A task of another type takes the
+     * job that the host runs now.
+     *
      * @return bool|object This task, or false when it could not be canceled.
      */
     public function cancel()
     {
+        $SnapinTaskManager = new SnapinTaskManager();
+        $paired = in_array($this->get('typeID'), TaskType::SNAPINTASKS);
+        // Before the task ends: its place is among the active ones.
+        $jobs = $paired
+            ? $SnapinTaskManager->jobsOfTasks([$this->get('id')])
+            : [];
         $ended = $this->endOnce(self::getCancelledState(), Outbox::TASK_CANCELED);
         if (true !== $ended) {
             return null === $ended ? false : $this;
@@ -670,26 +680,16 @@ class Task extends TaskType
         $SnapinJob = $this
             ->getHost()
             ->get('snapinjob');
-        if ($SnapinJob instanceof SnapinJob
-            && $SnapinJob->isValid()
-        ) {
-            // Only what is live: a snapin that already ran keeps its result
-            // (#3447).
-            (new SnapinTaskManager())->update(
-                [
-                    'jobID' => $SnapinJob->get('id'),
-                    'stateID' => self::getLiveStates()
-                ],
-                '',
-                [
-                    'complete' => self::niceDate()->format('Y-m-d H:i:s'),
-                    'stateID' => self::getCancelledState()
-                ]
-            );
-            (new SnapinTaskManager())->endJob(
-                $SnapinJob,
-                self::getCancelledState()
-            );
+        $hasJob = $SnapinJob instanceof SnapinJob && $SnapinJob->isValid();
+        if ($paired) {
+            $jobIDs = $jobs[(int)$this->get('hostID')][(int)$this->get('id')] ?? [];
+        } else {
+            $jobIDs = $hasJob ? [$SnapinJob->get('id')] : [];
+        }
+        $SnapinTaskManager->cancelJobs($jobIDs);
+        if ($hasJob) {
+            // For the listeners below.
+            $SnapinJob->load();
         }
         $this->leaveMulticastSession();
         // TASK_CANCELED is the internal event for the same fact (ADR
