@@ -30,10 +30,27 @@ $commit = [
     'general-send',
     'host-printer-send',
     'host-printer-remove',
-    'host-snapin-order-save'
+    'host-snapin-order-save',
+    // Commit buttons of edit tabs that the suffix does not find.
+    'ad-clear',
+    'clear-node-key',
+    'deletepowermanagementConfirm',
+    'macaddress-add',
+    'macaddress-table-delete',
+    'ondemandCreateBtn',
+    'pm-delete',
+    'powermanagement-delete',
+    'regenerate-node-key',
+    'scheduleBtn',
+    'scheduleCreateBtn',
+    'storagenode-addresses-add'
 ];
+// Split buttons, which makeSplitButton() draws.
+$split = ['macaddress-table-update-image', 'scheduleBtn'];
 // Not a write to this page: each keeps its own check, or writes nothing.
+// tasking-send posts to sub=deploy, which needs the task permission.
 $other = [
+    'tasking-send',
     'general-delete',
     'host-group-create',
     'host-group-create-send',
@@ -47,15 +64,24 @@ $tabs = [
     [
         'name' => 'General',
         'id' => 'general',
-        'generator' => static function () use ($button, $commit, $other) {
+        'generator' => static function () use ($button, $commit, $other, $split) {
             // A tab that renders tabs of its own must not end the lock.
             echo FOGPage::tabFields([], false);
             foreach (array_merge($commit, $other) as $id) {
                 echo $button($id);
             }
+            foreach ($split as $id) {
+                echo FOGPage::makeSplitButton($id, 'x', []);
+            }
         }
     ]
 ];
+$splitHidden = static function ($html, $id) {
+    return 1 === preg_match(
+        '/<div class="btn-group float-end d-none"><button[^>]* id="' . $id . '"/',
+        $html
+    );
+};
 $hidden = static function ($html, $id) {
     return false !== strpos($html, "id=\"$id\" class=\"btn d-none\"");
 };
@@ -64,6 +90,7 @@ $t = new FogChecks();
 foreach (
     [
         'view only' => [['host.view'], 'edit'],
+        'view and task' => [['host.view', 'host.task'], 'edit'],
         'edit' => [['host.view', 'host.edit'], 'edit'],
         'full access' => [['*'], 'edit'],
         'view only, not an edit page' => [['host.view'], 'list']
@@ -77,9 +104,15 @@ foreach (
     $refused = 'edit' === $sub && !Authorization::can(
         Authorization::resolvePagePermission('host', 'edit', true)
     );
-    $t->check("$label: the case is what it says", $refused === ('view only' === $label));
+    $t->check(
+        "$label: the case is what it says",
+        $refused === in_array($label, ['view only', 'view and task'], true)
+    );
     foreach ($commit as $id) {
         $t->check("$label: $id", $refused === $hidden($html, $id));
+    }
+    foreach ($split as $id) {
+        $t->check("$label: split $id", $refused === $splitHidden($html, $id));
     }
     foreach ($other as $id) {
         $t->check("$label: $id stays", false !== strpos($html, "id=\"$id\" class=\"btn\""));

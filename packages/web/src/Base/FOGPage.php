@@ -130,11 +130,38 @@ abstract class FOGPage extends FOGBase
     public $deleteSub = 'deletemulti';
     /**
      * Set while tabFields() renders an edit page for a user who cannot edit:
-     * makeButton() then hides the buttons that write.
+     * makeButton() and makeSplitButton() then hide the buttons that write.
+     *
+     * Covered: a button inside a tab of an edit page whose id ends in -send,
+     * -save or -remove, or is in EDIT_LOCKED_BUTTONS.
+     * Not covered: a -create-send button and tasking-send (both post to
+     * another page), any other id, a button drawn outside tabFields(), and a
+     * control that is not a button.
      *
      * @var bool
      */
     private static $_editLocked = false;
+    /**
+     * The buttons of an edit tab that post to sub=edit, or open the form that
+     * does, and whose id does not end in -send, -save or -remove.
+     *
+     * @var array
+     */
+    const EDIT_LOCKED_BUTTONS = [
+        'ad-clear',
+        'clear-node-key',
+        'deletepowermanagementConfirm',
+        'macaddress-add',
+        'macaddress-table-delete',
+        'macaddress-table-update-image',
+        'ondemandCreateBtn',
+        'pm-delete',
+        'powermanagement-delete',
+        'regenerate-node-key',
+        'scheduleBtn',
+        'scheduleCreateBtn',
+        'storagenode-addresses-add'
+    ];
     /**
      * The menu (always display)
      *
@@ -2382,11 +2409,8 @@ abstract class FOGPage extends FOGBase
     public static function makeButton($id, $text, $class, $props = '')
     {
         // Hidden, not left out: the tab scripts read the post's action and
-        // method from these buttons. A -create-send button posts to another
-        // page, so it keeps its own check (renderAssocCreate()).
-        if (self::$_editLocked
-            && preg_match('/(?<!-create)-(send|save|remove)$/', (string)$id)
-        ) {
+        // method from these buttons.
+        if (self::_isEditLocked($id)) {
             $class .= ' d-none';
         }
         ob_start();
@@ -2408,6 +2432,28 @@ abstract class FOGPage extends FOGBase
         echo $text;
         echo '</button>';
         return ob_get_clean();
+    }
+    /**
+     * Whether the edit lock hides this button. See $_editLocked.
+     *
+     * @param string $id The id of the button.
+     *
+     * @return bool
+     */
+    private static function _isEditLocked($id)
+    {
+        if (!self::$_editLocked) {
+            return false;
+        }
+        $id = (string)$id;
+        if (in_array($id, self::EDIT_LOCKED_BUTTONS, true)) {
+            return true;
+        }
+        // tasking-send posts the deploy form to sub=deploy, and a -create-send
+        // button posts to another page (renderAssocCreate()). Each keeps its
+        // own check.
+        return 'tasking-send' !== $id
+            && preg_match('/(?<!-create)-(send|save|remove)$/', $id);
     }
     /**
      * Makes the single pause/resume auto-refresh toggle button.
@@ -2475,8 +2521,10 @@ abstract class FOGPage extends FOGBase
     ) {
         ob_start();
         $float = ('left' === $pull) ? 'float-start' : 'float-end';
+        // The whole group: the dropdown items act as the main button does.
         echo '<div class="btn-group '
             . $float
+            . (self::_isEditLocked($id) ? ' d-none' : '')
             . '">';
         echo '<button type="button" class="btn btn-'
             . $class
