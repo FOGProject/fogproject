@@ -711,6 +711,10 @@ msgid "%s is now %s."
 msgstr ""
 
 #, php-format
+msgid "%s is part of FOG, and the boot menu uses it."
+msgstr ""
+
+#, php-format
 msgid "%s is set by the server; the imported value was ignored"
 msgstr ""
 
@@ -1273,6 +1277,10 @@ msgstr ""
 
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
+
+#, fuzzy
+msgid "A multicast session outside your sites"
+msgstr " não existe mais"
 
 msgid "A multicast session streams from one storage group, so each group below needs its own session."
 msgstr ""
@@ -4174,6 +4182,10 @@ msgid "Choose a site for the session."
 msgstr "Última versão"
 
 #, fuzzy
+msgid "Choose a site. You belong to more than one."
+msgstr "Última versão"
+
+#, fuzzy
 msgid "Choose a storage group."
 msgstr "Grupo de armazenamento primário"
 
@@ -6243,7 +6255,7 @@ msgstr ""
 msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two applies."
 msgstr ""
 
-msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
+msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr ""
 
 msgid "Email"
@@ -9845,6 +9857,9 @@ msgstr " | Arquivo ou o caminho não pode ser alcançado"
 msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
+msgid "It is in no site. You cannot see it until an administrator puts it in a site that you are in."
+msgstr ""
+
 msgid "It is not the default item, because another item is now the default."
 msgstr ""
 
@@ -11444,6 +11459,10 @@ msgstr "multicast"
 #, fuzzy
 msgid "Multicast Image"
 msgstr "multicast"
+
+#, fuzzy
+msgid "Multicast Session Fail"
+msgstr "Iniciar Sessão Multicast"
 
 #, fuzzy
 msgid "Multicast Sessions"
@@ -13367,6 +13386,9 @@ msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
+msgstr ""
+
+msgid "Optional. The site of the new object. Only a create reads it: an edit ignores it, and no response has it. A user who is limited to sites may name one of their own. Without it, the server uses the site of a limited user who has just one. Otherwise the object is in no site, and a limited user cannot see it."
 msgstr ""
 
 msgid "Optional. When set, it replaces the lifetime above."
@@ -19616,6 +19638,9 @@ msgstr ""
 msgid "The imported root CA has been removed."
 msgstr ""
 
+msgid "The imported users are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
 msgid "The initrd list could not be loaded. Only the kernel will download."
 msgstr ""
 
@@ -19938,6 +19963,9 @@ msgstr ""
 
 #, php-format
 msgid "The networks of registration profile %s decide where this entry shows."
+msgstr ""
+
+msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
 msgstr ""
 
 #, fuzzy
@@ -20353,6 +20381,10 @@ msgstr "imagem atualizada"
 
 #, fuzzy
 msgid "The request is too large"
+msgstr "tipo de tarefa não é válido"
+
+#, fuzzy
+msgid "The request names no action."
 msgstr "tipo de tarefa não é válido"
 
 #, fuzzy
@@ -23581,6 +23613,9 @@ msgid "You cannot grant a permission you do not hold: %s"
 msgstr "Sem conexão com o banco de dados"
 
 msgid "You cannot queue a file delete for a type of object you cannot delete."
+msgstr ""
+
+msgid "You cannot reserve an address for this MAC."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

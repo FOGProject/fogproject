@@ -680,6 +680,10 @@ msgid "%s is now %s."
 msgstr "%s は %s になりました。"
 
 #, php-format
+msgid "%s is part of FOG, and the boot menu uses it."
+msgstr ""
+
+#, php-format
 msgid "%s is set by the server; the imported value was ignored"
 msgstr ""
 
@@ -1220,6 +1224,10 @@ msgstr "ここで許可したモジュールは、後から追加されたホス
 
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
+
+#, fuzzy
+msgid "A multicast session outside your sites"
+msgstr "このモジュールには設定可能な項目がありません。"
 
 msgid "A multicast session streams from one storage group, so each group below needs its own session."
 msgstr ""
@@ -3929,6 +3937,10 @@ msgid "Choose a site for the session."
 msgstr "ユーザーを選択してください"
 
 #, fuzzy
+msgid "Choose a site. You belong to more than one."
+msgstr "ユーザーを選択してください"
+
+#, fuzzy
 msgid "Choose a storage group."
 msgstr "イメージをストレージグループへ"
 
@@ -5835,7 +5847,8 @@ msgstr "選択した %d 台のホストを編集中です。変更を指定し�
 msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two applies."
 msgstr ""
 
-msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
+#, fuzzy
+msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr "片方だけ、または両方を送信できます。「指定なし」と「空」は異なります。リクエスト本文に \"shares\" キーがなければ共有先一覧は変更されませんが、空のリストを指定すると「誰とも共有しない」ことになり、一覧がクリアされます。共有先は追加ではなく一覧全体が置き換えられます。共有操作自体に権限は不要です。既に指定可能なユーザーの選択肢に名前付き項目を追加するだけだからです。ただし、GLOBAL フィルターの編集には savedfilter.edit 権限が必要です。"
 
 msgid "Email"
@@ -9112,6 +9125,9 @@ msgstr "ファイルまたはパスにアクセスできません"
 msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
+msgid "It is in no site. You cannot see it until an administrator puts it in a site that you are in."
+msgstr ""
+
 msgid "It is not the default item, because another item is now the default."
 msgstr ""
 
@@ -10573,6 +10589,10 @@ msgstr "マルチキャストイメージ"
 
 msgid "Multicast Image"
 msgstr "マルチキャストイメージ"
+
+#, fuzzy
+msgid "Multicast Session Fail"
+msgstr "マルチキャストセッション"
 
 msgid "Multicast Sessions"
 msgstr "マルチキャストセッション"
@@ -12413,6 +12433,9 @@ msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr "任意。種類を選択すると、下のコマンド欄に初期値が入力されます。その後でも編集できます。Chocolatey を選択した場合は、インストールするパッケージを記載した Chocolatey 形式の packages.config ファイルをアップロードしてください。"
+
+msgid "Optional. The site of the new object. Only a create reads it: an edit ignores it, and no response has it. A user who is limited to sites may name one of their own. Without it, the server uses the site of a limited user who has just one. Otherwise the object is in no site, and a limited user cannot see it."
+msgstr ""
 
 msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
@@ -18239,6 +18262,9 @@ msgstr ""
 msgid "The imported root CA has been removed."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
 
+msgid "The imported users are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
 msgid "The initrd list could not be loaded. Only the kernel will download."
 msgstr ""
 
@@ -18562,6 +18588,9 @@ msgstr ""
 
 #, php-format
 msgid "The networks of registration profile %s decide where this entry shows."
+msgstr ""
+
+msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
 msgstr ""
 
 #, fuzzy
@@ -18975,6 +19004,10 @@ msgstr "インポートに失敗しました！"
 
 #, fuzzy
 msgid "The request is too large"
+msgstr "現在のユーザーが無効です。"
+
+#, fuzzy
+msgid "The request names no action."
 msgstr "現在のユーザーが無効です。"
 
 #, fuzzy
@@ -22080,6 +22113,9 @@ msgid "You cannot grant a permission you do not hold: %s"
 msgstr "この項目にアクセスする権限がありません。"
 
 msgid "You cannot queue a file delete for a type of object you cannot delete."
+msgstr ""
+
+msgid "You cannot reserve an address for this MAC."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."

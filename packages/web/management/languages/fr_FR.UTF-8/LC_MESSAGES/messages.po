@@ -709,6 +709,10 @@ msgid "%s is now %s."
 msgstr "%s est maintenant %s."
 
 #, php-format
+msgid "%s is part of FOG, and the boot menu uses it."
+msgstr ""
+
+#, php-format
 msgid "%s is set by the server; the imported value was ignored"
 msgstr "%s est défini par le serveur ; la valeur importée a été ignorée"
 
@@ -1250,6 +1254,10 @@ msgstr "Un module autorisé ici est activé pour tous les hôtes de ce groupe, y
 
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
+
+#, fuzzy
+msgid "A multicast session outside your sites"
+msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
 
 msgid "A multicast session streams from one storage group, so each group below needs its own session."
 msgstr ""
@@ -3950,6 +3958,10 @@ msgid "Choose a site for the session."
 msgstr "Choisissez un utilisateur"
 
 #, fuzzy
+msgid "Choose a site. You belong to more than one."
+msgstr "Choisissez un utilisateur"
+
+#, fuzzy
 msgid "Choose a storage group."
 msgstr "images vers un groupe de stockage"
 
@@ -5854,7 +5866,8 @@ msgstr "Modification des hôtes %1$d du groupe %2$s. Les champs restent inchang�
 msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two applies."
 msgstr ""
 
-msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
+#, fuzzy
+msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr "On peut envoyer soit la moitié, soit les deux. L'absence de clé « shares » n'implique pas une liste vide : un corps de message sans clé « shares » laisse la liste de partage inchangée, tandis qu'un corps contenant des listes vides signifie « partagé avec personne » et la liste est effacée. La liste entière est remplacée au lieu d'être complétée. Le partage ne nécessite aucune autorisation ; il permet uniquement d'ajouter une entrée nommée à la liste des personnes que vous avez déjà pu nommer. En revanche, la modification d'un filtre global requiert la fonction savedfilter.edit."
 
 msgid "Email"
@@ -9122,6 +9135,9 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
+msgid "It is in no site. You cannot see it until an administrator puts it in a site that you are in."
+msgstr ""
+
 msgid "It is not the default item, because another item is now the default."
 msgstr ""
 
@@ -10579,6 +10595,10 @@ msgstr "Image multicast"
 
 msgid "Multicast Image"
 msgstr "Image multicast"
+
+#, fuzzy
+msgid "Multicast Session Fail"
+msgstr "Sessions multicast"
 
 msgid "Multicast Sessions"
 msgstr "Sessions multicast"
@@ -12412,6 +12432,9 @@ msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
 msgstr "Facultatif. Choisissez un type pour préremplir les champs de commande ci-dessous ; vous pourrez les modifier ultérieurement. L’entrée Chocolatey attend que le fichier téléversé soit un fichier packages.config de Chocolatey indiquant les paquets à installer."
+
+msgid "Optional. The site of the new object. Only a create reads it: an edit ignores it, and no response has it. A user who is limited to sites may name one of their own. Without it, the server uses the site of a limited user who has just one. Otherwise the object is in no site, and a limited user cannot see it."
+msgstr ""
 
 msgid "Optional. When set, it replaces the lifetime above."
 msgstr ""
@@ -18228,6 +18251,9 @@ msgstr ""
 msgid "The imported root CA has been removed."
 msgstr "L'autorité de certification racine importée a été supprimée."
 
+msgid "The imported users are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
 msgid "The initrd list could not be loaded. Only the kernel will download."
 msgstr ""
 
@@ -18551,6 +18577,9 @@ msgstr ""
 
 #, php-format
 msgid "The networks of registration profile %s decide where this entry shows."
+msgstr ""
+
+msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
 msgstr ""
 
 #, fuzzy
@@ -18966,6 +18995,10 @@ msgstr "L'importation a échoué !"
 
 #, fuzzy
 msgid "The request is too large"
+msgstr "Le corps de la requête est invalide."
+
+#, fuzzy
+msgid "The request names no action."
 msgstr "Le corps de la requête est invalide."
 
 #, fuzzy
@@ -22066,6 +22099,9 @@ msgid "You cannot grant a permission you do not hold: %s"
 msgstr "Vous n'êtes pas autorisé à accéder à cet élément."
 
 msgid "You cannot queue a file delete for a type of object you cannot delete."
+msgstr ""
+
+msgid "You cannot reserve an address for this MAC."
 msgstr ""
 
 msgid "You cannot rotate or enable a client that holds more than you do."
