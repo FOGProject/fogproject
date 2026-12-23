@@ -341,4 +341,27 @@ $t->check(
     6 === (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alType='agent.seat.remove'")->fetchColumn()
 );
 
+// ---------------------------------------------------------------------------
+// 4. The server refuses the COMMIT. Nothing was removed, so it is not a
+//    removal: remove() throws, and writes no audit row.
+// ---------------------------------------------------------------------------
+Seat::bind(10, 'linux', $fpLin, '2027-03-01 00:00:00', '0.2.1', '2026-11-23 12:00:00');
+require __DIR__ . '/lib/refused-commit-db.php';
+// A PDODB that goes away closes the shared connection, so keep this one.
+$replaced = FogTestHarness::getStatic('FOGBase', 'DB');
+FogTestHarness::setStatic('FOGBase', 'DB', new RefusedCommitDb());
+RefusedCommitDb::$killer = $admin;
+$refused = null;
+try {
+    Seat::remove(10, 'linux', 'tester');
+} catch (\Throwable $e) {
+    $refused = $e;
+}
+$t->check('refused COMMIT: it was reached', null === RefusedCommitDb::$killer);
+$t->check('refused COMMIT: remove() throws', null !== $refused);
+$left = $admin->query("SELECT haFingerprint FROM `$db`.hostAgents WHERE haHostID = 10 AND haOS = 'linux'");
+$t->check('refused COMMIT: the seat is still there', $fpLin === $left->fetchColumn());
+$left = $admin->query("SELECT COUNT(*) FROM `$db`.auditLog WHERE alType = 'agent.seat.remove'");
+$t->check('refused COMMIT: no audit row', 6 === (int)$left->fetchColumn());
+
 $t->finish();

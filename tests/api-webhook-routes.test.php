@@ -31,6 +31,8 @@
  *  - Both OpenAPI documents describe every route and verb, and name no stored
  *    secret field.
  *
+ * FOG_TEST_SERIAL: forces a race on a server-wide GET_LOCK
+ *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...); FOG_TEST_USER and
  * FOG_TEST_PASS are read too. Skips without it.
  *
@@ -489,6 +491,18 @@ $routes = [
     'redeliver' => ['POST', "webhook/delivery/$myDelivery/redeliver", null, 'edit'],
     'delete' => ['DELETE', "webhook/$mine", null, 'delete'],
 ];
+// While a rotation holds the lock, a hidden webhook answers as a missing one
+// does, and does not wait.
+foreach ([$mine, $theirs, 99999] as $id) {
+    $pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_$id', 5)")->fetchAll();
+    $start = microtime(true);
+    $r = $req('POST', "/fog/api/v1/webhook/$id/rotate", null, 1, 'webhook.view,webhook.edit');
+    $waited = microtime(true) - $start > 4;
+    $pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_$id')")->fetchAll();
+    $what = $id === $mine ? 'own' : ($id === $theirs ? 'hidden' : 'missing');
+    $expected = $id === $mine ? 503 : 404;
+    $t->check("rotate of the $what webhook under a held lock is $expected (got {$r['status']})", $expected === $r['status'] && ($id === $mine) === $waited);
+}
 foreach (['/fog/', '/fog/api/v1/'] as $prefix) {
     // No webhook permission: every route is 403 and nothing is written.
     $snap = $snapshot();

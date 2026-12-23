@@ -357,6 +357,7 @@ class Audit extends FOGBase
             return false;
         }
 
+        $before = self::$_current;
         self::$_current = $audit;
         if (self::DENIED === (string)($row['outcome'] ?? '')) {
             // A refusal inside a transaction throws, and the rollback would
@@ -372,6 +373,20 @@ class Audit extends FOGBase
                 }
             });
         }
+
+        // A rollback takes the row with it. Give the header back to the row
+        // that is still stored (#3392). A refusal is written again, here or in
+        // identify(), and stays the header.
+        PDODB::afterTransaction(
+            static function ($committed) use ($audit, $before) {
+                if (!$committed
+                    && self::$_current === $audit
+                    && self::DENIED !== (string)$audit->get('outcome')
+                ) {
+                    self::$_current = $before;
+                }
+            }
+        );
 
         return $audit;
     }

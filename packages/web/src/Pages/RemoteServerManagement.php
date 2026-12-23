@@ -31,6 +31,7 @@ use FOG\Items\User;
 use FOG\Managers\UserManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
+use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
@@ -246,6 +247,7 @@ class RemoteServerManagement extends FOGPage
                     'confirm-pull-group' => _('Pull this group and its hosts? A group or host whose name exists here is skipped.'),
                     'pull' => _('Pull'),
                     'pull-now' => _('Pull now'),
+                    'pull-firmware' => _('Pull firmware cache'),
                     'accept' => _('Accept source copy'),
                     'unlink' => _('Unlink'),
                     'update' => _('Update'),
@@ -401,6 +403,9 @@ class RemoteServerManagement extends FOGPage
                 'pendingPin' => (string)$row['rsPendingPin'],
                 'state' => self::_stateOf($row),
                 'hasToken' => self::_hasToken($row),
+                'canPullFirmware' => Authorization::can('remoteserver.edit')
+                    && RemoteServer::STATE_READY === self::_stateOf($row)
+                    && 1 === (int)$row['rsEnabled'],
                 'canCompareSettings' => Authorization::can('settings.view'),
                 // Shown to the person, so in their zone and date and time
                 // format (#3154); empty stays empty.
@@ -1068,6 +1073,50 @@ class RemoteServerManagement extends FOGPage
     public function pullnow()
     {
         self::methodNotAllowed();
+    }
+
+    /**
+     * Dispatch anchor for the POST-only firmware pull.
+     *
+     * @return void
+     */
+    public function pullfirmware()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
+     * Pulls the configured peer's firmware cache through its pinned API.
+     *
+     * @return void
+     */
+    public function pullfirmwarePost()
+    {
+        static::checkAuthAndCSRF();
+        set_time_limit(0);
+        // A long transfer must not hold the session lock: every other page of
+        // this user would wait for it.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-type: application/json');
+        try {
+            $row = self::_serverRow((int)self::requestParam('id', 0));
+            Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
+            if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
+                throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
+            }
+            $count = RemotePull::pullFirmware(
+                (string)$row['rsURL'],
+                (string)$row['rsPin'],
+                self::_readyToken($row),
+                new FirmwareCache(FirmwareCache::storeDir())
+            );
+            Audit::markOutcome(Audit::ALLOWED, 'pulled the remote firmware cache');
+            self::_sendDone(sprintf(_('Firmware cache pulled (%d CAB files from the source).'), $count), _('Firmware'));
+        } catch (\Exception $e) {
+            self::sendFail($e, _('Firmware pull failed'));
+        }
     }
     /**
      * Asks for a pull of a linked image at the next pass.

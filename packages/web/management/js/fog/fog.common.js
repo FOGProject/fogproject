@@ -849,6 +849,19 @@ var fogFormulaSafeExport = {
   }
 };
 
+// The Excel file name of an export page: the browser title, with the page's own
+// part replaced by data-export-file. Elsewhere '*', the DataTables default,
+// which is the browser title.
+function fogExcelFilename() {
+  var name = $('[data-export-file]').attr('data-export-file');
+  if (!name) {
+    return '*';
+  }
+  return document.title.replace(/^.*?(?= \| |$)/, function() {
+    return name;
+  });
+}
+
 var deleteConfirmModal,
   deleteConfirmButton,
   deleteLang,
@@ -992,7 +1005,8 @@ var deleteConfirmModal,
     },
     {
       extend: 'excel',
-      text: '<i class="far fa-file-excel"></i> Excel'
+      text: '<i class="far fa-file-excel"></i> Excel',
+      filename: fogExcelFilename
     },
     {
       extend: 'print',
@@ -3065,8 +3079,13 @@ function wireCreateModal(slug, opts) {
         // life of the page, so its ids can collide -- the group form's
         // kernel/init/dev are also host fields -- and a duplicate id silently
         // steals the host page's own selectors. Only id/for are rewritten;
-        // name is what the POST reads and must not change.
-        form.attr('id', slug + '-create-realform');
+        // name is what the POST reads and must not change. The form carries
+        // the prefix, so a data-show-when rule still finds its controller
+        // (fog.conditional.fields.js).
+        form.attr({
+          'id': slug + '-create-realform',
+          'data-id-prefix': slug + '-create-'
+        });
         form.find('[id]').each(function() {
           var el = $(this),
             oldId = el.attr('id'),
@@ -5103,11 +5122,8 @@ $.validateForm = function(form, input) {
 //
 // opts.packHide      - also toggle .packhide with the template class (edit form
 //                      only; add / list-create have no .packhide elements).
-// opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Note the snapin
-//                      LIST page's create modal does not pass this even though
-//                      _addFields() does render packTypes there, so its "Snapin
-//                      Pack Template" select goes unwired. Left as-is rather
-//                      than changed on the way past.
+// opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Every caller sets
+//                      it.
 $.fn.initSnapinCommandUI = function(opts) {
   opts = opts || {};
   var root = this,
@@ -5218,38 +5234,20 @@ $.fn.initSnapinCommandUI = function(opts) {
  * Image create-form UI, shared by the image add page and the image list
  * page's create modal.
  *
- * A WIM image (#3029) has no image type, partition, Image Manager or
- * compression, and cannot be offered for remote pull, so the form hides those
- * rows while WIM is chosen. WIM Compression (#3384) shows only then. Hidden
- * fields still post their values. Matched on [name] inside the root, as
- * initPrinterFormUI() does.
+ * The fields declare which engine they apply to (FOGPageRender::fieldWhen()),
+ * and a hidden field keeps its value. Allow remote pull is the exception: a
+ * WIM image cannot be offered for remote pull, and Image::save() refuses it.
+ * Matched on [name] inside the root, as initPrinterFormUI() does.
  *
  * @return {jQuery} this
  */
 $.fn.initImageFormUI = function() {
-  var root = this,
-    engine = root.find('[name="engine"]');
-
-  function showEngineFields() {
-    var wim = 'wim' === engine.val();
-    $.each(
-      ['imagetype', 'imagepartitiontype', 'imagemanage', 'compression', 'allowRemotePull'],
-      function(i, field) {
-        root.find('[name="' + field + '"]').closest('.row').toggleClass('d-none', wim);
-      }
-    );
-    root.find('[name="wimCompress"]').closest('.row').toggleClass('d-none', !wim);
-    if (wim) {
+  var root = this;
+  root.find('[name="engine"]').on('change', function() {
+    if ('wim' === $(this).val()) {
       root.find('[name="allowRemotePull"]').prop('checked', false);
     }
-  }
-  engine.on('change', showEngineFields);
-  // The create modal resets its form each time it opens. A reset fires no
-  // change event, and it fires before the fields take their old values.
-  root.on('reset', function() {
-    setTimeout(showEngineFields, 0);
   });
-  showEngineFields();
   return this;
 };
 /**

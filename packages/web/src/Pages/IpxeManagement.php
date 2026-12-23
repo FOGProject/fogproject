@@ -1830,21 +1830,15 @@ class IpxeManagement extends FOGPage
                 $stored
             );
             $plan = PxeMenuOrder::plan($ids, $parents, $stored);
-            $db = self::$DB->link();
             // One transaction: a refused item rolls back the items before
             // it, so a refused save changes nothing.
-            $db->beginTransaction();
             try {
-                $warnings = PXEMenuOptions::saveTree($plan);
-                $db->commit();
+                $warnings = self::$DB->transaction(
+                    static function () use ($plan) {
+                        return PXEMenuOptions::saveTree($plan);
+                    }
+                );
             } catch (\Throwable $e) {
-                // rollBack() throws when the server already ended the
-                // transaction, which is the same end state.
-                try {
-                    $db->rollBack();
-                } catch (\PDOException $ignored) {
-                    // No transaction left to roll back.
-                }
                 // A driver message names tables and columns: the page gets
                 // the plain one.
                 if ($e instanceof \PDOException) {
@@ -2307,8 +2301,7 @@ class IpxeManagement extends FOGPage
             $gotos = [];
             try {
                 // One transaction: a refusal rolls back every item before it.
-                IpxeImport::inTransaction(
-                    self::$DB->link(),
+                self::$DB->transaction(
                     function () use ($plan, $read, $stored, &$current, &$ids, &$gotos) {
                         $after = $stored;
                         foreach ($plan['plan'] as $step) {

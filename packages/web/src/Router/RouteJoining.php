@@ -117,14 +117,13 @@ final class RouteJoining extends FOGBase
      * locked the account out, and it skipped the server-owned refusal and
      * both assertions. GH-1950.
      *
-     * @param ReadScope $scope The scope of the read.
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's reflected variables.
      * @param object $vars      The decoded request body.
      *
      * @return void
      */
-    private static function _joiningUpdate(ReadScope $scope, $classname, $classVars, $vars)
+    private static function _joiningUpdate($classname, $classVars, $vars)
     {
         // Whole numbers only, before anything else reads the body:
         // _buildSql() compiles a '%' in a scalar id to LIKE, so '%' named
@@ -135,8 +134,12 @@ final class RouteJoining extends FOGBase
         // Before the first object is touched (#2295).
         RouteEntityWrite::_assertListsInScope($vars);
         RouteEntityWrite::_assertGrantIdsWhole($classname, $vars);
+        // Every id looked up before anything is written (#3392).
+        RouteEntityWrite::_assertListIdsExist($classname, $vars);
+        // Only the rows a GET of the list shows the caller (#3427). The scope
+        // of the /ids route reads none of the request's sort or fields.
         $classes = json_decode(json_encode(
-            RouteRead::listem($scope, $classname, ['id' => $ids]),
+            RouteRead::listem(ReadScope::forRoute('ids', $classname), $classname, ['id' => $ids]),
             JSON_UNESCAPED_UNICODE
         ));
         // One MAC belongs to one host: a MAC list for two or more hosts
@@ -316,6 +319,7 @@ final class RouteJoining extends FOGBase
             if (!$saveFailed) {
                 throw $e;
             }
+            RouteEntityWrite::_refuseBadReference($classname, $classVars, $vars);
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
             );
@@ -388,6 +392,10 @@ final class RouteJoining extends FOGBase
                 // converter. Only reachable at all since the
                 // route stopped answering 501 (#919).
                 if (isset($vars->imageID)) {
+                    // See RouteEntityWrite::_addGroupImage().
+                    if ('' === $vars->imageID || false === $vars->imageID) {
+                        throw new \Exception(_('Select a valid image'));
+                    }
                     $c->addImage($vars->imageID);
                 }
                 break;
@@ -460,13 +468,37 @@ final class RouteJoining extends FOGBase
         }
         // Before any group is created (#2295).
         RouteEntityWrite::_assertListsInScope($vars);
+        // Only `hosts` is applied here. A bad id refuses before the first
+        // group is made (#3392).
+        RouteEntityWrite::_assertListIdsExist(
+            $classname,
+            (object)['hosts' => ($vars->hosts ?? null) ?: []]
+        );
         // Every name as the writer stores it (see _requestName()), all of
         // them before the first save, so a bad name refuses the request with
         // nothing written. " lab" is saved as "lab", so an untrimmed lookup
         // would miss the existing group and skip the group.edit check below.
         $names = [];
+        $classVars = RouteRead::_classVars($classname);
         foreach ($vars->names as $raw) {
-            $names[] = RouteEntityWrite::_requestName($raw);
+            $name = RouteEntityWrite::_requestName($raw);
+            // A name the column cannot hold (#3392).
+            $problems = [];
+            RouteEntityWrite::_assertFieldLengths(
+                $classname,
+                $classVars,
+                (object)['name' => $name],
+                $problems
+            );
+            if (isset($problems['name'])) {
+                $message = $problems['name']['message'];
+                throw RouteProblem::message(
+                    $message,
+                    HTTPResponseCodes::HTTP_BAD_REQUEST,
+                    RouteEntityWrite::_fieldProblem('names', 'validation.invalid', $message)
+                );
+            }
+            $names[] = $name;
         }
         $ids = [];
         foreach ($names as &$name) {
@@ -545,6 +577,10 @@ final class RouteJoining extends FOGBase
      */
     public static function joining(ReadScope $scope, $class)
     {
+        // Read by the catch below (#3392).
+        $classname = '';
+        $classVars = [];
+        $vars = null;
         try {
             $classname = strtolower($class);
             $classVars = RouteRead::_classVars($class);
@@ -564,10 +600,16 @@ final class RouteJoining extends FOGBase
             $classman = self::getClass($class.'Manager');
             switch (self::$reqmethod) {
                 case 'PUT':
-                    self::_joiningUpdate($scope, $classname, $classVars, $vars);
+                    self::_joiningUpdate($classname, $classVars, $vars);
                     break;
                 case 'POST':
-                    self::_joiningCreate($scope, $classname, $classman, $vars);
+                    // One transaction: a refusal or a failure for one name
+                    // leaves no group (#3392).
+                    self::$DB->transaction(
+                        static function () use ($scope, $classname, $classman, $vars) {
+                            self::_joiningCreate($scope, $classname, $classman, $vars);
+                        }
+                    );
                     break;
                 default:
                     throw new RouteProblem(HTTPResponseCodes::HTTP_BAD_REQUEST);
@@ -575,7 +617,11 @@ final class RouteJoining extends FOGBase
         } catch (DuplicateKey $e) {
             throw RouteEntityWrite::_duplicate($e);
         } catch (\Exception $e) {
-            throw RouteProblem::caught($e);
+            RouteEntityWrite::_refuseBadReference($classname, $classVars, $vars, $e);
+            // PUT was in a transaction before, and keeps its answer.
+            throw 'POST' === self::$reqmethod
+                ? RouteProblem::caughtWrite($e)
+                : RouteProblem::caught($e);
         }
     }
 }

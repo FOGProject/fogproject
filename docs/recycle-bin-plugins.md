@@ -9,7 +9,7 @@ Phase 2 wires the shared engine into host, printer, and iPXE-menu deletion. Phas
 A plugin cannot add its classes to `RecyclePolicy::CHILD`, so the registry derives them. These plugin classes are not types of their own:
 
 - A link: its table is the child of two or more enabled `junction` declarations, such as `ldapGroupRoleAssoc`.
-- A credential: its table is in `RecyclePolicy::CREDENTIAL_TABLES`, such as `oidcLinkRequest`. An identity link is one too: its table is in `RecyclePolicy::IDENTITY_LINKS`.
+- A credential: its table is in `RecyclePolicy::CREDENTIAL_TABLES`, such as `apiTokens`. An identity link is one too: its table is in `RecyclePolicy::IDENTITY_LINKS`.
 
 A `satellite` child stays a type, such as `LDAPGroups` under `LDAPServers`. You can delete it on its own, and its parent's copy keeps it too. A named object with one `junction` key stays a type too, such as `subnetgroup`. A plugin type gets its class name as its label. A restore needs `<node>.create`. A copy that holds a row of a `junction` table into `roles` or `userGroups` needs `*` instead (Tom 2026-12-22). An example is an LDAP group's role mapping. Such a row gives a role or a user group to the people the plugin signs in. `RecyclePolicy::restorePermission()` reads the copy and the declarations, so core names no plugin. The list turns Restore off for each such entry.
 
@@ -53,7 +53,7 @@ Unit 5b turns on users, user groups, roles, sites and storage nodes.
 
 - Restoring a user, role, user group, site or storage node needs `*` (`RecyclePolicy::restoreNeedsAll()`).
 - A restored user is turned off, with no password and no API token (`RecyclePolicy::RESTORE_AS`). An administrator sets a new password and turns the account on.
-- A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, open requests to link an identity, and webhook endpoints. The restore notes count them.
+- A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, and webhook endpoints. The restore notes count them.
 - A copy of a user, and of an OIDC provider or an LDAP server, keeps the identity links (`RecyclePolicy::IDENTITY_LINKS`: `oidcIdentity` and `ldapIdentity`), and a restore writes them back. The restore leaves a link out, and the notes say so, when:
   - the provider or its table is gone;
   - the provider with that id has another issuer or client ID now, or the LDAP server has another address;

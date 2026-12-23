@@ -253,11 +253,7 @@ class Snapin extends FOGController
             $find,
             'storagegroupID'
         );
-        if (count($groups ?: []) < 1) {
-            $groups = Route::getIds('storagegroup', false);
-            $groups = [self::minId($groups)];
-        }
-        $this->set('storagegroups', $groups);
+        $this->_holdStorageGroups((array)$groups);
     }
     /**
      * Adds groups to this object.
@@ -268,11 +264,7 @@ class Snapin extends FOGController
      */
     public function addGroup($addArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array) $addArray,
-            'merge'
-        );
+        return $this->_addStorageGroups((array)$addArray);
     }
     /**
      * Removes groups from this object.
@@ -283,11 +275,7 @@ class Snapin extends FOGController
      */
     public function removeGroup($removeArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array) $removeArray,
-            'diff'
-        );
+        return $this->_removeStorageGroups((array)$removeArray);
     }
     /**
      * Gets the storage group.
@@ -332,39 +320,40 @@ class Snapin extends FOGController
      */
     public static function getPrimaryGroup($groupID, $snapinID)
     {
-        $find = [
-            'snapinID' => $snapinID,
-            'primary' => 1
-        ];
-        $primaryCount = Route::getCount(
+        return self::_isPrimaryGroup(
+            $groupID,
+            $snapinID,
+            'snapinID',
             'snapingroupassociation',
-            $find
+            'SnapinGroupAssociation'
         );
-        if ($primaryCount < 1) {
-            unset($find['primary']);
-            $primaryCount = Route::getCount(
-                'snapingroupassociation',
-                $find
-            );
-        }
-        if ($primaryCount < 1) {
-            $groupid = Route::getIds('storagegroup', false);
-            $groupid = self::minId($groupid);
-            if ($groupid > 0) {
-                self::setPrimaryGroup($groupid, $snapinID);
-            }
-        }
-        $find = [
-            'storagegroupID' => $groupID,
-            'snapinID' => $snapinID
-        ];
-        $assocID = Route::getIds(
-            'snapingroupassociation',
-            $find
-        );
-        $assocID = self::minId($assocID);
-
-        return (new SnapinGroupAssociation($assocID))->isPrimary();
+    }
+    /**
+     * The snapins whose primary group is a group.
+     *
+     * The rule of getPrimaryGroup(), for every snapin of the group in one
+     * query: the lowest group with the primary flag, else the lowest one.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int[] Snapin ids, lowest first.
+     */
+    public static function primarySnapinIDs(int $groupID): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `a`.`sgaSnapinID` AS `sid` FROM `snapinGroupAssoc` `a` '
+            . 'WHERE `a`.`sgaStorageGroupID` = :group '
+            . 'AND `a`.`sgaStorageGroupID` = ('
+            . 'SELECT `b`.`sgaStorageGroupID` FROM `snapinGroupAssoc` `b` '
+            . 'WHERE `b`.`sgaSnapinID` = `a`.`sgaSnapinID` '
+            . 'ORDER BY (`b`.`sgaPrimary` = 1) DESC, '
+            . '`b`.`sgaStorageGroupID` ASC LIMIT 1) '
+            . 'ORDER BY `a`.`sgaSnapinID` ASC',
+            [],
+            [':group' => $groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        return is_array($rows) ? array_map('intval', array_column($rows, 'sid')) : [];
     }
     /**
      * Sets the primary group for the snapin.

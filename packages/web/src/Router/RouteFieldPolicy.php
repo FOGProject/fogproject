@@ -19,6 +19,7 @@ namespace FOG\Router;
 use FOG\Auth\Redaction;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
+use FOG\Db\SchemaReconciler;
 
 /**
  * Which fields a class exposes, accepts on write and hides: the per-class field policy the read and write paths share.
@@ -542,6 +543,147 @@ final class RouteFieldPolicy extends FOGBase
         return isset(self::$_serverOwnedMap[$classname])
             ? (array)self::$_serverOwnedMap[$classname]
             : [];
+    }
+    /**
+     * The body lists of link ids, by class: list field => the class each id
+     * names.
+     *
+     * @var array
+     */
+    const LIST_REFERENCES = [
+        'group' => [
+            'hosts' => 'host',
+            'modules' => 'module',
+            'printers' => 'printer',
+            'snapins' => 'snapin',
+        ],
+        'host' => [
+            'groups' => 'group',
+            'modules' => 'module',
+            'printers' => 'printer',
+            'snapins' => 'snapin',
+        ],
+        'image' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
+        'printer' => ['hosts' => 'host'],
+        'snapin' => ['hosts' => 'host', 'storagegroups' => 'storagegroup'],
+    ];
+    /**
+     * Every body field of a class that answers validation.invalid when it
+     * names no object. The API document lists them.
+     *
+     * Three of them answer request.invalid instead, from a rule of their own
+     * with no field list: host.hardwareModelID, host.siteScopeID and
+     * pxemenuoptions.winpeID.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     */
+    public static function checkedReferenceFields($classname, $classVars)
+    {
+        $columns = self::_referenceColumns((string)($classVars['databaseTable'] ?? ''));
+        $server = array_merge(
+            ['id'],
+            (array)($classVars['databaseFieldsToIgnore'] ?? []),
+            self::serverOwnedFields($classname),
+            // A rule of the class answers these first, with another status.
+            [
+                'pxemenuoptions' => ['parent'],
+                'rolepermission' => ['roleID'],
+                'scheduledtask' => ['taskTypeID'],
+                'task' => ['typeID'],
+            ][$classname] ?? []
+        );
+        $fields = [];
+        foreach ((array)($classVars['databaseFields'] ?? []) as $field => $column) {
+            if (isset($columns[$column]) && !in_array($field, $server, true)) {
+                $fields[] = $field;
+            }
+        }
+        if ('scheduledtask' === $classname) {
+            $fields[] = 'hostID';
+        }
+        if ('group' === $classname) {
+            $fields[] = 'imageID';
+        }
+        return array_merge($fields, array_keys(self::LIST_REFERENCES[$classname] ?? []));
+    }
+    /**
+     * The fields of a class that are NOT NULL references (#3392).
+     *
+     * A create that leaves one out writes a 0 that no parent row has, and the
+     * foreign key answers 500. So a create requires it. Not in
+     * $databaseFieldsRequired: save() and the pages read that list too. A
+     * field the server writes is left out, because a client cannot send it.
+     * Core tables only: the manifest has no plugin table.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return string[] The field names.
+     */
+    public static function createReferenceFields($classname, $classVars)
+    {
+        $table = (string)($classVars['databaseTable'] ?? '');
+        $manifest = SchemaReconciler::manifest();
+        $columns = (array)($manifest['tables'][$table]['columns'] ?? []);
+        $references = self::_referenceColumns($table);
+        $server = array_merge(
+            ['id'],
+            (array)($classVars['databaseFieldsToIgnore'] ?? []),
+            self::serverOwnedFields($classname)
+        );
+        $fields = [];
+        foreach ((array)($classVars['databaseFields'] ?? []) as $field => $column) {
+            if (isset($references[$column])
+                && !in_array($field, $server, true)
+                && isset($columns[$column])
+                && !V1Shape::nullable($columns[$column])
+            ) {
+                $fields[] = $field;
+            }
+        }
+        return $fields;
+    }
+    /**
+     * The reference fields a row cannot do without: NOT NULL ones, and the
+     * ones the model requires.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     */
+    public static function _requiredReferenceFields($classname, $classVars)
+    {
+        $columns = self::_referenceColumns((string)$classVars['databaseTable']);
+        return array_merge(
+            self::createReferenceFields($classname, $classVars),
+            array_filter(
+                (array)$classVars['databaseFieldsRequired'],
+                function ($key) use ($classVars, $columns) {
+                    return isset($columns[$classVars['databaseFields'][$key] ?? '']);
+                }
+            )
+        );
+    }
+    /**
+     * The columns of a table that have a declared foreign key.
+     *
+     * @param string $table The database table.
+     *
+     * @return array column => true
+     */
+    private static function _referenceColumns($table)
+    {
+        $columns = [];
+        foreach (SchemaReconciler::constraints() as $key) {
+            if (!empty($key['enabled']) && $key['child'] === $table) {
+                $columns[$key['column']] = true;
+            }
+        }
+        return $columns;
     }
     /**
      * Refuses a write to a server-maintained field.

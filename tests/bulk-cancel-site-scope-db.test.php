@@ -130,7 +130,7 @@ function bcsSeed(\PDO $pdo)
         'tasks', 'multicastSessions', 'multicastSessionsAssoc', 'snapinJobs',
         'snapinTasks', 'scheduledTasks', 'hostMAC', 'agentEnrollment', 'hosts',
         'groups', 'groupMembers', 'sites', 'siteUserMembers', 'siteHostMembers',
-        'siteGroupMembers', 'users', 'images',
+        'siteGroupMembers', 'users', 'images', 'taskLog', 'webhookEvents',
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -318,8 +318,19 @@ function bcsRun($database, array $spec)
 {
     $env = array_merge(getenv(), ['BCS_CHILD_DB' => $database, 'BCS_CASE' => json_encode($spec)]);
     $errFile = (string)tempnam(sys_get_temp_dir(), 'bcs-err-');
+    $command = [PHP_BINARY, __FILE__];
+    // Route adds no site scope to getIds() under the CLI, so a case that
+    // depends on it runs in php-cgi, as a web request does.
+    if (!empty($spec['web'])) {
+        $command = ['php-cgi', '-q'];
+        $env += [
+            'REDIRECT_STATUS' => '200',
+            'SCRIPT_FILENAME' => __FILE__,
+            'REQUEST_METHOD' => 'GET',
+        ];
+    }
     $proc = proc_open(
-        [PHP_BINARY, __FILE__],
+        $command,
         // stderr goes to a file, not a pipe: reading stdout to the end first
         // deadlocks once the child's stderr fills a small pipe.
         [1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
@@ -441,6 +452,7 @@ $cases['pendingAgentsAjax deny: unbound caller denies both'] = [
 ];
 // The REST cancel route: 404 for an out-of-scope row, nothing written.
 $rest = [
+    'task' => ['task', 1, 2],
     'scheduledtask' => ['scheduled', 1, 2],
     'snapintask' => ['snapintask', 1, 2],
     'snapinjob' => ['snapinjob', 1, 2],
@@ -703,6 +715,38 @@ foreach ($actions as $method => $post) {
                 ]
             );
         }
+    }
+}
+
+// A session with a host of the site and a hostless task (#3406). A site scope
+// never matches the hostless one, and the cancel must still reach it.
+$mixed = [
+    'REST cancel' => $restRow(2, 'rest', 'multicastsession', 1),
+    'activemulticastPost' => bcsPage(2, 'task', 'activemulticastPost', $cancel, ['tasks' => [1]]),
+    'sessionCancel' => bcsPage(2, 'image', 'sessionCancel', $cancel, ['tasks' => [1]]),
+];
+if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+    FogTestHarness::failIfCiLacksCgi('the hostless session cancel cases did not run');
+    echo "note: no php-cgi binary, the hostless session cancel cases did not run\n";
+    $mixed = [];
+}
+foreach ($mixed as $name => $spec) {
+    $spec['web'] = true;
+    bcsSeed($pdo);
+    $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (5, NULL, 1, 8)');
+    $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (1, 5)');
+    $run = bcsRun($database, $spec);
+    foreach ([3 => 'the host task', 5 => 'the hostless task'] as $id => $what) {
+        $got = [
+            bcsProbe($pdo, 'task', $id),
+            (int)$pdo->query("SELECT COUNT(*) FROM `webhookEvents` WHERE `wevTaskID` = $id AND `wevWireName` = 'task.canceled'")->fetchColumn(),
+            (int)$pdo->query("SELECT COUNT(*) FROM `taskLog` WHERE `taskID` = $id")->fetchColumn(),
+        ];
+        $t->check(
+            "$name, site-bound, host and hostless session: $what is Canceled with one event and one log row "
+                . json_encode($got) . ' [' . trim(substr($run['out'], 0, 160)) . ']',
+            ['5', 1, 1] === $got
+        );
     }
 }
 

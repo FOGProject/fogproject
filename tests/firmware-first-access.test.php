@@ -144,7 +144,7 @@ function ffaRestChild($case)
                     FogTestHarness::callStatic(
                         'RouteJoining',
                         '_joiningUpdate',
-                        [new \FOG\Router\ReadScope(), 'task', $vars, $body]
+                        ['task', $vars, $body]
                     );
                 }
             }
