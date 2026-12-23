@@ -163,6 +163,7 @@
       // The card holds its own values for the edit modal, escaped.
       html += '<div class="card card-primary card-outline remoteserver-card" data-id="' + e(s.id)
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
+        + '" data-bandwidth="' + e(s.receiveBandwidth || '')
         + '" data-enabled="' + e(s.enabled) + '" data-peer-pull="' + e(s.peerApprovalPull)
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
@@ -516,7 +517,7 @@
     });
   });
 
-  // The edit modal: the card's own values in, the four fields out. A refusal
+  // The edit modal: the card's own values in, the edited fields out. A refusal
   // (a new address or group while images are linked) comes back as a toast.
   root.on('click', '.remoteserver-edit', function() {
     var card = $(this).closest('.remoteserver-card');
@@ -524,6 +525,7 @@
     $('#remoteserver-edit-name').val(card.attr('data-name'));
     $('#remoteserver-edit-url').val(card.attr('data-url'));
     $('#remoteserver-edit-group').val(card.attr('data-group'));
+    $('#remoteserver-edit-bandwidth').val(card.attr('data-bandwidth'));
     $('#remoteserver-edit-enabled').prop('checked', card.attr('data-enabled') === '1');
     $('#remoteserver-edit-peer-pull').prop('checked', card.attr('data-peer-pull') === '1');
     $('#remoteserver-edit-peer-token').val(card.attr('data-peer-token'));
@@ -541,6 +543,7 @@
       name: $('#remoteserver-edit-name').val(),
       url: $('#remoteserver-edit-url').val(),
       groupid: $('#remoteserver-edit-group').val(),
+      receivebandwidth: $('#remoteserver-edit-bandwidth').val(),
       enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0
     };
     var peerPull = $('#remoteserver-edit-peer-pull');

@@ -320,6 +320,12 @@ class RemoteServerManagement extends FOGPage
             . '<div class="form-group"><label for="remoteserver-edit-group">'
             . _('Pull into storage group') . '</label>'
             . self::selectForm('remoteserver-edit-group', $groups, '', true) . '</div>'
+            . '<div class="form-group"><label for="remoteserver-edit-bandwidth">'
+            . _('Receive Bandwidth (Kbps)') . '</label>'
+            . '<input type="text" inputmode="numeric" class="form-control" id="remoteserver-edit-bandwidth" '
+            . 'aria-describedby="remoteserver-edit-bandwidth-help">'
+            . '<small id="remoteserver-edit-bandwidth-help" class="form-text text-muted">'
+            . _('Leave empty or enter 0 for unlimited image pulls.') . '</small></div>'
             . '<div class="form-check"><input type="checkbox" class="form-check-input" '
             . 'id="remoteserver-edit-enabled">'
             . '<label class="form-check-label" for="remoteserver-edit-enabled">'
@@ -396,6 +402,7 @@ class RemoteServerManagement extends FOGPage
                 'url' => (string)$row['rsURL'],
                 'groupID' => (int)$row['rsStorageGroupID'],
                 'group' => $groups[(int)$row['rsStorageGroupID']] ?? '',
+                'receiveBandwidth' => (int)($row['rsReceiveBandwidth'] ?? 0),
                 'enabled' => (int)$row['rsEnabled'],
                 'peerApprovalPull' => Authorization::can('*') ? (int)($row['rsPeerApprovalPull'] ?? 0) : 0,
                 'peerApprovalTokenID' => Authorization::can('*') ? (int)($row['rsPeerApprovalTokenID'] ?? 0) : 0,
@@ -995,6 +1002,18 @@ class RemoteServerManagement extends FOGPage
             $Server = (new RemoteServer((int)$row['rsID']))
                 ->set('name', $name)
                 ->set('enabled', $enabled);
+            $bandwidth = self::requestParam('receivebandwidth');
+            if (null !== $bandwidth) {
+                if (!is_string($bandwidth) || ('' !== $bandwidth
+                    && (!ctype_digit($bandwidth) || (float)$bandwidth > 2147483647))
+                ) {
+                    throw new \Exception(
+                        _('Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $Server->set('receiveBandwidth', (int)$bandwidth);
+            }
             if ($groupChanged) {
                 if (self::_hasLinks((int)$row['rsID'])) {
                     throw new \Exception(
