@@ -194,9 +194,10 @@ class SchemaUpdaterPage extends FOGPage
      * so the next run does not repeat them.
      *
      * Only transaction() replaces a dead connection, so this opens a new one.
-     * Another updater can hold the lock by now: the version never moves back,
-     * and the hashes are stored only when this run moved it. A failure here is
-     * logged, and the lost connection stays the error of the update.
+     * Another updater can hold the lock by now. This needs no lock: it only
+     * moves the version forward, over steps that this run finished, and stores
+     * the hashes only when it moved it. A failure here is logged, and the lost
+     * connection stays the error of the update.
      *
      * @param int   $lastApplied The last positional step that was applied.
      * @param array $applied     Label => hash of the steps this run applied.
@@ -649,8 +650,16 @@ class SchemaUpdaterPage extends FOGPage
             }
             // Without the update lock nothing below may run: another updater
             // may be at work, and the relaxed sql_mode is gone too.
-            $lost = Schema::updateLockLost();
-            if (null !== $lost) {
+            $stopIfLockLost = function () use (
+                $lastApplied,
+                $start,
+                $applied,
+                &$serverFault
+            ) {
+                $lost = Schema::updateLockLost();
+                if (null === $lost) {
+                    return;
+                }
                 if ($lastApplied > $start) {
                     self::_keepProgress($lastApplied, $applied);
                 }
@@ -658,7 +667,8 @@ class SchemaUpdaterPage extends FOGPage
                 error_log($lost);
                 $serverFault = true;
                 throw new \Exception($lost);
-            }
+            };
+            $stopIfLockLost();
             // Structural reconcile, after every update run.
             //
             // Deliberately NOT an indexed step. vValue is a count of applied
@@ -739,6 +749,8 @@ class SchemaUpdaterPage extends FOGPage
                     )
                 );
             }
+            // The connection can also drop in the repairs above.
+            $stopIfLockLost();
             if (!$newSchema->save()
                 || count($errors) > 0
             ) {
