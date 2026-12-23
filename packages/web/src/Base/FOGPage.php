@@ -6057,6 +6057,30 @@ abstract class FOGPage extends FOGBase
         return true;
     }
     /**
+     * The column names an import reads as a header row, lowercased.
+     *
+     * Every name exportAll() writes must be here. One unknown name makes
+     * header detection reject the row, and the file is then read by position.
+     *
+     * @param string $class  The class the page imports.
+     * @param array  $dbkeys Its field keys, without id.
+     *
+     * @return array
+     */
+    protected static function importHeaderTokens($class, array $dbkeys): array
+    {
+        $tokens = array_map('strtolower', $dbkeys);
+        if ('Host' === $class) {
+            // The tags are inventory values. Import accepts their columns and
+            // does not write them.
+            array_push($tokens, 'primac', 'othertag1', 'othertag2');
+        }
+        if (count(self::getAssociationConfig($class)) > 0) {
+            $tokens[] = 'associations';
+        }
+        return $tokens;
+    }
+    /**
      * Moves an open CSV handle past a leading UTF-8 byte-order mark.
      *
      * exportAll() writes a BOM so spreadsheet apps read accented text
@@ -6572,15 +6596,7 @@ abstract class FOGPage extends FOGBase
             // import) so the file is portable between servers.
             $fkConfig = self::getFkConfig($this->childClass);
 
-            // Recognized header tokens (lowercased) for this class: the field
-            // keys, plus 'primac' for hosts and 'associations' where supported.
-            $headerTokens = array_map('strtolower', $dbkeys);
-            if ($isHost) {
-                $headerTokens[] = 'primac';
-            }
-            if ($hasAssoc) {
-                $headerTokens[] = 'associations';
-            }
+            $headerTokens = self::importHeaderTokens($this->childClass, $dbkeys);
 
             // Optional header row: forced via the form checkbox, otherwise
             // auto-detected. When present, columns are mapped by name (any
@@ -9340,6 +9356,7 @@ abstract class FOGPage extends FOGBase
             $keepSecrets
         );
         if ($this->childClass == 'Host') {
+            [$sqlstr, $filterstr] = Host::assetListQueries();
             $columns[] = [
                 'db' => 'hmMAC',
                 'dt' => 'primac'
@@ -9393,7 +9410,13 @@ abstract class FOGPage extends FOGBase
                 'db' => $real,
                 'dt' => $common
             ];
-            if (isset($fkConfig[$common])) {
+            if ($this->childClass === 'Host' && $common === 'hardwareModelID') {
+                // Keep the portable header while reading the model name in the join.
+                $column['db'] = Host::ASSET_COLUMNS['hardwareModel'];
+                $column['formatter'] = static function ($value) {
+                    return (string)$value;
+                };
+            } elseif (isset($fkConfig[$common])) {
                 // Emit the referenced object's name (it re-imports by id or
                 // name), mirroring the associations column for portability.
                 $fk = $fkConfig[$common];
@@ -9403,6 +9426,11 @@ abstract class FOGPage extends FOGBase
             }
             $columns[] = $column;
             unset($real);
+        }
+        if ($this->childClass === 'Host') {
+            foreach (['otherTag1', 'otherTag2'] as $key) {
+                $columns[] = ['db' => Host::ASSET_COLUMNS[$key], 'dt' => $key];
+            }
         }
         // Trailing associations column. It is computed per row from the item's
         // id (reusing the real id column for the query) and emitted as names
@@ -9513,8 +9541,8 @@ abstract class FOGPage extends FOGBase
      * The rows carry the list page's site scope (#2282).
      *
      * The header row uses the friendly column keys, which are exactly the
-     * tokens the CSV importer recognizes, so the file round-trips through
-     * import unchanged.
+     * tokens the CSV importer recognizes (importHeaderTokens()), so the file
+     * imports without editing. A host's Other Tags are not written back.
      *
      * @return void
      */

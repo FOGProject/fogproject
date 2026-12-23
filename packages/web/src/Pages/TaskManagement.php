@@ -1501,13 +1501,15 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
+            $serverFault = false;
+            $error = self::taskFailureText($e, $serverFault);
             $code = (int)$e->getCode();
             if ($code < 400 || $code > 599) {
-                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+                $code = self::failureCode($e, $serverFault);
             }
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Retry Failed')
                 ]
             );

@@ -202,6 +202,7 @@ class HostManagement extends FOGPage
             $this->headerData[] = _('Ping Status');
             $this->attributes[] = ['data-col' => 'pingstatus'];
         }
+        [$otherTag1, $otherTag2] = self::otherTagLabels();
         array_push(
             $this->headerData,
             // The two halves of "when was this host last seen" (schema step
@@ -267,7 +268,10 @@ class HostManagement extends FOGPage
             // the last ring, which is the stored value, so a filter on blank
             // finds the hosts nobody has placed.
             _('Agent Update Ring'),
-            _('Description')
+            _('Description'),
+            _('Hardware Model'),
+            \Initiator::e($otherTag1),
+            \Initiator::e($otherTag2)
         );
         array_push(
             $this->attributes,
@@ -284,7 +288,10 @@ class HostManagement extends FOGPage
             ['data-col' => 'agentDesiredVersion'],
             ['data-col' => 'agentUpdateState'],
             ['data-col' => 'agentUpdateRing'],
-            ['data-col' => 'description']
+            ['data-col' => 'description'],
+            ['data-col' => 'hardwareModel'],
+            ['data-col' => 'otherTag1'],
+            ['data-col' => 'otherTag2']
         );
     }
     /**
@@ -10902,31 +10909,19 @@ class HostManagement extends FOGPage
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
-            // 400, unlike deployPost(), except a task type the role may not
-            // start, which is 403, and the archived bulk path's database or
-            // save failure, which Host rethrows as 500. Everything else this
-            // method can refuse is a property of the REQUEST -- an empty or
-            // out-of-scope selection, a task type the selection size cannot
-            // support, hosts with no image -- and all of it is checked
-            // before anything is written. What createImagePackage() itself
-            // throws is configuration the caller has to fix as well (image
-            // not enabled, not replicated to the group). $serverFault stays
-            // in the hook payload because a listener may still set it.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $e instanceof \PDOException || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            // A refusal is a property of the request or of configuration the
+            // caller has to fix (image not enabled, not replicated to the
+            // group): 400, or 403 for a task type the role may not start.
+            // A write createImagePackage() could not make is a 500 (#3459).
+            $error = self::taskFailureText($e, $serverFault);
+            $code = self::failureCode($e, $serverFault);
             if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
                 $code = MulticastSession::busyStatus();
             }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );

@@ -7753,9 +7753,6 @@ msgstr "连接失败"
 msgid "Failed to update "
 msgstr "无法更新任务"
 
-msgid "Failed to update Session"
-msgstr "无法更新会话"
-
 msgid "Failed to update Task"
 msgstr "无法更新任务"
 
@@ -27590,6 +27587,9 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "无法创建会话"
+
+#~ msgid "Failed to update Session"
+#~ msgstr "无法更新会话"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "无法更新/创建图像日志"

@@ -407,25 +407,36 @@ $t->check(
 $rival = static function ($sql, $match, $skip) {
     return ['SNAP_RACE_OWN_CONN' => '1', 'SNAP_RACE_SQL' => $sql, 'SNAP_RACE_MATCH' => $match, 'SNAP_RACE_SKIP' => (string)$skip];
 };
-$old = "UPDATE `hosts` SET `hostKernel` = 'OLDK', `hostInit` = 'OLDI', `hostDesc` = 'OLDD' WHERE `hostID` = 3";
-$mixed = $stale = [];
+// The object lock (fog_etag_hosts_<id>) is server-wide, so another test on this
+// server could hold it for a fixture id. This host has an id of this run only.
+$pdo->exec('ALTER TABLE `hosts` AUTO_INCREMENT = ' . (100000 + getmypid()));
+$raced = (int)($call('POST', '/hosts', ['name' => 'v2-race', 'macs' => ['00:00:5e:00:53:21']])['json']['id'] ?? 0);
+$t->check("the raced host has an id of this run: $raced", $raced >= 100000);
+$old = "UPDATE `hosts` SET `hostKernel` = 'OLDK', `hostInit` = 'OLDI', `hostDesc` = 'OLDD' WHERE `hostID` = $raced";
+$mixed = $stale = $failed = [];
 $pdo->exec($old);
-$put = ['kernel' => 'NEWK'] + (array)$call('GET', '/hosts/3')['json'];
+$put = ['kernel' => 'NEWK'] + (array)$call('GET', "/hosts/$raced")['json'];
 for ($skip = 0; $skip < 6; $skip++) {
     $pdo->exec($old);
-    $call('PUT', '/hosts/3', $put, $rival("UPDATE `hosts` SET `hostInit` = `hostKernel`, `hostDesc` = 'RIVAL' WHERE `hostID` = 3", '/FROM\s+`hosts`/i', $skip));
-    $row = $pdo->query('SELECT `hostKernel`, `hostInit`, `hostDesc` FROM `hosts` WHERE `hostID` = 3')->fetch(\PDO::FETCH_NUM);
-    // The PUT whole, or a rival that came after it. Never some of each.
-    if (['NEWK', 'OLDI', 'OLDD'] !== $row && ['NEWK', 'NEWK', 'RIVAL'] !== $row) {
+    $r = $call('PUT', "/hosts/$raced", $put, $rival("UPDATE `hosts` SET `hostInit` = `hostKernel`, `hostDesc` = 'RIVAL' WHERE `hostID` = $raced", '/FROM\s+`hosts`/i', $skip));
+    $row = $pdo->query("SELECT `hostKernel`, `hostInit`, `hostDesc` FROM `hosts` WHERE `hostID` = $raced")->fetch(\PDO::FETCH_NUM);
+    // A refused request proves nothing about a mixed write. Report it as itself.
+    if (200 !== $r['status']) {
+        $failed[] = "$skip: PUT " . $r['status'] . ' ' . $r['code'];
+    } elseif (['NEWK', 'OLDI', 'OLDD'] !== $row && ['NEWK', 'NEWK', 'RIVAL'] !== $row) {
+        // The PUT whole, or a rival that came after it. Never some of each.
         $mixed[] = "$skip: " . implode(',', $row);
     }
     $pdo->exec($old);
-    $r = $call('GET', '/hosts/3', null, $rival("UPDATE `hosts` SET `hostDesc` = 'RIVAL' WHERE `hostID` = 3", '/FROM\s+`hosts`/i', $skip));
-    $w = $call('PATCH', '/hosts/3', ['kernel' => 'X'], ['HTTP_IF_MATCH' => $r['headers']['etag'] ?? '']);
-    if ('OLDD' === ($r['json']['description'] ?? '') && 412 !== $w['status'] && 'RIVAL' === $one('SELECT `hostDesc` FROM `hosts` WHERE `hostID` = 3')) {
+    $r = $call('GET', "/hosts/$raced", null, $rival("UPDATE `hosts` SET `hostDesc` = 'RIVAL' WHERE `hostID` = $raced", '/FROM\s+`hosts`/i', $skip));
+    $w = $call('PATCH', "/hosts/$raced", ['kernel' => 'X'], ['HTTP_IF_MATCH' => $r['headers']['etag'] ?? '']);
+    if (200 !== $r['status'] || !in_array($w['status'], [200, 412], true)) {
+        $failed[] = "$skip: GET " . $r['status'] . ' ' . $r['code'] . ', PATCH ' . $w['status'] . ' ' . $w['code'];
+    } elseif ('OLDD' === ($r['json']['description'] ?? '') && 412 !== $w['status'] && 'RIVAL' === $one("SELECT `hostDesc` FROM `hosts` WHERE `hostID` = $raced")) {
         $stale[] = $skip;
     }
 }
+$t->check('each raced request is answered: ' . implode('; ', $failed), !$failed);
 $t->check('a PUT is whole when another writer comes between: ' . implode('; ', $mixed), !$mixed);
 $t->check('an old body never carries a new tag: ' . implode(',', $stale), !$stale);
 
@@ -938,9 +949,9 @@ foreach ($doc['paths'] as $path => $item) {
     }
 }
 $t->check("$tried writes of a value outside its set, taken: " . count($taken) . ' ' . implode('; ', $taken), 60 < $tried && [] === $taken);
-$pdo->exec("UPDATE `hosts` SET `hostSoftwareLevel` = 'an-old-word' WHERE `hostID` = 3");
-$row = $call('GET', '/hosts/3')['json'];
-$r = $call('PUT', '/hosts/3', ['description' => 'v2 kept'] + $row);
+$pdo->exec("UPDATE `hosts` SET `hostSoftwareLevel` = 'an-old-word' WHERE `hostID` = $raced");
+$row = $call('GET', "/hosts/$raced")['json'];
+$r = $call('PUT', "/hosts/$raced", ['description' => 'v2 kept'] + $row);
 $t->check('a stored value outside the set can be sent back: ' . $r['body'], 'an-old-word' === $row['softwareLevel'] && 200 === $r['status']
     && 'an-old-word' === $r['json']['softwareLevel'] && 'v2 kept' === $r['json']['description']);
 // save() of this model writes the type with a capital, so the row changes
@@ -950,7 +961,7 @@ $row = $call('GET', '/file-deletions/1')['json'];
 $r = $call('PUT', '/file-deletions/1', $row);
 $t->check('a value that the save rewrites can be sent back: ' . $r['body'], 'image' === $row['pathType'] && 200 === $r['status']
     && 'Image' === $r['json']['pathType']);
-$t->check('and one inside it replaces it', 200 === $call('PATCH', '/hosts/3', ['softwareLevel' => 'exclusive'])['status']);
+$t->check('and one inside it replaces it', 200 === $call('PATCH', "/hosts/$raced", ['softwareLevel' => 'exclusive'])['status']);
 
 // A day.
 $pdo->exec("UPDATE `hostSoftware` SET `hsInstallDate` = IF(`hsID` = 1, '2026-12-11', '2026-12-13')");

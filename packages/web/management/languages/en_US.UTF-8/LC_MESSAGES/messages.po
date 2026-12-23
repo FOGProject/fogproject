@@ -7752,9 +7752,6 @@ msgstr "Failed to connect"
 msgid "Failed to update "
 msgstr "Failed to update Task"
 
-msgid "Failed to update Session"
-msgstr "Failed to update Session"
-
 msgid "Failed to update Task"
 msgstr "Failed to update Task"
 
@@ -27601,6 +27598,9 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "Failed to create Session"
+
+#~ msgid "Failed to update Session"
+#~ msgstr "Failed to update Session"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Failed to update/create image log"

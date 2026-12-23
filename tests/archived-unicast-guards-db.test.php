@@ -336,6 +336,7 @@ class ArchiveCheckinTask extends Task
     public function taskCheckIn()
     {
         $this->checkedIn = true;
+        return true;
     }
     public function getStorageNode()
     {
@@ -352,6 +353,11 @@ class ArchiveCheckinTask extends Task
     public function isForced()
     {
         return true;
+    }
+    public function saveLive(array $fields, ?callable $also = null)
+    {
+        $this->fields = $fields + $this->fields;
+        return $this->save();
     }
     public function save()
     {

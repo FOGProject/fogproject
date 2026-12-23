@@ -360,7 +360,7 @@ $db->exec('DELETE FROM imageOnNode');
 $db->exec('RENAME TABLE storageNodePaths TO storageNodePathsAway');
 try {
     $denied('single host: a database fault while the storage path is read',
-        $single(['archiveGeneration' => 'archive:0']), 500, 'storageNodePaths');
+        $single(['archiveGeneration' => 'archive:0']), 500, 'Failed to create task');
 } finally {
     $db->exec('RENAME TABLE storageNodePathsAway TO storageNodePaths');
 }

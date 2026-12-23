@@ -287,31 +287,49 @@ class Host extends FOGController
         // No 'Architecture' entry, deliberately -- see loadArch() below.
     ];
 
-    protected $sqlQueryStr = "SELECT `%s`
-        FROM `%s`
-        LEFT OUTER JOIN `images`
-        ON `hosts`.`hostImage` = `images`.`imageID`
-        LEFT JOIN `hostMAC`
-        ON `hosts`.`hostID` = `hostMAC`.`hmHostID`
-        AND `hostMAC`.`hmPrimary` = '1'
-        %s
-        %s
-        %s";
-    protected $sqlFilterStr = "SELECT COUNT(`%s`)
-        FROM `%s`
-        LEFT OUTER JOIN `images`
-        ON `hosts`.`hostImage` = `images`.`imageID`
-        LEFT JOIN `hostMAC`
-        ON `hosts`.`hostID` = `hostMAC`.`hmHostID`
-        AND `hostMAC`.`hmPrimary` = '1'
-        %s";
-    protected $sqlTotalStr = "SELECT COUNT(`%s`)
-        FROM `%s`
+    private const LIST_FROM = " FROM `%s`
         LEFT OUTER JOIN `images`
         ON `hosts`.`hostImage` = `images`.`imageID`
         LEFT JOIN `hostMAC`
         ON `hosts`.`hostID` = `hostMAC`.`hmHostID`
         AND `hostMAC`.`hmPrimary` = '1'";
+
+    private const ASSET_JOINS = "
+        LEFT JOIN `hardwareModels`
+        ON `hosts`.`hostHardwareModelID` = `hardwareModels`.`hwmID`
+        LEFT JOIN `inventory`
+        ON `hosts`.`hostID` = `inventory`.`iHostID`";
+
+    protected $sqlQueryStr = 'SELECT `%s`' . self::LIST_FROM . ' %s %s %s';
+    protected $sqlFilterStr = 'SELECT COUNT(`%s`)' . self::LIST_FROM . ' %s';
+    protected $sqlTotalStr = 'SELECT COUNT(`%s`)' . self::LIST_FROM;
+
+    /**
+     * Joined asset fields shared by the host list and export. Inventory's
+     * unique host key and the model primary key keep these joins one-to-one.
+     *
+     * @var array<string, string>
+     */
+    public const ASSET_COLUMNS = [
+        'hardwareModel' => 'hwmName',
+        'otherTag1' => 'iOtherTag',
+        'otherTag2' => 'iOtherTag1',
+    ];
+
+    /**
+     * Query templates for the management list and export. The total count
+     * uses the base query because it has no asset filters.
+     *
+     * @return array{string, string}
+     */
+    public static function assetListQueries(): array
+    {
+        $from = self::LIST_FROM . self::ASSET_JOINS;
+        return [
+            'SELECT `%s`' . $from . ' %s %s %s',
+            'SELECT COUNT(`%s`)' . $from . ' %s',
+        ];
+    }
     /**
      * Display val storage
      *
@@ -1506,7 +1524,7 @@ class Host extends FOGController
                         ->format('Y-m-d H:i:s')
                     );
                 if (!$SnapinJob->save()) {
-                    throw new \Exception(_('Failed to create Snapin Job'));
+                    throw new ServerFault(_('Failed to create Snapin Job'));
                 }
             } elseif ((int)$SnapinJob->get('abortOnFail')
                 !== (int)(bool)$abortOnFailure
@@ -1536,7 +1554,7 @@ class Host extends FOGController
             // behind. See the matching guard in Group::createImagePackage().
             $snapinJobID = (int)$SnapinJob->get('id');
             if ($snapinJobID < 1) {
-                throw new \Exception(_('Failed to create Snapin Job'));
+                throw new ServerFault(_('Failed to create Snapin Job'));
             }
             $nextSequence = 1;
             // listem order is ASC by the requested field, so the last row has max sequence.
@@ -1569,7 +1587,7 @@ class Host extends FOGController
         } catch (\Exception $e) {
             if ($error) {
                 $Task->cancel();
-                throw new \Exception($e->getMessage());
+                throw $e;
             }
         }
         return $this;
@@ -2682,7 +2700,7 @@ class Host extends FOGController
                 $newSession->destroy();
             }
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $message = $e->getMessage();
+            $message = self::taskFailureText($e, $serverFault);
             $title = _('Create Task Fail');
             $busy = false;
             $refused = $e instanceof DeployRefused

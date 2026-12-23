@@ -21,6 +21,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MulticastSessionAssociationManager;
@@ -531,10 +532,7 @@ class MulticastSession extends FOGController
             $MulticastSession->set('nodeID', $StorageNode->get('id'));
             $MulticastSession->saveArchived($StorageNode, $archiveGeneration);
         } elseif (!$MulticastSession->save()) {
-            throw new \RuntimeException(
-                _('Failed to create multicast task'),
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-            );
+            throw new ServerFault(_('Failed to create multicast task'));
         }
         $sessionID = (int)$MulticastSession->get('id');
         $batchFields = [
@@ -578,10 +576,7 @@ class MulticastSession extends FOGController
             ->insertBatch($batchFields, $batchTask)['ids'];
         // Not a refusal: the server did not write what it was given.
         if (count($ids) !== count($batchTask)) {
-            throw new \RuntimeException(
-                _('Failed to create multicast task'),
-                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
-            );
+            throw new ServerFault(_('Failed to create multicast task'));
         }
         $multicastsessionassocs = [];
         foreach ($batchTask as $index => $val) {

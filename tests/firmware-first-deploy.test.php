@@ -277,6 +277,7 @@ namespace {
         public function taskCheckIn()
         {
             $this->fields['stateID'] = 2;
+            return true;
         }
         public function isCapture($nums = false)
         {

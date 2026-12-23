@@ -898,6 +898,7 @@ abstract class FOGManagerController extends FOGBase
                 $column = self::columnFor($columns, $requestColumn['data']);
                 if (null === $column
                     || $requestColumn['searchable'] != 'true'
+                    || ($requestColumn['globalSearch'] ?? '') === 'false'
                     || (isset($column['removeFromQuery']) && $column['removeFromQuery'])
                     || (isset($column['nosearch']) && $column['nosearch'])
                 ) {

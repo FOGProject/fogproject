@@ -4309,23 +4309,17 @@ class GroupManagement extends FOGPage
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
-            // 403 for a task type the role may not start. A database fault
-            // is the server's, as on the host page.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault || $e instanceof \PDOException || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
+            // 403 for a task type the role may not start.
+            $code = self::failureCode($e, $serverFault);
             if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
                 $code = MulticastSession::busyStatus();
             }
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );

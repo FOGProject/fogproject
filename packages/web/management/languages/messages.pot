@@ -6860,9 +6860,6 @@ msgstr ""
 msgid "Failed to update "
 msgstr ""
 
-msgid "Failed to update Session"
-msgstr ""
-
 msgid "Failed to update Task"
 msgstr ""
 
