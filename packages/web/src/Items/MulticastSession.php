@@ -693,24 +693,18 @@ class MulticastSession extends FOGController
             < ($startAt + (int)$this->get('maxwait'));
     }
     /**
-     * Can the sender of this session have started its transfer?
+     * Has the sender of this session started its transfer?
      *
      * A session keeps the transfer time of its last sender until the next one
      * starts, so the time counts only while there is a sender. The manager
-     * writes it once per pass. So a sender past its max wait counts too.
+     * writes it once per pass. The age of the sender tells nothing: its max
+     * wait starts when the first receiver connects.
      *
      * @return bool
      */
-    public function mayBeTransferring(): bool
+    public function isTransferring(): bool
     {
-        if ((int)$this->get('senderpid') < 1) {
-            return false;
-        }
-        $start = self::_storedTime($this->get('senderstart'));
-        $wait = (int)$this->get('maxwait') ?: 60 * $this->maxwaitMinutes();
-        return !empty($this->get('transferstart'))
-            || null === $start
-            || self::niceDate()->getTimestamp() >= $start + $wait;
+        return (int)$this->get('senderpid') > 0 && !empty($this->get('transferstart'));
     }
     /**
      * The sender's first wait for this session, in whole minutes.

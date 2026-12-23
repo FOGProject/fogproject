@@ -658,11 +658,11 @@ $t->check('its own check-out takes it off the count' . $say([$answer, $got]), '#
 // Both hosts of a stream reboot after it: each one gets in again, until the new
 // sender transfers. The time of the old transfer stays in the row until then.
 foreach ([
-    'no sender yet' => [0, true, 5, true],
-    'a sender that waits' => [77, false, 5, true],
-    'a sender that transfers' => [77, true, 5, false],
-    'a sender past its max wait' => [77, false, 700, false]
-] as $name => list($pid, $sent, $age, $in)) {
+    'no sender yet' => [0, true, 5, 2, '##@GO'],
+    'a sender that waits' => [77, false, 5, 2, '##@GO'],
+    'a sender that transfers' => [77, true, 5, 1, 'already joined this multicast session'],
+    'a sender that had no receiver for longer than its max wait' => [77, false, 700, 2, '##@GO']
+] as $name => list($pid, $sent, $age, $clients, $answer)) {
     $seed();
     $session([1, 1]);
     $checkin(1);
@@ -675,9 +675,8 @@ foreach ([
     $second = $checkin(2);
     $got = $row('SELECT msClients FROM multicastSessions');
     $t->check(
-        "two hosts come back, $name: the second one is " . ($in ? 'let in' : 'refused') . $say([$first, $second, $got]),
-        '##@GO' === $first && [$in ? 2 : 1] === $got
-        && ($in ? '##@GO' === $second : false !== strpos($second, 'already joined this multicast session'))
+        "two hosts come back, $name: the second one gets '$answer'" . $say([$first, $second, $got]),
+        '##@GO' === $first && [$clients] === $got && false !== strpos($second, $answer)
     );
 }
 
