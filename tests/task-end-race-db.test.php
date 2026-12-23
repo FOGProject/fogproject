@@ -49,10 +49,10 @@ $connect = static function ($db, array $options = []) use ($user, $pass) {
     );
 };
 
-// The rival process: argv is --rival, the database and the task.
+// The rival process: argv is --rival and the task, RACE_DB is the database.
 if ('--rival' === ($argv[1] ?? '')) {
-    $rival = $connect($argv[2]);
-    $taskID = (int)$argv[3];
+    $rival = $connect((string)getenv('RACE_DB'));
+    $taskID = (int)$argv[2];
     $rival->exec('SET SESSION innodb_lock_wait_timeout = 20');
     $rival->beginTransaction();
     $rows = ["('rival-$taskID', $taskID, 'task.canceled', '{}', NOW(), 0)"];
@@ -138,9 +138,11 @@ $ended = static function ($taskID) use ($other) {
 function raceRival($db, $taskID)
 {
     $proc = proc_open(
-        [PHP_BINARY, __FILE__, '--rival', $db, (string)$taskID],
+        [PHP_BINARY, __FILE__, '--rival', (string)$taskID],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w']],
-        $pipes
+        $pipes,
+        null,
+        array_merge(getenv(), ['RACE_DB' => $db])
     );
     fgets($pipes[1]);
     return [

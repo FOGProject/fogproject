@@ -260,6 +260,7 @@ $sql = [
 ];
 $refuse = [
     'task' => "tasks FOR EACH ROW BEGIN IF NEW.taskID = %d THEN SIGNAL SQLSTATE '45000'",
+    'job' => "snapinJobs FOR EACH ROW BEGIN IF NEW.sjID = %d AND NEW.sjStateID = 5 THEN SIGNAL SQLSTATE '45000'",
     'session' => "multicastSessions FOR EACH ROW BEGIN IF NEW.msID = %d AND NEW.msState = 5 THEN SIGNAL SQLSTATE '45000'",
 ];
 $unfinished = 'The cancel did not finish. Try again.';
@@ -284,6 +285,12 @@ $cases = [
     ],
     'activesnapinsPost' => [
         ['task', 'activesnapinsPost', [3]], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 5],
+    ],
+    'activePost, a snapin job it closes' => [
+        ['task', 'activePost', [6]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5],
+    ],
+    'activesnapinsPost, the job itself' => [
+        ['task', 'activesnapinsPost', [3]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5],
     ],
     'sessionCancel' => [
         ['image', 'sessionCancel', [1]], 'task 3', $unfinished,
@@ -312,6 +319,9 @@ $cases = [
     ],
     'REST cancel of a snapin job' => [
         ['rest', 'snapinjob', 3], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 5],
+    ],
+    'REST cancel of a snapin job, the job itself' => [
+        ['rest', 'snapinjob', 3], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5],
     ],
     // Task 6 is the task the host holds. The deploy cancels it by itself, and
     // 9 with the leftover snapins; All Snapins keeps it and cancels 9.

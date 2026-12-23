@@ -120,8 +120,9 @@ class SnapinTaskManager extends FOGManagerController
         /**
          * Only remove snapin jobs if we have any to remove
          */
+        $saved = true;
         if (count($snapinJobIDs ?: []) > 0) {
-            (new SnapinJobManager())
+            $saved = (new SnapinJobManager())
                 ->update(
                     ['id' => (array)$snapinJobIDs],
                     '',
@@ -129,6 +130,6 @@ class SnapinTaskManager extends FOGManagerController
                 );
         }
         UbootTftpSync::removeMany($fileHosts);
-        return true;
+        return $saved;
     }
 }

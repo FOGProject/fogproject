@@ -136,12 +136,12 @@ class SnapinJobManager extends FOGManagerController
         if (!(new TaskManager())->cancelTaskRows($hostTasks, $fileHosts)) {
             return false;
         }
-        $this->update(
+        $saved = $this->update(
             ['id' => $toCancel],
             '',
             ['stateID' => $canceled]
         );
         UbootTftpSync::removeMany($fileHosts);
-        return true;
+        return $saved;
     }
 }
