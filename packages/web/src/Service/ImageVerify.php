@@ -450,14 +450,14 @@ class ImageVerify extends FOGService
      *                                            image built. A scheduled pass
      *                                            must not baseline a copy that
      *                                            may already be corrupt.
-     * @param array                    $nested    Image::foldersInside(): the
-     *                                            other images whose folder is
-     *                                            in the image folder. Their
-     *                                            files and kept copies are not
-     *                                            this image's: replication
-     *                                            does not copy them, so they
-     *                                            are neither recorded nor
-     *                                            compared (#3549).
+     * @param array                    $nested    The folders of other images
+     *                                            in the image folder, relative
+     *                                            to it. Replication does not
+     *                                            copy their files, nor a kept
+     *                                            copy. So these files are not
+     *                                            recorded and not compared
+     *                                            (Image::insideFolder(),
+     *                                            #3549).
      *
      * @return array state, failures (the compare() list), message; readAt
      *               (the oldest file read time, Verified only); built => true
@@ -605,9 +605,9 @@ class ImageVerify extends FOGService
             $has = $manifests->hasGeneration($imageID, $generation);
             $built = $has;
         }
-        // A manifest made before #3549 can name the files of those images. One
-        // that names nothing else, for a folder with no file of this image,
-        // proves nothing: an empty comparison must not read as Verified.
+        // A manifest made before #3549 can name files that are not this
+        // image's. It can name nothing else, for a folder with no file of
+        // this image. That proves nothing, so it must not read as Verified.
         $manifest = $has
             ? array_filter(
                 $manifests->forGeneration($imageID, $generation),
@@ -615,7 +615,7 @@ class ImageVerify extends FOGService
                 ARRAY_FILTER_USE_KEY
             )
             : [];
-        if (!$has || ([] !== $nested && [] === $manifest && [] === $actual)) {
+        if (!$has || ([] === $manifest && [] === $actual)) {
             return [
                 'state' => ImageIntegrity::NOT_VERIFIED,
                 'failures' => [],
@@ -3021,7 +3021,10 @@ class ImageVerify extends FOGService
                             (string)$StorageNode->name,
                             // A failed read throws: the image gets no result
                             // in this pass (#3549).
-                            Image::foldersInside((string)$Image->get('path'), $imageID)
+                            array_column(
+                                Image::foldersInside((string)$Image->get('path'), $imageID),
+                                'below'
+                            )
                         );
                     } finally {
                         // A storage node reports the hashes of one image

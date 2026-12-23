@@ -68,12 +68,14 @@ $harness = "namespace FOGTest;\n"
     . "}\n"
     . "class StorageNode {\n"
     . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
+    . "    public static function plainPath(\$p) { return \$p; }\n"
     . "}\n"
     // No image is inside another one here (#3549): that is tested in
     // tests/replicate-items-nested-images.test.php.
     . "class Image {\n"
     . "    public static function foldersInside(\$f, \$i) { return []; }\n"
     . "    public static function insideFolder(\$f, \$n) { return null; }\n"
+    . "    public static function keptPattern(\$withID = false) { return '\\\\.movetmp'; }\n"
     . "}\n"
     . "class UrlRequests {\n"
     // Nothing answers HTTP, so sizes come from the FTP listing.

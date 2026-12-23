@@ -389,6 +389,9 @@ class Image extends FOGController
      * its storage groups are: a group can be added later, and that checks no
      * path. Two images with the same path are not refused here.
      *
+     * A path with no folder name is the image store, so it is around every
+     * image, also when there is no other one yet (#3549).
+     *
      * @param string $path the new path
      *
      * @throws \InvalidArgumentException code 400
@@ -398,6 +401,15 @@ class Image extends FOGController
     private function _assertPathNotNested(string $path)
     {
         $mine = StorageNode::plainPath($path);
+        if ('' === $mine) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('The image path "%s" names no folder, so it is the whole image store. A capture or a delete of this image would remove the files of every image. Use a folder name.'),
+                    $path
+                ),
+                400
+            );
+        }
         $query = self::$DB->link()->prepare(
             'SELECT `imageName`, `imagePath` FROM `images` WHERE `imageID` <> ? ORDER BY `imageID`'
         );
@@ -748,39 +760,47 @@ class Image extends FOGController
         return $inside;
     }
     /**
-     * The part of a file's path that names the folder of another image, or a
-     * copy of that image that a capture kept beside it (keptName()), for a
-     * caller that leaves out the files of images inside a folder (#3549).
+     * The part of a file's path that is not the image's own (#3549): the
+     * folder of another image, or a copy that a capture kept (keptName()).
      *
-     * @param string $file   a file or a folder, relative to the outer folder
-     * @param array  $inside the images inside it, as foldersInside() gives them
+     * @param string $file    a file or a folder, relative to the image folder
+     * @param array  $folders the folders of other images in it, each 'below'
+     *                        of foldersInside()
      *
-     * @return string|null that folder, as $file spells it; null when $file is
-     *                     in none of them
+     * @return string|null that part, as $file spells it; null when $file is
+     *                     the image's own
      */
-    public static function insideFolder(string $file, array $inside): ?string
+    public static function insideFolder(string $file, array $folders): ?string
     {
         $plain = StorageNode::plainPath($file) . '/';
-        foreach ($inside as $id => $row) {
-            if (1 === preg_match('/^' . self::insidePattern((int)$id, (string)$row['below']) . '\//i', $plain)) {
-                return implode('/', array_slice(explode('/', $file), 0, substr_count((string)$row['below'], '/') + 1));
+        foreach (self::foreignPatterns($folders) as $pattern) {
+            if (1 === preg_match('/^' . $pattern . '\//i', $plain, $part)) {
+                return implode('/', array_slice(explode('/', $file), 0, substr_count($part[0], '/')));
             }
         }
         return null;
     }
     /**
-     * The pattern of the folder of an image inside another one, and of the
-     * copies kept beside it. It has no anchor, and matches a path as
-     * StorageNode::plainPath() gives it. The helper of the HTTPS pull gets it.
+     * The patterns of what is in an image folder and is not that image's. Each
+     * matches a whole path that StorageNode::plainPath() gives. The helper of
+     * the HTTPS pull gets them.
      *
-     * @param int    $imageID the inner image
-     * @param string $below   its folder, relative to the outer folder
+     * A kept copy with an image ID is never the image's own, at any depth: a
+     * path change moves no files, so its image can be anywhere by now. One
+     * with no ID counts only beside the folder of another image. While a
+     * capture lands, it can be the only old copy of that image.
      *
-     * @return string for a regex between two slashes
+     * @param array $folders see insideFolder()
+     *
+     * @return string[] without anchors, for a regex between two slashes
      */
-    public static function insidePattern(int $imageID, string $below): string
+    public static function foreignPatterns(array $folders): array
     {
-        return preg_quote(StorageNode::plainPath($below), '/') . '(' . self::keptPattern($imageID) . ')?';
+        $patterns = ['([^\/]+\/)*?[^\/]+' . self::keptPattern(true)];
+        foreach ($folders as $folder) {
+            $patterns[] = preg_quote(StorageNode::plainPath((string)$folder), '/') . '(' . self::keptPattern() . ')?';
+        }
+        return $patterns;
     }
     /**
      * Finds a kept copy (keptName()) of an image at any depth in a folder on a
@@ -941,16 +961,14 @@ class Image extends FOGController
      * The pattern of what keptName() reads after the image folder. lftp gets
      * it too, so it has only what a POSIX extended regex knows.
      *
-     * @param int $imageID an image, for the names with that ID and those with
-     *                     no ID (#3549): while a capture lands, the copy with
-     *                     no ID can be the only old one. 0 for every name
+     * @param bool $withID true for the names with an image ID only (#3549)
      *
      * @return string without anchors, for a regex between two slashes
      */
-    public static function keptPattern(int $imageID = 0): string
+    public static function keptPattern(bool $withID = false): string
     {
         return preg_quote(self::ASIDE, '/')
-            . '(\.img(' . ($imageID > 0 ? $imageID : '[0-9]+') . ')\.gen([0-9]+)(\.([0-9]+))?)?'
+            . '(\.img([0-9]+)\.gen([0-9]+)(\.([0-9]+))?)' . ($withID ? '' : '?')
             . '(' . preg_quote(ImageArchiveStore::DROP, '/') . ')?';
     }
     /**

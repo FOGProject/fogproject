@@ -1418,13 +1418,28 @@ abstract class FOGService extends FOGBase
             $recordState($nodeID, 'refused', $reason);
         };
         // The other images whose folder is in this image's folder (#3549).
-        // Their files, and the copies a capture kept beside them, are not
-        // this image's: they are not compared, not deleted and not sent. When the read fails, it is not known whose the files
-        // are, so the image waits for the next pass.
+        // Their files are not this image's, and nor is a copy that a capture
+        // kept. They are not compared, not deleted and not sent. When the
+        // read fails, it is not known whose the files are. The image then
+        // waits for the next pass.
         $nested = [];
         if ('Image' === $objType) {
+            // With no folder name in its path, the folder of the image is the
+            // image store. Every other image would be a part of it.
+            if ('' === StorageNode::plainPath((string)$myFile)) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('%s: not replicated: its image path names no folder, so it is the whole image store. Nothing is deleted or copied. Change the image path to a folder name.'),
+                        $shownName
+                    )
+                );
+                return;
+            }
             try {
-                $nested = Image::foldersInside((string)$myFile, (int)$Obj->get('id'));
+                $nested = array_column(
+                    Image::foldersInside((string)$myFile, (int)$Obj->get('id')),
+                    'below'
+                );
             } catch (\Throwable $e) {
                 self::outall(
                     ' | ' . sprintf(
@@ -1441,13 +1456,13 @@ abstract class FOGService extends FOGBase
                 ' | ' . sprintf(
                     _('%1$s: these folders inside its folder belong to other images, so they are left out: %2$s'),
                     $shownName,
-                    addcslashes(implode(', ', array_column($nested, 'below')), "\0..\37\177")
+                    addcslashes(implode(', ', $nested), "\0..\37\177")
                 )
             );
         }
         // The same folders for the lftp excludes, as name => true, with each
         // spelling the source has: its disk can ignore letter case.
-        $nestedNames = array_fill_keys(array_column($nested, 'below'), true);
+        $nestedNames = array_fill_keys($nested, true);
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
                 continue;
@@ -2064,9 +2079,9 @@ abstract class FOGService extends FOGBase
                     );
                     continue;
                 }
-                // The files of another image on the target are not this
-                // image's to compare or delete (#3549).
-                if ([] !== $nested) {
+                // The files of another image on the target, and a kept copy,
+                // are not this image's to compare or delete (#3549).
+                if (!$isSyncItem) {
                     $remotefilescheck = array_filter(
                         $remotefilescheck,
                         function ($entry) use ($remItem, $nested) {
@@ -2796,10 +2811,17 @@ abstract class FOGService extends FOGBase
                     $regex = '' === $entry ? '^' : $nameRegex((string)$entry) . '/?$';
                     $script .= '--exclude "' . addcslashes($regex, '"\\') . '" ';
                 }
-                // The copies kept beside such a folder, of any generation: a
-                // capture can make one after the listing above.
-                foreach ($nested as $id => $row) {
-                    $regex = $nameRegex($row['below']) . Image::keptPattern((int)$id) . '/?$';
+                // The copies that a capture kept, as Image::foreignPatterns()
+                // has them. By pattern: a capture can make one after the
+                // listing above.
+                $kept = [];
+                if ('Image' === $objType) {
+                    $kept[] = '[^/]' . Image::keptPattern(true) . '/?$';
+                }
+                foreach ($nested as $folder) {
+                    $kept[] = $nameRegex($folder) . Image::keptPattern() . '/?$';
+                }
+                foreach ($kept as $regex) {
                     $script .= '--exclude "' . addcslashes($regex, '"\\') . '" ';
                 }
                 // A sync item or a snapin never copies a symlink. The master's

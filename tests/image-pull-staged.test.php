@@ -181,7 +181,7 @@ class StagedPull extends ImagePull
     {
         return ['name' => 'Win11', 'path' => 'win11', 'generation' => 4];
     }
-    /** @var array|null the images inside, as Image::foldersInside(); null for a failed read */
+    /** @var string[]|null the folders of other images; null for a failed read */
     public static $nested = [];
     protected function nestedFolders(int $imageID, string $path): array
     {
@@ -809,10 +809,7 @@ $t->check('a failed pull: the sweep removes .fog-pull/10 with its staged file', 
 $inner = ['lab/i.img' => 'INNER', 'lab/deep/j.img' => 'INNER-2', 'a/b/k.img' => 'INNER-3'];
 $gone = ['lab-old/gone.img' => 'x', 'a/gone.img' => 'x'];
 $keptNew = ['lab-old/n.img' => 'NEW-N'];
-$nestedJob = ['nested' => [
-    ['folder' => 'lab', 'names' => Image::insidePattern(11, 'lab')],
-    ['folder' => 'a/b', 'names' => Image::insidePattern(12, 'a/b')]
-]];
+$nestedJob = ['nested' => ['lab', 'a/b'], 'foreign' => Image::foreignPatterns(['lab', 'a/b'])];
 $scene($old + $inner + $gone, $new + $keptNew);
 $r = $drive($job($new + $keptNew) + $nestedJob, $new + $keptNew);
 $t->check(
@@ -835,20 +832,63 @@ $t->check(
     && is_file($root . '/elsewhere/b/k.img')
 );
 
-// The copies a capture kept beside an inner image (Image::keptName()).
+// A symlink on the way to an inner image, and the pull has a file behind it,
+// or in its place.
+foreach (['a/own.img' => 'OWN', 'A/own.img' => 'OWN', 'a' => 'OWN'] as $path => $content) {
+    $way = explode('/', (string)$path)[0];
+    $scene($new, $new);
+    mkdir($root . '/elsewhere/b', 0755, true);
+    file_put_contents($root . '/elsewhere/b/k.img', 'INNER-3');
+    symlink($root . '/elsewhere', $root . '/win11/' . $way);
+    $r = $drive($job($new + [$path => $content]) + $nestedJob, $new + [$path => $content]);
+    $t->check(
+        "the child: $path would delete the symlink to the folder of an inner image, so the pull fails and the symlink stays: "
+        . json_encode($r['msgs']),
+        is_link($root . '/win11/' . $way) && is_file($root . '/elsewhere/b/k.img')
+        && 1 === count($r['msgs']) && false !== strpos((string)($r['msgs'][0]['failed'] ?? ''), "/win11/$way is a symlink")
+    );
+}
+$r = $drive($job($new + ['a' => 'OWN']), $new + ['a' => 'OWN']);
+$t->check(
+    'the child: with no inner image, a file replaces the symlink as before',
+    !is_link($root . '/win11/a') && 'OWN' === @file_get_contents($root . '/win11/a')
+);
+// The image folder itself is a symlink, also one to a disk that is not there.
+foreach (['/other' => true, '/no-disk' => false] as $to => $there) {
+    $scene([], $new);
+    rmdir($root . '/win11');
+    $there && mkdir($root . $to . '/lab', 0755, true);
+    symlink($root . $to, $root . '/win11');
+    $r = $drive($job($new) + $nestedJob, $new);
+    $t->check(
+        "the child: the image folder is a symlink to $to: with an inner image the pull fails and the symlink stays",
+        is_link($root . '/win11') && $there === is_dir($root . $to . '/lab')
+        && 1 === count($r['msgs']) && false !== strpos((string)($r['msgs'][0]['failed'] ?? ''), '/win11 is a symlink')
+    );
+    $drive($job($new), $new);
+    $t->check(
+        "the child: the image folder is a symlink to $to: with no inner image, a folder replaces it as before",
+        !is_link($root . '/win11') && $snapOf($new) === $live()
+    );
+}
+
+// The copies that a capture kept (Image::keptName()).
 $copies = [
     'lab.movetmp.img11.gen3/i.img' => 'K3',
     'lab.movetmp.img11.gen12.2/deep/j.img' => 'K12',
     'a/b.movetmp.img12.gen1.drop/k.img' => 'K1',
     // The copy while a new one lands: it names no image.
     'lab.movetmp/deep/j.img' => 'K5',
-    'a/b.movetmp.drop/k.img' => 'K6'
+    'a/b.movetmp.drop/k.img' => 'K6',
+    // Copies of images that have another path now.
+    'lab.movetmp.img12.gen3/o.img' => 'K7',
+    'x/y/old.movetmp.img7.gen3/o.img' => 'K8'
 ];
 $alike = [
-    'lab.movetmp.img12.gen3/o.img' => 'O1',
-    'lab.movetmp.img110.gen3/o.img' => 'O2',
+    'lab.movetmp.img7.txt' => 'O1',
+    'lab.movetmp.img11.gen3x/o.img' => 'O2',
     'lab.movetmp.txt' => 'O3',
-    'xlab.movetmp.img11.gen3/o.img' => 'O4'
+    'x/lab.movetmp/o.img' => 'O4'
 ];
 $scene($new + $copies + $alike, $new);
 mkdir($root . '/win11/lab.movetmp.img11.gen9', 0755);
@@ -862,7 +902,22 @@ $t->check(
     'the child: only the names that look alike are counted as extra: ' . json_encode($kinds($r['msgs'], 'ready')),
     [4] === array_column($kinds($r['msgs'], 'ready'), 'extra')
 );
-StagedPull::$nested = [11 => ['name' => 'Lab', 'below' => 'lab']];
+StagedPull::$nested = [];
+$here = ['lab.movetmp.img7.gen3/i.img' => 'K3', 'x/y/old.movetmp.img8.gen1.drop/i.img' => 'K4'];
+$scene($old + $here + ['lab.movetmp/o.img' => 'x'], $new + ['z/lab.movetmp.img7.gen2/i.img' => 'FROM-THE-MASTER'] + $alike);
+$newPull()->run([$node]);
+$t->check(
+    'the pull, no inner image: a kept copy with an ID is neither deleted nor written, at any depth; the rest is as before',
+    $snapOf($new + $here + $alike) === $live()
+);
+$scene($old, ['lab.movetmp.img7.gen3/i.img' => 'FROM-THE-MASTER']);
+$original = $live();
+$newPull()->run([$node]);
+$t->check(
+    'the pull, no inner image: a manifest with only kept copies fails, and the live folder is untouched',
+    $original === $live() && ['failed'] === array_column(StagedPull::$records, 'state')
+);
+StagedPull::$nested = ['lab'];
 $here = ['lab.movetmp.img11.gen3/i.img' => 'K3', 'lab.movetmp/i.img' => 'K5'];
 $scene($old + $here, $new + [
     'lab.movetmp.img11.gen2/i.img' => 'FROM-THE-MASTER',

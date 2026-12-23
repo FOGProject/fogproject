@@ -73,11 +73,12 @@ register_shutdown_function(function () use ($work, $reserved) {
  * @param array $there The files on the target, name => bytes.
  * @param array $paths The other images, image ID => image path.
  * @param bool  $throw Whether the read of the images fails.
+ * @param string $path The image path of image 10.
  *
  * @return array [count of lftp runs, deleted names, missing names, the lftp
  *               commands]; the log is in FOGTest\Svc::$out
  */
-function push(array $here, array $there, array $paths, bool $throw = false)
+function push(array $here, array $there, array $paths, bool $throw = false, string $path = 'lab')
 {
     global $mdir, $tdir;
     FileHashFakes::$rows = [];
@@ -105,7 +106,7 @@ function push(array $here, array $there, array $paths, bool $throw = false)
         ];
     };
     \FOGTest\Route::$nodes = [1 => $mk(1, true, $mdir), 2 => $mk(2, false, $tdir)];
-    \FOGTest\Image::$paths = [10 => 'lab'] + $paths;
+    \FOGTest\Image::$paths = [10 => $path] + $paths;
     \FOGTest\Image::$throw = $throw;
     $ftp = new \FOGTest\Ftp();
     \FOGTest\Svc::$FOGFTP = $ftp;
@@ -113,7 +114,7 @@ function push(array $here, array $there, array $paths, bool $throw = false)
     \FOGTest\Svc::$out = [];
     \FOGTest\Svc::$syncCalls = 0;
     $svc = new \FOGTest\Svc();
-    $svc->replicateItems(1, 1, new \FOGTest\Item('Image', ['id' => 10, 'name' => 'lab', 'path' => 'lab']));
+    $svc->replicateItems(1, 1, new \FOGTest\Item('Image', ['id' => 10, 'name' => 'lab', 'path' => $path]));
     $gone = str_replace("$tdir/lab/", '', $ftp->deleted);
     sort($gone);
     $missing = [];
@@ -238,7 +239,9 @@ $kept = [
     'win11.movetmp.img11.gen4.drop/d1.img' => 'k4',
     // The copy while a new one lands: it names no image.
     'win11.movetmp/d1.img' => 'k5',
-    'win11.movetmp.drop/deep/d2.img' => 'k6'
+    'win11.movetmp.drop/deep/d2.img' => 'k6',
+    // The copy of another image, whose path was win11 before.
+    'win11.movetmp.img12.gen3/o.img' => 'k7'
 ];
 $t->check(
     'the kept copies are only on the target: nothing is deleted, and lab is in sync',
@@ -249,10 +252,10 @@ $t->check(
     [0, [], [], ''] === push($lab + $win + $kept, $lab, $inner) && 1 === logged('/All files synced/')
 );
 $alike = [
-    'win11.movetmp.img12.gen3/o.img' => 'o1',
-    'win11.movetmp.img110.gen3/o.img' => 'o2',
+    'win11.movetmp.img7.txt' => 'o1',
+    'win11.movetmp.img11.gen3x/o.img' => 'o2',
     'win11.movetmp.txt' => 'o3',
-    'xwin11.movetmp.img11.gen3/o.img' => 'o4'
+    'sub/win11.movetmp/o.img' => 'o4'
 ];
 $names = array_keys($alike);
 sort($names);
@@ -270,7 +273,10 @@ $t->check(
             'win11.movetmp/',
             'win11.movetmp.drop/',
             'win11.movetmp.img11.gen3/',
-            'win11.movetmp.img11.gen99.1.drop/'
+            'win11.movetmp.img11.gen99.1.drop/',
+            'sub/win11.movetmp.img11.gen3/',
+            'win11.movetmp.img12.gen3/',
+            'xwin11.movetmp.img11.gen3/'
         ] === left($got[3], [
             'win11/',
             'win11.movetmp/',
@@ -286,8 +292,8 @@ $t->check(
             'win11xmovetmp.img11.gen3/',
             'sub/win11.movetmp.img11.gen3/',
             'win11.movetmp.img12.gen3/',
-            'win11.movetmp.img110.gen3/',
             'win11.movetmp.txt',
+            'win11.movetmp.img7.txt',
             'xwin11.movetmp.img11.gen3/'
         ])
 );
@@ -297,23 +303,63 @@ foreach (['', '.movetmp', '.MOVETMP.img11.gen1'] as $start) {
         foreach (['', '.drop', '.dropx', 'x'] as $end) {
             $name = 'win11' . $start . $middle . $end;
             $copy = \FOGTest\Image::keptName($name, 'win11');
-            $is = 'win11' === $name || ($copy && in_array($copy['image'], [0, 11], true));
-            if ($is !== (null !== \FOGTest\Image::insideFolder($name . '/f', [11 => ['name' => 'i', 'below' => 'win11']]))) {
-                $differ[] = $name;
+            foreach ([[], ['win11']] as $folders) {
+                $is = $copy && $copy['image'] > 0 || $folders && ($copy || 'win11' === $name);
+                if ($is !== ($name ===\FOGTest\Image::insideFolder($name . '/f', $folders))) {
+                    $differ[] = [$name, $folders];
+                }
             }
         }
     }
 }
-$t->check('insideFolder() and keptName() agree on which names are copies of image 11: ' . json_encode($differ), [] === $differ);
-$got = push(
-    ['b.img' => 'b'] + $lab,
-    $lab + ['lab.movetmp.img10.gen1/o.img' => 'x'],
-    $inner
-);
-$t->check(
-    'a folder in lab with the name of a copy of lab itself is a file of lab, as before: ' . json_encode($got),
-    [1, ['lab.movetmp.img10.gen1/o.img'], ['b.img']] === array_slice($got, 0, 3)
-);
+$t->check('insideFolder() and keptName() agree on which names are kept copies: ' . json_encode($differ), [] === $differ);
+
+// A path change moves no files, so the image of a copy can be anywhere.
+$moved = [
+    'win11.movetmp.img7.gen3/d1.img' => 'm1',
+    'x/y/old.movetmp.img8.gen1.2.drop/deep/d2.img' => 'm2'
+];
+$other = ['win11.movetmp.img7.txt' => 'o1', 'win11.movetmp/o.img' => 'o2', 'x/y/own.img' => 'o3'];
+$names = array_keys($other);
+sort($names);
+foreach (['no image is inside lab' => [], 'another image is inside lab' => [11 => 'lab/z']] as $what => $paths) {
+    $t->check(
+        "$what: a kept copy on the target only is not deleted, at any depth",
+        [0, [], [], ''] === push($lab, $lab + $moved, $paths) && 1 === logged('/All files synced/')
+    );
+    $t->check(
+        "$what: a kept copy on the source only is not missing",
+        [0, [], [], ''] === push($lab + $moved, $lab, $paths) && 1 === logged('/All files synced/')
+    );
+    $got = push($lab, $lab + $moved + $other, $paths);
+    $t->check("$what: the look-alikes are deleted: " . json_encode($got), $names === $got[1]);
+    $got = push($lab + $moved + $other, $lab, $paths);
+    $t->check(
+        "$what: the look-alikes are sent, and lftp leaves out the kept copies: " . json_encode($got),
+        [1, [], $names] === array_slice($got, 0, 3)
+            && ['win11.movetmp.img7.gen3/', 'x/y/old.movetmp.img8.gen1.2.drop/', 'x/new.movetmp.img9.gen9/']
+            === left($got[3], [
+                'win11.movetmp.img7.gen3/',
+                'x/y/old.movetmp.img8.gen1.2.drop/',
+                'x/new.movetmp.img9.gen9/',
+                'x/',
+                'win11.movetmp.img7.txt',
+                'win11.movetmp/',
+                'x/y/own.img'
+            ])
+    );
+}
+
+// ---------------------------------------------------------------------------
+// An image at the store root: every other image would be a part of it.
+// ---------------------------------------------------------------------------
+foreach (['', '/', './', ' '] as $path) {
+    $t->check(
+        "the image path \"$path\" is the store itself: nothing is deleted or sent, and the log says why",
+        [0, [], [], ''] === push($lab, ['gone.img' => 'x'], [11 => 'lab'], false, $path)
+            && 1 === logged('/lab: not replicated: its image path names no folder/')
+    );
+}
 
 // ---------------------------------------------------------------------------
 // Images that are not inside lab change nothing.

@@ -399,34 +399,37 @@ put($lab . '/a.img', 'aaaa', $old);
 put($lab . '/win11-old/o.img', 'oooo', $old);
 put($lab . '/win11/w.img', 'wwww', $old);
 put($lab . '/win11/deep/x.img', 'xxxx', $old);
-$verify = function ($imageID, $canBuild, array $folders) use ($lab, $work, &$mf) {
-    $nested = [];
-    foreach ($folders as $folder) {
-        $nested[11] = ['name' => 'inner', 'below' => $folder];
-    }
+$verify = function ($imageID, $canBuild, array $nested) use ($lab, $work, &$mf) {
     return ImageVerify::verifyFolder(1, $imageID, 1, $lab, $work, false, $canBuild, $mf, null, false, $nested);
 };
-// Four copies a capture kept beside the inner image, 11, two of them with no
-// ID in the name, and one of image 12.
-foreach (['', '.drop', '.img11.gen3', '.img11.gen4.1', '.img12.gen3'] as $copy) {
+// Copies that a capture kept, two of them with no ID in the name, and a name
+// that only looks alike.
+foreach (['', '.drop', '.img11.gen3', '.img12.gen4.1', '.img7.txt'] as $copy) {
     mkdir($lab . '/win11.movetmp' . $copy, 0777);
     put($lab . '/win11.movetmp' . $copy . '/k.img', 'kkkk', $old);
 }
 $mf = new FakeManifests();
 $r = $verify(18, true, ['win11']);
 $t->check(
-    'the kept copies of the inner image are not in the manifest; a copy with another ID is',
+    'the kept copies are not in the manifest; a name that only looks alike is',
     'verified' === $r['state']
-    && ['a.img', 'win11-old/o.img', 'win11.movetmp.img12.gen3/k.img'] === array_keys($mf->sets['18|1'])
+    && ['a.img', 'win11-old/o.img', 'win11.movetmp.img7.txt/k.img'] === array_keys($mf->sets['18|1'])
 );
-unlink($lab . '/win11.movetmp.img12.gen3/k.img');
+$verify(17, true, []);
+$got = array_keys($mf->sets['17|1']);
+$t->check(
+    'with no inner image, a kept copy with an ID is not in the manifest; one with no ID is: ' . json_encode($got),
+    ['win11.movetmp.drop/k.img', 'win11.movetmp.img7.txt/k.img', 'win11.movetmp/k.img']
+    === array_values(preg_grep('/movetmp/', $got))
+);
+unlink($lab . '/win11.movetmp.img7.txt/k.img');
 unlink($lab . '/win11.movetmp.img11.gen3/k.img');
-put($lab . '/win11.movetmp.img11.gen4.1/more.img', 'm', $old);
+put($lab . '/win11.movetmp.img12.gen4.1/more.img', 'm', $old);
 $r = $verify(18, false, ['win11']);
 $t->check(
-    'a change in a kept copy of the inner image is no problem; one in the other copy is',
+    'a change in a kept copy is no problem; one in the look-alike is',
     'failed' === $r['state']
-    && [['path' => 'win11.movetmp.img12.gen3/k.img', 'problem' => 'missing']] === $r['failures']
+    && [['path' => 'win11.movetmp.img7.txt/k.img', 'problem' => 'missing']] === $r['failures']
 );
 exec('rm -rf ' . escapeshellarg($lab) . '/win11.movetmp*');
 $mf = new FakeManifests();

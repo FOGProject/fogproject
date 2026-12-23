@@ -309,7 +309,7 @@ final class ReplicateItemsHarness
             . "    }\n"
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'foldersInside')
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'insideFolder')
-            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'insidePattern')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'foreignPatterns')
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptPattern')
             . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptName')
             . "    const ASIDE = \\FOG\\Items\\Image::ASIDE;\n"

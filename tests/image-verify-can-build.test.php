@@ -116,10 +116,7 @@ $t->check('4: no flag: the master of the primary group builds, as before', true 
 $t->check('4b: no flag: the master of another group does not', false === canBuildFor(2, 1));
 $t->check('5: an image path that is not valid never builds', false === canBuildFor(1, 1, null));
 canBuildFor(1, 1);
-$t->check(
-    '5b: the other images in its folder are passed on, with their IDs (#3549)',
-    [8 => ['name' => 'in', 'below' => 'win11']] === \FOGTest\Probe::$nested
-);
+$t->check('5b: the folders of other images in it are passed on (#3549)', ['win11'] === \FOGTest\Probe::$nested);
 \FOGTest\Image::$throw = true;
 $t->check(
     '5c: they cannot be read: the image gets no result, and the log says why',
