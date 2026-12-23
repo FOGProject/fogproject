@@ -853,7 +853,7 @@ final class V2OpenAPI extends FOGBase
             $create['uses']['minimum'] = 1;
         }
         if (in_array('create', $ops, true)) {
-            $required =array_keys(
+            $required = array_keys(
                 array_filter(
                     V2Entity::fields($class),
                     static function (array $field) {

@@ -157,8 +157,8 @@ final class V2Handler extends FOGBase
             return;
         }
         $errors = [];
-        foreach (array_keys(get_object_vars(RouteRequest::_requestObject())) as $name) {
-            $errors[] = V2Entity::fieldError((string)$name, 'validation.unknown_field', _('There is no such field.'));
+        foreach (get_object_vars(RouteRequest::_requestObject()) as $name => $value) {
+            $errors[] = V2Entity::typeError($name, $value, []);
         }
         if (count($errors)) {
             throw V2Entity::refuse($errors);
@@ -488,18 +488,9 @@ final class V2Handler extends FOGBase
         $vars = new \stdClass();
         $errors = [];
         foreach (get_object_vars($body) as $name => $value) {
-            if (!isset($keys[$name])) {
-                $errors[] = V2Entity::fieldError((string)$name, 'validation.unknown_field', _('There is no such field.'));
-                continue;
-            }
-            $types = self::TASK_FIELDS[$keys[$name]];
-            // gettype() has the JSON names for these three.
-            if (!in_array(gettype($value), $types, true)) {
-                $errors[] = V2Entity::fieldError(
-                    $name,
-                    'validation.invalid',
-                    sprintf(_('This field takes one of these types: %s.'), implode(', ', $types))
-                );
+            $error = V2Entity::typeError($name, $value, isset($keys[$name]) ? self::TASK_FIELDS[$keys[$name]] : []);
+            if (null !== $error) {
+                $errors[] = $error;
                 continue;
             }
             $reference = self::TASK_REFERENCES[$keys[$name]] ?? null;

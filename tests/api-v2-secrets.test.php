@@ -19,6 +19,8 @@
  *  - The lists: no secret column, the rules of every v2 list, the site
  *    boundary and the total.
  *
+ * FOG_TEST_SERIAL: holds a server-wide GET_LOCK
+ *
  * Usage: FOG_TEST_DSN=mysql:host=127.0.0.1;port=3306 php tests/api-v2-secrets.test.php
  * Exit status 0 = pass, 1 = fail.
  *
@@ -443,6 +445,12 @@ $pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_801', 5)")->fetchAll();
 $r = $v2('POST', $rotate);
 $refused('a rotation beside another one', $r, 503, 'server.busy');
 $t->check('it says when to try again', '1' === ($r['headers']['retry-after'] ?? ''));
+// The lock of a hidden webhook is held too. A wait for it would be a 503.
+$pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_802', 5)")->fetchAll();
+$hidden = $v2('POST', '/webhooks/802/actions/rotate-secret', null, $perms('webhook.edit'));
+$gone = $v2('POST', '/webhooks/999/actions/rotate-secret', null, $perms('webhook.edit'));
+$t->check('a hidden busy webhook reads as a missing one: ' . $hidden['status'] . ' ' . $hidden['body'], 404 === $hidden['status'] && $hidden['body'] === $gone['body']);
+$pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_802')")->fetchAll();
 $t->check('no refusal changed the secret', $stored === $one('SELECT `wepSecretEnc` FROM `webhookEndpoints` WHERE `wepID` = 801'));
 $pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_801')")->fetchAll();
 $r = $v2('POST', $rotate, new \stdClass(), ['HTTP_IF_MATCH' => '"any"']);

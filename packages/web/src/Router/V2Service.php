@@ -541,16 +541,10 @@ final class V2Service extends FOGBase
     {
         $errors = [];
         foreach (get_object_vars($given) as $name => $value) {
-            $type = $types[$name] ?? null;
-            if (null === $type) {
-                $errors[] = V2Entity::fieldError((string)$name, 'validation.unknown_field', _('There is no such field.'));
-            } elseif (gettype($value) !== $type) {
-                // gettype() has the JSON names of these types.
-                $errors[] = V2Entity::fieldError($name, 'validation.invalid', sprintf(_('This field takes one of these types: %s.'), $type));
-            }
+            $errors[] = V2Entity::typeError($name, $value, (array)($types[$name] ?? []));
         }
 
-        return $errors;
+        return array_values(array_filter($errors));
     }
     /**
      * Whether a v1 service refused because the object is not there, or is one

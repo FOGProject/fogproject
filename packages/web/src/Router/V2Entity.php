@@ -1098,6 +1098,33 @@ final class V2Entity extends FOGBase
         return ['field' => $field, 'code' => $code, 'message' => $message];
     }
     /**
+     * The errors[] entry for a body field that is unknown or has a wrong type.
+     *
+     * For a body that no table of fields describes.
+     *
+     * @param string $name  The name in the body.
+     * @param mixed  $value The value.
+     * @param array  $types The JSON types it takes. None is an unknown field.
+     *
+     * @return array|null The entry, or null when there is nothing wrong.
+     */
+    public static function typeError($name, $value, array $types)
+    {
+        if (!count($types)) {
+            return self::fieldError((string)$name, 'validation.unknown_field', _('There is no such field.'));
+        }
+        // gettype() has the JSON names of the types these bodies use.
+        if (in_array(gettype($value), $types, true)) {
+            return null;
+        }
+
+        return self::fieldError(
+            $name,
+            'validation.invalid',
+            sprintf(_('This field takes one of these types: %s.'), implode(', ', $types))
+        );
+    }
+    /**
      * The errors[] entry for an id that names no object.
      *
      * @param string $name The v2 field name.

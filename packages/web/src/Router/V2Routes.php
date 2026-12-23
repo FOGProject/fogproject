@@ -181,6 +181,8 @@ final class V2Routes extends FOGBase
     /**
      * The action sub-resources: v2 path => class, v1 route, operation and the
      * reason no resource fits. Every other operation is a resource.
+     *
+     * `secret` marks an action whose answer holds a secret.
      */
     const ACTIONS = [
         '/tasks/{id}/actions/cancel' => [
