@@ -2055,7 +2055,6 @@ class MulticastSession extends FOGController
     {
         $taskIDs = $this->getAssociatedTaskIDs();
         $awaiting = [];
-        $now = self::niceDate()->format('Y-m-d H:i:s');
         // An association row is not proof the host ever received anything.
         // A task that never even checked in was never on the wire, so
         // completing it reports a deployment that did not happen.
@@ -2095,14 +2094,9 @@ class MulticastSession extends FOGController
                     ]
                 );
             } elseif (count($received)) {
-                (new TaskManager())->update(
-                    ['id' => $received],
-                    '',
-                    [
-                        'stateID' => self::getCompleteState(),
-                        'stateChangedTime' => $now
-                    ]
-                );
+                // Only a live task moves: one that already ended keeps its
+                // state (#3409).
+                (new TaskManager())->completeTaskRows($received);
             }
             (new TaskManager())->cancelTaskRows($neverStarted);
         }

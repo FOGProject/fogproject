@@ -27,6 +27,18 @@ FogTestHarness::boot('agent-snapins-leave-deploy-task');
 $db = FogTestHarness::fakeDb();
 // No snapin task left in the job: close() takes its "last one" branch.
 $db->pdo->countValue = 0;
+// The host's active task, which TaskManager looks up before it moves the row.
+$taskUpdates = [];
+$db->responder = function ($sql, $params) use (&$taskUpdates) {
+    if (preg_match('/^\s*UPDATE `tasks`/', $sql)) {
+        $taskUpdates[] = array_map('intval', array_values($params));
+        return [];
+    }
+    if (false !== strpos($sql, 'SELECT `taskID`, `taskHostID` FROM `tasks`')) {
+        return [['taskID' => 9, 'taskHostID' => 1]];
+    }
+    return null;
+};
 
 use FOG\Agent\Snapins;
 use FOG\Items\Host;
@@ -127,15 +139,21 @@ $t->check('the fixture task is valid', $Task->isValid());
 Snapins::close($Host, $SnapinTask, 0, 'ok');
 $t->check(
     'the last snapin completes a snapin-only task',
-    in_array($complete, $Task->saved, true)
+    1 === count($taskUpdates)
+    && in_array($complete, $taskUpdates[0], true)
+    && in_array(9, $taskUpdates[0], true)
 );
 
 /*
  * 2. The bug: the same close with a deploy active leaves the deploy alone.
  */
 list($Host, $Task, $SnapinTask) = snapinFixture(TaskType::DEPLOY);
+$before = count($taskUpdates);
 Snapins::close($Host, $SnapinTask, 0, 'ok');
-$t->check('close() writes nothing to a deploy task', [] === $Task->saved);
+$t->check(
+    'close() writes nothing to a deploy task',
+    [] === $Task->saved && $before === count($taskUpdates)
+);
 $t->check(
     'the deploy task is still queued',
     $queued === (int)$Task->get('stateID')

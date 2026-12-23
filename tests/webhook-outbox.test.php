@@ -18,6 +18,8 @@
  *   - every other cancel of a task row goes through
  *     TaskManager::cancelTaskRows() (#3406): the event, the task log row and
  *     the U-Boot file, driven through the real callers
+ *   - every completion that is not a checkout goes through
+ *     TaskManager::completeTaskRows() (#3409), driven the same way
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * The database is fog_webhook_outbox_<pid>, one per run (#2532).
@@ -880,6 +882,186 @@ $t->check(
     && '' === $ssh->written(61)
 );
 $t->check('and the next host still gets its file', '' !== $ssh->written(62));
+
+// ---------- the completions that are not a checkout go the same way (#3409)
+
+// [state, task.completed rows, other event rows, task log rows] of one task.
+$ended = function ($taskID) use ($count, $one, $state) {
+    $completed = $count($taskID, 'task.completed');
+    return [
+        $state($taskID),
+        $completed,
+        $count($taskID) - $completed,
+        (int)$one('SELECT COUNT(*) FROM taskLog WHERE taskID = ' . (int)$taskID)
+    ];
+};
+$logState = function ($taskID) use ($one) {
+    return (int)$one(
+        'SELECT taskStateID FROM taskLog WHERE taskID = ' . (int)$taskID
+        . ' ORDER BY id DESC LIMIT 1'
+    );
+};
+for ($hostID = 71; $hostID <= 89; $hostID++) {
+    $addHost($hostID);
+}
+
+// MulticastSession::complete(). 701 checked in, 702 is in progress, 703 never
+// started; 704, 705 and 706 already ended.
+foreach ([701 => 2, 702 => 3, 703 => 1, 704 => 4, 705 => 5, 706 => 6] as $id => $stateID) {
+    $addTask($id, $id - 630, 8, $stateID);
+}
+$addSession(71, [701, 702, 703, 704, 705, 706]);
+$ssh->forget();
+(new \FOG\Items\MulticastSession(71))->complete();
+$t->check(
+    'MulticastSession::complete() writes one task.completed and one log row for each received task',
+    [4, 1, 0, 1] === $ended(701) && [4, 1, 0, 1] === $ended(702)
+    && [4, 4] === [$logState(701), $logState(702)]
+);
+$t->check(
+    'and cancels the one that never started, with no task.completed row',
+    [5, 0, 1, 1] === $ended(703)
+);
+$t->check('and nothing for a task already Complete', [4, 0, 0, 0] === $ended(704));
+$t->check(
+    'and a Canceled or Failed task keeps its state',
+    [5, 0, 0, 0] === $ended(705) && [6, 0, 0, 0] === $ended(706)
+);
+$t->check(
+    'and removes the U-Boot files of the received tasks',
+    $ssh->deleted(71) && $ssh->deleted(72) && !$ssh->deleted(74)
+);
+$addSession(72, [701, 702]);
+(new \FOG\Items\MulticastSession(72))->complete();
+$t->check(
+    'a second completion adds no row',
+    [4, 1, 0, 1] === $ended(701) && [4, 1, 0, 1] === $ended(702)
+);
+$addTask(707, 77, 8, 3);
+$addSession(73, [707]);
+(new \FOG\Items\MulticastSession(73))->complete(true);
+$t->check(
+    'a session that awaits the checkout leaves the task, and announces nothing',
+    [3, 0, 0, 0] === $ended(707)
+);
+
+// Agent\Snapins::close() on the last snapin of a job.
+$closeLast = function ($taskID, $hostID) {
+    $SnapinTask = (new OutboxStubSnapinTask())
+        ->set('id', 700 + $hostID)
+        ->set('jobID', 700 + $hostID)
+        ->set('snapinID', 2)
+        ->set('stateID', 1);
+    $SnapinTask->snapin = (new \FOG\Items\Snapin())
+        ->set('id', 2)
+        ->set('name', 'probe')
+        ->set('file', 'probe.exe');
+    $Host = (new OutboxStubHost())->set('id', $hostID)->set('name', 'host' . $hostID);
+    $Task = new Task($taskID);
+    $Host->parts = [
+        'task' => $Task,
+        'snapinjob' => (new OutboxStubSnapinJob())
+            ->set('id', 700 + $hostID)
+            ->set('hostID', $hostID)
+            ->set('abortOnFail', 1)
+            ->set('stateID', 1)
+    ];
+    \FOG\Agent\Snapins::close($Host, $SnapinTask, 0, 'done');
+    return $Task;
+};
+$addTask(711, 78, 12, 3);
+$ClosedTask = $closeLast(711, 78);
+$t->check(
+    'a finished snapin job writes one task.completed and one log row of its task',
+    [4, 1, 0, 1] === $ended(711) && 4 === $logState(711)
+);
+$t->check(
+    'and the task object the listeners get reads Complete',
+    4 === (int)$ClosedTask->get('stateID')
+);
+$addTask(712, 79, 12, 4);
+$closeLast(712, 79);
+$t->check('and nothing for a task already Complete', [4, 0, 0, 0] === $ended(712));
+$addTask(713, 80, 1, 1);
+$closeLast(713, 80);
+$t->check('and nothing for a deploy', [1, 0, 0, 0] === $ended(713));
+
+// A refused UPDATE: the task does not move, so nothing announces it.
+$addTask(714, 81, 12, 3);
+$admin->exec(
+    "CREATE TRIGGER `$db`.`refuse714` BEFORE UPDATE ON `$db`.`tasks` FOR EACH ROW"
+    . ' BEGIN IF NEW.taskID = 714 THEN SIGNAL SQLSTATE \'45000\''
+    . " SET MESSAGE_TEXT = 'refused by the test'; END IF; END"
+);
+$closeLast(714, 81);
+$admin->exec("DROP TRIGGER `$db`.`refuse714`");
+$t->check('a failed write has no event and no log row', [3, 0, 0, 0] === $ended(714));
+
+// SnapinClient::json(): a legacy client checks in to a job with nothing left.
+$addTask(721, 82, 12, 1);
+$LegacyHost = (new OutboxStubHost())->set('id', 82)->set('name', 'host82');
+$LegacyHost->parts = [
+    'task' => new Task(721),
+    'snapinjob' => (new OutboxStubSnapinJob())
+        ->set('id', 782)
+        ->set('hostID', 82)
+        ->set('stateID', 1)
+];
+$savedHost = FogTestHarness::getStatic('FOGBase', 'Host');
+FogTestHarness::setStatic('FOGBase', 'Host', $LegacyHost);
+$client = (new \ReflectionClass(\FOG\Client\SnapinClient::class))->newInstanceWithoutConstructor();
+$t->check('a legacy client with nothing left is told so', ['error' => 'ns'] === $client->json());
+FogTestHarness::setStatic('FOGBase', 'Host', $savedHost);
+$t->check(
+    'and its snapin task writes one task.completed and one log row',
+    [4, 1, 0, 1] === $ended(721) && 4 === $logState(721)
+);
+
+/**
+ * A host that sends no Wake on LAN packet.
+ */
+class OutboxNoWakeHost extends \FOG\Items\Host
+{
+    public function wakeOnLAN()
+    {
+        return $this;
+    }
+}
+// Host::createImagePackage() with a Wake Up task: Complete when it is sent.
+$pdo->exec(
+    'INSERT INTO taskTypes (ttID, ttName, ttType, ttIsAccess) VALUES'
+    . " (14, 'Wake Up', 'wol', 'both')"
+);
+$addTask(731, 83, 12, 1);
+(new OutboxNoWakeHost(83))->createImagePackage(
+    // The members the tasktype getter gives a Wake Up task.
+    (object)[
+        'id' => 14,
+        'name' => 'Wake Up',
+        'isImagingTask' => false,
+        'isCapture' => false,
+        'isDeploy' => false,
+        'isMulticast' => false,
+        'isSnapinTask' => false,
+        'isSnapinTasking' => false,
+        'initIDs' => []
+    ],
+    'Wake',
+    false,
+    false,
+    false,
+    false,
+    'tester'
+);
+$wakeID = (int)$one('SELECT MAX(taskID) FROM tasks WHERE taskHostID = 83');
+$t->check(
+    "and the host's queued snapin task is left alone",
+    $wakeID > 731 && [1, 0, 0, 0] === $ended(731)
+);
+$t->check(
+    'a Wake Up task writes one task.completed and one log row',
+    $wakeID > 0 && [4, 1, 0, 1] === $ended($wakeID) && 4 === $logState($wakeID)
+);
 
 // ---------------------------------------------- retract, for an undone capture
 

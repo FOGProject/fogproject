@@ -359,19 +359,28 @@ if (preg_match(
     $bulkBody = $m[0];
 }
 
-// The write itself is cancelTaskRows() (#3406). It enumerates the live ids
-// among the ones cancel() was given.
+// The write itself is _endTaskRows(), which cancelTaskRows() (#3406) and
+// completeTaskRows() (#3409) share. It enumerates the live ids among the ones
+// it was given.
 $rowsBody = '';
 if (preg_match(
-    '#public function cancelTaskRows\(.*?\n    \}\n#s',
+    '#private function _endTaskRows\(.*?\n    \}\n#s',
     $manager,
     $m
 )) {
     $rowsBody = $m[0];
 }
+$t->check(
+    'cancelTaskRows() hands its tasks to _endTaskRows() as Canceled',
+    1 === preg_match(
+        '#public function cancelTaskRows\(\$taskIDs\)\s*\{\s*\$this->_endTaskRows\(\s*'
+        . '\$taskIDs,\s*\(int\)self::getCancelledState\(\),\s*Outbox::TASK_CANCELED\s*\);\s*\}#',
+        $manager
+    )
+);
 
 if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
-    && $t->check('TaskManager::cancelTaskRows() is found', '' !== $rowsBody)
+    && $t->check('TaskManager::_endTaskRows() is found', '' !== $rowsBody)
 ) {
     $t->check(
         'the cancel records the state',
@@ -390,7 +399,7 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
     // The ids of the tasks being canceled have to be read while the WHERE
     // still matches them. Positions, because this is the whole correctness
     // argument: select -> update -> recordStates, in that order, all in
-    // cancelTaskRows(). The select is plain SQL, so no site scope drops a
+    // _endTaskRows(). The select is plain SQL, so no site scope drops a
     // hostless task.
     //
     // Anchored on the ids reaching recordStates() rather than on a variable

@@ -397,6 +397,14 @@ Each item has a provisional call. A later ADR or the 2.0 design may change it.
 - **Does `task.completed` fire once per snapin or once per job?** Provisional:
   `snapin.completed` fires once per snapin task, and `task.completed` does not
   fire for a snapin job. This matches the two existing internal names.
+  **Amended 2026-12-22 (#3409):** `task.completed` fires once for the task that
+  carries a snapin job (All Snapins, Single Snapin), when its last snapin ends.
+  It does not fire for each snapin, or for a job that a deploy task carries.
+  The completions outside `TaskQueue::checkout()` go through
+  `TaskManager::completeTaskRows()`: a snapin job that ends, a multicast session
+  that the server completes, and a Wake Up task. A client that writes `stateID`
+  through the REST API edits a record, and fires no event. `snapin.completed` is
+  still not sent in 1.x.
 - **Does a plugin plan to ship the 1.x webhook?** Provisional: not in this
   workstream. If a plugin author asks, the four fire points are enough to
   build it.

@@ -888,14 +888,14 @@ class Snapins extends FOGBase
             // (a deploy) is not this job's to complete; see queue().
             $Task = $Host->get('task');
             if ($Task->isSnapinTasking()) {
+                // An ended task owes its event and log row. The set() is
+                // for the listeners below; the row is already written.
                 if ($abortedOnFailure) {
-                    // A canceled task owes its event and log row. The set()
-                    // is for the listeners below; the row is already written.
                     (new TaskManager())->cancelTaskRows($Task->get('id'));
-                    $Task->set('stateID', $stateID);
                 } else {
-                    $Task->set('stateID', $stateID)->save();
+                    (new TaskManager())->completeTaskRows($Task->get('id'));
                 }
+                $Task->set('stateID', $stateID);
             }
             $SnapinJob->set('stateID', $stateID)->save();
             self::$EventManager->notify(

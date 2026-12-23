@@ -237,21 +237,57 @@ class TaskManager extends FOGManagerController
      */
     public function cancelTaskRows($taskIDs)
     {
+        $this->_endTaskRows(
+            $taskIDs,
+            (int)self::getCancelledState(),
+            Outbox::TASK_CANCELED
+        );
+    }
+    /**
+     * Completes the task rows themselves, with what a completed task owes.
+     *
+     * The same as cancelTaskRows(), with the Complete state and one
+     * task.completed event row per task (#3409). For a task that ends
+     * without its own checkout: TaskQueue::checkout() writes its own.
+     *
+     * @param array $taskIDs The tasks to complete.
+     *
+     * @return void
+     */
+    public function completeTaskRows($taskIDs)
+    {
+        $this->_endTaskRows(
+            $taskIDs,
+            (int)self::getCompleteState(),
+            Outbox::TASK_COMPLETED
+        );
+    }
+    /**
+     * Moves the live tasks among $taskIDs to an end state, for
+     * cancelTaskRows() and completeTaskRows().
+     *
+     * @param array  $taskIDs The tasks to end.
+     * @param int    $stateID The state they move to.
+     * @param string $wire    The Outbox wire name of that move.
+     *
+     * @return void
+     */
+    private function _endTaskRows($taskIDs, $stateID, $wire)
+    {
         $taskIDs = self::positiveIntIds($taskIDs);
         // An empty id list is never passed to a filter.
         if (count($taskIDs) < 1) {
             return;
         }
-        $canceled = self::getCancelledState();
         $notComplete = self::fastmerge(
             (array)self::getQueuedStates(),
             (array)self::getProgressState()
         );
         // Enumerated BEFORE the update, because the update selects on the
-        // states being canceled out of and matches nothing once they are
+        // states being moved out of and matches nothing once they are
         // gone. Plain SQL, not Route::getIds(): that adds the caller's site
         // scope, which never matches a hostless task, and a session cancel
-        // must reach that one too. Who may cancel is the caller's check.
+        // must reach that one too. Who may do this is the caller's check.
         $rows = self::$DB->query(
             'SELECT `taskID`, `taskHostID` FROM `tasks`'
             . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
@@ -269,30 +305,30 @@ class TaskManager extends FOGManagerController
             'id' => $taskIDs,
             'stateID' => $notComplete
         ];
-        // One transaction with one task.canceled event row per task moved
-        // (ADR 0051 section 6), as Task::cancel() writes for one task.
+        // One transaction with one event row per task moved (ADR 0051
+        // section 6), as Task::cancel() writes for one task.
         $updated = Outbox::transitionMany(
             $taskIDs,
-            Outbox::TASK_CANCELED,
-            function () use ($findWhere, $canceled) {
+            $wire,
+            function () use ($findWhere, $stateID) {
                 return $this->update(
                     $findWhere,
                     '',
                     [
-                        'stateID' => $canceled,
+                        'stateID' => $stateID,
                         'stateChangedTime' => self::niceDate()->format(
                             'Y-m-d H:i:s'
                         )
                     ]
                 );
             },
-            (int)$canceled
+            $stateID
         );
         if (!$updated) {
             return;
         }
         // Read back from `tasks` after the update, so each row records the
-        // state the task is now in rather than the one it was canceled out
+        // state the task is now in rather than the one it was moved out
         // of -- and in one SELECT plus one batched INSERT, because a cancel
         // can span a whole group and rebuilding a Task per id to write its
         // row cost five queries apiece.

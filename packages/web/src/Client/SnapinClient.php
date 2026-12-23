@@ -21,6 +21,7 @@ use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\SnapinTaskManager;
+use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 
 /**
@@ -142,7 +143,10 @@ class SnapinClient extends FOGClient
         );
         if ($STaskCount < 1) {
             if ($Task->isValid()) {
-                $Task->set('stateID', self::getCompleteState())->save();
+                // The row, with its event and log row (#3409). The set() is
+                // for the listeners below.
+                (new TaskManager())->completeTaskRows($Task->get('id'));
+                $Task->set('stateID', self::getCompleteState());
             }
             $SnapinJob->set('stateID', self::getCompleteState())->save();
             self::$EventManager->notify(

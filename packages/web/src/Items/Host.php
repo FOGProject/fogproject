@@ -2341,9 +2341,9 @@ class Host extends FOGController
                 $this->wakeOnLAN();
             }
             if ($TaskType->id == 14) {
-                $Task
-                    ->set('stateID', self::getCompleteState())
-                    ->save();
+                // The row, with its event and log row (#3409).
+                (new TaskManager())->completeTaskRows($Task->get('id'));
+                $Task->set('stateID', self::getCompleteState());
                 // The host still holds its own live task, not the log row.
                 if ($liveTask) {
                     $this->set('task', $liveTask);
