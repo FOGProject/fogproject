@@ -185,8 +185,10 @@ class FileDeleter extends FOGService
     /**
      * Deletes the copies that captures kept beside a deleted image folder on
      * a node (#3494). The folder that holds the image is listed, and only a
-     * name that Image::keptName() knows goes. A folder that an image has as
-     * its own path stays.
+     * name that Image::keptName() knows goes. The queue row has no image ID,
+     * so the ID in the name decides: a copy of an image that is still there
+     * stays, whatever path it has now. So does a folder that an image has as
+     * its own path.
      *
      * @param object $filedelete  the queue row
      * @param object $StorageNode the node; the session to it is open

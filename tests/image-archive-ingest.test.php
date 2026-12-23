@@ -1834,6 +1834,8 @@ eval(
     . \FogTestHarness::liftMethod($queueSrc, '_keptCopies') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_isImageFolder') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_byAge') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_asideName') . "\n"
+    . \FogTestHarness::liftMethod($queueSrc, '_nameFits') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_parkCopy') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_dropCopy') . "\n"
     . \FogTestHarness::liftMethod($queueSrc, '_settleCopies') . "\n"
@@ -1849,14 +1851,14 @@ eval(
  * Captures $files over an image on node $nodeID; its replaced copy is
  * generation $gen. Returns the outcomes the run recorded.
  */
-function aivCapture(string $root, int $nodeID, int $imageID, int $gen, int $keep, array $files): array
+function aivCapture(string $root, int $nodeID, int $imageID, int $gen, int $keep, array $files, string $path = ''): array
 {
     \FOGTestHandoff\Audit::$outcomes = [];
     putFiles($root . '/dev/aabbccddeeff', $files);
     $q = new \FOGTestHandoff\Q();
     $q->Task = new \FOGTestHandoff\Task();
     $q->Image = new \FOGTestHandoff\Row(
-        ['id' => $imageID, 'generation' => $gen, 'path' => 'img' . $imageID, 'format' => 0, 'archiveKeep' => $keep]
+        ['id' => $imageID, 'generation' => $gen, 'path' => $path ?: 'img' . $imageID, 'format' => 0, 'archiveKeep' => $keep]
     );
     $q->StorageNode = new \FOGTestHandoff\Row(
         ['id' => $nodeID, 'ftppath' => $root, 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.3', 'serveHttps' => 0]
@@ -2042,11 +2044,11 @@ $first = aivCapture($retry, 94, 94, 1, 5, $whole(2));
 $second = aivCapture($retry, 94, 94, 2, 5, $whole(3));
 $t->check(
     'the archive refuses two captures in a row: both copies are whole beside the image, and each PARTIAL names the newest',
-    'copy 1' === @file_get_contents($retry . '/img94.movetmp.gen1/d1p1.img')
-        && 'copy 2' === @file_get_contents($retry . '/img94.movetmp.gen2/d1p1.img')
+    'copy 1' === @file_get_contents($retry . '/img94.movetmp.img94.gen1/d1p1.img')
+        && 'copy 2' === @file_get_contents($retry . '/img94.movetmp.img94.gen2/d1p1.img')
         && 'copy 3' === file_get_contents($retry . '/img94/d1p1.img') && [] === aivStates($pdo, 94)
-        && false !== strpos($first[0][1] ?? '', $retry . '/img94.movetmp.gen1: ')
-        && false !== strpos($second[0][1] ?? '', $retry . '/img94.movetmp.gen2: ')
+        && false !== strpos($first[0][1] ?? '', $retry . '/img94.movetmp.img94.gen1: ')
+        && false !== strpos($second[0][1] ?? '', $retry . '/img94.movetmp.img94.gen2: ')
 );
 file_put_contents($retry . '/.chunks/fog-aivA/owner', $ours);
 $third = aivCapture($retry, 94, 94, 3, 5, $whole(4));
@@ -2061,6 +2063,37 @@ $t->check(
         && [] === glob($retry . '/img94.movetmp*') && rebuildsWhole($retry, 94, 1, $whole(1))
         && rebuildsWhole($retry, 94, 2, $whole(2)) && rebuildsWhole($retry, 94, 3, $whole(3))
 );
+
+// ---------------------------------------------------------------------------
+// Image 96 leaves its path, with a copy that the archive refused beside it,
+// and image 97 takes that path (#3494). The copy is still that of image 96.
+// ---------------------------------------------------------------------------
+$reuse = $work . '/reuse';
+mkdir($reuse);
+putFiles($reuse . '/shared', $whole(1));
+putFiles($reuse . '/.chunks/fog-aivA', ['owner' => "aivA other-machine other-host\n"]);
+aivCapture($reuse, 96, 96, 1, 5, $whole(2), 'shared');
+$held = function () use ($reuse): array {
+    $out = [];
+    foreach (glob($reuse . '/shared.movetmp*') as $dir) {
+        $out[] = (string)@file_get_contents($dir . '/d1p1.img');
+    }
+    return $out;
+};
+$before = $held();
+file_put_contents($reuse . '/.chunks/fog-aivA/owner', $ours);
+aivCapture($reuse, 96, 97, 2, 1, $whole(3), 'shared');
+aivCapture($reuse, 96, 97, 3, 1, $whole(4), 'shared');
+$t->check(
+    'a new image at the path of another one: the copy of the other one is not archived as its own',
+    ['copy 1'] === $before && ['copy 1'] === $held() && [2 => 'pending', 3 => 'pending'] === aivStates($pdo, 97)
+        && [] === aivStates($pdo, 96)
+);
+file_put_contents($reuse . '/.chunks/fog-aivA/owner', "aivA other-machine other-host\n");
+aivCapture($reuse, 96, 97, 4, 1, $whole(5), 'shared');
+aivCapture($reuse, 96, 97, 5, 1, $whole(6), 'shared');
+$t->check('...and its keep number does not delete that copy', ['copy 1', 'copy 5'] === $held());
+$pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 97');
 
 // ---------------------------------------------------------------------------
 // A copy that cannot be read whole is never recorded as archived (#3494).
@@ -2202,9 +2235,27 @@ $t->check(
 );
 // The copy was archived, the folder is gone, and the row was marked broken.
 $pdo->prepare("UPDATE `imageArchive` SET `iaState` = 'broken', `iaPendingPath` = ? WHERE `iaImageID` = 93")->execute([$bootRel]);
+\FOGTestArchive\Svc::$log = [];
 aivCycle(new \FOGTestArchive\Svc());
-$t->check('a broken row whose .done is there: archived', [1 => 'archived'] === aivStates($pdo, 93));
-$pdo->exec("UPDATE `imageArchive` SET `iaState` = 'broken' WHERE `iaImageID` = 93");
+$t->check(
+    'a broken row whose .done is there: archived, and the log says that, not that a waiting copy is back',
+    [1 => 'archived'] === aivStates($pdo, 93)
+        && 1 === count(preg_grep('/Generation 1 of image ID 93 on .* was archived after all: its history entry is pending again/', \FOGTestArchive\Svc::$log))
+        && [] === preg_grep('/waiting copy of generation 1 of image ID 93/', \FOGTestArchive\Svc::$log)
+);
+$pdo->prepare("UPDATE `imageArchive` SET `iaState` = 'broken', `iaPendingPath` = ? WHERE `iaImageID` = 93")->execute([$bootRel]);
+\FOGTestArchive\Svc::$nodeInstall = true;
+\FOGTestArchive\Svc::$log = [];
+$svc = new \FOGTestArchive\Svc();
+aivCycle($svc);
+aivCycle($svc);
+\FOGTestArchive\Svc::$nodeInstall = false;
+$t->check(
+    '...on a storage node install: the row stays, and one line names it',
+    [1 => 'broken'] === aivStates($pdo, 93)
+        && 1 === count(preg_grep('/Copy archived, but its history entry is marked broken: .*img93/', \FOGTestArchive\Svc::$log))
+);
+$pdo->exec("UPDATE `imageArchive` SET `iaState` = 'broken', `iaPendingPath` = '' WHERE `iaImageID` = 93");
 aivCycle(new \FOGTestArchive\Svc());
 $t->check('a generation that a restore marked broken stays broken', [1 => 'broken'] === aivStates($pdo, 93));
 

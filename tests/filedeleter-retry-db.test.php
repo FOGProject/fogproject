@@ -294,11 +294,13 @@ $ssh->dropped = [];
 // else that is in that folder (#3494).
 fdrSeed($pdo);
 $copies = [
-    'img1.movetmp', 'img1.movetmp.drop', 'img1.movetmp.gen0', 'img1.movetmp.gen12', 'img1.movetmp.gen12.2', 'img1.movetmp.gen3.drop'
+    'img1.movetmp', 'img1.movetmp.drop', 'img1.movetmp.img5.gen0', 'img1.movetmp.img5.gen12', 'img1.movetmp.img5.gen12.2',
+    'img1.movetmp.img5.gen3.drop'
 ];
 $others = [
-    'img1', 'img10', 'img10.movetmp.gen1', 'ximg1.movetmp.gen1', 'img1.movetmp.gen', 'img1.movetmp.gen1x', 'img1.movetmp.gen1.2.3',
-    'img1.movetmp.old', 'img1.movetmp.general', 'img1.movetmpgen1', 'img1.bak', "img1.movetmp.gen1\n"
+    'img1', 'img10', 'img10.movetmp.img5.gen1', 'ximg1.movetmp.img5.gen1', 'img1.movetmp.img5.gen', 'img1.movetmp.img5.gen1x',
+    'img1.movetmp.img5.gen1.2.3', 'img1.movetmp.old', 'img1.movetmp.gen1', 'img1.movetmp.img5', 'img1.movetmpimg5.gen1', 'img1.bak',
+    "img1.movetmp.img5.gen1\n"
 ];
 $ssh->names = ['10.9.0.1' => array_merge($others, $copies)];
 fdrRun($ssh, $log);
@@ -312,23 +314,35 @@ $t->check('(i) exactly the copies of the image are deleted with it (' . json_enc
 // An image has the name of a copy as its own path.
 fdrSeed($pdo);
 $pdo->exec("SET SESSION sql_mode = ''");
-$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (8, 'odd', 'img1.movetmp.gen0')");
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (8, 'odd', 'img1.movetmp.img5.gen0')");
 $pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (8, 1, 1)');
-$ssh->names = ['10.9.0.1' => ['img1.movetmp.gen0', 'img1.movetmp.gen1']];
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.img5.gen0', 'img1.movetmp.img5.gen1']];
 $text = fdrRun($ssh, $log);
 $t->check(
     '(i) the folder of an image with such a path stays, and the log names it',
-    in_array('10.9.0.1 /images/img1.movetmp.gen1', $ssh->deleted, true)
-        && !in_array('10.9.0.1 /images/img1.movetmp.gen0', $ssh->deleted, true)
-        && false !== strpos($text, 'img1.movetmp.gen0 on n1: image odd (id 8) still uses it.')
+    in_array('10.9.0.1 /images/img1.movetmp.img5.gen1', $ssh->deleted, true)
+        && !in_array('10.9.0.1 /images/img1.movetmp.img5.gen0', $ssh->deleted, true)
+        && false !== strpos($text, 'img1.movetmp.img5.gen0 on n1: image odd (id 8) still uses it.')
 );
 $pdo->exec('DELETE FROM `images` WHERE `imageID` = 8');
 // The image folder is gone already, and its copies are not.
 fdrSeed($pdo);
 $ssh->absent = ['10.9.0.1'];
 fdrRun($ssh, $log);
-$t->check('(i) the image folder is gone: its copies still go', in_array('10.9.0.1 /images/img1.movetmp.gen1', $ssh->deleted, true));
+$t->check('(i) the image folder is gone: its copies still go', in_array('10.9.0.1 /images/img1.movetmp.img5.gen1', $ssh->deleted, true));
 $ssh->absent = [];
+// Image 9 had this path before and has another one now: the image that took
+// the path is deleted, and the copies of image 9 stay.
+fdrSeed($pdo);
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (9, 'moved', 'elsewhere')");
+$ssh->names = ['10.9.0.1' => ['img1.movetmp.img9.gen1', 'img1.movetmp.img9.gen2.drop', 'img1.movetmp.img5.gen1']];
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(i) the copies of an image that has another path now stay, the deleted one\'s go, and the row is done',
+    ['10.9.0.1 /images/img1', '10.9.0.1 /images/img1.movetmp.img5.gen1'] === array_values(preg_grep('/^10\.9\.0\.1 /', $ssh->deleted))
+        && false !== strpos($text, 'img1.movetmp.img9.gen1 on n1: image moved (id 9) still uses it.') && '4' === fdrState($pdo)
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 9');
 // The folder cannot be listed: that is no answer.
 fdrSeed($pdo);
 $ssh->noList = ['10.9.0.1'];

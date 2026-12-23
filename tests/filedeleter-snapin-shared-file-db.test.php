@@ -273,7 +273,7 @@ foreach (['win10', 'win11x', 'office/win11'] as $path) {
 
 // (i) the copy a capture kept beside an image (#3494): it goes with a deleted
 // image, and stays when an image on the node has that path (a new one, say).
-foreach (['win11.movetmp', 'win11.movetmp.gen3', 'win11.movetmp.gen3.2.drop'] as $kept) {
+foreach (['win11.movetmp', 'win11.movetmp.drop'] as $kept) {
     foreach (['win11' => ["10.9.0.1 /images/$kept"], 'win10' => ["10.9.0.1 /images/$kept", "10.9.0.2 /images/$kept"]] as $path => $want) {
         fdSeedImage($pdo, $path);
         $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathName` = '$kept'");

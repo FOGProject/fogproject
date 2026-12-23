@@ -865,10 +865,13 @@ class TaskQueue extends TaskingElement
         return $taken ? $own : $own - 1;
     }
     /**
-     * The copies that earlier captures kept beside the image (#3494), the
-     * oldest first. The folder of another image is never one. Neither is a
-     * copy with a higher generation than the image's own: an image that had
-     * this path before left it, and its files go with a delete of the image.
+     * The copies that earlier captures of this image kept beside it (#3494),
+     * the oldest first. The folder of another image is never one, and neither
+     * is a copy with the ID of another image. A copy with a higher generation
+     * than the image's own is left alone: the database is older than it.
+     *
+     * Copies at a path the image had before are not looked for. A change of
+     * the path moves no files, so they stay there, as the image folder does.
      *
      * @param bool $dropped true for those that a delete began on instead
      *
@@ -893,6 +896,8 @@ class TaskQueue extends TaskingElement
             $copy = \FOG\Items\Image::keptName((string)$name, substr($rel, strlen($parent)));
             if (null === $copy || $copy['drop'] !== $dropped
                 || (!$dropped && $copy['generation'] < 0)
+                // Only the running landing and its delete have no ID.
+                || ($copy['image'] > 0 && $copy['image'] !== (int)$this->Image->get('id'))
                 || $copy['generation'] > (int)$this->Image->get('generation')
                 || $this->_isImageFolder($parent . $name)
             ) {
@@ -939,8 +944,38 @@ class TaskQueue extends TaskingElement
         return [$a['generation'], $a['number']] <=> [$b['generation'], $b['number']];
     }
     /**
+     * The name of its own that a replaced copy of this image gets (#3494).
+     *
+     * @param string $dest       The image folder.
+     * @param int    $generation The generation of the copy.
+     *
+     * @return string
+     */
+    private function _asideName($dest, $generation)
+    {
+        return sprintf(
+            '%s%s.img%d.gen%d',
+            $dest,
+            \FOG\Items\Image::ASIDE,
+            (int)$this->Image->get('id'),
+            (int)$generation
+        );
+    }
+    /**
+     * Whether a file system takes the last name in a path. Image::save()
+     * leaves room for each name here, but an older image path can be longer.
+     *
+     * @param string $path The path.
+     *
+     * @return bool
+     */
+    private static function _nameFits($path)
+    {
+        return strlen(substr($path, (int)strrpos($path, '/') + 1)) <= \FOG\Items\Image::FOLDER_BYTES;
+    }
+    /**
      * Gives a replaced copy a name of its own beside the image (#3494):
-     * <image>.movetmp.gen<G>, or the first free .gen<G>.<n>. It never writes
+     * _asideName(), or that name with the first free .<n>. It never writes
      * over a name that is there.
      *
      * @param string $from       Where the copy is.
@@ -951,7 +986,7 @@ class TaskQueue extends TaskingElement
      */
     private function _parkCopy($from, $dest, $generation)
     {
-        $name = $dest . \FOG\Items\Image::ASIDE . '.gen' . (int)$generation;
+        $name = $this->_asideName($dest, $generation);
         for ($n = 1; $n < 1000; $n++) {
             $to = 1 === $n ? $name : $name . '.' . $n;
             if (false === @self::$FOGSSH->sftp_lstat($to)) {
@@ -962,7 +997,8 @@ class TaskQueue extends TaskingElement
     }
     /**
      * Deletes a replaced copy (#3494). It gets another name first, so what is
-     * at the name of a copy is always whole: a delete can stop part way.
+     * at the name of a copy is always whole: a delete can stop part way. When
+     * that name is too long it is deleted where it is.
      *
      * @param string $path The copy.
      *
@@ -971,6 +1007,9 @@ class TaskQueue extends TaskingElement
     private function _dropCopy($path)
     {
         $drop = $path . \FOG\Util\ImageArchiveStore::DROP;
+        if (!self::_nameFits($drop)) {
+            return self::$FOGSSH->delete($path) ? '' : $path;
+        }
         // What a delete before this one left at that name.
         self::$FOGSSH->delete($drop);
         if (!self::$FOGSSH->isGone($path) && !self::$FOGSSH->sftp_rename($path, $drop)) {
@@ -993,8 +1032,9 @@ class TaskQueue extends TaskingElement
      * each later capture tries it again, the oldest first. Only the keep
      * number deletes one (_trimCopies()).
      *
-     * With the keep number 0 the previous copy is deleted. Copies that were
-     * kept while the history was on are left alone.
+     * With the keep number 0 the previous copy and the one that was at
+     * Image::ASIDE are deleted. Copies that were kept while the history was on
+     * are left alone.
      *
      * @param string $dest   The image folder.
      * @param string $parked Where a copy went that was at Image::ASIDE when
@@ -1046,10 +1086,16 @@ class TaskQueue extends TaskingElement
                 if ('' === $error) {
                     continue;
                 }
-                $why = $why ?: sprintf('%s: %s', $now, $error);
-                if ($now === $copy['path']) {
-                    $stay[] = $copy;
+                if ($now !== $copy['path']) {
+                    $texts[] = sprintf(
+                        'Image captured; an older copy was not archived and is in the pending folder at %s: %s',
+                        $now,
+                        $error
+                    );
+                    continue;
                 }
+                $why = $why ?: sprintf('%s: %s', $now, $error);
+                $stay[] = $copy;
             }
             if ('' !== $why) {
                 $texts[] = 'Image captured; older kept copies were not archived. FOG tries again at the next capture. The first is at ' . $why;
@@ -1057,17 +1103,15 @@ class TaskQueue extends TaskingElement
             $generation = (int)$this->Image->get('generation');
             list($now, $error) = $this->_archiveCopy($previous, $generation);
             if ('' !== $error) {
+                $text = 'Image captured; the previous copy was not archived and is in the pending folder at %s: %s';
                 if ($now === $previous) {
                     $now = $this->_parkCopy($previous, $dest, $generation) ?: $previous;
+                    $text = 'Image captured; the previous copy was not archived and is kept at %s: %s. FOG tries again at the next capture';
                 }
                 // First: the audit row cuts a long text.
                 array_unshift(
                     $texts,
-                    sprintf(
-                        'Image captured; the previous copy was not archived and is kept at %s: %s. FOG tries again at the next capture',
-                        $now,
-                        $error
-                    )
+                    sprintf($text, $now, $error)
                 );
             }
             // An empty previous copy is gone and does not count.
@@ -1156,7 +1200,7 @@ class TaskQueue extends TaskingElement
         ) {
             $error = 'the pending folder could not be created';
         } elseif (!self::$FOGSSH->sftp_rename($from, $pendingAbs)) {
-            $error = 'the previous copy could not be moved';
+            $error = 'the copy could not be moved';
         } else {
             // Looked at again after the move: another machine can claim
             // a free folder between the first look and the move.
@@ -1202,9 +1246,13 @@ class TaskQueue extends TaskingElement
      *
      * The copies that wait for the service and those kept beside the image
      * count together, so a copy the archive could not take never lowers the
-     * number. A waiting one is deleted only while no machine has claimed the
-     * archive folder: nothing ingests it there, so a service that never runs
-     * would fill the disk. In a claimed folder the service may be reading it.
+     * number. The archived copies are not in this count: the service trims
+     * those to the same number by itself, so for a time an image can have
+     * more copies than the number, never fewer.
+     *
+     * A waiting one is deleted only while no machine has claimed the archive
+     * folder: nothing ingests it there, so a service that never runs would
+     * fill the disk. In a claimed folder the service may be reading it.
      *
      * @param array $stay What _keptCopies() gave and is still there.
      * @param int   $keep How many copies stay, without the one that this
@@ -1239,9 +1287,9 @@ class TaskQueue extends TaskingElement
             $row['path'] = $ftppath . '/' . $row['pendingPath'];
             // The row of a copy that is gone counts for nothing. A delete
             // that did not end left the rest at the other name.
-            if ($row['broken'] && self::$FOGSSH->isGone($row['path'])) {
+            if (self::$FOGSSH->isGone($row['path'])) {
                 $drop = $row['path'] . \FOG\Util\ImageArchiveStore::DROP;
-                if (!self::$FOGSSH->isGone($drop) && $free() && self::$FOGSSH->delete($drop)) {
+                if ($row['broken'] && !self::$FOGSSH->isGone($drop) && $free() && self::$FOGSSH->delete($drop)) {
                     $archives->dropBroken($row['id']);
                 }
                 continue;
@@ -1270,6 +1318,11 @@ class TaskQueue extends TaskingElement
             if (!$free()) {
                 $archives->putBack($copy['id']);
                 continue;
+            }
+            if (!self::_nameFits($copy['path'] . \FOG\Util\ImageArchiveStore::DROP)) {
+                // Deleted where it is, so the row goes first: the service must
+                // not take what a stopped delete left for a whole copy.
+                $archives->dropBroken($copy['id']);
             }
             $left = $this->_dropCopy($copy['path']);
             if ('' !== $left) {
@@ -1407,6 +1460,7 @@ class TaskQueue extends TaskingElement
         // landed capture replaced.
         $backup = $dest . \FOG\Items\Image::ASIDE;
         $parked = '';
+        $deleted = [];
         $notAside = sprintf(
             '%s: %s',
             _('Unable to move the existing image aside'),
@@ -1433,7 +1487,24 @@ class TaskQueue extends TaskingElement
         $moved = $hasDestination || $hasBackup;
         $keep = $moved ? \FOG\Util\ImageGenerations::keepFor($this->Image) : 0;
         if ($hasDestination) {
-            if ($hasBackup) {
+            $generation = $hasBackup ? $this->_asideGeneration() : 0;
+            if ($hasBackup && !self::_nameFits($this->_asideName($dest, $generation))) {
+                // An old image path with a very long name: there is no room
+                // for a second copy. The archive gets one more try, else the
+                // copy goes now. The capture that replaced it has landed.
+                $now = $keep > 0 ? $this->_archiveCopy($backup, $generation)[0] : $backup;
+                $left = $now === $backup ? $this->_dropCopy($backup) : '';
+                if ('' !== $left) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception(
+                        sprintf('%s: %s', _('Unable to delete an older kept copy of the image'), $left)
+                    );
+                }
+                if ($now === $backup && $keep > 0) {
+                    $deleted[] = 'Image captured; an older copy was deleted, because the folder name of the image is too long to keep more than one beside it: '
+                        . $dest;
+                }
+            } elseif ($hasBackup) {
                 // With the history off that copy goes when this one has
                 // landed. When the delete of the one before it cannot end,
                 // stop here: else each capture would leave one more.
@@ -1448,7 +1519,7 @@ class TaskQueue extends TaskingElement
                         )
                     );
                 }
-                $parked = $this->_parkCopy($backup, $dest, $this->_asideGeneration());
+                $parked = $this->_parkCopy($backup, $dest, $generation);
                 if ('' === $parked) {
                     self::$FOGSSH->disconnect();
                     throw new \Exception($notAside);
@@ -1481,7 +1552,7 @@ class TaskQueue extends TaskingElement
         // $partial collects what this move could not finish. The audit row
         // keeps only the first text and cuts a long one, so they go in one
         // text below, the one with the previous copy's path first (#3494).
-        $partial = [];
+        $partial = $deleted;
         if ($staged) {
             foreach ((array)self::$FOGSSH->listDir($dest) as $entry) {
                 if ($isPart($entry)

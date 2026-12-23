@@ -1557,19 +1557,21 @@ class ImageVerify extends FOGService
                 continue;
             }
             if (static::isStorageNodeInstall()) {
-                if ($there) {
-                    $this->_archiveLogKept(
-                        $ftppath,
-                        $row['pendingPath'],
-                        _('Waiting copy kept, its history entry is marked broken: %s')
-                    );
-                }
+                $this->_archiveLogKept(
+                    $ftppath,
+                    $row['pendingPath'],
+                    $there
+                        ? _('Waiting copy kept, its history entry is marked broken: %s')
+                        : _('Copy archived, but its history entry is marked broken: %s')
+                );
             } elseif ($archives->putBack($row['id'])) {
                 self::outall(
                     sprintf(
                         ' * %s',
                         sprintf(
-                            _('The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again'),
+                            $there
+                                ? _('The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again')
+                                : _('Generation %1$d of image ID %2$d on %3$s was archived after all: its history entry is pending again'),
                             $row['generation'],
                             $row['imageID'],
                             $label

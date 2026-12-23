@@ -51,6 +51,10 @@ class Image extends FOGController
      */
     const ASIDE = '.movetmp';
     /**
+     * The most bytes a file system takes for the name of one folder.
+     */
+    const FOLDER_BYTES = 255;
+    /**
      * The image table
      *
      * @var string
@@ -413,6 +417,19 @@ class Image extends FOGController
                     );
                 }
             }
+            // The longest name of such a copy must fit in the same folder.
+            $room = self::FOLDER_BYTES
+                - strlen(self::ASIDE . '.img2147483647.gen4294967295.999' . ImageArchiveStore::DROP);
+            if (strlen(substr((string)strrchr('/' . trim($path, '/'), '/'), 1)) > $room) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image.'),
+                        $path,
+                        $room
+                    ),
+                    400
+                );
+            }
             $why = SyncPathRules::overlapReason(
                 $path,
                 SyncPath::itemEntries(SyncPath::others())
@@ -592,8 +609,10 @@ class Image extends FOGController
      * FOGFileDeleter asks this before it deletes an image folder on a node.
      * StorageNode::itemsAt() says which images count: disabled ones and those
      * of any site do. Letter case does not matter: see plainPath().
-     * The copies a capture kept beside an image (keptName()) are that
-     * image's too: a new image can have the path of a deleted one (#3494).
+     * The copies a capture kept beside an image (keptName()) are used too
+     * (#3494). The ID in the name says whose copy it is: that image uses it
+     * for as long as it is there, whatever its path is now. A name with no ID
+     * goes by the path.
      *
      * @param string $folder  the folder the delete would remove
      * @param int    $groupId the node's group
@@ -615,9 +634,18 @@ class Image extends FOGController
         bool $kept = true
     ): ?array {
         $folder = StorageNode::plainPath($folder);
+        $copy = $kept ? self::keptName($folder, (string)substr($folder, 0, (int)strripos($folder, self::ASIDE))) : null;
+        if ($copy && $copy['image'] > 0) {
+            $owner = self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
+            $owner->execute([$copy['image']]);
+            $name = $owner->fetchColumn();
+            if (false !== $name) {
+                return ['id' => $copy['image'], 'name' => (string)$name];
+            }
+        }
         foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
             if (0 === strpos($row['path'] . '/', $folder . '/')
-                || ($kept && null !== self::keptName($folder, $row['path']))
+                || ($copy && $copy['image'] < 1 && null !== self::keptName($folder, $row['path']))
             ) {
                 return ['id' => $row['id'], 'name' => $row['name']];
             }
@@ -628,23 +656,29 @@ class Image extends FOGController
      * Reads the name of a copy that a capture kept beside an image (#3494):
      *
      * - <image>.movetmp: the replaced copy while the new one lands.
-     * - <image>.movetmp.gen<G>, or .gen<G>.<n> when that name was taken: the
-     *   copy of generation G, which the archive could not take.
+     * - <image>.movetmp.img<ID>.gen<G>, or .gen<G>.<n> when that name was
+     *   taken: the copy of generation G of the image with that ID, which the
+     *   archive could not take. The ID stays right when the image gets
+     *   another path and a new image gets this one.
      * - Each of them with ImageArchiveStore::DROP: a delete of it began.
      *
      * The whole name must match, so an image with a longer name is not one.
      *
+     * A change of the image path moves no files: the image folder stays at
+     * the old path, and so do its kept copies.
+     *
      * @param string $name  the name or the path of a folder
      * @param string $image the image folder, in the same form
      *
-     * @return array|null ['generation' => int, -1 for none, 'number' => int,
-     *                    'drop' => bool]; null when it is no such name
+     * @return array|null ['image' => int, 0 for none, 'generation' => int, -1
+     *                    for none, 'number' => int, 'drop' => bool]; null when
+     *                    it is no such name
      */
     public static function keptName(string $name, string $image): ?array
     {
         if (0 !== strpos($name, $image)
             || 1 !== preg_match(
-                '/^' . preg_quote(self::ASIDE, '/') . '(?:\.gen(\d+)(?:\.(\d+))?)?('
+                '/^' . preg_quote(self::ASIDE, '/') . '(?:\.img(\d+)\.gen(\d+)(?:\.(\d+))?)?('
                     . preg_quote(ImageArchiveStore::DROP, '/') . ')?$/Di',
                 substr($name, strlen($image)),
                 $part
@@ -653,9 +687,10 @@ class Image extends FOGController
             return null;
         }
         return [
-            'generation' => '' === ($part[1] ?? '') ? -1 : (int)$part[1],
-            'number' => (int)($part[2] ?? 0),
-            'drop' => '' !== ($part[3] ?? '')
+            'image' => (int)($part[1] ?? 0),
+            'generation' => '' === ($part[2] ?? '') ? -1 : (int)$part[2],
+            'number' => (int)($part[3] ?? 0),
+            'drop' => '' !== ($part[4] ?? '')
         ];
     }
     /**
