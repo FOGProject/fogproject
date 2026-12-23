@@ -6585,6 +6585,7 @@ $.fn.registerTable = function(onSelect, opts) {
     (opts.scroller !== false) &&
     !opts.rowGroup &&
     (($('#scrollMode').val() || 'infinite').toLowerCase() !== 'paged');
+  var pagingMode = infiniteScroll ? 'infinite' : 'paged';
 
   var defaults = {
     paging: true,
@@ -6662,6 +6663,9 @@ $.fn.registerTable = function(onSelect, opts) {
       // resized, and JSON.stringify drops the key entirely in that case, so
       // this costs a saved state nothing until someone drags a border.
       data.fogColWidths = fogColWidthStore[settings.sTableId];
+      // Separate the configured default from DataTables' current length,
+      // which can come from the length menu or Scroller's viewport size.
+      data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
       value = JSON.stringify(fogStripVolatileState(data));
       if (!key) {
         return;
@@ -6703,6 +6707,15 @@ $.fn.registerTable = function(onSelect, opts) {
           // search, and restoring one invisibly is the failure this whole
           // arrangement is written to avoid.
           var state = fogStripVolatileState(JSON.parse(raw));
+          // Both preference sources can contain a length and position from
+          // before an admin changed the default or scroll mode. Old layouts
+          // without paging metadata also need to use the current defaults.
+          if (!state.fogPaging || state.fogPaging.mode !== pagingMode ||
+              state.fogPaging.pageLength !== opts.pageLength) {
+            delete state.length;
+            delete state.start;
+            delete state.scroller;
+          }
           // Put the column widths back before the table exists, which is what
           // makes them available to the very first sizing pass: DataTables
           // waits for this callback, and makeColumnsResizable() reads the
