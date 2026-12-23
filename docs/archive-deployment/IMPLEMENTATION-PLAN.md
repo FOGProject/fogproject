@@ -8,12 +8,18 @@
 | B | Shared native rebuild, deploy-prepare and teardown | A | Worker priority and serialization, path/manifest/space guards, node reports, cancel and sweep. Internal fixtures exercise the services before user entry points exist. |
 | C | Web UI unicast over NFS and HTTPS | B | Current and authorized archived selections, Ready at boot/check-in/content, native read token and both unicast LAB runs. |
 | D | Native multicast | B, with shared UI and admission wiring from C | Actual sending node, source reuse and native joins, session teardown and two-client LAB run. |
-| E | PXE and iPXE behind the default-off setting | C, with D covering native multicast independently | Both existing entries, policy and permission parity, Preparing retry, and both PXE LAB runs. |
-| F | Deployment history and audit | C, D and E | Actual delivery source on each path, Current history, audit and preservation after archive pruning. |
+| E | PXE and iPXE behind the default-off setting | Merged C and #3408, with D covering native multicast independently | Both existing entries, policy and permission parity, Preparing retry, and both PXE LAB runs. |
+| F | Deployment history and audit, deferred | C, D and E | Actual delivery source on each path, Current history, audit and preservation after archive pruning. |
 
 Ship each slice with tests that fail before its production change and pass with it. Record the unchanged prerequisite revision for each baseline. Keep entry points inactive until the relevant delivery slice. Run the required LAB cases before each delivery merge and coordinate the maintainer's physical PXE qualification. Draft status and disabled Auto-merge are the default. Ready for review requires operator approval.
 
 Use the [guard matrix](TEST-PLAN.md#guard-matrix) and keep [TASKS.md](TASKS.md) current with exact heads, dependencies, successful and skipped checks, and outstanding LAB results.
+
+## Phase E entry points
+
+Offer Current first in the existing Deploy Image and Deploy Image using PIN flows. Read the setting again on submission. Keep unattended PINs on their automatic Current path. A submit goes through the same login, host and image scope checks or PIN validation that authorized its menu. Admit a numeric choice only for the authorized image, with an available archived generation and a capture manifest. Refuse an unavailable choice and leave Current unchanged.
+
+Keep the registered-host task on the merged unicast path. For pending and unregistered clients, keep native hostless task identity and require a verified source before handing FOS its boot token and kernel arguments. Retries must find the same task while it is preparing. Reuse the native worker and the existing per-task read token so the flow can run with existing FOS media. Coordinate shared hostless task and boot changes against the multicast draft before submitting E.
 
 ## PR A review follow-ups
 

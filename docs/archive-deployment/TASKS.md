@@ -4,17 +4,17 @@
 |---|---|---|---|
 | T01 Upstream audit | Complete | Source and maintainer audit in Architecture. | |
 | T02 Architecture | Approved | #3187 records the review and decisions. | |
-| T03 Verified reconstruction | In progress | A records metadata and the source. B integrates the native worker and verifies the generation manifest before Ready. The Ready and root checks at the delivery entry points follow in C–E. | `RouteTasking` owns API task admission. `ImageVerify` owns preparation. |
-| T04 Lifecycle | In progress | A guards open sources. B reconciles terminal owners, signals canceled children and sweeps terminal trees. C and D connect the native task and session lifecycle and qualify teardown in delivery. | `RouteTasking` owns task cancel, `RouteImages` owns generation deletion, and `RouteEntityDelete` owns whole-image and storage-node deletion. |
-| T05 Unicast | Implemented in C | Immediate single-host API, single-host Web and host-list bulk Web admission use the native NFS and HTTPS delivery paths. Physical transport evidence is tracked in T14. | `RouteTasking` validates the host-only API generation. Native boot, check-in and HTTPS content handlers gate delivery. |
-| T06 Multicast | Planned | D binds the actual sender and preserves native admission. | `RouteTasking` covers API start and cancel. Native session services own sender and join logic. |
-| T07 Web UI | In progress | Single-host and host-list bulk Unicast selectors default to Current. D's Multicast selector is pending. | `RouteImages` owns the API generation catalog. Native Web forms own selection. |
-| T08 PXE | Planned | E covers both entries behind the default-off setting. | `RouteImages` retains PIN management. The native PXE handlers own both deploy entries. |
-| T09 History and audit | Planned | F records the source used and retains historical evidence. | `TaskLog` and the existing audit paths record delivery. Any API v1 task response fields follow the existing task shape and OpenAPI contract. |
+| T03 Verified reconstruction | Merged in A–C | A records metadata and the source. B integrates the native worker and verifies the generation manifest before Ready. C gates native unicast on the verified source and pinned root. | `RouteTasking` owns API task admission. `ImageVerify` owns preparation. |
+| T04 Lifecycle | Merged for unicast | A guards open sources. B reconciles terminal owners, signals canceled children and sweeps terminal trees. C connects the native task lifecycle. D's session lifecycle is in draft. | `RouteTasking` owns task cancel, `RouteImages` owns generation deletion, and `RouteEntityDelete` owns whole-image and storage-node deletion. |
+| T05 Unicast | Merged in C | Immediate single-host API, single-host Web and host-list bulk Web admission use the native NFS and HTTPS delivery paths. Physical transport evidence is tracked in T14. | `RouteTasking` validates the host-only API generation. Native boot, check-in and HTTPS content handlers gate delivery. |
+| T06 Multicast | Draft #3407 | D binds the actual sender and preserves native admission. Tom owns work on that branch. LAB-MCAST-2 is on hold for this work session. | `RouteTasking` covers API start and cancel. Native session services own sender and join logic. |
+| T07 Web UI | Unicast merged | Single-host and host-list bulk Unicast selectors default to Current. D's Multicast selector is in draft. | `RouteImages` owns the API generation catalog. Native Web forms own selection. |
+| T08 PXE | In progress | E starts on its own branch from synchronized `working-1.9`. Both entries need the opt-in selector, existing authorization, native preparation and fail-closed boot. | `RouteImages` retains PIN management. The native PXE handlers own both deploy entries. |
+| T09 History and audit | Deferred | F records the source used and retains historical evidence. | `TaskLog` and the existing audit paths record delivery. Any API v1 task response fields follow the existing task shape and OpenAPI contract. |
 | T10 Qualification | Open | Each slice needs its guards, CI and applicable LAB runs. | Exercise dispatch to `RouteTasking`, `RouteImages` and `RouteEntityDelete`, plus the native delivery handlers. |
 | T11 PR A handoff | Complete | Maintainer approved `4c53670201`. Upstream merged it as `36eb5cf90a`. Nested plugin deletes remain a nonblocking follow-up. | Existing core image and node delete guards are covered. |
 | T12 PR B qualification | Complete | B was synchronized with `working-1.9` after A merged. The B-only diff passed local tests and applicable CI. The maintainer approved and merged #3325 after the review handoff. | Native worker, integrity, cancellation, reconciliation, signed node reports and cleanup. |
-| T13 Web Unicast delivery | Implemented in C | Draft #3332 includes immediate single-host and host-list bulk Web Unicast and depends on B. | Host-list bulk applies site selection per host and rolls back the entire selection on admission failure. T14 tracks physical delivery. |
+| T13 Web Unicast delivery | Merged in C | #3332 includes immediate single-host and host-list bulk Web Unicast. #3408 completes the three #3402 follow-ups. | Host-list bulk applies site selection per host and rolls back the entire selection on admission failure. T14 tracks physical delivery. |
 | T14 Delivery LAB | In progress | A native debug-only task is queued for the designated test client. The target identity and the deployed candidate must be verified before the first write. Physical NFS and HTTPS evidence is open. | T14.1 is in progress. T14.2–T14.4 cover Current and archive controls for both transports, cancellation, unavailable and damaged generations, low space, active holds, orphan reconciliation and Current integrity. T14.5 tracks the evidence. |
 | T15 Tracker | Complete for this update | Current PR heads, prerequisites and qualification evidence are recorded below. | #3187 remains the architecture and tracking draft. |
 
@@ -45,10 +45,14 @@ The numbers match the original review. Design is recorded for all twelve. The im
 |---|---|---|
 | A | [Merged #3320](https://github.com/FOGProject/fogproject/pull/3320) | Maintainer-approved head `4c53670201c0f99c443e33a33d22695a5e8042aa` merged into `working-1.9` as `36eb5cf90ac3c2e0c104e04e0f9cfa8562b0235f`. |
 | B | [Merged #3325](https://github.com/FOGProject/fogproject/pull/3325) | Qualified and approved head `2d16816d644222e3270c9eda137ae964e4d24a15` merged into `working-1.9` as `78e548c3ab420da59a991bb58b8f47b72673cf15`. |
-| C | [Draft #3332](https://github.com/FOGProject/fogproject/pull/3332) | Head `2d344649716a5222c05cc1e1be2e89749f472fe1` includes the form qualification, the maintainer follow-up `eecaf82976` and `working-1.9` at `b2235c6157`. Auto-merge is off. |
-| D | Pending | Depends on B and shared C wiring. |
-| E | Pending | Depends on C. |
-| F | Pending | Depends on the delivery PRs. |
+| C | [Merged #3332](https://github.com/FOGProject/fogproject/pull/3332) | Native web unicast merged as `4c69ecc954`. [#3402](https://github.com/FOGProject/fogproject/issues/3402) closed after [#3408](https://github.com/FOGProject/fogproject/pull/3408) merged. |
+| D | [Draft #3407](https://github.com/FOGProject/fogproject/pull/3407) | Reviewed head `1401ec8dae57` includes Tom's corrections. Maintain the branch and physical test hold for this work session. |
+| E | Local preparation | `issue-3129-archive-deploy-e` starts at `6f56bc707156` with C and #3408. Local qualification precedes the draft. |
+| F | Deferred | History and audit follow the delivery PRs. |
+
+#3408 uses the archive's recorded architecture when available, defers task-cancel events and U-Boot file removal until commit, and surfaces unusable storage paths as a deployment refusal. Its PR records the database regression tests and both PHPStan passes.
+
+The Phase E overlap review at #3407 head `1401ec8dae57` found shared boot rendering, hostless task creation and archive admission code. E should reuse the merged unicast preparation and Ready checks. Treat the hostless boot-token handoff as a shared integration point and coordinate any overlapping changes before publication. [Maintainer review and handoff](https://github.com/FOGProject/fogproject/pull/3407#issuecomment-7985075621)
 
 The earlier [ADR 0066 documentation run](https://github.com/FOGProject/fogproject/actions/runs/50917773868) passed the PHP 7.4 documentation subset. PHPStan and schema, database and upgrade execution were skipped. Earlier local router and schema baselines remain in the project history. Feature evidence will be recorded against each implementation head.
 
