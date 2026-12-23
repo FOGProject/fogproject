@@ -2571,8 +2571,10 @@ abstract class FOGController extends FOGBase
             }
         }
 
+        // Two flagged rows: only the lowest counts, as in ImageSource and
+        // Snapin::primarySnapinIDs().
         return (int)$groupID > 0
-            && in_array((int)$groupID, array_map('intval', $primary), true);
+            && (int)$groupID === (int)self::minId($primary);
     }
     /**
      * The storage groups this image or snapin is really in.

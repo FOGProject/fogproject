@@ -1489,8 +1489,8 @@ class SyncPathManagement extends FOGPage
                 if (!in_array(true, $groups, true)) {
                     $groups[min(array_keys($groups))] = true;
                 }
-                unset($groups);
             }
+            unset($groups);
         }
 
         return $out;

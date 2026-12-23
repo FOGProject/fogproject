@@ -457,4 +457,14 @@ $t->check(
     [[5, 1, 1], [5, 2, 0]] == array_slice($rows[0], 0, 2) && [[5, 1, 1], [5, 2, 0]] == array_slice($rows[1], 0, 2)
 );
 
+// 3. Two flagged rows: the replicator and the scanners take the same group.
+$pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = 1 WHERE `igaImageID` = 5');
+$pdo->exec('UPDATE `snapinGroupAssoc` SET `sgaPrimary` = 1 WHERE `sgaSnapinID` = 5');
+foreach ($passes as $class => $pass) {
+    $t->check(
+        "$class: with two primary flags only the lowest group is the primary group",
+        [true, false] === [$class::getPrimaryGroup(1, 5), $class::getPrimaryGroup(2, 5)]
+    );
+}
+
 $t->finish();
