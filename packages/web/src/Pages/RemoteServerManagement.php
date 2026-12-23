@@ -169,6 +169,13 @@ class RemoteServerManagement extends FOGPage
                     // Test and the two Show buttons posts to an edit sub.
                     'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
                     'may-delete' => self::mayPost('remoteserver', 'deleteserver') ? '1' : '',
+                    // A pull creates items here, so these two also check what
+                    // pickPost() and pullgroupPost() check.
+                    'may-pull' => self::mayPost('remoteserver', 'pick')
+                        && Authorization::can('image.create') ? '1' : '',
+                    'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
+                        && Authorization::can('group.create')
+                        && Authorization::can('host.create') ? '1' : '',
                     'confirm-delete' => _('Delete this server? Its images stay on this server as local images.'),
                     'confirm-unlink' => _('Unlink this image? It stays on this server as a local image.'),
                     'confirm-unlink-moving' => _('Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations.'),

@@ -129,7 +129,8 @@ abstract class FOGPage extends FOGBase
      */
     public $deleteSub = 'deletemulti';
     /**
-     * Set while tabFields() renders an edit page for a user who cannot edit:
+     * Set while tabFields() renders an edit page for a user who cannot edit,
+     * and while drawEditLocked() draws:
      * makeButton() and makeSplitButton() then hide the buttons that write.
      *
      * Covered: a button inside a tab of an edit page whose id ends in -send,
@@ -2461,6 +2462,25 @@ abstract class FOGPage extends FOGBase
             && !Authorization::can(
                 Authorization::resolvePagePermission($node, 'delete', true)
             );
+    }
+    /**
+     * Draws with the edit lock on. See $_editLocked.
+     *
+     * For a page whose post also checks the object, not only the permission.
+     *
+     * @param callable $draw What to draw.
+     *
+     * @return void
+     */
+    protected static function drawEditLocked(callable $draw)
+    {
+        $wasLocked = self::$_editLocked;
+        self::$_editLocked = true;
+        try {
+            $draw();
+        } finally {
+            self::$_editLocked = $wasLocked;
+        }
     }
     /**
      * Whether the edit lock hides this button. See $_editLocked.

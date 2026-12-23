@@ -191,6 +191,19 @@ class TaskManagement extends FOGPage
             && Authorization::canTaskType(TaskType::MULTICAST);
     }
     /**
+     * May the user act on a task of at least one of these types? For a
+     * control whose post checks the type of the tasks the user selects.
+     *
+     * @param array $types The task type ids.
+     *
+     * @return bool
+     */
+    private static function _mayTaskAny(array $types)
+    {
+        return Authorization::can('task.task')
+            && count(array_filter($types, [Authorization::class, 'canTaskType'])) > 0;
+    }
+    /**
      * Renders the single tabbed task page.
      *
      * @param string $initialTab The tab pane id to pre-select client side.
@@ -351,8 +364,13 @@ class TaskManagement extends FOGPage
         // Shutdown after deploy for the selected unicast tasks (#2286). Two
         // supporting buttons, so both are secondary: the reload toggle
         // stays the one primary. In this block container the first float-end
-        // button lands rightmost, so they follow the toggle.
-        if ('active' === $sub && Authorization::can('task.task')) {
+        // button lands rightmost, so they follow the toggle. The types are the
+        // ones TaskManager::setShutdown() changes.
+        if ('active' === $sub
+            && self::_mayTaskAny(
+                array_merge(TaskType::DEPLOYTASKS, TaskType::CAPTURETASKS)
+            )
+        ) {
             $shutdownProps = ' method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
             $buttons .= self::makeButton(
@@ -745,14 +763,18 @@ class TaskManagement extends FOGPage
             // a second blue. Emitted after Start Now: the footer is a block
             // container, so the first float-end lands rightmost and this one
             // sits to its left. Enabled only while a host can be retried.
-            echo self::makeButton(
-                'multicast-session-retry',
-                _('Retry incomplete hosts'),
-                'btn btn-warning float-end',
-                'type="button" method="post" action="'
-                . '../management/index.php?node=task&amp;sub=retryhosts"'
-                . ($data['retryable'] > 0 ? '' : ' disabled')
-            );
+            // One host makes a Deploy task and more make a Multi-Cast session,
+            // so either type is enough to show it.
+            if (self::_mayTaskAny([TaskType::MULTICAST, TaskType::DEPLOY])) {
+                echo self::makeButton(
+                    'multicast-session-retry',
+                    _('Retry incomplete hosts'),
+                    'btn btn-warning float-end',
+                    'type="button" method="post" action="'
+                    . '../management/index.php?node=task&amp;sub=retryhosts"'
+                    . ($data['retryable'] > 0 ? '' : ' disabled')
+                );
+            }
             echo '</div>';
         }
         echo '</div>';

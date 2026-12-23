@@ -146,11 +146,26 @@ for (const may of [true, false]) {
     // of the same script.
     const remote = read('remoteserver/fog.remoteserver.list.js');
     const imageRow = remote.match(/  function imageRow\([\s\S]*?\n  \}\n/)[0];
+    let drawFlag = 'may-edit';
     const draw = new Function('t', 'e', 'size', 'states', imageRow + 'return imageRow;')(
-        (key) => key === 'may-edit' ? flag : 'x', String, String, {linkConflict: 'k'});
+        (key) => key === drawFlag ? flag : key.startsWith('may-') ? '1' : 'x', String, String, {linkConflict: 'k'});
     check('remote server Unlink ' + who,
         shows(draw({id: 1}, {id: 2, link: {id: 3, state: 'k'}}), 'remoteserver-unlink'));
+    // Pull has its own flag: it also needs the right to create an image.
+    drawFlag = 'may-pull';
     check('remote server Pull ' + who, shows(draw({id: 1}, {id: 2}), 'remoteserver-pull-open'));
+    // Pull group too: it creates a group and hosts.
+    const groupsAt = remote.indexOf("get('getRemoteGroups&id='");
+    const groupsFn = remote.slice(remote.indexOf('function(err, res) {', groupsAt),
+        remote.indexOf("btn.text(t('hide-groups'));", groupsAt)) + '}';
+    let groups = '';
+    new Function('t', 'e', 'card', 'box', '$', 'return ' + groupsFn)(
+        (key) => key === 'may-pull-group' ? flag : key.startsWith('may-') ? '1' : 'x', String,
+        {data: () => 1}, {html: (h) => { groups = h; }}, jquery({}).$
+    )(null, {sites: [{id: 1, name: 'n'}], data: [{name: 'Lab'}]});
+    check('remote server Pull group ' + who, shows(groups, 'remoteserver-pull-group'));
+    check('remote server group site ' + who, shows(groups, 'remoteserver-pull-site'));
+    check('remote server group name ' + who, groups.includes('Lab'));
 
     // The MAC description pencil follows the lock on its form's Update.
     const host = read('host/fog.host.edit.js');
@@ -159,6 +174,15 @@ for (const may of [true, false]) {
     const pencil = new Function('$', 'return ' + host.slice(from, host.indexOf('\n                },', at))
         + '\n}')(jquery({'#macdesc-send': {class: may ? '' : 'd-none'}}).$);
     check('MAC pencil ' + who, shows(pencil('d', 'display', {}), 'macdesc-edit'));
+
+    // The MAC radio and checkboxes save on change, so they lock with it too.
+    const macAt = host.indexOf('function() {', host.indexOf("macsTable.on('draw',"));
+    const macPage = jquery({'#macdesc-send': {class: may ? '' : 'd-none'}});
+    new Function('$', 'Common', 'onMacsRadioSelect', 'onMacsCheckboxSelect',
+        '(' + host.slice(macAt, host.indexOf('\n    });', macAt)) + '\n})();')(
+        macPage.$, {iCheck: () => {}}, null, null);
+    check('MAC cells ' + who, may !== macPage.seen.props.some(
+        (p) => p[0] === '#host-macaddresses-table tbody :input' && p[1] === 'disabled' && p[2] === true));
 
     // An association cell saves on change, so it locks with Add selected.
     const common = read('fog.common.js');

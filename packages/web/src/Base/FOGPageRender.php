@@ -250,7 +250,8 @@ trait FOGPageRender
         // Associating the new item posts to the edit of the page that holds
         // the tab, so that post must be accepted too.
         global $node;
-        if (!Authorization::can($createNode . '.create')
+        if (self::$_editLocked
+            || !Authorization::can($createNode . '.create')
             || !Authorization::can(
                 Authorization::resolvePagePermission($node, 'edit', true)
             )

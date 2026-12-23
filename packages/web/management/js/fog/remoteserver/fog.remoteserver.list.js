@@ -190,8 +190,9 @@
       actions += '<button class="btn btn-sm btn-secondary remoteserver-pull-open"'
         + (img.transferable ? '' : ' disabled') + '>' + e(t('pull')) + '</button>';
     }
-    // Every row action posts to a sub that needs the edit right.
-    if (!t('may-edit')) {
+    // Every row action posts to a sub that needs the edit right. Pull makes
+    // an image, so it needs more.
+    if (!t(link ? 'may-edit' : 'may-pull')) {
       actions = '';
     }
     return '<tr data-remote="' + e(img.id) + '" data-name="' + e(img.defaultName || '') + '" data-path="'
@@ -329,7 +330,7 @@
       }
       // #2867: the destination site, offered only while the install has
       // real sites. Blank keeps the source's site names.
-      if (t('may-edit') && (res.sites || []).length) {
+      if (t('may-pull-group') && (res.sites || []).length) {
         html += '<div class="mb-2"><label class="form-label" for="remoteserver-site-' + e(card.data('id')) + '">'
           + e(t('dest-site')) + '</label><select class="form-select remoteserver-pull-site" id="remoteserver-site-'
           + e(card.data('id')) + '"><option value="">' + e(t('dest-site-source')) + '</option>';
@@ -342,7 +343,7 @@
         + '</th><th></th></tr></thead><tbody>';
       $.each(res.data || [], function(i, g) {
         html += '<tr data-group="' + e(g.name) + '"><td>' + e(g.name) + '</td><td>'
-          + (t('may-edit')
+          + (t('may-pull-group')
             ? '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
               + e(t('pull-group')) + '</button>'
             : '')

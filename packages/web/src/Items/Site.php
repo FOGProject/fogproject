@@ -1022,6 +1022,62 @@ class Site extends FOGController
         self::_assertMember($ids, $permission);
     }
     /**
+     * Whether assertCanManage() accepts this site, for a page that decides
+     * what to draw. It refuses nothing and writes no audit row.
+     *
+     * @param int $siteID the site id
+     *
+     * @return bool
+     */
+    public static function mayManage($siteID)
+    {
+        return Authorization::isUnrestricted()
+            || !SiteScope::sitesInUse()
+            || self::_isOwnSite((int)$siteID);
+    }
+    /**
+     * Whether assertCatchAllDeletable() accepts this site, for a page that
+     * decides what to draw. It refuses nothing and writes no audit row.
+     *
+     * @param int $siteID the site id
+     *
+     * @return bool
+     */
+    public static function mayDelete($siteID)
+    {
+        if (Authorization::isUnrestricted()) {
+            return true;
+        }
+        if (!self::_isOwnSite((int)$siteID)) {
+            return false;
+        }
+        // The last ordinary site needs full access (_assertSiteRemains()).
+        $res = self::$DB->query(
+            'SELECT COUNT(*) AS `cnt` FROM `sites` '
+            . 'WHERE `siteCatchAll` IS NULL AND `siteID` <> :id',
+            [],
+            ['id' => (int)$siteID]
+        );
+        $row = false === $res->error ? $res->fetch(\PDO::FETCH_ASSOC)->get() : [];
+        return (int)($row['cnt'] ?? 0) > 0;
+    }
+    /**
+     * Whether the caller belongs to this site and it is not the catch-all.
+     * A read that fails answers false.
+     *
+     * @param int $siteID the site id
+     *
+     * @return bool
+     */
+    private static function _isOwnSite($siteID)
+    {
+        $userID = self::_callerID();
+        return $userID > 0
+            && [] === self::_catchAllAmong([$siteID])
+            && in_array($siteID, SiteScope::userSiteIDs($userID), true)
+            && !SiteScope::sitesUnreadable($userID);
+    }
+    /**
      * Refuses the add of objects the caller cannot already see.
      *
      * The visibility rule is SiteScope::filterInScope(), the one the lists

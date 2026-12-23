@@ -1071,6 +1071,90 @@ $t->check("no real sites, sites read fails: the member change is refused (403) [
 $t->check('no real sites, sites read fails: nothing changed', $before === smgTables($pdo));
 
 // ---------------------------------------------------------------------------
+// The site edit page draws what the gate accepts (#3443): a user whom it
+// refuses gets no control that writes, and the drawing writes no gate row.
+// ---------------------------------------------------------------------------
+/**
+ * Draws the site edit page for one site.
+ *
+ * @param int $id the site id
+ *
+ * @return string the markup
+ */
+function smgDraw($id)
+{
+    efdRequest('site', '', []);
+    $GLOBALS['id'] = $id;
+    $page = new SmgSite();
+    ob_start();
+    $page->edit();
+    return ob_get_clean();
+}
+/**
+ * Does the page show this button, not hidden?
+ *
+ * @param string $html the markup
+ * @param string $id   the button's id
+ *
+ * @return bool
+ */
+function smgShows($html, $id)
+{
+    return 1 === preg_match('/<button[^>]*id="' . $id . '"[^>]*>/', $html, $m)
+        && false === strpos($m[0], 'd-none');
+}
+$smgSlugs = ['site-host', 'site-user', 'site-group', 'site-usergroup', 'site-grantrole', 'site-grantusergroup'];
+$smgCreate = ['host.create', 'user.create', 'group.create', 'usergroup.create', 'role.create'];
+foreach (
+    [
+        // [what, permissions, site, controls show, Delete shows, box is live]
+        ['full access, the catch-all', ['*'], 1, true, true, true],
+        ['full access, any site', ['*'], 3, true, true, true],
+        ['restricted, an own site', array_merge(SMG_RESTRICTED, $smgCreate), 2, true, true, false],
+        ["restricted, a stranger's site", array_merge(SMG_RESTRICTED, $smgCreate), 3, false, false, false],
+        ['restricted, the catch-all', array_merge(SMG_RESTRICTED, $smgCreate), 1, false, false, false]
+    ] as list($what, $perms, $id, $shown, $delete, $box)
+) {
+    smgSeed($pdo);
+    smgAs($perms);
+    $html = smgDraw($id);
+    $t->check("draw ($what): General Update", $shown === smgShows($html, 'general-send'));
+    $t->check("draw ($what): Delete", $delete === smgShows($html, 'general-delete'));
+    foreach ($smgSlugs as $slug) {
+        foreach (['send', 'remove', 'create'] as $button) {
+            $t->check("draw ($what): $slug-$button", $shown === smgShows($html, "$slug-$button"));
+        }
+        $t->check("draw ($what): the $slug list stays", false !== strpos($html, "id=\"$slug-table\""));
+    }
+    $tag = preg_match('/<input[^>]*id="catchall"[^>]*>/', $html, $m) ? $m[0] : '';
+    $t->check("draw ($what): Catch-All box", '' !== $tag && $box === (false === strpos($tag, ' disabled ')));
+    $t->check("draw ($what): no gate row", 0 === smgGateRows($pdo));
+    // The same answer as the post.
+    list($status) = smgPost(SmgSite::class, 'site', 'site-grantrole', $id, [], ['confirmadd' => '1', 'additems' => [1]]);
+    $t->check("draw ($what): the grant post agrees [$status]", $shown === (202 === $status));
+}
+
+// The last ordinary site: the user may change it, and may not delete it.
+smgSeed($pdo);
+$pdo->exec('DELETE FROM `sites` WHERE `siteID` = 3');
+smgAs(SMG_RESTRICTED);
+$html = smgDraw(2);
+$t->check('draw (restricted, the last site): General Update', smgShows($html, 'general-send'));
+$t->check('draw (restricted, the last site): no Delete', !smgShows($html, 'general-delete'));
+
+// Only the catch-all: the gate is off, so Update shows. The disabled box
+// posts nothing, so the page sends the set flag in a hidden field.
+smgOnlyCatchAll($pdo);
+smgAs(SMG_RESTRICTED);
+$html = smgDraw(1);
+$t->check('draw (restricted, no real sites): General Update', smgShows($html, 'general-send'));
+$t->check('draw (restricted, no real sites): no Delete', !smgShows($html, 'general-delete'));
+$t->check(
+    'draw (restricted, no real sites): the page posts the flag as it is',
+    1 === preg_match('/<input[^>]*name="catchall"[^>]*type="hidden"/', $html)
+);
+
+// ---------------------------------------------------------------------------
 // Adding an object to a site (G1). A restricted user may add a host, user,
 // group or user group to a site only if they can already see it under the
 // site visibility rule (SiteScope::filterInScope(): the object is in one of

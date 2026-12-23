@@ -363,6 +363,11 @@
         $('#host-macaddresses-table input.imageIgnore').on('change', onMacsCheckboxSelect);
         $('#host-macaddresses-table input.clientIgnore').on('change', onMacsCheckboxSelect);
         $('#host-macaddresses-table input.pending').on('change', onMacsCheckboxSelect);
+        // These save on change. The server hides the description Update from a
+        // user who may not edit (EDIT_LOCKED_BUTTONS), so the cells lock with it.
+        if ($('#macdesc-send').hasClass('d-none')) {
+            $('#host-macaddresses-table tbody :input').prop('disabled', true);
+        }
     });
     disableMacButtons(true);
 

@@ -171,7 +171,7 @@ FogTestHarness::setStatic('FOGPage', 'showhtml', true);
 FogTestHarness::setStatic(
     'Authorization',
     '_taskTypes',
-    [1 => 'Deploy', 2 => 'Capture', 8 => 'Multi-Cast', 17 => 'Deploy - No Snapins']
+    [1 => 'Deploy', 2 => 'Capture', 4 => 'Memtest', 8 => 'Multi-Cast', 17 => 'Deploy - No Snapins']
 );
 
 // One settings row, so the settings page has a panel to draw.
@@ -216,6 +216,13 @@ $rows = [
     ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'id="remoteserver-add"', ['remoteserver.create'], ['remoteserver.edit', 'remoteserver.delete']],
     ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-edit="1"', ['remoteserver.edit'], ['remoteserver.create', 'remoteserver.delete']],
     ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-delete="1"', ['remoteserver.delete'], ['remoteserver.create', 'remoteserver.edit']],
+    // Pull makes an image and Pull group makes a group and hosts, so each also
+    // needs those create rights.
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull="1"', ['remoteserver.edit', 'image.create'], ['remoteserver.edit', 'group.create', 'host.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull="1"', ['remoteserver.edit', 'image.create'], ['image.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['remoteserver.edit', 'image.create', 'group.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['remoteserver.edit', 'image.create', 'host.create']],
+    ['remoteserver', 'list', 'RemoteServerManagement', 'index', [], 'data-may-pull-group="1"', ['remoteserver.edit', 'group.create', 'host.create'], ['group.create', 'host.create']],
     ['plugin', 'list', 'PluginManagement', 'index', [], 'id="plugin-upload"', ['*'], ['plugin.install', 'plugin.edit']],
     ['plugin', 'list', 'PluginManagement', 'index', [], 'id="activate"', ['plugin.edit'], ['plugin.view', 'plugin.install']],
     ['plugin', 'list', 'PluginManagement', 'index', [], 'id="install"', ['plugin.edit'], ['plugin.view', 'plugin.install']],
@@ -247,6 +254,14 @@ foreach (
         "task $sub: a viewer keeps the reload toggle",
         $has($render('TaskManagement', '_paneButtons', [$sub, $suffix]), 'reload-toggle-' . $suffix)
     );
+}
+// The shutdown buttons change deploy and capture tasks, so one of those types
+// is enough to show them.
+foreach (['no', 'yes'] as $answer) {
+    foreach ([1, 2, 8, 17] as $type) {
+        $rows[] = ['task', 'active', 'TaskManagement', '_paneButtons', ['active', 'active'], "id=\"shutdown-$answer-selected-active\"", ['task.task', "tasktype.$type"], ['task.task', 'tasktype.4']];
+    }
+    $rows[] = ['task', 'active', 'TaskManagement', '_paneButtons', ['active', 'active'], "id=\"shutdown-$answer-selected-active\"", ['task.task', 'tasktype.1'], ['tasktype.1']];
 }
 $client = (new \FOG\Items\Host())->set('id', 7)->set('sec_tok', 'x')->set('sec_vouched', 0);
 foreach ($rows as list($node, $sub, $class, $method, $args, $mark, $shown, $hidden)) {
@@ -291,6 +306,33 @@ $t->check(
         (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/TaskManagement.php')
     )
 );
+
+// One host is retried with a Deploy task and more with a Multi-Cast session.
+$t->check(
+    'the session page draws Retry incomplete hosts for either type its post takes',
+    1 === preg_match(
+        "/if \\(self::_mayTaskAny\\(\\[TaskType::MULTICAST, TaskType::DEPLOY\\]\\)\\) \\{\\s+echo self::makeButton\\(\\s+'multicast-session-retry'/",
+        (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/TaskManagement.php')
+    )
+);
+$mayTaskAny = (new \ReflectionClass(\FOG\Pages\TaskManagement::class))->hasMethod('_mayTaskAny');
+$t->check('the test for either type exists', $mayTaskAny);
+foreach (
+    $mayTaskAny ? [
+        [['task.view', 'task.task'], false],
+        [['task.view', 'tasktype.1', 'tasktype.8'], false],
+        [['task.view', 'task.task', 'tasktype.2'], false],
+        [['task.view', 'task.task', 'tasktype.1'], true],
+        [['task.view', 'task.task', 'tasktype.8'], true],
+        [['*'], true]
+    ] : [] as list($perms, $want)
+) {
+    $as('task', 'multicastsession', $perms);
+    $t->check(
+        implode(' ', $perms) . ': Retry incomplete hosts',
+        $want === FogTestHarness::callStatic('FOG\\Pages\\TaskManagement', '_mayTaskAny', [[8, 1]])
+    );
+}
 
 // The storage node key buttons save `key`, a full access field. They stay in
 // the page, because the script reads their texts.

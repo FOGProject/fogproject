@@ -199,6 +199,7 @@ class SiteManagement extends FOGPage
             $this->obj->get('description')
         );
 
+        $mayMoveFlag = Authorization::isUnrestricted();
         $labelClass = 'col-sm-3 col-form-label';
 
         $fields = [
@@ -239,6 +240,8 @@ class SiteManagement extends FOGPage
             // for the reasons in Site::$additionalFields. It opts out of the
             // column identity (#2748): it is not a $databaseFields key, and
             // making a site the catch-all also clears the previous one.
+            // Only an unrestricted user may move the flag. A disabled box
+            // posts nothing, so a set flag then goes with a hidden field.
             self::makeLabel(
                 $labelClass,
                 'catchall',
@@ -255,8 +258,24 @@ class SiteManagement extends FOGPage
                 -1,
                 -1,
                 ($this->obj->isCatchAll() ? 'checked' : '')
-                . self::fogNoField()
-            )
+                . self::fogNoField(),
+                false,
+                !$mayMoveFlag
+            ) . (!$mayMoveFlag && $this->obj->isCatchAll()
+                ? self::makeInput(
+                    '',
+                    'catchall',
+                    '',
+                    'hidden',
+                    'catchall-kept',
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fogNoField()
+                )
+                : '')
         ];
 
         $buttons = self::makeButton(
@@ -267,7 +286,9 @@ class SiteManagement extends FOGPage
         $buttons .= self::makeButton(
             'general-delete',
             _('Delete'),
+            // Deleting also depends on which site this is.
             'btn btn-danger float-start'
+            . (Site::mayDelete($this->obj->get('id')) ? '' : ' d-none')
         );
 
         self::$HookManager->processEvent(
@@ -610,6 +631,24 @@ class SiteManagement extends FOGPage
         $this->assocPost('addGrantUserGroup', 'removeGrantUserGroup');
     }
     /**
+     * The generator of one tab. A user whom Site::save() refuses this site
+     * gets the tab without the controls that write.
+     *
+     * @param callable $draw What draws the tab.
+     *
+     * @return callable
+     */
+    private function _tab(callable $draw)
+    {
+        return function () use ($draw) {
+            if (Site::mayManage($this->obj->get('id'))) {
+                $draw();
+                return;
+            }
+            self::drawEditLocked($draw);
+        };
+    }
+    /**
      * Edit existing item.
      *
      * @return void
@@ -642,9 +681,9 @@ class SiteManagement extends FOGPage
         $tabData[] = [
             'name' => _('General'),
             'id' => 'site-general',
-            'generator' => function () {
+            'generator' => $this->_tab(function () {
                 $this->siteGeneral();
-            }
+            })
         ];
 
         $tabData[] = [
@@ -654,30 +693,30 @@ class SiteManagement extends FOGPage
                     [
                         'name' => _('Host Association'),
                         'id' => 'site-host',
-                        'generator' => function () {
+                        'generator' => $this->_tab(function () {
                             $this->siteHosts();
-                        }
+                        })
                     ],
                     [
                         'name' => _('User Association'),
                         'id' => 'site-user',
-                        'generator' => function () {
+                        'generator' => $this->_tab(function () {
                             $this->siteUsers();
-                        }
+                        })
                     ],
                     [
                         'name' => _('Group Association'),
                         'id' => 'site-group',
-                        'generator' => function () {
+                        'generator' => $this->_tab(function () {
                             $this->siteGroups();
-                        }
+                        })
                     ],
                     [
                         'name' => _('User Group Association'),
                         'id' => 'site-usergroup',
-                        'generator' => function () {
+                        'generator' => $this->_tab(function () {
                             $this->siteUserGroups();
-                        }
+                        })
                     ]
                 ]
             ]
@@ -697,16 +736,16 @@ class SiteManagement extends FOGPage
                     [
                         'name' => _('Roles'),
                         'id' => 'site-grantrole',
-                        'generator' => function () {
+                        'generator' => $this->_tab(function () {
                             $this->siteGrantRoles();
-                        }
+                        })
                     ],
                     [
                         'name' => _('User Groups'),
                         'id' => 'site-grantusergroup',
-                        'generator' => function () {
+                        'generator' => $this->_tab(function () {
                             $this->siteGrantUserGroups();
-                        }
+                        })
                     ]
                 ]
             ]
