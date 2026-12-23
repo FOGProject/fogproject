@@ -452,6 +452,17 @@ class MulticastSession
     }
 
     /**
+     * No scenario here has a host of an ended stream; that rule is in
+     * multicast-ends-cleanly-db.test.php.
+     *
+     * @return bool
+     */
+    public function isFromEarlierStream()
+    {
+        return false;
+    }
+
+    /**
      * Writes a field.
      *
      * @param string $key   The field.

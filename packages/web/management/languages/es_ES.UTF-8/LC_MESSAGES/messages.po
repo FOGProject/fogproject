@@ -21999,6 +21999,10 @@ msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to cancel task"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 msgid "Unable to connect to SSH"
 msgstr "No se ha podido destruir"
 
@@ -23921,6 +23925,10 @@ msgid "could not be killed"
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
+msgid "could not be started; canceling task"
+msgstr "se ha actualizado correctamente"
+
+#, fuzzy
 msgid "curl_init failed"
 msgstr "Carga ha fallado: %s"
 
@@ -24029,10 +24037,6 @@ msgstr "Ha fallado"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "No se pudo crear la tarea"
-
-#, fuzzy
-msgid "failed to execute, image file"
 msgstr "No se pudo crear la tarea"
 
 msgid "failed to execute, port must be even and numeric"
@@ -24232,6 +24236,10 @@ msgstr "Imagen"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "Impresora ya existe"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr ""
@@ -24518,10 +24526,6 @@ msgstr "No se pudo encontrar ningún nodos que contienen esta imagen"
 
 msgid "not built yet"
 msgstr ""
-
-#, fuzzy
-msgid "not found on this node"
-msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -26252,6 +26256,10 @@ msgstr[1] "No un número"
 #~ msgstr "habilitado"
 
 #, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "se ha actualizado correctamente"
 
@@ -26288,6 +26296,10 @@ msgstr[1] "No un número"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "No se encontró Clase FOGPage para este nodo"
+
+#, fuzzy
+#~ msgid "not found on this node"
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy

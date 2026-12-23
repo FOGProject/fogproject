@@ -19085,6 +19085,9 @@ msgstr ""
 msgid "UTC, with a Z."
 msgstr ""
 
+msgid "Unable to cancel task"
+msgstr ""
+
 msgid "Unable to connect to SSH"
 msgstr ""
 
@@ -20748,6 +20751,9 @@ msgstr ""
 msgid "could not be killed"
 msgstr ""
 
+msgid "could not be started; canceling task"
+msgstr ""
+
 msgid "curl_init failed"
 msgstr ""
 
@@ -20849,9 +20855,6 @@ msgstr ""
 
 #, php-format
 msgid "failed to execute, %s"
-msgstr ""
-
-msgid "failed to execute, image file"
 msgstr ""
 
 msgid "failed to execute, port must be even and numeric"
@@ -21018,6 +21021,10 @@ msgstr ""
 
 #, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
 msgstr ""
 
 msgid "image file found, file"
@@ -21275,9 +21282,6 @@ msgid "nodes containing this image"
 msgstr ""
 
 msgid "not built yet"
-msgstr ""
-
-msgid "not found on this node"
 msgstr ""
 
 msgid "not in the certificate"

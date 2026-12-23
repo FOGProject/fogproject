@@ -20511,6 +20511,10 @@ msgstr ""
 msgid "UTC, with a Z."
 msgstr ""
 
+#, fuzzy
+msgid "Unable to cancel task"
+msgstr "タスクを更新できません"
+
 msgid "Unable to connect to SSH"
 msgstr "SSH に接続できません"
 
@@ -22307,6 +22311,10 @@ msgid "could not be killed"
 msgstr "強制終了できませんでした"
 
 #, fuzzy
+msgid "could not be started; canceling task"
+msgstr "キャンセルできませんでした"
+
+#, fuzzy
 msgid "curl_init failed"
 msgstr "件数の取得に失敗しました"
 
@@ -22410,9 +22418,6 @@ msgstr "失敗"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "実行に失敗しました。イメージファイル"
-
-msgid "failed to execute, image file"
 msgstr "実行に失敗しました。イメージファイル"
 
 msgid "failed to execute, port must be even and numeric"
@@ -22583,6 +22588,10 @@ msgstr "イメージ"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "%1$s: %2$s（%3$s 上）"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr "イメージファイルが見つかりました。ファイル"
@@ -22851,9 +22860,6 @@ msgstr "このイメージを保持しているノード"
 
 msgid "not built yet"
 msgstr "まだビルドされていません"
-
-msgid "not found on this node"
-msgstr "このノード上に見つかりません"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -25939,6 +25945,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "either because you have updated"
 #~ msgstr "更新したため、または"
 
+#~ msgid "failed to execute, image file"
+#~ msgstr "実行に失敗しました。イメージファイル"
+
 #~ msgid "for the advanced menu parameters"
 #~ msgstr "詳細メニューパラメーター用"
 
@@ -26050,6 +26059,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "not found on disk"
 #~ msgstr "ディスク上に見つかりません"
+
+#~ msgid "not found on this node"
+#~ msgstr "このノード上に見つかりません"
 
 #~ msgid "off means an account must already exist"
 #~ msgstr "オフの場合、アカウントがあらかじめ存在している必要があります"
