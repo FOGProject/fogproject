@@ -31,6 +31,7 @@ use FOG\Auth\SiteScope;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\HostNetworkNeighbor;
+use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
 use FOG\Items\Task;
@@ -741,13 +742,25 @@ trait FOGPageRender
      * recordsAssociated an association tab sends after a change, so the card
      * and the tab cannot disagree about the number.
      *
+     * The loader reads every item, because a save needs them all. The tab
+     * lists only the ones the user may see, so only those count (#3414).
+     *
      * @param string $field the object field that loads the items, e.g. 'hosts'
      *
      * @return int
      */
     protected function assocCount($field)
     {
-        return count((array)$this->obj->get($field));
+        $scope = Authorization::scopedObjectIDs(rtrim($field, 's'));
+        if (null === $scope) {
+            return count((array)$this->obj->get($field));
+        }
+        return count(
+            array_intersect(
+                array_map('intval', (array)$this->obj->get($field)),
+                array_map('intval', $scope)
+            )
+        );
     }
 
     /**
@@ -2343,6 +2356,8 @@ trait FOGPageRender
      *   - real sites exist -- blank. Which site a new object belongs to is
      *     the admin's call at that point, and preselecting the catch-all
      *     would quietly grant every new account sight of everything.
+     *   - a user who is limited to sites -- only the sites the post accepts
+     *     are offered, and their only site is selected (#3414).
      *
      * Returns [] when there are no sites and no catch-all, which is the
      * pre-schema-333 window: rendering a select box out of a table that
@@ -2357,16 +2372,36 @@ trait FOGPageRender
         if (SiteScope::catchAllID() < 1 && !SiteScope::sitesInUse()) {
             return [];
         }
+        // A user who is in no site has nothing to choose (#3414).
+        $note = Site::unsitedNote();
+        if ('' !== $note) {
+            return [
+                self::makeLabel($labelClass, 'site', _('Site')) =>
+                    '<p class="form-control-plaintext" id="site">' . \Initiator::e($note) . '</p>'
+            ];
+        }
+        $mine = MulticastSession::limitedSites();
+        $only = Site::onlySite();
         $siteID = (
             (int)filter_input(INPUT_POST, 'site') ?:
-            (SiteScope::sitesInUse() ? 0 : SiteScope::catchAllID())
+            (SiteScope::sitesInUse() ? $only : SiteScope::catchAllID())
         );
         return [
             self::makeLabel(
                 $labelClass,
                 'site',
                 _('Site')
-            ) => (new SiteManager())->buildSelectBox($siteID, 'site')
+            ) => (new SiteManager())->buildSelectBox(
+                $siteID,
+                'site',
+                'name',
+                // An empty filter means every site, so 0 stands for none.
+                null === $mine ? '' : (Site::manageable($mine) ?: [0]),
+                false,
+                'id',
+                '',
+                count((array)$mine) > 1 ? ' required' : ''
+            )
         ];
     }
     /**

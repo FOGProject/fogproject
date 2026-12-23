@@ -157,11 +157,7 @@ class UserGroupManagement extends FOGPage
                 $UserGroup = (new UserGroup())
                     ->set('name', $usergroup)
                     ->set('description', $description);
-                if (!self::savePlainInsert($UserGroup, _('Add user group failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add user group failed!'));
-                }
-                $this->siteAddPost('usergroup', $UserGroup);
+                $this->saveNewWithSite('usergroup', $UserGroup, _('Add user group failed!'));
                 return $UserGroup;
             }
         );

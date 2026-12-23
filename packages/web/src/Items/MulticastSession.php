@@ -451,6 +451,66 @@ class MulticastSession extends FOGController
         );
     }
     /**
+     * The sessions a person may see, as SQL on `multicastSessions` (#3414).
+     *
+     * The list form of BootPin::mayUseSession(): the session has a host that
+     * the user may see, and none that the user may not see. A session of one
+     * of the user's sites also shows with no host, and a host in no site does
+     * not hide it (#3535, userSiteHosts()). Both links are read, as
+     * Route::_sessionHostIDs() does: a canceled task keeps only the first.
+     *
+     * @param bool $open True to include a session with no host that is for
+     *                   every site. A user may join one, but not cancel it.
+     *
+     * @return string|null The fragment in parentheses, or null for no limit.
+     */
+    public static function scopeWhere(bool $open = true): ?string
+    {
+        $hostScope = Authorization::scopedObjectWhere('host', '`tasks`.`taskHostID`');
+        if (!$hostScope) {
+            return null;
+        }
+        $seen = [];
+        $ownBad = "NOT ($hostScope)";
+        // A plugin may refuse a host with no site, so it then counts.
+        if (!self::pluginLimitsHosts()) {
+            $ownBad .= ' AND EXISTS (SELECT 1 FROM `siteHostMembers` AS `msm`'
+                . ' INNER JOIN `sites` AS `mss` ON `mss`.`siteID` = `msm`.`shmSiteID`'
+                . ' WHERE `mss`.`siteCatchAll` IS NULL'
+                . ' AND `msm`.`shmHostID` = `tasks`.`taskHostID`)';
+        }
+        $own = [];
+        $others = [];
+        foreach ([
+            'SELECT 1 FROM `tasks`'
+            . ' WHERE `tasks`.`taskMulticastSessionID` = `multicastSessions`.`msID`',
+            'SELECT 1 FROM `multicastSessionsAssoc`'
+            . ' INNER JOIN `tasks` ON `tasks`.`taskID` = `multicastSessionsAssoc`.`tID`'
+            . ' WHERE `multicastSessionsAssoc`.`msID` = `multicastSessions`.`msID`'
+        ] as $link) {
+            $others[] = "NOT EXISTS ($link AND `tasks`.`taskHostID` > 0"
+                . " AND NOT ($hostScope))";
+            $seen[] = "EXISTS ($link AND ($hostScope))";
+            $own[] = "NOT EXISTS ($link AND `tasks`.`taskHostID` > 0 AND $ownBad)";
+        }
+        $mine = self::limitedSites();
+        if ($open) {
+            // No hidden host and no visible host is no host. When only a
+            // plugin limits the user, the site of the session does not count.
+            $seen[] = null === $mine
+                ? '1=1'
+                : 'COALESCE(`multicastSessions`.`msSiteID`, 0) IN (0, '
+                    . (int)SiteScope::catchAllID() . ')';
+        }
+        $others = implode(' AND ', $others) . ' AND (' . implode(' OR ', $seen) . ')';
+        if ($mine) {
+            $others = '(' . $others . ') OR (`multicastSessions`.`msSiteID` IN ('
+                . implode(',', array_map('intval', $mine)) . ') AND '
+                . implode(' AND ', $own) . ')';
+        }
+        return "($others)";
+    }
+    /**
      * The states in which a session is considered to be occupying capacity.
      *
      * @return array

@@ -86,6 +86,24 @@ class SiteScope extends FOGBase
      */
     const TABLE_MISSING = 1146;
     /**
+     * The classes that name an owner (Route::REFERENCE_SCOPE_FIELDS) and have
+     * no REST route, so Route::$validClasses does not hold them. An audit row
+     * can be about one, and then follows its owner (#3414).
+     * tests/task-report-audit-scope-db.test.php fails when a model is missing.
+     *
+     * @var string[]
+     */
+    const OWNED_CLASSES = [
+        'agentenrollment', 'apitoken', 'bootpin', 'firmwareoffer',
+        'groupmoduleassociation', 'grouppowermanagement',
+        'groupprinterassociation', 'groupsnapinassociation', 'hostdiskhealth',
+        'hostfirmware', 'hostnetworkconnection', 'hostnetworkneighbor',
+        'hostperftest', 'networkreservation', 'oauthclient', 'regprofilegroup',
+        'savedfilter', 'sitegroupmember', 'sitehostmember',
+        'siteusergroupmember', 'siteusermember', 'userauth', 'userpref',
+        'webhookevent',
+    ];
+    /**
      * Scoped node => [membership table, site column, object column].
      *
      * A node absent from this map is not scoped and is always allowed.

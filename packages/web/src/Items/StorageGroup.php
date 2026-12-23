@@ -236,14 +236,7 @@ class StorageGroup extends FOGController
      */
     public function getUsedSlots()
     {
-        return Route::getCount(
-            'task',
-            [
-                'stateID' => self::getProgressState(),
-                'storagenodeID' => $this->get('enablednodes'),
-                'typeID' => $this->get('usedtasks')
-            ]
-        );
+        return $this->_slotCount(self::getProgressState());
     }
     /**
      * Returns total queued slots
@@ -252,14 +245,25 @@ class StorageGroup extends FOGController
      */
     public function getQueuedSlots()
     {
-        return Route::getCount(
-            'task',
-            [
-                'stateID' => self::getQueuedStates(),
-                'storagenodeID' => $this->get('enablednodes'),
-                'typeID' => $this->get('usedtasks')
-            ]
-        );
+        return $this->_slotCount(self::getQueuedStates());
+    }
+    /**
+     * Counts the tasks on the enabled nodes, of every site (#3414).
+     *
+     * @param int|array $states The task state id(s).
+     *
+     * @return int
+     */
+    private function _slotCount($states)
+    {
+        $count = 0;
+        foreach ((array)$this->get('enablednodes') as $nodeID) {
+            // Node 0 would mean any node.
+            if ((int)$nodeID > 0) {
+                $count += count(StorageNode::slotTasks($states, (array)$this->get('usedtasks'), (int)$nodeID));
+            }
+        }
+        return $count;
     }
     /**
      * Returns total supported clients
