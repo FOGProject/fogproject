@@ -289,6 +289,7 @@ $required = [
     'path' => ['An image path is required', [null, '', '  ']],
     'os' => ['An image operating system is required', [null, '', '0']],
     'imagetype' => ['An image type is required', [null, '', '0']],
+    'imagepartitiontype' => ['An image partition type is required', [null, '', '0']],
 ];
 efiSeed($pdo, true);
 $rows = [];
