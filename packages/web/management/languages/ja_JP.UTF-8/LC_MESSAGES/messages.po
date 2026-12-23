@@ -6635,9 +6635,6 @@ msgstr ""
 msgid "Every configured multicast port is already in use"
 msgstr "設定済みのマルチキャストポートはすべて使用中です"
 
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
-
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr "すべての登録トークンについて、残り使用回数と有効期限を返します。トークン自体は返しません。「エージェントトークン」ページで使用される情報です。"
 
@@ -19273,6 +19270,10 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr "この登録要求は既に保留中ではありません。"
 
+#, fuzzy
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr "承認・拒否の判断待ちとなっているすべての登録要求を、CSR を除いて返します。「保留中のエージェント」ページで使用される情報です。"
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -20443,6 +20444,9 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 
 msgid "The payload bytes."
 msgstr "ペイロードの実データ。"
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."

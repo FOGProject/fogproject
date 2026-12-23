@@ -6673,9 +6673,6 @@ msgstr ""
 msgid "Every configured multicast port is already in use"
 msgstr "Wszystkie skonfigurowane porty multicast są już używane"
 
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr "Wszystkie rejestracje oczekujące na decyzję, bez CSR. Te dane odczytuje strona oczekujących agentów."
-
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr "Wszystkie tokeny rejestracyjne wraz z liczbą pozostałych użyć i terminem ważności, bez ujawniania samych tokenów. Dane odczytywane na stronie tokenów agentów."
 
@@ -19214,6 +19211,10 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr "Rejestracja nie jest już oczekująca."
 
+#, fuzzy
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr "Wszystkie rejestracje oczekujące na decyzję, bez CSR. Te dane odczytuje strona oczekujących agentów."
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -20381,6 +20382,9 @@ msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
 msgid "The payload bytes."
 msgstr "Bajty danych."
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
 
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
