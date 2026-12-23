@@ -328,6 +328,33 @@ $t->check(
     202 === $status && 'changed description' === efdRow($pdo, 'images', 'imageID')['imageDesc']
 );
 
+// A path another image uses is refused on a change, as the create page does
+// (#3500). An image that already shares its path still saves.
+$other = "INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`,"
+    . " `imagePartitionTypeID`, `imageOSID`) VALUES (990, 'efother', '%s', 1, 1, 1)";
+efiSeed($pdo, true);
+$pdo->exec(sprintf($other, 'efotherpath'));
+$post = $full;
+$post['path'] = 'efotherpath';
+list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
+$t->check(
+    "general save: a path another image uses is a 400 and writes nothing (got status $status, $error)",
+    400 === $status && 'The path requested is already in use by another image!' === $error
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM `images` WHERE `imagePath` = 'efotherpath'")->fetchColumn()
+);
+efiSeed($pdo, true);
+$pdo->exec(sprintf($other, $full['path']));
+$post = $full;
+$post['description'] = 'changed description';
+list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
+$t->check(
+    "general save: an image that already shares its path still saves (got status $status, $error)",
+    202 === $status && 'changed description' === $pdo->query(
+        "SELECT `imageDesc` FROM `images` WHERE `imageID` <> 990"
+    )->fetchColumn()
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 990');
+
 /**
  * One real create POST.
  *

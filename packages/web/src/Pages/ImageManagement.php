@@ -1081,6 +1081,13 @@ class ImageManagement extends FOGPage
         if ($this->obj->get('name') != $image && $exists) {
             throw new \Exception(_('An image with this name already exists!'));
         }
+        // As in the create path (#3500). Only a changed path: two images that
+        // already share one can still be saved.
+        if ($this->obj->get('path') !== $path
+            && (new ImageManager())->exists($path, $this->obj->get('id'), 'path')
+        ) {
+            throw new \Exception(_('The path requested is already in use by another image!'));
+        }
         $imagemanage = (int)trim(
             (string)filter_input(INPUT_POST, 'imagemanage')
         );
