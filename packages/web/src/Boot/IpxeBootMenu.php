@@ -34,16 +34,21 @@ use FOG\Items\PXEMenuOptions;
 use FOG\Items\PxeMenuPassword;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Items\WinpeMedia;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Net\SiteBootFiles;
+use FOG\Net\TaskBootArm;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\PxeMenuOrder;
 use FOG\Util\WinpeStore;
@@ -1294,6 +1299,11 @@ class IpxeBootMenu extends BootMenuBase
             $this->_defaultChoice
         );
         $this->_ipxeLog();
+        if (self::hasRequestParam('archiveBoot')) {
+            $token = self::requestParam('archiveBoot');
+            $this->_bootPxeArchive(is_string($token) ? $token : '');
+            return;
+        }
         if (self::$Host->isValid() && self::$Host->get('task')->isValid()) {
             $this->getTasking();
             exit();
@@ -1480,10 +1490,11 @@ class IpxeBootMenu extends BootMenuBase
      *                      several blocks.
      * @param bool  $toMain the chain carries a login or makes a write: see
      *                      _bootChain()
+     * @param bool  $carryPass carry menu passwords proved in this request
      *
      * @return array
      */
-    private function _chainParams(array $params = [], $tail = true, $toMain = false)
+    private function _chainParams(array $params = [], $tail = true, $toMain = false, $carryPass = true)
     {
         // A chain that posts a menu password goes to the main server on a
         // node: the node cannot verify it (ADR 0063).
@@ -1491,10 +1502,12 @@ class IpxeBootMenu extends BootMenuBase
         $toMain = $toMain || $withPass;
         // The passwords this request proved, posted on (#2254). One line
         // each, and none that the caller already wrote.
-        $params = array_merge(
-            $params,
-            array_values(array_diff(self::_passLines($this->_carry), $params))
-        );
+        if ($carryPass) {
+            $params = array_merge(
+                $params,
+                array_values(array_diff(self::_passLines($this->_carry), $params))
+            );
+        }
         $block = array_merge(
             [
                 'params',
@@ -3017,10 +3030,31 @@ class IpxeBootMenu extends BootMenuBase
         // passed. The flag comes from the stored row that _pinResolve()
         // returned, never from a request parameter.
         $unattended = 1 === (int)($row['unattended'] ?? 0);
+        $generation = null;
+        if (self::hasRequestParam('archiveGeneration')) {
+            try {
+                if ($unattended && 'current' !== self::requestParam('archiveGeneration')) {
+                    throw new DeployRefused(_('An unattended PIN deploys the current image'));
+                }
+                $generation = $this->_pxeArchiveGeneration($image);
+            } catch (\Exception $error) {
+                $this->_pxeArchiveRefusal($error);
+                return;
+            }
+        }
         if (!$unattended
             && (!self::hasRequestParam('imagePinConfirm')
             || !self::requestParam('imagePinConfirm'))
         ) {
+            if ($this->_pxeArchiveMenu($image, [
+                'param bootpin ${bootpin}',
+                'param imagePinConfirm 1',
+            ], [
+                'item --gap OS: ' . self::_nameSafe($image->getOS()->get('name')),
+                'item --gap After the deploy: ' . (self::_wantsShutdown(self::_extraArgs()) ? 'Shutdown' : 'Reboot'),
+            ])) {
+                return;
+            }
             $this->_pinImageConfirm($image);
             return;
         }
@@ -3038,6 +3072,10 @@ class IpxeBootMenu extends BootMenuBase
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
+        if (null !== $generation) {
+            $this->_startPxeArchive($image, $generation, (string)$requester->get('name'));
+            return;
+        }
         // An unattended PIN never asks for the target disk (#2640): nobody
         // is at the console to answer, and the menu would time out.
         $this->deployImagePin(
@@ -4261,7 +4299,7 @@ class IpxeBootMenu extends BootMenuBase
                 if ($this->_refuseOutOfScope($tmpUser)) {
                     return;
                 }
-                $this->setTasking(
+                $this->_selectPxeDeploy(
                     self::requestParam('imageID', ''),
                     (int)$tmpUser->get('id')
                 );
@@ -4354,6 +4392,338 @@ class IpxeBootMenu extends BootMenuBase
             );
         }
     }
+    /**
+     * Select a source after the console login and host checks.
+     */
+    private function _selectPxeDeploy($imageID, int $userID): void
+    {
+        $submitted = self::hasRequestParam('archiveGeneration');
+        if (!$submitted && (!$imageID || 1 !== (int)self::getSetting('FOG_PXE_ARCHIVE_DEPLOY'))) {
+            $this->setTasking($imageID, $userID);
+            return;
+        }
+        try {
+            $id = filter_var($imageID, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (false === $id || !BootPin::imageInScope($id, $userID)) {
+                throw new DeployRefused(_('That image is not in a site this account manages.'));
+            }
+            $image = new Image($id);
+            if ($submitted) {
+                $generation = $this->_pxeArchiveGeneration($image);
+                if (null !== $generation) {
+                    $this->_startPxeArchive($image, $generation, $this->_signedInName);
+                    return;
+                }
+            } elseif ($this->_pxeArchiveMenu($image, [
+                'param imageID ' . (int)$image->get('id'),
+                'param qihost 1',
+                'param username ${username}',
+                'param password ${password}',
+            ])) {
+                return;
+            }
+            $this->setTasking($imageID, $userID);
+        } catch (\Exception $error) {
+            $this->_pxeArchiveRefusal($error);
+        }
+    }
+
+    /**
+     * Validate the posted choice against the image authorized in this request.
+     */
+    private function _pxeArchiveGeneration(Image $image): ?int
+    {
+        $choice = self::requestParam('archiveGeneration', 'current');
+        if ('current' === $choice) {
+            return null;
+        }
+        if (1 !== (int)self::getSetting('FOG_PXE_ARCHIVE_DEPLOY')) {
+            throw new DeployRefused(_('Archived deployment from PXE is disabled'));
+        }
+        $generation = is_string($choice) && 1 === preg_match('/^(0|[1-9][0-9]*)$/D', $choice)
+            ? filter_var($choice, FILTER_VALIDATE_INT) : false;
+        $imageID = (int)$image->get('id');
+        if (false === $generation || !$image->isValid() || !$image->get('isEnabled')
+            || !(new ImageArchiveManager())->deploymentNodeIDs($imageID, $generation)
+            || !(new ImageManifestFileManager())->hasGeneration($imageID, $generation)
+        ) {
+            throw new DeployRefused(_('The selected archive generation is unavailable'));
+        }
+        return $generation;
+    }
+
+    /**
+     * Offer archive rows with a capture manifest on the authorized image.
+     */
+    private function _pxeArchiveMenu(Image $image, array $params, array $details = []): bool
+    {
+        if (1 !== (int)self::getSetting('FOG_PXE_ARCHIVE_DEPLOY')
+            || !$image->isValid() || !$image->get('isEnabled')
+        ) {
+            return false;
+        }
+        try {
+            $imageID = (int)$image->get('id');
+            $archives = new ImageArchiveManager();
+            $recorded = $archives->deploymentChoices($imageID);
+            $manifests = new ImageManifestFileManager();
+            $items = [];
+            foreach (array_reverse($archives->forImage($imageID)) as $row) {
+                $generation = $row['generation'];
+                if ('archived' !== $row['state'] || isset($items[$generation])
+                    || !array_key_exists($generation, $recorded)
+                ) {
+                    continue;
+                }
+                $bytes = $manifests->generationSize($imageID, $generation);
+                if (null === $bytes) {
+                    continue;
+                }
+                $label = sprintf(
+                    _('Generation %1$d - %2$s - %3$s bytes - Verified during preparation'),
+                    $generation,
+                    $row['created'],
+                    number_format($bytes, 0)
+                );
+                if ('' !== $row['label']) {
+                    $label .= ' - ' . $row['label'];
+                }
+                if (!$recorded[$generation]) {
+                    $label .= ' - ' . _('settings not recorded');
+                }
+                $items[$generation] = sprintf('item %d %s', $generation, self::_setSafe($label));
+            }
+        } catch (\Exception $error) {
+            $this->_pxeArchiveRefusal($error);
+            return true;
+        }
+        if (!$items) {
+            return false;
+        }
+        $this->_parseMe([
+            'archivegenerationmenu' => array_merge(
+                self::_archDetect(),
+                [
+                    'menu ' . self::_setSafe(_('Select image generation')),
+                    'item --gap ' . self::_nameSafe($image->get('name')),
+                ],
+                $details,
+                ['item current ' . self::_setSafe(_('Current'))],
+                array_values($items),
+                [
+                    'item archiveback ' . self::_setSafe(_('Back')),
+                    'choose --default current archiveGeneration || goto archiveback',
+                    'iseq ${archiveGeneration} archiveback && goto archiveback ||',
+                ],
+                $this->_chainParams(
+                    array_merge($params, self::_extraArgsLine(), ['param archiveGeneration ${archiveGeneration}']),
+                    false,
+                    true
+                ),
+                [
+                    'goto bootlogin',
+                    ':archiveback',
+                    'clear bootpin',
+                    'clear username',
+                    'clear password',
+                ],
+                $this->_chainParams([], false),
+                [':bootme', ':bootlogin', $this->_bootChain(true)]
+            ),
+        ]);
+        return true;
+    }
+
+    /**
+     * The extraargs of this request as a param line, so that a shutdown or a
+     * debug that a menu item asks for survives one more menu.
+     *
+     * @return string[] One line, or none.
+     */
+    private static function _extraArgsLine(): array
+    {
+        $extra = trim(self::_setSafe(self::_extraArgs()), " \"\\");
+        return '' === $extra ? [] : ['param extraargs "' . $extra . '"'];
+    }
+
+    /**
+     * Queue the native archived unicast task and enter its normal boot flow.
+     */
+    private function _startPxeArchive(Image $image, int $generation, string $owner): void
+    {
+        try {
+            if (NodeWrites::active()) {
+                throw new DeployRefused(_('Archived PXE deployment must start on the main server'));
+            }
+            $type = $this->_taskTypeItem(TaskType::DEPLOY);
+            if (!$type) {
+                $this->_noTaskType(TaskType::DEPLOY);
+                return;
+            }
+            $extra = self::_extraArgs();
+            if (!self::$Host->isValid() || self::$Host->get('pending')) {
+                $this->_queueHostlessArchive($image, $generation, $owner, $type, $extra);
+                return;
+            }
+            $disk = 1 === (int)self::getSetting('FOG_DISKSELECT_CONSOLE')
+                && '' === trim((string)self::$Host->get('kernelDevice')) ? 2 : 0;
+            self::$Host->createImagePackage(
+                $type,
+                'AutoRegTask',
+                self::_wantsShutdown($extra),
+                self::_wantsDebug($extra),
+                -1,
+                false,
+                $owner,
+                '',
+                false,
+                false,
+                false,
+                false,
+                0,
+                0,
+                false,
+                NodeAddress::FAMILY_AUTO,
+                0,
+                (int)$image->get('id'),
+                $disk,
+                false,
+                $generation
+            );
+            $this->_chainBoot(false, true);
+        } catch (\Exception $error) {
+            $this->_pxeArchiveRefusal($error);
+        }
+    }
+
+    /**
+     * Select a serving node for a hostless task after login or PIN approval.
+     */
+    private function _queueHostlessArchive(Image $image, int $generation, string $owner, $type, string $extra): void
+    {
+        $nodes = (new ImageArchiveManager())->deploymentNodeIDs((int)$image->get('id'), $generation);
+        $scope = self::scopeNode(
+            $image,
+            (string)self::$remoteaddr,
+            [],
+            static function ($group, $node) use ($nodes): bool {
+                return in_array((int)$node->get('id'), $nodes, true)
+                    && 1 === (int)$node->get('isEnabled') && (int)$node->get('maxClients') > 0;
+            },
+            self::$Host,
+            // The archive is verified during preparation. Current is not a candidate.
+            true
+        );
+        $node = null !== $scope ? $scope[1] : self::$Host->resolveStorageTarget($image, $type, false, $generation)['node'];
+        // The retry looks the task up by the MACs of its request, which the
+        // MAC filter has already been through. A filtered boot NIC would queue
+        // a task that no retry can find.
+        $macs = array_map('strtolower', array_map('strval', (array)self::$requestMacs));
+        $mac = self::_postedMac();
+        if (!in_array($mac, $macs, true)) {
+            $mac = (string)(reset($macs) ?: '');
+        }
+        $arch = self::$Host->isValid()
+            ? (string)self::$Host->get('arch')->get('name')
+            : (string)self::requestParam('arch', '');
+        $askDisk = 1 === (int)self::getSetting('FOG_DISKSELECT_CONSOLE')
+            && '' === trim((string)self::getSetting('FOG_NONREG_DEVICE'));
+        $token = BootToken::issueArchive(
+            $image,
+            $node,
+            $generation,
+            $mac,
+            $owner,
+            $arch,
+            self::_wantsShutdown($extra),
+            self::_wantsDebug($extra),
+            $askDisk
+        );
+        $this->_bootPxeArchive($token);
+    }
+
+    /**
+     * Resume the same authorized hostless task using its existing boot token.
+     * Preparing sends a timed retry and never prints a FOS kernel line.
+     */
+    private function _bootPxeArchive(string $token): void
+    {
+        try {
+            if (NodeWrites::active()
+                || 1 !== (int)self::getSetting('FOG_PXE_ARCHIVE_DEPLOY')
+                || (self::$Host->isValid() && !self::$Host->get('pending'))
+            ) {
+                throw new DeployRefused(_('The archived boot task is no longer available for this client'));
+            }
+            $task = BootToken::taskFor((array)self::$requestMacs, $token);
+            if (!$task->isValid() || !ArchiveUnicast::selected($task)) {
+                throw new DeployRefused(_('The archived boot task is no longer available for this client'));
+            }
+            $this->_printHostlessArchive($task, strtolower(trim($token)));
+        } catch (ArchivePreparing $error) {
+            $this->_parseMe([
+                'archivebootretry' => array_merge(
+                    ['clear bootpin', 'echo ' . self::_setSafe($error->getMessage()), 'sleep 15'],
+                    $this->_chainParams(['param archiveBoot ' . strtolower(trim($token))], true, true, false)
+                ),
+            ]);
+        } catch (\Exception $error) {
+            $this->_pxeArchiveRefusal($error);
+        }
+    }
+
+    /**
+     * Build the FOS boot line from the verified native archive task.
+     */
+    private function _printHostlessArchive(Task $task, string $token): void
+    {
+        $node = new StorageNode((int)$task->get('storagenodeID'));
+        $type = $task->getTaskType();
+        $image = $task->getImage();
+        $host = self::$Host;
+        self::$Host = new Host();
+        try {
+            // service/hostinfo.php answers a registered host only, so FOS uses
+            // the values on this line, as falseTasking() sends them.
+            $args = array_values(array_filter(
+                self::taskKernelArgs($task, $type, $image, $node, null, ''),
+                static function ($arg): bool {
+                    return 'taskinfo=1' !== $arg;
+                }
+            ));
+            // The iPXE kernel line carries the arguments of a pending host.
+            if ($host->isValid() && self::_wantsShutdown($host->get('kernelArgs'))) {
+                $args[] = 'shutdownforced=1';
+            }
+            $device = (string)self::getSetting('FOG_NONREG_DEVICE');
+            if ('' !== $device) {
+                $args[] = 'fdrive=' . $device;
+            }
+            $args[] = 'mac=' . $task->get('mac');
+            $args[] = 'capone=1';
+            $args[] = 'fogtoken=' . $token;
+            TaskBootArm::arm((int)$task->get('id'), (string)self::$remoteaddr, true, (string)$task->get('mac'));
+            $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
+            $this->_printTasking($args);
+        } finally {
+            self::$Host = $host;
+        }
+    }
+
+    /**
+     * Expose deployment refusals without sending database faults to iPXE.
+     */
+    private function _pxeArchiveRefusal(\Exception $error): void
+    {
+        if ($error instanceof DeployRefused) {
+            $message = $error->getMessage();
+        } else {
+            self::logFault($error->getMessage());
+            $message = _('The server could not start the archived deployment.');
+        }
+        $this->_say('archivegenerationrefused', ['clear bootpin', 'echo ' . self::_setSafe($message)], 15);
+    }
+
     /**
      * Sets a tasking element as needed
      *
