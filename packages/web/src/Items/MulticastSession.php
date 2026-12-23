@@ -1038,6 +1038,10 @@ class MulticastSession extends FOGController
      * second GET_LOCK() on the connection, because MySQL before 5.7.5 and
      * MariaDB before 10.0.2 release the first lock when it does.
      *
+     * The U-Boot boot files that $fn changes are written after the lock is
+     * released, also when $fn throws. A slow TFTP server would otherwise keep
+     * the lock, and the next session create would answer 503 (#3413).
+     *
      * @param callable $fn The work. Its return value is returned.
      *
      * @throws \Exception With code PORT_LOCK_BUSY when no lock came in time.
@@ -1075,6 +1079,7 @@ class MulticastSession extends FOGController
                 self::PORT_LOCK_BUSY
             );
         }
+        UbootTftpSync::hold();
         try {
             return $fn();
         } finally {
@@ -1086,6 +1091,7 @@ class MulticastSession extends FOGController
                 // The lock goes with the connection.
                 unset($e);
             }
+            UbootTftpSync::release();
         }
     }
     /**
