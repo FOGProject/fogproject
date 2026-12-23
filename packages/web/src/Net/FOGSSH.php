@@ -450,6 +450,33 @@ class FOGSSH
         return @is_dir($sftp_wrap) || @file_exists($sftp_wrap);
     }
     /**
+     * Whether a path is really not there (#3494).
+     *
+     * lstat answers false for a missing name and for a failed lookup, such
+     * as a dropped session. So the parent must also be listed without the
+     * name, and be searchable. A parent that cannot be listed counts when it
+     * is itself really gone. Any doubt answers false.
+     *
+     * @param string $path The absolute path on the node.
+     *
+     * @return bool
+     */
+    public function isGone(string $path): bool
+    {
+        $path = rtrim($path, '/');
+        $slash = strrpos($path, '/');
+        if (false === $slash || false !== @$this->sftp_lstat($path)) {
+            return false;
+        }
+        $parent = substr($path, 0, $slash);
+        $names = $this->listDir('' === $parent ? '/' : $parent);
+        if (null === $names) {
+            return $this->isGone($parent);
+        }
+        return !in_array(substr($path, $slash + 1), $names, true)
+            && false !== @$this->sftp_lstat($parent . '/.');
+    }
+    /**
      * Verify the capture destination on the node before a move or cleanup.
      *
      * @param string $root      Configured storage root on this node.
@@ -483,13 +510,8 @@ class FOGSSH
 
         $stat = @$this->sftp_lstat($dest);
         if (false === $stat) {
-            // lstat reports both a missing name and a failed lookup as false.
-            // Verify that the parent can be listed and searched before
-            // treating an absent name as a new image.
-            $names = $this->listDir($parent);
-            if (null === $names || in_array(basename($dest), $names, true)
-                || false === @$this->sftp_lstat(rtrim($parent, '/') . '/.')
-            ) {
+            // Only a name that is really absent is a new image.
+            if (!$this->isGone($dest)) {
                 throw new \Exception($unverified);
             }
         } else {
@@ -896,6 +918,7 @@ class FOGSSH
      * @param string $path the item to delete
      *
      * @return bool true when the path is gone, false when it is still there
+     *              or that cannot be told (isGone())
      */
     public function delete($path)
     {
@@ -904,7 +927,7 @@ class FOGSSH
         // directory holding one then failed its rmdir (#2613). lstat sees the
         // link itself and never touches its target.
         if (false === @$this->sftp_lstat($path)) {
-            return true;
+            return $this->isGone($path);
         }
         // A directory that is not empty fails both of these, which is the
         // signal to empty it and try again -- and so does a path that simply
@@ -937,7 +960,8 @@ class FOGSSH
         // Re-checked rather than assumed: another writer may have removed it
         // while we were working, and reporting a failure for a path that is
         // gone would send a caller looking for something that is not there.
-        // lstat again, so a link left behind is not mistaken for gone (#2613).
-        return false === @$this->sftp_lstat($path);
+        // isGone() uses lstat, so a link left behind is not mistaken for gone
+        // (#2613), and neither is a path behind a dropped session (#3494).
+        return $this->isGone($path);
     }
 }
