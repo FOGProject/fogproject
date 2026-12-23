@@ -1073,6 +1073,18 @@ class Site extends FOGController
         return count(self::_ownSites(SiteScope::userSiteIDs(self::_callerID()))) > 0;
     }
     /**
+     * Whether assertCanSee() accepts an object that is in no site, for a page
+     * that decides what to draw.
+     *
+     * @return bool
+     */
+    public static function maySeeUnsited()
+    {
+        return Authorization::isUnrestricted()
+            || !SiteScope::sitesInUse()
+            || SiteScope::isUnscoped(self::_callerID());
+    }
+    /**
      * Whether assertCatchAllDeletable() accepts this site, for a page that
      * decides what to draw. It refuses nothing and writes no audit row.
      *

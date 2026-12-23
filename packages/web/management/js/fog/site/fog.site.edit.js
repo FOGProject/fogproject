@@ -61,10 +61,22 @@ $(function() {
     // Each association tab can create the thing it associates without
     // leaving the page. These are grid tabs, so the modal posts additems[]
     // straight back through the tab's own table.
+    // The user, group and user group forms have a Site field. Preselect this
+    // site: a user without full access cannot add an object that is in no
+    // site. The attribute makes it the form's default, so it survives the
+    // reset after a create.
+    var inThisSite = {
+        onForm: function(form) {
+            var select = form.find('select[name="site"]');
+            select.find('option').removeAttr('selected')
+                .filter('[value="' + Common.id + '"]').attr('selected', 'selected');
+            select.val(Common.id).trigger('change');
+        }
+    };
     $.registerCreateAndAssociate('site-host', siteHostsTable);
-    $.registerCreateAndAssociate('site-user', siteUsersTable);
-    $.registerCreateAndAssociate('site-group', siteGroupsTable);
-    $.registerCreateAndAssociate('site-usergroup', siteUserGroupsTable);
+    $.registerCreateAndAssociate('site-user', siteUsersTable, inThisSite);
+    $.registerCreateAndAssociate('site-group', siteGroupsTable, inThisSite);
+    $.registerCreateAndAssociate('site-usergroup', siteUserGroupsTable, inThisSite);
     $.registerCreateAndAssociate('site-grantrole', siteGrantRolesTable);
     $.registerCreateAndAssociate(
         'site-grantusergroup',

@@ -202,6 +202,29 @@ for (const may of [true, false]) {
         (p) => p[0] === '#a-b-table tbody :input' && p[1] === 'disabled' && p[2] === true));
 }
 
+// Create New User, Group and User Group on a site page preselect that site,
+// and keep it as the default after the form resets.
+{
+    const {$} = jquery({});
+    const wired = {};
+    $.registerAssociationTab = () => ({});
+    $.registerCreateAndAssociate = (slug, table, opts) => { wired[slug] = opts || {}; };
+    new Function('$', 'Common', read('site/fog.site.edit.js'))($, {id: 7});
+    for (const slug of ['site-user', 'site-group', 'site-usergroup']) {
+        const calls = [];
+        const el = (name) => new Proxy({}, {get: (t, key) => (...args) => {
+            calls.push([name, key, ...args].join(' '));
+            return key === 'find' || key === 'filter' ? el(args[0]) : el(name);
+        }});
+        if (wired[slug].onForm) {
+            wired[slug].onForm(el('form'));
+        }
+        check(slug + ' create form: this site is the value', calls.includes('select[name="site"] val 7'));
+        check(slug + ' create form: this site is the default', calls.includes('[value="7"] attr selected selected'));
+    }
+    check('the grants tabs preselect nothing', !wired['site-grantusergroup'].onForm);
+}
+
 // The site grants tabs lock the rows the server refuses, and only those.
 for (const [file, slug] of [['role/fog.role.edit.js', 'role-site'], ['usergroup/fog.usergroup.edit.js', 'usergroup-sitegrant']]) {
     check(slug + ' uses the locking tab',

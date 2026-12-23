@@ -1134,6 +1134,29 @@ foreach (
     $t->check("draw ($what): the grant post agrees [$status]", $shown === (202 === $status));
 }
 
+// The host create form has no Site field. A user who is not in the catch-all
+// cannot see a host in no site, so the add after Create New Host is refused.
+foreach (
+    [
+        'full access' => [['*'], true, true],
+        'restricted, in the catch-all' => [SMG_RESTRICTED, false, true],
+        'restricted' => [SMG_RESTRICTED, true, false]
+    ] as $what => list($perms, $ownOnly, $shown)
+) {
+    smgSeed($pdo, $ownOnly);
+    $pdo->exec('DELETE FROM `hosts`');
+    $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (60, 'efunsited')");
+    smgAs(array_merge($perms, $smgCreate));
+    $html = smgDraw(2);
+    $t->check("Create New Host ($what)", $shown === smgShows($html, 'site-host-create'));
+    foreach (['site-host-send', 'site-user-create', 'site-group-create', 'site-usergroup-create', 'site-grantrole-create'] as $id) {
+        $t->check("Create New Host ($what): $id stays", smgShows($html, $id));
+    }
+    list($status) = smgPost(SmgSite::class, 'site', 'site-host', 2, [], ['confirmadd' => '1', 'additems' => [60]]);
+    $t->check("Create New Host ($what): the add after it agrees [$status]", $shown ? 202 === $status : 403 === $status);
+}
+$pdo->exec('DELETE FROM `hosts`');
+
 // The last ordinary site: the user may change it, and may not delete it.
 smgSeed($pdo);
 $pdo->exec('DELETE FROM `sites` WHERE `siteID` = 3');
@@ -1160,16 +1183,17 @@ $t->check(
 // ---------------------------------------------------------------------------
 foreach (
     [
-        // [what, permissions, the caller's sites, the object's sites, live]
-        ['full access, the catch-all', ['*'], [2], [1], true],
-        ['restricted, in no site', SMG_RESTRICTED, [2], [], true],
-        ['restricted, in an own site', SMG_RESTRICTED, [2], [2], true],
-        ["restricted, in a stranger's site", SMG_RESTRICTED, [2], [3], false],
-        ["restricted, in an own site and a stranger's", SMG_RESTRICTED, [2], [2, 3], false],
-        ['restricted, in the catch-all', SMG_RESTRICTED, [1, 2], [1], false],
-        ['restricted with no site, in no site', SMG_RESTRICTED, [], [], false],
-        ['restricted in the catch-all only, in no site', SMG_RESTRICTED, [1], [], false]
-    ] as list($what, $perms, $own, $sites, $live)
+        // [what, permissions, the caller's sites, the object's sites,
+        // live, the sites offered: own ones and the selected one]
+        ['full access, the catch-all', ['*'], [2], [1], true, '1,2,3'],
+        ['restricted, in no site', SMG_RESTRICTED, [2], [], true, '2'],
+        ['restricted, in an own site', SMG_RESTRICTED, [2], [2], true, '2'],
+        ["restricted, in a stranger's site", SMG_RESTRICTED, [2], [3], false, '2,3'],
+        ["restricted, in an own site and a stranger's", SMG_RESTRICTED, [2], [2, 3], false, '2'],
+        ['restricted, in the catch-all', SMG_RESTRICTED, [1, 2], [1], false, '1,2'],
+        ['restricted with no site, in no site', SMG_RESTRICTED, [], [], false, ''],
+        ['restricted in the catch-all only, in no site', SMG_RESTRICTED, [1], [], false, '']
+    ] as list($what, $perms, $own, $sites, $live, $want)
 ) {
     $seed = static function () use ($pdo, $perms, $own, $sites) {
         smgSeed($pdo);
@@ -1192,9 +1216,21 @@ foreach (
     $t->check("Site tab ($what): Update", $live === smgShows($html, 'site-send'));
     $t->check(
         "Site tab ($what): the picker",
-        '' !== $select && $live === (1 !== preg_match('/ disabled\b/', $select))
+        // With no site to offer, the page says so in place of the picker.
+        $live === ('' !== $select && 1 !== preg_match('/ disabled\b/', $select))
     );
-    $t->check("Site tab ($what): Create New", (['*'] === $perms) === smgShows($html, 'usergroup-site-create'));
+    preg_match('/<select[^>]*name="site".*?<\/select>/s', $html, $m);
+    preg_match_all('/<option[^>]*value="(\d+)"/', $m[0] ?? '', $options);
+    $offered = array_map('intval', $options[1]);
+    sort($offered);
+    $offered = implode(',', $offered);
+    $t->check("Site tab ($what): the sites offered [$offered]", $want === $offered);
+    preg_match_all('/<option[^>]*value="(\d+)" selected/', $m[0] ?? '', $selected);
+    $t->check(
+        "Site tab ($what): the selected site",
+        implode(',', array_slice($sites, 0, 1)) === implode(',', $selected[1])
+    );
+    $t->check("Site tab ($what): Create New", in_array('*', $perms, true) === smgShows($html, 'usergroup-site-create'));
     $t->check("Site tab ($what): no gate row", 0 === smgGateRows($pdo));
     // Every choice that changes something, through the real post.
     $statuses = [];
@@ -1208,6 +1244,17 @@ foreach (
     }
     $t->check("Site tab ($what): the post agrees [" . implode(' ', $statuses) . ']', $live === in_array(202, $statuses, true));
 }
+
+// No sites in use: the picker offers the catch-all, as before.
+smgOnlyCatchAll($pdo);
+smgAs(SMG_RESTRICTED);
+efdRequest('usergroup', '', []);
+$page = new SmgUserGroup();
+ob_start();
+$page->usergroupSite();
+$html = ob_get_clean();
+$t->check('Site tab (no real sites): Update', smgShows($html, 'site-send'));
+$t->check('Site tab (no real sites): the catch-all is offered', 1 === preg_match('/<option[^>]*value="1"/', $html));
 
 // ---------------------------------------------------------------------------
 // The site grants tabs of the role and user group pages mark each site that

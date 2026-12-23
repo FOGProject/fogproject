@@ -2402,6 +2402,9 @@ trait FOGPageRender
         // siteTabPost() refuses every choice when it refuses one of the sites
         // the object is in now.
         $mayChange = Site::mayChangeSitesOf($current);
+        // Only the sites that the post accepts. buildSelectBox() adds the
+        // selected one. An empty filter means every site, so 0 stands for none.
+        $offered = Site::manageable((array)Route::getIds('site')) ?: [0];
 
         // The select writes the site membership, not a column of this object,
         // so it opts out (#2748).
@@ -2414,7 +2417,7 @@ trait FOGPageRender
                 $siteID,
                 'site',
                 'name',
-                '',
+                $offered,
                 false,
                 'id',
                 '',

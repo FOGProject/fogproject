@@ -481,7 +481,9 @@ class SiteManagement extends FOGPage
             'host',
             'btn btn-primary float-end',
             '',
-            'host'
+            // The host create form has no Site field, so a new host is in no
+            // site. Site::save() refuses its add for a user who cannot see it.
+            Site::maySeeUnsited() ? 'host' : ''
         );
     }
     /**
