@@ -489,8 +489,7 @@ final class MaintenanceInventory extends FOGBase
         string $file,
         string $sha,
         string $device
-    ): bool
-    {
+    ): bool {
         if (!self::hasRecoverySchema() || !preg_match('/^[0-9a-f]{40}$/D', $device)) {
             return false;
         }
@@ -626,6 +625,10 @@ final class MaintenanceInventory extends FOGBase
             return 422;
         }
         return self::$DB->transaction(static function () use ($host, $mac, $proof, $task, $rows, $metadataMode, $offers, $status): int {
+            // The host first, the order of resume(), release and the sweep.
+            if (!self::lockHost((int)$host->get('id'))) {
+                return 403;
+            }
             $locked = self::$DB->query(
                 'SELECT taskID FROM tasks WHERE taskID = :task AND taskStateID = :state FOR UPDATE',
                 [],
