@@ -624,6 +624,22 @@ $delete = static function ($class, $id) use ($call) {
 $restore = static function ($class, $id, array $env = []) use ($call, $entry) {
     return $call('restore', $env, 'remitems[]=' . $entry($class, $id));
 };
+// A restore that meets a rival write. The rival stops when it waits two
+// seconds for a lock, and then it wrote nothing: the restore is right to
+// succeed, but the race did not happen. $rival counts the row of the rival.
+// Without it, delete the restored object and race again.
+$raceRestore = static function ($class, $id, array $env, $rival) use ($restore, $delete, $count) {
+    $tries = 0;
+    do {
+        $r = $restore($class, $id, $env);
+        $lost = 200 === $r['status'] && 0 === $count($rival);
+        if ($lost) {
+            echo "the rival of $class $id wrote nothing, try " . ++$tries . "\n";
+            $delete($class, $id);
+        }
+    } while ($lost && $tries < 5);
+    return $r;
+};
 $genericConflict = 'A live record conflicts with this snapshot.';
 $pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (10,'Caller site'),(20,'Other site')");
 $pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (10,1)');
@@ -684,12 +700,12 @@ $t->check('#3310: the core site boundary masks the holder',
 $pdo->exec("INSERT INTO LDAPServers (lsID,lsName) VALUES (850,'race-holder')");
 $status('#3310: archive the LDAP server before the competing insert', 200, $delete('ldap', 850));
 $beforeRace = $snapshot('ldap', 850);
-$r = $restore('ldap', 850, [
+$r = $raceRestore('ldap', 850, [
     'BIN_READ_COMMITTED' => '1',
     'SNAP_RACE_MATCH' => '/^INSERT INTO `LDAPServers` /',
     'SNAP_RACE_SQL' => "INSERT INTO LDAPServers (lsID,lsName) VALUES (852,'race-holder')",
     'SNAP_RACE_OWN_CONN' => '1'
-]);
+], 'SELECT COUNT(*) FROM LDAPServers WHERE lsID=852');
 $status('#3310: a racing 1062 at the INSERT returns HTTP 409', 409, $r);
 $t->check('#3310: the race preserves the competing row and the unchanged archive',
     ['error' => $genericConflict] === json_decode($r['body'], true) && $beforeRace === $snapshot('ldap', 850)
@@ -763,12 +779,12 @@ $t->check('#3310: the unsupported row is not pointed back',
 $pdo->exec("INSERT INTO LDAPServers (lsID,lsName) VALUES (895,'race-rival-server')");
 $pdo->exec("INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgGlobal) VALUES (890,821,'race-after-read','race-global')");
 $status('#3310: archive the LDAP group for the read-then-lock race', 200, $delete('ldapgroup', 890));
-$r = $restore('ldapgroup', 890, $createOnly + [
+$r = $raceRestore('ldapgroup', 890, $createOnly + [
     'BIN_SCOPE_READ' => '1',
     'SNAP_RACE_MATCH' => '/^SELECT \\* FROM `LDAPGroups` WHERE .* LIMIT 1 FOR UPDATE$/',
     'SNAP_RACE_SQL' => "INSERT INTO LDAPGroups (lgID,lgServerID,lgName,lgGlobal) VALUES (891,895,'race-rival','race-global')",
     'SNAP_RACE_OWN_CONN' => '1'
-]);
+], 'SELECT COUNT(*) FROM LDAPGroups WHERE lgID=891');
 $status('#3310: a key taken after a plain read in the restore answers 409', 409, $r);
 $t->check('#3310: the read-then-lock race keeps the entry and the rival row',
     $entry('ldapgroup', 890) > 0 && 0 === $count('SELECT COUNT(*) FROM LDAPGroups WHERE lgID=890')

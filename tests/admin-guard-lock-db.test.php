@@ -277,7 +277,7 @@ $t->check(
     "a delete by role after another connection added an administrator: refused, got '"
     . substr($filterError, 0, 160) . "'",
     false !== strpos($filterError, 'This would leave no account able to administer FOG')
-    || ($isMaria && false !== strpos($filterError, 'server.database'))
+    || ($isMaria && false !== strpos($filterError, 'General error: 1020 '))
 );
 $t->check(
     'every administrator row is still there',
