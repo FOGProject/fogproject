@@ -193,6 +193,14 @@ class ArchiveRealLinkDb extends FogFakeDb
     public $before = [];
 
     /**
+     * @return bool whether everything in $before ran
+     */
+    public function allRan(): bool
+    {
+        return !$this->before;
+    }
+
+    /**
      * @return \PDO the real connection
      */
     public function link()
@@ -1246,14 +1254,14 @@ $fakeDb->before = [['binnedKeep', static function () {
 aivCycle($svc);
 $t->check(
     'an image that is deleted and restored while the pass reads its lists keeps its archive (#3523)',
-    [] === $fakeDb->before && file_exists($root . '/.chunks/fog-aivA/archive/12')
+    $fakeDb->allRan() && file_exists($root . '/.chunks/fog-aivA/archive/12')
 );
 // The delete alone.
 $fakeDb->before = [['keepList', $delete12]];
 aivCycle($svc);
 $t->check(
     'an image that is deleted while the pass reads its lists keeps its archive (#3523)',
-    [] === $fakeDb->before && file_exists($root . '/.chunks/fog-aivA/archive/12')
+    $fakeDb->allRan() && file_exists($root . '/.chunks/fog-aivA/archive/12')
 );
 aivCycle($svc);
 $t->check(
