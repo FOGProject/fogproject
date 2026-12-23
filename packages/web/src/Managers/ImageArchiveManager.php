@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Items\StorageNode;
 
 /**
  * Image archive manager class
@@ -257,18 +258,45 @@ class ImageArchiveManager extends FOGManagerController
         return $rows;
     }
     /**
-     * Deletes the row of a waiting copy. The caller has seen its pending
-     * folder gone (#3494).
+     * Deletes the row of a waiting copy. The caller marked it broken, then
+     * has seen its pending folder gone (#3494).
      *
      * @param int $id The row.
      *
      * @return void
      */
-    public function dropPending($id)
+    public function dropBroken($id)
     {
         self::$DB->link()->prepare(
-            "DELETE FROM `imageArchive` WHERE `iaID` = ? AND `iaState` = 'pending'"
+            "DELETE FROM `imageArchive` WHERE `iaID` = ? AND `iaState` = 'broken'"
         )->execute([(int)$id]);
+    }
+    /**
+     * What tells the only copy of a generation from a leftover in the pending
+     * folder (#3494): the images by path, and the generations whose history
+     * entry is past `pending`.
+     *
+     * Every image counts, whatever its groups or its site: keeping too much
+     * only leaves a folder, keeping too little deletes a copy.
+     *
+     * @return array [path as StorageNode::plainPath() gives it => int[] image
+     *               ids, "<imageID>/<generation>" => true]
+     */
+    public function pathsAndSettled()
+    {
+        $paths = [];
+        $st = self::$DB->link()->query('SELECT `imageID`, `imagePath` FROM `images`');
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $paths[StorageNode::plainPath((string)$row['imagePath'])][] = (int)$row['imageID'];
+        }
+        $settled = [];
+        $st = self::$DB->link()->query(
+            "SELECT `iaImageID`, `iaGeneration` FROM `imageArchive` WHERE `iaState` <> 'pending'"
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $settled[(int)$row['iaImageID'] . '/' . (int)$row['iaGeneration']] = true;
+        }
+        return [$paths, $settled];
     }
     /**
      * Marks some archive rows `deleting`.

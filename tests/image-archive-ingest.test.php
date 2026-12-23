@@ -209,6 +209,7 @@ FogTestHarness::setStatic('ImageVerify', 'log', $work . '/imageverify.log');
 eval(
     "namespace FOGTestArchive;\n"
     . "use FOG\\Items\\Image;\n"
+    . "use FOG\\Items\\StorageNode;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
     . "use FOG\\Util\\ImageGenerations;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
@@ -224,6 +225,7 @@ eval(
     . "    public \$archiveSwept = [];\n"
     . "    public \$archiveClaimFailed = [];\n"
     . "    public \$archiveMntLogged = [];\n"
+    . "    public \$archiveKept = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$_archiveLast = '';\n"
     . "    public \$_chunkSweepDue = [];\n"
@@ -267,6 +269,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreSettle') . "\n"
@@ -1726,7 +1729,12 @@ eval(
     . "    public function sftp_chmod(\$p, \$m) { return @chmod(\$p, \$m); }\n"
     . "    public function readFile(\$p) { return (string)@file_get_contents(\$p); }\n"
     . "    public function size(\$p) { return 0; }\n"
-    . "    public function delete(\$p) { \\aivRmTree(\$p); return !\$this->exists(\$p); }\n"
+    // $stop: the delete ends part way, with d1.mbr of the folder still there.
+    . "    public static \$stop = false;\n"
+    . "    public function delete(\$p) {\n"
+    . "        if (self::\$stop && is_file(\$p . '/d1.mbr')) { unlink(\$p . '/d1p1.img'); return false; }\n"
+    . "        \\aivRmTree(\$p); return !\$this->exists(\$p);\n"
+    . "    }\n"
     . "}\n"
     . "class Q {\n"
     . "    public static \$FOGSSH; public static \$Host;\n"
@@ -1868,6 +1876,219 @@ $t->check(
     ['img62.gen3', 'img62.gen5', 'img62.gen6', 'img62.gen7'] === aivPending($bound)
 );
 $pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` IN (60, 61, 62, 63)');
+
+/**
+ * Adds an image row: what the sweep knows of an image is its path.
+ */
+function aivImage(\PDO $pdo, int $id, string $path): void
+{
+    $pdo->prepare(
+        'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`)'
+        . ' VALUES (?, ?, ?, 1, 1)'
+    )->execute([$id, 'img' . $id, $path]);
+}
+
+// A delete of the bound that stops part way: what is left is not a whole
+// copy, so it is never archived, and the sweep removes it later.
+$part = $work . '/part';
+mkdir($part);
+aivImage($pdo, 64, 'img64');
+$whole = function (int $n): array {
+    return ['d1p1.img' => 'copy ' . $n, 'd1.mbr' => 'mbr ' . $n];
+};
+putFiles($part . '/img64', $whole(1));
+aivCapture($part, 64, 64, 1, 1, $whole(2));
+\FOGTestHandoff\Ssh::$stop = true;
+$out = aivCapture($part, 64, 64, 2, 1, $whole(3));
+\FOGTestHandoff\Ssh::$stop = false;
+$t->check(
+    'the bound, a delete that stops part way: the row stays and is broken, and one PARTIAL names the folder',
+    ['img64.gen1', 'img64.gen2'] === aivPending($part) && !is_file($part . '/.chunks/fog-aivA/pending/img64.gen1/d1p1.img')
+        && [1 => 'broken', 2 => 'pending'] === aivStates($pdo, 64)
+        && 1 === count($out) && false !== strpos($out[0][1], $part . '/.chunks/fog-aivA/pending/img64.gen1')
+);
+file_put_contents($part . '/.chunks/fog-aivA/owner', $ours);
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 64, 'ftppath' => $part, 'name' => 'n64']];
+$svc = new \FOGTestArchive\Svc();
+for ($i = 0; $i < 4; $i++) {
+    aivCycle($svc);
+}
+$t->check(
+    '...the service archives the whole copy and never the part',
+    [1 => 'broken', 2 => 'archived'] === aivStates($pdo, 64) && !file_exists($part . '/.chunks/fog-aivA/archive/64/1')
+        && ['img64.gen1'] === aivPending($part)
+);
+\FOGTestArchive\Svc::$clockShift = 2 * 86400;
+aivCycle($svc);
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check('...and a day later the sweep removes the part', [] === aivPending($part));
+
+// ---------------------------------------------------------------------------
+// A pending folder no pending row names (#3494): only a leftover goes.
+// ---------------------------------------------------------------------------
+$only = $work . '/only';
+$onlyPending = $only . '/.chunks/fog-aivA/pending';
+putFiles($only . '/.chunks/fog-aivA', ['owner' => $ours]);
+aivImage($pdo, 70, 'img70');
+aivImage($pdo, 72, 'lab/img72');
+aivImage($pdo, 74, '/Img74/');
+// The only copy of a generation: its image is here, and no row names it.
+$onlyCopies = ['img70.gen2' => 'only 70', 'lab/img72.gen1' => 'only 72', 'img74.gen1' => 'only 74'];
+// Leftovers: a generation that was archived, one that is broken, and images
+// that are gone.
+$leftovers = ['img70.gen1', 'img70.gen3', 'gone71.gen1', 'lab/gone.gen1', 'gone/deep.gen1', 'unnamed'];
+foreach ($onlyCopies as $name => $text) {
+    putFiles($onlyPending . '/' . $name, ['d1p1.img' => $text]);
+}
+foreach ($leftovers as $name) {
+    putFiles($onlyPending . '/' . $name, ['d1p1.img' => 'leftover']);
+}
+addRow($pdo, 70, 1, 70, 'archived', '');
+addRow($pdo, 70, 3, 70, 'broken', '');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 70, 'ftppath' => $only, 'name' => 'n70']];
+$onlyLeft = function () use ($onlyPending, $onlyCopies): bool {
+    foreach ($onlyCopies as $name => $text) {
+        if ($text !== @file_get_contents($onlyPending . '/' . $name . '/d1p1.img')) {
+            return false;
+        }
+    }
+    return true;
+};
+$keptLines = function () use ($onlyPending): array {
+    $out = [];
+    foreach (\FOGTestArchive\Svc::$log as $line) {
+        if (1 === preg_match('#Replaced copy kept, no history entry names it: ' . preg_quote($onlyPending, '#') . '/(.+)$#', $line, $m)) {
+            $out[] = $m[1];
+        }
+    }
+    sort($out);
+    return $out;
+};
+// With the images unreadable nothing can be judged, so nothing goes.
+\FOGTestArchive\Svc::$clockShift = 2 * 86400;
+\FOGTestArchive\Svc::$log = [];
+$pdo->exec('ALTER TABLE `images` RENAME TO `imagesAway`');
+$job = aivCycle(new \FOGTestArchive\Svc());
+$pdo->exec('ALTER TABLE `imagesAway` RENAME TO `images`');
+$t->check(
+    'the images cannot be read: no sweep starts, nothing is deleted, and the log says the step failed',
+    null === $job && $onlyLeft() && is_dir($onlyPending . '/gone71.gen1')
+        && [] !== preg_grep('/Archive step failed for/', \FOGTestArchive\Svc::$log)
+);
+\FOGTestArchive\Svc::$log = [];
+$svc = new \FOGTestArchive\Svc();
+$job = aivCycle($svc);
+aivCycle($svc);
+$t->check('a folder over a day old whose image is here and that no row names is kept, whole (got ' . json_encode($job) . ')', $onlyLeft());
+$stay = array_values(array_filter($leftovers, function ($name) use ($onlyPending) {
+    return file_exists($onlyPending . '/' . $name);
+}));
+$t->check(
+    'a folder of an archived or a broken generation, or of an image that is gone, is deleted (left: ' . implode(' ', $stay) . ')',
+    [] === $stay && 'sweep' === ($job['kind'] ?? '')
+);
+$t->check(
+    'each kept folder is logged once in two passes, with its path (got ' . json_encode($keptLines()) . ')',
+    ['img70.gen2', 'img74.gen1', 'lab/img72.gen1'] === $keptLines()
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 72');
+\FOGTestArchive\Svc::$log = [];
+aivCycle(new \FOGTestArchive\Svc());
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check(
+    'its image is deleted: the kept folder goes with the next sweep; a restarted service logs the others again',
+    ['img70.gen2', 'img74.gen1'] === aivPending($only) && ['img70.gen2', 'img74.gen1'] === $keptLines()
+);
+$pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` IN (64, 70)');
+$pdo->exec('DELETE FROM `images` WHERE `imageID` IN (64, 70, 74)');
+
+// ---------------------------------------------------------------------------
+// An empty owner file is what a crash leaves (#3494).
+// ---------------------------------------------------------------------------
+$hollow = function (string $name, int $age) use ($work): string {
+    putFiles($work . '/' . $name . '/.chunks/fog-aivA', ['owner' => '']);
+    touch($work . '/' . $name . '/.chunks/fog-aivA/owner', \time() - $age);
+    return $work . '/' . $name;
+};
+$oldAge = ImageArchiveStore::CLAIM_LOCK_AGE + 60;
+foreach ([ImageArchiveStore::class => 'hard links', NoLinkStore::class => 'no hard links'] as $class => $label) {
+    $dir = $hollow('hollow-old-' . strlen($label), $oldAge);
+    $t->check(
+        "$label, an empty owner file older than 10 minutes: the claim replaces it, exact, and leaves no lock and no temp file",
+        true === (new $class($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a')
+            && "aivA machine-a host-a\n" === file_get_contents($dir . '/.chunks/fog-aivA/owner')
+            && ['owner'] === $names($dir)
+    );
+    $dir = $hollow('hollow-new-' . strlen($label), 5);
+    $t->check(
+        "$label, a younger empty owner file: the claim fails and leaves it, and a claim after its age works",
+        false === (new $class($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a')
+            && '' === file_get_contents($dir . '/.chunks/fog-aivA/owner') && ['owner'] === $names($dir)
+            && touch($dir . '/.chunks/fog-aivA/owner', \time() - $oldAge)
+            && true === (new $class($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a')
+    );
+}
+// Another machine writes its owner between our look and our lock.
+$dir = $hollow('hollow-race', $oldAge);
+$a = new NoLinkStore($dir, 'fog-aivA');
+$a->before = function () use ($dir) {
+    file_put_contents($dir . '/.chunks/fog-aivA/owner', "aivA machine-b host-b\n");
+};
+$t->check(
+    'an empty owner file that another machine fills first: the claim is refused and that owner stays',
+    false === $a->claim('aivA', 'machine-a', 'host-a')
+        && "aivA machine-b host-b\n" === file_get_contents($dir . '/.chunks/fog-aivA/owner')
+);
+// Text that names nobody, however old, is not empty: refused, as before.
+$dir = $hollow('hollow-text', 0);
+file_put_contents($dir . '/.chunks/fog-aivA/owner', "x\n");
+touch($dir . '/.chunks/fog-aivA/owner', \time() - $oldAge);
+$t->check(
+    'an old owner file with text that names no machine: the claim is refused and the file stays',
+    false === (new ImageArchiveStore($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a')
+        && "x\n" === file_get_contents($dir . '/.chunks/fog-aivA/owner')
+);
+// A link to an empty file is not an empty owner file.
+$dir = $hollow('hollow-link', 0);
+rename($dir . '/.chunks/fog-aivA/owner', $dir . '/target');
+touch($dir . '/target', \time() - $oldAge);
+symlink($dir . '/target', $dir . '/.chunks/fog-aivA/owner');
+$t->check(
+    'a link in the place of the owner file, to an old empty file: the claim is refused, the link and its target stay',
+    false === (new ImageArchiveStore($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a')
+        && is_link($dir . '/.chunks/fog-aivA/owner') && '' === file_get_contents($dir . '/target')
+);
+// The service: a copy waits behind an empty owner file.
+$dir = $hollow('hollow-pass', 5);
+touch($dir . '/.mntcheck');
+putFiles($dir . '/.chunks/fog-aivA/pending/img75.gen1', $g1);
+addRow($pdo, 75, 1, 75, 'pending', '.chunks/fog-aivA/pending/img75.gen1');
+\FOGTestArchive\Svc::$nodes = [(object)['id' => 75, 'ftppath' => $dir, 'name' => 'n75']];
+aivGlobalKeep(0);
+$job = aivCycle(new \FOGTestArchive\Svc());
+aivGlobalKeep(2);
+$t->check(
+    'the service, an empty owner file and the archive off: no child starts, and nothing changes',
+    null === $job && '' === file_get_contents($dir . '/.chunks/fog-aivA/owner') && [1 => 'pending'] === aivStates($pdo, 75)
+);
+$svc = new \FOGTestArchive\Svc();
+$job = aivCycle($svc);
+$t->check(
+    'the service, a young empty owner file: the claim is tried and fails, and the copy still waits',
+    'claim' === ($job['kind'] ?? '') && '' === file_get_contents($dir . '/.chunks/fog-aivA/owner')
+        && [1 => 'pending'] === aivStates($pdo, 75) && ['img75.gen1'] === aivPending($dir)
+);
+touch($dir . '/.chunks/fog-aivA/owner', \time() - $oldAge);
+\FOGTestArchive\Svc::$clockShift = ImageArchiveStore::CLAIM_RETRY + 60;
+for ($i = 0; $i < 3; $i++) {
+    aivCycle($svc);
+}
+\FOGTestArchive\Svc::$clockShift = 0;
+$t->check(
+    'the service, the same file an hour later: it is replaced, and the waiting copy is archived whole',
+    [1 => 'archived'] === aivStates($pdo, 75) && rebuildsWhole($dir, 75, 1, $g1)
+);
+$pdo->exec('DELETE FROM `imageArchive` WHERE `iaImageID` = 75');
 
 // ---------------------------------------------------------------------------
 // The sweep claims the folder too.

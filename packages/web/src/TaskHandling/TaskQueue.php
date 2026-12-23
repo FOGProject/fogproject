@@ -851,13 +851,13 @@ class TaskQueue extends TaskingElement
      * @param string $pendingRel The copy just moved there; never deleted.
      * @param int    $keep       The image's keep number, above 0.
      *
-     * @return void
+     * @return string What went wrong, for the audit row; '' for nothing
      */
     private function _trimWaiting($ftppath, $serverDir, $pendingRel, $keep)
     {
         try {
             if (!\FOG\Util\ImageArchiveStore::remoteUnclaimed(self::$FOGSSH, $ftppath, $serverDir)) {
-                return;
+                return '';
             }
             $archives = new ImageArchiveManager();
             $waiting = $archives->pendingTrimCandidates(
@@ -872,25 +872,26 @@ class TaskQueue extends TaskingElement
                 ) {
                     continue;
                 }
-                // The folder first, and the row only when it is gone.
+                // Broken before the delete starts: a delete that stops part
+                // way leaves part of a copy, and the service archives only
+                // a pending row. The row goes only when the folder is gone.
+                $archives->markBroken($row['id']);
                 $folder = $ftppath . '/' . $row['pendingPath'];
                 if (!self::$FOGSSH->delete($folder)) {
                     throw new \RuntimeException($folder);
                 }
-                $archives->dropPending($row['id']);
+                $archives->dropBroken($row['id']);
             }
         } catch (\Throwable $e) {
-            Audit::markOutcome(
-                Audit::PARTIAL,
-                sprintf(
-                    '%s: %s',
-                    // Untranslated: the Audit Log shows this text as stored
-                    // (ADR 0021).
-                    'Image captured; an older waiting copy was not deleted',
-                    $e->getMessage()
-                )
+            return sprintf(
+                '%s: %s',
+                // Untranslated: the Audit Log shows this text as stored
+                // (ADR 0021).
+                'Image captured; an older waiting copy was not deleted',
+                $e->getMessage()
             );
         }
+        return '';
     }
     /**
      * Function moves the images from dev into root when upload
@@ -1011,7 +1012,7 @@ class TaskQueue extends TaskingElement
         // Move any existing image aside instead of deleting it up front. If the
         // rename below fails we can put it back, rather than having destroyed
         // the previous image for a capture that never landed.
-        $backup = sprintf('%s.movetmp', $dest);
+        $backup = $dest . \FOG\Items\Image::ASIDE;
         $moved = false;
         if ($hasDestination) {
             self::$FOGSSH->delete($backup);
@@ -1048,18 +1049,20 @@ class TaskQueue extends TaskingElement
         // before the rename would race a commit still in flight. The capture
         // has landed by now, so a failed delete is logged, not thrown: a
         // throw here would make the checkout retry move a folder that is gone.
+        //
+        // $partial collects what this move could not finish. The audit row
+        // keeps only the first text and cuts a long one, so they go in one
+        // text below, the one with the previous copy's path first (#3494).
+        $partial = [];
         if ($staged) {
             foreach ((array)self::$FOGSSH->listDir($dest) as $entry) {
                 if ($isPart($entry)
                     && !self::$FOGSSH->unlinkFile($dest . '/' . $entry)
                 ) {
-                    Audit::markOutcome(
-                        Audit::PARTIAL,
-                        sprintf(
-                            '%s: %s',
-                            'Image captured; an uncommitted upload file was not deleted',
-                            $dest . '/' . $entry
-                        )
+                    $partial[] = sprintf(
+                        '%s: %s',
+                        'Image captured; an uncommitted upload file was not deleted',
+                        $dest . '/' . $entry
                     );
                 }
             }
@@ -1162,8 +1165,8 @@ class TaskQueue extends TaskingElement
                     // An exception with no message must still record a PARTIAL.
                     $archiveError = $e->getMessage() ?: 'the archive row was not saved';
                 }
-                // A folder with no row is never ingested, and the service
-                // deletes it after a day. Put it back, with one retry. When
+                // A folder with no row is never ingested; the service only
+                // keeps it and logs it. Put it back, with one retry. When
                 // it cannot be put back, the pending path is where it is.
                 if (!$archived
                     && !self::$FOGSSH->sftp_rename($pendingAbs, $backup)
@@ -1173,14 +1176,17 @@ class TaskQueue extends TaskingElement
                 }
             }
             if ($archived) {
-                $this->_trimWaiting($ftppath, $serverDir, $pendingRel, $keep);
+                $trimError = $this->_trimWaiting($ftppath, $serverDir, $pendingRel, $keep);
+                if ('' !== $trimError) {
+                    array_unshift($partial, $trimError);
+                }
             }
         }
         if ($moved && !$archived) {
             if ('' !== $archiveError) {
                 // Untranslated, as below.
-                Audit::markOutcome(
-                    Audit::PARTIAL,
+                array_unshift(
+                    $partial,
                     sprintf(
                         'Image captured; the previous copy was not archived and is kept at %s: %s',
                         $leftover,
@@ -1202,8 +1208,8 @@ class TaskQueue extends TaskingElement
                 // inherits the permissions of whatever it was renamed from,
                 // and a root-owned directory cannot be emptied by the storage
                 // node's user.
-                Audit::markOutcome(
-                    Audit::PARTIAL,
+                array_unshift(
+                    $partial,
                     sprintf(
                         '%s: %s',
                         // Untranslated: the Audit Log shows this text as
@@ -1213,6 +1219,9 @@ class TaskQueue extends TaskingElement
                     )
                 );
             }
+        }
+        if ($partial) {
+            Audit::markOutcome(Audit::PARTIAL, implode('; ', $partial));
         }
         self::$FOGSSH->sftp_chmod($dest, 0775);
         // Sector size, read out of the image's own sfdisk dump while the

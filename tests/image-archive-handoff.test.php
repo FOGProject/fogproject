@@ -36,8 +36,11 @@
  *  8. Setting 2, and no owner file, or an empty one (#3494): the copy is
  *     renamed to the pending path and its row is written, as in 2.
  *  9. The bound (#3494): in a folder nobody claimed, the oldest waiting copies
- *     beyond the keep number go, the folder first and the row only when it is
- *     gone. In a claimed folder nothing is deleted.
+ *     beyond the keep number go: the row is marked broken, then the folder
+ *     goes, and the row goes only when it is gone. In a claimed folder nothing
+ *     is deleted.
+ * 10. The capture records ONE PARTIAL for all it could not finish, and the
+ *     path of the previous copy comes first (#3494).
  *
  * Usage: php tests/image-archive-handoff.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -92,14 +95,21 @@ eval(
     . '  }'
     . '}'
     // The bound's query: $old is what it answers, $asked each call and
-    // $dropped each row deleted. The real SQL runs in
+    // $dropped each row deleted. A row marked broken goes in the Ssh log, so
+    // a check can see that it came before the delete. The real SQL runs in
     // tests/image-archive-ingest.test.php.
     . 'class ImageArchiveManager {'
     . '  public static $old = []; public static $asked = []; public static $dropped = [];'
     . '  public function pendingTrimCandidates($imageID, $nodeID, $keep) {'
     . '    self::$asked[] = [$imageID, $nodeID, $keep]; return self::$old;'
     . '  }'
-    . '  public function dropPending($id) { self::$dropped[] = $id; }'
+    . '  public function markBroken($id) { Ssh::$log[] = "broken $id"; }'
+    . '  public function dropBroken($id) { self::$dropped[] = $id; }'
+    . '}'
+    // Only a capture over HTTPS uses it: $staged in runArchive().
+    . 'class UploadToken {'
+    . '  const PART_SUFFIX = ".part"; const STAGING = "dev-https";'
+    . '  public static function macDir($mac) { return "aabbccddeeff"; }'
     . '}'
     . 'class Row {'
     . '  public $d;'
@@ -115,7 +125,8 @@ eval(
     . '}'
     . 'class Task {'
     . '  public function isCapture() { return true; }'
-    . '  public function get($k) { return ""; }'
+    . '  public static $hash = "";'
+    . '  public function get($k) { return "uploadTokenHash" === $k ? self::$hash : ""; }'
     . '}'
     // A small file tree: $paths holds the paths that exist, each with its
     // content. A rename moves the content. The $fail* flags make one step fail: a rename into the
@@ -161,6 +172,11 @@ eval(
     . '  public function sftp_chmod($p, $m) { return true; }'
     . '  public function readFile($p) { self::$log[] = "read $p"; return self::$files[$p] ?? ""; }'
     . '  public function size($p) { return 0; }'
+    // A capture over HTTPS leaves these names in its folder, and no delete
+    // of one of them works.
+    . '  public static $entries = [];'
+    . '  public function listDir($p) { return self::$entries; }'
+    . '  public function unlinkFile($p) { return false; }'
     . '  public function disconnect() { }'
     . '}'
     . 'class Q {'
@@ -453,6 +469,12 @@ $t->check(
         && !isset(\FOGTest\Ssh::$paths[$old]) && [51] === \FOGTest\ImageArchiveManager::$dropped
         && [] === \FOGTest\Audit::$outcomes
 );
+// A delete can stop part way, or the request can die in it. The row must not
+// be pending by then, or the service archives what is left as a whole copy.
+$t->check(
+    'the bound marks the row broken before it starts to delete the folder',
+    ['broken 51', "delete $old"] === array_slice(\FOGTest\Ssh::$log, (int)array_search('broken 51', \FOGTest\Ssh::$log, true), 2)
+);
 $t->check(
     'the bound never deletes the copy just moved there, or a path outside the pending folder',
     'the previous copy' === (\FOGTest\Ssh::$paths[$pending] ?? '')
@@ -460,8 +482,9 @@ $t->check(
 );
 $error = runArchive(2, [$old], ['delete'], $unclaimed);
 $t->check(
-    'the bound, the folder cannot be deleted: its row stays, the new copy waits, and one PARTIAL names the folder',
+    'the bound, the folder cannot be deleted: its row stays, marked broken, the new copy waits, and one PARTIAL names the folder',
     '' === $error && isset(\FOGTest\Ssh::$paths[$old]) && [] === \FOGTest\ImageArchiveManager::$dropped
+        && in_array('broken 51', \FOGTest\Ssh::$log, true)
         && 1 === count(\FOGTest\ImageArchive::$rows)
         && onePartial(['an older waiting copy was not deleted', $old])
 );
@@ -472,6 +495,31 @@ $t->check(
         && [] === \FOGTest\ImageArchiveManager::$asked && [] === \FOGTest\ImageArchiveManager::$dropped
 );
 \FOGTest\ImageArchiveManager::$old = [];
+
+// 10. A capture over HTTPS that also leaves .part files it cannot delete. The
+// audit row keeps the first text only and cuts it at MAX_DETAIL, so the path
+// of the previous copy comes first, whatever else went wrong.
+\FOGTest\Task::$hash = 'a-token-hash';
+\FOGTest\Ssh::$entries = array_merge(['d1p1.img'], array_map(function ($i) {
+    return 'd1p' . $i . '.img.part';
+}, range(1, 9)));
+$error = runArchive(2, ['/images/dev-https/aabbccddeeff'], ['rename']);
+$t->check(
+    'upload files that stay and a previous copy that is kept: one PARTIAL, and what the audit row shows names the copy, then the files',
+    '' === $error && onePartial(['is kept at ' . $backup . ': ', '; Image captured; an uncommitted upload file', '/images/img7/d1p9.img.part'])
+        && false !== strpos(
+            substr(\FOGTest\Audit::$outcomes[0][1], 0, \FOG\Audit\Audit::MAX_DETAIL),
+            'is kept at ' . $backup . ': '
+        )
+);
+$error = runArchive(null, ['/images/dev-https/aabbccddeeff'], ['delete']);
+$t->check(
+    'history off, upload files that stay and a previous copy that cannot be deleted: one PARTIAL, the copy first',
+    '' === $error && onePartial(['an uncommitted upload file'])
+        && 0 === strpos(\FOGTest\Audit::$outcomes[0][1], 'Image captured; previous copy needs manual removal: ' . $backup . '; ')
+);
+\FOGTest\Task::$hash = '';
+\FOGTest\Ssh::$entries = [];
 
 // An owner file another machine publishes after the first look: the look
 // after the move sees it, and the copy is taken out of that folder again.

@@ -128,6 +128,7 @@ FogTestHarness::setStatic('ImageVerify', 'log', $work . '/imageverify.log');
 eval(
     "namespace FOGTestRebuild;\n"
     . "use FOG\\Items\\Image;\n"
+    . "use FOG\\Items\\StorageNode;\n"
     . "use FOG\\Managers\\ImageArchiveManager;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
     . "use FOG\\Managers\\ImageRestoreManager;\n"
@@ -141,6 +142,7 @@ eval(
     . "    public \$archiveSwept = [];\n"
     . "    public \$archiveClaimFailed = [];\n"
     . "    public \$archiveMntLogged = [];\n"
+    . "    public \$archiveKept = [];\n"
     . "    public \$restoreFollow = null;\n"
     . "    public \$placeStarts = [];\n"
     . "    public function waitDbReady() {}\n"
@@ -187,6 +189,7 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveClaim') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFollow') . "\n"

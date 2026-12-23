@@ -93,9 +93,10 @@ class ImageArchiveStore
      */
     const DONE_MAX = 16777216;
     /**
-     * Seconds after which a pending folder that no pending row names is an
-     * orphan (its row went by cascade). S1 renames the folder before it
-     * writes the row, so a younger one may not have its row yet.
+     * Seconds after which the sweep looks at a pending folder that no pending
+     * row names: a leftover goes, the only copy of a generation stays
+     * (#3494). S1 renames the folder before it writes the row, so a younger
+     * one may not have its row yet.
      *
      * @var int
      */
@@ -162,6 +163,7 @@ class ImageArchiveStore
     /**
      * Seconds after which the lock folder of a claim on storage without hard
      * links is what a crash left (#3494). A claim holds it for one rename.
+     * The same age makes an empty owner file a crash leftover.
      *
      * @var int
      */
@@ -394,8 +396,10 @@ class ImageArchiveStore
      * left alone. Two FOG servers cloned from one database share a FOG_UUID
      * and so one folder; when they also share one node machine, that machine
      * has ONE sweeper, so the folder stays consistent. The other server's
-     * pending folders are orphans to it and go after ORPHAN_AGE. That costs
-     * the second server the feature, never the first server's history.
+     * pending folders have no row there: after ORPHAN_AGE they are kept and
+     * logged, or go when they are a leftover (ImageVerify::_archiveOrphans()).
+     * That costs the second server the feature, never the first server's
+     * history.
      *
      * @param string $text      The owner file text ('' for no file).
      * @param bool   $exists    Whether the owner file exists.
@@ -484,9 +488,29 @@ class ImageArchiveStore
         return is_link($dir . '/' . self::OWNER) || file_exists($dir . '/' . self::OWNER);
     }
     /**
+     * Whether the owner file is a regular file with nothing in it (#3494):
+     * what a crash or a full disk leaves, and it names no machine. Read with
+     * lstat, so an owner that has text but cannot be read never counts.
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return bool
+     */
+    public static function ownerEmpty(string $root, string $serverDir): bool
+    {
+        $dir = (new self($root, $serverDir))->_dir([], false);
+        if (!is_string($dir)) {
+            return false;
+        }
+        clearstatcache();
+        $st = @lstat($dir . '/' . self::OWNER);
+        return false !== $st && 0100000 === ($st['mode'] & 0170000) && 0 === $st['size'];
+    }
+    /**
      * Whether no machine has claimed a per-server folder on a node yet, over
      * the capture hand-off's SFTP session (#3494): no owner file, or an
-     * empty one that is still being written. The size is read, not the text:
+     * empty one, which claim() replaces. The size is read, not the text:
      * readFile() also gives '' for a file it cannot read, and that file can
      * name another machine.
      *
@@ -508,8 +532,8 @@ class ImageArchiveStore
     }
     /**
      * Makes the per-server folder and its owner file when the owner file is
-     * not there yet. Only the node service calls this, before the first
-     * ingest on a folder.
+     * not there yet, or is an empty one a crash left. Only the node service
+     * calls this, before the first ingest on a folder.
      *
      * @param string $uuid      The FOG_UUID setting.
      * @param string $machineId This node machine's id.
@@ -525,7 +549,9 @@ class ImageArchiveStore
             $this->_fail(_('Archive path refused'), $this->_path([]));
             return false;
         }
-        if (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
+        if (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)
+            || self::ownerEmpty((string)$this->_realRoot, $this->_serverDir)
+        ) {
             try {
                 $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
             } catch (\RuntimeException $e) {
@@ -550,8 +576,8 @@ class ImageArchiveStore
      * a temp file, which is hard-linked to the owner name. link() fails when
      * the owner exists, so an owner another machine wrote is never replaced
      * (rename() would replace it). On storage without hard links the file is
-     * renamed under a lock folder instead (_publishLocked()). The temp file
-     * is removed either way.
+     * renamed under a lock folder instead (_publishLocked()), and so is an
+     * empty owner file replaced. The temp file is removed either way.
      * Public so a test can call it directly; claim() ignores the return
      * value and reads the owner back instead.
      *
@@ -582,7 +608,10 @@ class ImageArchiveStore
             self::_close($out, $tmp);
             $out = null;
             $published = $this->linkFile($tmp, $owner);
-            if (!$published && !self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
+            if (!$published
+                && (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)
+                || self::ownerEmpty((string)$this->_realRoot, $this->_serverDir))
+            ) {
                 $published = $this->_publishLocked($tmp, $owner);
             }
         } finally {
@@ -617,14 +646,19 @@ class ImageArchiveStore
      * temp file, written just now on the same storage, so a clock difference
      * between this machine and the storage does not matter.
      *
+     * An empty owner file of that age is replaced here too, on any storage: a
+     * younger one can still be in the middle of a write, so the claim fails
+     * and the next one tries again.
+     *
      * @param string $tmp   The temp file, whole.
      * @param string $owner The owner file.
      *
      * @return bool True when this call published the owner; false when one
      *              was there already
      *
-     * @throws \RuntimeException when another machine holds the lock or the
-     *                           file cannot be written
+     * @throws \RuntimeException when another machine holds the lock, an empty
+     *                           owner file is young, or the file cannot be
+     *                           written
      */
     private function _publishLocked(string $tmp, string $owner): bool
     {
@@ -640,10 +674,13 @@ class ImageArchiveStore
             throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
         }
         try {
-            if (self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
+            $empty = self::ownerEmpty((string)$this->_realRoot, $this->_serverDir);
+            if (!$empty && self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
                 return false;
             }
-            if (!@rename($tmp, $owner)) {
+            if (($empty && (int)@filemtime($tmp) - (int)@filemtime($owner) <= self::CLAIM_LOCK_AGE)
+                || !@rename($tmp, $owner)
+            ) {
                 throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
             }
             return true;
@@ -793,12 +830,17 @@ class ImageArchiveStore
      *
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
+     * @param string $sub       A folder below the pending folder, "a/b"; ''
+     *                          for the pending folder itself.
      *
-     * @return array name => ctime; empty when there is no pending folder
+     * @return array name => ctime; empty when there is no such folder
      */
-    public static function pendingEntries(string $root, string $serverDir): array
+    public static function pendingEntries(string $root, string $serverDir, string $sub = ''): array
     {
-        $dir = (new self($root, $serverDir))->_dir([self::PENDING_DIR], false);
+        $dir = (new self($root, $serverDir))->_dir(
+            array_merge([self::PENDING_DIR], '' === $sub ? [] : explode('/', $sub)),
+            false
+        );
         if (!is_string($dir)) {
             return [];
         }
