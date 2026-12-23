@@ -379,7 +379,7 @@ class TaskError extends FOGBase
         UbootTftpSync::remove($Task->getHost());
         return true;
     }
-    private static function _logRow($Task, $type, $text)
+    public static function _logRow($Task, $type, $text)
     {
         // Host and task type are copied onto the row, not left to the join.
         // Route::deletemass('host') cascades to `task`, taskLog is in no

@@ -27,6 +27,7 @@ use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
@@ -38,6 +39,7 @@ use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
@@ -283,15 +285,26 @@ class TaskQueue extends TaskingElement
                 } catch (\Exception $e) {
                     // #3147: a deploy that only the setting flagged never
                     // waits for the hold. It goes on without the firmware
-                    // step: FOS still asks for the metadata, and FirmwareCache
-                    // refuses an unflagged task, so nothing is flashed.
+                    // step: FirmwareCache refuses an unflagged task, so
+                    // nothing is flashed.
                     if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)
                         || 1 !== (int)$this->Task->get('firmwareBySetting')
                     ) {
                         throw $e;
                     }
                     $dropped = $this->Task->saveLive(
-                        ['firmwareFirst' => 0, 'firmwareBySetting' => 0]
+                        ['firmwareFirst' => 0, 'firmwareBySetting' => 0],
+                        // With the save, so the reason is logged once.
+                        function () use ($e) {
+                            TaskError::_logRow(
+                                $this->Task,
+                                TaskLog::TYPE_WARNING,
+                                sprintf(
+                                    _('This deploy skips the firmware updates: %s'),
+                                    substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
+                                )
+                            );
+                        }
                     );
                     if (false === $dropped) {
                         throw $this->_taskEnded();
@@ -557,7 +570,16 @@ class TaskQueue extends TaskingElement
                     ['Host' => &self::$Host]
                 );
             }
-            echo '##@GO';
+            // FOS read fwfirst=1 at boot and says so here. When the task does
+            // not have the flag any more, the answer tells FOS to leave the
+            // step out (#3147). An older FOS sends no fwfirst.
+            if ('1' === (string)self::requestParam('fwfirst')
+                && !FirmwareApproval::isFirmwareFirst($this->Task)
+            ) {
+                echo '##@GO nofirmware';
+            } else {
+                echo '##@GO';
+            }
         } catch (DeployRefused $e) {
             // A refused unicast deploy has not started, whatever state it
             // came in with, and whichever check refused it: the hand-off or

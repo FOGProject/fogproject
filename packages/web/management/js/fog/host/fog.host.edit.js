@@ -1894,7 +1894,10 @@
             {data: 'createdTime'},
             {data: 'statename'},
             {data: 'taskTypeName'},
-            {data: 'imageName'}
+            {data: 'imageName'},
+            // The report text of a warning or an error. A machine on the
+            // network wrote it, so it is escaped.
+            {data: 'text', render: $.fn.dataTable.render.text()}
         ],
         order: [
             [1, 'desc']
