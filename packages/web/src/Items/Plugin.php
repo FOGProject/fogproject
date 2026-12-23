@@ -1052,7 +1052,7 @@ class Plugin extends FOGController
      * @param string $stored The stored icon.
      *
      * @return string|null The icon classes or the image address, or null when
-     *                     there is none.
+     *                     there is none or it is neither of them.
      */
     public static function declaredIcon($stored)
     {
@@ -1066,7 +1066,13 @@ class Plugin extends FOGController
             $icon = '';
         }
 
-        return '' === $icon ? null : $icon;
+        // The plugin writes the text, so only what an icon can be goes out:
+        // classes, or an address that is relative or http(s) and has no
+        // character that HTML gives a meaning.
+        $classes = '#^[\w -]+$#D';
+        $address = '#^(?:https?://|(?!//)(?![a-z][a-z0-9+.-]*:))(?!.*&[\#\w]+;)[^\s<>"\'`]+$#Di';
+
+        return preg_match($classes, $icon) || preg_match($address, $icon) ? $icon : null;
     }
     /**
      * Gets plugins.

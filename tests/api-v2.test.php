@@ -860,6 +860,14 @@ foreach (['/plugins' => 'pAnon5', '/tasks' => 'nfsFailures'] as $path => $name) 
 // Plugin::getPlugins() stores the icon as the HTML of the plugin page. v2
 // answers what the plugin declares, and v1 the stored text.
 $icons = [
+    // What a plugin can write that is no icon.
+    '<i class="fas <script>alert(1)</script> fa-2x" width="66" height="66"></i>' => null,
+    '<img src="javascript:alert(1)" width="66" height="66"/>' => null,
+    '<img src="javascript&#58;alert(1)" width="66" height="66"/>' => null,
+    '<img src="data:image/svg+xml;base64,AAAA" width="66" height="66"/>' => null,
+    '<img src="//other.example.test/x.png" width="66" height="66"/>' => null,
+    '<img src="x.png&quot;onerror=y" width="66" height="66"/>' => null,
+    '<img src="https://example.test/x.png?a=1&b=2" width="66" height="66"/>' => 'https://example.test/x.png?a=1&b=2',
     '<i class="fas fa-flask fa-fw fa-2x" width="66" height="66"></i>' => 'fas fa-flask fa-fw',
     '<img src="https://example.com/a&b.png" width="66" height="66"/>' => 'https://example.com/a&b.png',
     '<img src="" width="66" height="66"/>' => null,
