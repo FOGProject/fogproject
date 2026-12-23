@@ -718,6 +718,7 @@ class Endpoints extends FOGBase
      * @param int $id The endpoint id.
      *
      * @throws WebhookProblem 404, or 503 when the key is missing.
+     * @throws \FOG\Router\RouteProblem 503 when the lock stays busy.
      *
      * @return array [WebhookEndpoint, the new plaintext secret].
      */

@@ -324,6 +324,13 @@ class SchemaReconciler extends FOGBase
     ];
 
     /**
+     * The constraint map, by file.
+     *
+     * @var array
+     */
+    private static $_constraintsMemo = [];
+
+    /**
      * Loads the shipped constraint map.
      *
      * @return array
@@ -339,8 +346,13 @@ class SchemaReconciler extends FOGBase
         if (!file_exists($file)) {
             return [];
         }
-        $map = include $file;
-        return is_array($map) ? $map : [];
+        // Loaded once: the API document asks for every class, and each
+        // include used more memory (#3392).
+        if (!isset(self::$_constraintsMemo[$file])) {
+            $map = include $file;
+            self::$_constraintsMemo[$file] = is_array($map) ? $map : [];
+        }
+        return self::$_constraintsMemo[$file];
     }
 
     /**

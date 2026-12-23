@@ -4009,6 +4009,36 @@ class Route extends FOGBase
         return RouteFieldPolicy::serverOwnedFields($class);
     }
     /**
+     * Forwards to RouteFieldPolicy::createReferenceFields().
+     * Route keeps this public entry point (ADR 0066).
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return string[] The field names.
+     *
+     * @route-split-forwarder
+     */
+    public static function createReferenceFields($classname, $classVars)
+    {
+        return RouteFieldPolicy::createReferenceFields($classname, $classVars);
+    }
+    /**
+     * Forwards to RouteFieldPolicy::checkedReferenceFields().
+     * Route keeps this public entry point (ADR 0066).
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     *
+     * @route-split-forwarder
+     */
+    public static function checkedReferenceFields($classname, $classVars)
+    {
+        return RouteFieldPolicy::checkedReferenceFields($classname, $classVars);
+    }
+    /**
      * Forwards to RouteFieldPolicy::stripSensitive().
      * Route keeps this public entry point (ADR 0066).
      *

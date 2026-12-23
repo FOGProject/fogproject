@@ -50,6 +50,11 @@ if (isset($_GET['case'])) {
     $db->responder = function ($sql, $params) use (&$calls) {
         $sql = preg_replace('/\s+/', ' ', trim($sql));
         $calls[] = [$sql, $params];
+        // The check that each id a body names has a row (#3392): every one
+        // does here.
+        if (false !== strpos($sql, 'IN (:ref_0')) {
+            return array_values($params);
+        }
         // The create's duplicate-name check: no group of that name exists.
         // The fake's get() turns any non-empty answer into "exists", so the
         // answer is no rows at all.
