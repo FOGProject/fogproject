@@ -278,7 +278,7 @@ class SavedFilterManager extends FOGManagerController
      * @param int   $id              The filter.
      * @param int   $userID          The acting user.
      * @param array $targets         users/groups/roles as id lists. A missing
-     *                               key changes nothing, [] clears the set.
+     *                               key clears the set, as [] does.
      * @param bool  $mayManageGlobal Whether the caller holds the permission.
      *
      * @return array [bool ok, string error]
@@ -360,16 +360,10 @@ class SavedFilterManager extends FOGManagerController
     private function _replaceShares(array $sets, array $targets, $id)
     {
         foreach ($sets as $key => $spec) {
-            // The editor leaves out the key of a section it does not show, so
-            // a missing key says nothing about those shares: they stay. An
-            // empty list clears the set.
-            if (!array_key_exists($key, $targets)) {
-                continue;
-            }
             list($table, $filterCol, $targetCol, $parent, $parentCol) = $spec;
             $wanted = array_values(array_unique(array_filter(array_map(
                 'intval',
-                (array)$targets[$key]
+                (array)($targets[$key] ?? [])
             ))));
             $where = self::targetWhere($key, $table, $targetCol);
             self::$DB->query(

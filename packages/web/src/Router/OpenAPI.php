@@ -7895,14 +7895,17 @@ class OpenAPI extends FOGBase
                     _('Either half may be sent, or both. ABSENT IS NOT '
                         . 'EMPTY: a body with no "shares" key leaves the '
                         . 'share list alone, while one carrying empty lists '
-                        . 'means "shared with nobody" and clears it. The same '
-                        . 'holds inside "shares" for each of users, groups '
-                        . 'and roles. The '
-                        . 'whole list is replaced rather than added to. '
-                        . 'Sharing needs no permission -- it can only add one '
-                        . 'named entry to the picker of somebody you could '
-                        . 'already name -- but editing a GLOBAL filter '
-                        . 'requires savedfilter.edit.'),
+                        . 'means "shared with nobody" and clears it. The '
+                        . 'whole list is replaced rather than added to: '
+                        . 'inside "shares", a missing users, groups or roles '
+                        . 'clears that list, so send back the ids that the '
+                        . 'GET gave to keep them. A share with a user or '
+                        . 'group outside your sites always stays, and you cannot '
+                        . 'add one. Sharing needs no permission -- it can '
+                        . 'only add one named entry to the picker of somebody '
+                        . 'you could already name -- but editing a GLOBAL '
+                        . 'filter requires '
+                        . 'savedfilter.edit.'),
                     $json(
                         [
                             'type' => 'object',
