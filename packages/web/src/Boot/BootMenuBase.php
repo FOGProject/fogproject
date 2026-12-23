@@ -230,6 +230,12 @@ abstract class BootMenuBase extends FOGBase
      */
     public function getTasking()
     {
+        // A temporary task's boot proof goes only to the authenticated
+        // menu request that reserved it. A MAC-only boot cannot resume it.
+        if (self::$Host->isMaintenanceOnly()) {
+            $this->printDefault();
+            return;
+        }
         $Task = self::$Host->get('task');
         if (!$Task->isValid() || $Task->isSnapinTasking()) {
             $this->printDefault();

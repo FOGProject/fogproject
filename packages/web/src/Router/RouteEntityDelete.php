@@ -593,6 +593,7 @@ final class RouteEntityDelete extends FOGBase
                 ];
                 break;
             case 'site':
+                \FOG\Items\Host::assertSitesWithoutMaintenance((array)$itemIDs);
                 // Deleting a site clears its four membership lists.
                 // The CATCH-ALL site may be deleted, but only by an
                 // unrestricted user: deleting it clears the flag, and

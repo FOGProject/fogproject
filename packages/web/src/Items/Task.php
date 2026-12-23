@@ -18,6 +18,7 @@ use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImagingEngine;
@@ -34,6 +35,8 @@ use FOG\Webhook\Outbox;
  */
 class Task extends TaskType
 {
+    /** True only while a locked, existing maintenance task changes state. */
+    private $maintenanceTransition = false;
     /**
      * The task table name.
      *
@@ -623,10 +626,17 @@ class Task extends TaskType
             if (count($live) < 1) {
                 return false;
             }
-            foreach ($fields as $key => $value) {
-                $this->set($key, $value);
+            $this->maintenanceTransition = '' !== MaintenanceInventory::mode($this)
+                && !array_diff(array_keys($fields), ['stateID', 'checkInTime', 'scheduledStartTime', 'pct', 'percent']);
+            try {
+                foreach ($fields as $key => $value) {
+                    $this->set($key, $value);
+                }
+                $saved = $save();
+            } finally {
+                $this->maintenanceTransition = false;
             }
-            if (!$save()) {
+            if (!$saved) {
                 // save() has logged it with the ID of this task, but not for
                 // a task with neither a host nor a token.
                 $logged = $this->_hasHostOrToken();
@@ -851,6 +861,13 @@ class Task extends TaskType
     public function isValid()
     {
         return parent::isValid() && $this->_hasHostOrToken();
+    }
+
+    protected function assertRegularHostAssignment(): void
+    {
+        if (!$this->maintenanceTransition) {
+            parent::assertRegularHostAssignment();
+        }
     }
     /**
      * Stores the task, refusing one with neither a host nor a boot token.

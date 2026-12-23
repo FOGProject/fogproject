@@ -16,6 +16,8 @@ use FOG\Base\FOGCore;
 use FOG\Items\HostFirmware;
 use FOG\Managers\HostFirmwareManager;
 use FOG\Net\ReportToken;
+use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 
 /**
  * FOS reports the firmware inventory of a host.
@@ -88,15 +90,25 @@ try {
         ? false
         : base64_decode(str_replace(' ', '+', $raw), true);
 
+    $mac = (string)filter_input(INPUT_POST, 'mac');
     FOGCore::getHostItem(
         false,
         false,
         true,
         false,
         false,
-        (string)filter_input(INPUT_POST, 'mac')
+        $mac
     );
     $Host = FOGBase::$Host;
+    if ($Host->isMaintenanceOnly()) {
+        $status = MaintenanceInventory::report(
+            $mac,
+            (string)filter_input(INPUT_POST, BootToken::FIELD),
+            false === $body ? '' : $body,
+            (string)filter_input(INPUT_POST, 'maintenance_status')
+        );
+        return;
+    }
 
     $rows = [];
     $offers = null;

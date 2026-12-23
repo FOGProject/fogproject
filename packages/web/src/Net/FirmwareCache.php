@@ -805,6 +805,29 @@ final class FirmwareCache
     }
 
     /**
+     * The availability variant may fetch only the signed metadata pair.
+     * The native update resolver and its CAB policies are independent.
+     *
+     * @return resource|null
+     */
+    public function openMaintenanceMetadata(string $mac, string $file, string $proof)
+    {
+        if (!in_array($file, self::METADATA, true)) {
+            return null;
+        }
+        $task = \FOG\TaskHandling\MaintenanceInventory::requestTask($mac, $proof);
+        if (!$task || \FOG\TaskHandling\MaintenanceInventory::mode($task)
+            !== \FOG\TaskHandling\MaintenanceInventory::AVAILABILITY
+        ) {
+            return null;
+        }
+        return $this->_withActiveCache(function () use ($file) {
+            $path = $this->_metadata($file);
+            return $path === null ? null : (@fopen($path, 'rb') ?: null);
+        });
+    }
+
+    /**
      * Applies the same FOS task and CAB checks to both entry points.
      *
      * @param string $mac    The MAC FOS sent

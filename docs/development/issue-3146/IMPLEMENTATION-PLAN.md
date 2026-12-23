@@ -55,6 +55,12 @@ Core baseline `b5a84e5024f96c2af665efb97f0ef6ea87783121`. The named migration cr
 
 The scheduler reuses the ADR 0044 idle deadline for reservations without a task. T08 connects the reservation to authorized read-only tasks and their boot tokens. Firmware-write authorization, post-reboot verification, and timed cleanup of started attempts follow in T09–T11. An older FOS sees the existing registered-host task protocol during T07.
 
+### T08 inventory and availability
+
+The two unregistered menu entries default to off. Both queue native task type 29 and bind its existing ADR 0044 boot proof to the reserved MAC and serving site. Inventory scans installed versions. Availability adds a checked-in, metadata-only POST to the native firmware cache and uses FOS's existing verification and offer reporting. The two operations grant no CAB access. Serving peers and the native registered-host firmware path retain their existing authorization.
+
+Use the FOS companion build before enabling the entries. Existing FOS images omit the maintenance boot proof on their Inventory check-in. The administrator's Temporary Firmware Maintenance view shows the read-only report and releases idle or ended reservations. Live tasks use native cancellation before release. [FOS companion source](https://github.com/placix/fos/commit/dff00538e8fd831cc610059cbceb67a18fdbced7)
+
 ### T06a upstream baseline
 
 Core `working-1.9` was audited at `6f56bc707156b3314ae14141ba9086a30e36dbea`, including #3262 and #3200. FOS `master` was audited at `1768aa95330baf7377f1c53a4a95d26ddfd4175f`. Keep the native cache service and offline mode. For T08, agree on the protected metadata-only lookup and preserve type 29's read-only contract. For T09, enforce the current serving site's local firmware and model policy and require explicit release approval on both cached and fetched content. Keep task serving separate from administrative peer pulls. Start with the serving server unless equivalent session authorization for node delivery is approved. [Cache pull and offline mode](https://github.com/FOGProject/fogproject/pull/3262) · [CAB retry protection](https://github.com/FOGProject/fogproject/pull/3200)

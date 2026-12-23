@@ -44,11 +44,20 @@ define('FOG_MACHINE_REQUEST', true);
 $fh = null;
 try {
     require '../commons/base.inc.php';
-    $fh = (new FirmwareCache(FirmwareCache::storeDir()))->openResolved(
-        (string)filter_input(INPUT_GET, 'mac'),
-        (string)filter_input(INPUT_GET, 'file'),
-        (string)filter_input(INPUT_GET, 'sha256')
-    );
+    $cache = new FirmwareCache(FirmwareCache::storeDir());
+    if ('POST' === ($_SERVER['REQUEST_METHOD'] ?? '')) {
+        $fh = $cache->openMaintenanceMetadata(
+            (string)filter_input(INPUT_POST, 'mac'),
+            (string)filter_input(INPUT_POST, 'file'),
+            (string)filter_input(INPUT_POST, \FOG\TaskHandling\BootToken::FIELD)
+        );
+    } else {
+        $fh = $cache->openResolved(
+            (string)filter_input(INPUT_GET, 'mac'),
+            (string)filter_input(INPUT_GET, 'file'),
+            (string)filter_input(INPUT_GET, 'sha256')
+        );
+    }
 } catch (\Throwable $e) {
     $line = 'FOG: firmware cache request failed: ' . $e->getMessage();
     if (class_exists(FOGBase::class, false)) {

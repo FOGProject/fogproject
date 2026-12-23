@@ -84,6 +84,159 @@ class Host extends FOGController
     }
 
     /**
+     * SQL boundary for ordinary host lists and pickers. Internal firmware
+     * lookups bind their maintenance host by MAC and boot proof.
+     *
+     * @param string $idExpr Trusted SQL expression for the host ID.
+     */
+    public static function regularHostWhere(string $idExpr): ?string
+    {
+        return self::_beforeMaintenanceColumn() ? null
+            : $idExpr . ' NOT IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)';
+    }
+
+    /** Refuse ordinary identity operations before they claim a reserved MAC. */
+    public static function hasReservedMacs(array $macs, bool $currentRead = false): bool
+    {
+        if (!$macs || self::_beforeMaintenanceColumn()) {
+            return false;
+        }
+        $params = [];
+        foreach (array_values($macs) as $index => $mac) {
+            $params[':mac' . $index] = self::macToLower($mac);
+        }
+        $result = self::$DB->query(
+            'SELECT m.hmHostID FROM hostMAC m JOIN hosts h ON h.hostID = m.hmHostID '
+            . 'WHERE h.hostMaintenanceOnly = 1 AND m.hmMAC IN (' . implode(',', array_keys($params)) . ') LIMIT 1'
+            . ($currentRead ? ' FOR UPDATE' : ''),
+            [],
+            $params
+        )->fetch()->get();
+        if (self::$DB->error !== false) {
+            throw new \RuntimeException(_('Could not check the firmware maintenance MAC reservation.'), 503);
+        }
+        return (bool)$result;
+    }
+
+    /** Serialize the regular primary-MAC upsert with temporary admission. */
+    public static function withMaintenanceMacLock(string $mac, callable $work)
+    {
+        $name = 'fog_fw_mac.' . substr(hash('sha256', self::$DB->dbName() . ':' . strtolower($mac)), 0, 40);
+        $db = self::$DB->link();
+        $lock = $db->prepare('SELECT GET_LOCK(:name, 5)');
+        $lock->execute([':name' => $name]);
+        $held = (int)$lock->fetchColumn();
+        $lock->closeCursor();
+        if ($held !== 1) {
+            throw new \RuntimeException(_('The MAC is being assigned. Retry in a moment.'), 409);
+        }
+        try {
+            return $work();
+        } finally {
+            $release = $db->prepare('SELECT RELEASE_LOCK(:name)');
+            $release->execute([':name' => $name]);
+            $release->closeCursor();
+        }
+    }
+
+    /**
+     * The separate maintenance view is restricted to administrators and
+     * their sites. Ordinary host view rights never expose these records.
+     *
+     * @return array[]
+     */
+    public static function maintenanceReservations(User $user, int $limit = 100): array
+    {
+        $userID = (int)$user->get('id');
+        if (!Authorization::can('*', $userID) || self::_beforeMaintenanceColumn()) {
+            return [];
+        }
+        $where = '';
+        if (SiteScope::sitesInUse() && !SiteScope::isUnscoped($userID)) {
+            $ids = array_map('intval', SiteScope::userSiteIDs($userID));
+            if (!$ids) {
+                return [];
+            }
+            $where = ' AND h.hostMaintenanceSiteID IN (' . implode(',', $ids) . ')';
+        }
+        $rows = self::$DB->query(
+            'SELECT h.hostID, h.hostMaintenanceSiteID, m.hmMAC, '
+            . "(SELECT alType FROM auditLog WHERE alSubjectType = 'site' "
+            . 'AND alSubjectID = COALESCE(h.hostMaintenanceSiteID, 0) AND alSubjectLabel = CAST(h.hostID AS CHAR) '
+            . "AND alType IN ('firmware.maintenance.inventory-reported', 'firmware.maintenance.metadata-verified', "
+            . "'firmware.maintenance.metadata-unavailable') ORDER BY alID DESC LIMIT 1) AS reportStatus FROM hosts h "
+            . 'JOIN hostMAC m ON m.hmHostID = h.hostID AND m.hmPrimary = 1 '
+            . 'WHERE h.hostMaintenanceOnly = 1' . $where . ' ORDER BY h.hostID LIMIT ' . max(1, min(100, $limit))
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        return is_array($rows) ? $rows : [];
+    }
+
+    /** Release an idle or ended reservation while retaining native audit. */
+    public static function releaseMaintenance(User $user, int $id): bool
+    {
+        $userID = (int)$user->get('id');
+        if (!Authorization::can('*', $userID)) {
+            throw new \RuntimeException(_('Administrator permission is required.'), 403);
+        }
+        if ($id < 1 || self::_beforeMaintenanceColumn() || NodeWrites::active()) {
+            return false;
+        }
+        return self::$DB->transaction(static function () use ($user, $userID, $id): bool {
+            $host = self::$DB->query(
+                'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1 FOR UPDATE',
+                [],
+                [':host' => $id]
+            )->fetch()->get();
+            if (!$host) {
+                return false;
+            }
+            $site = $host['hostMaintenanceSiteID'] === null ? null : (int)$host['hostMaintenanceSiteID'];
+            if (SiteScope::sitesInUse() && !SiteScope::isUnscoped($userID)
+                && !in_array($site, SiteScope::userSiteIDs($userID), true)
+            ) {
+                return false;
+            }
+            $states = array_map('intval', array_merge((array)TaskState::getQueuedStates(), [TaskState::getProgressState()]));
+            $active = self::$DB->query(
+                'SELECT taskID FROM tasks WHERE taskHostID = :host AND taskStateID IN (' . implode(',', $states) . ') '
+                . 'LIMIT 1 FOR UPDATE',
+                [],
+                [':host' => $id]
+            )->fetch()->get();
+            if ($active) {
+                throw new \RuntimeException(_('Finish or cancel the live firmware task before releasing the host.'), 409);
+            }
+            self::recordMaintenance($id, $site, (string)$user->get('name'), 'released');
+            self::_removeMaintenance($id);
+            return true;
+        });
+    }
+
+    /** Site administrators must release reservations before deleting the site. */
+    public static function assertSitesWithoutMaintenance(array $ids): void
+    {
+        $ids = self::positiveIntIds($ids);
+        if (!$ids || self::_beforeMaintenanceColumn()) {
+            return;
+        }
+        $found = self::$DB->query(
+            'SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1 AND hostMaintenanceSiteID IN ('
+            . implode(',', $ids) . ') LIMIT 1'
+        )->fetch()->get();
+        if ($found) {
+            throw new \RuntimeException(_('Release the site’s firmware maintenance hosts before deleting it.'), 409);
+        }
+    }
+
+    /** Delete the disposable identity and its native membership in one transaction. */
+    private static function _removeMaintenance(int $id): void
+    {
+        self::$DB->query('DELETE FROM siteHostMembers WHERE shmHostID = :host', [], [':host' => $id]);
+        self::$DB->query('DELETE FROM hostMAC WHERE hmHostID = :host', [], [':host' => $id]);
+        self::$DB->query('DELETE FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1', [], [':host' => $id]);
+    }
+
+    /**
      * Whether this record belongs exclusively to firmware maintenance.
      *
      * @return bool
@@ -245,7 +398,7 @@ class Host extends FOGController
                 );
             }
             self::recordMaintenance($hostID, $site, (string)$technician->get('name'), 'reserved', $addresses[0]);
-            return $host;
+            return new self($hostID);
         });
     }
 
@@ -344,9 +497,7 @@ class Host extends FOGController
                     }
                     $site = $host['hostMaintenanceSiteID'];
                     self::recordMaintenance($id, $site === null ? null : (int)$site, 'FOG', 'expired');
-                    self::$DB->query('DELETE FROM siteHostMembers WHERE shmHostID = :host', [], [':host' => $id]);
-                    self::$DB->query('DELETE FROM hostMAC WHERE hmHostID = :host', [], [':host' => $id]);
-                    self::$DB->query('DELETE FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1', [], [':host' => $id]);
+                    self::_removeMaintenance($id);
                 });
             } catch (\Throwable $e) {
                 $failed[] = $id . ': ' . $e->getMessage();
@@ -855,6 +1006,21 @@ class Host extends FOGController
      * @return bool|object
      */
     public function save()
+    {
+        if (!array_key_exists('mac', $this->data) || self::_beforeMaintenanceColumn()) {
+            return $this->_saveRegistered();
+        }
+        $mac = self::macToLower($this->get('mac'));
+        return self::withMaintenanceMacLock($mac, function () use ($mac) {
+            if (self::hasReservedMacs([$mac], true)) {
+                throw new \RuntimeException(_('The MAC is reserved for firmware maintenance.'), 409);
+            }
+            return $this->_saveRegistered();
+        });
+    }
+
+    /** Store an ordinary host and its native associations. */
+    private function _saveRegistered()
     {
         if ($this->isMaintenanceOnly()) {
             throw new \RuntimeException(_('A temporary maintenance host cannot be edited.'), 409);

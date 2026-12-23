@@ -24,6 +24,7 @@ use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\CSRF;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
@@ -125,6 +126,9 @@ class HostManagement extends FOGPage
     {
         $this->name = _('Host Management');
         parent::__construct($this->name);
+        if ($this->obj instanceof Host && $this->obj->isMaintenanceOnly()) {
+            $this->obj = new Host();
+        }
         if (!($this->obj instanceof Host && $this->obj->isValid())) {
             $this->exitNorm = filter_input(INPUT_POST, 'bootTypeExit');
             $this->exitEfi = filter_input(INPUT_POST, 'efiBootTypeExit');
@@ -315,6 +319,12 @@ class HostManagement extends FOGPage
             return;
         }
         $this->title = _('Hosts Overview');
+        /** @var \FOG\Items\User|null $user */
+        $user = self::$FOGUser;
+        if ($user && Host::maintenanceReservations($user, 1)) {
+            echo '<p><a href="?node=host&amp;sub=firmwareMaintenance">'
+                . \Initiator::e(_('Temporary Firmware Maintenance')) . '</a></p>';
+        }
         // Text for the script, so it is translated here and not in JS.
         $i18n = [
             'never' => _('Never'),
@@ -433,6 +443,70 @@ class HostManagement extends FOGPage
      *
      * @return void
      */
+    public function firmwareMaintenance()
+    {
+        $this->title = _('Temporary Firmware Maintenance');
+        if (!Authorization::can('*')) {
+            http_response_code(403);
+            return;
+        }
+        $rows = Host::maintenanceReservations(self::$FOGUser);
+        if (!$rows) {
+            echo '<p>' . \Initiator::e(_('There are no temporary firmware maintenance hosts.')) . '</p>';
+            return;
+        }
+        $ids = array_map('intval', array_column($rows, 'hostID'));
+        $firmware = [];
+        foreach (['hostfirmware' => _('Installed'), 'firmwareoffer' => _('Available')] as $class => $label) {
+            foreach (Route::getList($class, ['hostID' => $ids]) as $item) {
+                $firmware[(int)$item->hostID][] = sprintf('%s · %s %s', $label, $item->name, $item->version);
+            }
+        }
+        echo '<table class="table"><thead><tr><th>' . \Initiator::e(_('Host ID')) . '</th><th>'
+            . \Initiator::e(_('Boot MAC')) . '</th><th>' . \Initiator::e(_('Site ID')) . '</th><th>'
+            . \Initiator::e(_('Firmware Report')) . '</th><th></th></tr></thead><tbody>';
+        $statusLabels = [
+            'firmware.maintenance.inventory-reported' => _('Inventory reported'),
+            'firmware.maintenance.metadata-verified' => _('Signed metadata verified'),
+            'firmware.maintenance.metadata-unavailable' => _('Firmware metadata unavailable'),
+        ];
+        foreach ($rows as $row) {
+            $report = $firmware[(int)$row['hostID']] ?? [];
+            array_unshift($report, $statusLabels[$row['reportStatus'] ?? ''] ?? _('Waiting for a firmware report'));
+            echo '<tr><td>' . (int)$row['hostID'] . '</td><td>' . \Initiator::e((string)$row['hmMAC'])
+                . '</td><td>' . \Initiator::e((string)($row['hostMaintenanceSiteID'] ?? ''))
+                . '</td><td>' . implode('<br>', array_map([\Initiator::class, 'e'], $report))
+                . '</td><td><form method="post" action="?node=host&amp;sub=firmwareMaintenance">'
+                . '<input type="hidden" name="_csrf" value="' . \Initiator::e(CSRF::token()) . '">'
+                . '<input type="hidden" name="maintenanceHostID" value="' . (int)$row['hostID'] . '">'
+                . '<button type="submit" class="btn btn-outline-danger">' . \Initiator::e(_('Release Reservation'))
+                . '</button></form></td></tr>';
+        }
+        echo '</tbody></table>';
+    }
+
+    public function firmwareMaintenancePost()
+    {
+        self::requirePostMethod();
+        self::checkAuthAndCSRF();
+        try {
+            $id = (int)filter_input(INPUT_POST, 'maintenanceHostID', FILTER_VALIDATE_INT);
+            if (!Host::releaseMaintenance(self::$FOGUser, $id)) {
+                http_response_code(404);
+                echo \Initiator::e(_('Firmware maintenance reservation not found.'));
+                return;
+            }
+        } catch (\RuntimeException $error) {
+            if (!in_array($error->getCode(), [403, 409], true)) {
+                throw $error;
+            }
+            http_response_code($error->getCode());
+            echo \Initiator::e($error->getMessage());
+            return;
+        }
+        self::redirect('?node=host&sub=firmwareMaintenance');
+    }
+
     public function getOverviewPingHosts()
     {
         header('Content-type: application/json');
@@ -450,7 +524,10 @@ class HostManagement extends FOGPage
                 [
                     'data' => self::overviewPingHosts(
                         $state,
-                        Authorization::scopedObjectWhere('host', '`hosts`.`hostID`')
+                        \FOG\Router\RouteQuery::_andWhere(
+                            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+                            Host::regularHostWhere('`hosts`.`hostID`')
+                        )
                     )
                 ]
             )
@@ -563,7 +640,10 @@ class HostManagement extends FOGPage
     {
         header('Content-type: application/json');
         $data = self::overviewData(
-            Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+            \FOG\Router\RouteQuery::_andWhere(
+                Authorization::scopedObjectWhere('host', '`hosts`.`hostID`'),
+                Host::regularHostWhere('`hosts`.`hostID`')
+            ),
             (bool)self::$fogpingactive,
             array_merge(self::getQueuedStates(), [self::getProgressState()])
         );

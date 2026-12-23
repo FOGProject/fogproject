@@ -1085,6 +1085,7 @@ class NodeAddress
  */
 class StubHost extends StubModel
 {
+    const MAINTENANCE_ENABLED = 'FOG_FIRMWARE_MAINTENANCE_HOSTS';
     public function isMaintenanceOnly(): bool
     {
         return !empty($this->data['maintenanceOnly']);

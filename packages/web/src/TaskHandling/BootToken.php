@@ -56,6 +56,13 @@ class BootToken extends FOGBase
      */
     const FIELD = 'fogtoken';
     const NO_REPORT_AGE = '-24 hours';
+
+    /** Generate a native boot proof, returned to the booting client once. */
+    public static function newProof(): string
+    {
+        return bin2hex(random_bytes(32));
+    }
+
     /**
      * Issues a hostless Queued task and returns the raw token.
      *
@@ -113,7 +120,7 @@ class BootToken extends FOGBase
                     ? $result['token']
                     : null;
             }
-            $raw = bin2hex(random_bytes(32));
+            $raw = self::newProof();
             $Task = (new Task())
                 ->set('name', sprintf('Unregistered - %s', $mac))
                 // taskCreateBy is varchar(200).
@@ -218,6 +225,51 @@ class BootToken extends FOGBase
         $Task = new Task($taskID);
         return $Task->isValid() ? $Task : new Task();
     }
+
+    /**
+     * Resolve a temporary host's read-only task for its exact boot MAC.
+     * Cache and report callers accept only an already checked-in task.
+     */
+    public static function taskForMaintenance(
+        Host $host,
+        string $mac,
+        string $raw,
+        bool $checkedIn = false,
+        bool $completed = false
+    ): ?Task
+    {
+        if (!$host->isValid() || $host->get('pending') || !$host->isMaintenanceOnly()
+            || !MaintenanceInventory::inServingSite($host)
+        ) {
+            return null;
+        }
+        $progress = (int)TaskState::getProgressState();
+        $states = $checkedIn ? [$progress] : array_merge(
+            array_map('intval', (array)TaskState::getQueuedStates()),
+            [$progress]
+        );
+        if ($completed) {
+            $states = [(int)TaskState::getCompleteState()];
+        }
+        $id = self::_findTaskID(
+            [$mac],
+            $raw,
+            '`taskStateID` IN (' . implode(',', $states) . ')',
+            [],
+            (int)$host->get('id')
+        );
+        $task = $id > 0 ? new Task($id) : null;
+        if (!$task || !MaintenanceInventory::enabled(MaintenanceInventory::mode($task))) {
+            return null;
+        }
+        if ($completed) {
+            $checked = (string)$task->get('checkInTime');
+            if (!self::validDate($checked) || self::niceDate($checked) < self::niceDate(self::NO_REPORT_AGE)) {
+                return null;
+            }
+        }
+        return $task;
+    }
     /**
      * Finds the newest hostless task for a token, a MAC and a state clause.
      *
@@ -229,6 +281,7 @@ class BootToken extends FOGBase
      * @param string $raw         the raw token FOS sent.
      * @param string $stateClause SQL for the state test, no user data in it.
      * @param array  $stateParams values bound for the state clause.
+     * @param int    $hostID      Exact temporary host ID, or zero for hostless.
      *
      * @return int the task id, or 0 when nothing matches.
      */
@@ -236,7 +289,8 @@ class BootToken extends FOGBase
         array $macs,
         $raw,
         $stateClause,
-        array $stateParams
+        array $stateParams,
+        int $hostID = 0
     ) {
         $raw = strtolower(trim((string)$raw));
         $lowered = [];
@@ -258,10 +312,17 @@ class BootToken extends FOGBase
             $holders[] = ':mac' . $i;
             $params[':mac' . $i] = $mac;
         }
+        $hostClause = '`taskHostID` IS NULL';
+        if ($hostID > 0) {
+            $hostClause = '`taskHostID` = :host AND `taskTypeID` = :inventory '
+                . "AND `taskMaintenanceMode` IN ('inventory', 'availability')";
+            $params[':host'] = $hostID;
+            $params[':inventory'] = TaskType::FIRMWARE_INVENTORY;
+        }
         $rows = self::$DB->query(
             'SELECT `taskID` FROM `tasks` '
             . 'WHERE `taskTokenHash` = :hash '
-            . 'AND `taskHostID` IS NULL '
+            . 'AND ' . $hostClause . ' '
             . 'AND ' . $stateClause . ' '
             . 'AND `taskMAC` IN (' . implode(',', $holders) . ') '
             . 'ORDER BY `taskID` DESC LIMIT 1',
@@ -297,11 +358,13 @@ class BootToken extends FOGBase
             return null;
         }
         $Task = self::taskFor(self::$requestMacs, $raw);
-        if (!$Task->isValid()) {
-            return null;
+        if ($Task->isValid()) {
+            self::$Host = new Host();
+            return $Task;
         }
-        self::$Host = new Host();
-        return $Task;
+        return self::$Host->isMaintenanceOnly()
+            ? self::taskForMaintenance(self::$Host, (string)(self::$requestMacs[0] ?? ''), $raw)
+            : null;
     }
     /**
      * Finds the token's hostless deploy that already completed.

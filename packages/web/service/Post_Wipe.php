@@ -12,6 +12,8 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 use FOG\TaskHandling\TaskQueue;
 
 /**
@@ -33,5 +35,9 @@ use FOG\TaskHandling\TaskQueue;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
+$proof = (string)filter_input(INPUT_POST, BootToken::FIELD);
+if ($proof !== '' && MaintenanceInventory::requestTask((string)filter_input(INPUT_POST, 'mac'), $proof, true)) {
+    exit('##');
+}
 (new TaskQueue())
     ->checkout();

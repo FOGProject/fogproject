@@ -97,6 +97,9 @@ abstract class TaskingElement extends FOGBase
                     header('X-FOG-Task: none');
                 }
                 self::getHostItem(false);
+                if (self::$Host->isMaintenanceOnly()) {
+                    throw new \Exception(_('The firmware maintenance boot proof is missing or invalid.'));
+                }
                 $this->Task = self::$Host
                     ->get('task');
                 // Only the host flow can come back without a task. A task

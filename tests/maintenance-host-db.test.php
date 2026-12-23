@@ -21,9 +21,14 @@ use FOG\Items\MACAddressAssociation;
 use FOG\Items\PowerManagement;
 use FOG\Items\PrinterAssociation;
 use FOG\Items\SoftwareAssociation;
+use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Managers\HostAutoLogoutManager;
+use FOG\Net\FirmwareCache;
+use FOG\Router\Route;
+use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 
 FogTestHarness::boot('maintenance-host-db');
 if (($argv[1] ?? '') === '--reserve') {
@@ -93,7 +98,7 @@ $t->check('upgrade preserves registered and pending host markers', '0,0' === $pd
 )->fetchColumn());
 $pdo->exec("INSERT INTO users (uId, uName, uPass) VALUES (10, 'tech', 'x'), (11, 'other', 'x')");
 $pdo->exec("INSERT INTO roles (rID, rName) VALUES (10, 'inventory')");
-$pdo->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (29, 'Firmware Inventory', '')");
+$pdo->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (29, 'Firmware Inventory', 'microchip')");
 $pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (10, 'tasktype.29')");
 $pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID, ruaUserID) VALUES (10, 10)');
 $tech = new User(10);
@@ -221,4 +226,117 @@ $t->check('the audit survives removal and records the site', 1 === (int)$pdo->qu
     "SELECT count(*) FROM auditLog WHERE alType = 'firmware.maintenance.expired' AND alSubjectID = 20"
 )->fetchColumn());
 $t->check('registered and pending hosts still exist', (new Host(1))->isValid() && (new Host(2))->isValid());
+
+// T08 uses the same native MAC and site scope fixture.
+$step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3146-maintenance-inventory.php';
+$pdo->exec('ALTER TABLE tasks DROP COLUMN taskMaintenanceMode');
+for ($run = 0; $run < 2; ++$run) {
+    DatabaseManager::forgetTableColumns();
+    foreach ($step['run']() as $sql) {
+        $pdo->exec($sql);
+    }
+}
+FOGBase::refreshSettingsCache();
+$t->check('both read-only operations start disabled',
+    !MaintenanceInventory::enabled('inventory') && !MaintenanceInventory::enabled('availability'));
+$pdo->exec("UPDATE globalSettings SET settingValue = '1' WHERE settingKey = 'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY'");
+FOGBase::refreshSettingsCache();
+$t->check('availability switch is independent of inventory', MaintenanceInventory::enabled('availability')
+    && !MaintenanceInventory::enabled('inventory'));
+$t->check('pending host firmware task is refused with sites enabled', $refused(static function () use ($tech): void {
+    MaintenanceInventory::start($tech, ['02:00:00:00:00:02'], 'availability');
+}, 409));
+$t->check('firmware update mode is unavailable', $refused(static function () use ($tech): void {
+    MaintenanceInventory::start($tech, ['02:00:00:00:00:06'], 'update');
+}, 403));
+$uuid = 'b7ff3377-ca7f-4d04-86de-969c3a97b6ff';
+$pdo->exec("INSERT INTO inventory (iHostID, iSystemUUID) VALUES (1, '$uuid')");
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (21, 1)');
+$mac = '02:00:00:00:00:06';
+[$host, $task, $proof, $warn] = MaintenanceInventory::start($tech, [$mac], 'availability', ['sysuuid' => $uuid]);
+$t->check('a duplicate SMBIOS in another site is recorded without resolving the temporary MAC to it or warning the caller',
+    !$warn && (int)$host->get('id') !== 1 && 'registered' === (new Host(1))->get('name')
+    && 1 === (int)$pdo->query("SELECT count(*) FROM auditLog WHERE alType = 'firmware.maintenance.duplicate-smbios' AND alSubjectID = 20")->fetchColumn());
+$t->check('admission queues a native type 29 task bound to the temporary host and boot MAC',
+    $host->isMaintenanceOnly() && (int)$task->get('typeID') === TaskType::FIRMWARE_INVENTORY
+    && (int)$task->get('hostID') === (int)$host->get('id') && $task->get('mac') === $mac
+    && !hash_equals((string)$task->get('tokenHash'), $proof)
+    && MaintenanceInventory::mode($task) === 'availability');
+$t->check('native boot proof matches a queued task by MAC', BootToken::taskForMaintenance($host, $mac, $proof) !== null);
+$t->check('wrong boot MAC and wrong proof are refused',
+    BootToken::taskForMaintenance($host, '02:00:00:00:00:07', $proof) === null
+    && BootToken::taskForMaintenance($host, $mac, str_repeat('0', 64)) === null);
+$t->check('normal task save cannot change temporary work', $refused(static function () use ($task): void {
+    $task->set('name', 'ordinary edit')->save();
+}, 409));
+$report = '{"Devices":[{"DeviceId":"' . str_repeat('a', 40) . '","Name":"Device","Version":"1.0"}]}';
+$t->check('unchecked availability cannot report', MaintenanceInventory::report($mac, $proof, $report, 'metadata-unavailable') === 403);
+$t->check('native check-in transitions temporary work', $task->taskCheckIn()
+    && $task->saveLive(['stateID' => TaskState::getProgressState()]));
+$t->check('the scoped report stores read-only firmware inventory', MaintenanceInventory::report(
+    $mac, $proof, $report, 'metadata-unavailable'
+) === 200 && (int)$pdo->query('SELECT count(*) FROM hostFirmware WHERE hfHostID = ' . (int)$host->get('id'))->fetchColumn() === 1);
+$pdo->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_FIRMWARECACHE_OFFLINE', '1')");
+FOGBase::refreshSettingsCache();
+$cache = new FirmwareCache(FOG_CACHE_DIR, static function (): int {
+    throw new \RuntimeException('Offline metadata must stay local.');
+});
+$t->check('an absent offline metadata pair refuses', $cache->openMaintenanceMetadata($mac, 'firmware.xml.zst', $proof) === null);
+foreach (['firmware.xml.zst', 'firmware.xml.zst.jcat'] as $file) {
+    file_put_contents(FOG_CACHE_DIR . '/' . $file, 'fixture ' . $file);
+}
+$served = $cache->openMaintenanceMetadata($mac, 'firmware.xml.zst', $proof);
+$t->check('an active availability attempt can read the local metadata', is_resource($served)
+    && stream_get_contents($served) === 'fixture firmware.xml.zst');
+if (is_resource($served)) {
+    fclose($served);
+}
+$t->check('wrong proof cannot read even warm metadata',
+    $cache->openMaintenanceMetadata($mac, 'firmware.xml.zst', str_repeat('0', 64)) === null);
+$t->check('even a valid active availability proof cannot request a CAB',
+    $cache->openMaintenanceMetadata($mac, 'example.cab', $proof) === null);
+$t->check('temporary records are absent from ordinary host lists and pickers',
+    !in_array((int)$host->get('id'), array_map('intval', Route::getIds('host')), true)
+    && !in_array((int)$host->get('id'), array_map('intval', array_column(Route::getNames('host'), 'id')), true));
+$pdo->exec("UPDATE hostMAC SET hmPrimary = 1 WHERE hmHostID = 1");
+$t->check('a late regular write cannot upsert the temporary MAC or save the host', $refused(
+    static function () use ($mac): void {
+        (new Host(1))->set('description', 'late-register')->set('mac', $mac)->save();
+    },
+    409
+) && 0 === (int)$pdo->query("SELECT count(*) FROM hosts WHERE hostDesc = 'late-register'")->fetchColumn());
+$t->check('the maintenance MAC stays unavailable to agent enrollment', Host::hasReservedMacs([$mac]));
+$t->check('site removal refuses a site holding a reservation', $refused(static function (): void {
+    Host::assertSitesWithoutMaintenance([20]);
+}, 409));
+$pdo->exec("UPDATE globalSettings SET settingValue = '21' WHERE settingKey = '" . Host::MAINTENANCE_SITE . "'");
+FOGBase::refreshSettingsCache();
+$t->check('an existing token cannot cross a serving site change', BootToken::taskForMaintenance($host, $mac, $proof) === null);
+$pdo->exec("UPDATE globalSettings SET settingValue = '20' WHERE settingKey = '" . Host::MAINTENANCE_SITE . "'");
+FOGBase::refreshSettingsCache();
+$pdo->exec("INSERT INTO users (uId, uName, uPass) VALUES (12, 'administrator', 'x')");
+$pdo->exec("INSERT INTO roles (rID, rName) VALUES (12, 'admin')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (12, '*')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID, ruaUserID) VALUES (12, 12)');
+$admin = new User(12);
+$t->check('an administrator must reach the reservation site before release',
+    !Host::releaseMaintenance($admin, (int)$host->get('id')));
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID, sumUserID) VALUES (20, 12)');
+SiteScope::forgetCaches();
+$adminRows = Host::maintenanceReservations($admin);
+$t->check('the scoped maintenance view keeps the explicit unavailable result', count($adminRows) === 1
+    && $adminRows[0]['reportStatus'] === 'firmware.maintenance.metadata-unavailable');
+$t->check('an inventory technician cannot release a reservation', $refused(static function () use ($tech, $host): void {
+    Host::releaseMaintenance($tech, (int)$host->get('id'));
+}, 403));
+$t->check('an administrator cannot release a live task', $refused(static function () use ($admin, $host): void {
+    Host::releaseMaintenance($admin, (int)$host->get('id'));
+}, 409));
+$task->saveLive(['stateID' => TaskState::getCompleteState()]);
+$t->check('completed boot proof can acknowledge a lost checkout only',
+    MaintenanceInventory::requestTask($mac, $proof, true) !== null
+    && MaintenanceInventory::requestTask($mac, $proof) === null);
+$t->check('administrator releases the ended reservation and the audit remains',
+    Host::releaseMaintenance($admin, (int)$host->get('id')) && !Host::hasReservedMacs([$mac])
+    && 1 === (int)$pdo->query("SELECT count(*) FROM auditLog WHERE alType = 'firmware.maintenance.released' AND alSubjectID = 20")->fetchColumn());
 $t->finish();

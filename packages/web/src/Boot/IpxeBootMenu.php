@@ -43,6 +43,7 @@ use FOG\Net\SiteBootFiles;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\DeployPolicy;
 use FOG\Util\PxeMenuOrder;
 use FOG\Util\WinpeStore;
@@ -784,9 +785,23 @@ class IpxeBootMenu extends BootMenuBase
         // Before anything else uses it: the machine has just told us
         // what it is, and this is the only moment FOG ever hears it.
         // Identity first -- the two records below write onto the host.
-        self::_applySmbiosIdentity();
-        self::_recordHostArch();
-        self::_recordSecureBootState();
+        $fwtype = IpxeForm::param('fwtype', '');
+        $maintenanceRequest = self::requestParam('fwTask')
+            && is_string($fwtype)
+            && strpos($fwtype, 'maintenance-') === 0;
+        // These credential targets take priority in verifyCreds(). A host
+        // cannot turn off their usual identity handling by adding fwTask.
+        foreach (['advLog', 'keyreg', 'key', 'qihost', 'sessionJoin'] as $earlier) {
+            if (self::hasRequestParam($earlier)) {
+                $maintenanceRequest = false;
+                break;
+            }
+        }
+        if (!$maintenanceRequest && !self::$Host->isMaintenanceOnly()) {
+            self::_applySmbiosIdentity();
+            self::_recordHostArch();
+            self::_recordSecureBootState();
+        }
         $arch = self::_arch();
         /**
          * GH: the arch-specific grub binary used to be swapped in AFTER the
@@ -1892,7 +1907,7 @@ class IpxeBootMenu extends BootMenuBase
      *
      * @return void
      */
-    protected function _printTasking($kernelArgsArray)
+    protected function _printTasking($kernelArgsArray, array $messages = [])
     {
         $kernelArgs = self::flattenKernelArgs($kernelArgsArray);
         $Send['task'][(
@@ -1900,6 +1915,7 @@ class IpxeBootMenu extends BootMenuBase
             self::$Host->get('task')->get('typeID') :
             1
         )] = array_merge(
+            $messages,
             $this->_kernelLines("$this->_kernel $kernelArgs"),
             [$this->_initrdLine(), 'boot']
         );
@@ -3793,6 +3809,49 @@ class IpxeBootMenu extends BootMenuBase
             );
         }
     }
+
+    /**
+     * Authenticate with the existing menu rules and boot one read-only task.
+     * A pending or registered host cannot take the temporary path.
+     *
+     * @param User   $technician Authenticated FOG user.
+     * @param string $mode       The requested read-only mode.
+     */
+    private function _maintenanceFirmware($technician, string $mode): void
+    {
+        if (self::$Host->isValid() || !MaintenanceInventory::enabled($mode)) {
+            $this->_menuRefused();
+            return;
+        }
+        $item = MaintenanceInventory::MENUS[$mode];
+        if ($this->_refuseUnregistered($item)
+            || $this->_refuseMenuPassword($item)
+            || !$this->_mayStart($technician, TaskType::FIRMWARE_INVENTORY)
+        ) {
+            return;
+        }
+        try {
+            [self::$Host, $task, $proof, $duplicate] = MaintenanceInventory::start(
+                $technician,
+                self::$requestMacs,
+                $mode,
+                self::_requestedIdentity()
+            );
+            $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
+            $args = self::taskKernelArgs($task, $task->getTaskType(), $task->getImage(), null, null, '');
+            $args = array_values(array_filter($args, static function ($arg): bool {
+                return 'taskinfo=1' !== $arg;
+            }));
+            $args[] = 'mode=firmware';
+            $args[] = 'fwmaintenance=' . $mode;
+            $args[] = BootToken::FIELD . '=' . $proof;
+            $messages = $duplicate ? ['echo Warning: another host reports a matching SMBIOS identity.'] : [];
+            $this->_printTasking($args, $messages);
+        } catch (\Exception $e) {
+            // The raw proof and SQL errors are never shown on the menu.
+            $this->_say('fwmaintenancefailed', ['echo Could not start temporary firmware maintenance.']);
+        }
+    }
     /**
      * Verifies credentials for us
      *
@@ -3907,7 +3966,12 @@ class IpxeBootMenu extends BootMenuBase
                 // The type is read first: it names the item and the task
                 // type, so an unknown value is refused before any check that
                 // needs them and before any task exists.
-                $fw = self::_firmwareItem(IpxeForm::param('fwtype', ''));
+                $fwtype = IpxeForm::param('fwtype', '');
+                if (is_string($fwtype) && strpos($fwtype, 'maintenance-') === 0) {
+                    $this->_maintenanceFirmware($tmpUser, substr($fwtype, strlen('maintenance-')));
+                    return;
+                }
+                $fw = self::_firmwareItem($fwtype);
                 if (null === $fw) {
                     $this->_say(
                         'fwunknown',
@@ -4652,6 +4716,13 @@ class IpxeBootMenu extends BootMenuBase
          */
         $hideIDs = [];
         foreach ((array)$Menus as $Menu) {
+            $maintenanceMode = array_search($Menu->name, MaintenanceInventory::MENUS, true);
+            if ($maintenanceMode !== false
+                && (self::$Host->isValid() || !MaintenanceInventory::enabled($maintenanceMode))
+            ) {
+                $hideIDs[(int)$Menu->id] = true;
+                continue;
+            }
             $winpeID = (int)($Menu->winpeID ?? 0);
             if ($winpeID < 1) {
                 continue;

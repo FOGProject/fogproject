@@ -1444,10 +1444,9 @@ final class RouteQuery extends FOGBase
      */
     public static function _requestScopeWhere($classname, $idExpr)
     {
-        if ('cli' === PHP_SAPI) {
-            return null;
-        }
-        return Authorization::scopedObjectWhere($classname, $idExpr);
+        $where = 'cli' === PHP_SAPI ? null : Authorization::scopedObjectWhere($classname, $idExpr);
+        return 'host' === $classname
+            ? self::_andWhere($where, \FOG\Items\Host::regularHostWhere($idExpr)) : $where;
     }
     /**
      * Builds the sql statement.

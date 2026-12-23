@@ -132,6 +132,9 @@ class Enrollment extends FOGBase
             }
         }
         $macs = self::_macs($identity['macs'] ?? []);
+        if (Host::hasReservedMacs($macs)) {
+            return [409, ['status' => 'conflict', 'reason' => 'firmware-maintenance']];
+        }
         $token = trim((string)($body['token'] ?? ''));
 
         $ids = Route::getIds('agentenrollment', ['fingerprint' => $fingerprint], 'id');
@@ -966,7 +969,7 @@ class Enrollment extends FOGBase
         self::guardDirectoryIdentity($Row);
         $hostID = (int)$Row->get('hostID');
         $Host = new Host($hostID);
-        if (!$Host->isValid()) {
+        if (!$Host->isValid() || $Host->isMaintenanceOnly()) {
             throw new \RuntimeException('host no longer exists', 409);
         }
         // Before signing, so no signing call is wasted: a key that is

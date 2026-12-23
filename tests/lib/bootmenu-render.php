@@ -46,6 +46,7 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Util/FirmwareApproval.php'
 // And FirmwareCache::hostinfoFields() (#2874, slice 5c): the storage node a
 // firmware CAB may come from.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/FirmwareCache.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/TaskHandling/MaintenanceInventory.php';
 require_once __DIR__ . '/firmware-node-fixture.php';
 
 use FOG\Base\FOGBase;
@@ -183,6 +184,9 @@ FOGBase::$settings = array_merge(
         // #198: ships in log mode; every scenario sends no SMBIOS values,
         // so the decision returns early and the MAC stays the identity.
         'FOG_HOST_IDENTIFY_SMBIOS' => 'log',
+        'FOG_FIRMWARE_MAINTENANCE_HOSTS' => '0',
+        'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => '0',
+        'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY' => '0',
         'FOG_PXE_ADVANCED' => '0',
         'FOG_PXE_BOOT_IMAGE' => 'init.xz',
         'FOG_PXE_BOOT_IMAGE_32' => 'init_32.xz',

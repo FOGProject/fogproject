@@ -29,6 +29,10 @@ Extend `ipxe-firmware-menu-entries.test.php`, `bootmenu-firmware-task-reboot.tes
 
 The database regression in `tests/maintenance-host-db.test.php` covers the default-off migration, task permission, site configuration and scope, pre-existing regular and pending MACs, parallel reservations, blocked regular assignments, idle cleanup, and retained audit. The iPXE firmware-menu regression also exercises the refusal to route a temporary host through a registered-host firmware action. Task admission using ADR 0044 boot proof, availability reports, and later write and reboot qualification stay in T08–T13.
 
+## T08 read-only coverage
+
+The Core fixtures exercise opt-in and pending-host refusal, closed registration races, ordinary host visibility, scoped administrative release, admission and check-in, exact boot-MAC and proof matching, site changes, advisory inventory reports, and metadata-only access with the cache offline. The FOS Inventory fixture checks how verified and unavailable metadata are reported and that the scan uses the native read-only device command. The registered firmware target and update fixture suites still run with synthetic devices and local doubles. [FOS companion tests](https://github.com/placix/fos/blob/dff00538e8fd831cc610059cbceb67a18fdbced7/tests/checks/firmware-inventory.sh)
+
 ## T06a baseline results
 
 The following existing Core fixture suites ran on `6f56bc707156b3314ae14141ba9086a30e36dbea` under Debian with PHP 8.2.36 and PHP CGI. They reported 877 passing checks across 20 suites.
