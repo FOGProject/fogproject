@@ -2786,10 +2786,14 @@ class TaskQueue extends TaskingElement
         if (null === $deployment) {
             return false;
         }
-        $description = 'archive' === $deployment['source']
-            ? sprintf('Archived generation %d', $deployment['generation'])
-            : sprintf('Current generation %d', $deployment['generation']);
-        $history = TaskLog::recordState($this->Task, $description, $deployment);
+        // The history text is translated. The audit text is not (ADR 0021).
+        $archived = 'archive' === $deployment['source'];
+        $generation = $deployment['generation'];
+        $history = TaskLog::recordState(
+            $this->Task,
+            sprintf($archived ? _('Archived generation %d') : _('Current generation %d'), $generation),
+            $deployment
+        );
         if (!$history instanceof TaskLog) {
             throw new \PDOException('the completed deployment was not logged');
         }
@@ -2800,7 +2804,11 @@ class TaskQueue extends TaskingElement
             'subjectID' => $taskID,
             'subjectLabel' => BootToken::label($this->Task, self::$Host),
             'renderable' => 1,
-            'text' => sprintf('Image %d: %s', (int)$history->get('imageID'), $description),
+            'text' => sprintf(
+                $archived ? 'Image %d: Archived generation %d' : 'Image %d: Current generation %d',
+                (int)$history->get('imageID'),
+                $generation
+            ),
         ]);
         return true;
     }
