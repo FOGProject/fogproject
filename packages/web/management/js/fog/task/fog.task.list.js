@@ -592,6 +592,9 @@
   function buildRecent(pane) {
     // Read-only history: rows link out to the host/image/user, plus a
     // re-deploy shortcut per row. No selection actions, no polling.
+    // The task types this user may run again (TaskManagement::_recentPane()).
+    var runTypes = String($('#recent-run-config').attr('data-types') || '')
+      .split(',').map(Number);
     return $('#recent-tasks-table').registerTable(null, {
       order: [
         [5, 'desc'],
@@ -663,7 +666,9 @@
           orderable: false,
           searchable: false,
           render: function(data, type, row) {
-            if (!row.hostid || !row.typeID) {
+            if (!row.hostid || !row.typeID
+              || runTypes.indexOf(Number(row.typeID)) < 0
+            ) {
               return '';
             }
             return '<a href="../management/index.php?node=host&sub=deploy&id='

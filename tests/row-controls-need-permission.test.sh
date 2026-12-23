@@ -262,6 +262,27 @@ for (const [file, slug] of [['role/fog.role.edit.js', 'role-site'], ['usergroup/
     }
 }
 
+// "Run this task again" shows only for a row whose type the page lists.
+{
+    const recent = read('task/fog.task.list.js').match(/  function buildRecent\(pane\) \{[\s\S]*?\n  \}\n/)[0];
+    for (const [label, page, want] of [
+        ['the deploy type only', {'#recent-run-config': {'data-types': '1'}}, [true, false, false]],
+        ['no host task right', {'#recent-run-config': {'data-types': ''}}, [false, false, false]],
+        ['every right', {'#recent-run-config': {'data-types': '1,2,8'}}, [true, true, true]],
+        ['no list on the page', {}, [false, false, false]],
+    ]) {
+        const {$, seen} = jquery(page);
+        new Function('$', 'Common', recent + 'buildRecent({});')($, {node: 'x'});
+        const grid = seen.grids['#recent-tasks-table'];
+        const link = grid.columnDefs.find((d) => d.targets === 6).render;
+        // The grid sends the type as text or as a number.
+        const got = ['1', 2, '8'].map((typeID) =>
+            link(1, 'display', {hostid: 1, typeID}).includes('taskitem'));
+        check('run again, ' + label, JSON.stringify(got) === JSON.stringify(want));
+        check('run again, ' + label + ': seven columns', grid.columns.length === 7);
+    }
+}
+
 // Without Cancel Selected, a task pane still arms its reload toggle.
 const bind = read('task/fog.task.list.js').match(/  function bindPaneButtons\(pane\) \{[\s\S]*?\n  \}\n/)[0];
 for (const [label, page, want] of [

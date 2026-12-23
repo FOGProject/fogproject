@@ -276,6 +276,24 @@ foreach ($rows as list($node, $sub, $class, $method, $args, $mark, $shown, $hidd
     }
 }
 
+// "Run this task again" on the Recent tab posts the host deploy, which takes
+// host.task and the type of the row.
+foreach (
+    [
+        [['host.task', 'tasktype.1'], '1'],
+        [['task.task', 'tasktype.1'], ''],
+        [['host.task'], ''],
+        [['*'], '1,2,4,8,17']
+    ] as list($perms, $types)
+) {
+    $as('task', 'recent', array_merge(['task.view'], $perms));
+    $html = $render('TaskManagement', '_recentPane');
+    $t->check(
+        implode(' ', $perms) . ": Run again types '$types'",
+        false !== strpos($html, 'id="recent-run-config" data-types="' . $types . '"')
+    );
+}
+
 // Force start offers only the task types the user may start.
 foreach (
     [
