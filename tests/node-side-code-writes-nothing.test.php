@@ -81,6 +81,7 @@ const WIDENED = [
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/TaskQueue.php' => [15, false, 'FOS check-in and check-out, main server (web=)'],
+    'web/src/Util/FirmwareAfterDeploy.php' => [2, false, 'the firmware task or schedule after a deploy, from TaskQueue and TaskError, main server'],
     'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
