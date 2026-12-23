@@ -1155,6 +1155,159 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
+// The Site tab of an object draws what siteTabPost() accepts (#3443). Host,
+// user, group and user group share renderSiteTab().
+// ---------------------------------------------------------------------------
+foreach (
+    [
+        // [what, permissions, the caller's sites, the object's sites, live]
+        ['full access, the catch-all', ['*'], [2], [1], true],
+        ['restricted, in no site', SMG_RESTRICTED, [2], [], true],
+        ['restricted, in an own site', SMG_RESTRICTED, [2], [2], true],
+        ["restricted, in a stranger's site", SMG_RESTRICTED, [2], [3], false],
+        ["restricted, in an own site and a stranger's", SMG_RESTRICTED, [2], [2, 3], false],
+        ['restricted, in the catch-all', SMG_RESTRICTED, [1, 2], [1], false],
+        ['restricted with no site, in no site', SMG_RESTRICTED, [], [], false],
+        ['restricted in the catch-all only, in no site', SMG_RESTRICTED, [1], [], false]
+    ] as list($what, $perms, $own, $sites, $live)
+) {
+    $seed = static function () use ($pdo, $perms, $own, $sites) {
+        smgSeed($pdo);
+        $pdo->exec('DELETE FROM `siteUserMembers`');
+        foreach ($own as $id) {
+            $pdo->exec("INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES ($id, 1)");
+        }
+        foreach ($sites as $id) {
+            $pdo->exec("INSERT INTO `siteUserGroupMembers` (`sugmSiteID`, `sugmUserGroupID`) VALUES ($id, 1)");
+        }
+        smgAs(array_merge($perms, ['site.create']));
+    };
+    $seed();
+    efdRequest('usergroup', '', []);
+    $page = new SmgUserGroup();
+    ob_start();
+    $page->usergroupSite();
+    $html = ob_get_clean();
+    $select = preg_match('/<select[^>]*name="site"[^>]*>/', $html, $m) ? $m[0] : '';
+    $t->check("Site tab ($what): Update", $live === smgShows($html, 'site-send'));
+    $t->check(
+        "Site tab ($what): the picker",
+        '' !== $select && $live === (1 !== preg_match('/ disabled\b/', $select))
+    );
+    $t->check("Site tab ($what): Create New", (['*'] === $perms) === smgShows($html, 'usergroup-site-create'));
+    $t->check("Site tab ($what): no gate row", 0 === smgGateRows($pdo));
+    // Every choice that changes something, through the real post.
+    $statuses = [];
+    foreach ([0, 1, 2, 3] as $choice) {
+        if (implode(',', $sites) === ($choice > 0 ? (string)$choice : '')) {
+            continue;
+        }
+        $seed();
+        list($status) = smgPost(SmgUserGroup::class, 'usergroup', 'usergroup-site', 1, ['site' => (string)$choice]);
+        $statuses[] = (int)$status;
+    }
+    $t->check("Site tab ($what): the post agrees [" . implode(' ', $statuses) . ']', $live === in_array(202, $statuses, true));
+}
+
+// ---------------------------------------------------------------------------
+// The site grants tabs of the role and user group pages mark each site that
+// assocPostInverse() refuses.
+// ---------------------------------------------------------------------------
+/**
+ * The real answer of a page's getSitesList(), site id => row.
+ *
+ * getItemsList() echoes its answer and exits, so the output callback takes
+ * the text and throws before the exit.
+ *
+ * @param string $class the stubbed page class
+ * @param string $node  the page's node
+ *
+ * @return array
+ */
+function smgSiteRows($class, $node)
+{
+    efdRequest($node, '', []);
+    $page = new $class();
+    $text = '';
+    $level = ob_get_level();
+    // The outer buffer takes what the throwing callback lets through.
+    ob_start();
+    ob_start(static function ($chunk) use (&$text) {
+        $text .= $chunk;
+        if ('' !== $chunk) {
+            throw new \LengthException('sent');
+        }
+        return '';
+    }, 1);
+    try {
+        $page->getSitesList();
+    } catch (\LengthException $e) {
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+    }
+    return array_column((array)(json_decode($text, true)['data'] ?? []), null, 'id');
+}
+foreach (
+    [
+        [SmgRole::class, 'role', 'role-site', 'roleSites', 'siteRoleGrants'],
+        [SmgUserGroup::class, 'usergroup', 'usergroup-sitegrant', 'usergroupSiteGrants', 'siteUserGroupGrants']
+    ] as list($class, $node, $slug, $method, $table)
+) {
+    foreach (
+        [
+            'full access' => [['*'], []],
+            'restricted' => [SMG_RESTRICTED, [1, 3]]
+        ] as $what => list($perms, $locked)
+    ) {
+        smgSeed($pdo);
+        $pdo->exec("INSERT INTO `$table` (`" . implode('`, `', SMG_TABLES[$table]) . '`) VALUES (3, 1)');
+        smgAs($perms);
+        $rows = smgSiteRows($class, $node);
+        $got = [];
+        foreach ($rows as $id => $row) {
+            if (true === ($row['locked'] ?? null)) {
+                $got[] = (int)$id;
+            }
+        }
+        sort($got);
+        $t->check("$slug list ($what): every site is listed", 3 === count($rows));
+        $t->check("$slug list ($what): the locked sites [" . json_encode($got) . ']', $locked === $got);
+        $t->check("$slug list ($what): the grant shows", 'associated' === ($rows[3]['association'] ?? ''));
+        $t->check("$slug list ($what): no gate row", 0 === smgGateRows($pdo));
+        // Not $id: smgPost() writes $GLOBALS['id'].
+        foreach ([1, 2, 3] as $site) {
+            // A save clears the permission cache, so set it for each post.
+            smgAs($perms);
+            list($status, $error) = smgPost($class, $node, $slug, 1, [], ['confirmadd' => '1', 'additems' => [$site]]);
+            $t->check("$slug ($what), site $site: the post agrees [$status $error]", in_array($site, $locked, true) ? 403 === $status : 202 === $status);
+        }
+    }
+    // The post also takes site.edit.
+    foreach ([[SMG_RESTRICTED, true], [array_diff(SMG_RESTRICTED, ['site.edit']), false]] as list($perms, $shown)) {
+        smgSeed($pdo);
+        smgAs(array_values($perms));
+        efdRequest($node, '', []);
+        $page = new $class();
+        ob_start();
+        $page->$method();
+        $html = ob_get_clean();
+        foreach (['send', 'remove'] as $button) {
+            $t->check("$slug-$button " . ($shown ? 'with' : 'without') . ' site.edit', $shown === smgShows($html, "$slug-$button"));
+        }
+    }
+}
+
+// No other list carries the key.
+$lockUsers = [];
+foreach (glob(dirname(__DIR__) . '/packages/web/src/*/*.php') as $file) {
+    if (false !== strpos((string)file_get_contents($file), 'self::siteLockColumn()')) {
+        $lockUsers[] = basename($file, '.php');
+    }
+}
+$t->check('only the two site grants lists send the lock', ['RoleManagement', 'UserGroupManagement'] === $lockUsers);
+
+// ---------------------------------------------------------------------------
 // Adding an object to a site (G1). A restricted user may add a host, user,
 // group or user group to a site only if they can already see it under the
 // site visibility rule (SiteScope::filterInScope(): the object is in one of

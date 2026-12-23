@@ -202,6 +202,43 @@ for (const may of [true, false]) {
         (p) => p[0] === '#a-b-table tbody :input' && p[1] === 'disabled' && p[2] === true));
 }
 
+// The site grants tabs lock the rows the server refuses, and only those.
+for (const [file, slug] of [['role/fog.role.edit.js', 'role-site'], ['usergroup/fog.usergroup.edit.js', 'usergroup-sitegrant']]) {
+    check(slug + ' uses the locking tab',
+        read(file).includes("$.registerSiteGrantTab('" + slug + "')"));
+}
+{
+    const source = read('fog.common.js').match(/\$\.registerSiteGrantTab = function\(slug\) \{[\s\S]*?\n\};\n/);
+    check('the locking tab exists', !!source);
+    const data = [{id: 1, locked: true}, {id: 2, locked: false}, {id: 3, locked: true}];
+    let selected = [];
+    const {$, seen} = jquery({'#role-site-associate-1': {}, '#role-site-associate-2': {}, '#role-site-associate-3': {}});
+    const handlers = {};
+    const grid = {
+        on: (name, fn) => { handlers[name] = fn; return grid; },
+        rows: (pick, mod) => ({
+            data: () => ({each: (fn) => data.forEach((r) => fn(r))}),
+            deselect: () => {
+                selected = selected.filter((id) => !(mod && mod.selected
+                    && pick(id - 1, data[id - 1])));
+            },
+        }),
+    };
+    let opts = null;
+    $.registerAssociationTab = (o) => { opts = o; return grid; };
+    if (source) {
+        new Function('$', source[0])($);
+        $.registerSiteGrantTab('role-site');
+        opts.onDraw(grid);
+        check('locked site boxes', JSON.stringify(seen.props) === JSON.stringify(
+            [['#role-site-associate-1', 'disabled', true], ['#role-site-associate-3', 'disabled', true]]));
+        // Select All, then one row.
+        selected = [1, 2, 3];
+        handlers.select({}, grid, 'row');
+        check('Select All keeps only the live site', JSON.stringify(selected) === '[2]');
+    }
+}
+
 // Without Cancel Selected, a task pane still arms its reload toggle.
 const bind = read('task/fog.task.list.js').match(/  function bindPaneButtons\(pane\) \{[\s\S]*?\n  \}\n/)[0];
 for (const [label, page, want] of [

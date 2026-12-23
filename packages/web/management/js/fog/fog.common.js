@@ -2812,6 +2812,36 @@ $.registerAssociationTab = function(opts) {
   return table;
 };
 // -----------------------------------------------------------------------
+// $.registerSiteGrantTab(slug) - the association tab that lists the sites a
+// role or a user group grants. The server refuses a change of a site that the
+// user may not manage, and a post that names one such site is refused whole.
+// Those rows carry `locked` (FOGPageRender::siteLockColumn()): their checkbox
+// is disabled, and they cannot stay selected for Add or Remove selected.
+// Returns the DataTable API instance.
+$.registerSiteGrantTab = function(slug) {
+  var table = $.registerAssociationTab({
+    slug: slug,
+    item: 'site',
+    sub: 'getSitesList',
+    onDraw: function(dt) {
+      dt.rows().data().each(function(row) {
+        if (row.locked) {
+          $('#' + slug + '-associate-' + row.id).prop('disabled', true);
+        }
+      });
+    }
+  });
+  table.on('select', function(e, dt, type) {
+    if (type !== 'row') {
+      return;
+    }
+    dt.rows(function(idx, row) {
+      return row.locked === true;
+    }, {selected: true}).deselect();
+  });
+  return table;
+};
+// -----------------------------------------------------------------------
 // $.registerOrderList(opts) - a run-order list with Move up / Move down and a
 // Save order button, for an association tab whose items carry a sequence (the
 // bundle tabs, #2707). Same markup and behavior as the host and group snapin

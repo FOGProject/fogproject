@@ -713,6 +713,28 @@ trait FOGPageRender
     }
 
     /**
+     * The `locked` column of a list of sites on a site grants tab: true for a
+     * site that assocPostInverse() refuses. $.registerSiteGrantTab reads it.
+     *
+     * @return array
+     */
+    protected static function siteLockColumn()
+    {
+        $manageable = [];
+        return [
+            'db' => 'siteID',
+            'dt' => 'locked',
+            'removeFromQuery' => true,
+            'prime' => function ($rows) use (&$manageable) {
+                $manageable = Site::manageable(array_column((array)$rows, 'siteID'));
+            },
+            'formatter' => function ($siteID) use (&$manageable) {
+                return !in_array((int)$siteID, $manageable, true);
+            }
+        ];
+    }
+
+    /**
      * Counts the items the object holds through one of its loaders.
      *
      * The one expression behind both an info-card association note and the
@@ -2377,6 +2399,10 @@ trait FOGPageRender
             (int)reset($current)
         );
 
+        // siteTabPost() refuses every choice when it refuses one of the sites
+        // the object is in now.
+        $mayChange = Site::mayChangeSitesOf($current);
+
         // The select writes the site membership, not a column of this object,
         // so it opts out (#2748).
         $fields = [
@@ -2392,24 +2418,28 @@ trait FOGPageRender
                 false,
                 'id',
                 '',
-                self::fogNoField()
+                self::fogNoField() . ($mayChange ? '' : ' disabled')
             )
         ];
 
         $buttons = self::makeButton(
             'site-send',
             _('Update'),
-            'btn btn-primary float-end'
+            'btn btn-primary float-end' . ($mayChange ? '' : ' d-none')
         );
         // Create-and-associate, same button and modal the grid tabs get.
         // Added before the *_FIELDS event so a listener still sees it, and
         // right after Update so Update stays the rightmost (primary) one.
-        $createModal = self::renderAssocCreate(
-            $node . '-site',
-            'site',
-            $buttons,
-            $objectID
-        );
+        // Only an unrestricted user may put the object in a site made here:
+        // nobody else belongs to it yet.
+        $createModal = Authorization::isUnrestricted()
+            ? self::renderAssocCreate(
+                $node . '-site',
+                'site',
+                $buttons,
+                $objectID
+            )
+            : '';
 
         self::$HookManager->processEvent(
             strtoupper($node) . '_SITE_FIELDS',

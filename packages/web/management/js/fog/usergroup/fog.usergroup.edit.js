@@ -45,11 +45,7 @@ $(function() {
     // holds site.view, so guard on the table existing.
     var ugSiteGrantsTable = null;
     if ($('#usergroup-sitegrant').length > 0) {
-        ugSiteGrantsTable = $.registerAssociationTab({
-            slug: 'usergroup-sitegrant',
-            item: 'site',
-            sub: 'getSitesList'
-        });
+        ugSiteGrantsTable = $.registerSiteGrantTab('usergroup-sitegrant');
         if (Common.search && Common.search.length > 0) {
             ugSiteGrantsTable.search(Common.search).draw();
         }
