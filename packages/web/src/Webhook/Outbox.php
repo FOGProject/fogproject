@@ -79,43 +79,72 @@ class Outbox extends FOGBase
     public static function transition(Task $task, $wire, callable $save)
     {
         try {
-            return (bool)self::$DB->transaction(
-                static function () use ($task, $wire, $save) {
-                    if (!$save()) {
-                        // Nothing changed, so there is nothing to announce.
-                        return false;
-                    }
-                    self::_insertOrFault(
-                        static function () use ($task, $wire) {
-                            self::_insertRows(
-                                (string)$wire,
-                                [self::_rowOf($task)]
-                            );
-                        },
-                        $wire,
-                        sprintf('task %d', (int)$task->get('id'))
-                    );
-                    return true;
-                }
-            );
+            return self::announce($task, $wire, $save);
         } catch (\PDOException $e) {
-            // Inside a caller's transaction the caller's work is gone too,
-            // so the error is the caller's (#3437).
-            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
-                throw $e;
-            }
             // $save refused by the server, or a lost transaction. The
             // transaction is rolled back and no event row exists.
-            self::logFault(
-                sprintf(
-                    'Task %d was not saved for %s: %s',
-                    (int)$task->get('id'),
-                    $wire,
-                    $e->getMessage()
-                )
+            self::notSaved(
+                $e,
+                sprintf('Task %d was not saved for %s', (int)$task->get('id'), $wire)
             );
             return false;
         }
+    }
+
+    /**
+     * transition(), but a refused statement is thrown and not logged, for a
+     * caller that runs the transaction again (Task::endOnce()).
+     *
+     * @param Task     $task As for transition().
+     * @param string   $wire As for transition().
+     * @param callable $save As for transition().
+     *
+     * @throws \Throwable whatever $save, or the server, threw
+     *
+     * @return bool What $save returned.
+     */
+    public static function announce(Task $task, $wire, callable $save)
+    {
+        return (bool)self::$DB->transaction(
+            static function () use ($task, $wire, $save) {
+                if (!$save()) {
+                    // Nothing changed, so there is nothing to announce.
+                    return false;
+                }
+                self::_insertOrFault(
+                    static function () use ($task, $wire) {
+                        self::_insertRows(
+                            (string)$wire,
+                            [self::_rowOf($task)]
+                        );
+                    },
+                    $wire,
+                    sprintf('task %d', (int)$task->get('id'))
+                );
+                return true;
+            }
+        );
+    }
+
+    /**
+     * Logs a save that the server refused, or throws it again.
+     *
+     * A lost transaction that the caller opened took the caller's work too,
+     * so that error is the caller's (#3437).
+     *
+     * @param \PDOException $e    The error.
+     * @param string        $what What was not saved.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return void
+     */
+    public static function notSaved(\PDOException $e, $what)
+    {
+        if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+            throw $e;
+        }
+        self::logFault(sprintf('%s: %s', $what, $e->getMessage()));
     }
 
     /**
@@ -176,17 +205,9 @@ class Outbox extends FOGBase
                 }
             );
         } catch (\PDOException $e) {
-            // As in transition().
-            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
-                throw $e;
-            }
-            self::logFault(
-                sprintf(
-                    '%d tasks were not saved for %s: %s',
-                    count($ids),
-                    $wire,
-                    $e->getMessage()
-                )
+            self::notSaved(
+                $e,
+                sprintf('%d tasks were not saved for %s', count($ids), $wire)
             );
             return false;
         }

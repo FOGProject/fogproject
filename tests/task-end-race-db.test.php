@@ -16,6 +16,9 @@
  *     caller's own writes are rolled back too;
  *   - any other error has no second try.
  *
+ * Task::cancel() and TaskQueue::checkout() end one task, and hold its row the
+ * same way (#3436). What they do is in task-ends-once-db.test.php.
+ *
  * THE DEADLOCK. A rival process holds an uncommitted event row for the task,
  * and then updates the task. The manager holds the task row, and then inserts
  * the same event row. Each waits for the other, in whichever order they get
@@ -82,6 +85,8 @@ FogTestHarness::boot('task-end-race');
 FogTestHarness::fakeDb();
 error_reporting(E_ALL & ~E_DEPRECATED);
 require __DIR__ . '/lib/outbox-rival-task-manager.php';
+require __DIR__ . '/lib/rival-task.php';
+require __DIR__ . '/lib/no-rand-wait.php';
 
 $db = 'fog_task_end_race_' . getmypid();
 $admin = new \PDO(
@@ -116,6 +121,16 @@ foreach ([1, 2, 3, 4, 5] as $id) {
         . " VALUES ($id, 'race $id', 1, 12, '" . str_repeat('a', 64) . "')"
     );
 }
+$pdo->exec(
+    'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskTokenHash)'
+    . " VALUES (6, 'race 6', 1, 12, '" . str_repeat('a', 64) . "')"
+);
+// Task 7 has a host, whose row its checkout writes.
+$pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (1, 'race')");
+$pdo->exec(
+    'INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID)'
+    . " VALUES (7, 'race 7', 1, 3, 18)"
+);
 directoryTestBindPdodb($pdo);
 
 // [state, event rows, task log rows] of one task.
@@ -232,5 +247,51 @@ $admin->exec(
 $racing = new \OutboxRival\TaskManager();
 $t->check('another error is a failure', false === $racing->cancelTaskRows([5]));
 $t->check('with one try, and the task is still active', 1 === $racing->tries && [1, 0, 0] === $ended(5));
+$admin->exec("DROP TRIGGER `$db`.`refuse`");
+
+// One task, through its own cancel and checkout (#3436). Whatever the second
+// process asks for has to wait, from the read of the stored state to the
+// COMMIT.
+$waits = static function ($sql) use ($other) {
+    try {
+        $other->exec($sql);
+    } catch (\PDOException $e) {
+        // 1205: the lock wait timed out.
+        return 1205 === (int)($e->errorInfo[1] ?? 0);
+    }
+    return false;
+};
+$taskWaits = null;
+$Task = new \OutboxRival\Task(6);
+$Task->beforeSave = static function () use ($waits, &$taskWaits) {
+    $taskWaits = $waits('UPDATE tasks SET taskStateID = 4 WHERE taskID = 6');
+};
+$t->check('Task::cancel() is a success', false !== $Task->cancel());
+$t->check('a second process waits for it to end the task', true === $taskWaits);
+$t->check('and the task has one event row and one log row', [5, 1, 1] === $ended(6));
+
+$hostWaits = null;
+$taskWaits = null;
+$Task = new \OutboxRival\Task(7);
+$Task->beforeEnd = static function () use ($waits, &$hostWaits) {
+    $hostWaits = $waits("UPDATE hosts SET hostDesc = 'rival' WHERE hostID = 1");
+};
+$Task->beforeSave = static function () use ($waits, &$taskWaits) {
+    $taskWaits = $waits('UPDATE tasks SET taskStateID = 5 WHERE taskID = 7');
+};
+FogTestHarness::setStatic('FOGBase', 'Host', new \FOG\Items\Host(1));
+$queue = (new \ReflectionClass('FOG\TaskHandling\TaskQueue'))->newInstanceWithoutConstructor();
+$property = new \ReflectionProperty('FOG\TaskHandling\TaskingElement', 'Task');
+if (PHP_VERSION_ID < 80100) {
+    $property->setAccessible(true);
+}
+$property->setValue($queue, $Task);
+ob_start();
+$queue->checkout();
+$answer = (string)ob_get_clean();
+$t->check("a checkout is a success ($answer)", '##' === $answer);
+$t->check('it locks the host row before the task row', true === $hostWaits);
+$t->check('and a second process waits for it to end the task', true === $taskWaits);
+$t->check('and the task has one event row and one log row', [4, 1, 1] === $ended(7));
 
 $t->finish();
