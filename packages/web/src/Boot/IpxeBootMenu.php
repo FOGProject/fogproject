@@ -34,6 +34,7 @@ use FOG\Items\PXEMenuOptions;
 use FOG\Items\PxeMenuPassword;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Items\WinpeMedia;
@@ -43,9 +44,11 @@ use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Net\NetworkScopes;
 use FOG\Net\SiteBootFiles;
+use FOG\Net\TaskBootArm;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\PxeMenuOrder;
 use FOG\Util\WinpeStore;
@@ -1296,6 +1299,11 @@ class IpxeBootMenu extends BootMenuBase
             $this->_defaultChoice
         );
         $this->_ipxeLog();
+        if (self::hasRequestParam('archiveBoot')) {
+            $token = self::requestParam('archiveBoot');
+            $this->_bootPxeArchive(is_string($token) ? $token : '');
+            return;
+        }
         if (self::$Host->isValid() && self::$Host->get('task')->isValid()) {
             $this->getTasking();
             exit();
@@ -1482,10 +1490,11 @@ class IpxeBootMenu extends BootMenuBase
      *                      several blocks.
      * @param bool  $toMain the chain carries a login or makes a write: see
      *                      _bootChain()
+     * @param bool  $carryPass carry menu passwords proved in this request
      *
      * @return array
      */
-    private function _chainParams(array $params = [], $tail = true, $toMain = false)
+    private function _chainParams(array $params = [], $tail = true, $toMain = false, $carryPass = true)
     {
         // A chain that posts a menu password goes to the main server on a
         // node: the node cannot verify it (ADR 0063).
@@ -1493,10 +1502,12 @@ class IpxeBootMenu extends BootMenuBase
         $toMain = $toMain || $withPass;
         // The passwords this request proved, posted on (#2254). One line
         // each, and none that the caller already wrote.
-        $params = array_merge(
-            $params,
-            array_values(array_diff(self::_passLines($this->_carry), $params))
-        );
+        if ($carryPass) {
+            $params = array_merge(
+                $params,
+                array_values(array_diff(self::_passLines($this->_carry), $params))
+            );
+        }
         $block = array_merge(
             [
                 'params',
@@ -4385,7 +4396,6 @@ class IpxeBootMenu extends BootMenuBase
     {
         if (1 !== (int)self::getSetting('FOG_PXE_ARCHIVE_DEPLOY')
             || !$image->isValid() || !$image->get('isEnabled')
-            || !self::$Host->isValid() || self::$Host->get('pending')
         ) {
             return false;
         }
@@ -4467,15 +4477,16 @@ class IpxeBootMenu extends BootMenuBase
     private function _startPxeArchive(Image $image, int $generation, string $owner): void
     {
         try {
-            if (!self::$Host->isValid() || self::$Host->get('pending')) {
-                throw new DeployRefused(_('Archived deployment needs a registered host'));
-            }
             $type = $this->_taskTypeItem(TaskType::DEPLOY);
             if (!$type) {
                 $this->_noTaskType(TaskType::DEPLOY);
                 return;
             }
             $extra = self::_extraArgs();
+            if (!self::$Host->isValid() || self::$Host->get('pending')) {
+                $this->_queueHostlessArchive($image, $generation, $owner, $type, $extra);
+                return;
+            }
             $disk = 1 === (int)self::getSetting('FOG_DISKSELECT_CONSOLE')
                 && '' === trim((string)self::$Host->get('kernelDevice')) ? 2 : 0;
             self::$Host->createImagePackage(
@@ -4504,6 +4515,101 @@ class IpxeBootMenu extends BootMenuBase
             $this->_chainBoot(false, true);
         } catch (\Exception $error) {
             $this->_pxeArchiveRefusal($error);
+        }
+    }
+
+    /**
+     * Select a serving node for a hostless task after login or PIN approval.
+     */
+    private function _queueHostlessArchive(Image $image, int $generation, string $owner, $type, string $extra): void
+    {
+        $nodes = (new ImageArchiveManager())->deploymentNodeIDs((int)$image->get('id'), $generation);
+        $scope = self::scopeNode(
+            $image,
+            (string)self::$remoteaddr,
+            [],
+            static function ($group, $node) use ($nodes): bool {
+                return in_array((int)$node->get('id'), $nodes, true)
+                    && 1 === (int)$node->get('isEnabled') && (int)$node->get('maxClients') > 0;
+            },
+            self::$Host,
+            // The archive is verified during preparation. Current is not a candidate.
+            true
+        );
+        $node = null !== $scope ? $scope[1] : self::$Host->resolveStorageTarget($image, $type, false, $generation)['node'];
+        $mac = self::_postedMac() ?: (string)(self::$requestMacs[0] ?? '');
+        $arch = self::$Host->isValid()
+            ? (string)self::$Host->get('arch')->get('name')
+            : (string)self::requestParam('arch', '');
+        $askDisk = 1 === (int)self::getSetting('FOG_DISKSELECT_CONSOLE')
+            && '' === trim((string)self::getSetting('FOG_NONREG_DEVICE'));
+        $token = BootToken::issueArchive(
+            $image,
+            $node,
+            $generation,
+            $mac,
+            $owner,
+            $arch,
+            self::_wantsShutdown($extra),
+            self::_wantsDebug($extra),
+            $askDisk
+        );
+        $this->_bootPxeArchive($token);
+    }
+
+    /**
+     * Resume the same authorized hostless task using its existing boot token.
+     * Preparing sends a timed retry and never prints a FOS kernel line.
+     */
+    private function _bootPxeArchive(string $token): void
+    {
+        try {
+            if (1 !== (int)self::getSetting('FOG_PXE_ARCHIVE_DEPLOY')
+                || (self::$Host->isValid() && !self::$Host->get('pending'))
+            ) {
+                throw new DeployRefused(_('The archived boot task is no longer available for this client'));
+            }
+            $task = BootToken::taskFor((array)self::$requestMacs, $token);
+            if (!$task->isValid() || !ArchiveUnicast::selected($task)) {
+                throw new DeployRefused(_('The archived boot task is no longer available for this client'));
+            }
+            $this->_printHostlessArchive($task, strtolower(trim($token)));
+        } catch (ArchivePreparing $error) {
+            $this->_parseMe([
+                'archivebootretry' => array_merge(
+                    ['clear bootpin', 'echo ' . self::_setSafe($error->getMessage()), 'sleep 15'],
+                    $this->_chainParams(['param archiveBoot ' . strtolower(trim($token))], true, true, false)
+                ),
+            ]);
+        } catch (\Exception $error) {
+            $this->_pxeArchiveRefusal($error);
+        }
+    }
+
+    /**
+     * Build the FOS boot line from the verified native archive task.
+     */
+    private function _printHostlessArchive(Task $task, string $token): void
+    {
+        $node = new StorageNode((int)$task->get('storagenodeID'));
+        $type = $task->getTaskType();
+        $image = $task->getImage();
+        $host = self::$Host;
+        self::$Host = new Host();
+        try {
+            $args = self::taskKernelArgs($task, $type, $image, $node, null, '');
+            $device = (string)self::getSetting('FOG_NONREG_DEVICE');
+            if ('' !== $device) {
+                $args[] = 'fdrive=' . $device;
+            }
+            $args[] = 'mac=' . $task->get('mac');
+            $args[] = 'capone=1';
+            $args[] = 'fogtoken=' . $token;
+            TaskBootArm::arm((int)$task->get('id'), (string)self::$remoteaddr, true, (string)$task->get('mac'));
+            $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
+            $this->_printTasking($args);
+        } finally {
+            self::$Host = $host;
         }
     }
 
