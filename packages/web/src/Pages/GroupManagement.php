@@ -2992,6 +2992,16 @@ class GroupManagement extends FOGPage
         ];
     }
     /**
+     * Dispatch anchor for the POST-only export ownership action.
+     *
+     * @return never
+     */
+    public function confirmorigin()
+    {
+        self::methodNotAllowed();
+    }
+
+    /**
      * Confirms export ownership of the selected groups.
      *
      * @return void

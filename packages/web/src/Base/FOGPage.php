@@ -7469,6 +7469,8 @@ abstract class FOGPage extends FOGBase
     protected function confirmPeerExportOrigin()
     {
         self::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $title = _('Export origin');
         $type = strtolower($this->childClass);
         $ids = filter_input(INPUT_POST, 'ids', FILTER_DEFAULT, FILTER_REQUIRE_ARRAY);
         try {
@@ -7478,11 +7480,15 @@ abstract class FOGPage extends FOGBase
             $known = in_array($status, [400, 403, 409], true);
             self::jsonSend(
                 $known ? $status : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
-                (string)json_encode(['error' => $known ? $e->getMessage() : _('Unable to confirm export ownership.')])
+                (string)json_encode([
+                    'error' => $known ? $e->getMessage() : _('Unable to confirm export ownership.'),
+                    'title' => $title,
+                ])
             );
         }
         self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode([
             'msg' => sprintf(_('Confirmed %d records for export.'), $count),
+            'title' => $title,
         ]));
     }
 
