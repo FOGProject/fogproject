@@ -161,7 +161,7 @@ $t->check(
 
 // --- FOG's own scripts (#3545) ---------------------------------------------
 
-$isCode = new \ReflectionMethod('FOG\Pages\KernelManagement', '_isFogCode');
+$isCode = new \ReflectionMethod('FOG\Pages\KernelManagement', 'isFogCode');
 $isCode->setAccessible(true);
 $got = [];
 foreach (['boot.php', 'BOOT.PHP', ' index.php ', 'bzImage', 'init.xz', 'php', 'bzImage.php.1.8'] as $name) {
@@ -182,7 +182,19 @@ foreach ([
 ] as $method => $what) {
     $at = strpos($page, "function $method(");
     $end = false === $at ? false : strpos($page, "\n    }\n", $at);
-    $t->check($what, false !== $end && false !== strpos(substr($page, $at, $end - $at), 'self::_isFogCode('));
+    $t->check($what, false !== $end && false !== strpos(substr($page, $at, $end - $at), 'self::isFogCode('));
+}
+// The first request stores the name before it refuses it, so the request that
+// writes the file must refuse it as well.
+$base = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/FOGPage.php');
+foreach (['kernel', 'initrd'] as $type) {
+    $at = strpos($base, "function {$type}fetch()");
+    $guard = strpos($base, "self::isFogCode(\$_SESSION['dest-{$type}-file'])", (int)$at);
+    $first = strpos($base, "if (\$msg == 'dl')", (int)$at);
+    $t->check(
+        "{$type}fetch refuses a FOG script before both of its steps",
+        false !== $at && false !== $guard && $guard < $first
+    );
 }
 
 // --- the role to setting map, exercised ---------------------------------

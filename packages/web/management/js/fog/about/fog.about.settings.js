@@ -203,9 +203,8 @@
   // body. Safe to call again after a fragment reload.
   function initSettings() {
     $('#settings-content .fog-jscolor').each(function() {
-      var color = $('#FOG_COMPANY_COLOR').val();
-      // An empty color stays empty (#3544).
-      new jscolor(this, color ? {'value': color} : {'required': false});
+      // The picker reads the field. An empty color stays empty (#3544).
+      new jscolor(this, {'required': false});
     });
     $('#settings-content .slider').slider();
     // A slider draws its own handle, which a disabled fieldset does not stop.
