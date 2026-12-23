@@ -33,8 +33,8 @@ if (function_exists('socket_strerror')) {
 // Without php.ini, PHP has only its built-in extensions. A PHP that has
 // sockets built in cannot run this check.
 if ('0' === $run('-n', "(int)extension_loaded('sockets')")) {
-    $alive = $run('-n', 'json_encode([Ping::isAlive(0), Ping::isAlive(111), Ping::isAlive(110), Ping::isAlive(null)])');
-    $t->check("a refused connection still means alive, got $alive", '[true,true,false,false]' === $alive);
+    $alive = $run('-n', 'implode(",", array_map("intval", [Ping::isAlive(0), Ping::isAlive(111), Ping::isAlive(110), Ping::isAlive(null)]))');
+    $t->check("a refused connection still means alive, got $alive", '1,1,0,0' === $alive);
 }
 $route = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
 $t->check('the host list uses it', false === strpos($route, 'socket_strerror(') && 2 === substr_count($route, 'Ping::errorText('));
