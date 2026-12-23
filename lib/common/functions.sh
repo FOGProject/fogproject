@@ -8213,6 +8213,10 @@ configureMySql() {
 
         echo "OK"
 
+        # The services stop here too, so that they start again with the new
+        # code: startInitScript leaves a running service alone.
+        stopInitScript
+
         # Return early to skip local DB configuration, preserving existing logic
         return 0
     fi

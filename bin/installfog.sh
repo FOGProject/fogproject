@@ -1903,6 +1903,11 @@ while [[ -z $blGo ]]; do
                     # never loads there and the task is pointed back at the
                     # image's primary group (forum 18301).
                     downloadplugins
+                    # A running service keeps the code it started with, and
+                    # startInitScript leaves a running service alone. A full
+                    # server stops them in configureMySql; a node has no such
+                    # step, so they stop here, before the web root changes.
+                    stopInitScript
                     configureMinHttpd
                     # GH-1580: configureMinHttpd calls configureHttpd, so the
                     # rm -rf $webdirdest applies to a storage node as well --
