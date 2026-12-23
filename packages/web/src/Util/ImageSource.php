@@ -145,6 +145,17 @@ class ImageSource extends FOGBase
         return $flagged > 0 ? $flagged : self::_primary($rows);
     }
     /**
+     * Is the newest copy of an image still being put in place?
+     *
+     * @param int $imageID The image.
+     *
+     * @return bool
+     */
+    public static function isLanding(int $imageID): bool
+    {
+        return in_array(2, array_map('intval', array_column(self::_rows($imageID), 'newest')), true);
+    }
+    /**
      * Is a group the replication source of an image?
      *
      * @param int $groupID The storage group.
