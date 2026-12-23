@@ -122,6 +122,13 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
   four operations. The router refuses the key with a 422
   `idempotency.key_refused` before the replay store is read, and the document
   does not list the header.
+- **A secret has the `password` format in the document**, in the answer that
+  gives it and in the request that takes it. A client knows to hide it.
+- **No `If-Match` where no `GET` gives the tag.** A boot PIN and an agent
+  token have a `DELETE` and no `GET` of one object. The server refuses the
+  header with a 422 `request.if_match_refused` and deletes nothing. The
+  document does not list the header or a 412. To ignore the header would let a
+  delete look checked.
 - **An answer that is lost** cannot be asked for again:
 
   | Operation | What to do |

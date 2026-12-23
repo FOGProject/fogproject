@@ -100,6 +100,9 @@ final class V2Handler extends FOGBase
             self::_refuseBody();
         }
         $class = $route['class'];
+        if ('delete' === $route['op'] && !V2Routes::hasTag($class)) {
+            self::_refuseMatch();
+        }
         switch ($route['op']) {
             case 'openapi':
                 return [HTTPResponseCodes::HTTP_SUCCESS, V2OpenAPI::document(), []];
@@ -148,6 +151,27 @@ final class V2Handler extends FOGBase
         }
 
         return V2Service::action($route['op'], self::_load($class, $id));
+    }
+    /**
+     * Refuses an If-Match on an object that v2 gives no tag of.
+     *
+     * No caller can have the tag, so there is no condition to check. A delete
+     * that ignored the header would look as if it was checked, and a 412
+     * would ask for a read that does not exist.
+     *
+     * @throws RouteProblem 422.
+     *
+     * @return void
+     */
+    private static function _refuseMatch()
+    {
+        if (null !== RouteRequest::requestHeader('HTTP_IF_MATCH')) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                'request.if_match_refused',
+                _('No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it.')
+            );
+        }
     }
     /**
      * Refuses the body of an operation that takes none: 400 when it is not an
