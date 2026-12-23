@@ -142,6 +142,19 @@ abstract class RejoinBase
     }
 
     /**
+     * A request field. FOS sends no fwstage here, so there is none.
+     *
+     * @param string $key     The field.
+     * @param mixed  $default The value when it is missing.
+     *
+     * @return mixed
+     */
+    public static function requestParam($key, $default = null)
+    {
+        return $default;
+    }
+
+    /**
      * The checked-in state id.
      *
      * @return int
