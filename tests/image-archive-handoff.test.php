@@ -139,7 +139,7 @@ eval(
     . '  public static $failMkdir = false; public static $failDelete = false;'
     . '  public $username; public $password; public $host;'
     . '  public function connect($a, $port) { return true; }'
-    . '  public function captureDestinationExists($root, $imagePath) { return $this->exists($root . "/" . $imagePath); }'
+    . '  public function captureDestinationExists($root, $imagePath) { return $this->exists($root . "/" . trim($imagePath, "/")); }'
     // $flip: a path that does not exist on its first look and does after, as
     // an owner file another machine publishes between two reads (#2857).
     . '  public static $flip = ""; public static $flipSeen = false;'
@@ -208,10 +208,11 @@ eval(
  *                          is a machine id and no owner file.
  * @param string $uuid      The FOG_UUID setting.
  * @param mixed  $keep      The image's own keep number (S5): null inherits.
+ * @param string $path The image path as the images table holds it.
  *
  * @return string The exception message ('' for none).
  */
-function runArchive($setting, array $extraPaths = [], array $fail = [], $files = null, $uuid = 'test-uuid', $keep = null)
+function runArchive($setting, array $extraPaths = [], array $fail = [], $files = null, $uuid = 'test-uuid', $keep = null, $path = 'img7')
 {
     \FOGTest\Audit::$outcomes = [];
     \FOGTest\ImageArchive::$rows = [];
@@ -225,7 +226,7 @@ function runArchive($setting, array $extraPaths = [], array $fail = [], $files =
     \FOGTest\Ssh::$failDelete = in_array('delete', $fail, true);
     \FOGTest\Ssh::$paths = array_merge(
         array_fill_keys($extraPaths, 'extra'),
-        ['/images/img7' => 'the previous copy', '/images/dev/aabbccddeeff' => 'the new capture']
+        ['/images/' . trim($path, '/') => 'the previous copy', '/images/dev/aabbccddeeff' => 'the new capture']
     );
     // The default node has claimed its folder (#2857): the owner file names
     // this machine. A test of the unclaimed folder passes its own files.
@@ -248,7 +249,7 @@ function runArchive($setting, array $extraPaths = [], array $fail = [], $files =
     \FOGTest\Q::$Host = new \FOGTest\Row(['archID' => 0]);
     $q = new \FOGTest\Q();
     $q->Task = new \FOGTest\Task();
-    $q->Image = new \FOGTest\Row(['id' => 7, 'generation' => 2, 'path' => 'img7', 'format' => 0, 'archiveKeep' => $keep]);
+    $q->Image = new \FOGTest\Row(['id' => 7, 'generation' => 2, 'path' => $path, 'format' => 0, 'archiveKeep' => $keep]);
     $q->StorageNode = new \FOGTest\Row(
         ['id' => 3, 'ftppath' => '/images', 'user' => 'u', 'pass' => 'p', 'ip' => '10.0.0.3', 'serveHttps' => 0]
     );
@@ -600,6 +601,16 @@ $error = runArchive(2, [], [], null, 'test-uuid', '');
 $t->check(
     'global 2 and an empty image keep: inherits, so the previous copy is archived',
     '' === $error && isset(\FOGTest\Ssh::$paths[$pending]) && 1 === count(\FOGTest\ImageArchive::$rows)
+);
+// A path can be stored with a slash in front. The service refuses a pending
+// path with an empty part, so the copy would never be archived (#3494).
+$error = runArchive(2, [], [], null, 'test-uuid', null, '/img7');
+$t->check(
+    "image path '/img7': the previous copy waits at the same pending path as for 'img7'",
+    '' === $error
+        && isset(\FOGTest\Ssh::$paths[$pending])
+        && 1 === count(\FOGTest\ImageArchive::$rows)
+        && '/images/' . \FOGTest\ImageArchive::$rows[0]['pendingPath'] === $pending
 );
 
 $t->finish();

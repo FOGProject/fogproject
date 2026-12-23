@@ -1117,10 +1117,12 @@ class TaskQueue extends TaskingElement
                     ? ''
                     : sprintf('archive folder claimed by another FOG server (%s)', $claim);
             };
+            // An image path can be stored as '/img' or 'a//img'. The service
+            // reads a pending path only without empty parts (#3494).
             $pendingRel = sprintf(
                 '.chunks/%s/pending/%s.gen%d',
                 $serverDir,
-                $this->Image->get('path'),
+                implode('/', array_diff(explode('/', (string)$this->Image->get('path')), [''])),
                 $archiveGen
             );
             $pendingAbs = sprintf(
