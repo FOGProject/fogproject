@@ -122,7 +122,7 @@ $join = function ($body) use ($classVars, &$updates, &$inserts) {
                 FogTestHarness::callStatic(
                     'RouteJoining',
                     '_joiningUpdate',
-                    [new \FOG\Router\ReadScope(), 'scheduledtask', $classVars, (object)$body]
+                    ['scheduledtask', $classVars, (object)$body]
                 );
             }
         );

@@ -2473,8 +2473,16 @@ final class RouteEntityWrite extends FOGBase
                     }
                 }
             );
-            // Read under the lock, so the tag is the one this save made.
-            return RouteRead::indiv($scope, $classname, $id);
+            // Read under the lock, so the tag is the one this save made. The
+            // related rows are the ones a GET shows the caller (#3427).
+            $narrow = $scope->beginNarrow(true);
+            try {
+                return RouteRead::indiv($scope, $classname, $id);
+            } finally {
+                if ($narrow) {
+                    $scope->endNarrow();
+                }
+            }
         } catch (DuplicateKey $e) {
             // A MAC another host owns (#2763): nothing was written.
             throw self::_duplicate($e);

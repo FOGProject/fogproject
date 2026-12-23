@@ -117,14 +117,13 @@ final class RouteJoining extends FOGBase
      * locked the account out, and it skipped the server-owned refusal and
      * both assertions. GH-1950.
      *
-     * @param ReadScope $scope The scope of the read.
      * @param string $classname The lowercased class name.
      * @param array  $classVars The class's reflected variables.
      * @param object $vars      The decoded request body.
      *
      * @return void
      */
-    private static function _joiningUpdate(ReadScope $scope, $classname, $classVars, $vars)
+    private static function _joiningUpdate($classname, $classVars, $vars)
     {
         // Whole numbers only, before anything else reads the body:
         // _buildSql() compiles a '%' in a scalar id to LIKE, so '%' named
@@ -137,8 +136,10 @@ final class RouteJoining extends FOGBase
         RouteEntityWrite::_assertGrantIdsWhole($classname, $vars);
         // Every id looked up before anything is written (#3392).
         RouteEntityWrite::_assertListIdsExist($classname, $vars);
+        // Only the rows a GET of the list shows the caller (#3427). The scope
+        // of the /ids route reads none of the request's sort or fields.
         $classes = json_decode(json_encode(
-            RouteRead::listem($scope, $classname, ['id' => $ids]),
+            RouteRead::listem(ReadScope::forRoute('ids', $classname), $classname, ['id' => $ids]),
             JSON_UNESCAPED_UNICODE
         ));
         // One MAC belongs to one host: a MAC list for two or more hosts
@@ -599,7 +600,7 @@ final class RouteJoining extends FOGBase
             $classman = self::getClass($class.'Manager');
             switch (self::$reqmethod) {
                 case 'PUT':
-                    self::_joiningUpdate($scope, $classname, $classVars, $vars);
+                    self::_joiningUpdate($classname, $classVars, $vars);
                     break;
                 case 'POST':
                     // One transaction: a refusal or a failure for one name
