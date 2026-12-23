@@ -31,3 +31,13 @@ Use synthetic images with distinct generation settings and hashes. Exercise the 
 | LAB-SPACE | C and repeat on affected delivery slices | A low-space refusal reports required size and the client never begins imaging. |
 
 Use the existing lab with specifically assigned disposable target disks. Record Core SHA, FOS build, transport, serving role, client outcome, evidence of the current image remaining intact, and pass/fail for each run. Include the maintainer's equivalent lab evidence where available, with its own Core and FOS versions. Record absent or skipped runs explicitly. No delivery slice is qualified by baseline CI alone.
+
+## Phase F history and audit regressions
+
+| Fixture | Required evidence |
+|---|---|
+| Current and archive generation zero | Existing reporting returns each recorded source correctly. A later Current generation change leaves the history values intact. |
+| Archived multicast with two participants | Each successful participant has the session's archived generation. A repeated checkout yields one successful history record per participant. |
+| Registered and hostless PXE | Both PXE entries retain the verified source used at completion. Existing report and audit permissions control read access. |
+| Cleanup, pruning and existing history | Terminal Source cleanup and archive pruning preserve completed history. Earlier rows without metadata remain readable with the source unspecified. |
+| Failure, cancel and retry | A refused, failed or canceled operation produces its own outcome. A retried transition preserves one success record when the task completes. |
