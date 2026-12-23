@@ -37,6 +37,13 @@ class MulticastTask extends FOGService
      */
     const NEW_SESSION_GRACE = 60;
     /**
+     * senderExitCode() of a sender for which no process was ever made. Below
+     * -1, which means "could not be determined".
+     *
+     * @var int
+     */
+    const NOT_STARTED = -2;
+    /**
      * Whether a session was created under NEW_SESSION_GRACE seconds ago.
      * starttime is written in FOG's time zone by niceDate(), so it is read
      * back the same way. An empty or unreadable time is not new.
@@ -263,7 +270,13 @@ class MulticastTask extends FOGService
                 continue;
             }
             $fullPath = sprintf('%s/%s', $root, $Task->logpath);
-            if (!file_exists($fullPath)) {
+            // A missing path can be a mount that comes back, so the session
+            // waits as long as its sender would. After that it goes on to the
+            // manager, which ends it. See mayEndWithoutImage() for which
+            // node may do that.
+            if (!file_exists($fullPath)
+                && !(new MulticastSession($Task->id))->mayEndWithoutImage((int)$myStorageNodeID)
+            ) {
                 self::outall(
                     sprintf(
                         ' | ' . _('Session %d (%s): unable to find the image path %s; skipping'),
@@ -516,6 +529,14 @@ class MulticastTask extends FOGService
      * @var bool
      */
     private $_isNameSess;
+    /**
+     * The exit code of a sender that did not run right after its start, or
+     * null for one that did. A task the manager refuses before startTask(),
+     * for an odd port for example, never had a sender.
+     *
+     * @var int|null
+     */
+    private $_startExit = self::NOT_STARTED;
     /**
      * Has this sender's transfer start been written to the session?
      *
@@ -1584,7 +1605,13 @@ class MulticastTask extends FOGService
         }
         $this->startTasking($this->getCMD(), $this->getUDPCastLogFile());
         $this->procRef = array_shift($this->procRef);
-        $running = $this->isRunning($this->procRef);
+        // One status call: PHP before 8.3 gives the exit code to the first
+        // one only, and a sender that ended at once lost it here (#3470).
+        $status = $this->getProcStatus($this->procRef);
+        $running = false !== $status && $status['running'];
+        $this->_startExit = $running
+            ? null
+            : (false === $status ? self::NOT_STARTED : (int)$status['exitcode']);
         // Persist who owns this sender. procRef alone is in-process memory,
         // so without this a daemon restart cannot tell an orphaned sender
         // from a session that never started.
@@ -1606,6 +1633,24 @@ class MulticastTask extends FOGService
         // A storage node asks the main server to write (#2988, ADR 0062).
         MulticastSessionWrites::state($this->_MultiSess, $fields);
         return $running;
+    }
+    /**
+     * The exit code of a sender that no longer runs.
+     *
+     * A sender that was not running right after its start keeps what that
+     * first look found (#3470).
+     *
+     * @param array|bool $status What getProcStatus() returned.
+     *
+     * @return int The code, NOT_STARTED when no process was ever made, or
+     *             -1 when it could not be determined.
+     */
+    public function senderExitCode($status)
+    {
+        if (null !== $this->_startExit) {
+            return $this->_startExit;
+        }
+        return false !== $status ? (int)$status['exitcode'] : -1;
     }
     /**
      * Kills the tasking as needed
@@ -1760,8 +1805,9 @@ class MulticastTask extends FOGService
         if (!is_readable($logfile)) {
             return false;
         }
-        $state = self::senderLogState(file_get_contents($logfile));
-        if (!$state['started']) {
+        // The whole log, which is of this sender only: a small first stream can
+        // start and end between two passes, and the next one then waits.
+        if (false === strpos((string)file_get_contents($logfile), 'Starting transfer')) {
             return false;
         }
         // Written by id, not saved from the first-sighting copy.
@@ -1825,16 +1871,7 @@ class MulticastTask extends FOGService
         // TaskQueue::checkIn() then moves it to in progress. Either state
         // means "this host has arrived". Counting checked-in alone never
         // matched a live session, so the start message was never sent.
-        $arrivedIDs = (array)Route::getIds(
-            'task',
-            [
-                'id' => $liveIDs,
-                'stateID' => [
-                    self::getCheckedInState(),
-                    self::getProgressState()
-                ]
-            ]
-        );
+        $arrivedIDs = MulticastSession::arrivedTaskIDs((array)$liveIDs);
         // A hostless token task (forum 18086) from an old FOS never checks
         // in. While it is still Queued it does not hold the registered hosts
         // back, as the unregistered joiner (no task) never did. A registered

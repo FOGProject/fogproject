@@ -111,15 +111,15 @@ function cfrSeed(\PDO $pdo)
         'snapinAssoc (saHostID, saSnapinID)' => '(2, 1)',
         'taskTypes (ttID, ttName, ttIcon, ttType, ttIsAccess)'
             => "(1, 'Deploy', 'i', 'down', 'both'), (8, 'Multicast', 'i', 'down', 'both'), (12, 'All Snapins', 'i', 'fog', 'both')",
-        'hosts (hostID, hostName, hostImage, hostPending)' => "(1, 'cfr-1', 1, '0'), (2, 'cfr-2', 1, '0'), (4, 'cfr-4', 1, '0')",
+        'hosts (hostID, hostName, hostImage, hostPending)' => "(1, 'cfr-1', 1, '0'), (2, 'cfr-2', 1, '0'), (4, 'cfr-4', 1, '0'), (5, 'cfr-5', 1, '0')",
         '`groups` (groupID, groupName)' => "(1, 'cfr')",
         'groupMembers (gmHostID, gmGroupID)' => '(4, 1)',
         'tasks (taskID, taskHostID, taskStateID, taskTypeID)'
-            => '(1, 1, 1, 1), (3, 1, 1, 8), (6, 2, 1, 12), (9, 2, 1, 12), (7, 4, 2, 8), (8, 4, 1, 1)',
+            => '(1, 1, 1, 1), (3, 1, 1, 8), (6, 2, 1, 12), (9, 2, 1, 12), (7, 4, 2, 8), (8, 4, 1, 1), (10, 5, 1, 1), (11, 5, 1, 12)',
         'multicastSessions (msID, msState, msNFSGroupID, msSessClients)' => '(1, 1, 1, 2), (3, 1, 1, 0)',
         'multicastSessionsAssoc (msID, tID)' => '(1, 3), (1, 7)',
-        'snapinJobs (sjID, sjHostID, sjStateID)' => '(3, 2, 1)',
-        'snapinTasks (stID, stJobID, stState, stSnapinID)' => '(3, 3, 1, 1)'
+        'snapinJobs (sjID, sjHostID, sjStateID)' => '(3, 2, 1), (5, 5, 1)',
+        'snapinTasks (stID, stJobID, stState, stSnapinID)' => '(3, 3, 1, 1), (5, 5, 1, 1)'
     ];
     foreach ($rows as $into => $values) {
         $pdo->exec("INSERT INTO $into VALUES $values");
@@ -270,8 +270,9 @@ $notUpdated = 'Unable to update task';
 // working request changes it to]. A 'row id' key is read with $sql.
 $cases = [
     'activePost' => [['task', 'activePost', [1]], 'task 1', $unfinished, ['task 1' => 1], ['task 1' => 5]],
+    // Task 10 is a deploy, and takes the snapin work of its host with it.
     'activePost, a snapin task it leaves behind' => [
-        ['task', 'activePost', [6]], 'task 9', $unfinished, ['task 9' => 1, 'job 3' => 1], ['task 9' => 5, 'job 3' => 5],
+        ['task', 'activePost', [10]], 'task 11', $unfinished, ['task 11' => 1, 'job 5' => 1], ['task 11' => 5, 'job 5' => 5],
     ],
     'activePost, a session it empties' => [
         ['task', 'activePost', [3, 7]], 'session 1', $unfinished, ['session 1' => 1], ['session 1' => 5],
@@ -286,8 +287,9 @@ $cases = [
     'activesnapinsPost' => [
         ['task', 'activesnapinsPost', [3]], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 5],
     ],
+    // Both snapin tasks of the host: the job stays for one that is left (#3447).
     'activePost, a snapin job it closes' => [
-        ['task', 'activePost', [6]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5],
+        ['task', 'activePost', [6, 9]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5, 'task 9' => 5],
     ],
     'activesnapinsPost, the job itself' => [
         ['task', 'activesnapinsPost', [3]], 'job 3', $unfinished, ['job 3' => 1], ['task 6' => 5, 'job 3' => 5],
@@ -305,7 +307,8 @@ $cases = [
         ['rest', 'task', 3], 'task 3', $unfinished, ['task 3' => 1, 'clients 1' => 2], ['task 3' => 5, 'clients 1' => 1],
     ],
     'REST cancel of a host' => [
-        ['rest', 'host', 2], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 5],
+        // Task 9 is left, and keeps the only job (#3447).
+        ['rest', 'host', 2], 'task 6', $unfinished, ['task 6' => 1, 'job 3' => 1], ['task 6' => 5, 'job 3' => 1, 'task 9' => 1],
     ],
     'REST cancel of a group' => [
         ['rest', 'group', 1], 'task 8', $unfinished, ['task 7' => 2, 'task 8' => 1], ['task 7' => 5, 'task 8' => 5],

@@ -257,6 +257,12 @@ $t->check('401: an upper-case token', $refused($r, 401));
 $r = $ask(substr($tok(7, 1, 2), 0, 63), $snapinQ(7));
 $t->check('401: a token of the wrong length', $refused($r, 401));
 
+// Canceled between the read of the task and the mark (#3447).
+$r = $ask($tok(7, 1, 2), $snapinQ(7), ['markSnapin' => function (int $hostID, int $taskID): bool {
+    return false;
+}]);
+$t->check('401: a task that ended while the file opened is not sent', $refused($r, 401));
+
 // Two at once, and errors.
 $r = $ask($tok(10, 1, 2), $snapinQ(10));
 $t->check('401: a closed task', $refused($r, 401));

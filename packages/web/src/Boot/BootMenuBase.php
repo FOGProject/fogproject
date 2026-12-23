@@ -1500,9 +1500,12 @@ abstract class BootMenuBase extends FOGBase
                     && $Task->get('diskselect') > 0,
             ],
             // #2457, phase 4: FOS installs the approved firmware updates
-            // before it deploys. A Firmware Update task never carries it.
+            // before it deploys. A Firmware Update task never carries it. A
+            // multicast host does it before it joins its session (#3147), and
+            // the value mc is one an older FOS ignores: that FOS would join
+            // first, and a reboot for a capsule would lock it out.
             [
-                'value' => 'fwfirst=1',
+                'value' => 'fwfirst=' . ($TaskType->isMulticast() ? 'mc' : '1'),
                 'active' => FirmwareApproval::isFirmwareFirst($Task),
             ],
             // ADR 0023 (fos): FOS reads service/hostinfo.php for the

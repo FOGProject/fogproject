@@ -428,13 +428,24 @@ class BootToken extends FOGBase
     public static function label($Task, $Host)
     {
         if ($Task->isHostless()) {
-            // Untranslated on purpose: it is stored in audit rows and sent in
-            // notifications, so a stored row must not depend on the viewer's
-            // language. The UI label is translated in
-            // TaskManagement::_unregisteredLabel().
-            return sprintf('%s (unregistered)', $Task->get('mac'));
+            return self::hostlessLabel($Task->get('mac'));
         }
         return (string)$Host->get('name');
+    }
+    /**
+     * Names the machine of a hostless task, by the MAC it was issued for.
+     *
+     * @param string $mac the MAC of the task.
+     *
+     * @return string
+     */
+    public static function hostlessLabel($mac)
+    {
+        // Untranslated on purpose: it is stored in audit rows and sent in
+        // notifications, so a stored row must not depend on the viewer's
+        // language. The UI label is translated in
+        // TaskManagement::_unregisteredLabel().
+        return sprintf('%s (unregistered)', $mac);
     }
     /**
      * Returns the token FOS posted, or an empty string.

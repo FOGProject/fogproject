@@ -3896,6 +3896,7 @@ class OpenAPI extends FOGBase
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
+                            . self::_stateEnded($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -4177,6 +4178,7 @@ class OpenAPI extends FOGBase
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
                         . ltrim(self::_nodeAddressTaken($class) . ' ')
+                        . ltrim(self::_stateEnded($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
@@ -5432,7 +5434,10 @@ class OpenAPI extends FOGBase
                         . 'setting FOG_FIRMWARE_WITH_DEPLOY on before, a '
                         . 'Deploy of an image that is not WIM does this '
                         . 'without asking, but it does not wait for the '
-                        . 'firmware window or limit. A 1 waits.')
+                        . 'firmware window or limit. A 1 waits. The setting '
+                        . 'does the same for a Deploy - No Snapins task and '
+                        . 'for a Multicast task, where the host updates '
+                        . 'before it joins its session.')
                 ],
                 // Group only: the image every host receives (#2213). Omitted
                 // or 0 keeps the old choice, the lowest image id among the
@@ -6059,6 +6064,31 @@ class OpenAPI extends FOGBase
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
             . 'its own address on update.');
+    }
+    /**
+     * The sentence an edit adds for a task that has ended (#3448). It starts
+     * with a space, to follow the text before it, and is empty for a class
+     * that has no such state. Route::_saveEdited() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _stateEnded($class)
+    {
+        if (!isset(Route::ENDS_ONCE[$class])) {
+            return '';
+        }
+        $text = ' ' . _('A `stateID` that would move an object out of an end '
+            . 'state (complete, canceled, failed or no report) answers this '
+            . 'too, and nothing is written. The same `stateID`, or a body '
+            . 'without it, is not refused.');
+        if ('task' !== $class) {
+            return $text;
+        }
+        return $text . ' ' . _('Create a new task instead. An edit to canceled '
+            . 'changes the task only: it does not end the snapin job or the '
+            . 'multicast session of the task.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
@@ -7659,12 +7689,12 @@ class OpenAPI extends FOGBase
                         . 'archive tier keeps as chunks, and the requests to '
                         . 'restore them. `state` is pending, archived, '
                         . 'deleting or broken. `checked` is `manifest` when '
-                        . 'the generation has a capture manifest, else '
-                        . '`ingest` (the checksums recorded when it was '
-                        . 'archived). `restoreSize` is the free space a '
-                        . 'restore needs on the storage node: the manifest '
+                        . 'the generation has a recorded manifest, from Image '
+                        . 'Verify or from the archive, else `ingest` (only '
+                        . 'the checksums in the archive). `restoreSize` is the '
+                        . 'free space a restore needs on the storage node: the manifest '
                         . 'sizes plus a margin of 1 GiB or 5%, whichever is '
-                        . 'more; empty with no capture manifest. A restore '
+                        . 'more; empty with no recorded manifest. A restore '
                         . '`state` is queued, running, placing, done or '
                         . 'failed. Needs image.view.'),
                     [

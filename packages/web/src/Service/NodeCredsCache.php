@@ -53,6 +53,13 @@ class NodeCredsCache
     private static $_logged = [];
 
     /**
+     * The targets renew() asked for in this pass, by node record.
+     *
+     * @var array
+     */
+    private static $_renewed = [];
+
+    /**
      * The cache file.
      *
      * @return string
@@ -225,7 +232,8 @@ class NodeCredsCache
 
     /**
      * refresh() on a storage node install when the file is missing or older
-     * than MAX_AGE. Does nothing on the main server.
+     * than MAX_AGE. Does nothing on the main server. A daemon calls it at the
+     * start of each pass, so renew() may ask again for each target.
      *
      * @param int $now The unix time.
      *
@@ -233,6 +241,7 @@ class NodeCredsCache
      */
     public static function refreshIfStale(int $now): void
     {
+        self::$_renewed = [];
         if (!NodeWrites::active()) {
             return;
         }
@@ -240,8 +249,47 @@ class NodeCredsCache
         if (isset($have['at']) && $now - (int)$have['at'] < self::MAX_AGE) {
             return;
         }
+        self::_fetch($now);
+    }
+
+    /**
+     * The FTP login of a push target that refused the one it was given, read
+     * again from the main server (#3481). A node that just became a master
+     * has a file that does not hold its new targets yet, for MAX_AGE at most.
+     *
+     * One read for each target in a pass: a password that is really wrong
+     * must not cost a request for every item.
+     *
+     * @param int                   $nodeID The target record.
+     * @param int                   $now    The unix time.
+     * @param NodeReportClient|null $client The signed transport; null is the
+     *                                      one of this machine.
+     *
+     * @return array|null user and pass; null when there is nothing new to try
+     */
+    public static function renew(int $nodeID, int $now, ?NodeReportClient $client = null): ?array
+    {
+        if (!NodeWrites::active() || isset(self::$_renewed[$nodeID])) {
+            return null;
+        }
+        self::$_renewed[$nodeID] = true;
+        // The answer replaces the whole file, the refused login included.
+        return self::_fetch($now, $client) ? self::target($nodeID) : null;
+    }
+
+    /**
+     * refresh(), with one log line for each state that is not ok. Never
+     * throws.
+     *
+     * @param int                   $now    The unix time.
+     * @param NodeReportClient|null $client See renew().
+     *
+     * @return bool true when the file holds a new answer
+     */
+    private static function _fetch(int $now, ?NodeReportClient $client = null): bool
+    {
         try {
-            $state = self::refresh(new NodeReportClient([]), $now);
+            $state = self::refresh($client ?? new NodeReportClient([]), $now);
             // One line for each state, once for the process: a refusal or
             // an old main server stays quiet after that.
             if ('ok' !== $state && !isset(self::$_logged[$state])) {
@@ -253,8 +301,10 @@ class NodeCredsCache
                     )
                 );
             }
+            return 'ok' === $state;
         } catch (\Throwable $e) {
             FOGService::outall(' * ' . $e->getMessage());
         }
+        return false;
     }
 }

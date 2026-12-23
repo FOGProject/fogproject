@@ -16,7 +16,12 @@ namespace FOG\Router;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
+use FOG\Items\MulticastSession;
+use FOG\Items\SnapinJob;
+use FOG\Items\SnapinTask;
+use FOG\Items\Task;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
@@ -258,10 +263,17 @@ class Route extends FOGBase
      * caller's scope with Authorization::objectInScope(), the same check
      * GET /{class}/{id} makes, so a caller can reference only an object it
      * could open. Keyed by FOG's field-name convention, so a plugin model
-     * with a hostID is covered too. Two classes need more than the name, and
+     * with a hostID is covered too. Four classes need more than the name, and
      * _referenceNode() handles them: ScheduledTask's hostID holds a group id
-     * for a group task, and AgentWake keeps host ids in targetID and
-     * senderID.
+     * for a group task, AgentWake keeps host ids in targetID and senderID,
+     * MulticastSession keeps an image id in image, and the settings
+     * FOG_QUICKREG_IMG_ID and FOG_QUICKREG_GROUP_ASSOC keep an image and a
+     * group id in value.
+     *
+     * Core does not scope images; a plugin can. An image is what a row uses,
+     * not its owner, so a row's stored image is checked only when a write
+     * changes the storage groups of that image. It never hides a row that
+     * stores it (RouteQuery::_ownerScopeWhere(), _assertReadRowInScope()).
      */
     const REFERENCE_SCOPE_FIELDS = [
         'hostID' => 'host',
@@ -269,6 +281,25 @@ class Route extends FOGBase
         'userID' => 'user',
         'usergroupID' => 'usergroup',
         'taskID' => 'task',
+        'imageID' => 'image',
+    ];
+    /**
+     * The classes whose run ends once: every class with a task state, except
+     * the task log, which is a record of states. By API name: the model, and
+     * the table, id column and state column that hold the state. OpenAPI
+     * reads the names.
+     *
+     * It is a rule for an edit only. The server itself starts a completed
+     * multicast session again for a host that joins (TaskQueue::checkIn()).
+     *
+     * @var array
+     */
+    const ENDS_ONCE = [
+        'task' => [Task::class, 'tasks', 'taskID', 'taskStateID'],
+        'snapintask' => [SnapinTask::class, 'snapinTasks', 'stID', 'stState'],
+        'snapinjob' => [SnapinJob::class, 'snapinJobs', 'sjID', 'sjStateID'],
+        'multicastsession' => [MulticastSession::class, 'multicastSessions', 'msID', 'msState'],
+        'filedeletequeue' => [FileDeleteQueue::class, 'fileDeleteQueue', 'fdqID', 'fdqState'],
     ];
     /**
      * The REST classes whose row grants an item to a host or a group (#2708).
@@ -646,8 +677,10 @@ class Route extends FOGBase
             'uploadTokenHash',
             // Internal binding until the archive delivery history surface lands.
             'archiveGeneration',
-            // Internal: who set firmwareFirst (#3147).
+            // Internal: who set firmwareFirst, and the firmware step of a
+            // multicast deploy (#3147).
             'firmwareBySetting',
+            'firmwareStage',
         ],
         'storagenode' => [
             'pass',
@@ -808,6 +841,9 @@ class Route extends FOGBase
             // Only the server sets it. A caller choosing it could change
             // firmwareFirst without the Firmware Update permission (#3147).
             'firmwareBySetting',
+            // Only TaskQueue::checkIn() sets it. A caller choosing it could
+            // let a host rejoin a multicast session that runs (#3147).
+            'firmwareStage',
         ],
         'host' => [
             'pub_key',

@@ -93,6 +93,8 @@ eval(
     . '  public function connect($a, $port) { return true; }'
     . '  public function exists($p) { return false; }'
     . '  public function captureDestinationExists($root, $imagePath) { return false; }'
+    // Only the staging folders are there: no image and no copy beside it.
+    . '  public function sftp_lstat($p) { return 0 === strpos($p, "/images/dev") ? ["mode" => 0040775] : false; }'
     . '  public static $renames = []; public static $listing = []; public static $unlinked = [];'
     // $listing answers the staging folder, $destListing the image folder,
     // $order is the sequence of the writes, $failUnlink makes unlinkFile()

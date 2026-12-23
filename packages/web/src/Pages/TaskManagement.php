@@ -1728,6 +1728,21 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        // The types this user may run again. The post takes host.task and
+        // the type of the row, so the button is on only for these.
+        echo '<input type="hidden" id="recent-run-config" data-types="'
+            . (
+                Authorization::can('host.task')
+                ? implode(
+                    ',',
+                    array_filter(
+                        array_keys(Authorization::taskTypeNames()),
+                        [Authorization::class, 'canTaskType']
+                    )
+                )
+                : ''
+            )
+            . '"/>';
         // Run this task again (R2: no button in a row). The old per-row link
         // opened ?node=host&sub=deploy, which resolves to host.task, so the
         // button shows for the same permission and nothing else. The JS keeps
@@ -2783,11 +2798,17 @@ class TaskManagement extends FOGPage
             }
         }
         $failReports = self::_failureReports($failedTaskIDs);
+        // A host that updates its firmware first is in progress, but the
+        // session still waits for it (#3147). Count and show it that way.
+        $updating = array_flip(MulticastSession::updatingTaskIDs($taskIDs));
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
         foreach ($tasks as $task) {
-            $stateID = (int)$task->stateID;
+            $isUpdating = isset($updating[(int)$task->id]);
+            $stateID = $isUpdating
+                ? (int)TaskState::getCheckedInState()
+                : (int)$task->stateID;
             $taskStateIDs[] = $stateID;
             $progressRows[] = [
                 'stateID' => $stateID,
@@ -2800,8 +2821,12 @@ class TaskManagement extends FOGPage
                 'hostid' => $hostID,
                 // A task with no host row shows the MAC it booted with.
                 'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
-                'state' => (string)($states[$stateID]->name ?? ''),
-                'stateicon' => (string)($states[$stateID]->icon ?? ''),
+                'state' => $isUpdating
+                    ? _('Updating firmware')
+                    : (string)($states[$stateID]->name ?? ''),
+                'stateicon' => $isUpdating
+                    ? 'microchip'
+                    : (string)($states[$stateID]->icon ?? ''),
                 // The state cell links to the failure report when true.
                 'failed' => $stateID === $failedState,
                 'failTime' => $failReports[(int)$task->id]['failTime'] ?? '',

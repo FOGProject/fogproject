@@ -38,6 +38,7 @@ use FOG\Items\HostFirmware;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\HostPerfTest;
+use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
 use FOG\Items\PowerManagement;
@@ -2392,6 +2393,8 @@ class HostManagement extends FOGPage
                 $productKey = self::productKeyResolve($key, '');
                 $enforce = filter_has_var(INPUT_POST, 'enforce') ? 1 : 0;
                 $image = (int)filter_input(INPUT_POST, 'image');
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $image);
                 $kernel = trim(
                     (string)filter_input(INPUT_POST, 'kernel')
                 );
@@ -3270,6 +3273,14 @@ class HostManagement extends FOGPage
         $imageID = trim(
             (string)filter_input(INPUT_POST, 'image')
         );
+        // A new image is checked like the image page. The stored one stays
+        // allowed. An integer, so the id checked is the id saved.
+        if ('' !== $imageID) {
+            $imageID = (int)$imageID;
+            if ($imageID !== (int)$this->obj->get('imageID')) {
+                Authorization::requirePageObjectScope('image', $imageID);
+            }
+        }
         $key = trim(
             (string)filter_input(INPUT_POST, 'key')
         );
@@ -6203,10 +6214,7 @@ class HostManagement extends FOGPage
         $casever = $Inv->get('casever');
         $caseser = $Inv->get('caseserial');
         $caseast = $Inv->get('caseasset');
-        $gpuvendors = $Inv->get('gpuvendors');
-        $gpuproducts = $Inv->get('gpuproducts');
-        $gpuvendorsArray = explode(',', $gpuvendors);
-        $gpuproductsArray = explode(',', $gpuproducts);
+        $gpus = Inventory::getGpus($Inv->get('gpuvendors'), $Inv->get('gpuproducts'));
 
         $labelClass = 'col-sm-3 col-form-label';
 
@@ -6721,7 +6729,7 @@ class HostManagement extends FOGPage
                     true
                 )
             ];
-            for ($i = 0; $i < count($gpuvendorsArray); $i++) {
+            foreach ($gpus as $i => list($gpuVendor, $gpuProduct)) {
                 $fields[
                     self::makeLabel(
                         $labelClass,
@@ -6734,7 +6742,7 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     '',
-                    $gpuvendorsArray[$i],
+                    $gpuVendor,
                     false,
                     false,
                     -1,
@@ -6754,7 +6762,7 @@ class HostManagement extends FOGPage
                     '',
                     'text',
                     '',
-                    $gpuproductsArray[$i],
+                    $gpuProduct,
                     false,
                     false,
                     -1,
@@ -9333,6 +9341,14 @@ class HostManagement extends FOGPage
             }
 
             $updates = MassEdit::columnUpdates($resolved, $coreFields);
+            // An image that is new to a selected host is checked like the
+            // image page. An integer, so the id checked is the id saved.
+            if (!empty($updates['imageID'])) {
+                $updates['imageID'] = (int)$updates['imageID'];
+                if (Image::isNewFor($updates['imageID'], $hosts)) {
+                    Authorization::requirePageObjectScope('image', $updates['imageID']);
+                }
+            }
             $affected = 0;
             if (count($updates) > 0) {
                 // One statement over the whole selection. Guarded on being
@@ -10933,6 +10949,8 @@ class HostManagement extends FOGPage
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
                 }
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
                 $withImage = [];
                 foreach (Route::getList('host', ['id' => $hosts]) as $Host) {
@@ -11435,6 +11453,11 @@ class HostManagement extends FOGPage
                     !== (int)$this->obj->get('imageID')
             ) {
                 throw new \Exception(_('The host no longer uses the selected image'));
+            }
+            // Picking an old generation names the image, so it is checked as
+            // on the host list and in the API. The current one is not.
+            if (null !== $archiveGeneration) {
+                Authorization::requirePageObjectScope('image', (int)$this->obj->get('imageID'));
             }
             if ($diskSelect && $scheduleType != 'instant') {
                 throw new \Exception(

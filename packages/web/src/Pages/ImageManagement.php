@@ -1940,8 +1940,8 @@ class ImageManagement extends FOGPage
             ],
             // What the files were checked against: S3's `checked`.
             'checked' => [
-                'manifest' => _('capture manifest'),
-                'ingest' => _('no capture manifest')
+                'manifest' => _('recorded manifest'),
+                'ingest' => _('no recorded manifest')
             ],
             'generationHeadings' => [
                 _('Generation'),
@@ -3362,6 +3362,8 @@ class ImageManagement extends FOGPage
         if (!$image) {
             throw new \Exception(_('Please choose an image'));
         }
+        // The id comes from the browser: checked like the image page.
+        Authorization::requirePageObjectScope('image', $image);
         $Image = new Image($image);
         if (!$Image->isValid()) {
             throw new \Exception(
@@ -3577,22 +3579,38 @@ class ImageManagement extends FOGPage
     {
         header('Content-type: application/json');
 
-        $queued = self::fastmerge(
-            (array)self::getProgressState(),
-            (array)self::getQueuedStates()
-        );
-        $queuedStates = implode(',', $queued);
-
         $join = [
-            'LEFT OUTER JOIN `taskStates` ON '
-            . '`multicastSessions`.`msState` = `taskStates`.`tsID` '
-            . " AND `multicastSessions`.`msState` IN ($queuedStates)",
             'INNER JOIN `images` ON '
             . '`multicastSessions`.`msImage` = `images`.`imageID`'
-            . " AND `multicastSessions`.`msImage` = '"
-            . $this->obj->get('id')
-            . "'"
         ];
+        // The page is for every image, so the list is too (#3527).
+        $where = '`multicastSessions`.`msState` IN ('
+            . implode(',', array_map('intval', MulticastSession::activeStates()))
+            . ')';
+        $imageScope = Authorization::scopedObjectWhere('image', '`images`.`imageID`');
+        if ($imageScope) {
+            $where .= " AND ($imageScope)";
+        }
+        // The rule of sessionCancel(), for a user who may not see every host:
+        // the session has a host that the user may see, and none that the
+        // user may not see. Both links are read, as Route::_sessionHostIDs()
+        // does: a canceled task keeps only the first.
+        $hostScope = Authorization::scopedObjectWhere('host', '`tasks`.`taskHostID`');
+        if ($hostScope) {
+            $seen = [];
+            foreach ([
+                'SELECT 1 FROM `tasks`'
+                . ' WHERE `tasks`.`taskMulticastSessionID` = `multicastSessions`.`msID`',
+                'SELECT 1 FROM `multicastSessionsAssoc`'
+                . ' INNER JOIN `tasks` ON `tasks`.`taskID` = `multicastSessionsAssoc`.`tID`'
+                . ' WHERE `multicastSessionsAssoc`.`msID` = `multicastSessions`.`msID`'
+            ] as $link) {
+                $where .= " AND NOT EXISTS ($link AND `tasks`.`taskHostID` > 0"
+                    . " AND NOT ($hostScope))";
+                $seen[] = "EXISTS ($link AND ($hostScope))";
+            }
+            $where .= ' AND (' . implode(' OR ', $seen) . ')';
+        }
 
         // The multicast sessions datatable renders the image link from
         // row.imageid / row.imagename, which come from the joined images
@@ -3613,8 +3631,13 @@ class ImageManagement extends FOGPage
             'multicastsession',
             '',
             $join,
+            $where,
+            $columns,
             '',
-            $columns
+            '',
+            // sprintf() reads this one, so a % of a plugin's scope is doubled.
+            "SELECT COUNT(`%s`) FROM `%s` {$join[0]} WHERE "
+                . str_replace('%', '%%', $where)
         );
     }
     /**

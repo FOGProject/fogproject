@@ -160,6 +160,20 @@ foreach ($later as $label => $type) {
     $t->check("limit: a later $label starts (got '$out')", '##@GO' === $out && 3 === $state($id));
 }
 
+// A Deploy - No Snapins that the setting flagged (#3147) takes a slot too, and
+// goes on without the firmware step when there is none.
+$clear();
+$hold('', '1');
+$add($NOSNAP, 1, 3);
+$id = $add($NOSNAP, 1);
+$pdo->exec("UPDATE `tasks` SET `taskFirmwareBySetting` = 1 WHERE `taskID` = $id");
+$out = $poll($id);
+$t->check(
+    "limit: a second flagged Deploy - No Snapins starts without firmware (got '$out')",
+    0 === strpos($out, '##@GO') && 3 === $state($id)
+    && '0' === (string)$pdo->query("SELECT `taskFirmwareFirst` FROM `tasks` WHERE `taskID` = $id")->fetchColumn()
+);
+
 // 3. The hold ends.
 $clear();
 $hold($closed, '0');

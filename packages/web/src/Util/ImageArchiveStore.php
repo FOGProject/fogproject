@@ -18,12 +18,17 @@ namespace FOG\Util;
  * The archive tier's files on one storage root (#2331, S2).
  *
  * A capture with IMAGEARCHIVEGENERATIONS above 0 moves the replaced
- * generation to <root>/.chunks/fog-<ID>/pending/<image path>.gen<N> (S1).
+ * generation to
+ * <root>/.chunks/fog-<ID>/pending/<image path>.img<image ID>.gen<N> (S1).
+ * A copy from before #3494 has no ".img<image ID>" in its name.
  * <ID> is the FOG_UUID setting with every character outside [A-Za-z0-9._-]
  * removed (serverDir()). Everything the archive writes lives in that one
  * folder, so two FOG servers on one storage path never touch each other's
  * archive; below, "<server>" means <root>/.chunks/fog-<ID>. The folder holds
- * an owner file, which names the machine that sweeps it (claimedBy()).
+ * an owner file, which names the machine that sweeps it (claimedBy()). The
+ * storage needs no hard links: without them the owner file is written under
+ * a lock folder, <server>/owner.lock (publishOwner()). A capture can put a
+ * generation in pending/ before the folder is claimed: it waits there.
  * ingest() turns it into:
  * - the store: <server>/store/<sha[0..1]>/<sha[2..3]>/<sha256hex>, one
  *   raw file per chunk. A chunk already there is not written again, so the
@@ -90,13 +95,32 @@ class ImageArchiveStore
      */
     const DONE_MAX = 16777216;
     /**
-     * Seconds after which a pending folder that no pending row names is an
-     * orphan (its row went by cascade). S1 renames the folder before it
-     * writes the row, so a younger one may not have its row yet.
+     * Seconds after which the sweep looks at a pending folder that no pending
+     * row names: a leftover goes, the only copy of a generation stays
+     * (#3494). S1 renames the folder before it writes the row, so a younger
+     * one may not have its row yet.
+     *
+     * Also the slack after the owner file's ctime in which a folder still
+     * counts as older than the claim: a chown of the whole storage sets both
+     * times again, in any order.
      *
      * @var int
      */
     const ORPHAN_AGE = 86400;
+    /**
+     * The end of the name that a replaced copy gets before the capture deletes
+     * it (TaskQueue::_dropCopy(), #3494).
+     *
+     * @var string
+     */
+    const DROP = '.drop';
+    /**
+     * The most seconds between the ctime of a waiting copy and the time in
+     * its row, for another node's row to be taken over (#3494).
+     *
+     * @var int
+     */
+    const TAKE_OVER_SLACK = 600;
     /**
      * The most chunk ids the sweep holds in memory at once: about 60 MB at
      * about 116 bytes each, under the 128M memory_limit some php-cli builds
@@ -157,6 +181,14 @@ class ImageArchiveStore
      */
     const CLAIM_RETRY = 3600;
     /**
+     * Seconds after which the lock folder of a claim on storage without hard
+     * links is what a crash left (#3494). A claim holds it for one rename.
+     * The same age makes an empty owner file a crash leftover.
+     *
+     * @var int
+     */
+    const CLAIM_LOCK_AGE = 600;
+    /**
      * The folder of the restores in progress, below the per-server folder
      * (#2331, S3): restore/<irID>/ and restore/<irID>.result.json.
      *
@@ -201,6 +233,13 @@ class ImageArchiveStore
      * @var int
      */
     const PLACE_TRIES = 3;
+    /**
+     * How many archived generations of one ftppath get a manifest in one pass
+     * (#3525). Each one reads all recipes of the generation.
+     *
+     * @var int
+     */
+    const MANIFESTS_PER_PASS = 20;
     /**
      * The store statistics file in the per-server folder (S6): the chunk
      * count, their bytes on disk, the rebuilt size of every kept generation,
@@ -401,8 +440,10 @@ class ImageArchiveStore
      * left alone. Two FOG servers cloned from one database share a FOG_UUID
      * and so one folder; when they also share one node machine, that machine
      * has ONE sweeper, so the folder stays consistent. The other server's
-     * pending folders are orphans to it and go after ORPHAN_AGE. That costs
-     * the second server the feature, never the first server's history.
+     * pending folders have no row there: after ORPHAN_AGE they are kept and
+     * logged, or go when they are a leftover (ImageVerify::_archiveOrphans()).
+     * That costs the second server the feature, never the first server's
+     * history.
      *
      * @param string $text      The owner file text ('' for no file).
      * @param bool   $exists    Whether the owner file exists.
@@ -451,9 +492,11 @@ class ImageArchiveStore
     }
     /**
      * The claim on a per-server folder on a node, read over the capture
-     * hand-off's SFTP session (exists() then readFile()).
+     * hand-off's SFTP session. A folder nobody has claimed yet is free
+     * (remoteUnclaimed()).
      *
-     * @param object $ssh       An object with exists($path) and readFile($path).
+     * @param object $ssh       An object with isGone($path),
+     *                          sftp_lstat($path) and readFile($path).
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
      * @param string $machineId The node machine's id.
@@ -462,11 +505,22 @@ class ImageArchiveStore
      */
     public static function remoteClaimedBy($ssh, string $root, string $serverDir, string $machineId): ?string
     {
-        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
-        if (!$ssh->exists($owner)) {
+        if (self::remoteUnclaimed($ssh, $root, $serverDir)) {
             return null;
         }
-        return self::claimOf((string)$ssh->readFile($owner), true, $machineId);
+        return self::claimOf((string)$ssh->readFile(self::_remoteOwner($root, $serverDir)), true, $machineId);
+    }
+    /**
+     * The owner file of a per-server folder on a node.
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return string
+     */
+    private static function _remoteOwner(string $root, string $serverDir): string
+    {
+        return sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
     }
     /**
      * Whether the owner file of a per-server folder is there, checked safely
@@ -489,25 +543,69 @@ class ImageArchiveStore
         return is_link($dir . '/' . self::OWNER) || file_exists($dir . '/' . self::OWNER);
     }
     /**
-     * Whether the owner file of a per-server folder is there on a node, over
-     * the capture hand-off's SFTP session (#2857). The same path as
-     * remoteClaimedBy().
+     * Whether the owner file is a regular file with nothing in it (#3494):
+     * what a crash or a full disk leaves, and it names no machine. Read with
+     * lstat, so an owner that has text but cannot be read never counts.
      *
-     * @param object $ssh       An object with exists($path).
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
      *
      * @return bool
      */
-    public static function remoteOwnerExists($ssh, string $root, string $serverDir): bool
+    public static function ownerEmpty(string $root, string $serverDir): bool
     {
-        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
-        return (bool)$ssh->exists($owner);
+        $dir = (new self($root, $serverDir))->_dir([], false);
+        if (!is_string($dir)) {
+            return false;
+        }
+        clearstatcache();
+        $st = @lstat($dir . '/' . self::OWNER);
+        return false !== $st && 0100000 === ($st['mode'] & 0170000) && 0 === $st['size'];
+    }
+    /**
+     * Whether no machine has claimed a per-server folder on a node yet, over
+     * the capture hand-off's SFTP session (#3494): no owner file, or an
+     * empty one, which claim() replaces. The size is read, not the text:
+     * readFile() also gives '' for a file it cannot read, and that file can
+     * name another machine. A lookup that fails, such as on a dropped
+     * session, counts as claimed (FOGSSH::isGone()).
+     *
+     * @param object $ssh       An object with isGone($path) and
+     *                          sftp_lstat($path).
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return bool
+     */
+    public static function remoteUnclaimed($ssh, string $root, string $serverDir): bool
+    {
+        $owner = self::_remoteOwner($root, $serverDir);
+        $st = @$ssh->sftp_lstat($owner);
+        return is_array($st) ? 0 === (int)($st['size'] ?? 1) : $ssh->isGone($owner);
+    }
+    /**
+     * When the owner file was last written, renamed or given to an account
+     * (its ctime), read safely on this machine (#3494).
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return int|null null when there is no owner file
+     */
+    public static function ownerTime(string $root, string $serverDir): ?int
+    {
+        $dir = (new self($root, $serverDir))->_dir([], false);
+        if (!is_string($dir)) {
+            return null;
+        }
+        clearstatcache();
+        $st = @lstat($dir . '/' . self::OWNER);
+        return false === $st ? null : (int)$st['ctime'];
     }
     /**
      * Makes the per-server folder and its owner file when the owner file is
-     * not there yet. Only the node service calls this, before the first
-     * ingest on a folder.
+     * not there yet, or is an empty one a crash left. Only the node service
+     * calls this, before the first ingest on a folder.
      *
      * @param string $uuid      The FOG_UUID setting.
      * @param string $machineId This node machine's id.
@@ -523,7 +621,9 @@ class ImageArchiveStore
             $this->_fail(_('Archive path refused'), $this->_path([]));
             return false;
         }
-        if (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
+        if (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)
+            || self::ownerEmpty((string)$this->_realRoot, $this->_serverDir)
+        ) {
             try {
                 $this->publishOwner(self::ownerLine($uuid, $machineId, $hostname));
             } catch (\RuntimeException $e) {
@@ -533,7 +633,7 @@ class ImageArchiveStore
             }
         }
         // The one decision, made on the owner file as it stands now: another
-        // machine can publish between any earlier look and the link in
+        // machine can publish between any earlier look and the write in
         // publishOwner(), so only this read decides. Go on only when the
         // owner is ours.
         $other = self::claimedBy((string)$this->_realRoot, $this->_serverDir, $machineId);
@@ -547,7 +647,9 @@ class ImageArchiveStore
      * Publishes the owner file atomically and exclusively: the line goes to
      * a temp file, which is hard-linked to the owner name. link() fails when
      * the owner exists, so an owner another machine wrote is never replaced
-     * (rename() would replace it). The temp file is removed either way.
+     * (rename() would replace it). On storage without hard links the file is
+     * renamed under a lock folder instead (_publishLocked()), and so is an
+     * empty owner file replaced. The temp file is removed either way.
      * Public so a test can call it directly; claim() ignores the return
      * value and reads the owner back instead.
      *
@@ -565,7 +667,8 @@ class ImageArchiveStore
             throw new \RuntimeException(_('Archive path refused') . ': ' . $this->_path([]));
         }
         $owner = $dir . '/' . self::OWNER;
-        $tmp = $owner . '.' . getmypid() . '.tmp';
+        // Not the process ID alone: two machines can have the same one here.
+        $tmp = $owner . '.' . getmypid() . '.' . bin2hex(random_bytes(4)) . '.tmp';
         if (is_link($tmp) || is_file($tmp)) {
             @unlink($tmp);
         }
@@ -577,9 +680,12 @@ class ImageArchiveStore
             self::_put($out, $text, $tmp);
             self::_close($out, $tmp);
             $out = null;
-            $linked = @link($tmp, $owner);
-            if (!$linked && !self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
-                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
+            $published = $this->linkFile($tmp, $owner);
+            if (!$published
+                && (!self::ownerExists((string)$this->_realRoot, $this->_serverDir)
+                || self::ownerEmpty((string)$this->_realRoot, $this->_serverDir))
+            ) {
+                $published = $this->_publishLocked($tmp, $owner);
             }
         } finally {
             if (is_resource($out)) {
@@ -590,7 +696,89 @@ class ImageArchiveStore
             }
         }
         self::_syncDir($dir);
-        return $linked;
+        return $published;
+    }
+    /**
+     * Makes a hard link. A test overrides it to act as storage that has none.
+     *
+     * @param string $from The file.
+     * @param string $to   The new name.
+     *
+     * @return bool
+     */
+    protected function linkFile(string $from, string $to): bool
+    {
+        return @link($from, $to);
+    }
+    /**
+     * Publishes the owner file on storage without hard links (#3494): some
+     * CIFS and FUSE mounts, and vfat. rename() writes the whole file at once
+     * but replaces an owner, so it runs under a lock folder: mkdir() makes a
+     * folder for one caller only, on every file system. A lock older than
+     * CLAIM_LOCK_AGE is what a crash left. Its age is counted against the
+     * temp file, written just now on the same storage, so a clock difference
+     * between this machine and the storage does not matter.
+     *
+     * An empty owner file of that age is replaced here too, on any storage: a
+     * younger one can still be in the middle of a write, so the claim fails
+     * and the next one tries again.
+     *
+     * An old lock is taken over by a rename to a name nobody else uses, then
+     * a new mkdir(). A slow caller can move a lock that is no longer the old
+     * one: it sees the age of what it moved and gives up. So that the holder
+     * of that lock sees it too, each caller makes a folder with a random name
+     * in its lock, and must be able to remove it just before the rename.
+     *
+     * @param string $tmp   The temp file, whole.
+     * @param string $owner The owner file.
+     *
+     * @return bool True when this call published the owner; false when one
+     *              was there already
+     *
+     * @throws \RuntimeException when another machine holds or took the lock,
+     *                           an empty owner file is young, or the file
+     *                           cannot be written
+     */
+    private function _publishLocked(string $tmp, string $owner): bool
+    {
+        $lock = $owner . '.lock';
+        $isStale = static function (string $path) use ($tmp): bool {
+            clearstatcache();
+            return !is_link($path) && is_dir($path)
+                && (int)@filemtime($tmp) - (int)@filemtime($path) > self::CLAIM_LOCK_AGE;
+        };
+        $locked = @mkdir($lock, 0755);
+        $away = $lock . '.' . bin2hex(random_bytes(8));
+        if (!$locked && $isStale($lock) && @rename($lock, $away)) {
+            $locked = $isStale($away) && @mkdir($lock, 0755);
+            foreach (self::_names($away) ?? [] as $name) {
+                @rmdir($away . '/' . $name);
+            }
+            @rmdir($away);
+        }
+        $mark = $lock . '/' . bin2hex(random_bytes(8));
+        if (!$locked || !@mkdir($mark, 0755)) {
+            throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
+        }
+        try {
+            $empty = self::ownerEmpty((string)$this->_realRoot, $this->_serverDir);
+            if (!$empty && self::ownerExists((string)$this->_realRoot, $this->_serverDir)) {
+                return false;
+            }
+            if (($empty && (int)@filemtime($tmp) - (int)@filemtime($owner) <= self::CLAIM_LOCK_AGE)
+                || !@rmdir($mark)
+                || !@rename($tmp, $owner)
+            ) {
+                throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
+            }
+            return true;
+        } finally {
+            // A lock with another machine's folder in it stays. One that it
+            // made just now is still empty and can go: that machine then
+            // cannot make its folder, fails, and tries again later.
+            @rmdir($mark);
+            @rmdir($lock);
+        }
     }
     /**
      * How many errors this instance logged.
@@ -700,6 +888,24 @@ class ImageArchiveStore
         );
     }
     /**
+     * When a pending folder was moved there: its ctime (#3494).
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     * @param string $rel       The pending path, relative to the root.
+     *
+     * @return int|null null when pendingExists() says no
+     */
+    public static function pendingTime(string $root, string $serverDir, string $rel): ?int
+    {
+        if (!self::pendingExists($root, $serverDir, $rel)) {
+            return null;
+        }
+        clearstatcache();
+        $st = @lstat($root . '/' . $rel);
+        return false === $st ? null : (int)$st['ctime'];
+    }
+    /**
      * Whether anything is at the recipe folder of a generation: a folder, a
      * file or a link.
      *
@@ -734,21 +940,30 @@ class ImageArchiveStore
      *
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
+     * @param string $sub       A folder below the pending folder, "a/b"; ''
+     *                          for the pending folder itself.
      *
-     * @return array name => ctime; empty when there is no pending folder
+     * @return array|null name => ctime; empty when there is no such folder,
+     *                    null when it is there and cannot be read
      */
-    public static function pendingEntries(string $root, string $serverDir): array
+    public static function pendingEntries(string $root, string $serverDir, string $sub = ''): ?array
     {
-        $dir = (new self($root, $serverDir))->_dir([self::PENDING_DIR], false);
+        $dir = (new self($root, $serverDir))->_dir(
+            array_merge([self::PENDING_DIR], '' === $sub ? [] : explode('/', $sub)),
+            false
+        );
         if (!is_string($dir)) {
             return [];
         }
+        $names = self::_names($dir);
+        if (null === $names) {
+            return null;
+        }
         $out = [];
-        foreach (self::_names($dir) ?? [] as $name) {
+        foreach ($names as $name) {
             $st = @lstat($dir . '/' . $name);
-            if (false !== $st) {
-                $out[$name] = (int)$st['ctime'];
-            }
+            // An entry that cannot be looked at reads as moved there just now.
+            $out[$name] = false === $st ? PHP_INT_MAX : (int)$st['ctime'];
         }
         return $out;
     }
@@ -794,6 +1009,52 @@ class ImageArchiveStore
         return $done;
     }
     /**
+     * The manifest an archive proves (#3525): each file of its .done, with
+     * the size its recipe adds up to. The .done holds no sizes.
+     *
+     * @param string $root       The node's ftppath.
+     * @param string $serverDir  The per-server folder.
+     * @param int    $imageID    The image.
+     * @param int    $generation The generation.
+     * @param array  $done       What readDone() returned for it.
+     *
+     * @return array file => ['size' => int, 'sha256' => string]
+     *
+     * @throws \RuntimeException when a recipe is missing or cannot be read
+     */
+    public static function doneManifest(
+        string $root,
+        string $serverDir,
+        int $imageID,
+        int $generation,
+        array $done
+    ): array {
+        $store = new self($root, $serverDir);
+        $files = [];
+        foreach ($done['files'] as $rel => $sha) {
+            $rel = (string)$rel;
+            if (!self::validRelPath($rel) || !is_string($sha) || 1 !== preg_match('/^[0-9a-f]{64}$/D', $sha)) {
+                throw new \RuntimeException(_('Archive path refused') . ': ' . $rel);
+            }
+            $dirs = explode('/', $rel);
+            $name = (string)array_pop($dirs);
+            // Folder by folder, so no link is followed: the caller can be root.
+            $dir = $store->_dir(
+                array_merge([self::ARCHIVE_DIR, (string)$imageID, (string)$generation], $dirs),
+                false
+            );
+            if (!is_string($dir)) {
+                throw new \RuntimeException(_('Archive recipe is missing') . ': ' . $rel);
+            }
+            $size = 0;
+            foreach (self::recipeChunks($dir . '/' . $name . '.idx') as $chunk) {
+                $size += $chunk[1];
+            }
+            $files[$rel] = ['size' => $size, 'sha256' => $sha];
+        }
+        return $files;
+    }
+    /**
      * Ingests one pending generation: the chunks the store lacks, a recipe
      * per regular file, then .done, then the pending folder is deleted.
      *
@@ -835,7 +1096,14 @@ class ImageArchiveStore
         }
         try {
             $files = [];
+            clearstatcache();
+            $folder = @lstat($pending);
             self::_walk($pending, '', $files);
+            if (!$files) {
+                // The capture hands over no empty folder, so the storage is
+                // most likely not mounted (#3494).
+                throw new \RuntimeException(_('Archive found no file in the folder') . ': ' . $pending);
+            }
             ksort($files, SORT_STRING);
             $synced = [];
             $bytes = 0;
@@ -860,6 +1128,15 @@ class ImageArchiveStore
             // run made, so a new store or recipe folder survives a crash.
             foreach (array_keys($synced + $this->_madeIn) as $dir) {
                 self::_syncDir((string)$dir);
+            }
+            // The same folder must still be there (#3494): the storage can go
+            // away while it is read, and the .done lets the sweep delete it.
+            clearstatcache();
+            $now = @lstat($pending);
+            if (false === $folder || false === $now
+                || [$folder['dev'], $folder['ino']] !== [$now['dev'], $now['ino']]
+            ) {
+                throw new \RuntimeException(_('Archive cannot read the folder') . ': ' . $pending);
             }
             $this->_writeFile(
                 $recipeDir . '/' . self::DONE,
@@ -2334,6 +2611,8 @@ class ImageArchiveStore
     }
     /**
      * The regular files below a folder, links skipped and never followed.
+     * Anything that cannot be looked at, or is no file, folder or link,
+     * stops the walk: without it a copy would look whole and is not (#3494).
      *
      * @param string $dir     The folder.
      * @param string $rel     Its path below the walk's start; '' for it.
@@ -2344,7 +2623,7 @@ class ImageArchiveStore
      *
      * @return void
      *
-     * @throws \RuntimeException when a folder cannot be read
+     * @throws \RuntimeException when a folder or an entry cannot be read
      */
     private static function _walk(string $dir, string $rel, array &$files, bool $strict = false): void
     {
@@ -2356,7 +2635,12 @@ class ImageArchiveStore
             $path = $dir . '/' . $name;
             $sub = '' === $rel ? $name : $rel . '/' . $name;
             clearstatcache();
-            if (is_link($path)) {
+            $st = @lstat($path);
+            if (false === $st) {
+                throw new \RuntimeException(_('Archive cannot read the file') . ': ' . $path);
+            }
+            $type = $st['mode'] & 0170000;
+            if (0120000 === $type) {
                 // In the kept recipe folders a link can hide recipes (a
                 // linked generation folder): the sweep stops, so no chunk
                 // they list is deleted.
@@ -2365,10 +2649,12 @@ class ImageArchiveStore
                 }
                 continue;
             }
-            if (is_dir($path)) {
+            if (0040000 === $type) {
                 self::_walk($path, $sub, $files, $strict);
-            } elseif (is_file($path)) {
+            } elseif (0100000 === $type) {
                 $files[$sub] = $path;
+            } else {
+                throw new \RuntimeException(_('Archive refuses a special file') . ': ' . $path);
             }
         }
     }
