@@ -16,6 +16,8 @@ namespace FOG\Managers;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
 use FOG\Items\SnapinJob;
+use FOG\Items\SnapinTask;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
 use FOG\Webhook\Outbox;
@@ -126,32 +128,137 @@ class SnapinTaskManager extends FOGManagerController
         return $ended;
     }
     /**
-     * The active snapin-only task of a host that runs a snapin job.
+     * Moves a live run on: the host task, its job and, when it is given, the
+     * snapin task (#3447).
      *
-     * A host runs its active job (Host::loadSnapinjob()). For a job that has
-     * ended, or that is not the one the host runs, the task belongs to
-     * another job, and the answer is 0 (#3447). Call it before the job ends.
+     * @param Task            $Task       The task of the host. Only a
+     *                                    snapin-only one is moved.
+     * @param SnapinJob       $SnapinJob  The job.
+     * @param int             $stateID    The live state they move to.
+     * @param SnapinTask|null $SnapinTask The snapin task.
+     * @param array           $fields     More fields of the snapin task.
      *
-     * @param int $jobID The snapin job.
+     * @throws \PDOException when a transaction the caller opened was lost
      *
-     * @return int The task id, or 0.
+     * @return bool|null As for whileLive().
      */
-    public function hostTask($jobID)
+    public function advance(
+        Task $Task,
+        SnapinJob $SnapinJob,
+        $stateID,
+        ?SnapinTask $SnapinTask = null,
+        array $fields = []
+    ) {
+        $date = self::niceDate()->format('Y-m-d H:i:s');
+        $taskID = $Task->isSnapinTasking() ? (int)$Task->get('id') : 0;
+        return $this->whileLive(
+            null === $SnapinTask ? 0 : (int)$SnapinTask->get('id'),
+            (int)$SnapinJob->get('id'),
+            $taskID,
+            static function () use ($Task, $taskID, $SnapinJob, $stateID, $SnapinTask, $fields, $date) {
+                if ($taskID > 0
+                    && true !== $Task->saveLive(['stateID' => $stateID, 'checkInTime' => $date])
+                ) {
+                    return false;
+                }
+                $SnapinJob->load();
+                if (!$SnapinJob->set('stateID', $stateID)->save()) {
+                    return false;
+                }
+                if (null === $SnapinTask) {
+                    return true;
+                }
+                $SnapinTask->load();
+                foreach ($fields as $key => $value) {
+                    $SnapinTask->set($key, $value);
+                }
+                return (bool)$SnapinTask
+                    ->set('checkin', $date)
+                    ->set('stateID', $stateID)
+                    ->save();
+            }
+        );
+    }
+    /**
+     * The snapin-only tasks that no job needs when some snapin jobs end
+     * (#3447).
+     *
+     * A task does not name its job, and a host can have several of both: a
+     * group tasking adds one of each. So the rule is a count. A host keeps
+     * as many active snapin-only tasks as it has open jobs without
+     * $jobIDs, and the surplus is the answer. Call it before the jobs end:
+     * they stay open when their tasks could not be ended (#3409).
+     *
+     * Both lists are in the order in which the host takes them, as
+     * Host::loadSnapinjob() and Host::loadTask() read them. The surplus is
+     * the task at the place of each job that ends, else the last one. So the
+     * task that the host runs now does not end for a job that waits.
+     *
+     * @param array $jobIDs The jobs that end, of any number of hosts.
+     *
+     * @return int[] The task ids.
+     */
+    public function surplusTasks($jobIDs)
     {
-        // get('host') is a string when the host row is gone.
-        $Host = (new SnapinJob($jobID))->get('host');
-        if (!is_object($Host) || !$Host->isValid()
-            || (int)$Host->get('snapinjob')->get('id') !== (int)$jobID
-        ) {
-            return 0;
+        $jobIDs = self::positiveIntIds($jobIDs);
+        if (count($jobIDs) < 1) {
+            return [];
         }
-        $Task = $Host->get('task');
-        if (!is_object($Task) || !$Task->isValid()
-            || !in_array($Task->get('typeID'), TaskType::SNAPINTASKS)
-        ) {
-            return 0;
+        $read = static function ($sql, $key, $value) {
+            $byHost = [];
+            $rows = self::$DB->query($sql)
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                ->get();
+            foreach ((array)$rows as $row) {
+                $byHost[(int)$row[$key]][] = (int)$row[$value];
+            }
+            return $byHost;
+        };
+        $hosts = $read(
+            'SELECT DISTINCT `sjHostID`, `sjHostID` AS `host` FROM `snapinJobs`'
+            . ' WHERE `sjHostID` > 0 AND `sjID` IN (' . implode(',', $jobIDs) . ')',
+            'sjHostID',
+            'host'
+        );
+        if (count($hosts) < 1) {
+            return [];
         }
-        return (int)$Task->get('id');
+        $hosts = implode(',', array_keys($hosts));
+        $live = implode(',', self::getLiveStates());
+        $tasks = $read(
+            'SELECT `taskID`, `taskHostID` FROM `tasks`'
+            . " WHERE `taskHostID` IN ($hosts) AND `taskStateID` IN ($live)"
+            . ' AND `taskTypeID` IN (' . implode(',', TaskType::SNAPINTASKS) . ')'
+            . ' ORDER BY `taskName`, `taskID`',
+            'taskHostID',
+            'taskID'
+        );
+        if (count($tasks) < 1) {
+            return [];
+        }
+        $jobs = $read(
+            'SELECT `sjID`, `sjHostID` FROM `snapinJobs`'
+            . " WHERE `sjHostID` IN ($hosts) AND `sjStateID` IN ($live)"
+            . ' ORDER BY `sjID`',
+            'sjHostID',
+            'sjID'
+        );
+        $surplus = [];
+        foreach ($tasks as $hostID => $hostTasks) {
+            $open = $jobs[$hostID] ?? [];
+            $ends = array_intersect($open, $jobIDs);
+            $count = count($hostTasks) - (count($open) - count($ends));
+            if ($count < 1) {
+                continue;
+            }
+            $first = array_intersect_key($hostTasks, $ends);
+            $rest = array_reverse(array_diff($hostTasks, $first));
+            $surplus = array_merge(
+                $surplus,
+                array_slice(array_merge($first, $rest), 0, $count)
+            );
+        }
+        return $surplus;
     }
     /**
      * Cancels the passed tasks
@@ -201,7 +308,6 @@ class SnapinTaskManager extends FOGManagerController
                 'complete'=> self::storageNow()
             ]
         );
-        $hostTasksToCancel = [];
         /**
          * Iterate our jobID's to find out if
          * the job needs to be canceled or not
@@ -224,10 +330,6 @@ class SnapinTaskManager extends FOGManagerController
                 unset($snapinJobIDs[$i]);
                 continue;
             }
-            $hostTask = $this->hostTask($jobID);
-            if ($hostTask > 0) {
-                $hostTasksToCancel[] = $hostTask;
-            }
             unset($jobID, $jobCount);
         }
         /**
@@ -236,7 +338,7 @@ class SnapinTaskManager extends FOGManagerController
          */
         $fileHosts = [];
         if (!(new TaskManager())->cancelTaskRows(
-            $hostTasksToCancel,
+            $this->surplusTasks($snapinJobIDs),
             $fileHosts,
             $authSource
         )) {

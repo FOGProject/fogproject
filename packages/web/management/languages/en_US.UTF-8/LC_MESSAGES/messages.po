@@ -956,7 +956,7 @@ msgstr "An image already exists with this name!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "An image already exists with this name!"
 
-msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. Create a new task instead. The same `stateID`, or a body without it, is not refused."
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
 msgstr ""
 
 #, fuzzy
@@ -5045,6 +5045,9 @@ msgstr "User created"
 #, fuzzy, php-format
 msgid "Create a %s"
 msgstr "Create New %s"
+
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
 
 msgid "Create a snapin and upload its file"
 msgstr ""

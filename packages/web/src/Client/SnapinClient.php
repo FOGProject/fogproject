@@ -147,16 +147,15 @@ class SnapinClient extends FOGClient
         );
         if ($STaskCount < 1) {
             $fileHosts = [];
-            if ($Task->isValid()) {
-                // The row, with its event and log row (#3409). The set() is
-                // for the listeners below. When the write fails the job
-                // stays open, and the next check-in tries again.
-                if (!(new TaskManager())->completeTaskRows(
-                    $Task->get('id'),
-                    $fileHosts
-                )) {
-                    return ['error' => 'ns'];
-                }
+            // The task, unless another open job needs it (#3447), with its
+            // event and log row (#3409). The set() is for the listeners
+            // below. When the write fails the job stays open, and the next
+            // check-in tries again.
+            $hostTasks = $SnapinTaskManager->surplusTasks([$SnapinJob->get('id')]);
+            if (!(new TaskManager())->completeTaskRows($hostTasks, $fileHosts)) {
+                return ['error' => 'ns'];
+            }
+            if (in_array((int)$Task->get('id'), $hostTasks, true)) {
                 $Task->set('stateID', self::getCompleteState());
             }
             // A job that a cancel ended first is not announced as complete.
@@ -177,21 +176,7 @@ class SnapinClient extends FOGClient
         $taskID = $Task->isValid() ? (int)$Task->get('id') : 0;
         // A run that a cancel ended since the load above stays ended, and the
         // client has nothing to run (#3447).
-        $live = $SnapinTaskManager->whileLive(
-            0,
-            $jobID,
-            $taskID,
-            static function () use ($Task, $taskID, $SnapinJob, $date) {
-                $state = self::getCheckedInState();
-                if ($taskID > 0
-                    && true !== $Task->saveLive(['stateID' => $state, 'checkInTime' => $date])
-                ) {
-                    return false;
-                }
-                $SnapinJob->load();
-                return (bool)$SnapinJob->set('stateID', $state)->save();
-            }
-        );
+        $live = $SnapinTaskManager->advance($Task, $SnapinJob, self::getCheckedInState());
         if (false === $live) {
             return ['error' => 'ns'];
         }
@@ -363,8 +348,8 @@ class SnapinClient extends FOGClient
                     if ($ended) {
                         return ['error' => 'ns'];
                     }
-                    // With its snapin tasks and the task of the host, which
-                    // has nothing else to run (#3447).
+                    // With its snapin tasks, and with the task of the host
+                    // when no other job needs it (#3447).
                     (new SnapinJobManager())->cancel([$jobID], Audit::SOURCE_ANONYMOUS);
                     return ['error' => _('No valid tasks found')];
                 }

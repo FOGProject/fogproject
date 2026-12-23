@@ -97,27 +97,11 @@ class SnapinJobManager extends FOGManagerController
             return true;
         }
         // A host sitting on a snapin-ONLY task has nothing left to do once its
-        // job is canceled, so the task goes with it. SnapinTaskManager already
-        // does this on the path where tasks exist; mirrored here for the path
-        // where they have been deleted, or the host would keep an active task
-        // pointing at a canceled job.
-        $hostTasks = [];
-        foreach ((array) $toCancel as $jobID) {
-            $left = Route::getCount(
-                'snapintask',
-                [
-                    'jobID' => $jobID,
-                    'stateID' => $activeStates
-                ]
-            );
-            if ($left > 0) {
-                continue;
-            }
-            $hostTask = (new SnapinTaskManager())->hostTask($jobID);
-            if ($hostTask > 0) {
-                $hostTasks[] = $hostTask;
-            }
-        }
+        // last job is canceled, so the task goes with it. SnapinTaskManager
+        // already does this on the path where tasks exist; mirrored here for
+        // the path where they have been deleted, or the host would keep an
+        // active task pointing at a canceled job.
+        $hostTasks = (new SnapinTaskManager())->surplusTasks($toCancel);
         // Before the jobs, so that a job stays open while its task could not
         // be canceled (#3409).
         $fileHosts = [];

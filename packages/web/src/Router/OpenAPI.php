@@ -5602,14 +5602,19 @@ class OpenAPI extends FOGBase
      */
     private static function _stateEnded($class)
     {
-        $ends = ['task', 'snapintask', 'snapinjob', 'multicastsession', 'filedeletequeue'];
-        if (!in_array($class, $ends, true)) {
+        if (!isset(Route::ENDS_ONCE[$class])) {
             return '';
         }
-        return ' ' . _('A `stateID` that would move an object out of an end '
+        $text = ' ' . _('A `stateID` that would move an object out of an end '
             . 'state (complete, canceled, failed or no report) answers this '
-            . 'too, and nothing is written. Create a new task instead. The '
-            . 'same `stateID`, or a body without it, is not refused.');
+            . 'too, and nothing is written. The same `stateID`, or a body '
+            . 'without it, is not refused.');
+        if ('task' !== $class) {
+            return $text;
+        }
+        return $text . ' ' . _('Create a new task instead. An edit to canceled '
+            . 'changes the task only: it does not end the snapin job or the '
+            . 'multicast session of the task.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no

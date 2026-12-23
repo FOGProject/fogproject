@@ -14,6 +14,8 @@
  *   - a cancel leaves the snapins that already ran as they are, and the task
  *     of the host when it runs another job;
  *   - a check-in with no valid snapin ends the task of the host with the job;
+ *   - a host with several jobs keeps one snapin-only task for each open job,
+ *     when a job is canceled and when it completes;
  *   - the capture whose upload cannot be moved goes back only while the row
  *     still holds the Complete of that request.
  *
@@ -33,6 +35,15 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require __DIR__ . '/lib/software-snapin-fixture.php';
 require __DIR__ . '/lib/no-rand-wait.php';
+
+// PHP 7.4 has none: a web request gets it from commons/base.inc.php, which
+// this test does not load.
+if (!function_exists('str_starts_with')) {
+    function str_starts_with($haystack, $needle)
+    {
+        return strncmp($haystack, $needle, strlen($needle)) === 0;
+    }
+}
 
 use FOG\Agent\Snapins;
 use FOG\Client\SnapinClient;
@@ -433,6 +444,135 @@ $other->exec("UPDATE snapinJobs SET sjAbortOnFail = 1 WHERE sjID = $id");
 Snapins::close($loaded($id), new SnapinTask($id * 10), 1, 'failed');
 $t->check('an abort on fail cancels the task of the host', [5, 5, 4, 5] === $states($id));
 $t->check('and its audit row is anonymous too', [['(system)', 'anonymous']] === $source($id));
+
+// ------------------------------- a host with several jobs, and maybe tasks
+
+// Each group tasking adds a job and a task. The second pair has the id <id>5.
+$addTask = static function ($id, $name = 'snapins') use ($other) {
+    $other->exec(
+        'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskHostID)'
+        . " VALUES ({$id}5, '$name', 1, 13, $id)"
+    );
+};
+// [first task, second task or 0, first job, second job]
+$pairs = static function ($id) use ($other) {
+    return array_map('intval', $other->query(
+        "SELECT (SELECT taskStateID FROM tasks WHERE taskID = $id),"
+        . " (SELECT taskStateID FROM tasks WHERE taskID = {$id}5),"
+        . " (SELECT sjStateID FROM snapinJobs WHERE sjID = $id),"
+        . " (SELECT sjStateID FROM snapinJobs WHERE sjID = {$id}5)"
+    )->fetch(\PDO::FETCH_NUM));
+};
+$is = static function ($what, array $expected, $id) use ($t, $pairs) {
+    $found = $pairs($id);
+    $t->check($what . ' (' . implode(',', $found) . ')', $expected === $found);
+};
+$finish = static function ($id, array $snapinTaskIDs, $code = 0) use ($loaded) {
+    foreach ($snapinTaskIDs as $snapinTaskID) {
+        Snapins::close($loaded($id), new SnapinTask($snapinTaskID), $code, 'done');
+    }
+};
+$cancelJob = [
+    'SnapinTaskManager' => static function (array $jobIDs) use ($other) {
+        $ids = $other->query('SELECT stID FROM snapinTasks WHERE stJobID IN (' . implode(',', $jobIDs) . ')');
+        (new SnapinTaskManager())->cancel($ids->fetchAll(\PDO::FETCH_COLUMN));
+    },
+    'SnapinJobManager' => static function (array $jobIDs) {
+        (new SnapinJobManager())->cancel($jobIDs);
+    }
+];
+foreach ($cancelJob as $manager => $cancel) {
+    $id = $run();
+    $second = $addJob($id, 1, 1);
+    $addTask($id);
+    $cancel([$second]);
+    $is("$manager: a cancel of the second of two jobs ends the second task", [1, 5, 1, 5], $id);
+    $finish($id, [$id * 10, $id * 10 + 1]);
+    $is('and the first job completes with the first task, so nothing is left', [4, 5, 4, 5], $id);
+
+    $id = $run();
+    $addJob($id, 1, 1);
+    $addTask($id);
+    $cancel([$id]);
+    $is("$manager: a cancel of the first of two jobs ends the first task", [5, 1, 5, 1], $id);
+
+    $id = $run();
+    $addJob($id, 1, 1);
+    $cancel([$id]);
+    $is("$manager: one task stays for the job that is still open", [1, 0, 5, 1], $id);
+
+    $id = $run();
+    $other->exec("UPDATE snapinJobs SET sjStateID = 5 WHERE sjID = $id");
+    $cancel([$id]);
+    $t->check(
+        "$manager: a job that an edit had canceled leaves no task (" . implode(',', $states($id)) . ')',
+        [5, 5, 5, 5] === $states($id)
+    );
+
+    // One call: both jobs of one host, and one of the two of another host.
+    $id = $run();
+    $second = $addJob($id, 1, 1);
+    $addTask($id);
+    $next = $run();
+    $nextSecond = $addJob($next, 1, 1);
+    $addTask($next);
+    $cancel([$id, $second, $nextSecond]);
+    $is("$manager: a cancel of both jobs ends both tasks", [5, 5, 5, 5], $id);
+    $is('and the same call ends only the second task of another host', [1, 5, 1, 5], $next);
+
+    // The host takes its task by name, and its job by id.
+    $id = $run();
+    $second = $addJob($id, 1, 1);
+    $addTask($id, 'a first one');
+    $cancel([$second]);
+    $is("$manager: the task that the host runs now does not end for a job that waits", [5, 1, 1, 5], $id);
+
+    $id = $run();
+    $second = $addJob($id, 1, 1);
+    $other->exec("UPDATE tasks SET taskTypeID = 1 WHERE taskID = $id");
+    $cancel([$id, $second]);
+    $is("$manager: a deploy task is not touched", [1, 0, 5, 5], $id);
+}
+
+$id = $run();
+$addJob($id, 1, 1);
+$other->exec("UPDATE snapinTasks SET stSnapinID = 900 + stSequence WHERE stJobID = $id");
+$checkIn($loaded($id));
+$is('a check-in with no valid snapin leaves the checked-in task to the second job', [2, 0, 5, 1], $id);
+
+$id = $run();
+$second = $addJob($id, 1, 1);
+$finish($id, [$id * 10, $id * 10 + 1]);
+$is('a job that completes leaves the only task to the second job', [1, 0, 4, 1], $id);
+$finish($id, [$second]);
+$is('and the last job completes the task', [4, 0, 4, 4], $id);
+
+$id = $run();
+$second = $addJob($id, 1, 1);
+$addTask($id);
+$finish($id, [$id * 10, $id * 10 + 1]);
+$is('a job that completes ends its own task of two', [4, 1, 4, 1], $id);
+$finish($id, [$second]);
+$is('and the second job the second one', [4, 4, 4, 4], $id);
+
+$id = $run();
+$addTask($id);
+$addJob($id, 5, 5);
+$finish($id, [$id * 10, $id * 10 + 1]);
+$is('the last open job completes every task that is left', [4, 4, 4, 5], $id);
+
+$id = $run();
+$addJob($id, 1, 1);
+$other->exec("UPDATE snapinJobs SET sjAbortOnFail = 1 WHERE sjID = $id");
+$finish($id, [$id * 10], 1);
+$is('an abort on fail leaves the only task to the second job', [1, 0, 5, 1], $id);
+
+$id = $run();
+$addJob($id, 1, 1);
+$other->exec("UPDATE snapinTasks SET stState = 4 WHERE stJobID = $id");
+$answer = $checkIn($loaded($id));
+$t->check('a check-in whose job has nothing left says so', ['error' => 'ns'] === $answer);
+$is('and leaves the only task to the second job', [1, 0, 4, 1], $id);
 
 // ---------------------------------------------- a capture that cannot be moved
 

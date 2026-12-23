@@ -14,8 +14,9 @@
  *  - a bulk edit does the same for each task, and a failure on the last task
  *    leaves every task, event and log row as it was;
  *  - a task, a snapin task, a snapin job, a multicast session or a queued
- *    file delete that has ended does not change its state, also when a second process ended it after the edit loaded it: 409,
- *    and nothing of the edit is written (#3448).
+ *    file delete that has ended does not change its state, also when a second
+ *    process ended it after the edit loaded it: 409, and nothing of the edit
+ *    is written (#3448).
  *
  * Needs FOG_TEST_DSN. Skips without it. The database name carries the pid.
  *
@@ -166,6 +167,11 @@ $others = [
     'filedeletequeue' => ['fileDeleteQueue', 'fdqID', 'fdqState'],
 ];
 $pdo->exec("INSERT IGNORE INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
+$rivalEnv = array_merge(getenv(), [
+    'RIVAL_DSN' => rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $db,
+    'RIVAL_USER' => false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
+    'RIVAL_PASS' => (string)getenv('FOG_TEST_PASS')
+]);
 foreach (['/fog', '/fog/api/v1'] as $base) {
     // A state that an administrator added is not an end state.
     foreach ([[9, 1], [1, 9]] as $move) {
@@ -217,16 +223,12 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w']],
         $pipes,
         null,
-        array_merge(getenv(), [
-            'RIVAL_DSN' => rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $db,
-            'RIVAL_USER' => false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
-            'RIVAL_PASS' => (string)getenv('FOG_TEST_PASS')
-        ])
+        $rivalEnv
     );
     fgets($pipes[1]);
     // Lets the rival go when a statement of this database waits for its row.
     // The server caches innodb_trx until 0.1 s pass with no read of it.
-    $watch ='$p = new PDO(getenv("RIVAL_DSN"), getenv("RIVAL_USER"), getenv("RIVAL_PASS"),'
+    $watch = '$p = new PDO(getenv("RIVAL_DSN"), getenv("RIVAL_USER"), getenv("RIVAL_PASS"),'
         . ' [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]); $n = 0; $until = microtime(true) + 20;'
         . 'while (!$n && microtime(true) < $until) { usleep(150000);$n = (int)$p->query("SELECT COUNT(*)'
         . ' FROM information_schema.innodb_trx t JOIN information_schema.processlist l'
@@ -237,11 +239,7 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 3 => $pipes[0]],
         $watchPipes,
         null,
-        array_merge(getenv(), [
-            'RIVAL_DSN' => rtrim(preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')), ';') . ';dbname=' . $db,
-            'RIVAL_USER' => false === getenv('FOG_TEST_USER') ? 'root' : getenv('FOG_TEST_USER'),
-            'RIVAL_PASS' => (string)getenv('FOG_TEST_PASS')
-        ])
+        $rivalEnv
     );
     $r = $send('PUT', "$base/task/$id", ['stateID' => 2]);
     $waited = (int)stream_get_contents($watchPipes[1]);
@@ -255,7 +253,15 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
     );
 
     $doc = json_decode($send('GET', "$base/system/openapi", [])['body'], true);
+    $text = $doc['paths']['/task/{id}']['put']['responses']['409']['description'] ?? '';
+    $t->check(
+        "the document of $base says what an edit of a task does not end",
+        false !== strpos($text, 'Create a new task instead.')
+        && false !== strpos($text, 'does not end the snapin job or the multicast session')
+    );
     foreach ($others as $class => $columns) {
+        $text = $doc['paths']["/$class/{id}"]['put']['responses']['409']['description'] ?? '';
+        $t->check("and gives no task advice for $class", '' !== $text && false === strpos($text, 'new task'));
         list($table, $idColumn, $stateColumn) = $columns;
         $documented = 0;
         foreach (['/{id}' => ['put', 'patch'], '/join' => ['put']] as $path => $verbs) {

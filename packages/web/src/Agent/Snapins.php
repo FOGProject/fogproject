@@ -554,30 +554,13 @@ class Snapins extends FOGBase
      */
     public static function markInProgress(Host $Host, SnapinTask $SnapinTask): ?bool
     {
-        $date = self::niceDate()->format('Y-m-d H:i:s');
-        $Task = $Host->get('task');
         // Only a snapin task is this run's to move; see queue().
-        $taskID = $Task->isSnapinTasking() ? (int)$Task->get('id') : 0;
-        return (new SnapinTaskManager())->whileLive(
-            (int)$SnapinTask->get('id'),
-            (int)$SnapinTask->get('jobID'),
-            $taskID,
-            static function () use ($Task, $taskID, $SnapinTask, $date) {
-                $state = self::getProgressState();
-                if ($taskID > 0
-                    && true !== $Task->saveLive(['stateID' => $state, 'checkInTime' => $date])
-                ) {
-                    return false;
-                }
-                $SnapinTask->load();
-                return $SnapinTask->getSnapinJob()->set('stateID', $state)->save()
-                    && $SnapinTask
-                        ->set('checkin', $date)
-                        ->set('stateID', $state)
-                        ->set('return', -1)
-                        ->set('details', _('Pending...'))
-                        ->save();
-            }
+        return (new SnapinTaskManager())->advance(
+            $Host->get('task'),
+            $SnapinTask->getSnapinJob(),
+            self::getProgressState(),
+            $SnapinTask,
+            ['return' => -1, 'details' => _('Pending...')]
         );
     }
 
@@ -789,6 +772,9 @@ class Snapins extends FOGBase
      * exitCode()), the status (the outcome, or why the payload never ran)
      * and the output.
      *
+     * A task that a cancel ended while the payload ran stays canceled, and
+     * the late result changes nothing (#3447).
+     *
      * @param Host       $Host       the principal
      * @param SnapinTask $SnapinTask a task ownTask() returned
      * @param int        $exitcode   the payload's exit code
@@ -798,9 +784,6 @@ class Snapins extends FOGBase
      * @param string     $authSource the source of the task.cancel row of an
      *                               abort. The legacy client proves nothing;
      *                               fog-agent proved its key.
-     *
-     * A task that a cancel ended while the payload ran stays canceled, and
-     * the late result changes nothing (#3447).
      *
      * @throws \RuntimeException 409 when the task is already closed
      *
@@ -921,20 +904,22 @@ class Snapins extends FOGBase
         if (Route::getCount('snapintask', $live) < 1) {
             $stateID = $abortedOnFailure ? self::getCancelledState() : self::getCompleteState();
             // Only a snapin task ends with its snapins. Any other task
-            // (a deploy) is not this job's to complete; see queue().
+            // (a deploy) is not this job's to complete; see queue(). A task
+            // that another open job needs stays (#3447).
             $Task = $Host->get('task');
+            $hostTasks = (new SnapinTaskManager())->surplusTasks([$SnapinJob->get('id')]);
             $fileHosts = [];
-            if ($Task->isSnapinTasking()) {
-                // An ended task owes its event and log row. The set() is
-                // for the listeners below; the row is already written.
-                $TaskManager = new TaskManager();
-                $ended = $abortedOnFailure
-                    ? $TaskManager->cancelTaskRows($Task->get('id'), $fileHosts, $authSource)
-                    : $TaskManager->completeTaskRows($Task->get('id'), $fileHosts);
-                if (!$ended) {
-                    // The job stays open with its task (#3409).
-                    return $outcome;
-                }
+            // An ended task owes its event and log row. The set() is for the
+            // listeners below; the row is already written.
+            $TaskManager = new TaskManager();
+            $ended = $abortedOnFailure
+                ? $TaskManager->cancelTaskRows($hostTasks, $fileHosts, $authSource)
+                : $TaskManager->completeTaskRows($hostTasks, $fileHosts);
+            if (!$ended) {
+                // The job stays open with its task (#3409).
+                return $outcome;
+            }
+            if (in_array((int)$Task->get('id'), $hostTasks, true)) {
                 $Task->set('stateID', $stateID);
             }
             // A job that a cancel ended first is not announced as complete.

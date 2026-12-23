@@ -13868,12 +13868,25 @@ class Route extends FOGBase
         }
     }
     /**
-     * The table and columns that hold the state of a class whose run ends
-     * once: every class with a task state, except the task log, which is a
-     * record of states.
+     * The classes whose run ends once: every class with a task state, except
+     * the task log, which is a record of states. By API name: the model, and
+     * the table, id column and state column that hold the state. OpenAPI
+     * reads the names.
      *
      * It is a rule for an edit only. The server itself starts a completed
      * multicast session again for a host that joins (TaskQueue::checkIn()).
+     *
+     * @var array
+     */
+    const ENDS_ONCE = [
+        'task' => [Task::class, 'tasks', 'taskID', 'taskStateID'],
+        'snapintask' => [SnapinTask::class, 'snapinTasks', 'stID', 'stState'],
+        'snapinjob' => [SnapinJob::class, 'snapinJobs', 'sjID', 'sjStateID'],
+        'multicastsession' => [MulticastSession::class, 'multicastSessions', 'msID', 'msState'],
+        'filedeletequeue' => [FileDeleteQueue::class, 'fileDeleteQueue', 'fdqID', 'fdqState'],
+    ];
+    /**
+     * The ENDS_ONCE columns of an object.
      *
      * @param object $class The edited object.
      *
@@ -13881,20 +13894,10 @@ class Route extends FOGBase
      */
     private static function _stateColumns($class)
     {
-        if ($class instanceof Task) {
-            return ['tasks', 'taskID', 'taskStateID'];
-        }
-        if ($class instanceof SnapinTask) {
-            return ['snapinTasks', 'stID', 'stState'];
-        }
-        if ($class instanceof SnapinJob) {
-            return ['snapinJobs', 'sjID', 'sjStateID'];
-        }
-        if ($class instanceof MulticastSession) {
-            return ['multicastSessions', 'msID', 'msState'];
-        }
-        if ($class instanceof FileDeleteQueue) {
-            return ['fileDeleteQueue', 'fdqID', 'fdqState'];
+        foreach (self::ENDS_ONCE as $columns) {
+            if ($class instanceof $columns[0]) {
+                return array_slice($columns, 1);
+            }
         }
         return null;
     }

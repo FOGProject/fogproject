@@ -941,7 +941,7 @@ msgstr ""
 msgid "A Windows Key already exists with this product key!"
 msgstr ""
 
-msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. Create a new task instead. The same `stateID`, or a body without it, is not refused."
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
 msgstr ""
 
 msgid "A broadcast already exists with this name!"
@@ -4471,6 +4471,9 @@ msgstr ""
 
 #, php-format
 msgid "Create a %s"
+msgstr ""
+
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
 msgstr ""
 
 msgid "Create a snapin and upload its file"
