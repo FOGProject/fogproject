@@ -1136,6 +1136,7 @@ resolvedfoggitpath="${FOG_git_path}"
 #clearScreen
 if [[ -z $* || $* != +(-h|-?|--help|--uninstall) ]]; then
     echo > "$workingdir/error_logs/foginstall.log"
+    _scrubLoggedPasswords "$workingdir"/error_logs/*.log
     exec &> >(tee -a "$workingdir/error_logs/foginstall.log")
 fi
 displayBanner
@@ -1975,7 +1976,8 @@ while [[ -z $blGo ]]; do
                     echo "   IP Address:          ${NET_fog_server_ip}"
                     echo "   Interface:           ${NET_interface}"
                     echo "   Management Username: ${SVC_user}"
-                    echo "   Management Password: ${SVC_password}"
+                    _showPasswordLine "   Management Password: ${SVC_password}" \
+                        "   Management Password: see SVC_password in ${fogpriorconfig}"
                     echo
                     _reportWebCertificateSpki "${NET_hostname:-$NET_fog_server_ip}"
                     echo
