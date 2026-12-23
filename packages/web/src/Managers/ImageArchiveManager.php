@@ -502,6 +502,15 @@ class ImageArchiveManager extends FOGManagerController
 
     /**
      * Whether the owner's exact pinned source is still being prepared.
+     *
+     * @param int    $ownerID    The owner.
+     * @param int    $imageID    The image.
+     * @param int    $nodeID     The node that holds the generation.
+     * @param int    $generation The archived generation.
+     * @param string $root       The storage root of the image on that node.
+     * @param string $ownerType  task or session.
+     *
+     * @return bool
      */
     public function deploymentPreparing(int $ownerID, int $imageID, int $nodeID, int $generation, string $root, string $ownerType = 'task'): bool
     {
@@ -517,6 +526,11 @@ class ImageArchiveManager extends FOGManagerController
     /**
      * Whether the owner's source could not be prepared. Nothing tries a
      * failed source again, so its owner can never start.
+     *
+     * @param string $ownerType task or session.
+     * @param int    $ownerID   The owner.
+     *
+     * @return bool
      *
      * @phpstan-impure
      */

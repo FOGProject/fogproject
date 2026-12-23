@@ -1116,6 +1116,48 @@ foreach ([404 => $tasker8, 422 => []] as $status => $env) {
 $r = $call('POST', '/hosts/981/tasks', $joinOther);
 $t->check('an administrator joins it from the other group, got ' . $r['status'] . ' ' . $r['body'],
     201 === $r['status'] && $otherSession === (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
+$mcDrop = static function () use ($pdo): void {
+    $pdo->exec('DELETE FROM multicastSessionsAssoc WHERE tID IN (SELECT taskID FROM tasks WHERE taskHostID IN (981, 982))');
+    $pdo->exec('DELETE FROM tasks WHERE taskHostID IN (981, 982)');
+};
+$mcDrop();
+// The session's image is not one this group deploys, so its name blocks nothing.
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageOSID, imageTypeID, imagePartitionTypeID, imageEnabled)
+    VALUES (951, 'mc-other', 'mc-other', 1, 1, 1, '1')");
+$pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (951, 980, 1)');
+$pdo->exec('UPDATE hosts SET hostImage = 951 WHERE hostID IN (981, 982)');
+foreach (['imageId names it' => ['imageId' => 951], 'the hosts have it' => []] as $what => $image) {
+    $r = $call('POST', '/groups/983/tasks', $image + $joinOther);
+    $t->check("a group starts Current of another image beside that name ($what), got " . $r['status'] . ' ' . $r['body'],
+        201 === $r['status'] && 2 === $mcRows()[0]
+        && $otherSession !== (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
+    $mcDrop();
+}
+$r = $call('POST', '/groups/983/tasks', ['imageId' => 1] + $joinOther);
+$t->check('a group that names the image of the session is refused, whatever its hosts have, got ' . $r['status'] . ' ' . $r['body'],
+    400 === $r['status'] && false !== strpos($r['body'], 'cannot join an archived multicast session') && 0 === $mcRows()[0]);
+$pdo->exec('UPDATE hosts SET hostImage = 1 WHERE hostID IN (981, 982)');
+// The site's own Current session of that name is the one its user joins.
+$pdo->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 1");
+$pdo->exec("INSERT INTO multicastSessions (msName, msState, msImage, msNFSGroupID, msBasePort, msStartDateTime)
+    SELECT msName, 1, 1, (SELECT ngmGroupID FROM nfsGroupMembers WHERE ngmID = 980), 63200, NOW() FROM multicastSessions WHERE msID = $otherSession");
+$ownSession = (int)$pdo->lastInsertId();
+$pdo->exec("INSERT INTO tasks (taskName, taskHostID, taskTypeID, taskStateID, taskImageID, taskMulticastSessionID) VALUES ('own', 982, 8, 1, 1, $ownSession)");
+$r = $call('POST', '/hosts/981/tasks', $joinOther, $tasker8);
+$t->check("a site user joins the Current session of their own site beside another site's archived one, got " . $r['status'] . ' ' . $r['body'],
+    201 === $r['status'] && $ownSession === (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
+$mcDrop();
+$pdo->exec("DELETE FROM multicastSessions WHERE msID = $ownSession");
+$texts = $call('GET', '/openapi')['json'];
+$joinText = [];
+array_walk_recursive($texts, static function ($text) use (&$joinText): void {
+    if (is_string($text) && 1 === preg_match('/^Multicast only(\. A group never joins a|: join the queued) session/', $text)) {
+        $joinText[] = substr($text, 0, 24);
+    }
+});
+sort($joinText);
+$t->check('the document tells a host and a group apart for sessionJoin, got ' . json_encode($joinText),
+    ['Multicast only. A group ', 'Multicast only: join the'] === array_values(array_unique($joinText)));
 $pdo->exec('DELETE FROM multicastSessionsAssoc WHERE msID = ' . $otherSession);
 $pdo->exec('DELETE FROM tasks WHERE taskHostID = 985');
 $mcClear();

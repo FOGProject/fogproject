@@ -11091,7 +11091,13 @@ class HostManagement extends FOGPage
         }
         $this->jsonSend($code, $msg);
     }
-    /** @return array<string, string> Available Web generation selections. */
+    /**
+     * The generations a host form offers.
+     *
+     * @param int $imageID The host's image.
+     *
+     * @return array<string, string> Available Web generation selections.
+     */
     private static function archiveChoices(int $imageID): array
     {
         $choices = ['current' => _('Current')];

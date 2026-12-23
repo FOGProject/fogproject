@@ -45,11 +45,25 @@ class DeployRefused extends \Exception
      */
     public static function isRefusal(\Throwable $error): bool
     {
-        // class-name consumer: compared with a built-in class.
         return $error instanceof self
             || 400 === $error->getCode()
-            || ('Exception' === get_class($error)
+            || self::isPlainRefusal($error);
+    }
+
+    /**
+     * Whether a model refused with a plain exception.
+     *
+     * Not a 5xx, and not a database error thrown again as a plain exception.
+     *
+     * @param \Throwable $error What the deploy threw.
+     *
+     * @return bool
+     */
+    public static function isPlainRefusal(\Throwable $error): bool
+    {
+        // class-name consumer: compared with a built-in class.
+        return 'Exception' === get_class($error)
             && $error->getCode() < 500
-            && false === strpos($error->getMessage(), 'SQLSTATE'));
+            && false === strpos($error->getMessage(), 'SQLSTATE');
     }
 }

@@ -1990,7 +1990,28 @@ class IpxeBootMenu extends BootMenuBase
             $this->_sessRename();
             return;
         }
-        $archivedID = $this->_archivedSessionNamed($sessname);
+        // While an archived session has the name, a registered host gets the
+        // choice of Host::sessionsByName(), the one createImagePackage()
+        // makes. A machine with no host has no image and no group to compare,
+        // so the oldest archived session wins. One with no size counts too:
+        // the "create it" prompt below would start the Current image.
+        $named = MulticastSession::liveArchivedByName($sessname)[0] ?? null;
+        $refusal = '';
+        if ($named && self::$Host->isValid() && !self::$Host->get('pending')) {
+            $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
+            if (!$tasktype) {
+                $this->_noTaskType(TaskType::MULTICAST);
+                return;
+            }
+            try {
+                $named = self::$Host->sessionsByName($tasktype, $sessname)[0] ?? null;
+            } catch (\Exception $e) {
+                // For example a host with no image. It can still join a
+                // Current session, which gives it one.
+                $named = null;
+                $refusal = $e->getMessage();
+            }
+        }
         $findWhere = [
             'name' => $sessname,
             'stateID' => self::fastmerge(
@@ -2004,7 +2025,9 @@ class IpxeBootMenu extends BootMenuBase
         );
         $MulticastSessionID = 0;
         foreach ($Sessions as &$MulticastSession) {
-            if ($MulticastSession->sessclients < 1) {
+            if ($MulticastSession->sessclients < 1
+                || null !== (new MulticastSession($MulticastSession->id))->archiveGeneration()
+            ) {
                 $MulticastSessionID = 0;
                 unset($MulticastSession);
                 continue;
@@ -2013,10 +2036,11 @@ class IpxeBootMenu extends BootMenuBase
             unset($MulticastSession);
             break;
         }
-        if ($archivedID > 0) {
-            $MulticastSessionID = $archivedID;
+        $MulticastSession = $named ?: new MulticastSession($MulticastSessionID);
+        if ('' !== $refusal && !$MulticastSession->isValid()) {
+            $this->_sessFail($refusal);
+            return;
         }
-        $MulticastSession = new MulticastSession($MulticastSessionID);
         if (!$MulticastSession->isValid()) {
             // No such session. Rather than dumping the operator back out,
             // offer to create it -- but only with a size and a wait, since
@@ -2051,33 +2075,15 @@ class IpxeBootMenu extends BootMenuBase
         $this->multijoin($MulticastSession->get('id'), null, $userID);
     }
     /**
-     * The archived session a typed name joins, 0 when it joins Current.
+     * Shows why a multicast task was refused, then returns to the menu.
      *
-     * A registered host gets the choice of Host::sessionsByName(), the one
-     * createImagePackage() makes. A machine with no host has no image and no
-     * group to compare, so the oldest archived session wins. A session with
-     * no size counts too: it has no place in the "create it" prompt, which
-     * would start the Current image.
+     * @param string $reason the reason
      *
-     * @param string $name the session name
-     *
-     * @return int the session ID
+     * @return void
      */
-    private function _archivedSessionNamed(string $name): int
+    private function _sessFail($reason)
     {
-        $named = MulticastSession::liveArchivedByName($name);
-        $tasktype = $named ? Route::getItem('tasktype', TaskType::MULTICAST) : null;
-        if ($tasktype && self::$Host->isValid() && !self::$Host->get('pending')) {
-            try {
-                $named = self::$Host->sessionsByName($tasktype, $name);
-            } catch (\Exception $e) {
-                // The join refuses the host for the same reason.
-                unset($e);
-            }
-        }
-        return $named && null !== $named[0]->archiveGeneration()
-            ? (int)$named[0]->get('id')
-            : 0;
+        $this->_say('sessfail', ['echo ' . self::_setSafe($reason)]);
     }
     /**
      * Builds and sends an iPXE chain back into the session join flow.
@@ -2239,23 +2245,27 @@ class IpxeBootMenu extends BootMenuBase
             $this->_noTaskType(TaskType::MULTICAST);
             return;
         }
-        self::$Host->createImagePackage(
-            $tasktype,
-            $sessname,
-            $shutdown,
-            $isdebug,
-            -1,
-            false,
-            $this->_signedInName,
-            '',
-            true,
-            true,
-            false,
-            false,
-            $expected,
-            $minutes * 60
-        );
-        $this->_chainBoot(false, true);
+        try {
+            self::$Host->createImagePackage(
+                $tasktype,
+                $sessname,
+                $shutdown,
+                $isdebug,
+                -1,
+                false,
+                $this->_signedInName,
+                '',
+                true,
+                true,
+                false,
+                false,
+                $expected,
+                $minutes * 60
+            );
+            $this->_chainBoot(false, true);
+        } catch (\Exception $e) {
+            $this->_sessFail($e->getMessage());
+        }
     }
     /**
      * Refuses a join by name when a joinable session with that name carries
@@ -3477,6 +3487,13 @@ class IpxeBootMenu extends BootMenuBase
                 $h_Image = self::$Host->getImage()->get('id');
             }
             if ($msImage != $h_Image) {
+                // A Current session gives the host its image. An archived one
+                // is for hosts that already have it. Compared here, because
+                // createImagePackage() sees the image set below.
+                if (null !== $MultiSess->archiveGeneration()) {
+                    $this->_sessFail(_('That multicast session does not send the image of this host'));
+                    return;
+                }
                 self::$Host
                     ->set('imagename', $MultiSess->getImage())
                     ->set('imageID', $msImage);
@@ -3490,21 +3507,25 @@ class IpxeBootMenu extends BootMenuBase
                 $this->_noTaskType(TaskType::MULTICAST);
                 return;
             }
-            self::$Host->createImagePackage(
-                $tasktype,
-                $MultiSess->get('name'),
-                $shutdown,
-                $isdebug,
-                -1,
-                false,
-                null === $username
-                    ? $this->_signedInName
-                    : (string)$username,
-                '',
-                $MultiSess,
-                true
-            );
-            $this->_chainBoot(false, true);
+            try {
+                self::$Host->createImagePackage(
+                    $tasktype,
+                    $MultiSess->get('name'),
+                    $shutdown,
+                    $isdebug,
+                    -1,
+                    false,
+                    null === $username
+                        ? $this->_signedInName
+                        : (string)$username,
+                    '',
+                    $MultiSess,
+                    true
+                );
+                $this->_chainBoot(false, true);
+            } catch (\Exception $e) {
+                $this->_sessFail($e->getMessage());
+            }
         } else {
             $this->falseTasking($MultiSess, false, $username);
         }

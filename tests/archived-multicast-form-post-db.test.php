@@ -6,6 +6,9 @@
  * worker, client, Wake-on-LAN or remote storage service is started.
  */
 
+use FOG\Base\FOGBase;
+use FOG\Boot\IpxeBootMenu;
+use FOG\Boot\IpxeForm;
 use FOG\Items\Host;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
@@ -27,6 +30,10 @@ $offline = static function (): void {
         public function isAvailable($ip, $timeout = 1, $port = -1): array
         {
             return [true];
+        }
+        public function process(): array
+        {
+            return [];
         }
     });
 };
@@ -487,14 +494,18 @@ $sessionRow = static function (string $name, ?int $generation): int {
     }
     return (int)$session->get('id');
 };
-$joinNamed = static function (string $name) use ($db): string {
+$joinedRow = static function () use ($db): string {
+    $row = $db->query('SELECT taskMulticastSessionID, taskNFSMemberID, taskNFSGroupID, taskImageID
+        FROM tasks WHERE taskHostID = 102')->fetch(\PDO::FETCH_NUM);
+    return $row ? vsprintf('joined %d node %d group %d image %d', $row) : 'no task';
+};
+$joinNamed = static function (string $name) use ($joinedRow): string {
     try {
         (new Host(102))->createImagePackage(Route::getItem('tasktype', 8), $name, false, false, -1, false, 'fixture', '', true);
     } catch (\Exception $error) {
         return $error->getMessage();
     }
-    return 'joined ' . (int)$db->query('SELECT taskMulticastSessionID FROM tasks WHERE taskHostID = 102')->fetchColumn()
-        . ' node ' . (int)$db->query('SELECT taskNFSMemberID FROM tasks WHERE taskHostID = 102')->fetchColumn();
+    return $joinedRow();
 };
 $sessions = static function () use ($db): int {
     return (int)$db->query('SELECT COUNT(*) FROM multicastSessions')->fetchColumn();
@@ -502,14 +513,167 @@ $sessions = static function () use ($db): int {
 $id = $sessionRow('far', 31);
 $got = $joinNamed('far');
 $checks->check("a join by name finds the archived session in the holder's group; got '$got', " . $written(),
-    "joined $id node 5" === $got && 1 === $sessions());
+    "joined $id node 5 group 2 image 10" === $got && 1 === $sessions());
 $clear();
-$sessionRow('far', null);
-$id = $sessionRow('far', 31);
+// The host's own group first: another site can use the same name.
+$sessionRow('far', 31);
+$id = $sessionRow('far', null);
 $got = $joinNamed('far');
-$checks->check("an archived session wins over an older Current one of the name; got '$got'",
-    "joined $id node 5" === $got && 2 === $sessions());
+$checks->check("a Current session in the host's group wins over an archived one in another; got '$got'",
+    "joined $id node 1 group 1 image 10" === $got && 2 === $sessions());
 $clear();
+$nearArchive = static function (string $name, int $size = 0): int {
+    $session = (new MulticastSession())->set('name', $name)->set('stateID', 1)->set('nodeID', 1)
+        ->set('image', 10)->set('storagegroupID', 1)->set('port', 63120)->set('sessclients', $size)
+        ->set('maxwait', 600)->set('starttime', date('Y-m-d H:i:s'));
+    $session->saveArchived(new StorageNode(1), 0);
+    return (int)$session->get('id');
+};
+$sessionRow('far', 31);
+$sessionRow('far', null);
+$id = $nearArchive('far');
+$got = $joinNamed('far');
+$checks->check("an archived session in the host's group wins over both; got '$got'",
+    "joined $id node 1 group 1 image 10" === $got && 3 === $sessions());
+$clear();
+$id = $nearArchive('lab one');
+$got = $joinNamed('%');
+$checks->check("a % in the name is no wildcard for an archived session; got '$got'",
+    0 === strpos($got, 'joined ') && 0 !== strpos($got, "joined $id "));
+$clear();
+
+// The boot menu itself: a typed name (sesscheck, or sesscreate when the size
+// is posted), or the session a boot PIN names (multijoin).
+$menuForm = tempnam(sys_get_temp_dir(), 'mc-menu-');
+$menu = static function (array $post, int $pinned = 0) use ($menuForm): string {
+    file_put_contents($menuForm, http_build_query($post));
+    $server = $_SERVER;
+    $source = IpxeForm::$source;
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
+    $_POST = $post;
+    IpxeForm::$source = $menuForm;
+    // One file for every request: drop the body the last one parsed.
+    $body = new \ReflectionProperty(IpxeForm::class, '_body');
+    $body->setAccessible(true);
+    $body->setValue(null, null);
+    FOGBase::$Host = new Host(102);
+    $menu = new class extends IpxeBootMenu {
+        public function __construct()
+        {
+        }
+    };
+    ob_start();
+    try {
+        $pinned > 0 ? $menu->multijoin($pinned, 'fixture') : $menu->sesscheck();
+    } catch (\Throwable $error) {
+        echo '[thrown] ' . $error->getMessage();
+    }
+    $said = (string)ob_get_clean();
+    $_SERVER = $server;
+    $_POST = [];
+    IpxeForm::$source = $source;
+    FOGBase::$Host = new Host();
+    return $said;
+};
+$chosen = static function (string $image) use ($db): void {
+    $db->exec("UPDATE hosts SET hostImage = $image WHERE hostID = 102");
+};
+$otherImage = static function (int $id) use ($db): void {
+    $db->exec("UPDATE multicastSessions SET msImage = 11 WHERE msID = $id");
+};
+$otherGroup = static function (int $id) use ($db): void {
+    $db->exec("UPDATE multicastSessions SET msNFSGroupID = 2 WHERE msID = $id");
+};
+$notItsImage = 'echo That multicast session does not send the image of this host';
+
+// The host has image 11. The archived session of image 10 has a size, so the
+// menu's list of Current sessions would show it first.
+$chosen('11');
+$nearArchive('lab', 5);
+$id = $sessionRow('lab', null);
+$otherImage($id);
+$said = $menu(['sessname' => 'lab']);
+$checks->check("menu: a typed name joins the session of the one rule, not an archived one of another image; got '" . $joinedRow() . "' $said",
+    "joined $id node 1 group 1 image 11" === $joinedRow());
+$clear();
+$id = $nearArchive('lab', 5);
+foreach (['a typed name' => [['sessname' => 'lab'], 0], 'a boot PIN' => [[], $id],
+    'a create' => [['sessname' => 'lab', 'sessclients' => '2', 'sessminutes' => '5'], 0]] as $what => list($fields, $pinned)) {
+    $said = $menu($fields, $pinned);
+    $checks->check("menu: $what for an archived session of another image shows why and starts nothing; got '" . $joinedRow() . "' $said",
+        'no task' === $joinedRow() && 1 === $sessions() && false === strpos($said, '[thrown]')
+        && false !== strpos($said, $notItsImage) && false !== strpos($said, 'param menuAccess 1'));
+}
+$chosen('10');
+$said = $menu(['sessname' => 'lab']);
+$checks->check("menu: a host of the image joins it; got '" . $joinedRow() . "' $said",
+    "joined $id node 1 group 1 image 10" === $joinedRow());
+$clear();
+$nearArchive('lab one', 5);
+$said = $menu(['sessname' => '%']);
+$checks->check("menu: a typed % is no wildcard for an archived session; got '" . $joinedRow() . "' $said",
+    'no task' === $joinedRow() && false !== strpos($said, 'No session found with that name'));
+$clear();
+$id = $sessionRow('lab', 31);
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 5");
+foreach (['a typed name' => 0, 'a boot PIN' => $id] as $what => $pinned) {
+    $said = $menu(['sessname' => 'lab'], $pinned);
+    $checks->check("menu: a refusal of the task itself is shown for $what; got '" . $joinedRow() . "' $said",
+        'no task' === $joinedRow() && false === strpos($said, '[thrown]')
+        && false !== strpos($said, 'echo The multicast sender is unavailable') && false !== strpos($said, 'param menuAccess 1'));
+}
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = 5");
+$clear();
+// A host with no image has no choice to make by it, so only Current is left.
+$chosen('NULL');
+$nearArchive('lab', 5);
+$said = $menu(['sessname' => 'lab']);
+$checks->check("menu: a host with no image is not given the archived one; got '" . $joinedRow() . "' $said",
+    'no task' === $joinedRow() && 1 === $sessions() && false === strpos($said, '[thrown]') && false === strpos($said, 'read sessclients'));
+$id = $sessionRow('lab', null);
+$db->exec("UPDATE multicastSessions SET msSessClients = 2 WHERE msID = $id");
+$said = $menu(['sessname' => 'lab']);
+$checks->check("menu: a host with no image still joins a Current session; got '" . $joinedRow() . "' $said",
+    "joined $id node 1 group 1 image 10" === $joinedRow());
+$chosen('10');
+$clear();
+
+// A session named by a boot PIN, sent from another group than the host's.
+// The name finds the Current session of the same image in the host's group,
+// and nothing else: PXE boot writes the image of the session it joins.
+foreach (['10' => 'the same', '11' => 'another'] as $image => $what) {
+    $archived = $nearArchive('lab', 5);
+    $id = $sessionRow('lab', null);
+    $otherGroup($id);
+    if ('11' === (string)$image) {
+        $otherImage($id);
+    }
+    $said = $menu([], $id);
+    $checks->check("a Current session of $what image in another group never becomes the archived one of its name; got '" . $joinedRow() . "' $said",
+        0 === strpos($joinedRow(), 'joined ') && 0 !== strpos($joinedRow(), "joined $archived ")
+        && false !== strpos($joinedRow(), " image $image")
+        && 0 === (int)$db->query('SELECT COUNT(*) FROM tasks JOIN multicastSessions ON msID = taskMulticastSessionID
+            WHERE msArchiveGeneration IS NOT NULL OR msImage <> taskImageID')->fetchColumn());
+    $clear();
+    $chosen('10');
+}
+$near = $sessionRow('lab', null);
+$id = $sessionRow('lab', null);
+$otherGroup($id);
+$menu([], $id);
+$checks->check("a Current session in another group still finds its own group's one of the image; got '" . $joinedRow() . "'",
+    "joined $near node 1 group 1 image 10" === $joinedRow());
+$clear();
+$near = $sessionRow('lab', null);
+$id = $sessionRow('lab', null);
+$otherGroup($id);
+$otherImage($near);
+$menu([], $id);
+$checks->check("but not one of another image; got '" . $joinedRow() . "'",
+    0 === strpos($joinedRow(), 'joined ') && 0 !== strpos($joinedRow(), "joined $near ") && 3 === $sessions());
+$clear();
+unlink($menuForm);
 $refusedJoins = [
     'has already started' => ["UPDATE multicastSessions SET msSenderPID = 99, msTransferStart = NOW()", 'UPDATE hosts SET hostImage = 10 WHERE hostID = 102'],
     'does not send the image of this host' => ['UPDATE hosts SET hostImage = 11 WHERE hostID = 102', 'UPDATE hosts SET hostImage = 10 WHERE hostID = 102'],

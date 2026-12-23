@@ -1861,6 +1861,8 @@ class Host extends FOGController
      *                                images (#2457). Stored '0' for every
      *                                other type. The caller checks the
      *                                tasktype.30 permission.
+     * @param int|null $archiveGeneration the archived generation a deploy
+     *                                sends. Null is Current.
      *
      * @return string
      */
@@ -2288,7 +2290,8 @@ class Host extends FOGController
                 // Two sessions can have one name: every group deploy uses the
                 // same one. A caller that knows its session gets that one.
                 // When the host is served from another group, the name finds
-                // that group's session, as before.
+                // that group's Current session of the same image. An archived
+                // session is only ever joined as itself.
                 if ($sessionjoin instanceof MulticastSession) {
                     foreach ($MultiSessJoin as $found) {
                         if ((int)$found->id === (int)$sessionjoin->get('id')) {
@@ -2299,10 +2302,15 @@ class Host extends FOGController
                 }
                 if (null !== $multicastGeneration) {
                     $MultiSessJoin = [];
-                } elseif (!($sessionjoin instanceof MulticastSession)) {
-                    // sessionsByName() already chose Current over these.
-                    $MultiSessJoin = array_values(array_filter($MultiSessJoin, static function ($session) {
-                        return null === (new MulticastSession($session->id))->archiveGeneration();
+                } elseif (!$archivedJoin) {
+                    // The name can also be that of an archived session. The
+                    // join by name above has already taken one that wins.
+                    $joinImageID = $sessionjoin instanceof MulticastSession
+                        ? (int)$sessionjoin->get('image') : 0;
+                    $MultiSessJoin = array_values(array_filter($MultiSessJoin, static function ($session) use ($joinImageID) {
+                        $found = new MulticastSession($session->id);
+                        return null === $found->archiveGeneration()
+                            && ($joinImageID < 1 || $joinImageID === (int)$found->get('image'));
                     }));
                 }
                 if (count($MultiSessJoin ?: [])) {
@@ -2336,6 +2344,8 @@ class Host extends FOGController
                     if (null === $StorageNode) {
                         throw new DeployRefused(_('The multicast sender is unavailable'));
                     }
+                    // The task row names the sender's group with its node.
+                    $StorageGroup = new StorageGroup($MulticastSession->get('storagegroupID'));
                 }
                 // Before the session below is made and anything is canceled.
                 if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
@@ -2381,13 +2391,17 @@ class Host extends FOGController
                         $shutdown,
                         $family,
                         $multicastGeneration,
+                        $Image,
                         &$serverFault
                     ) {
+                        // $Image, not getImage(): the boot menu sets another
+                        // image on the host in memory, and the save above
+                        // can put the stored one back.
                         $Session = (new MulticastSession())
                             ->set('name', $taskName)
                             ->set('port', MulticastSession::allocatePort())
-                            ->set('logpath', $this->getImage()->get('path'))
-                            ->set('image', $this->getImage()->get('id'))
+                            ->set('logpath', $Image->get('path'))
+                            ->set('image', $Image->get('id'))
                             ->set('interface', $StorageNode->get('interface'))
                             // QUEUED, never NULL or 0. Same reason as
                             // Group::createImagePackage()'s session: the
@@ -2398,7 +2412,7 @@ class Host extends FOGController
                             ->set('stateID', self::getQueuedState())
                             ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
                             ->set('percent', 0)
-                            ->set('isDD', $this->getImage()->get('imageTypeID'))
+                            ->set('isDD', $Image->get('imageTypeID'))
                             ->set('storagegroupID', $StorageNode->get('storagegroupID'))
                             ->set('clients', -1)
                             // sessclients is what makes a session joinable by
@@ -2786,16 +2800,18 @@ class Host extends FOGController
      *
      * This name, not finished. The first of these that has a session wins:
      *  - archived, of the host's image, in the group the host is served from;
-     *  - archived, of the host's image, in another group;
      *  - Current, in the group the host is served from;
+     *  - archived, of the host's image, in another group;
      *  - archived, of another image, which the join then refuses.
      *
-     * Archived wins over Current because a caller who names an archived
-     * session must not get the Current image. An archived session of another
-     * image does not take a Current session away from its own hosts.
+     * The host's own group comes first, so a session of another site does not
+     * take the host away from its own site's session. While an archived
+     * session has the name, no new session starts for it.
      *
-     * createImagePackage() joins the first one. RouteTasking checks the
-     * caller's scope on all of them, so both read this one list.
+     * The iPXE menu and createImagePackage() take the first one. When no
+     * archived session has the name, createImagePackage() reads the Current
+     * sessions of the group itself, by the same filter. RouteTasking checks
+     * the caller's scope on all of them.
      *
      * The target is resolved as for an archived session, without the deploy
      * policy: an archived session is not judged by the Current copy, and the
@@ -2822,8 +2838,8 @@ class Host extends FOGController
         $sameGroup = array_values(array_filter($sameImage, static function ($session) use ($groupID) {
             return $groupID === (int)$session->get('storagegroupID');
         }));
-        if ($sameImage) {
-            return $sameGroup ?: $sameImage;
+        if ($sameGroup) {
+            return $sameGroup;
         }
         $current = [];
         $rows = Route::getList(
@@ -2843,7 +2859,7 @@ class Host extends FOGController
                 $current[] = $session;
             }
         }
-        return $current ?: $archived;
+        return $current ?: ($sameImage ?: $archived);
     }
 
     /**

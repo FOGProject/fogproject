@@ -172,7 +172,7 @@ final class RouteTasking extends FOGBase
             if ($class instanceof Host) {
                 self::_assertNamedSessionInScope($class, $TaskType, $task);
             } elseif (null === $generation && $TaskType->isMulticast && !empty($task->sessionjoin)) {
-                self::_refuseGroupArchivedJoin((string)($task->taskName ?? ''));
+                self::_refuseGroupArchivedJoin($class, $task);
             }
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
@@ -316,12 +316,9 @@ final class RouteTasking extends FOGBase
             }
             // A model refuses with a plain \Exception. On v2 that is the
             // caller's to fix, unless the model gave it a 5xx (ADR 0050).
-            // class-name consumer: compared with a built-in class.
-            if (ApiVersion::isV2()
-                && 'Exception' === get_class($e)
-                && $e->getCode() < 500
-                && false === strpos($e->getMessage(), 'SQLSTATE')
-            ) {
+            // Not isRefusal(): Host::createImagePackage() gives a database
+            // error a 400 too, and its text must not reach the caller.
+            if (ApiVersion::isV2() && DeployRefused::isPlainRefusal($e)) {
                 throw RouteProblem::message($e->getMessage(), HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY);
             }
             // The emitter redacts a 5xx body (ADR 0049 rule 5), so the text
@@ -577,8 +574,8 @@ final class RouteTasking extends FOGBase
         try {
             $sessions = $Host->sessionsByName($TaskType, (string)($task->taskName ?? ''));
         } catch (\Exception $e) {
-            // createImagePackage() reads the same list. It refuses for the
-            // same reason, and joins nothing.
+            // The host has no storage target. createImagePackage() resolves
+            // the same one, so it refuses for the same reason.
             return;
         }
         foreach ($sessions as $session) {
@@ -589,18 +586,30 @@ final class RouteTasking extends FOGBase
      * Refuses a group task that names a live archived session to join.
      *
      * A group never joins by name: the flag is ignored and Current starts.
-     * For a name that means an archived generation, that is the wrong image.
+     * For the name of an archived session of an image the group deploys, that
+     * is the wrong generation. A session of any other image refuses nothing.
      *
-     * @param string $name the session name
+     * @param Group  $Group the group the task is for
+     * @param object $task  the decoded request body
      *
      * @throws \Exception 404 when a host of the session is out of scope, else
      *                    400
      *
      * @return void
      */
-    private static function _refuseGroupArchivedJoin(string $name): void
+    private static function _refuseGroupArchivedJoin($Group, $task): void
     {
-        $sessions = MulticastSession::liveArchivedByName($name);
+        $sessions = MulticastSession::liveArchivedByName((string)($task->taskName ?? ''));
+        $hostIDs = $sessions ? $Group->targetHostIDs() : [];
+        if (count($hostIDs) < 1) {
+            return;
+        }
+        $imageIDs = (int)($task->imageID ?? 0) > 0
+            ? [(int)$task->imageID]
+            : array_map('intval', Route::getIds('host', ['id' => $hostIDs], 'imageID'));
+        $sessions = array_filter($sessions, static function ($session) use ($imageIDs) {
+            return in_array((int)$session->get('image'), $imageIDs, true);
+        });
         if (count($sessions) < 1) {
             return;
         }

@@ -5,6 +5,7 @@
 
 use FOG\Base\FOGBase;
 use FOG\Boot\BootMenuBase;
+use FOG\Boot\IpxeBootMenu;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Host;
@@ -294,21 +295,76 @@ $checks->check("the site node's sender uses none; got $command",
     false !== strpos($command, 'udp-sender') && false === strpos($command, '--mcast-rdv-address'));
 $db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images'");
 
-// The hostless join prints its own boot line, so it is pinned by source.
-$menu = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
-$checks->check('the hostless join asks the same rule and prints its answer',
-    1 === substr_count($menu, "if (null !== \$archive && \$mc->skipsRendezvous()) {\n            \$mcastrdv = '';")
-    && 2 === preg_match_all('/\'value\' => "mcastrdv=\$mcastrdv",\s+\'active\' => !empty\(\$mcastrdv\)/', $menu)
-    && 2 === substr_count($menu, 'mcastrdv=$'));
-$checks->check('the hostless join is judged by the architecture the session pinned',
-    1 === substr_count($menu, 'self::$Host->assertCanRunSession($mc);') && false === strpos($menu, 'assertCanRunGeneration('));
+// The hostless join at the iPXE menu prints its own boot line.
+$db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon, ttKernelArgs) VALUES (8, 'Multi-Cast', 'share-alt', 'type=down mc=yes')");
+$db->exec("INSERT INTO architectures (archID, archName) VALUES (1, 'x86_64'), (2, 'arm64')");
+$db->exec("INSERT INTO hosts (hostID, hostName, hostImage, hostPending, hostArchID) VALUES (204, 'pending', 10, '1', 1)");
+$db->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (204, '02:00:00:00:02:04', '1')");
+$db->exec("UPDATE imageDeploySources SET idsState = 'ready', idsRoot = '/images' WHERE idsOwnerType = 'session'");
+$hostless = static function (int $sessionID, int $hostID = 0) use ($db): string {
+    FOGBase::$Host = new Host($hostID);
+    FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
+    FogTestHarness::setStatic('FOGBase', 'requestMacs', ['02:00:00:00:02:04']);
+    $menu = new class extends IpxeBootMenu {
+        /** @var string What the client gets. */
+        public $answer = '';
+        public function __construct()
+        {
+            $this->_kernel = $this->_storage = '';
+        }
+        protected function _printDeployRefused($reason)
+        {
+            $this->answer .= '[refused] ' . $reason;
+        }
+        protected function _printArchivePreparing($reason)
+        {
+            $this->answer .= '[preparing]';
+        }
+        protected function _printTasking($kernelArgsArray)
+        {
+            $this->answer .= '[boot] ' . BootMenuBase::flattenKernelArgs($kernelArgsArray);
+        }
+    };
+    ob_start();
+    try {
+        $menu->multijoin($sessionID, 'fixture');
+    } catch (\Throwable $error) {
+        $menu->answer .= '[thrown] ' . $error->getMessage();
+    }
+    ob_end_clean();
+    FOGBase::$Host = new Host();
+    // The hostless task of the boot token.
+    $db->exec('DELETE FROM multicastSessionsAssoc WHERE tID > 303');
+    $db->exec('DELETE FROM tasks WHERE taskID > 303');
+    return $menu->answer;
+};
+$got = $hostless((int)$onMaster->get('id'));
+$checks->check("the hostless join names the rendezvous for a session the master sends; got $got",
+    0 === strpos($got, '[boot] ') && false !== strpos($got, ' mcastrdv=10.0.0.1')
+    && false !== strpos($got, 'img=.chunks/fog-archived-multicast-test/deploy/'));
+$got = $hostless($secondID);
+$checks->check("the hostless join names none for a session the site node sends; got $got",
+    0 === strpos($got, '[boot] ') && false === strpos($got, 'mcastrdv='));
+// The session pinned arm64. The image's own architecture does not decide.
+$pinArch = static function (int $archID, int $current) use ($db, $secondID): void {
+    $db->prepare("UPDATE imageDeploySources SET idsSettings = JSON_SET(idsSettings, '$.archID', ?) WHERE idsOwnerID = ?")
+        ->execute([$archID, $secondID]);
+    $db->exec("UPDATE images SET imageArchID = $current WHERE imageID = 10");
+};
+$pinArch(2, 1);
+$got = $hostless($secondID, 204);
+$checks->check("a pending host is refused by the architecture the session pinned; got $got",
+    '[refused] ' === substr($got, 0, 10) && false !== strpos($got, 'image is arm64, host is x86_64'));
+$pinArch(1, 2);
+$got = $hostless($secondID, 204);
+$checks->check("a pending host joins by the architecture the session pinned; got $got", 0 === strpos($got, '[boot] '));
+$db->exec('UPDATE images SET imageArchID = NULL WHERE imageID = 10');
 
 // The recorded settings decide, not the Current ones: the image is WIM and
 // sends every partition, the generation is Partclone and sends partition 1.
 $db->exec("INSERT INTO imagePartitionTypes (imagePartitionTypeID, imagePartitionTypeName, imagePartitionTypeValue)
     VALUES (1, 'Everything', 'all'), (3, 'Partition 1 only', '1')");
 $db->exec("INSERT INTO imageTypes (imageTypeID, imageTypeName, imageTypeValue) VALUES (1, 'Single disk', 'n')");
-$db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon, ttKernelArgs) VALUES (8, 'Multi-Cast', 'share-alt', 'type=down mc=yes')");
 $recorded = $newSession('recorded', 2, 4020);
 $recorded->saveArchived($site, 0);
 $recordedID = (int)$recorded->get('id');
@@ -508,7 +564,6 @@ $arch = static function (array $settings) use ($caught): string {
         return ImageArchiveManager::settingsArchName(new Image(10), $settings);
     });
 };
-$db->exec("INSERT INTO architectures (archID, archName) VALUES (2, 'arm64')");
 $checks->check('an unreadable recorded architecture is refused and names its ID; got ' . $arch(['archID' => 99]),
     false !== strpos($arch(['archID' => 99]), '(ID 99) cannot be read'));
 $checks->check('a recorded 0 or null is unknown, and a readable ID gives its name',

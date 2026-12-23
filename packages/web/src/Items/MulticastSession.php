@@ -1096,25 +1096,20 @@ class MulticastSession extends FOGController
      */
     public static function liveArchivedByName(string $name): array
     {
-        $rows = Route::getList(
-            'multicastsession',
-            [
-                'name' => $name,
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                )
-            ]
+        // Not getList(): it reads a % in the name as a wildcard.
+        $states = self::fastmerge(
+            self::getQueuedStates(),
+            (array)self::getProgressState()
         );
-        $sessions = [];
-        foreach (array_filter((array)$rows) as $row) {
-            $session = new MulticastSession($row->id);
-            if (null !== $session->archiveGeneration()) {
-                $sessions[(int)$row->id] = $session;
-            }
-        }
-        ksort($sessions);
-        return array_values($sessions);
+        $query = self::$DB->link()->prepare(
+            'SELECT `msID` FROM `multicastSessions` WHERE `msName` = ?'
+            . ' AND `msArchiveGeneration` IS NOT NULL'
+            . ' AND `msState` IN (' . implode(',', array_map('intval', $states)) . ') ORDER BY `msID`'
+        );
+        $query->execute([$name]);
+        return array_map(static function ($id) {
+            return new MulticastSession((int)$id);
+        }, $query->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     /** Returns the explicit generation, including zero, or null for Current. */
@@ -1124,7 +1119,14 @@ class MulticastSession extends FOGController
         return is_numeric($generation) ? (int)$generation : null;
     }
 
-    /** Save the session and its one Preparing source in the same transaction. */
+    /**
+     * Save the session and its one Preparing source in the same transaction.
+     *
+     * @param StorageNode $node       The node that sends the session.
+     * @param int         $generation The archived generation.
+     *
+     * @return void
+     */
     public function saveArchived(StorageNode $node, int $generation): void
     {
         $image = $this->getImage();
@@ -1275,6 +1277,10 @@ class MulticastSession extends FOGController
      *
      * The tasks complete(true) leaves: linked to this session, and checked in
      * or in progress.
+     *
+     * @param int $taskID The task.
+     *
+     * @return bool
      */
     private function _taskIsFinishing(int $taskID): bool
     {

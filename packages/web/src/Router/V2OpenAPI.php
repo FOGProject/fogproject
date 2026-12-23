@@ -931,7 +931,10 @@ final class V2OpenAPI extends FOGBase
             'cancelSnapins' => 'Capture only: cancel the queued snapins of the host first.',
             'firmwareFirst' => 'Deploy only: install the approved firmware before the image.',
             'passreset' => 'Password reset only: the local account name.',
-            'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
+            'sessionjoin' => 'group' === $class
+                ? 'Multicast only. A group never joins a session: it always starts one. The task is refused when '
+                . '`taskName` names a queued archived session of an image the group deploys.'
+                : 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
             'generation' => ('group' === $class ? 'Multicast only. ' : 'Deploy only, unicast or multicast. ')
                 . 'Select an archived generation of the image the task deploys. '
                 . ('group' === $class ? '`imageId` must name that image. ' : '')

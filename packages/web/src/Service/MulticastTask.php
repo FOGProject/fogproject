@@ -1018,22 +1018,20 @@ class MulticastTask extends FOGService
         return $lvimages;
     }
     /**
-     * Logs a message once per message and value, not on every session.
+     * Logs a line once, not on every session.
      *
-     * @param string $message What was ignored.
-     * @param string $value   The setting value.
+     * @param string $line The line.
      *
      * @return void
      */
-    private static function _noteOnce($message, $value)
+    private static function _noteOnce($line)
     {
         static $noted = [];
-        $key = $message . '|' . $value;
-        if (isset($noted[$key])) {
+        if (isset($noted[$line])) {
             return;
         }
-        $noted[$key] = true;
-        self::outall(sprintf(' | %s: %s', $message, $value));
+        $noted[$line] = true;
+        self::outall(' | ' . $line);
     }
     /**
      * Logs a message about one session, once.
@@ -1047,13 +1045,7 @@ class MulticastTask extends FOGService
      */
     private static function _noteSession(string $format, $session, string $detail = ''): void
     {
-        static $noted = [];
-        $text = sprintf($format, (int)$session->id, $session->name, $detail);
-        if (isset($noted[$text])) {
-            return;
-        }
-        $noted[$text] = true;
-        self::outall(' | ' . $text);
+        self::_noteOnce(sprintf($format, (int)$session->id, $session->name, $detail));
     }
     /**
      * Drops a multicast address of the other IP family than the session.
@@ -1077,10 +1069,10 @@ class MulticastTask extends FOGService
             return $value;
         }
         self::_noteOnce(
-            $sessionIsV6
+            ($sessionIsV6
             ? _('Ignoring IPv4 multicast address on an IPv6 session')
-            : _('Ignoring IPv6 multicast address on an IPv4 session'),
-            $value
+            : _('Ignoring IPv6 multicast address on an IPv4 session'))
+            . ': ' . $value
         );
         return '';
     }
@@ -1151,8 +1143,7 @@ class MulticastTask extends FOGService
                     );
                 } else {
                     self::_noteOnce(
-                        _('Ignoring invalid multicast address'),
-                        $address
+                        _('Ignoring invalid multicast address') . ': ' . $address
                     );
                     $address = '';
                 }
@@ -1712,7 +1703,13 @@ class MulticastTask extends FOGService
         MulticastSessionWrites::state($this->_MultiSess, $fields);
         return $running;
     }
-    /** Resolve the verified tree on the sending node. */
+    /**
+     * Resolve the verified tree on the sending node.
+     *
+     * @param array $archive What MulticastSession::archivedSource() returned.
+     *
+     * @return string
+     */
     private static function _archiveDirectory(array $archive): string
     {
         $path = rtrim($archive['root'], '/') . '/' . $archive['path'];
