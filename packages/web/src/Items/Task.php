@@ -19,6 +19,7 @@ use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Util\ArchiveUnicast;
+use FOG\Util\FirmwareHold;
 use FOG\Util\ImagingEngine;
 use FOG\Webhook\Outbox;
 
@@ -395,7 +396,9 @@ class Task extends TaskType
      * The checked-in tasks of every type in FOG_USED_TASKS, captures
      * included, on this task's group and node, whose scheduled start is
      * before this one's (task id breaks a tie). A task whose check-in has
-     * expired is requeued to the back and left out.
+     * expired is requeued to the back and left out. A task that FirmwareHold
+     * holds now is left out too. It counts again, with the same scheduled
+     * start, when the hold ends (#3479).
      *
      * @return array<int, array{hostID: int, deploy: bool}> One entry per
      *               task: hostID (0 when the task has no host) and deploy
@@ -405,6 +408,7 @@ class Task extends TaskType
     public function getInFrontOfHostTasks(): array
     {
         $inFront = [];
+        $firmware = [];
         // The unicast deploy types, as StorageNode::runningDeployHostIDs().
         $deployTypes = array_diff(
             (array)$this->isDeploy(true),
@@ -449,7 +453,15 @@ class Task extends TaskType
             if ($stStart < $myStStart // Their scheduled start is before mine, they are ahead of me
                 || ($stStart == $myStStart && $tid < $myTaskID) // Break ties with taskID if scheduled start times are the same
             ) {
-                $inFront[] = [
+                // The two fields the hold reads, off the row: no query per
+                // task.
+                $Flagged = (new Task())
+                    ->set('typeID', $Task->typeID ?? 0)
+                    ->set('firmwareFirst', '1' === (string)($Task->firmwareFirst ?? ''));
+                if (FirmwareHold::appliesTo($Flagged)) {
+                    $firmware[] = $tid;
+                }
+                $inFront[$tid] = [
                     'hostID' => (int)($Task->hostID ?? 0),
                     'deploy' => in_array(
                         (int)($Task->typeID ?? 0),
@@ -460,7 +472,10 @@ class Task extends TaskType
             }
         }
 
-        return $inFront;
+        // One read of the hold for the list; none with no firmware task.
+        return array_values(
+            array_diff_key($inFront, FirmwareHold::holdReasons($firmware))
+        );
     }
     /**
      * Removes this task from its multicast session(s).

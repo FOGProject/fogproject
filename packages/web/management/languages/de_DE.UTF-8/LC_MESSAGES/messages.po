@@ -2268,7 +2268,7 @@ msgid "Add image failed!"
 msgstr "Image konnte nicht hinzugefügt werden!"
 
 msgid "Add location failed!"
-msgstr "Position konnte nicht hinzugefügt werden!"
+msgstr "Standort konnte nicht hinzugefügt werden!"
 
 msgid "Add manufacturer failed!"
 msgstr "Hersteller konnte nicht hinzugefügt werden!"
@@ -4961,10 +4961,10 @@ msgid "Confirm that this account is assigned to this host or its handoff is appr
 msgstr ""
 
 msgid "Confirm that you would like to delete the MAC vendor listing"
-msgstr "Bestätigen Sie, dass Sie den MAC-Herstellereintrag löschen möchten"
+msgstr "Bestätigen Sie, dass Sie die gesamte MAC-Herstellerliste löschen möchten"
 
 msgid "Confirm that you would like to update the MAC vendor listing"
-msgstr "Bestätigen Sie, dass Sie den MAC-Herstellereintrag aktualisieren möchten"
+msgstr "Bestätigen Sie, dass Sie die MAC-Herstellerliste aktualisieren möchten"
 
 msgid "Confirm the paired server key before enabling agent approval."
 msgstr "Bestätigen Sie den Schlüssel des gekoppelten Servers, bevor Sie die Agent-Freigabe aktivieren."
@@ -6084,10 +6084,10 @@ msgid "Deleted %1$d multicast session(s) with no storage group"
 msgstr "%1$d Multicast-Sitzung(en) ohne Speichergruppe gelöscht"
 
 msgid "Deleted Menu Items"
-msgstr "Menüeinträge gelöscht"
+msgstr "Gelöschte Menüeinträge"
 
 msgid "Deleted Menu Items Failed"
-msgstr "Menüeinträge konnten nicht gelöscht werden"
+msgstr "Gelöschte Menüeinträge konnten nicht geladen werden"
 
 #, php-format
 msgid "Deleted archived generation %1$d of image ID %2$d on %3$s"
@@ -8988,7 +8988,7 @@ msgid "Hosts assigned"
 msgstr "Zugeordnete Hosts"
 
 msgid "Hosts covered"
-msgstr "Erfasste Hosts"
+msgstr "Abgedeckte Hosts"
 
 #, php-format
 msgid "Hosts in %d sites"
@@ -12661,6 +12661,9 @@ msgstr "Pfad ist nicht verfügbar"
 
 msgid "No open slots"
 msgstr "Keine offenen Slots"
+
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
+msgstr ""
 
 #, fuzzy
 msgid "No paired FOG servers."
@@ -17145,7 +17148,13 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 msgid "Send one or more files in this multipart field."
+msgstr ""
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
 msgstr ""
 
 msgid "Send test email"
@@ -17791,7 +17800,7 @@ msgid "Site nodes from storage group"
 msgstr "Speicherknoten des Standorts aus der Speichergruppe"
 
 msgid "Site only"
-msgstr "Nur am Standort"
+msgstr "Nur Standort"
 
 msgid "Site scope"
 msgstr "Standortbereich"
@@ -18624,7 +18633,7 @@ msgstr "Speichergruppe"
 
 #, php-format
 msgid "Storage group %s (its enabled nodes at boot)"
-msgstr "Speichergruppe %s (ihre beim Start aktivierten Knoten)"
+msgstr "Speichergruppe %s (ihre Knoten, die zum Bootzeitpunkt aktiviert sind)"
 
 #, php-format
 msgid "Storage group %s:"
@@ -20067,6 +20076,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The database refused the write. Nothing was restored."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "The database reported an error. The fault log has the details."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
@@ -22648,6 +22661,10 @@ msgid "This field cannot be null."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
+msgid "This field is for a PIN of an image only."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, fuzzy
 msgid "This field is not known or cannot be set."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
@@ -22678,6 +22695,10 @@ msgstr ""
 #, fuzzy
 msgid "This field takes a string."
 msgstr "Schlüsselfeldname muss eine Zeichenfolge sein."
+
+#, fuzzy
+msgid "This field takes a whole number of at least 1, or null for no limit."
+msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
 
 #, fuzzy
 msgid "This field takes a whole number."
@@ -23025,6 +23046,16 @@ msgstr ""
 
 msgid "This object is in the file twice."
 msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+#, fuzzy
+msgid "This operation takes no If-Match"
+msgstr "Diese Methode ist nicht vorhanden"
 
 #, fuzzy
 msgid "This page allows you to upload a CSV file into fog."
