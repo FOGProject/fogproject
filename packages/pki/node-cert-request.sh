@@ -244,6 +244,8 @@ _requestNodeCert() {
     local type="$1" keyout="$2" pemout="$3" chainout="$4"
     local csr b64 mac resp tmpdir st=0
     local errlog="${error_log:-/dev/null}"
+    # The master's reason when it declines, for the caller's hint (#3481).
+    nodeCertDeclined=""
 
     [[ -z ${DB_host:-} || -z ${DB_password:-} ]] && return 1
     [[ ${DB_host} == localhost || ${DB_host} == 127.0.0.1 ]] && return 1
@@ -309,6 +311,7 @@ _requestNodeCert() {
         local why
         why=$(echo "$resp" | jq -r '.error // empty' 2>/dev/null)
         [[ -n $why ]] && echo " * The master declined to issue a ${type} certificate: ${why}"
+        nodeCertDeclined="$why"
         rm -rf "$tmpdir" >>"$errlog" 2>&1
         return 1
     fi
