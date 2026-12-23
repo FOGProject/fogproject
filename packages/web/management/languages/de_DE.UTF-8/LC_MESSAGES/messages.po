@@ -2734,6 +2734,10 @@ msgstr "Bitte geben Sie einen gültigen Hostnamen ein"
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
+#, php-format
+msgid "Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgstr ""
+
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
 
@@ -8824,6 +8828,10 @@ msgid "Image %d (not visible to you)"
 msgstr ""
 
 #, php-format
+msgid "Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgstr ""
+
+#, php-format
 msgid "Image %s for session %s is missing or invalid; skipping"
 msgstr ""
 
@@ -12582,6 +12590,10 @@ msgid "Not checked yet"
 msgstr "(empfohlen)"
 
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
+msgstr ""
+
+#, php-format
+msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
 msgstr ""
 
 #, php-format
@@ -19267,8 +19279,24 @@ msgstr ""
 msgid "The folder %s cannot be listed."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
+#, fuzzy, php-format
+msgid "The folder %s cannot be read."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
 #, php-format
 msgid "The folder name of the image is too long to keep a second replaced copy beside it, and %s is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s contains %2$s, a kept copy of image %3$s, so this capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own."
 msgstr ""
 
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
@@ -19468,6 +19496,14 @@ msgstr " | Datei oder Pfad ist nicht erreichbar"
 #, fuzzy
 msgid "The image or the generation changed while the request ran. Nothing was restored."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, php-format
+msgid "The image path %1$s contains %2$s, the folder of image %3$s. A capture or a delete of this image would remove the files of that one. Use another path."
+msgstr ""
+
+#, php-format
+msgid "The image path %1$s is inside %2$s, the folder of image %3$s. A capture or a delete of that image would remove the files of this one. Use a path outside that folder."
+msgstr ""
 
 #, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
@@ -20106,6 +20142,10 @@ msgstr ""
 #, fuzzy
 msgid "The path of a built-in sync item cannot be changed."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, php-format
+msgid "The path of image %s changed while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted. The next try uses the new path."
+msgstr ""
 
 msgid "The path requested is already in use by another image!"
 msgstr ""
