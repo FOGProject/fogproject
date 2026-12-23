@@ -6,8 +6,12 @@
  * worker, client, Wake-on-LAN or remote storage service is started.
  */
 
+use FOG\Items\Host;
+use FOG\Items\MulticastSession;
+use FOG\Items\StorageNode;
 use FOG\Items\User;
 use FOG\Pages\ImageManagement;
+use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/web-page-form-cgi.php';
 require_once __DIR__ . '/lib/node-report-rig.php';
@@ -178,4 +182,84 @@ foreach ($forms as $name => $form) {
             WHERE taskTypeID = 8 AND taskImageID = 10')->fetchColumn());
     $clear();
 }
+
+// The architecture recorded with the generation decides, not the current
+// image's. Generation 2 is arm64, 3 is x86_64, 4 is a recorded unknown and 5
+// was recorded before the key existed.
+$db->exec("INSERT INTO architectures (archID, archName) VALUES (1, 'x86_64'), (2, 'arm64')");
+$db->exec('UPDATE hosts SET hostArchID = 1');
+foreach ([2 => ',"archID":2', 3 => ',"archID":1', 4 => ',"archID":null', 5 => ''] as $generation => $arch) {
+    $db->prepare("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings) VALUES (10, ?, 1, 'archived', ?)")
+        ->execute([$generation, '{"engine":"partclone","imageTypeID":1' . $arch . '}']);
+    $db->prepare('INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)
+        VALUES (10, ?, ?, 1, ?, NOW())')->execute([$generation, 'd1.partitions', hash('sha256', 'a')]);
+}
+// A queued snapin of an earlier task: a refused deploy must not cancel it.
+$db->exec("INSERT INTO snapins (sID, sName, sFilePath) VALUES (1, 'left over', 'left.sh')");
+$db->exec('INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES (1, 101, 1), (2, 102, 1)');
+$db->exec('INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID) VALUES (1, 1, 1, 1), (2, 2, 1, 1)');
+$queuedSnapins = static function () use ($db): int {
+    return (int)$db->query('SELECT COUNT(*) FROM snapinTasks WHERE stState = 1')->fetchColumn();
+};
+foreach (['host form', 'group form'] as $name) {
+    $db->exec('UPDATE images SET imageArchID = 1');
+    $result = $forms[$name]('archive:2');
+    $checks->check("$name: an arm64 generation is refused when Current is x86_64, and nothing is canceled or written" . $told($result),
+        400 === $result['status'] && false !== strpos($result['body'], 'image is arm64, host is x86_64')
+        && '0,0,0' === $written() && 2 === $queuedSnapins());
+    $db->exec('UPDATE images SET imageArchID = 2');
+    $result = $forms[$name]('archive:5');
+    $checks->check("$name: a generation with no recorded key uses the arm64 Current" . $told($result),
+        400 === $result['status'] && '0,0,0' === $written() && 2 === $queuedSnapins());
+    foreach ([3 => 'an x86_64', 4 => 'a recorded unknown'] as $generation => $what) {
+        $result = $forms[$name]('archive:' . $generation);
+        $checks->check("$name: $what generation is accepted when Current is arm64" . $told($result),
+            201 === $result['status']);
+        $clear();
+        $db->exec('UPDATE snapinJobs SET sjStateID = 1');
+        $db->exec('UPDATE snapinTasks SET stState = 1');
+    }
+}
+$result = $forms['group form']('current');
+$checks->check('group form: Current still has no architecture check' . $told($result), 201 === $result['status']);
+$clear();
+
+// Joins of an existing archived session, by the session and by its name.
+$join = static function (int $generation, bool $byName, int $currentArch) use ($db, $clear): string {
+    $clear();
+    $db->exec("UPDATE images SET imageArchID = $currentArch");
+    $db->exec('UPDATE snapinJobs SET sjStateID = 1');
+    $db->exec('UPDATE snapinTasks SET stState = 1');
+    $session = (new MulticastSession())->set('name', 'joined')->set('stateID', 1)->set('nodeID', 1)
+        ->set('image', 10)->set('storagegroupID', 1)->set('port', 63100)->set('sessclients', 2)
+        ->set('maxwait', 600)->set('starttime', date('Y-m-d H:i:s'));
+    $session->saveArchived(new StorageNode(1), $generation);
+    try {
+        (new Host(101))->createImagePackage(
+            Route::getItem('tasktype', 8), 'joined', false, false, -1, false, 'fixture', '',
+            $byName ? true : new MulticastSession($session->get('id'))
+        );
+        return 'joined';
+    } catch (\Exception $error) {
+        return $error->getMessage();
+    }
+};
+foreach ([false => 'by session', true => 'by name'] as $byName => $how) {
+    $got = $join(2, (bool)$byName, 1);
+    $checks->check("a join $how of an arm64 generation is refused before any write; got $got, " . $written(),
+        false !== strpos($got, 'image is arm64, host is x86_64') && '1,0,1' === $written() && 2 === $queuedSnapins());
+    $got = $join(3, (bool)$byName, 2);
+    $checks->check("a join $how of an x86_64 generation is accepted when Current is arm64; got $got, " . $written(),
+        'joined' === $got && '1,1,1' === $written());
+}
+$clear();
+$db->exec('UPDATE images SET imageArchID = 2');
+$got = '';
+try {
+    (new Host(101))->createImagePackage(Route::getItem('tasktype', 8), 'nobody', false, false, -1, false, 'fixture', '', true);
+} catch (\Exception $error) {
+    $got = $error->getMessage();
+}
+$checks->check("a join by name with no archived session still checks Current; got $got",
+    false !== strpos($got, 'image is arm64, host is x86_64') && '0,0,0' === $written());
 $checks->finish();

@@ -164,8 +164,14 @@ foreach ([1 => 'queued', 2 => 'checked-in', 3 => 'in-progress'] as $state => $na
 $db->exec("UPDATE imageDeploySources SET idsState = 'done' WHERE idsOwnerID = $secondID");
 $checks->check('an image or archive delete stays refused while the client finishes', null !== $deleteHold());
 $db->exec("UPDATE imageDeploySources SET idsState = 'ready' WHERE idsOwnerID = $secondID");
-$checks->check('the finishing client still gets the same folder',
-    $source === (new MulticastSession($firstID))->archivedSource(null, 301));
+try {
+    $got = (new MulticastSession($firstID))->archivedSource(null, 301);
+    $why = '';
+} catch (DeployRefused $error) {
+    $got = null;
+    $why = $error->getMessage();
+}
+$checks->check("the finishing client still gets the same folder; got '$why'", $source === $got);
 $refuses('a finished task gets no folder from a completed session', $ask(302, $firstID));
 $refuses('a finishing task gets no folder from another completed session', static function () use ($db, $ask, $secondID): void {
     $db->exec("UPDATE multicastSessions SET msState = 4 WHERE msID = $secondID");
@@ -260,6 +266,39 @@ $got = $rendezvous(new MulticastSession($onMaster->get('id')), $master);
 $checks->check("the boot line names the rendezvous for a session the master sends; got '$got'", '10.0.0.1' === $got);
 $checks->check('the boot line names none for a session the site node sends',
     '' === $rendezvous(new MulticastSession($secondID), $site));
+
+// The sender's own command agrees with the boot line.
+defined('UDPSENDERPATH') || define('UDPSENDERPATH', '/usr/local/sbin/udp-sender');
+$sender = static function (MulticastSession $session, int $nodeID) use ($db, $testRoot): string {
+    $id = (int)$session->get('id');
+    $db->prepare("UPDATE nfsGroupMembers SET ngmRootPath = ?, ngmInterface = 'lo' WHERE ngmID = ?")->execute([$testRoot, $nodeID]);
+    $db->prepare('UPDATE imageDeploySources SET idsRoot = ? WHERE idsOwnerID = ?')->execute([$testRoot, $id]);
+    $source = (new MulticastSession($id))->archivedSource($nodeID);
+    @mkdir($testRoot . '/' . $source['path'], 0700, true);
+    file_put_contents($testRoot . '/' . $source['path'] . '/d1p1.img', 'fixture');
+    file_put_contents($testRoot . '/' . $source['path'] . '/d1.partitions', 'fixture');
+    // Every file: the partition choice is not what this reads.
+    $task = new class ($id, 'fixture', 4016, $testRoot . '/' . $source['path'], 'lo', 1, 1, 0, false, [], $nodeID) extends MulticastTask {
+        public function getPartitions()
+        {
+            return 0;
+        }
+    };
+    return (string)$task->getCMD();
+};
+$db->exec("UPDATE nfsGroupMembers SET ngmInterface = 'lo'");
+$command = $sender(new MulticastSession($onMaster->get('id')), 1);
+$checks->check("the master's sender uses the rendezvous address; got $command", false !== strpos($command, '--mcast-rdv-address 10.0.0.1'));
+$command = $sender(new MulticastSession($secondID), 2);
+$checks->check("the site node's sender uses none; got $command",
+    false !== strpos($command, 'udp-sender') && false === strpos($command, '--mcast-rdv-address'));
+$db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images'");
+
+// The hostless join prints its own boot line, so it is pinned by source.
+$menu = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
+$checks->check('the hostless join asks the same rule and prints its answer',
+    1 === substr_count($menu, "if (null !== \$archive && \$mc->skipsRendezvous()) {\n            \$mcastrdv = '';")
+    && false === strpos($menu, '"mcastrdv="') && 2 === substr_count($menu, '"mcastrdv=$mcastrdv"'));
 
 // A database fault while the path is read is not a refusal.
 $faulted = $newSession('faulted', 2, 4018);

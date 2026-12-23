@@ -2979,6 +2979,14 @@ class IpxeBootMenu extends BootMenuBase
                 return;
             }
             try {
+                // A pending host has a row, so its architecture is known.
+                if (self::$Host->isValid()) {
+                    self::$Host->assertCanRunGeneration(
+                        $mc->getImage(),
+                        (int)$mc->archiveGeneration(),
+                        (int)$mc->get('nodeID')
+                    );
+                }
                 $archive = $mc->archivedSource();
             } catch (ArchivePreparing $error) {
                 $this->_printArchivePreparing($error->getMessage());
@@ -3125,7 +3133,7 @@ class IpxeBootMenu extends BootMenuBase
         if (null !== $archive && $mc->skipsRendezvous()) {
             $mcastrdv = '';
         }
-        $img =escapeshellcmd($archive['path'] ?? $Image->get('path'));
+        $img = escapeshellcmd($archive['path'] ?? $Image->get('path'));
         $imgFormat = (int)$Image->get('format');
         $imgType = $Image->getImageType()->get('type');
         $imgPartitionType = $Image->getPartitionType();

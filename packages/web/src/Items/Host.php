@@ -2133,21 +2133,17 @@ class Host extends FOGController
                 // question -- i386 and x86_64 are different rows and are
                 // compatible in one direction -- and an id says nothing a
                 // human can read back in the refusal message.
-                $imageArchName = $Image->get('arch')->get('name');
-                $hostArchName = $this->get('arch')->get('name');
-                if (!$isCapture
-                    && !Architecture::canRun($imageArchName, $hostArchName)
+                //
+                // An archived generation can have another architecture than
+                // the current image (#3402). It is checked below, with the
+                // settings recorded for it. A multicast join is checked when
+                // its session is known, because that can be an archived one.
+                $archOfSession = $TaskType->isMulticast && $sessionjoin;
+                if (!$isCapture && null === $archiveGeneration
+                    && null === $multicastGeneration && !$archOfSession
                 ) {
-                    throw new DeployRefused(
-                        sprintf(
-                            '%s: %s %s, %s %s',
-                            _('Image is not compatible with this host'),
-                            _('image is'),
-                            $imageArchName,
-                            _('host is'),
-                            $hostArchName
-                        )
-                    );
+                    $imageArchName = $Image->get('arch')->get('name');
+                    $this->_assertCanRunArch((string)$imageArchName);
                 }
                 // Where the task goes is one rule, shared with the group
                 // multicast deploy (#2313): see resolveStorageTarget().
@@ -2300,6 +2296,19 @@ class Host extends FOGController
                         throw new DeployRefused(_('The multicast sender is unavailable'));
                     }
                 }
+                // Before the session below is made and anything is canceled.
+                $sentGeneration = $MulticastSession
+                    ? $MulticastSession->archiveGeneration()
+                    : $multicastGeneration;
+                if (null !== $sentGeneration) {
+                    $this->assertCanRunGeneration(
+                        $MulticastSession ? $MulticastSession->getImage() : $Image,
+                        $sentGeneration,
+                        (int)$StorageNode->get('id')
+                    );
+                } elseif ($sessionjoin) {
+                    $this->_assertCanRunArch((string)$Image->get('arch')->get('name'));
+                }
                 if (!($MulticastSession instanceof MulticastSession
                     && $MulticastSession->isValid())
                 ) {
@@ -2442,8 +2451,16 @@ class Host extends FOGController
                     $archives = new ImageArchiveManager();
                     $sourceImageID = (int)$Task->get('imageID');
                     $sourceNodeID = (int)$StorageNode->get('id');
-                    $root = StoragePaths::resolve($Image, $StorageNode)['path'];
-                    self::$DB->transaction(static function () use (
+                    try {
+                        $root = StoragePaths::resolve($Image, $StorageNode)['path'];
+                    } catch (\PDOException $e) {
+                        // A database fault, not a refusal: it stays a 500.
+                        throw $e;
+                    } catch (\RuntimeException $e) {
+                        // A pool that is disabled, missing or moving (#3402).
+                        throw new DeployRefused($e->getMessage(), 0, $e);
+                    }
+                    self::$DB->transaction(function () use (
                         $archives,
                         $sourceImageID,
                         $archiveGeneration,
@@ -2473,6 +2490,13 @@ class Host extends FOGController
                                 _('Choosing the target disk at the client does not support a multiple-disk image')
                             );
                         }
+                        // The architecture of this generation (#3402). A
+                        // recorded null is unknown, which is allowed. A
+                        // snapshot without the key uses the current image.
+                        $imageArch = array_key_exists('archID', $settings)
+                            ? new Architecture((int)$settings['archID'])
+                            : $Image->get('arch');
+                        $this->_assertCanRunArch((string)$imageArch->get('name'));
                         $cancelPrior();
                         if (!$Task->save()) {
                             $serverFault = true;
@@ -2628,6 +2652,50 @@ class Host extends FOGController
             exit;
         }
         return true;
+    }
+
+    /**
+     * Refuses an image architecture this host cannot run.
+     *
+     * @param string $imageArchName The architecture name; empty is unknown.
+     *
+     * @throws DeployRefused
+     *
+     * @return void
+     */
+    private function _assertCanRunArch(string $imageArchName): void
+    {
+        $hostArchName = $this->get('arch')->get('name');
+        if (!Architecture::canRun($imageArchName, $hostArchName)) {
+            throw new DeployRefused(
+                sprintf(
+                    _('Image is not compatible with this host: image is %1$s, host is %2$s'),
+                    $imageArchName,
+                    $hostArchName
+                )
+            );
+        }
+    }
+
+    /**
+     * Refuses an archived generation this host cannot run.
+     *
+     * The architecture recorded with the generation decides, not the current
+     * image's: a recapture can have changed it.
+     *
+     * @param Image $Image      The image.
+     * @param int   $generation The archived generation.
+     * @param int   $nodeID     The node that holds the archive.
+     *
+     * @throws DeployRefused
+     *
+     * @return void
+     */
+    public function assertCanRunGeneration(Image $Image, int $generation, int $nodeID): void
+    {
+        $this->_assertCanRunArch(
+            (new ImageArchiveManager())->generationArchName($Image, $generation, $nodeID)
+        );
     }
 
     /**

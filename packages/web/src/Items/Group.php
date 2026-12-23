@@ -2007,6 +2007,29 @@ class Group extends FOGController
                     $archiveGeneration,
                     (int)$family
                 );
+                // Each host against the generation's own architecture, before
+                // anything is canceled or written. Current has no such check
+                // in a group deploy.
+                if (null !== $archiveGeneration) {
+                    foreach ($buckets as $bucket) {
+                        foreach ($bucket['hostIDs'] as $hostID) {
+                            $Host = new Host($hostID);
+                            try {
+                                $Host->assertCanRunGeneration(
+                                    $Image,
+                                    $archiveGeneration,
+                                    (int)$bucket['node']->get('id')
+                                );
+                            } catch (DeployRefused $e) {
+                                throw new DeployRefused(
+                                    sprintf('%s: %s', $Host->get('name'), $e->getMessage()),
+                                    (int)$e->getCode(),
+                                    $e
+                                );
+                            }
+                        }
+                    }
+                }
                 if (count($buckets) > 1 && !$splitByStorageGroup) {
                     $summary = self::_bucketSummary($buckets);
                     throw new MulticastSplitRequired(

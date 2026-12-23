@@ -9002,6 +9002,11 @@ msgstr "イメージが無効です"
 msgid "Image is not compatible with this host"
 msgstr "このイメージはホストと互換性がありません"
 
+#, php-format
+msgid ""
+"Image is not compatible with this host: image is %1$s, host is %2$s"
+msgstr "このイメージはホストと互換性がありません: イメージは %1$s、ホストは %2$s"
+
 msgid "Image is not enabled"
 msgstr "イメージが有効ではありません"
 

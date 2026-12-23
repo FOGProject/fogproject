@@ -108,9 +108,10 @@ const PINNED = [
     'printer addModal' => 'dea669cf8d75bad64fc4216e9016f5631131722f:5959:0',
     // Both create views include the imaging engine row: Partclone or WIM
     // (WinPE) since WIM tasks can be created (#3029 U5), and the WIM
-    // Compression row (#3384).
-    'image add' => '058980d7a35916cb86f79457c726546904ef397e:6840:0',
-    'image addModal' => '2e85d5a7e1c2e6920cd8e0a19d6055311ba9e9d1:6511:0',
+    // Compression row (#3384). Re-pinned for the data-show-when attribute of
+    // the six fields that one engine uses (#3385), the only change.
+    'image add' => '22b03b2332d7b427c5d04f6971cd65a6f17cfa53:7087:0',
+    'image addModal' => 'ffe6a2314f0c9a71099f5ff761df5b8c2fb1df2e:6758:0',
     'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
     'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
