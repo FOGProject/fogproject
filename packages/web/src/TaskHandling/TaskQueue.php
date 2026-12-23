@@ -255,6 +255,23 @@ class TaskQueue extends TaskingElement
         );
     }
     /**
+     * The session of a multicast task.
+     *
+     * @throws \Exception when it has none
+     *
+     * @return MulticastSession
+     */
+    private function _multicastSession(): MulticastSession
+    {
+        $Session = new MulticastSession(
+            self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'))
+        );
+        if (!$Session->isValid()) {
+            throw new \Exception(_('Invalid Multicast Session'));
+        }
+        return $Session;
+    }
+    /**
      * The check-in for the firmware step of a multicast deploy (#3147).
      *
      * The host does not join its session here: it can take long, and it can
@@ -278,8 +295,23 @@ class TaskQueue extends TaskingElement
         }
         $answer = '##@GO';
         $saved = null;
-        // A host back from a capsule reboot is never held.
-        if (FirmwareApproval::STAGE_RUNNING !== $stage) {
+        $Session = $this->_multicastSession();
+        if (FirmwareApproval::STAGE_RUNNING !== $stage
+            && !MulticastSession::isWaiting($Session->get('stateID'), $Session->get('transferstart'))
+        ) {
+            // The host is too late already, so it updates nothing. The stage
+            // makes the check-in that follows fail the task with the reason.
+            // Without the flag, a lost answer is given again.
+            $answer = '##@GO nofirmware';
+            $saved = $this->Task->saveLive([
+                'stateID' => self::getProgressState(),
+                'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
+                'firmwareFirst' => 0,
+                'firmwareBySetting' => 0,
+                'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+            ]);
+        } elseif (FirmwareApproval::STAGE_RUNNING !== $stage) {
+            // A host back from a capsule reboot is never held.
             try {
                 FirmwareHold::assertMayStart($this->Task);
             } catch (\Exception $e) {
@@ -351,11 +383,7 @@ class TaskQueue extends TaskingElement
             $fromFirmware = FirmwareApproval::STAGE_RUNNING === (int)$this->Task->get('firmwareStage');
             $MulticastSession = null;
             if ($this->imagingTask && $this->Task->isMulticast()) {
-                $msID = self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'));
-                $MulticastSession = new MulticastSession($msID);
-                if (!$MulticastSession->isValid()) {
-                    throw new \Exception(_('Invalid Multicast Session'));
-                }
+                $MulticastSession = $this->_multicastSession();
                 $sessionImage = $MulticastSession->getImage();
                 ImagingEngine::assertAllowed($sessionImage, true, $runner);
                 // The session went on without this host. FOS stops on this
@@ -366,7 +394,7 @@ class TaskQueue extends TaskingElement
                     $MulticastSession->get('transferstart')
                 )) {
                     throw new \Exception(
-                        '##@FAIL ' . _('The multicast session started while this computer updated its firmware. The disk is not changed. Start a new deploy for this computer.')
+                        '##@FAIL ' . _('The multicast session started before this computer joined it. The disk is not changed. Start a new deploy for this computer.')
                     );
                 }
                 // A session a site node sends (#2892): that node serves the
@@ -618,9 +646,10 @@ class TaskQueue extends TaskingElement
                 && FirmwareApproval::isFirmwareFirst($this->Task)
                 && FirmwareApproval::STAGE_JOINED !== (int)$this->Task->get('firmwareStage')
             ) {
-                // An older FOS does not know the step.
+                // An older FOS does not know the step. A newer one gives up
+                // after ten tries.
                 $this->_dropFirmware(
-                    _('the FOS version on this computer cannot update firmware before a multicast deploy')
+                    _('this computer did not start them before it joined the session. Its FOS version is too old for this, or its firmware check-in failed')
                 );
             }
             $fields['stateID'] = self::getProgressState();

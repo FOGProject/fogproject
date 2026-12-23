@@ -13,6 +13,9 @@
  *   - a closed window or a reached limit takes the step away at once;
  *   - a session that started without the host answers ##@FAIL, and the end of
  *     that session neither completes nor cancels the task of the host;
+ *   - a host that is too late before it starts the step updates nothing;
+ *   - Start Now, the start rule of the sender and the session page do not
+ *     count a host in the step as arrived;
  *   - an older FOS joins without the step, and the task log says so.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -214,6 +217,7 @@ $t->check('a person cannot ask for it on Multicast', [
     'firmwareBySetting' => 0
 ] === FirmwareApproval::flagsFor(true, TaskType::MULTICAST, 1));
 $set('before');
+$t->check('a debug session is not flagged', 0 === FirmwareApproval::flagsFor(false, TaskType::MULTICAST, 1, true)['firmwareFirst']);
 $t->check('a WIM image is not flagged', 0 === FirmwareApproval::flagsFor(false, TaskType::MULTICAST, 2)['firmwareFirst']);
 
 // ------------------------------------------------- the step, then the session
@@ -290,6 +294,46 @@ $t->check(
     [3, 4] === [$task($a)[0], $task($b)[0]]
 );
 $t->check('which still finds the session', 1 === count($rows("SELECT 1 FROM multicastSessionsAssoc WHERE msID = $ms AND tID = $a")));
+
+// ------------------------------------------- too late before the step begins
+
+list($ms, $a, $b) = $session(2);
+$checkIn($b);
+$other->exec("UPDATE multicastSessions SET msTransferStart = '2026-01-01 00:00:00' WHERE msID = $ms");
+$out = [$checkIn($a, true), $checkIn($a, true)];
+$t->check('a host that is too late updates nothing, also after a lost answer' . $say($out), ['##@GO nofirmware', '##@GO nofirmware'] === $out);
+$t->check('and may not fetch firmware', !FirmwareCache::isCacheTask(new Task($a)));
+$out = $checkIn($a);
+$t->check('its next check-in fails the task' . $say($out), 0 === strpos($out, '##@FAIL ') && 1 === $mc($ms)[0]);
+
+// ----------------------------------------------- who has arrived: Start Now
+
+$startNow = static function ($ms) {
+    ob_start();
+    try {
+        return (new MulticastSession($ms))->startNow();
+    } catch (\Exception $e) {
+        return $e->getCode();
+    } finally {
+        ob_end_clean();
+    }
+};
+list($ms, $a, $b, $c) = $session(3);
+$checkIn($a, true);
+$out = $startNow($ms);
+$t->check('Start Now with only a host in the step: 409, nobody joined' . $say($out), 409 === $out && 3 === $task($a)[0]);
+$checkIn($b);
+$t->check('only the host that joined has arrived', [$b] === MulticastSession::arrivedTaskIDs([$a, $b, $c]));
+$payload = new \ReflectionMethod('FOG\Pages\TaskManagement', '_sessionPayload');
+$payload->setAccessible(true);
+$got = $payload->invoke(null, $ms, (object)$other->query("SELECT msID id, msState stateID, msImage image FROM multicastSessions WHERE msID = $ms")->fetch(\PDO::FETCH_ASSOC));
+$got = [array_column($got['clients'], 'state'), $got['counts']['running'], $got['counts']['checkedin'], $got['counts']['queued']];
+$t->check('the session page shows who updates, and waits for it' . $say($got), [['Updating firmware', 'In-Progress', 'Queued'], 1, 1, 1] === $got);
+$out = $startNow($ms);
+$got = [$task($a)[0], $task($b)[0], $task($c)[0]];
+$t->check('Start Now leaves out the host in the step and the one that never came' . $say([$out, $got]), 2 === $out && [5, 3, 5] === $got);
+$out = $checkIn($a);
+$t->check('and the host in the step does not join after it' . $say($out), 0 !== strpos($out, '##@GO') && 1 === $mc($ms)[0]);
 
 // ------------------------------------------------------------------ older FOS
 
