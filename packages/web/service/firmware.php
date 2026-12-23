@@ -44,9 +44,14 @@ use FOG\TaskHandling\MaintenanceInventory;
  * releases FOS was offered. They replace the host's firmwareOffer rows in the
  * same transaction as the device rows (#2457, phase 3).
  *
- * The answer is exactly `##` on every path. The status is 200 on every path
- * but one: stored, refused, an exception, an unknown MAC. A post with no
- * valid report token gets 403. A refusal is silent and writes no log line,
+ * A temporary maintenance host (#3146) posts its boot proof instead of a
+ * report token, and `maintenance_status` for an availability task.
+ * MaintenanceInventory::report() decides that post: 200 for a stored report,
+ * 403 for no valid proof, 422 for a body or a status it cannot use.
+ *
+ * The answer is exactly `##` on every path. For a registered host the status
+ * is 200 on every path but one: stored, refused, an exception, an unknown
+ * MAC. A post with no valid report token gets 403. A refusal is silent and writes no log line,
  * like diskhealth.php. Only an exception is logged.
  *
  * @category Firmware_Report

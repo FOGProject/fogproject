@@ -62,6 +62,11 @@ try {
     if (!FOGCore::$Host->isValid()) {
         throw new \Exception(_('Invalid Host'));
     }
+    // A MAC alone writes nothing to a temporary maintenance host (#3146),
+    // inside the registration window too. Its report goes to firmware.php.
+    if (FOGCore::$Host->isMaintenanceOnly()) {
+        throw new \Exception(_('Invalid Host'));
+    }
     // The report token of the host's task (#2549). Before the register-mode
     // redirect and the audit row, so a refused post writes nothing. The
     // token is checked against the host the MAC resolves to: the host that

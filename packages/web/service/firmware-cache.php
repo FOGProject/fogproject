@@ -24,6 +24,10 @@ use FOG\Net\FirmwareCache;
  * file from the LVFS when its cache does not hold it, so the client needs
  * no internet access.
  *
+ * POST with mac, file and the boot proof is for the availability task of a
+ * temporary maintenance host (#3146). It gets the metadata and its signature
+ * only, never a CAB. The proof is in the body, so no access log holds it.
+ *
  * Thin on purpose: FirmwareCache decides everything, so a test
  * drives the rules without a web server. The answer is the file, or a 404
  * with an empty body. Unlike firmware.php, this never prints `##`: the
