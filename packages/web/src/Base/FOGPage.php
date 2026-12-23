@@ -7041,7 +7041,16 @@ abstract class FOGPage extends FOGBase
                                     [$raw],
                                     $fkUnresolved
                                 );
-                                if (count($fkIds) > 0) {
+                                // The lookup applies the list limit only. An
+                                // object a plugin hides from this user by
+                                // OBJECT_SCOPE_CHECK counts as not found
+                                // (#3536).
+                                if (count($fkIds) > 0
+                                    && Authorization::objectInScope(
+                                        strtolower($fkConfig[$field]['class']),
+                                        $fkIds[0]
+                                    )
+                                ) {
                                     $Item->set($field, $fkIds[0]);
                                 } else {
                                     if ('hardwareModelID' === $field) {

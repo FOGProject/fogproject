@@ -351,6 +351,14 @@ class Route extends FOGBase
         'task' => 'multicastSessionID',
     ];
     /**
+     * The fields a create may name and an edit may not change: class =>
+     * fields. A session keeps the site it was made for (#3535). No such class
+     * has a CSV import.
+     */
+    const CREATE_ONLY_FIELDS = [
+        'multicastsession' => ['siteID'],
+    ];
+    /**
      * The host id _rowHosts() names for a row it cannot trace to any host: a
      * group task whose group is deleted or empty, a session with no task
      * host. No site holds it (member tables are int(11)), so a bounded
@@ -11943,6 +11951,19 @@ class Route extends FOGBase
             $vars->rerunLimit = Snapin::parseRerunLimit($vars->rerunLimit);
         }
         $serverOwned = self::serverOwnedFields($classname);
+        // A create may name these; an edit never changes them.
+        $createOnly = self::CREATE_ONLY_FIELDS[$classname] ?? [];
+        // The pair that puts a host in a multicast session, before the body.
+        $joinKeys = isset(self::SESSION_FIELDS[$classname])
+            ? [
+                self::SESSION_FIELDS[$classname],
+                'task' === $classname ? 'hostID' : 'taskID'
+            ]
+            : [];
+        $joined = [];
+        foreach ($joinKeys as $joinKey) {
+            $joined[] = (int)$class->get($joinKey);
+        }
         // The loop below rewrites the column names in $classVars into keys;
         // the datetime check needs the columns as declared.
         $columnVars = $classVars;
@@ -11964,13 +11985,34 @@ class Route extends FOGBase
                 unset($key);
                 continue;
             }
-            if (in_array($key, $serverOwned, true)) {
+            // A create stores the catch-all site as none (#3535), so an edit
+            // that sends the same body again changes nothing.
+            if ('siteID' === $key
+                && in_array($key, $createOnly, true)
+                && !$class->get($key)
+                && self::_isWholeId($vars->$key)
+                && SiteScope::sitesInUse()
+                && (int)$vars->$key === SiteScope::catchAllID()
+            ) {
+                unset($key);
+                continue;
+            }
+            if (in_array($key, $serverOwned, true)
+                || in_array($key, $createOnly, true)
+            ) {
                 self::_refuseServerOwned($class, $key, $vars->$key, $columnVars);
                 unset($key);
                 continue;
             }
             $class->set($key, $vars->$key);
             unset($key);
+        }
+        // A body that moves a task or a host into a session (#3535).
+        foreach ($joinKeys as $index => $joinKey) {
+            if ((int)$class->get($joinKey) !== $joined[$index]) {
+                self::_assertSessionAccepts($class, $classname);
+                break;
+            }
         }
         // The bulk edit reaches this before its transaction opens too.
         if ('filedeletequeue' === $classname) {
@@ -13629,7 +13671,86 @@ class Route extends FOGBase
             )
         );
         foreach (array_filter($sessions) as $session) {
-            self::_assertSessionInScope((int)$session->id);
+            // createImagePackage() never joins one that does not take the
+            // host (#3535).
+            if ((new MulticastSession((int)$session->id))->acceptsHost((int)$Host->get('id'))) {
+                self::_assertSessionInScope((int)$session->id);
+            }
+        }
+    }
+    /**
+     * Refuses a task or an association that puts a host in a session of
+     * another site (#3535). The rule holds for every caller, not only for one
+     * who is limited to sites.
+     *
+     * @param object $class     the row with the body applied
+     * @param string $classname a SESSION_FIELDS key
+     *
+     * @throws \Exception 400
+     *
+     * @return void
+     */
+    private static function _assertSessionAccepts($class, $classname)
+    {
+        $sessionID = (int)$class->get(self::SESSION_FIELDS[$classname]);
+        if ($sessionID < 1) {
+            return;
+        }
+        $hostID = 'task' === $classname
+            ? (int)$class->get('hostID')
+            : (int)self::_newEntity('task', (int)$class->get('taskID'))->get('hostID');
+        if (!(new MulticastSession($sessionID))->acceptsHost($hostID)) {
+            throw new \Exception(
+                _('That session belongs to another site'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+    /**
+     * Refuses a site for a new session that a user limited to sites does not
+     * have (#3535). 404, as for another reference out of scope.
+     *
+     * @param mixed $siteID the site the body names
+     *
+     * @throws \Exception 404
+     *
+     * @return void
+     */
+    private static function _assertSessionSite($siteID)
+    {
+        $mine = MulticastSession::limitedSites();
+        if ('' === $siteID || null === $mine) {
+            return;
+        }
+        if (!self::_isWholeId($siteID) || !in_array((int)$siteID, $mine, true)) {
+            throw new \Exception(
+                _('A referenced object does not exist.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+    }
+    /**
+     * Sets the site of a session that a create makes (#3535). A body that
+     * names none gets the only site of a user who is limited to one. The
+     * catch-all is every site, so it is stored as none.
+     *
+     * @param object $Session the session with the body applied
+     * @param object $vars    the decoded request body
+     *
+     * @return void
+     */
+    private static function _setSessionSite($Session, $vars)
+    {
+        $posted = $vars->siteID ?? '';
+        if ('' === $posted) {
+            $mine = MulticastSession::limitedSites();
+            if (null !== $mine && 1 === count($mine)) {
+                $Session->set('siteID', $mine[0]);
+            }
+        } elseif (SiteScope::sitesInUse()
+            && (int)$posted === SiteScope::catchAllID()
+        ) {
+            $Session->set('siteID', null);
         }
     }
     /**
@@ -14633,6 +14754,11 @@ class Route extends FOGBase
             if ($key === (self::SESSION_FIELDS[$classname] ?? null)) {
                 self::_assertSessionInScope($val);
             }
+            // Before the reference check, so another site and a missing one
+            // answer alike for a limited user (#3535).
+            if ('multicastsession' === $classname && 'siteID' === $key) {
+                self::_assertSessionSite($val);
+            }
             // After the scope check, so a hidden object and a missing one
             // answer alike for a bounded caller (#3392). '' stays "required".
             if ('' !== $val
@@ -15459,6 +15585,12 @@ class Route extends FOGBase
                         self::_assertCreateRequired($class, $classname, $classVars, $problems);
                     }
                     self::_assertTaskTypeOf($class, $classname);
+                    if ('multicastsession' === $classname) {
+                        self::_setSessionSite($class, $vars);
+                    }
+                    if (isset(self::SESSION_FIELDS[$classname])) {
+                        self::_assertSessionAccepts($class, $classname);
+                    }
                     self::_assertCaptureAllowed($class, $classname, []);
                     self::_assertFirmwarePolicyOf($class, $classname, '');
                     self::_assertScheduledMulticastOneGroup($class, $classname);
@@ -16006,7 +16138,9 @@ class Route extends FOGBase
      * the caller's scope (and a plugin's API_SCOPE_WHERE), which could drop
      * another site's task and leave nothing to refuse, as _hopHostIDs()
      * explains. A session with no task host, or a read that fails, names
-     * UNPROVABLE_HOST.
+     * UNPROVABLE_HOST. The exception is a session of one of the acting user's
+     * sites (#3535, MulticastSession::userSiteHosts()): its hosts in no site
+     * are left out, and it may name nothing at all, so nothing refuses.
      *
      * @param int $sessionID the multicast session
      *
@@ -16029,6 +16163,10 @@ class Route extends FOGBase
             if ((int)($row['hid'] ?? 0) > 0) {
                 $hosts[] = (int)$row['hid'];
             }
+        }
+        $own = MulticastSession::userSiteHosts((int)$sessionID, $hosts);
+        if (null !== $own) {
+            return $own;
         }
         return count($hosts) > 0 ? $hosts : [self::UNPROVABLE_HOST];
     }

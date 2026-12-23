@@ -1919,7 +1919,8 @@ class IpxeBootMenu extends BootMenuBase
         $ownImage = self::$Host->isValid() && !self::$Host->get('pending')
             ? (int)self::$Host->get('imageID')
             : 0;
-        $best = 8;
+        $hostID = self::$Host->isValid() ? (int)self::$Host->get('id') : 0;
+        $best = 16;
         foreach ($Sessions as $Found) {
             if ($Found->sessclients < 1) {
                 continue;
@@ -1930,7 +1931,10 @@ class IpxeBootMenu extends BootMenuBase
             // because the join looks there. Then an open one: a started one
             // is kept only for the refusal below.
             $Session = new MulticastSession($Found->id);
-            $rank = ($ownImage > 0 && (int)$Session->get('image') !== $ownImage ? 4 : 0)
+            // One of another site comes last (#3535): it is kept only for
+            // the refusal.
+            $rank = ($hostID && !$Session->acceptsHost($hostID) ? 8 : 0)
+                + ($ownImage > 0 && (int)$Session->get('image') !== $ownImage ? 4 : 0)
                 + ($this->_servesHost($Session) ? 0 : 2)
                 + ($Session->isJoinable() ? 0 : 1);
             if ($rank < $best) {
@@ -2373,6 +2377,17 @@ class IpxeBootMenu extends BootMenuBase
                 $mac,
                 'host outside the requester site scope',
                 'This host is not in a site this account manages.'
+            );
+            return;
+        }
+        if (self::$Host->isValid()
+            && !$session->acceptsHost((int)self::$Host->get('id'))
+        ) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'session of another site',
+                'That session belongs to another site.'
             );
             return;
         }
@@ -3324,6 +3339,17 @@ class IpxeBootMenu extends BootMenuBase
         // group joins by name, so every session with this name is checked,
         // not only this one.
         if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID, (int)$msImage)) {
+            return;
+        }
+        // Here too, so a pending host, which takes falseTasking(), is refused
+        // like any other (#3535).
+        if (self::$Host->isValid()
+            && !$MultiSess->acceptsHost((int)self::$Host->get('id'))
+        ) {
+            $this->_say(
+                'sessothersite',
+                ['echo That session belongs to another site.']
+            );
             return;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {

@@ -80,7 +80,18 @@ class MulticastSession extends FOGController
         // from. NULL for an ordinary session (#2892). Last, so the grid
         // column positions of the fields above do not move.
         'nodeID' => 'msNodeID',
-        'parentID' => 'msParentID'
+        'parentID' => 'msParentID',
+        // The site the session belongs to, NULL for all sites (#3535). Last,
+        // as above.
+        'siteID' => 'msSiteID'
+    ];
+    /**
+     * A session keeps the site it was made for.
+     *
+     * @var array
+     */
+    protected $databaseFieldsInsertOnly = [
+        'siteID'
     ];
     /**
      * Additional Fields
@@ -178,6 +189,13 @@ class MulticastSession extends FOGController
         if (!$sessions || !SiteScope::sitesInUse()) {
             return $sessions;
         }
+        // The session's own site refuses first (#3535).
+        $sessions = array_filter(
+            $sessions,
+            static function ($session) use ($hostID) {
+                return (new self((int)$session->id))->acceptsHost($hostID);
+            }
+        );
         return array_filter(
             $sessions,
             static function ($session) use ($hostID) {
@@ -190,6 +208,166 @@ class MulticastSession extends FOGController
                 return null !== $sites
                     && 1 === count(array_unique(array_map('json_encode', $sites)));
             }
+        );
+    }
+    /**
+     * The site of a session (#3535). The catch-all is every site, so it is
+     * not a session's site.
+     *
+     * @param int $sessionID The session.
+     *
+     * @return int|null The site id, 0 for all sites, null when the read
+     *                  failed.
+     */
+    public static function siteOf(int $sessionID): ?int
+    {
+        $res = self::$DB->query(
+            'SELECT `msSiteID` AS `site` FROM `multicastSessions` '
+            . 'WHERE `msID` = :ms',
+            [],
+            ['ms' => $sessionID]
+        );
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : false;
+        if (!is_array($rows)) {
+            return null;
+        }
+        $site = (int)($rows[0]['site'] ?? 0);
+        return $site === SiteScope::catchAllID() ? 0 : $site;
+    }
+    /**
+     * May a host join this session (#3535)? A session with a site takes only
+     * a host of that site, or of no site. A read that fails answers no.
+     *
+     * @param int $hostID The host, 0 for a machine that is not registered.
+     *
+     * @return bool
+     */
+    public function acceptsHost($hostID): bool
+    {
+        if (!SiteScope::sitesInUse()) {
+            return true;
+        }
+        $site = self::siteOf((int)$this->get('id'));
+        if (!$site) {
+            return 0 === $site;
+        }
+        $sites = SiteScope::sitesOfHosts([(int)$hostID]);
+        if (null === $sites) {
+            return false;
+        }
+        $own = $sites[(int)$hostID] ?? [];
+        return !$own || in_array($site, $own, true);
+    }
+    /**
+     * The site of a new session made for these hosts (#3535): the one site
+     * that every host with a site is in.
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @return int|null Null for all sites: no host has a site, or they share
+     *                  none or more than one.
+     */
+    public static function siteForHosts(array $hostIDs): ?int
+    {
+        if (!SiteScope::sitesInUse()) {
+            return null;
+        }
+        $shared = null;
+        foreach ((array)SiteScope::sitesOfHosts($hostIDs) as $sites) {
+            if ($sites) {
+                $shared = null === $shared
+                    ? $sites
+                    : array_values(array_intersect($shared, $sites));
+            }
+        }
+        return 1 === count((array)$shared) ? (int)$shared[0] : null;
+    }
+    /**
+     * The sites the acting user is limited to.
+     *
+     * @return int[]|null Null when no site limit applies to this user.
+     */
+    public static function limitedSites(): ?array
+    {
+        if (!SiteScope::sitesInUse() || Authorization::isUnrestricted()) {
+            return null;
+        }
+        $userID = self::$FOGUser->isValid() ? (int)self::$FOGUser->get('id') : 0;
+        if (SiteScope::isUnscoped($userID)) {
+            return null;
+        }
+        return SiteScope::userSiteIDs($userID);
+    }
+    /**
+     * The sites a session can be made for, by id. The catch-all is left out.
+     *
+     * @return array id => name
+     */
+    public static function siteNames(): array
+    {
+        $res = self::$DB->query(
+            'SELECT `siteID`, `siteName` FROM `sites` '
+            . 'WHERE `siteCatchAll` IS NULL ORDER BY `siteName`'
+        );
+        $rows = false === $res->error
+            ? $res->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get()
+            : false;
+        $names = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $names[(int)$row['siteID']] = (string)$row['siteName'];
+        }
+        return $names;
+    }
+    /**
+     * Does a plugin also limit which hosts a user may see?
+     *
+     * @return bool
+     */
+    public static function pluginLimitsHosts(): bool
+    {
+        return self::$HookManager->hasListeners('API_SCOPE_WHERE')
+            || self::$HookManager->hasListeners('API_SCOPE_IDS')
+            || self::$HookManager->hasListeners('OBJECT_SCOPE_CHECK');
+    }
+    /**
+     * The hosts that the site check must judge, for a session of one of the
+     * acting user's sites (#3535). Such a user manages the session, so a host
+     * that is in no site does not refuse them. A host of another site still
+     * does: it can move after it joined. A plugin may refuse a host with no
+     * site, so then none is left out.
+     *
+     * @param int   $sessionID The session.
+     * @param int[] $hostIDs   The hosts of its tasks.
+     *
+     * @return int[]|null The hosts to judge. Null when this is not such a
+     *                    session, or a read failed: the hosts decide.
+     */
+    public static function userSiteHosts(int $sessionID, array $hostIDs): ?array
+    {
+        $mine = self::limitedSites();
+        if (!$mine) {
+            return null;
+        }
+        $site = self::siteOf($sessionID);
+        if (!$site || !in_array($site, $mine, true)) {
+            return null;
+        }
+        if (self::pluginLimitsHosts()) {
+            return $hostIDs;
+        }
+        $sites = SiteScope::sitesOfHosts($hostIDs);
+        if (null === $sites) {
+            return null;
+        }
+        return array_values(
+            array_filter(
+                $hostIDs,
+                static function ($hostID) use ($sites) {
+                    return !empty($sites[(int)$hostID]);
+                }
+            )
         );
     }
     /**
@@ -475,6 +653,7 @@ class MulticastSession extends FOGController
             // "No" and a retry lost the flag.
             ->set('shutdown', (int)(bool)$shutdown)
             ->set('family', (int)$family)
+            ->set('siteID', self::siteForHosts($hostIDs))
             ->set(
                 'predictedSecs',
                 null === $predictedSecs ? null : (int)$predictedSecs
@@ -1351,7 +1530,8 @@ class MulticastSession extends FOGController
             ->set('family', $parent->get('family'))
             ->set('predictedSecs', $parent->get('predictedSecs'))
             ->set('nodeID', $nodeID)
-            ->set('parentID', $parentID);
+            ->set('parentID', $parentID)
+            ->set('siteID', $parent->get('siteID'));
         try {
             // A plain INSERT: the upsert would overwrite the child another
             // request made first, and the re-select below would never run.
