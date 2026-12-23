@@ -40,6 +40,7 @@ use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\HostPerfTest;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
+use FOG\Items\MulticastSession;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
@@ -11092,9 +11093,7 @@ class HostManagement extends FOGPage
     {
         $choices = ['current' => _('Current')];
         foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
-            $choices['archive:' . $generation] = $recorded
-                ? sprintf(_('Archived generation %d'), $generation)
-                : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
+            $choices['archive:' . $generation] = ImageArchiveManager::generationLabel($generation, $recorded);
         }
         return $choices;
     }
@@ -11102,21 +11101,20 @@ class HostManagement extends FOGPage
     /**
      * The generation select of a host's Multi-Cast form.
      *
-     * Multicast needs a capture manifest, so a generation without one is
-     * shown disabled, with the reason.
-     *
      * @param int $imageID The host's image.
      *
      * @return string
      */
     private static function multicastArchiveSelect(int $imageID): string
     {
-        $choices = self::archiveChoices($imageID);
+        $choices = ['current' => _('Current')];
         $sizes = (new ImageManifestFileManager())->generationSizes([$imageID])[$imageID] ?? [];
         $disabled = [];
-        foreach (array_keys($choices) as $value) {
-            if ('current' !== $value && !isset($sizes[(int)substr($value, strlen('archive:'))])) {
-                $choices[$value] .= ' · ' . _('Unavailable: multicast needs a capture manifest');
+        foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
+            $value = 'archive:' . $generation;
+            $option = ImageArchiveManager::multicastOption($generation, $recorded, $sizes[$generation] ?? null);
+            $choices[$value] = $option['label'];
+            if ($option['disabled']) {
                 $disabled['value="' . $value . '"'] = 'value="' . $value . '" disabled';
             }
         }
@@ -11128,6 +11126,7 @@ class HostManagement extends FOGPage
      *
      * @param mixed $choice Submitted form value.
      * @param bool $instantUnicast Whether this task can select an archive.
+     * @param bool $instantMulticast Whether it is a multicast that can.
      * @return int|null The generation, or null for Current.
      */
     public static function archiveGenerationFor($choice, bool $instantUnicast, bool $instantMulticast = false): ?int
@@ -11393,6 +11392,9 @@ class HostManagement extends FOGPage
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 )
             );
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [

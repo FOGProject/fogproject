@@ -37,7 +37,35 @@ if ('cgi-fcgi' === PHP_SAPI) {
         throw new \RuntimeException('Expected the parent multicast-form fixture database');
     }
     FogTestHarness::boot('mc-form-child');
-    directoryTestBindPdodb(directoryTestPdo());
+    if ('1' === (string)getenv('MC_FORM_LOCK_BUSY')) {
+        // The port lock is server-wide, so holding it would stop the tests
+        // that run beside this one. This connection never gets it instead.
+        directoryTestBindPdodb(new class (
+            directoryTestDsn(),
+            (string)getenv('FOG_TEST_USER'),
+            (string)getenv('FOG_TEST_PASS'),
+            [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::MYSQL_ATTR_USE_BUFFERED_QUERY => false]
+        ) extends \PDO {
+            #[\ReturnTypeWillChange]
+            public function prepare($query, $options = [])
+            {
+                return parent::prepare(str_replace('GET_LOCK(:name, :wait)', ':name = :wait', $query), $options);
+            }
+        });
+    } else {
+        directoryTestBindPdodb(directoryTestPdo());
+    }
+    $hidden = (int)getenv('MC_FORM_HIDE_IMAGE');
+    if ($hidden > 0) {
+        FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+            'OBJECT_SCOPE_CHECK',
+            static function (array $args) use ($hidden): void {
+                if ('image' === $args['node'] && $hidden === (int)$args['id']) {
+                    $args['allowed'] = false;
+                }
+            }
+        );
+    }
     $offline();
     // Keep best-effort boot-file publication local to the test process.
     FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class {
@@ -122,8 +150,10 @@ $checks->check("the host's form uses it for a Multi-Cast only", 1 === preg_match
     (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/HostManagement.php')
 ));
 
-$post = static function (array $route, array $fields): array {
-    return webPageFormPost(__FILE__, $route, $fields, [
+// What the child's fixture adds: a busy lock, or an image out of scope.
+$fixture = [];
+$post = static function (array $route, array $fields) use (&$fixture): array {
+    return webPageFormPost(__FILE__, $route, $fields, $fixture + [
         'FOG_TEST_DSN' => (string)getenv('FOG_TEST_DSN'),
         'FOG_TEST_USER' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
         'FOG_TEST_PASS' => (string)getenv('FOG_TEST_PASS'),
@@ -278,7 +308,7 @@ $checks->check('group form: Current still has no architecture check' . $told($re
 $clear();
 
 // Joins of an existing archived session, by the session and by its name.
-$join = static function (int $generation, bool $byName, int $currentArch) use ($db, $clear): string {
+$join = static function (int $generation, bool $byName, int $currentArch, int $laterArch = 0) use ($db, $clear): string {
     $clear();
     $db->exec("UPDATE images SET imageArchID = $currentArch");
     $db->exec('UPDATE snapinJobs SET sjStateID = 1');
@@ -287,6 +317,9 @@ $join = static function (int $generation, bool $byName, int $currentArch) use ($
         ->set('image', 10)->set('storagegroupID', 1)->set('port', 63100)->set('sessclients', 2)
         ->set('maxwait', 600)->set('starttime', date('Y-m-d H:i:s'));
     $session->saveArchived(new StorageNode(1), $generation);
+    if ($laterArch > 0) {
+        $db->exec("UPDATE images SET imageArchID = $laterArch");
+    }
     try {
         (new Host(101))->createImagePackage(
             Route::getItem('tasktype', 8), 'joined', false, false, -1, false, 'fixture', '',
@@ -304,6 +337,35 @@ foreach ([false => 'by session', true => 'by name'] as $byName => $how) {
     $got = $join(3, (bool)$byName, 2);
     $checks->check("a join $how of an x86_64 generation is accepted when Current is arm64; got $got, " . $written(),
         'joined' === $got && '1,1,1' === $written());
+    // Generation 5 recorded no architecture: the one of the image when the
+    // session was created is pinned, and a later change does not count.
+    $got = $join(5, (bool)$byName, 1, 2);
+    $checks->check("a join $how is accepted when Current became arm64 after the start; got $got, " . $written(),
+        'joined' === $got && '1,1,1' === $written());
+    $got = $join(5, (bool)$byName, 2, 1);
+    $checks->check("a join $how is refused when Current was arm64 at the start; got $got, " . $written(),
+        false !== strpos($got, 'image is arm64, host is x86_64') && '1,0,1' === $written());
+    // The Current image would refuse a multicast. The session does not send it.
+    $db->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = 10");
+    $got = $join(3, (bool)$byName, 1);
+    $checks->check("a join $how is accepted when Current is WIM; got $got, " . $written(),
+        'joined' === $got && '1,1,1' === $written());
+    $db->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 10");
+    $db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('IMAGEVERIFYDEPLOYPOLICY', 'require')");
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+    $got = $join(3, (bool)$byName, 1);
+    $checks->check("a join $how is accepted under Require Verified with no verified Current; got $got, " . $written(),
+        'joined' === $got && '1,1,1' === $written());
+    $clear();
+    $got = '';
+    try {
+        (new Host(101))->createImagePackage(Route::getItem('tasktype', 8), 'nobody', false, false, -1, false, 'fixture', '', true);
+    } catch (\Exception $error) {
+        $got = $error->getMessage();
+    }
+    $checks->check("Require Verified still refuses a Current session; got '$got'", '' !== $got && '0,0,0' === $written());
+    $db->exec("DELETE FROM globalSettings WHERE settingKey = 'IMAGEVERIFYDEPLOYPOLICY'");
+    FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
 }
 $clear();
 $db->exec('UPDATE images SET imageArchID = 2');
@@ -315,4 +377,137 @@ try {
 }
 $checks->check("a join by name with no archived session still checks Current; got $got",
     false !== strpos($got, 'image is arm64, host is x86_64') && '0,0,0' === $written());
+$db->exec('UPDATE images SET imageArchID = NULL');
+
+// A busy port lock is a 503 the browser can retry, for Current too.
+$fixture = ['MC_FORM_LOCK_BUSY' => '1', 'FOG_TEST_USER' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER')];
+foreach ($forms as $name => $form) {
+    foreach (['archive:0', 'current'] as $generation) {
+        $result = $form($generation);
+        $checks->check("$name: a busy port lock answers 503 with Retry-After for $generation" . $told($result),
+            503 === $result['status'] && false !== stripos(json_encode($result['headers']), 'retry-after')
+            && false !== strpos($result['body'], 'Another multicast session') && '0,0,0' === $written());
+        $clear();
+    }
+}
+$fixture = ['MC_FORM_HIDE_IMAGE' => '10'];
+$result = $forms['named session form']('archive:0');
+$checks->check('named session form: an archived generation of an image out of scope is refused' . $told($result),
+    403 === $result['status'] && '0,0,0' === $written());
+$result = $forms['named session form']('current');
+$checks->check('named session form: Current is not changed by that check' . $told($result), 201 === $result['status']);
+$clear();
+$fixture = [];
+
+// The server writes fewer task rows than it was given.
+$db->exec('CREATE TRIGGER mc_form_short BEFORE INSERT ON tasks FOR EACH ROW SET NEW.taskID = 900');
+try {
+    foreach (['archive:0', 'current'] as $generation) {
+        $result = $forms['group form']($generation);
+        $checks->check("group form: a short batch insert answers 500 for $generation" . $told($result),
+            500 === $result['status'] && false !== strpos($result['body'], 'Failed to create multicast task')
+            && ('current' === $generation || '0,0,0' === $written()));
+        $clear();
+    }
+} finally {
+    $db->exec('DROP TRIGGER mc_form_short');
+}
+
+// Which node sends the generation. The hosts are in a network scope with site
+// nodes 2 and 3. Generations 0, 30 and 31 are on nodes 1, 2 and 5.
+$db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (2, 'other')");
+foreach ([2 => 1, 3 => 1, 4 => 2, 5 => 2] as $nodeID => $groupID) {
+    nodeReportRigNode($db, $nodeID, $groupID, 4 === $nodeID, '192.0.2.' . $nodeID);
+}
+$db->exec('UPDATE nfsGroupMembers SET ngmMaxClients = 10');
+$db->exec("UPDATE hosts SET hostIP = '198.51.100.20'");
+$db->exec("INSERT INTO networkScopes (nsID, nsName, nsKind, nsNetwork, nsPrefix, nsRangeStart, nsRangeEnd, nsEnabled)
+    VALUES (1, 'site', 'relay', '198.51.100.0', 24, '198.51.100.10', '198.51.100.200', 1)");
+foreach ([30 => 2, 31 => 5] as $generation => $nodeID) {
+    $db->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings)
+        VALUES (10, $generation, $nodeID, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1}')");
+    $db->exec("INSERT INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)
+        VALUES (10, $generation, 'd1.partitions', 1, REPEAT('a', 64), NOW())");
+}
+$sender = static function () use ($db): string {
+    return implode(',', (array)$db->query('SELECT msNodeID, msNFSGroupID, COUNT(*) FROM multicastSessions
+        GROUP BY msNodeID, msNFSGroupID')->fetch(\PDO::FETCH_NUM));
+};
+$sends = static function (string $what, int $generation, string $expected) use ($forms, $checks, $told, $sender, $written, $taskCount, $clear): void {
+    foreach (['host form', 'group form'] as $name) {
+        $result = $forms[$name]('archive:' . $generation);
+        $got = $sender();
+        $checks->check("$name: $what; sender $got" . $told($result),
+            '' === $expected
+                ? 400 === $result['status'] && '0,0,0' === $written()
+                : 201 === $result['status'] && $expected === $got && '1,' . $taskCount[$name] . ',1' === $written());
+        $clear();
+    }
+};
+$db->exec('INSERT INTO networkScopeNodes (nsnScopeID, nsnNodeID) VALUES (1, 3)');
+$sends('one site node without the generation leaves it to the holder, the master', 0, '1,1,1');
+$sends('one site node without the generation leaves it to the holder, not the master', 30, '2,1,1');
+$db->exec('INSERT INTO networkScopeNodes (nsnScopeID, nsnNodeID) VALUES (1, 2)');
+$sends('two site nodes without the generation leave it to the master that holds it', 0, '1,1,1');
+$sends('the site node that holds the generation sends it', 30, '2,1,1');
+$sends('a holder in a group the image is not in is refused', 31, '');
+$db->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (10, 2, 0)');
+$sends('a holder in another group of the image sends it, in that group', 31, '5,2,1');
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 5");
+$sends('a disabled holder is refused', 31, '');
+
+// A group that a listener chose, such as a location's, need not hold the image.
+$db->exec('DELETE FROM imageGroupAssoc WHERE igaStorageGroupID = 2');
+$listener = new \stdClass();
+$listener->group = 2;
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'HOST_NEW_SETTINGS',
+    static function (array $args) use ($listener): void {
+        $args['StorageGroup'] = new \FOG\Items\StorageGroup($listener->group);
+    }
+);
+$type = Route::getItem('tasktype', 8);
+foreach ([1 => 'accepted', 0 => 'refused'] as $archived => $expected) {
+    try {
+        (new Host(101))->resolveStorageTarget(new \FOG\Items\Image(10), $type, true, null, (bool)$archived);
+        $got = 'accepted';
+    } catch (\Exception $error) {
+        $got = 'refused';
+    }
+    $checks->check(($archived ? 'an archived' : 'a Current') . " multicast from a chosen group without the image is $expected; got $got",
+        $expected === $got);
+}
+$listener->group = 0;
+
+// The route itself: the target is out of the caller's sites, the image is not.
+$db->exec("INSERT INTO sites (siteID, siteName) VALUES (11, 'Other site')");
+$db->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (110, 'mc-other-site', 10)");
+$db->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (110, '02:00:00:00:01:10', '1')");
+$db->exec("INSERT INTO `groups` (groupID, groupName) VALUES (6, 'mc-other-site')");
+$db->exec('INSERT INTO groupMembers (gmHostID, gmGroupID) VALUES (110, 6)');
+$db->exec('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (11, 110)');
+$db->exec('INSERT INTO siteGroupMembers (sgmSiteID, sgmGroupID) VALUES (11, 6)');
+FogTestHarness::setStatic('Authorization', '_permCache', [2 => ['host.task', 'group.task', 'image.task', 'task.create', 'tasktype.8']]);
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class {
+    public $username;
+    public $password;
+    public $host;
+
+    public function connect(): bool
+    {
+        return false;
+    }
+});
+foreach (['host' => 110, 'group' => 6] as $class => $id) {
+    \FOG\Router\RouteRequest::useBody((object)['taskTypeID' => 8, 'generation' => 0, 'imageID' => 10, 'wol' => false]);
+    $got = '';
+    try {
+        \FOG\Router\RouteTasking::task(new \FOG\Router\ReadScope(), $class, $id);
+    } catch (\FOG\Router\RouteProblem $error) {
+        $got = $error->getCode() . ' ' . $error->getMessage();
+    }
+    $checks->check("the task route refuses a $class outside the caller's sites itself; got '$got', " . $written(),
+        0 === strpos($got, '403') && '0,0,0' === $written());
+    $clear();
+}
 $checks->finish();

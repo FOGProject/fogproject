@@ -442,6 +442,9 @@ class MulticastSession extends FOGController
      *                            HostImagingRate::predictSeconds(); null,
      *                            the default (Retry incomplete hosts),
      *                            stores NULL.
+     * @param int|null $archiveGeneration The archived generation to send, or
+     *                            null for Current. $StorageNode must hold it,
+     *                            and the caller holds a transaction.
      *
      * @throws \Exception When the session cannot be saved.
      *
@@ -570,8 +573,12 @@ class MulticastSession extends FOGController
         // auto_increment_increment is above 1.
         $ids = (new TaskManager())
             ->insertBatch($batchFields, $batchTask)['ids'];
+        // Not a refusal: the server did not write what it was given.
         if (count($ids) !== count($batchTask)) {
-            throw new \Exception(_('Failed to create multicast task'));
+            throw new \RuntimeException(
+                _('Failed to create multicast task'),
+                HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+            );
         }
         $multicastsessionassocs = [];
         foreach ($batchTask as $index => $val) {
@@ -1006,20 +1013,32 @@ class MulticastSession extends FOGController
             || (int)$Node->get('storagegroupID') !== (int)$this->get('storagegroupID');
     }
     /**
-     * Resolve the site sender a scheduled client would reach through the
-     * native multicast scope and IP-family rules.
+     * The node that sends an archived generation, when it is not the master.
+     *
+     * Only a node that holds the generation can send it. A site node a
+     * scheduled client would reach through the native multicast scope and
+     * IP-family rules comes first. The master of the host's group is next, as
+     * for Current. Without either, the node that holds the generation sends
+     * it, in its own group, when that is one of the image's groups.
+     *
+     * @param Image       $image   The image.
+     * @param Host        $host    The host to serve.
+     * @param StorageNode $master  The master of the group the host resolves to.
+     * @param int         $family  The IP family: 0 Auto, 4 or 6.
+     * @param int[]       $holders The nodes that hold the generation.
      *
      * @return array|null [StorageGroup, StorageNode], or null for the master.
      */
-    public static function archiveSiteTarget(Image $image, Host $host, StorageNode $master, int $family): ?array
+    public static function archiveSiteTarget(Image $image, Host $host, StorageNode $master, int $family, array $holders): ?array
     {
         $masterID = (int)$master->get('id');
-        return BootMenuBase::scopeNode(
+        $site = BootMenuBase::scopeNode(
             $image,
             (string)$host->get('ip'),
             [],
-            static function (StorageGroup $group, StorageNode $node) use ($masterID, $family): bool {
-                if ((int)$node->get('id') === $masterID) {
+            static function (StorageGroup $group, StorageNode $node) use ($masterID, $family, $holders): bool {
+                $nodeID = (int)$node->get('id');
+                if ($nodeID === $masterID || !in_array($nodeID, $holders, true)) {
                     return false;
                 }
                 try {
@@ -1032,6 +1051,18 @@ class MulticastSession extends FOGController
             $host,
             true
         );
+        if ($site || in_array($masterID, $holders, true)) {
+            return $site;
+        }
+        $groups = array_map('intval', (array)$image->get('storagegroups'));
+        foreach ($holders as $nodeID) {
+            $node = new StorageNode($nodeID);
+            $group = new StorageGroup($node->get('storagegroupID'));
+            if (in_array((int)$group->get('id'), $groups, true) && $group->hasEnabledNode($nodeID)) {
+                return [$group, $node];
+            }
+        }
+        return null;
     }
 
     /** Returns the explicit generation, including zero, or null for Current. */
@@ -1076,7 +1107,10 @@ class MulticastSession extends FOGController
             // The snapshot has passed the native engine check. The image's
             // Current engine can have changed since that generation.
             if (!parent::save()) {
-                throw new \RuntimeException(_('Failed to create multicast task'));
+                throw new \RuntimeException(
+                    _('Failed to create multicast task'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
             }
             $archives->holdForDeployment(
                 $imageID,
@@ -1114,6 +1148,22 @@ class MulticastSession extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
+    }
+
+    /**
+     * The architecture name pinned with an archived session; empty is unknown.
+     *
+     * @throws DeployRefused When the source or the architecture is not readable.
+     *
+     * @return string
+     */
+    public function archivedArchName(): string
+    {
+        $settings = (new ImageArchiveManager())->deploymentSettings('session', (int)$this->get('id'));
+        if (null === $settings) {
+            throw new DeployRefused(_('Archived deployment source is unavailable'));
+        }
+        return ImageArchiveManager::settingsArchName($this->getImage(), $settings);
     }
 
     /**
@@ -1274,6 +1324,17 @@ class MulticastSession extends FOGController
      * @var int
      */
     const PORT_LOCK_BUSY = 503;
+    /**
+     * The status a web form answers when the port lock stayed busy, with the
+     * Retry-After header the API sends too. Nothing was created.
+     *
+     * @return int
+     */
+    public static function busyStatus(): int
+    {
+        header('Retry-After: 1');
+        return HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE;
+    }
     /**
      * Runs a callable under the multicast port lock.
      *

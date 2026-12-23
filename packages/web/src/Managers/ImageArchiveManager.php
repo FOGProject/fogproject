@@ -254,6 +254,14 @@ class ImageArchiveManager extends FOGManagerController
         }
         $row = $this->lockDeploymentArchive($imageID, $generation, $nodeID);
         $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
+        // A host can join a session later. Pin the architecture it was
+        // created with, so a change of the image does not decide that join.
+        if ('session' === $ownerType && array_key_exists('archID', $legacySettings)) {
+            $settings = json_encode(
+                json_decode((string)$settings, true, 512, JSON_THROW_ON_ERROR) + ['archID' => $legacySettings['archID']],
+                JSON_THROW_ON_ERROR
+            );
+        }
         $source = $db->prepare(
             'INSERT INTO `imageDeploySources` (`idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`)'
             . ' VALUES (?, ?, ?, ?, ?)'
@@ -413,6 +421,47 @@ class ImageArchiveManager extends FOGManagerController
         );
         $query->execute([$imageID]);
         return array_map('boolval', $query->fetchAll(\PDO::FETCH_KEY_PAIR));
+    }
+
+    /**
+     * The text of an archived generation in a form.
+     *
+     * @param int  $generation The generation.
+     * @param bool $recorded   Whether its capture settings are recorded, as
+     *                         deploymentChoices() returns it.
+     *
+     * @return string
+     */
+    public static function generationLabel(int $generation, bool $recorded): string
+    {
+        return sprintf(
+            $recorded
+                ? _('Archived generation %d')
+                : _('Archived generation %d (settings not recorded)'),
+            $generation
+        );
+    }
+
+    /**
+     * An archived generation as an option of a multicast form.
+     *
+     * Multicast needs the capture manifest, so a generation without one is
+     * disabled and says why.
+     *
+     * @param int      $generation The generation.
+     * @param bool     $recorded   Whether its capture settings are recorded.
+     * @param int|null $size       The bytes in its manifest, null for none.
+     * @param string[] $details    More text, between the label and the reason.
+     *
+     * @return array{label: string, disabled: bool}
+     */
+    public static function multicastOption(int $generation, bool $recorded, ?int $size, array $details = []): array
+    {
+        $parts = array_merge([self::generationLabel($generation, $recorded)], $details);
+        if (null === $size) {
+            $parts[] = _('Unavailable: multicast needs a capture manifest');
+        }
+        return ['label' => implode(' · ', array_filter($parts)), 'disabled' => null === $size];
     }
 
     /**

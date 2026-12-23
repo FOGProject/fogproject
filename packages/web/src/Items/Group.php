@@ -1251,13 +1251,17 @@ class Group extends FOGController
      * @param Image  $Image    The image.
      * @param object $TaskType The task type, as Route::getItem('tasktype')
      *                         returns it.
+     * @param int|null $generation The archived generation, or null for
+     *                         Current.
+     * @param int    $family   The IP family: 0 Auto, 4 or 6. Read for an
+     *                         archived generation only.
      *
      * @throws \Exception When a host's group is not valid, lacks the image or
      *                    has no master node.
      *
      * @return array One entry for each group, by group id: group
-     *               (StorageGroup), node (its master StorageNode) and
-     *               hostIDs.
+     *               (StorageGroup), node (its master StorageNode, or the
+     *               node that holds the archived generation) and hostIDs.
      */
     private function _multicastBuckets(array $hostIDs, $Image, $TaskType, ?int $generation = null, int $family = 0)
     {
@@ -1291,7 +1295,7 @@ class Group extends FOGController
             }
             if (null !== $generation) {
                 $host = new Host($hostID);
-                $site = MulticastSession::archiveSiteTarget($Image, $host, $target['node'], $family);
+                $site = MulticastSession::archiveSiteTarget($Image, $host, $target['node'], $family, $archiveNodes);
                 if ($site) {
                     $target = ['group' => $site[0], 'node' => $site[1]];
                 }
@@ -1837,6 +1841,9 @@ class Group extends FOGController
      *                                images (#2457). Stored '0' for every
      *                                other type. The caller checks the
      *                                tasktype.30 permission.
+     * @param int|null $archiveGeneration the archived generation a multicast
+     *                                sends, or null for Current. Any other
+     *                                task type refuses it.
      *
      * @throws \FOG\Exception\MulticastSplitRequired When the hosts span
      *                                storage groups and the split is not

@@ -2646,27 +2646,21 @@ class ImageManagement extends FOGPage
                 if (!array_key_exists($generation, $choices)) {
                     continue;
                 }
-                $label = $choices[$generation]
-                    ? sprintf(_('Archived generation %d'), $generation)
-                    : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
                 // The size of the files a client gets, from the manifest.
                 // iaBytes is only what the archive added to the chunk store.
                 // The status is the Generations tab's "Checked against".
                 $size = $sizes[$id][$generation] ?? null;
-                // Multicast needs the manifest, so an option without one is
-                // disabled and says why.
-                $catalog[$id]['archive:' . $generation] = [
-                    'label' => implode(' · ', array_filter([
-                        $label,
+                $catalog[$id]['archive:' . $generation] = ImageArchiveManager::multicastOption(
+                    $generation,
+                    $choices[$generation],
+                    $size,
+                    [
                         $archive['created'],
                         null === $size ? '' : self::formatByteSize($size),
                         $archive['label'],
-                        null === $size
-                            ? _('Unavailable: multicast needs a capture manifest')
-                            : _('Checked against: capture manifest'),
-                    ])),
-                    'disabled' => null === $size,
-                ];
+                        null === $size ? '' : _('Checked against: capture manifest'),
+                    ]
+                );
             }
         }
         $select = self::selectForm('archiveGeneration', ['current' => _('Current')], 'current', true);
@@ -3356,8 +3350,12 @@ class ImageManagement extends FOGPage
         $generation = HostManagement::archiveGenerationFor(self::requestParam('archiveGeneration', 'current'), false, true);
         if (null === $generation) {
             ImagingEngine::assertAllowed($Image, true);
-        } elseif (!$Image->get('isEnabled')) {
-            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+        } else {
+            // As the host and group forms do for an archived generation.
+            Authorization::requirePageObjectScope('image', $image);
+            if (!$Image->get('isEnabled')) {
+                throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+            }
         }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
@@ -3501,6 +3499,9 @@ class ImageManagement extends FOGPage
             $hook = 'IMAGE_MULTICAST_SESSION_SUCCESS';
         } catch (\Exception $e) {
             $code = ($serverFault ? 500 : 400);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'IMAGE_MULTICAST_SESSION_FAIL';
             $msg = json_encode(
                 [

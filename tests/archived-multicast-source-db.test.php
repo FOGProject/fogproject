@@ -219,7 +219,7 @@ $checks->check('the sender says nothing while the source is being prepared', '' 
 $db->exec("UPDATE imageDeploySources SET idsState = 'ready', idsRoot = '/elsewhere' WHERE idsOwnerID = $secondID");
 $said = $listed();
 $checks->check("the sender logs a refusal once; got '$said'",
-    1 === substr_count($said, "Session $secondID (second session): ")
+    1 === substr_count($said, "Session $secondID (second session) cannot start: ")
     && 1 === (int)$db->query("SELECT msState FROM multicastSessions WHERE msID = $secondID")->fetchColumn());
 $db->exec("UPDATE imageDeploySources SET idsState = 'failed' WHERE idsOwnerID = $secondID");
 $db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskImageID, taskStateID, taskTypeID, taskStateChangedTime, taskMulticastSessionID) VALUES
@@ -298,7 +298,10 @@ $db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/images'");
 $menu = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
 $checks->check('the hostless join asks the same rule and prints its answer',
     1 === substr_count($menu, "if (null !== \$archive && \$mc->skipsRendezvous()) {\n            \$mcastrdv = '';")
-    && false === strpos($menu, '"mcastrdv="') && 2 === substr_count($menu, '"mcastrdv=$mcastrdv"'));
+    && 2 === preg_match_all('/\'value\' => "mcastrdv=\$mcastrdv",\s+\'active\' => !empty\(\$mcastrdv\)/', $menu)
+    && 2 === substr_count($menu, 'mcastrdv=$'));
+$checks->check('the hostless join is judged by the architecture the session pinned',
+    1 === substr_count($menu, 'self::$Host->assertCanRunSession($mc);') && false === strpos($menu, 'assertCanRunGeneration('));
 
 // The recorded settings decide, not the Current ones: the image is WIM and
 // sends every partition, the generation is Partclone and sends partition 1.

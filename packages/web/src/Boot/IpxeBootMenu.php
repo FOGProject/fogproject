@@ -2981,11 +2981,7 @@ class IpxeBootMenu extends BootMenuBase
             try {
                 // A pending host has a row, so its architecture is known.
                 if (self::$Host->isValid()) {
-                    self::$Host->assertCanRunGeneration(
-                        $mc->getImage(),
-                        (int)$mc->archiveGeneration(),
-                        (int)$mc->get('nodeID')
-                    );
+                    self::$Host->assertCanRunSession($mc);
                 }
                 $archive = $mc->archivedSource();
             } catch (ArchivePreparing $error) {
@@ -3138,12 +3134,8 @@ class IpxeBootMenu extends BootMenuBase
         $imgType = $Image->getImageType()->get('type');
         $imgPartitionType = $Image->getPartitionType();
         if (null !== $archive) {
-            $settings = $archive['settings'];
-            $osid = (int)$settings['osID'] ?: '';
-            $osfamily = $osid ? (new \FOG\Items\OS($osid))->get('family') : '';
-            $imgFormat = (int)$settings['format'];
-            $imgType = (new \FOG\Items\ImageType((int)$settings['imageTypeID']))->get('type');
-            $imgPartitionType = (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type');
+            $values = self::imageValues($Image, $archive['settings'], self::getSetting('FOG_PIGZ_COMP'));
+            list($imgFormat, $imgType, $imgPartitionType, $osid, $osfamily) = $values;
         }
         $imgid = $Image->get('id');
         $chkdsk = self::chkdskFlag($chkdsk);
@@ -3271,17 +3263,17 @@ class IpxeBootMenu extends BootMenuBase
             $kargs
         ];
         if (null !== $archive) {
-            $compress = $archive['settings']['compress'];
-            $compress = is_numeric($compress) && $compress >= 0 ? $compress : (int)self::getSetting('FOG_PIGZ_COMP');
-            if ($imgFormat <= 4) {
-                $compress = min(9, $compress);
-            }
-            $kernelArgsArray = array_merge($kernelArgsArray, [
-                "ftp=$ftp", "storage=$storage", "storageip=$storageip",
-                "img=$img", "imgType=$imgType", "imgPartitionType=$imgPartitionType",
-                "imgid=$imgid", "imgFormat=$imgFormat", "osid=$osid", "osfamily=$osfamily",
-                "port=$port", "mcastrdv=$mcastrdv", "PIGZ_COMP=-$compress"
-            ]);
+            $kernelArgsArray = array_merge(
+                $kernelArgsArray,
+                self::archiveArgs($storage, $storageip, $img, (int)$imgid, $values),
+                [
+                    "port=$port",
+                    [
+                        'value' => "mcastrdv=$mcastrdv",
+                        'active' => !empty($mcastrdv)
+                    ]
+                ]
+            );
         }
         $this->_printTasking($kernelArgsArray);
     }

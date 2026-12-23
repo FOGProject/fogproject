@@ -24,6 +24,7 @@ use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
 use FOG\Items\HostDiskHealth;
+use FOG\Items\MulticastSession;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
 use FOG\Items\TaskLog;
@@ -4313,11 +4314,14 @@ class GroupManagement extends FOGPage
             $code = (
                 HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
                 HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault || $e instanceof \PDOException ?
+                    $serverFault || $e instanceof \PDOException || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
                     HTTPResponseCodes::HTTP_BAD_REQUEST
                 )
             );
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = json_encode(
                 [

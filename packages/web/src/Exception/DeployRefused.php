@@ -31,4 +31,25 @@ namespace FOG\Exception;
  */
 class DeployRefused extends \Exception
 {
+    /**
+     * Whether an archived deploy was refused, and did not fail.
+     *
+     * A multicast has refusals that are not this class: a full server, no
+     * free port, a choice the task type does not have. They are a plain
+     * exception or carry a 400. A busy port lock (503), a coded server fault
+     * and a database error are not refusals.
+     *
+     * @param \Throwable $error What the deploy threw.
+     *
+     * @return bool
+     */
+    public static function isRefusal(\Throwable $error): bool
+    {
+        // class-name consumer: compared with a built-in class.
+        return $error instanceof self
+            || 400 === $error->getCode()
+            || ('Exception' === get_class($error)
+            && $error->getCode() < 500
+            && false === strpos($error->getMessage(), 'SQLSTATE'));
+    }
 }

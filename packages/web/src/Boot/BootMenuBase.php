@@ -739,6 +739,10 @@ abstract class BootMenuBase extends FOGBase
      * @param Host|null     $Host   the booting host when known: the scope it
      *                              is pinned to wins over its address
      *                              (#2959)
+     * @param bool          $archivedMulticast true for an archived
+     *                              multicast: the Current copy on a node is
+     *                              not what it sends, so Require Verified
+     *                              does not filter the set
      *
      * @return array|null [StorageGroup, StorageNode], null when no scope
      *                    holds the address, its set is empty, or no group
@@ -1024,6 +1028,78 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * The values of an image that its kernel arguments are built from.
+     *
+     * A setting recorded with an archived generation wins over the image's.
+     *
+     * @param Image $Image    the image
+     * @param array $settings the settings recorded with an archived
+     *                        generation; empty for Current
+     * @param mixed $pigz     the FOG_PIGZ_COMP setting
+     *
+     * @return array imgFormat, imgType, imgPartitionType, osid, osfamily and
+     *               PIGZ_COMP, in that order
+     */
+    protected static function imageValues($Image, array $settings, $pigz): array
+    {
+        $imgFormat = (int)(array_key_exists('format', $settings) ? $settings['format'] : $Image->get('format'));
+        $imgType = isset($settings['imageTypeID'])
+            ? (new \FOG\Items\ImageType((int)$settings['imageTypeID']))->get('type')
+            : $Image->getImageType()->get('type');
+        $imgPartitionType = isset($settings['imagePartitionTypeID'])
+            ? (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type')
+            : $Image->getPartitionType();
+        // A recorded null is the generation's own unset OS: send an empty
+        // osid, as an image with no OS gets (fos#300), not the current OS.
+        if (array_key_exists('osID', $settings)) {
+            $osid = (int)$settings['osID'] ?: '';
+            $osfamily = $osid ? (new \FOG\Items\OS($osid))->get('family') : '';
+        } else {
+            $osid = (int)$Image->get('osID') ?: '';
+            $osfamily = $Image->getOSFamily();
+        }
+        $compress = array_key_exists('compress', $settings) ? $settings['compress'] : $Image->get('compress');
+        if (is_numeric($compress) && $compress > -1) {
+            $pigz = $compress;
+        }
+        if (in_array($imgFormat, [0, 1, 2, 3, 4], true) && $pigz > 9) {
+            $pigz = 9;
+        }
+        return [$imgFormat, $imgType, $imgPartitionType, $osid, $osfamily, $pigz];
+    }
+
+    /**
+     * The kernel arguments that name an archived source and its image.
+     *
+     * Printed last, so no task type, site or host argument changes them.
+     *
+     * @param string $storage   the storage= value
+     * @param string $storageip the node address
+     * @param string $img       the img= value
+     * @param int    $imgid     the image ID
+     * @param array  $values    what imageValues() returned
+     *
+     * @return string[]
+     */
+    protected static function archiveArgs(string $storage, string $storageip, string $img, int $imgid, array $values): array
+    {
+        list($imgFormat, $imgType, $imgPartitionType, $osid, $osfamily, $PIGZ_COMP) = $values;
+        return [
+            "ftp=$storageip",
+            "storage=$storage",
+            "storageip=$storageip",
+            "img=$img",
+            "imgid=$imgid",
+            "imgFormat=$imgFormat",
+            "imgType=$imgType",
+            "imgPartitionType=$imgPartitionType",
+            "osid=$osid",
+            "osfamily=$osfamily",
+            "PIGZ_COMP=-$PIGZ_COMP",
+        ];
+    }
+
+    /**
      * Compute the task variables of a tasked host's kernel line.
      *
      * getTasking() chooses the storage node and group, runs the hooks and
@@ -1164,59 +1240,24 @@ abstract class BootMenuBase extends FOGBase
                 $img = escapeshellcmd(
                     $archive['path'] ?? $Image->get('path')
                 );
-                $imgFormat = (int)$Image
-                    ->get('format');
-                $imgType = $Image
-                    ->getImageType()
-                    ->get('type');
-                $imgPartitionType = $Image
-                    ->getPartitionType();
                 $imgid = $Image
                     ->get('id');
-                $image_PIGZ = $Image->get('compress');
-                if (null !== $archive) {
-                    $settings = $archive['settings'];
-                    if (isset($settings['imageTypeID'])) {
-                        $imgType = (new \FOG\Items\ImageType((int)$settings['imageTypeID']))->get('type');
-                    }
-                    if (isset($settings['imagePartitionTypeID'])) {
-                        $imgPartitionType = (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type');
-                    }
-                    // A recorded null is the generation's own unset OS: send
-                    // an empty osid, as an image with no OS gets (fos#300),
-                    // not the current OS.
-                    if (array_key_exists('osID', $settings)) {
-                        $osid = (int)$settings['osID'] ?: '';
-                        $osfamily = $osid ? (new \FOG\Items\OS($osid))->get('family') : '';
-                    }
-                    $imgFormat = array_key_exists('format', $settings) ? (int)$settings['format'] : $imgFormat;
-                    $image_PIGZ = array_key_exists('compress', $settings) ? $settings['compress'] : $image_PIGZ;
-                }
-                if (is_numeric($image_PIGZ) && $image_PIGZ > -1) {
-                    $PIGZ_COMP = $image_PIGZ;
-                }
-                if (in_array($imgFormat, ['', null, 0, 1, 2, 3, 4])) {
-                    if ($PIGZ_COMP > 9) {
-                        $PIGZ_COMP = 9;
-                    }
-                }
+                $values = self::imageValues($Image, $archive['settings'] ?? [], $globalPIGZ);
+                list(
+                    $imgFormat,
+                    $imgType,
+                    $imgPartitionType,
+                    $osid,
+                    $osfamily,
+                    $PIGZ_COMP
+                ) = $values;
                 if (null !== $archive) {
                     // Keep the verified source's arguments after any task
                     // type, site or host overrides.
-                    $archiveArgs = [
-                        "ftp=$ftp",
-                        "storage=$storage",
-                        "storageip=$storageip",
-                        "img=$img",
-                        "imgid=$imgid",
-                        "imgFormat=$imgFormat",
-                        "imgType=$imgType",
-                        "imgPartitionType=$imgPartitionType",
-                        "osid=$osid",
-                        "osfamily=$osfamily",
-                        "PIGZ_COMP=-$PIGZ_COMP",
-                        'taskinfo=1',
-                    ];
+                    $archiveArgs = array_merge(
+                        self::archiveArgs($storage, $storageip, $img, (int)$imgid, $values),
+                        ['taskinfo=1']
+                    );
                 }
                 // The DISM /Compress level, for the WinPE script only
                 // (#3384). FOS never gets it: its kernel line is unchanged.

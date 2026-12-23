@@ -134,20 +134,15 @@ final class RouteTasking extends FOGBase
                 );
             }
             if ($class instanceof Group) {
-                // The generation is one image's, so the image is fixed here
-                // and checked below: the one the body names, else the lowest
-                // of the members, as for Current.
-                $memberIDs = $class->targetHostIDs();
+                // The generation is one image's, and the members can have
+                // several, so the body names the image.
                 $generationImageID = (int)($task->imageID ?? 0);
-                if ($generationImageID < 1 && count($memberIDs) > 0) {
-                    $generationImageID = (int)self::minId(Route::getIds('host', ['id' => $memberIDs], 'imageID'));
-                }
-                // No image leaves nothing to check. The group must not pick
-                // one later, so it is refused here.
                 if ($generationImageID < 1) {
-                    throw RouteProblem::message(_('Image is not valid'), HTTPResponseCodes::HTTP_BAD_REQUEST);
+                    throw RouteProblem::message(
+                        _('A group deploy of an archived generation must name the image'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
                 }
-                $task->imageID = $generationImageID;
             } else {
                 $generationImageID = (int)$class->get('imageID');
             }
@@ -298,13 +293,8 @@ final class RouteTasking extends FOGBase
             );
         } catch (\Exception $e) {
             // An archived refusal is a 400. Host::createImagePackage() gives
-            // its own that code. A group throws a DeployRefused with no code,
-            // or a plain exception for a full server or a busy member.
-            // class-name consumer: compared with a built-in class.
-            if (null !== $generation
-                && ($e instanceof DeployRefused
-                || ($class instanceof Group && 'Exception' === get_class($e) && 0 === $e->getCode()))
-            ) {
+            // its own that code; a group's can have none.
+            if (null !== $generation && DeployRefused::isRefusal($e)) {
                 throw RouteProblem::caught(
                     $e->getCode() > 0
                         ? $e
@@ -584,24 +574,13 @@ final class RouteTasking extends FOGBase
             return;
         }
         try {
-            $target = $Host->resolveStorageTarget($Host->getImage(), $TaskType, true);
+            $sessions = $Host->sessionsByName($TaskType, (string)($task->taskName ?? ''));
         } catch (\Exception $e) {
-            // createImagePackage() refuses it for the same reason, and joins
-            // nothing.
+            // createImagePackage() reads the same list. It refuses for the
+            // same reason, and joins nothing.
             return;
         }
-        $sessions = Route::getList(
-            'multicastsession',
-            [
-                'name' => $task->taskName ?? '',
-                'stateID' => self::fastmerge(
-                    self::getQueuedStates(),
-                    (array)self::getProgressState()
-                ),
-                'storagegroupID' => $target['node']->get('storagegroupID')
-            ]
-        );
-        foreach (array_filter($sessions) as $session) {
+        foreach ($sessions as $session) {
             RouteEntityWrite::_assertSessionInScope((int)$session->id);
         }
     }

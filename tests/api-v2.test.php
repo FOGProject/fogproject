@@ -865,6 +865,8 @@ $t->check('ne on a boolean', 200 === $call('GET', '/hosts?filter[pending][ne]=tr
 
 // A value set refuses what is not in it, on each write.
 $doc = $call('GET', '/openapi')['json'];
+$t->check('the group task request says that a generation needs the image',
+    1 === substr_count((string)json_encode($doc), '`imageId` must name that image.'));
 $schemas = $doc['components']['schemas'];
 $component = static function (array $holder) {
     return (string)substr((string)($holder['$ref'] ?? $holder['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
@@ -1022,7 +1024,7 @@ $mcRoutes = [
 $tasker8 = ['SNAP_PERMS' => 'host.view,host.task,group.view,group.task,image.view,image.task,task.view,task.create,tasktype.8'];
 foreach ($mcRoutes as $label => list($created, $typeKey, $imageKey, $start)) {
     foreach (['host/981' => 1, 'group/983' => 2] as $target => $count) {
-        $request = [$typeKey => 8, 'generation' => 0, 'wol' => false];
+        $request = [$typeKey => 8, 'generation' => 0, 'wol' => false] + (2 === $count ? [$imageKey => 1] : []);
         $r = $start($target, $request);
         $t->check("$label $target: an archived multicast starts, got " . $r['status'] . ' ' . $r['body'] . json_encode($mcRows()),
             $created === $r['status'] && [$count, 1, 1] === $mcRows()
@@ -1051,7 +1053,9 @@ foreach ($mcRoutes as $label => list($created, $typeKey, $imageKey, $start)) {
         foreach (['image:1', str_replace('/', ':', $target)] as $hidden) {
             $r = $start($target, $request, $tasker8 + ['SNAP_HIDE' => $hidden]);
             $t->check("$label $target: a caller who may not see $hidden is refused, got " . $r['status'] . ' ' . $r['body'],
-                in_array($r['status'], [403, 404], true) && [0, 0, 0] === $mcRows());
+                // The v2 body check answers 422 for an image it does not show.
+                in_array($r['status'], 'image:1' === $hidden && isset($request[$imageKey]) && 'v2' === $label ? [422] : [403, 404], true)
+                && [0, 0, 0] === $mcRows());
         }
         $r = $start($target, [$typeKey => 8, 'wol' => false]);
         $t->check("$label $target: Current is still judged by its own engine, got " . $r['status'] . ' ' . $r['body'],
@@ -1061,16 +1065,45 @@ foreach ($mcRoutes as $label => list($created, $typeKey, $imageKey, $start)) {
     $r = $start('group/983', [$typeKey => 8, 'generation' => 0, 'wol' => false, $imageKey => 950]);
     $t->check("$label: the generation is looked up on the image the body names, got " . $r['status'] . ' ' . $r['body'],
         400 === $r['status'] && [0, 0, 0] === $mcRows());
-    // The host whose image would be the lowest is busy: no other image is
-    // picked behind the check.
-    $pdo->exec('UPDATE hosts SET hostImage = NULL WHERE hostID = 981');
+    // The body must name it. The busy member has the image of generation 0,
+    // and the member that gets the task has another one: a guess from the
+    // members would write the wrong image to its disk.
+    $pdo->exec('UPDATE hosts SET hostImage = 950 WHERE hostID = 982');
     $pdo->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskTypeID, taskStateID) VALUES (984, 'busy', 981, 1, 1)");
     $r = $start('group/983', [$typeKey => 8, 'generation' => 0, 'wol' => false]);
-    $t->check("$label: a group whose lowest image is none is refused, got " . $r['status'] . ' ' . $r['body'],
-        400 === $r['status'] && [1, 0, 0] === $mcRows());
-    $pdo->exec('DELETE FROM tasks WHERE taskID = 984');
-    $pdo->exec('UPDATE hosts SET hostImage = 1 WHERE hostID = 981');
+    $t->check("$label: a group generation with no image is refused and makes no task, got " . $r['status'] . ' ' . $r['body'],
+        400 === $r['status'] && false !== strpos($r['body'], 'must name the image') && [1, 0, 0] === $mcRows());
+    $mcClear();
+    $pdo->exec('UPDATE hosts SET hostImage = 1 WHERE hostID = 982');
 }
+// Another site's archived session, joined by name. The Current image cannot
+// be multicast (WIM), or has no verified copy under Require Verified: neither
+// may skip the scope check.
+$pdo->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (985, 'mc-api-other', 1)");
+$pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (985, '00:11:22:33:55:05', '1')");
+$r = $call('POST', '/hosts/985/tasks', ['taskTypeId' => 8, 'taskName' => 'other site', 'generation' => 0, 'wol' => false]);
+$otherSession = (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 985');
+$t->check('another site starts an archived session, got ' . $r['status'] . ' ' . $r['body'], 201 === $r['status'] && $otherSession > 0);
+foreach (['Current is WIM' => ['wim', 'off'], 'Require Verified is on' => ['partclone', 'require']] as $what => list($engine, $policy)) {
+    $pdo->exec("UPDATE images SET imageEngine = '$engine' WHERE imageID = 1");
+    $pdo->exec("DELETE FROM globalSettings WHERE settingKey = 'IMAGEVERIFYDEPLOYPOLICY'");
+    $pdo->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('IMAGEVERIFYDEPLOYPOLICY', '$policy')");
+    // The server adds the host and the time to the name it was given.
+    $joinOther = ['taskTypeId' => 8, 'sessionJoin' => true, 'wol' => false,
+        'taskName' => (string)$one("SELECT msName FROM multicastSessions WHERE msID = $otherSession")];
+    $r = $call('POST', '/hosts/981/tasks', $joinOther, $tasker8);
+    $t->check("$what: a site user may not join another site's archived session by name, got " . $r['status'] . ' ' . $r['body'],
+        404 === $r['status'] && 0 === (int)$one('SELECT COUNT(*) FROM tasks WHERE taskHostID = 981'));
+    $r = $call('POST', '/hosts/981/tasks', $joinOther);
+    $t->check("$what: an administrator joins it by name, got " . $r['status'] . ' ' . $r['body'],
+        201 === $r['status'] && $otherSession === (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
+    $pdo->exec('DELETE FROM multicastSessionsAssoc WHERE tID IN (SELECT taskID FROM tasks WHERE taskHostID = 981)');
+    $pdo->exec('DELETE FROM tasks WHERE taskHostID = 981');
+}
+$pdo->exec("DELETE FROM globalSettings WHERE settingKey = 'IMAGEVERIFYDEPLOYPOLICY'");
+$pdo->exec('DELETE FROM multicastSessionsAssoc WHERE msID = ' . $otherSession);
+$pdo->exec('DELETE FROM tasks WHERE taskHostID = 985');
+$mcClear();
 $r = $call('POST', '/hosts/981/tasks', ['taskTypeId' => 8, 'taskName' => 'x', 'sessionJoin' => true, 'generation' => 0, 'wol' => false]);
 $t->check('a join by name takes no generation, got ' . $r['status'] . ' ' . $r['body'], 400 === $r['status'] && [0, 0, 0] === $mcRows());
 $pdo->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 1");

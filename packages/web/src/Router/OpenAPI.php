@@ -5448,7 +5448,8 @@ class OpenAPI extends FOGBase
                     'maximum' => 2147483647,
                     'description' => _('A host deploy, or a Multi-Cast task '
                         . 'of a host or a group. Select an archived '
-                        . 'generation of the image the task deploys. A '
+                        . 'generation of the image the task deploys. A group '
+                        . 'must name that image in `imageID`. A '
                         . 'multicast needs a capture manifest for it, and '
                         . 'always starts a new session. Omit for Current.')
                 ]

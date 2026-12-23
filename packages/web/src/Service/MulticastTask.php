@@ -254,20 +254,19 @@ class MulticastTask extends FOGService
                     // A normal wait: the next pass looks again.
                     continue;
                 } catch (DeployRefused $error) {
-                    $subject = sprintf(_('Session %d (%s)'), (int)$Task->id, $Task->name);
                     if (!(new ImageArchiveManager())->deploymentFailed('session', (int)$Task->id)) {
-                        self::_noteOnce($subject, $error->getMessage());
+                        self::_noteSession(_('Session %1$d (%2$s) cannot start: %3$s'), $Task, $error->getMessage());
                         continue;
                     }
                     // Nothing prepares a failed source again, so the session
                     // can never start. End it as a failed sender's session
                     // ends: its hosts, its port and its slot are released.
-                    self::_noteOnce(
-                        $subject,
-                        _('The archived generation could not be prepared; canceling the session')
+                    self::_noteSession(
+                        _('Session %1$d (%2$s): the archived generation could not be prepared; canceling the session'),
+                        $Task
                     );
                     if (!MulticastSessionWrites::cancel($session)) {
-                        self::_noteOnce($subject, _('could not be canceled'));
+                        self::_noteSession(_('Session %1$d (%2$s) could not be canceled'), $Task);
                     }
                     continue;
                 }
@@ -334,8 +333,7 @@ class MulticastTask extends FOGService
                 $family
             );
             if (null !== $archive) {
-                $sender->_archiveFormat = (int)($archive['settings']['format'] ?? 0);
-                $sender->_archivePartition = self::_recordedPartition($archive['settings']);
+                $sender->_applyArchive($archive['settings']);
             }
             $NewTasks[] = $sender;
         }
@@ -864,6 +862,20 @@ class MulticastTask extends FOGService
             : null;
     }
     /**
+     * Sends what an archived generation recorded, not the image's Current.
+     *
+     * @param array $settings The capture settings of the generation.
+     *
+     * @return void
+     */
+    private function _applyArchive(array $settings): void
+    {
+        $this->_archiveFormat = (int)($settings['format'] ?? 0);
+        $this->_archivePartition = self::_recordedPartition($settings);
+        $this->_intImageType = (int)($settings['imageTypeID'] ?? $this->_intImageType);
+        $this->_intOSID = (int)($settings['osID'] ?? 0);
+    }
+    /**
      * Returns the partition id to be cloned, 0 for all
      *
      * @return int
@@ -1022,6 +1034,26 @@ class MulticastTask extends FOGService
         }
         $noted[$key] = true;
         self::outall(sprintf(' | %s: %s', $message, $value));
+    }
+    /**
+     * Logs a message about one session, once.
+     *
+     * @param string $format  The whole translated phrase. %1$d is the session
+     *                        ID and %2$s its name.
+     * @param object $session The session row.
+     * @param string $detail  The %3$s of the phrase, when it has one.
+     *
+     * @return void
+     */
+    private static function _noteSession(string $format, $session, string $detail = ''): void
+    {
+        static $noted = [];
+        $text = sprintf($format, (int)$session->id, $session->name, $detail);
+        if (isset($noted[$text])) {
+            return;
+        }
+        $noted[$text] = true;
+        self::outall(' | ' . $text);
     }
     /**
      * Drops a multicast address of the other IP family than the session.
@@ -1645,10 +1677,7 @@ class MulticastTask extends FOGService
             } catch (DeployRefused $error) {
                 return false;
             }
-            $this->_archiveFormat = (int)($archive['settings']['format'] ?? 0);
-            $this->_archivePartition = self::_recordedPartition($archive['settings']);
-            $this->_intImageType = (int)$archive['settings']['imageTypeID'];
-            $this->_intOSID = (int)$archive['settings']['osID'];
+            $this->_applyArchive($archive['settings']);
         } elseif ('' !== ImagingEngine::refusal($this->_MultiSess->getImage(), true)) {
             return false;
         }
