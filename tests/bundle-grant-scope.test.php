@@ -141,7 +141,7 @@ function installResponder($db, array &$world, array &$calls)
     // rows, in table order, to the table those columns belong to.
     $db->pdo->rowCount = 50;
     $db->pdo->rowFactory = function ($columns, $n) use (&$world) {
-        if ($n > (int)($world['rowLimit'] ?? 50)) {
+        if ($n > 50) {
             return null;
         }
         // selectedColumns() leaves the last name's closing quote and the
@@ -1056,8 +1056,7 @@ list($line, $writes) = restCall(
     'bundleitem',
     0,
     'PUT',
-    ['ids' => [1, 2], 'itemID' => 9],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'itemID' => 9]
 );
 $t->check(
     'PUT bundleitem/join refused on the second row: neither is saved',
@@ -1069,8 +1068,7 @@ list($line, $writes) = restCall(
     'bundleitem',
     0,
     'PUT',
-    ['ids' => [1, 2], 'sequence' => 5],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'sequence' => 5]
 );
 $t->check(
     'PUT bundleitem/join of a sequence on a mixed bundle: refused, neither saved',
@@ -1083,7 +1081,7 @@ list($line, $writes) = restCall(
     0,
     'PUT',
     ['ids' => [1, 2], 'sequence' => 5],
-    ['rowLimit' => 2, 'members' => [1, 2, 3, 4]]
+    ['members' => [1, 2, 3, 4]]
 );
 $t->check(
     'PUT bundleitem/join of a sequence with every grantor in scope saves both (control)',
@@ -1156,8 +1154,7 @@ list($line, $writes) = restCall(
     'groupbundleassociation',
     0,
     'PUT',
-    ['ids' => [1, 2], 'bundleID' => 11],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'bundleID' => 11]
 );
 $t->check(
     'PUT groupbundleassociation/join refused on the second row: none saved',
@@ -1169,8 +1166,7 @@ list($line, $writes) = restCall(
     'groupbundleassociation',
     0,
     'PUT',
-    ['ids' => [1, 2], 'sequence' => 7],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'sequence' => 7]
 );
 $t->check(
     'PUT groupbundleassociation/join of a sequence saves both (control)',
@@ -1301,8 +1297,7 @@ list($line, $writes) = restCall(
     'bundleitem',
     0,
     'PUT',
-    ['ids' => [1, 2], 'itemID' => '5.6'],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'itemID' => '5.6']
 );
 $t->check(
     'PUT bundleitem/join itemID "5.6" for a bounded caller: 400, none saved',
@@ -1342,8 +1337,7 @@ list($line, $writes) = restCall(
     'groupbundleassociation',
     0,
     'PUT',
-    ['ids' => [1, 2], 'bundleID' => '2.5'],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'bundleID' => '2.5']
 );
 $t->check(
     'PUT groupbundleassociation/join bundleID "2.5" for a bounded caller: 400',
@@ -1424,7 +1418,7 @@ list($line, $writes) = restCall(
     0,
     'PUT',
     ['ids' => [1, 2], 'bundleID' => 11],
-    ['rowLimit' => 2] + $assocWorld
+    $assocWorld
 );
 $t->check(
     'PUT bundleassociation/join on an out-of-site host row: 404, none saved',
@@ -1658,8 +1652,7 @@ list($line, $writes) = restCall(
     'groupbundleassociation',
     0,
     'PUT',
-    ['ids' => [1, 2], 'groupID' => 3],
-    ['rowLimit' => 2]
+    ['ids' => [1, 2], 'groupID' => 3]
 );
 $t->check(
     'PUT groupbundleassociation/join re-pointing groupID off a mixed group: none saved',
