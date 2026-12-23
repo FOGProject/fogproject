@@ -59,7 +59,7 @@ The scheduler reuses the ADR 0044 idle deadline for reservations without a task.
 
 The two unregistered menu entries default to off. Both queue native task type 29 and bind its existing ADR 0044 boot proof to the reserved MAC and serving site. Inventory scans installed versions. Availability adds a checked-in, metadata-only POST to the native firmware cache and uses FOS's existing verification and offer reporting. The two operations grant no CAB access. Serving peers and the native registered-host firmware path retain their existing authorization.
 
-Use the FOS companion build before enabling the entries. Existing FOS images omit the maintenance boot proof on their Inventory check-in. The administrator's Temporary Firmware Maintenance view shows the read-only report and releases idle or ended reservations. Live tasks use native cancellation before release. [FOS companion source](https://github.com/placix/fos/commit/dff00538e8fd831cc610059cbceb67a18fdbced7)
+Use the FOS companion build before enabling the entries. Existing FOS images omit the maintenance boot proof on their Inventory check-in. The administrator's Temporary Firmware Maintenance view shows the read-only report and releases idle or ended reservations. Live tasks use native cancellation before release. A queued task that never checks in ends as No Report after 24 hours. The scheduler then removes the ended host and releases its MAC: at once when there is no report to read, and 24 hours after the task ended when it completed or stored a report. Started tasks stay untouched until T11. [FOS companion source](https://github.com/placix/fos/commit/dff00538e8fd831cc610059cbceb67a18fdbced7)
 
 ### T06a upstream baseline
 

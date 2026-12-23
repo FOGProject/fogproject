@@ -2,6 +2,8 @@
 /**
  * Temporary maintenance host reservations and isolation (#3146).
  *
+ * FOG_TEST_SERIAL: races a MAC write with a reservation held open for one second; CPU load can spread the two apart.
+ *
  * PHP version 7.4+
  */
 
@@ -11,6 +13,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require __DIR__ . '/lib/named-schema-db.php';
+use FOG\Audit\FleetStats;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Db\DatabaseManager;
@@ -21,17 +24,21 @@ use FOG\Items\MACAddressAssociation;
 use FOG\Items\PowerManagement;
 use FOG\Items\PrinterAssociation;
 use FOG\Items\SoftwareAssociation;
+use FOG\Items\Task;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Managers\HostAutoLogoutManager;
+use FOG\Managers\MACAddressAssociationManager;
+use FOG\Managers\TaskManager;
 use FOG\Net\FirmwareCache;
+use FOG\Reports\Printer_Deployment;
 use FOG\Router\Route;
 use FOG\TaskHandling\BootToken;
 use FOG\TaskHandling\MaintenanceInventory;
 
 FogTestHarness::boot('maintenance-host-db');
-if (($argv[1] ?? '') === '--reserve') {
+if (in_array($argv[1] ?? '', ['--reserve', '--start'], true)) {
     $dsn = preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN'));
     $connection = new \PDO(
         $dsn,
@@ -43,8 +50,13 @@ if (($argv[1] ?? '') === '--reserve') {
     FogTestHarness::setStatic(PDODB::class, '_link', $connection);
     FogTestHarness::setStatic(FOGBase::class, 'DB', new PDODB());
     $tech = new User(10);
-    echo "ready\n";
+    echo 'ready' . ('--start' === $argv[1] ? ' ' . $connection->query('SELECT CONNECTION_ID()')->fetchColumn() : '') . "\n";
     fgets(STDIN);
+    if ('--start' === $argv[1]) {
+        MaintenanceInventory::start($tech, [$argv[3]], 'availability');
+        echo "started\n";
+        FogTestHarness::verdict();
+    }
     try {
         Host::reserveMaintenance($tech, ['02:00:00:00:00:05']);
         echo "reserved\n";
@@ -339,4 +351,153 @@ $t->check('completed boot proof can acknowledge a lost checkout only',
 $t->check('administrator releases the ended reservation and the audit remains',
     Host::releaseMaintenance($admin, (int)$host->get('id')) && !Host::hasReservedMacs([$mac])
     && 1 === (int)$pdo->query("SELECT count(*) FROM auditLog WHERE alType = 'firmware.maintenance.released' AND alSubjectID = 20")->fetchColumn());
+$pdo->exec('DELETE FROM tasks');
+
+// The boot line is built before the commit: a fault there leaves nothing.
+$mac = '02:00:00:00:00:10';
+$start = static function (string $mac, ?callable $prepare = null) use ($tech): array {
+    return MaintenanceInventory::start($tech, [$mac], 'availability', [], $prepare);
+};
+$seen = 0;
+try {
+    $start($mac, static function (Host $host, Task $task) use (&$seen): void {
+        $seen = (int)$host->get('id') * (int)$task->get('id');
+        throw new \Error('fixture');
+    });
+} catch (\Error $e) {
+    // The menu turns it into its message.
+}
+$t->check('a fault while the boot line is built leaves no host, MAC or task', $seen > 0
+    && !Host::hasReservedMacs([$mac]) && 0 === (int)$pdo->query('SELECT count(*) FROM tasks')->fetchColumn());
+
+/*
+ * A regular write of an additional MAC against a reservation that is not
+ * committed yet. The writer cannot see it, so its own check passes. A trigger
+ * holds the reservation open. The writer must then be refused: an upsert took
+ * the MAC, and with it the task, from the temporary host.
+ */
+$pdo->exec('CREATE TRIGGER slowTask AFTER INSERT ON tasks FOR EACH ROW DO SLEEP(1)');
+$writers = [
+    'addMAC' => static function (string $mac): void {
+        (new Host(1))->addMAC([$mac]);
+    },
+    'addPendMAC' => static function (string $mac): void {
+        (new Host(1))->addPendMAC($mac);
+    },
+    'insertBatch' => static function (string $mac): void {
+        (new MACAddressAssociationManager())->insertBatch(['hostID', 'mac'], [[1, '02:00:00:00:00:1f'], [1, $mac]]);
+    },
+    'a saved MACAddressAssociation' => static function (string $mac): void {
+        (new MACAddressAssociation())->set('hostID', 1)->set('mac', $mac)->save();
+    },
+];
+$at = 0x20;
+foreach ($writers as $label => $write) {
+    $mac = sprintf('02:00:00:00:00:%02x', $at++);
+    $process = proc_open(
+        [PHP_BINARY, __FILE__, '--start', DATABASE_NAME, $mac],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => STDERR],
+        $pipes
+    );
+    if (!is_resource($process) || 1 !== sscanf((string)fgets($pipes[1]), 'ready %d', $connection)) {
+        throw new \RuntimeException('Maintenance start worker failed to start.');
+    }
+    fwrite($pipes[0], "start\n");
+    fclose($pipes[0]);
+    $open = false;
+    for ($until = microtime(true) + 10; !$open && microtime(true) < $until; usleep(20000)) {
+        $open = 'User sleep' === $pdo->query(
+            "SELECT STATE FROM information_schema.PROCESSLIST WHERE ID = $connection"
+        )->fetchColumn();
+    }
+    $conflict = $refused(static function () use ($write, $mac): void {
+        $write($mac);
+    }, 409);
+    $started = trim((string)stream_get_contents($pipes[1]));
+    fclose($pipes[1]);
+    proc_close($process);
+    $owner = $pdo->query("SELECT hostMaintenanceOnly FROM hosts JOIN hostMAC ON hmHostID = hostID WHERE hmMAC = '$mac'")->fetchColumn();
+    $t->check("$label cannot take a MAC from an open reservation: " . json_encode([$open, $conflict, $started, $owner]),
+        $open && $conflict && 'started' === $started && 1 === (int)$owner);
+}
+$t->check('a refused batch stores none of its MACs', 0 === (int)$pdo->query(
+    "SELECT count(*) FROM hostMAC WHERE hmMAC = '02:00:00:00:00:1f'"
+)->fetchColumn());
+$pdo->exec('DROP TRIGGER slowTask');
+$t->check('additional MACs of a regular host are still stored', (new Host(1))->addMAC(['02:00:00:00:00:1f']) instanceof Host
+    && 1 === (int)$pdo->query("SELECT hmHostID FROM hostMAC WHERE hmMAC = '02:00:00:00:00:1f'")->fetchColumn());
+$pdo->exec('DELETE FROM hostMAC WHERE hmHostID IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)');
+$pdo->exec('DELETE FROM hosts WHERE hostMaintenanceOnly = 1');
+$pdo->exec('DELETE FROM tasks');
+
+/*
+ * The end. Each host has one task: [state, checked in, started or ended this
+ * many hours ago, has a report, is kept]. FOG runs the two sweeps in this order.
+ */
+$pdo->exec("INSERT INTO taskStates (tsID, tsName, tsDescription, tsOrder, tsIcon) VALUES (7, 'No Report', '', 7, 'x')");
+$cases = [
+    'a queued task that is 23 hours old' => [1, false, 23, false, true],
+    'a queued task that never started for 25 hours' => [1, false, 25, false, false],
+    'a queued task that checked in once, 25 hours old' => [1, true, 25, false, true],
+    'a running task that is 25 hours old' => [3, true, 25, false, true],
+    'a completed task for the first 24 hours' => [4, true, 23, true, true],
+    'a completed task after 24 hours' => [4, true, 25, true, false],
+    'a canceled task with no report' => [5, false, 0, false, false],
+    'a failed task with no report' => [6, true, 0, false, false],
+    'a failed task with a report, for the first 24 hours' => [6, true, 23, true, true],
+    'a failed task with a report, after 24 hours' => [6, true, 25, true, false],
+];
+$hosts = [];
+$at = 0x30;
+$webhooks = (int)$pdo->query("SELECT count(*) FROM webhookEvents WHERE wevWireName LIKE 'host.%'")->fetchColumn();
+foreach ($cases as $label => $case) {
+    [$state, $checkedIn, $hours, $report] = $case;
+    [$host, $task] = $start(sprintf('02:00:00:00:00:%02x', $at++));
+    $hosts[$label] = (int)$host->get('id');
+    $when = FOGBase::niceDate("-$hours hours")->format('Y-m-d H:i:s');
+    $pdo->prepare('UPDATE tasks SET taskStateID = ?, taskCheckIn = ?, taskCreateTime = ?, taskStateChangedTime = ? WHERE taskID = ?')
+        ->execute([$state, $checkedIn ? $when : null, $when, $state > 3 ? $when : null, (int)$task->get('id')]);
+    if ($report) {
+        $pdo->prepare("INSERT INTO hostFirmware (hfHostID, hfDeviceID, hfName) VALUES (?, ?, 'Device')")
+            ->execute([$hosts[$label], str_repeat('b', 40)]);
+    }
+}
+$t->check('a temporary host sends no host webhook', $webhooks === (int)$pdo->query(
+    "SELECT count(*) FROM webhookEvents WHERE wevWireName LIKE 'host.%'"
+)->fetchColumn());
+
+// The hosts are in no report either.
+$window = [new \DateTime('-2 days'), new \DateTime('+1 day')];
+$pdo->exec("UPDATE hosts SET hostPrinterLevel = '1'");
+$report = (new \ReflectionClass(Printer_Deployment::class))->newInstanceWithoutConstructor();
+$printerRows = new \ReflectionMethod($report, 'reportRows');
+if (PHP_VERSION_ID < 80100) {
+    $printerRows->setAccessible(true);
+}
+$printers = json_encode($printerRows->invoke($report));
+$t->check('the printer report holds the regular hosts only', false !== strpos($printers, 'registered')
+    && false === strpos($printers, 'fw-'));
+$names = array_column(FleetStats::hosts(...$window), 'hostName');
+sort($names);
+$t->check('the fleet report lists and counts the regular hosts only: ' . implode(',', $names), ['pending', 'registered'] === $names
+    && 2 === FleetStats::totals(...$window)['hosts']
+    && 2 === (int)array_sum(array_column(FleetStats::ageBuckets(...$window), 'count')));
+
+$ended = (new TaskManager())->reapSilentHostless();
+$t->check('only the task that never started ends', 1 === count($ended) && 7 === (int)$pdo->query(
+    'SELECT taskStateID FROM tasks WHERE taskHostID = ' . $hosts['a queued task that never started for 25 hours']
+)->fetchColumn());
+$t->check('its log row names the host', 1 === (int)$pdo->query(
+    "SELECT count(*) FROM taskLog WHERE logType = 'error' AND logHostID = "
+    . $hosts['a queued task that never started for 25 hours']
+)->fetchColumn());
+Host::reapIdleMaintenance();
+foreach ($cases as $label => $case) {
+    $id = $hosts[$label];
+    $kept = [
+        (int)$pdo->query("SELECT count(*) FROM hosts WHERE hostID = $id")->fetchColumn(),
+        (int)$pdo->query("SELECT count(*) FROM hostMAC WHERE hmHostID = $id")->fetchColumn(),
+    ];
+    $t->check($label . ($case[4] ? ' keeps' : ' releases') . ' the host and the MAC', $kept === ($case[4] ? [1, 1] : [0, 0]));
+}
 $t->finish();
