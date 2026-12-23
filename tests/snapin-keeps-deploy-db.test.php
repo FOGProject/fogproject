@@ -83,5 +83,23 @@ foreach (['/fog/host/1/task', '/fog/api/v1/host/1/task'] as $uri) {
         "$uri: two snapins on a free host are one All Snapins task, got $tasks, $snapins in $jobs ($seen)",
         '12:1' === $tasks && '6,7' === $snapins && 1 === $jobs
     );
+    // All Snapins on a host that has none is refused. The deploy stays, and
+    // the task that the refused call made for the snapins does not.
+    foreach (['a queued Deploy' => ['1:1', 1], 'no task' => ['', 0]] as $name => list($want, $type)) {
+        foreach (['tasks', 'snapinTasks', 'snapinJobs'] as $table) {
+            $pdo->exec("DELETE FROM `$table`");
+        }
+        if ($type) {
+            $pdo->exec(
+                "INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (1, 'first', 1, 1, $type)"
+            );
+        }
+        $r = wsafeRequest(__FILE__, $db, 'POST', $uri, json_encode(['taskTypeID' => 12, 'deploySnapins' => true]));
+        $open = implode(',', $pdo->query("SELECT CONCAT(`taskTypeID`, ':', `taskStateID`) FROM `tasks` WHERE `taskStateID` IN (1, 2, 3) ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN));
+        $t->check(
+            "$uri: refused All Snapins beside $name leaves '$want' open, got '$open' (" . $r['status'] . ' ' . substr($r['body'], 0, 160) . ')',
+            $r['status'] >= 400 && $want === $open
+        );
+    }
 }
 $t->finish();

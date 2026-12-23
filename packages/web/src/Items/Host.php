@@ -1548,7 +1548,11 @@ class Host extends FOGController
             }
         } catch (\Exception $e) {
             if ($error) {
-                $Task->cancel();
+                // Only the task that this call is for. Another task of the
+                // host, such as a waiting deploy, stays (#3524).
+                if (in_array((int)$Task->get('typeID'), TaskType::SNAPINTASKS, true)) {
+                    $Task->cancel();
+                }
                 throw $e;
             }
         }
