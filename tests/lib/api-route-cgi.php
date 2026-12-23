@@ -199,6 +199,15 @@ function apiRouteChild()
         // LoadGlobals builds this too; a storage node read asks it whether
         // the node answers (StorageNode::loadOnline()).
         FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
+    } else {
+        // The canned host fixture predates maintenance reservations. Keep
+        // its full field inventory for sort and filter validation.
+        $manifest = require dirname(__DIR__, 2) . '/packages/web/commons/schema-expected.php';
+        $fields = array_diff(
+            array_keys($manifest['tables']['hosts']['columns']),
+            ['hostMaintenanceOnly', 'hostMaintenanceSiteID']
+        );
+        FogTestHarness::setStatic('DatabaseManager', '_tableColumns', ['hosts' => array_map('strtolower', $fields)]);
     }
     $db->responder = $realDb ? null : function ($sql, $params) use ($userRow, $osRow, $withOsRow, $roleRow, $groupRow, $withRoleRow, $apiEnabled, $webroot) {
         if (false !== strpos($sql, 'globalSettings')) {

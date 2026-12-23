@@ -69,6 +69,7 @@ const WIDENED = [
     'web/src/Boot/IpxeBootMenu.php' => [12, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The five createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
     'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/BootToken.php' => [4, true, 'routed: bootToken (issue(): the task, its session association and the main server mints the token)'],
+    'web/src/TaskHandling/MaintenanceInventory.php' => [2, false, 'admission and reports require the main server through enabled() and requestTask()'],
     // Not routed, and the node's web server does not run them: the agent, FOS
     // and the web UI name the main server (web= and the agent address; the
     // node's kernel line points FOS at the main server, FosTlsPin).
