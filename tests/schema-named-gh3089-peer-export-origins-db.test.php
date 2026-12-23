@@ -93,8 +93,8 @@ $pdo->exec('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (1, 10), (
 $pdo->exec('INSERT INTO siteGroupMembers (sgmSiteID, sgmGroupID) VALUES (1, 22)');
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(1));
 $t->check('both confirmation routes have the bare anchors required by the dispatcher',
-    method_exists(FOG\Pages\HostManagement::class, 'confirmorigin')
-    && method_exists(FOG\Pages\GroupManagement::class, 'confirmorigin'));
+    in_array('confirmorigin', get_class_methods(FOG\Pages\HostManagement::class), true)
+    && in_array('confirmorigin', get_class_methods(FOG\Pages\GroupManagement::class), true));
 $t->check('the management write routes use the edit permissions of their own resource',
     'host.edit' === Authorization::resolvePagePermission('host', 'confirmorigin', true)
     && 'group.edit' === Authorization::resolvePagePermission('group', 'confirmorigin', true));
