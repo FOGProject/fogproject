@@ -2,8 +2,10 @@
 
 Storage Sync Overview provides a read-only view of background image work.
 Remote Image Synchronization builds on the stored remote-pull status introduced
-in #3074. Image Integrity Verification is the second operation and uses the
-verification state recorded for an image on a storage node.
+in #3074. Image Integrity Verification shows the state recorded for an image
+on a storage node. Chunk Index Generation shows index availability.
+[Image Archive and Image Restore](archive-restore-overview.md) show native
+archive generations and regular restore requests.
 
 The Background Operations tab provides operation, status, and text filters.
 Its snapshot refreshes every minute while the tab is active. Each provider
