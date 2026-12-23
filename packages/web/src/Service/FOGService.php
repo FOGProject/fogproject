@@ -1425,11 +1425,14 @@ abstract class FOGService extends FOGBase
         $nested = [];
         if ('Image' === $objType) {
             // With no folder name in its path, the folder of the image is the
-            // image store. Every other image would be a part of it.
-            if ('' === StorageNode::plainPath((string)$myFile)) {
+            // image store. Every other image would be a part of it. A path
+            // with .. can lead there too; only an old row can have one.
+            if ('' === StorageNode::plainPath((string)$myFile)
+                || in_array('..', explode('/', StorageNode::plainPath((string)$myFile)), true)
+            ) {
                 self::outall(
                     ' * ' . sprintf(
-                        _('%s: not replicated: its image path names no folder, so it is the whole image store. Nothing is deleted or copied. Change the image path to a folder name.'),
+                        _('%s: not replicated: its image path names no folder of its own in the image store. Nothing is deleted or copied. Change the image path to a folder name.'),
                         $shownName
                     )
                 );
@@ -2026,8 +2029,10 @@ abstract class FOGService extends FOGBase
                     // the same (#3443). An image that could not be read in
                     // full is not in sync, so it is not handed back either.
                     // Nor has it a file of another image (#3549).
-                    $shown = function ($entry) use ($path, $nested, &$nestedNames) {
-                        $folder = Image::insideFolder((string)substr($entry, strlen($path) + 1), $nested);
+                    $shown = function ($entry) use ($path, $objType, $nested, &$nestedNames) {
+                        $folder = 'Image' === $objType
+                            ? Image::insideFolder((string)substr($entry, strlen($path) + 1), $nested)
+                            : null;
                         if (null !== $folder) {
                             $nestedNames[$folder] = true;
                             return false;
@@ -2081,7 +2086,7 @@ abstract class FOGService extends FOGBase
                 }
                 // The files of another image on the target, and a kept copy,
                 // are not this image's to compare or delete (#3549).
-                if (!$isSyncItem) {
+                if ('Image' === $objType) {
                     $remotefilescheck = array_filter(
                         $remotefilescheck,
                         function ($entry) use ($remItem, $nested) {

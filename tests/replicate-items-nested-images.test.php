@@ -353,11 +353,11 @@ foreach (['no image is inside lab' => [], 'another image is inside lab' => [11 =
 // ---------------------------------------------------------------------------
 // An image at the store root: every other image would be a part of it.
 // ---------------------------------------------------------------------------
-foreach (['', '/', './', ' '] as $path) {
+foreach (['', '/', './', ' ', 'lab/..', '../images'] as $path) {
     $t->check(
         "the image path \"$path\" is the store itself: nothing is deleted or sent, and the log says why",
         [0, [], [], ''] === push($lab, ['gone.img' => 'x'], [11 => 'lab'], false, $path)
-            && 1 === logged('/lab: not replicated: its image path names no folder/')
+            && 1 === logged('/lab: not replicated: its image path names no folder of its own/')
     );
 }
 
