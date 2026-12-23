@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Boot\UbootTftpSync;
 use FOG\Router\Route;
 
 /**
@@ -53,9 +54,13 @@ class MulticastSessionManager extends FOGManagerController
             'taskID'
         );
         /**
-         * Set tasks to canceled as the main session was canceled.
+         * Set tasks to canceled as the main session was canceled. A session
+         * whose tasks could not be canceled stays open (#3409).
          */
-        (new TaskManager())->cancelTaskRows($taskIDs);
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
+            return;
+        }
         /*
          * Set our canceled state
          */
@@ -84,5 +89,6 @@ class MulticastSessionManager extends FOGManagerController
             'multicastsessionassociation',
             $findWhere
         );
+        UbootTftpSync::removeMany($fileHosts);
     }
 }

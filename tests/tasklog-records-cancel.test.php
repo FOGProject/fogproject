@@ -373,8 +373,8 @@ if (preg_match(
 $t->check(
     'cancelTaskRows() hands its tasks to _endTaskRows() as Canceled',
     1 === preg_match(
-        '#public function cancelTaskRows\(\$taskIDs\)\s*\{\s*\$this->_endTaskRows\(\s*'
-        . '\$taskIDs,\s*\(int\)self::getCancelledState\(\),\s*Outbox::TASK_CANCELED\s*\);\s*\}#',
+        '#public function cancelTaskRows\(\$taskIDs, &\$fileHosts = null\)\s*\{\s*return \$this->_endTaskRows\(\s*'
+        . '\$taskIDs,\s*\(int\)self::getCancelledState\(\),\s*Outbox::TASK_CANCELED,\s*\$fileHosts\s*\);\s*\}#',
         $manager
     )
 );
@@ -410,17 +410,28 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
         $idsVar = $m[1];
     }
     $idsAt = false;
-    if ('' !== $idsVar && preg_match(
-        '#\$rows = self::\$DB->query\(\s*'
-        . '.SELECT `taskID`, `taskHostID` FROM `tasks`.'
-        . '.{0,300}?`taskStateID` IN .{0,300}?'
-        . preg_quote($idsVar, '#')
-        . ' = self::positiveIntIds\(array_column\(\(array\)\$rows, .taskID.\)\);#s',
-        $rowsBody,
-        $m,
-        PREG_OFFSET_CAPTURE
-    )) {
-        $idsAt = $m[0][1];
+    // Read under a lock in the update's own transaction (#3409), so the rows
+    // that reach recordStates() are the ones this call moved.
+    if ('' !== $idsVar
+        && preg_match(
+            '#\$findLive = .SELECT `taskID`, `taskHostID` FROM `tasks`.'
+            . '.{0,300}?`taskStateID` IN #s',
+            $rowsBody
+        )
+        && preg_match(
+            '#' . preg_quote($idsVar, '#')
+            . ' = self::positiveIntIds\(array_column\(\$rows, .taskID.\)\);#',
+            $rowsBody
+        )
+        && preg_match(
+            '#self::\$DB->transaction\(.*?'
+            . '(\$rows = \(array\)self::\$DB->query\(\$findLive \. . FOR UPDATE.\))#s',
+            $rowsBody,
+            $m,
+            PREG_OFFSET_CAPTURE
+        )
+    ) {
+        $idsAt = $m[1][1];
     }
     $updateAt = strpos($rowsBody, '$this->update(');
 
@@ -449,8 +460,9 @@ if ($t->check('TaskManager::cancel() is found', '' !== $bulkBody)
     $t->check(
         'it records only if the update succeeded',
         (bool)preg_match(
-            '#(\$\w+)\s*=\s*(?:\$this->update|Outbox::transitionMany)\('
-            . '.*?if\s*\(\s*!\1\s*\)\s*\{\s*return;\s*\}'
+            '#(\$\w+)\s*=\s*self::\$DB->transaction\('
+            . '.*?return Outbox::transitionMany\('
+            . '.*?if\s*\(\s*!\1\s*\)\s*\{[^}]*?return [^;]+;\s*\}'
             . '.*?TaskLog::recordStates\(#s',
             $rowsBody
         )

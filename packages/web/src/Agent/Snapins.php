@@ -16,6 +16,7 @@ namespace FOG\Agent;
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Boot\UbootTftpSync;
 use FOG\Items\Host;
 use FOG\Items\Snapin;
 use FOG\Items\SnapinTask;
@@ -887,13 +888,17 @@ class Snapins extends FOGBase
             // Only a snapin task ends with its snapins. Any other task
             // (a deploy) is not this job's to complete; see queue().
             $Task = $Host->get('task');
+            $fileHosts = [];
             if ($Task->isSnapinTasking()) {
                 // An ended task owes its event and log row. The set() is
                 // for the listeners below; the row is already written.
-                if ($abortedOnFailure) {
-                    (new TaskManager())->cancelTaskRows($Task->get('id'));
-                } else {
-                    (new TaskManager())->completeTaskRows($Task->get('id'));
+                $TaskManager = new TaskManager();
+                $ended = $abortedOnFailure
+                    ? $TaskManager->cancelTaskRows($Task->get('id'), $fileHosts)
+                    : $TaskManager->completeTaskRows($Task->get('id'), $fileHosts);
+                if (!$ended) {
+                    // The job stays open with its task (#3409).
+                    return $outcome;
                 }
                 $Task->set('stateID', $stateID);
             }
@@ -905,6 +910,7 @@ class Snapins extends FOGBase
                     'Host' => &$Host
                 ]
             );
+            UbootTftpSync::removeMany($fileHosts);
         }
         return $outcome;
     }

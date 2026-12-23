@@ -29,6 +29,7 @@ use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
+use FOG\Boot\UbootTftpSync;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
@@ -62,6 +63,7 @@ use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Items\User;
@@ -85,6 +87,7 @@ use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
 use FOG\Webhook\Endpoints;
+use FOG\Webhook\Outbox;
 
 class Route extends FOGBase
 {
@@ -13408,7 +13411,9 @@ class Route extends FOGBase
             }
             // Store the data and recreate.
             // If failed present so.
-            if ($class->save()) {
+            $endedTasks = [];
+            if (self::_saveEdited($class, $endedTasks)) {
+                self::_finishEndedTasks($endedTasks);
                 $class = new $class($id);
             } else {
                 self::sendResponse(
@@ -13426,6 +13431,79 @@ class Route extends FOGBase
         } finally {
             ETag::unlock($lock);
         }
+    }
+    /**
+     * Saves the object of an edit. A task the edit moves to Complete,
+     * Canceled or Failed also gets its webhook event, in the transaction of
+     * the save (ADR 0051 section 6, #3409).
+     *
+     * Only the task row is written, as before: its snapin job and its
+     * multicast session are not touched. The cancel route does that.
+     *
+     * @param object $class      The edited object.
+     * @param array  $endedTasks Takes the host id of each task that moved,
+     *                           by task id, for _finishEndedTasks().
+     *
+     * @throws DuplicateKey when a unique value is taken, as save() does
+     *
+     * @return bool Whether the object was saved.
+     */
+    private static function _saveEdited($class, array &$endedTasks)
+    {
+        $wires = [
+            (int)self::getCompleteState() => Outbox::TASK_COMPLETED,
+            (int)self::getCancelledState() => Outbox::TASK_CANCELED,
+            (int)self::getFailedState() => Outbox::TASK_FAILED
+        ];
+        $stateID = $class instanceof Task ? (int)$class->get('stateID') : 0;
+        if (!isset($wires[$stateID])) {
+            return (bool)$class->save();
+        }
+        $moved = false;
+        $save = static function () use ($class) {
+            return (bool)$class->save();
+        };
+        try {
+            $saved = self::$DB->transaction(
+                static function () use ($class, $wires, $stateID, $save, &$moved) {
+                    // The stored state, locked: another process can have
+                    // ended the task since the edit loaded it.
+                    $rows = self::$DB->query(
+                        'SELECT `taskStateID` FROM `tasks`'
+                        . ' WHERE `taskID` = :id FOR UPDATE',
+                        [],
+                        [':id' => (int)$class->get('id')]
+                    )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                    $stored = array_column((array)$rows, 'taskStateID');
+                    if ($stateID === (int)($stored[0] ?? 0)) {
+                        return $save();
+                    }
+                    $moved = true;
+                    return Outbox::transition($class, $wires[$stateID], $save);
+                }
+            );
+        } catch (\PDOException $e) {
+            // Rolled back, and PDODB logged the statement. In a bulk edit
+            // the caller rolls back the other objects on this false.
+            $saved = false;
+        }
+        if ($saved && $moved) {
+            $endedTasks[(int)$class->get('id')] = (int)$class->get('hostID');
+        }
+        return $saved;
+    }
+    /**
+     * Writes the log row of each task an edit ended, and refreshes the
+     * U-Boot files of their hosts. Call it after the COMMIT.
+     *
+     * @param array $endedTasks The host ids by task id, of _saveEdited().
+     *
+     * @return void
+     */
+    private static function _finishEndedTasks(array $endedTasks)
+    {
+        TaskLog::recordStates(array_keys($endedTasks));
+        UbootTftpSync::removeMany(array_values($endedTasks));
     }
     /**
      * Generates our task element.
@@ -19690,6 +19768,7 @@ class Route extends FOGBase
         // transaction open; sendResponse() rolls it back through
         // PDODB::rollBackOpen() before it writes the audit row.
         $saveFailed = false;
+        $endedTasks = [];
         try {
             self::$DB->transaction(
                 static function () use (
@@ -19697,7 +19776,8 @@ class Route extends FOGBase
                     $classname,
                     $classVars,
                     $vars,
-                    &$saveFailed
+                    &$saveFailed,
+                    &$endedTasks
                 ) {
                     foreach ($classes->data as &$c) {
                         $c = self::getClass($classname, $c->id);
@@ -19728,7 +19808,7 @@ class Route extends FOGBase
                         );
                         // Store the data and recreate.
                         // If failed present so.
-                        if (!$c->save()) {
+                        if (!self::_saveEdited($c, $endedTasks)) {
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }
@@ -19736,6 +19816,7 @@ class Route extends FOGBase
                     }
                 }
             );
+            self::_finishEndedTasks($endedTasks);
         } catch (\RuntimeException $e) {
             // Rolled back. Any other failure (DuplicateKey, a PDOException)
             // is rolled back by transaction() and reaches joining() as it

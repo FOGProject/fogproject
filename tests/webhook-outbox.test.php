@@ -465,12 +465,18 @@ class OutboxSshSpy
     /** @var string[] content by file name, until its next removal */
     private $_written = [];
 
+    /** @var callable|null runs at each connect */
+    public $probe;
+
     public function __set($name, $value)
     {
     }
 
     public function connect()
     {
+        if (null !== $this->probe) {
+            call_user_func($this->probe);
+        }
         $this->_connects++;
         return true;
     }
@@ -1061,6 +1067,279 @@ $t->check(
 $t->check(
     'a Wake Up task writes one task.completed and one log row',
     $wakeID > 0 && [4, 1, 0, 1] === $ended($wakeID) && 4 === $logState($wakeID)
+);
+
+// ---- what a job or a session owes its task: closed after it, files last (#3409)
+
+// Refuses every UPDATE of one task, until $allow().
+$refuse = function ($taskID) use ($admin, $db) {
+    $admin->exec(
+        "CREATE TRIGGER `$db`.`refuse` BEFORE UPDATE ON `$db`.`tasks` FOR EACH ROW"
+        . " BEGIN IF NEW.taskID = $taskID THEN SIGNAL SQLSTATE '45000'"
+        . " SET MESSAGE_TEXT = 'refused by the test'; END IF; END"
+    );
+};
+$allow = function () use ($admin, $db) {
+    $admin->exec("DROP TRIGGER `$db`.`refuse`");
+};
+$jobState = function ($id) use ($one) {
+    return (int)$one("SELECT sjStateID FROM snapinJobs WHERE sjID = $id");
+};
+$sessionState = function ($id) use ($one) {
+    return (int)$one("SELECT msState FROM multicastSessions WHERE msID = $id");
+};
+// Each: is it a session, the task state at the start, the end state of the
+// session or job, and the call. The host, the session and the job of a case
+// share one id, and its task is that id + 1000.
+$owners = [
+    'MulticastSession::complete()' => [true, 3, 4, function ($id) {
+        return (new \FOG\Items\MulticastSession($id))->complete();
+    }],
+    'MulticastSession::complete() of a host that never started' => [true, 1, 4, function ($id) {
+        return (new \FOG\Items\MulticastSession($id))->complete();
+    }],
+    'MulticastSession::cancel()' => [true, 3, 5, function ($id) {
+        return (new \FOG\Items\MulticastSession($id))->cancel();
+    }],
+    'MulticastSessionManager::cancel()' => [true, 3, 5, function ($id) {
+        (new \FOG\Managers\MulticastSessionManager())->cancel([$id]);
+    }],
+    'SnapinJobManager::cancel()' => [false, 1, 5, function ($id) {
+        return (new \FOG\Managers\SnapinJobManager())->cancel([$id]);
+    }],
+    'SnapinTaskManager::cancel()' => [false, 1, 5, function ($id) {
+        return (new \FOG\Managers\SnapinTaskManager())->cancel([$id]);
+    }],
+    'TaskManager::cancel()' => [false, 1, 5, function ($id) {
+        (new \FOG\Managers\TaskManager())->cancel([$id + 1000]);
+    }],
+    'Host::cancelQueuedSnapins()' => [false, 1, 5, function ($id) {
+        \FOG\Items\Host::cancelQueuedSnapins([$id]);
+    }],
+    'Host::_cancelJobsSnapinsForHost()' => [false, 1, 5, function ($id) use ($forNewTasking) {
+        $forNewTasking->invoke(
+            (new \FOG\Items\Host())->set('id', $id)->set('task', new Task())
+        );
+    }]
+];
+$id = 100;
+foreach ($owners as $name => $case) {
+    list($isSession, $from, $to, $run) = $case;
+    $id++;
+    $taskID = $id + 1000;
+    $addHost($id);
+    $addTask($taskID, $id, $isSession ? 8 : 12, $from);
+    if ($isSession) {
+        $addSession($id, [$taskID]);
+        $ownerState = $sessionState;
+    } else {
+        $addJob($id, $id, 'SnapinJobManager::cancel()' === $name ? 0 : $id);
+        $ownerState = $jobState;
+    }
+    $refuse($taskID);
+    $refused = null;
+    try {
+        $refused = $run($id);
+    } catch (\Exception $e) {
+        $refused = false;
+    }
+    $allow();
+    $t->check(
+        "$name leaves the job or session open when the task write fails",
+        1 === $ownerState($id) && [$from, 0, 0, 0] === $ended($taskID)
+        && true !== $refused && !is_object($refused)
+    );
+    // The next pass, with the write working. The owner is closed by the time
+    // the TFTP host is contacted.
+    $atConnect = [];
+    $ssh->forget();
+    $ssh->probe = function () use (&$atConnect, $ownerState, $id) {
+        $atConnect[] = $ownerState($id);
+    };
+    $run($id);
+    $ssh->probe = null;
+    $t->check("the next $name closes it", $to === $ownerState($id));
+    $t->check(
+        "and ends its task with one event row and one log row: $name",
+        1 === $count($taskID)
+        && 1 === (int)$one("SELECT COUNT(*) FROM taskLog WHERE taskID = $taskID")
+        && in_array($state($taskID), [4, 5], true)
+    );
+    $t->check(
+        "and contacts the TFTP host only after the job or session is saved: $name",
+        [$to] === array_values(array_unique($atConnect)) && $ssh->deleted($id)
+    );
+}
+
+// The two callers that hold the job in memory.
+$jobHost = function ($taskID, $hostID) {
+    $Host = (new OutboxStubHost())->set('id', $hostID)->set('name', 'h' . $hostID);
+    $Host->parts = [
+        'task' => new Task($taskID),
+        'snapinjob' => (new OutboxStubSnapinJob())
+            ->set('id', $hostID)
+            ->set('hostID', $hostID)
+            ->set('stateID', 1)
+    ];
+    return $Host;
+};
+$holders = [
+    'Agent\Snapins::close()' => function ($Host) {
+        $SnapinTask = (new OutboxStubSnapinTask())
+            ->set('id', $Host->get('id'))
+            ->set('snapinID', 2)
+            ->set('stateID', 1);
+        $SnapinTask->snapin = (new \FOG\Items\Snapin())
+            ->set('id', 2)
+            ->set('name', 'probe')
+            ->set('file', 'probe.exe');
+        \FOG\Agent\Snapins::close($Host, $SnapinTask, 0, 'done');
+    },
+    'SnapinClient::json()' => function ($Host) use ($client) {
+        $saved = FogTestHarness::getStatic('FOGBase', 'Host');
+        FogTestHarness::setStatic('FOGBase', 'Host', $Host);
+        $client->json();
+        FogTestHarness::setStatic('FOGBase', 'Host', $saved);
+    }
+];
+foreach ($holders as $name => $run) {
+    $id++;
+    $taskID = $id + 1000;
+    $addHost($id);
+    $addTask($taskID, $id, 12, 3);
+    $Host = $jobHost($taskID, $id);
+    $refuse($taskID);
+    $events->forget();
+    $run($Host);
+    $allow();
+    $t->check(
+        "$name leaves the job open when the task write fails, and announces nothing",
+        1 === (int)$Host->get('snapinjob')->get('stateID')
+        && 3 === (int)$Host->get('task')->get('stateID')
+        && [3, 0, 0, 0] === $ended($taskID)
+        && !$events->heard('HOST_SNAPIN_COMPLETE')
+    );
+    $Host = $jobHost($taskID, $id);
+    $atConnect = [];
+    $ssh->forget();
+    $ssh->probe = function () use (&$atConnect, $Host, $events) {
+        $atConnect[] = [
+            (int)$Host->get('snapinjob')->get('stateID'),
+            $events->heard('HOST_SNAPIN_COMPLETE')
+        ];
+    };
+    $run($Host);
+    $ssh->probe = null;
+    $t->check(
+        "the next $name closes it, and contacts the TFTP host last",
+        [4, 1, 0, 1] === $ended($taskID) && [[4, true]] === $atConnect
+        && $ssh->deleted($id)
+    );
+}
+
+// Two processes end one task. The second one comes in just before the UPDATE
+// of the first: it must wait, so only one of them moves and logs the task.
+require __DIR__ . '/lib/outbox-rival-task-manager.php';
+$rivalDb = new \PDO(
+    directoryTestDsn($db),
+    $user,
+    $pass,
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+);
+$rivalDb->exec('SET SESSION innodb_lock_wait_timeout = 1');
+$addHost(121);
+$addTask(1121, 121, 12, 1);
+$rivalWon = null;
+$racing = new \OutboxRival\TaskManager();
+$racing->rival = function () use ($rivalDb, &$rivalWon) {
+    try {
+        $rivalDb->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = 1121');
+        $rivalDb->exec('INSERT INTO taskLog (taskID, taskStateID) VALUES (1121, 4)');
+        $rivalWon = true;
+    } catch (\PDOException $e) {
+        $rivalWon = false;
+    }
+};
+$t->check('a cancel says that its write worked', true === $racing->cancelTaskRows([1121]));
+$t->check('a second process waits for the first one to end the task', false === $rivalWon);
+$t->check('and the task has one event row and one log row', [5, 0, 1, 1] === $ended(1121));
+
+// ------------------------------------------ a REST edit of the state (#3409)
+
+$edit = function (Task $EditTask, $stateID, array &$moved) {
+    $save = new \ReflectionMethod(\FOG\Router\Route::class, '_saveEdited');
+    if (PHP_VERSION_ID < 80100) {
+        $save->setAccessible(true);
+    }
+    return $save->invokeArgs(null, [$EditTask->set('stateID', $stateID), &$moved]);
+};
+$finish = new \ReflectionMethod(\FOG\Router\Route::class, '_finishEndedTasks');
+if (PHP_VERSION_ID < 80100) {
+    $finish->setAccessible(true);
+}
+$addHost(122);
+$addTask(1122, 122, 12, 3);
+$moved = [];
+$ssh->forget();
+$t->check('an edit to Complete is saved', true === $edit(new Task(1122), 4, $moved));
+$t->check('with its event row', [4, 1, 0, 0] === $ended(1122));
+$t->check('and no file work yet', 0 === $ssh->connects() && [1122 => 122] === $moved);
+$finish->invoke(null, $moved);
+$t->check(
+    'the log row and the U-Boot file follow',
+    [4, 1, 0, 1] === $ended(1122) && $ssh->deleted(122)
+);
+// A bulk edit is one transaction: the file work waits for its COMMIT.
+$addTask(1124, 121, 12, 3);
+$addTask(1125, 122, 12, 3);
+$bulkEdit = new \ReflectionMethod(\FOG\Router\Route::class, '_joiningUpdate');
+$varsOf = new \ReflectionMethod(\FOG\Router\Route::class, '_classVars');
+if (PHP_VERSION_ID < 80100) {
+    $bulkEdit->setAccessible(true);
+    $varsOf->setAccessible(true);
+}
+$atConnect = [];
+$ssh->forget();
+$ssh->probe = function () use (&$atConnect, $state) {
+    // $state reads on another connection: it sees only what is committed.
+    $atConnect[] = [$state(1124), $state(1125)];
+};
+// An administrator, and the type of the two tasks for the permission registry.
+$pdo->exec(
+    'INSERT INTO taskTypes (ttID, ttName, ttType, ttIsAccess) VALUES'
+    . " (12, 'All Snapins', 'fog', 'both')"
+);
+FogTestHarness::setStatic('Authorization', '_registry', null);
+$savedUser = FogTestHarness::getStatic('FOGBase', 'FOGUser');
+$admin1 = (new \FOG\Items\User())->set('id', 1)->set('name', 'fog');
+foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $admin1);
+}
+FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+$bulkEdit->invoke(
+    null,
+    'task',
+    $varsOf->invoke(null, 'Task'),
+    (object)['ids' => [1124, 1125], 'stateID' => 5]
+);
+FogTestHarness::setStatic('Authorization', '_permCache', []);
+foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
+    FogTestHarness::setStatic($cls, 'FOGUser', $savedUser);
+}
+$ssh->probe = null;
+$t->check(
+    'a bulk edit contacts the TFTP host once, after its COMMIT',
+    [[5, 5]] === $atConnect && $ssh->deleted(121) && $ssh->deleted(122)
+);
+// The edit loaded the task as active, and a checkout completed it since.
+$addTask(1123, 122, 12, 3);
+$moved = [];
+$LateTask = new Task(1123);
+$rivalDb->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = 1123');
+$t->check(
+    'an edit of a task that another process completed first owes nothing',
+    true === $edit($LateTask, 4, $moved)
+    && count($moved) < 1 && [4, 0, 0, 0] === $ended(1123)
 );
 
 // ---------------------------------------------- retract, for an undone capture

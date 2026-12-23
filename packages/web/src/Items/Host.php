@@ -1262,6 +1262,9 @@ class Host extends FOGController
     /**
      * Cancels and tasks/jobs for snapins on this host
      *
+     * @throws \Exception when a task could not be canceled: the jobs are left
+     *                    open and the new tasking is refused (#3409)
+     *
      * @return void
      */
     private function _cancelJobsSnapinsForHost()
@@ -1273,6 +1276,18 @@ class Host extends FOGController
                 (array)self::getProgressState()
             )
         ];
+        $AllTasks = Route::getIds(
+            'task',
+            $find
+        );
+        $MyTask = $this->get('task')->get('id');
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows(
+            array_diff((array)$AllTasks, (array)$MyTask),
+            $fileHosts
+        )) {
+            throw new \Exception(_('Unable to update task'));
+        }
         $SnapinJobs = Route::getIds(
             'snapinjob',
             $find
@@ -1299,15 +1314,8 @@ class Host extends FOGController
                 '',
                 ['stateID' => self::getCancelledState()]
             );
-        $AllTasks = Route::getIds(
-            'task',
-            $find
-        );
-        $MyTask = $this->get('task')->get('id');
         // The host keeps $MyTask, so its U-Boot file is written again.
-        (new TaskManager())->cancelTaskRows(
-            array_diff((array)$AllTasks, (array)$MyTask)
-        );
+        UbootTftpSync::removeMany($fileHosts);
     }
     /**
      * Returns the hosts that still have a queued or in-progress snapin job
@@ -1364,6 +1372,9 @@ class Host extends FOGController
      *
      * @param array $hostIDs The host ids to clean up
      *
+     * @throws \Exception when a task could not be canceled: the jobs are left
+     *                    open and the new tasking is refused (#3409)
+     *
      * @return void
      */
     public static function cancelQueuedSnapins(array $hostIDs)
@@ -1376,6 +1387,21 @@ class Host extends FOGController
             self::getQueuedStates(),
             (array)self::getProgressState()
         );
+        $SnapinTasks = Route::getIds(
+            'task',
+            [
+                'hostID' => $hostIDs,
+                'stateID' => $liveStates,
+                'typeID' => [
+                    TaskType::ALL_SNAPINS,
+                    TaskType::SINGLE_SNAPIN
+                ]
+            ]
+        );
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($SnapinTasks, $fileHosts)) {
+            throw new \Exception(_('Unable to update task'));
+        }
         $SnapinJobs = Route::getIds(
             'snapinjob',
             [
@@ -1404,18 +1430,7 @@ class Host extends FOGController
                     ['stateID' => self::getCancelledState()]
                 );
         }
-        $SnapinTasks = Route::getIds(
-            'task',
-            [
-                'hostID' => $hostIDs,
-                'stateID' => $liveStates,
-                'typeID' => [
-                    TaskType::ALL_SNAPINS,
-                    TaskType::SINGLE_SNAPIN
-                ]
-            ]
-        );
-        (new TaskManager())->cancelTaskRows($SnapinTasks);
+        UbootTftpSync::removeMany($fileHosts);
     }
     /**
      * Creates the snapin tasking as needed
