@@ -270,6 +270,45 @@ class FileDeleter extends FOGService
         return $done;
     }
     /**
+     * Says why an image folder must stay: it holds a kept copy of an image
+     * that still exists (Image::keptCopyInside(), #3531).
+     *
+     * @param object $StorageNode the node, with the SSH session open
+     * @param string $queued      the path of the queue row
+     * @param string $deleteFile  the full path of the folder
+     *
+     * @return array|null ['text' => the log line, 'retry' => bool, true when
+     *                    the folder could not be read]; null to delete it
+     */
+    private function _copyInside($StorageNode, $queued, $deleteFile)
+    {
+        try {
+            $copy = Image::keptCopyInside(self::$FOGSSH, $deleteFile);
+        } catch (\Throwable $e) {
+            // Fail closed: no check, no delete.
+            return [
+                'text' => sprintf(
+                    _('Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s'),
+                    $queued,
+                    $StorageNode->name,
+                    $e->getMessage()
+                ),
+                'retry' => true
+            ];
+        }
+        return null === $copy ? null : [
+            'text' => sprintf(
+                _('Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d).'),
+                $queued,
+                $StorageNode->name,
+                $copy['path'],
+                $copy['name'],
+                $copy['id']
+            ),
+            'retry' => false
+        ];
+    }
+    /**
      * Makes the output for this service
      *
      * @return void
@@ -489,6 +528,11 @@ class FileDeleter extends FOGService
                             $StorageNode->id,
                             $deleteFile
                         );
+                    } elseif (!$isSnapin
+                        && null !== ($held = $this->_copyInside($StorageNode, $queued, $deleteFile))
+                    ) {
+                        self::outall($held['text']);
+                        $unfinished = $unfinished || $held['retry'];
                     } elseif (!self::$FOGSSH->delete($deleteFile)) {
                         // This branch was unreachable until FOGSSH::delete()
                         // started answering with a bool: it returned $this,

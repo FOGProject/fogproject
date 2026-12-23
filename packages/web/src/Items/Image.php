@@ -666,6 +666,8 @@ class Image extends FOGController
     }
     /**
      * Refuses a capture of a protected image: it would replace the files.
+     * Refuses one of an image whose folder holds the folder of another image
+     * too: that folder moves as a whole when the capture lands (#3531).
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
      * so every way to start a capture has the check. Route calls it when an
@@ -683,6 +685,131 @@ class Image extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
+        $inside = self::foldersInside((string)$this->get('path'), (int)$this->get('id'));
+        if (!$inside) {
+            return;
+        }
+        // Only the places where a capture of this image can land. A plugin can
+        // still send it to another group, so TaskQueue::checkout() asks again.
+        $groups = (array)$this->get('storagegroups') ?: [$this->getStorageGroup()->get('id')];
+        $masters = self::$DB->link()->prepare(
+            'SELECT `ngmGroupID`, `ngmHostname`, `ngmFTPPath` FROM `nfsGroupMembers`'
+            . " WHERE `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND FIND_IN_SET(`ngmGroupID`, ?)"
+        );
+        $masters->execute([implode(',', $groups)]);
+        foreach ($masters->fetchAll(\PDO::FETCH_NUM) as list($group, $ip, $root)) {
+            foreach (StorageNode::itemsAt('image', (int)$group, (string)$ip, (string)$root) as $row) {
+                if (isset($inside[$row['id']])) {
+                    throw new ImageProtected(
+                        sprintf(
+                            _('The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own.'),
+                            $this->get('name'),
+                            $row['name']
+                        ),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+            }
+        }
+    }
+    /**
+     * The images whose folder is inside a folder, on any storage group.
+     *
+     * @param string $folder  the image path of the outer folder
+     * @param int    $imageID the image that has that folder
+     *
+     * @throws \Exception when the read fails, so the caller refuses
+     *
+     * @return array image ID => ['name' => string, 'below' => string], where
+     *               below is the path from the outer folder on, as stored
+     */
+    public static function foldersInside(string $folder, int $imageID): array
+    {
+        $outer = StorageNode::plainPath($folder);
+        if ('' === $outer) {
+            return [];
+        }
+        $query = self::$DB->link()->prepare(
+            'SELECT `imageID`, `imageName`, `imagePath` FROM `images` WHERE `imageID` <> ? ORDER BY `imageID`'
+        );
+        $query->execute([$imageID]);
+        $inside = [];
+        foreach ($query->fetchAll(\PDO::FETCH_NUM) as list($id, $name, $path)) {
+            if (0 !== strpos(StorageNode::plainPath((string)$path), $outer . '/')) {
+                continue;
+            }
+            // The parts of the path as plainPath() finds them, but with their
+            // letter case: this one names a folder on the disk.
+            $parts = array_values(array_diff(explode('/', str_replace('\\', '/', trim((string)$path))), ['', '.']));
+            $inside[(int)$id] = [
+                'name' => (string)$name,
+                'below' => implode('/', array_slice($parts, substr_count($outer, '/') + 1))
+            ];
+        }
+        return $inside;
+    }
+    /**
+     * Finds a kept copy (keptName()) of an image at any depth in a folder on a
+     * node, for a caller that moves or deletes that folder as a whole.
+     *
+     * It is there when the path of its image was inside the folder and then
+     * changed: a path change moves no files. So no path in the database names
+     * it, and only the disk can tell. A copy counts while its image exists. A
+     * copy whose delete began (ImageArchiveStore::DROP) is of no more use, and
+     * the name without an ID names no image, so neither counts.
+     *
+     * A link is not followed: the move and the delete take the link, not what
+     * it points to. The chunk stores hold no image folder and many files.
+     *
+     * @param object $ssh     the open session to the node
+     * @param string $folder  the full path of the folder on the node
+     * @param int    $imageID an image whose own copies do not count, 0 for none
+     *
+     * @throws \Exception when a folder or the database cannot be read, so the
+     *                    caller refuses
+     *
+     * @return array|null ['id' => int, 'name' => string, 'path' => string] of
+     *                    the first copy, or null
+     */
+    public static function keptCopyInside($ssh, string $folder, int $imageID = 0): ?array
+    {
+        $isFolder = static function (string $path) use ($ssh): bool {
+            $stat = @$ssh->sftp_lstat($path);
+            if (false === $stat && !$ssh->isGone($path)) {
+                throw new \Exception(sprintf(_('The folder %s cannot be read.'), $path));
+            }
+            return is_array($stat) && 0040000 === ((int)($stat['mode'] ?? 0) & 0170000);
+        };
+        $folder = rtrim($folder, '/');
+        $todo = $isFolder($folder) ? [$folder] : [];
+        $owner = null;
+        while ($todo) {
+            $path = array_pop($todo);
+            $names = $ssh->listDir($path);
+            if (null === $names) {
+                throw new \Exception(sprintf(_('The folder %s cannot be read.'), $path));
+            }
+            foreach ($names as $name) {
+                $name = (string)$name;
+                $inner = $path . '/' . $name;
+                if (in_array($name, [ImageChunker::CHUNK_DIR, ImagePull::PULL_DIR], true) || !$isFolder($inner)) {
+                    continue;
+                }
+                $todo[] = $inner;
+                $copy = self::keptName($name, (string)substr($name, 0, (int)strripos($name, self::ASIDE)));
+                if (!$copy || $copy['drop'] || $copy['image'] < 1 || $copy['image'] === $imageID) {
+                    continue;
+                }
+                $owner = $owner ?? self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
+                $owner->execute([$copy['image']]);
+                $of = $owner->fetchColumn();
+                $owner->closeCursor();
+                if (false !== $of) {
+                    return ['id' => $copy['image'], 'name' => (string)$of, 'path' => $inner];
+                }
+            }
+        }
+        return null;
     }
     /**
      * Finds an image that uses a folder at a node's location, or a folder

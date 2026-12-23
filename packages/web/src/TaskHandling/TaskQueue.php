@@ -1394,6 +1394,11 @@ class TaskQueue extends TaskingElement
      * moved aside. The key is the folder and the address of its node, not the
      * image: two images can have one path, and two node records one folder.
      *
+     * Limit: two node records that name one machine in two ways (an address
+     * and a host name, or two mounts of one disk) get two locks. Nothing in
+     * the database says that they are one folder, and itemsAt() has the same
+     * limit.
+     *
      * checkout() calls this before the commit, so a wait or a refusal leaves
      * the task as it was. No caller has a transaction open, and nothing else
      * takes this lock, so it cannot wait in a circle with a row lock. MySQL
@@ -1448,33 +1453,140 @@ class TaskQueue extends TaskingElement
      * that the capture replaces (#3531): that folder moves as a whole, so the
      * files of the inner image would move, and be deleted, with it.
      *
+     * A capture can land in a group that its image is not in
+     * (HOST_NEW_SETTINGS), and an image that left a group can still have its
+     * files there. So an inner image that is not at this location counts when
+     * its folder is on the node. A lookup that fails counts as "it is there".
+     *
+     * A kept copy of another image in the folder counts too: see
+     * Image::keptCopyInside().
+     *
      * The text names the outer path as the one to change. A path change moves
      * no files, so with a new path for the inner image its files would stay in
      * this folder with nothing to protect them.
      *
-     * @throws \Exception also when the images cannot be read
+     * @throws \Exception also when the images or the node cannot be read
      *
      * @return void
      */
     private function _assertNoImageInside()
     {
-        $folder = StorageNode::plainPath((string)$this->Image->get('path'));
-        $images = StorageNode::itemsAt(
+        $imageID = (int)$this->Image->get('id');
+        $root = (string)$this->StorageNode->get('ftppath');
+        $inside = Image::foldersInside((string)$this->Image->get('path'), $imageID);
+        $here = $inside ? StorageNode::itemsAt(
             'image',
             (int)$this->StorageNode->get('storagegroupID'),
             (string)$this->StorageNode->get('ip'),
-            (string)$this->StorageNode->get('ftppath')
-        );
-        foreach ($images as $row) {
-            if (0 === strpos($row['path'], $folder . '/')) {
+            $root
+        ) : [];
+        $found = array_intersect_key($inside, array_column($here, null, 'id'));
+        $copy = null;
+        if (!$found) {
+            $dest = rtrim($root, '/') . '/' . trim((string)$this->Image->get('path'), '/');
+            $this->_connectNode();
+            try {
+                foreach ($inside as $row) {
+                    if (!self::$FOGSSH->isGone($dest . '/' . $row['below'])) {
+                        $found = [$row];
+                        break;
+                    }
+                }
+                $copy = $found ? null : Image::keptCopyInside(self::$FOGSSH, $dest, $imageID);
+            } catch (\Throwable $e) {
+                // The text that captureDestinationExists() has for this.
                 throw new \Exception(
-                    sprintf(
-                        _('The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own.'),
-                        $this->Image->get('name'),
-                        $row['name']
-                    )
+                    sprintf(_('Unable to verify the capture destination: %s'), $dest) . ' (' . $e->getMessage() . ')',
+                    0,
+                    $e
                 );
+            } finally {
+                self::$FOGSSH->disconnect();
             }
+        }
+        if ($found) {
+            throw new \Exception(
+                sprintf(
+                    _('The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own.'),
+                    $this->Image->get('name'),
+                    reset($found)['name']
+                )
+            );
+        }
+        if ($copy) {
+            throw new \Exception(
+                sprintf(
+                    _('The folder of image %1$s contains %2$s, a kept copy of image %3$s, so this capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own.'),
+                    $this->Image->get('name'),
+                    $copy['path'],
+                    $copy['name']
+                )
+            );
+        }
+    }
+    /**
+     * Reads the image again, now that this capture has the lock (#3532).
+     *
+     * The wait can be long. The object from before it would save the whole old
+     * row after the move: a new path, a Protected flag and the generation of
+     * the capture this one waited for would all go back.
+     *
+     * The lock and the folder checks are for the path that the task started
+     * with. So with another path, or with no image, nothing lands: FOS asks
+     * again, and that request starts with the new path.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _reloadImage()
+    {
+        $image = new Image((int)$this->Image->get('id'));
+        if (!$image->wasFound()) {
+            throw new \Exception(
+                sprintf(
+                    _('Image %s was deleted while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    $this->Image->get('name')
+                )
+            );
+        }
+        if ((string)$image->get('path') !== (string)$this->Image->get('path')) {
+            throw new \Exception(
+                sprintf(
+                    _('The path of image %s changed while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted. The next try uses the new path.'),
+                    $image->get('name')
+                )
+            );
+        }
+        $this->Image = $image;
+    }
+    /**
+     * Opens the SSH session to the node of the capture.
+     *
+     * @throws \Exception when there is no session
+     *
+     * @return void
+     */
+    private function _connectNode()
+    {
+        $sshUser = $this->StorageNode->get('user');
+        $sshPass = $this->StorageNode->get('pass');
+        // A storage node reads no password from the database (#2998, ADR
+        // 0063): its own storage account is in its config (TFTP_FTP_*).
+        if (NodeWrites::active()
+            && defined('TFTP_FTP_USERNAME')
+            && defined('TFTP_FTP_PASSWORD')
+            && '' !== (string)TFTP_FTP_PASSWORD
+        ) {
+            $sshUser = (string)TFTP_FTP_USERNAME;
+            $sshPass = (string)TFTP_FTP_PASSWORD;
+        }
+        self::$FOGSSH->username = $sshUser;
+        self::$FOGSSH->password = $sshPass;
+        self::$FOGSSH->host = $this->StorageNode->get('ip');
+        // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
+        if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
+            throw new \Exception(_('Unable to connect to ssh during move upload'));
         }
     }
     /**
@@ -1541,25 +1653,7 @@ class TaskQueue extends TaskingElement
             rtrim((string)$this->StorageNode->get('ftppath'), '/'),
             trim((string)$this->Image->get('path'), '/')
         );
-        $sshUser = $this->StorageNode->get('user');
-        $sshPass = $this->StorageNode->get('pass');
-        // A storage node reads no password from the database (#2998, ADR
-        // 0063): its own storage account is in its config (TFTP_FTP_*).
-        if (NodeWrites::active()
-            && defined('TFTP_FTP_USERNAME')
-            && defined('TFTP_FTP_PASSWORD')
-            && '' !== (string)TFTP_FTP_PASSWORD
-        ) {
-            $sshUser = (string)TFTP_FTP_USERNAME;
-            $sshPass = (string)TFTP_FTP_PASSWORD;
-        }
-        self::$FOGSSH->username = $sshUser;
-        self::$FOGSSH->password = $sshPass;
-        self::$FOGSSH->host = $this->StorageNode->get('ip');
-        // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
-        if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
-            throw new \Exception(_('Unable to connect to ssh during move upload'));
-        }
+        $this->_connectNode();
         // A token was minted, but FOS may not have used it: a lost or unusable
         // reply leaves FOS on NFS, and dev-https/<MAC> stays as prepareFolder()
         // made it, empty. Moving that over the image would delete the previous
@@ -1980,12 +2074,8 @@ class TaskQueue extends TaskingElement
                 ImageSource::assertLandable($this->StorageNode);
                 // Held until the end of this method (#3532).
                 $endLanding = $this->_lockLanding();
+                $this->_reloadImage();
                 $this->_assertNoImageInside();
-                // The capture this one waited for has raised the generation.
-                $this->Image->set(
-                    'generation',
-                    (int)(new Image((int)$this->Image->get('id')))->get('generation')
-                );
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
             }
             // What the task was, so a capture whose upload cannot be moved

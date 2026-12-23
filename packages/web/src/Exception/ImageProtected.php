@@ -1,6 +1,6 @@
 <?php
 /**
- * The refusal of a capture of a protected image.
+ * The refusal of a capture that would remove files that must stay.
  *
  * PHP version 7.4+
  *
@@ -16,7 +16,8 @@ declare(strict_types=1);
 namespace FOG\Exception;
 
 /**
- * The error Image::assertCapturable() throws, code 400.
+ * The error Image::assertCapturable() throws, code 400: the image is
+ * protected, or its folder holds the folder of another image.
  *
  * Route::task() answers it with 400. Any other exception of a group task is
  * a 500 there, whatever its code, so the code alone cannot tell the two.

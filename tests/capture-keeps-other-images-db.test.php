@@ -22,7 +22,13 @@
  *  5. An image inside the folder: the capture is refused and names both
  *     images, in the answer and in the audit row. Nothing moves.
  *  6. Allowed: the inner image, a folder with the same start of its name,
- *     and an image inside that is on no storage group of the node.
+ *     and an image inside that is on no storage group of the node and has no
+ *     folder there. With a folder there, the capture is refused.
+ *  7. A kept copy of another image, at any depth: refused. Allowed: a copy of
+ *     the image itself, of an image that is gone, one whose delete began, one
+ *     in a chunk store, and one behind a link.
+ *  8. A change of the image row during the wait is not written back. With
+ *     another path, or no row, the capture is refused and its upload stays.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -135,10 +141,12 @@ class CkoSsh
  */
 function ckoRemove($path)
 {
-    foreach (is_dir($path) ? array_diff(scandir($path), ['.', '..']) : [] as $name) {
+    // A link goes, never what it points to.
+    $isFolder = is_dir($path) && !is_link($path);
+    foreach ($isFolder ? array_diff(scandir($path), ['.', '..']) : [] as $name) {
         ckoRemove($path . '/' . $name);
     }
-    is_dir($path) ? rmdir($path) : @unlink($path);
+    $isFolder ? rmdir($path) : @unlink($path);
 }
 
 /**
@@ -151,9 +159,7 @@ function ckoRemove($path)
  */
 function ckoCheckout($id, $wait)
 {
-    if (property_exists(TaskQueue::class, '_landingWait')) {
-        FogTestHarness::setStatic(TaskQueue::class, '_landingWait', $wait);
-    }
+    FogTestHarness::setStatic(TaskQueue::class, '_landingWait', $wait);
     FogTestHarness::setStatic('FOGBase', 'FOGSSH', new CkoSsh());
     FogTestHarness::setStatic('FOGBase', 'Host', new Host($id));
     $_POST['mac'] = sprintf('aa:bb:cc:dd:ee:%02d', $id);
@@ -242,6 +248,9 @@ $tree = static function () use ($root) {
     $files = [];
     $all = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS));
     foreach ($all as $file) {
+        if ($file->isLink()) {
+            continue;
+        }
         $files[substr($file->getPathname(), strlen($root) + 1)] = file_get_contents($file->getPathname());
     }
     ksort($files);
@@ -267,7 +276,8 @@ $start = static function ($id, $wait, $stop = false) use ($database) {
 };
 // Lets a capture go on, and returns what its client gets.
 $end = static function (array $run) {
-    fwrite($run[1][0], "go\n");
+    // The process can be gone: then its answer says so, not a notice here.
+    @fwrite($run[1][0], "go\n");
     fclose($run[1][0]);
     $said = (string)stream_get_contents($run[1][1]);
     fclose($run[1][1]);
@@ -389,21 +399,112 @@ $t->check(
     false !== strpos($row, 'image Lab outer contains the folder of image Lab inner')
 );
 
-// ------------------------------------------------------------- 6: allowed
+// ------------------------------------------ 6: allowed, and another group
 
 $got = ckoCheckout($b = $addCapture(6), 1);
 $now = $tree();
 $t->check("the inner image can be captured ($got)", '##' === $got && 'the outer image' === ($now['lab/d1p1.img'] ?? ''));
 $addImage(7, 'Sib', 'sib');
 $addImage(8, 'Sib two', 'sib2/win11');
-$addImage(9, 'Elsewhere', 'sib/win11', 2);
+$addImage(9, 'Elsewhere', '/sib//Win11/', 2);
 $put('sib', 'the old sib');
 $put('sib2/win11', 'the sibling');
 $got = ckoCheckout($a = $addCapture(7), 1);
 $now = $tree();
 $t->check(
-    "a folder with the same start of its name, and an image on another group, stop nothing ($got)",
+    "a folder with the same start of its name, and an image on another group with no folder here, stop nothing ($got)",
     '##' === $got && "upload $a" === ($now['sib/d1p1.img'] ?? '') && 'the sibling' === ($now['sib2/win11/d1p1.img'] ?? '')
+);
+$put('sib/Win11', 'the files of Elsewhere');
+$a = $addCapture(7);
+$before = $tree();
+$got = ckoCheckout($a, 1);
+$t->check(
+    "an image on another group with its folder here stops the capture ($got)",
+    0 === strpos($got, 'The folder of image Sib contains the folder of image Elsewhere, ')
+);
+$t->check('and nothing moved, and the task is open', $before === $tree() && [3, 0] === $stored($a));
+
+// -------------------------------------------- 7: a kept copy in the folder
+
+$addImage(10, 'Deep', 'deep');
+$addImage(11, 'Moved', 'moved');
+$put('deep', 'the old deep');
+$put('deep/a/b.movetmp.img11.gen1', 'the kept copy');
+$a = $addCapture(10);
+$before = $tree();
+$got = ckoCheckout($a, 1);
+$t->check(
+    "a kept copy of another image stops the capture, and the text names both ($got)",
+    0 === strpos($got, "The folder of image Deep contains $root/deep/a/b.movetmp.img11.gen1, a kept copy of image Moved, ")
+);
+$t->check('and nothing moved, and the task is open', $before === $tree() && [3, 0] === $stored($a));
+ckoRemove($root . '/deep/a');
+$put('deep/a/b.movetmp.img999.gen1', 'no such image');
+$put('deep/a/c.movetmp.img11.gen2.drop', 'its delete began');
+$put('deep/a/d.movetmp.img10.gen1', 'its own');
+$put('deep/.chunks/e.movetmp.img11.gen1', 'not a folder of an image');
+$put('linked/f.movetmp.img11.gen1', 'behind a link');
+symlink($root . '/linked', $root . '/deep/a/link');
+symlink($root . '/linked', $root . '/deep/a/g.movetmp.img11.gen1');
+$got = ckoCheckout($a, 1);
+$now = $tree();
+$t->check(
+    "what is no kept copy of another image stops nothing ($got)",
+    '##' === $got && "upload $a" === ($now['deep/d1p1.img'] ?? '')
+        && 'behind a link' === ($now['linked/f.movetmp.img11.gen1/d1p1.img'] ?? '')
+);
+
+// ---------------------------------------- 8: the image changes in the wait
+
+$addImage(12, 'Wait', 'wait');
+$put('wait', 'the old wait');
+$image = static function () use ($pdo) {
+    return implode(' ', $pdo->query(
+        'SELECT `imagePath`, `imageProtect`, `imageDesc`, `imageGeneration` FROM `images` WHERE `imageID` = 12'
+    )->fetch(\PDO::FETCH_NUM));
+};
+// Capture A lands. $change runs while capture B of the image waits for it.
+$race = static function ($id, $change) use ($pdo, $addCapture, $start, $end, $waits) {
+    $a = $addCapture($id);
+    $b = $addCapture($id);
+    $runA = $start($a, 30, true);
+    fgets($runA[1][1]);
+    $runB = $start($b, 30);
+    $waited = $waits($runB);
+    $pdo->exec($change);
+    $end($runA);
+    return [$b, $waited, $end($runB)];
+};
+list(, $waited, $got) = $race(12, "UPDATE `images` SET `imageProtect` = 1, `imageDesc` = 'new' WHERE `imageID` = 12");
+$t->check("a capture that waited lands ($got)", $waited && '##' === $got);
+$t->check('and writes no old value back: ' . $image(), 'wait 1 new 3' === $image());
+
+list($b, $waited, $got) = $race(12, "UPDATE `images` SET `imagePath` = 'wait2' WHERE `imageID` = 12");
+$now = $tree();
+$upload = sprintf('dev/aabbccddee%02d/d1p1.img', $b);
+$t->check(
+    "with another path the capture that waited is refused ($got)",
+    $waited && 0 === strpos($got, 'The path of image Wait changed while its capture waited. ')
+);
+$t->check(
+    'its upload stays, the new path stays, and the task is open: ' . $image(),
+    "upload $b" === ($now[$upload] ?? '') && 0 === strpos($image(), 'wait2 ') && [3, 0] === $stored($b)
+);
+$got = ckoCheckout($b, 1);
+$t->check("the next try lands at the new path ($got)", '##' === $got && "upload $b" === ($tree()['wait2/d1p1.img'] ?? ''));
+
+$addImage(13, 'Gone', 'gone');
+$put('gone', 'the old gone');
+list($b, $waited, $got) = $race(13, 'SET FOREIGN_KEY_CHECKS = 0; DELETE FROM `images` WHERE `imageID` = 13');
+$t->check(
+    "with no image row the capture that waited is refused ($got)",
+    $waited && 0 === strpos($got, 'Image Gone was deleted while its capture waited. ')
+);
+$t->check(
+    'and its upload stays, and no image row came back',
+    "upload $b" === ($tree()[sprintf('dev/aabbccddee%02d/d1p1.img', $b)] ?? '')
+        && '0' === (string)$pdo->query('SELECT COUNT(*) FROM `images` WHERE `imageID` = 13')->fetchColumn()
 );
 
 $t->finish();

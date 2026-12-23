@@ -324,6 +324,16 @@ class RetryFs extends \FOG\Net\FOGSSH
         return isset($this->tree[$path]) ? ['mode' => 0040775] : false;
     }
 
+    public function isGone(string $path): bool
+    {
+        return !isset($this->tree[$path]);
+    }
+
+    public function listDir($remote_dir)
+    {
+        return [];
+    }
+
     public function captureDestinationExists(string $root, string $imagePath): bool
     {
         return $this->exists($root . '/' . $imagePath);
