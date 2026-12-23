@@ -32,8 +32,11 @@ if (!getenv('FOG_TEST_DSN')) {
 
 require_once __DIR__ . '/lib/directory-db-connect.php';
 
+use FOG\Agent\Snapins;
 use FOG\Audit\Audit;
+use FOG\Items\Host;
 use FOG\Items\MulticastSession;
+use FOG\Items\SnapinTask;
 use FOG\Items\Task;
 use FOG\Items\User;
 use FOG\Managers\SnapinTaskManager;
@@ -172,6 +175,36 @@ $pdo->exec('INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID) VALUES 
 (new SnapinTaskManager())->cancel([1]);
 $t->check('the cancel of the last snapin task writes the row of its task', 5 === $state($id) && $has([$id], [$id]));
 
+// A failed snapin aborts the job. fog-agent proved its key; the legacy client
+// (SnapinClient, which calls close() as here) proved nothing.
+$pdo->exec("INSERT INTO snapins (sID, sName, sFilePath, sEnabled) VALUES (5, 'probe', 'p.zip', 1)");
+$aborts = [
+    'agent' => static function ($id) {
+        return Snapins::report(new Host($id), $id * 10, ['status' => 'ran', 'exit_code' => 1]);
+    },
+    'anonymous' => static function ($id) {
+        return Snapins::close(new Host($id), new SnapinTask($id * 10), 1, 'failed');
+    }
+];
+foreach ($aborts as $source => $abort) {
+    $id = $task(1, 12);
+    $pdo->exec("INSERT INTO snapinJobs (sjID, sjHostID, sjStateID, sjAbortOnFail) VALUES ($id, $id, 1, 1)");
+    $pdo->exec(
+        'INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID, stSequence)'
+        . " VALUES ({$id}0, $id, 1, 5, 1), ({$id}1, $id, 1, 6, 2)"
+    );
+    $outcome = $abort($id);
+    $found = $pdo->query(
+        "SELECT DISTINCT alAuthSource FROM auditLog WHERE (alType = 'task.cancel' AND alSubjectID = $id)"
+        . " OR (alType = 'agent.result' AND alSubjectID = $id)"
+    )->fetchAll(\PDO::FETCH_COLUMN);
+    $t->check(
+        "an abort by the $source client cancels the task with one row ($outcome)",
+        5 === $state($id) && $has([$id], [$id])
+    );
+    $t->check("whose source is $source (" . implode(',', $found) . ')', [$source] === $found);
+}
+
 // ----------------------------------------------------------- the REST API
 
 foreach (['/fog', '/fog/api/v1'] as $base) {
@@ -193,9 +226,10 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         $r['status'] < 300 && $has($ids, $ids)
     );
     $sources = $pdo->query(
-        "SELECT COUNT(*) FROM auditLog WHERE alType = 'task.cancel' AND alAuthSource = 'anonymous'"
+        "SELECT COUNT(*) FROM auditLog WHERE alType = 'task.cancel' AND alAuthSource IN ('anonymous', 'agent')"
+        . ' AND alSubjectID IN (' . implode(',', $ids) . ')'
     )->fetchColumn();
-    $t->check('and none of them is anonymous', 0 === (int)$sources);
+    $t->check('and none of them has the source of a client', 0 === (int)$sources);
     foreach (['PUT', 'PATCH'] as $verb) {
         $id = $task(3);
         $r = wsafeRequest(__FILE__, $db, $verb, "$base/task/$id", '{"stateID": 5}');

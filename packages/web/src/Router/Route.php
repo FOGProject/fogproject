@@ -13916,7 +13916,7 @@ class Route extends FOGBase
      * Canceled or Failed also gets its webhook event, in the transaction of
      * the save (ADR 0051 section 6, #3409).
      *
-     * An object of _stateColumns() that is Complete, Canceled or Failed does
+     * An object of _stateColumns() that is in one of getTerminalStates() does
      * not change its state: 409 (#3448). The same state, or no state, is not
      * a change. A state that an administrator added is not an end state.
      *
@@ -13948,13 +13948,14 @@ class Route extends FOGBase
             (int)self::getFailedState() => Outbox::TASK_FAILED
         ];
         $wire = $class instanceof Task ? ($wires[$stateID] ?? null) : null;
+        $ends = self::getTerminalStates();
         $moved = false;
         $save = static function () use ($class) {
             return (bool)$class->save();
         };
         try {
             $saved = self::$DB->transaction(
-                static function () use ($class, $columns, $wires, $wire, $stateID, $save, &$moved) {
+                static function () use ($class, $columns, $ends, $wire, $stateID, $save, &$moved) {
                     // The stored state, locked: another process can have
                     // ended the task since the edit loaded it.
                     list($table, $idColumn, $stateColumn) = $columns;
@@ -13968,7 +13969,7 @@ class Route extends FOGBase
                     if ($stateID === (int)($stored[0] ?? 0)) {
                         return $save();
                     }
-                    if (isset($stored[0], $wires[(int)$stored[0]])) {
+                    if (isset($stored[0]) && in_array((int)$stored[0], $ends, true)) {
                         // Ends the request, which rolls back the edit.
                         self::setErrorMessage(
                             _('It has ended, so its state cannot change. Create a new task instead.'),

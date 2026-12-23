@@ -167,8 +167,8 @@ $others = [
 ];
 $pdo->exec("INSERT IGNORE INTO nfsGroups (ngID, ngName) VALUES (1, 'default')");
 foreach (['/fog', '/fog/api/v1'] as $base) {
-    // A state that is not Complete, Canceled or Failed is not an end state.
-    foreach ([[9, 1], [1, 9], [7, 1]] as $move) {
+    // A state that an administrator added is not an end state.
+    foreach ([[9, 1], [1, 9]] as $move) {
         list($from, $to) = $move;
         $id = $task($from);
         $r = $send('PUT', "$base/task/$id", ['stateID' => $to]);
@@ -183,7 +183,7 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         "PUT $base/task/join from an added state works (" . $r['status'] . ')',
         202 === $r['status'] && [[3, [], []], [3, [], []]] === array_map($has, $ids)
     );
-    foreach ([[4, 1], [5, 3], [6, 2], [4, 9], [4, 5], [5, 4]] as $move) {
+    foreach ([[4, 1], [5, 3], [6, 2], [7, 1], [4, 9], [4, 5], [5, 4]] as $move) {
         list($from, $to) = $move;
         $id = $task($from);
         $before = $name($id);
@@ -261,7 +261,7 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
         foreach (['/{id}' => ['put', 'patch'], '/join' => ['put']] as $path => $verbs) {
             foreach ($verbs as $verb) {
                 $text = $doc['paths']["/$class$path"][$verb]['responses']['409']['description'] ?? '';
-                $documented += (int)(false !== strpos($text, 'out of an end state (complete, canceled or failed)'));
+                $documented += (int)(false !== strpos($text, 'out of an end state (complete, canceled, failed or no report)'));
             }
         }
         $t->check("the document of $base says so for $class ($documented of 3)", 3 === $documented);

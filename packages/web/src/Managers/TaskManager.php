@@ -289,10 +289,11 @@ class TaskManager extends FOGManagerController
      * moved: a task that had already ended gets no row.
      *
      * @param array       $taskIDs    The tasks.
-     * @param string|null $authSource Audit::SOURCE_ANONYMOUS for a cancel that
-     *                                the client of the task caused, as
-     *                                task.start stores. Null: the source of
-     *                                the request.
+     * @param string|null $authSource For a cancel that a client caused:
+     *                                Principal::AUTH_SOURCE for fog-agent,
+     *                                Audit::SOURCE_ANONYMOUS for the legacy
+     *                                client, as task.start stores. Null: the
+     *                                source of the request.
      *
      * @return void
      */

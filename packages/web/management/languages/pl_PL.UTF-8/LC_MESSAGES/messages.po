@@ -961,7 +961,7 @@ msgstr "Klucz Windows o tej nazwie już istnieje!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "Klucz Windows z tym kluczem produktu już istnieje!"
 
-msgid "A `stateID` that would move an object out of an end state (complete, canceled or failed) answers this too, and nothing is written. Create a new task instead. The same `stateID`, or a body without it, is not refused."
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. Create a new task instead. The same `stateID`, or a body without it, is not refused."
 msgstr ""
 
 msgid "A broadcast already exists with this name!"

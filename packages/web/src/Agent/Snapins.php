@@ -795,6 +795,9 @@ class Snapins extends FOGBase
      * @param string     $details    the output tail, or the agent's reason
      * @param string     $status     one of STATUSES; the legacy client
      *                               only ever reports a run
+     * @param string     $authSource the source of the task.cancel row of an
+     *                               abort. The legacy client proves nothing;
+     *                               fog-agent proved its key.
      *
      * A task that a cancel ended while the payload ran stays canceled, and
      * the late result changes nothing (#3447).
@@ -803,8 +806,14 @@ class Snapins extends FOGBase
      *
      * @return string the outcome, one of SNAPIN_OUTCOMES
      */
-    public static function close(Host $Host, SnapinTask $SnapinTask, $exitcode, $details, $status = self::STATUS_RAN)
-    {
+    public static function close(
+        Host $Host,
+        SnapinTask $SnapinTask,
+        $exitcode,
+        $details,
+        $status = self::STATUS_RAN,
+        $authSource = Audit::SOURCE_ANONYMOUS
+    ) {
         if (in_array(
             (int)$SnapinTask->get('stateID'),
             [self::getCompleteState(), self::getCancelledState()],
@@ -920,7 +929,7 @@ class Snapins extends FOGBase
                 // for the listeners below; the row is already written.
                 $TaskManager = new TaskManager();
                 $ended = $abortedOnFailure
-                    ? $TaskManager->cancelTaskRows($Task->get('id'), $fileHosts, Audit::SOURCE_ANONYMOUS)
+                    ? $TaskManager->cancelTaskRows($Task->get('id'), $fileHosts, $authSource)
                     : $TaskManager->completeTaskRows($Task->get('id'), $fileHosts);
                 if (!$ended) {
                     // The job stays open with its task (#3409).
@@ -1004,7 +1013,7 @@ class Snapins extends FOGBase
         // close() folds a Windows DWORD to the column's signed range.
         $exitcode = (int)($body['exit_code'] ?? 0);
         $details = (string)($body['details'] ?? '');
-        $outcome = self::close($Host, $SnapinTask, $exitcode, $details, $status);
+        $outcome = self::close($Host, $SnapinTask, $exitcode, $details, $status, Principal::AUTH_SOURCE);
         $summary = self::STATUS_RAN === $status
             ? sprintf('exit %d, %s', $exitcode, $outcome)
             : $status;

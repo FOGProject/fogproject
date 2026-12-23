@@ -954,7 +954,7 @@ msgstr "Una imagen ya existe con este nombre!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "Una imagen ya existe con este nombre!"
 
-msgid "A `stateID` that would move an object out of an end state (complete, canceled or failed) answers this too, and nothing is written. Create a new task instead. The same `stateID`, or a body without it, is not refused."
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. Create a new task instead. The same `stateID`, or a body without it, is not refused."
 msgstr ""
 
 #, fuzzy

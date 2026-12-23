@@ -5607,8 +5607,8 @@ class OpenAPI extends FOGBase
             return '';
         }
         return ' ' . _('A `stateID` that would move an object out of an end '
-            . 'state (complete, canceled or failed) answers this too, and '
-            . 'nothing is written. Create a new task instead. The '
+            . 'state (complete, canceled, failed or no report) answers this '
+            . 'too, and nothing is written. Create a new task instead. The '
             . 'same `stateID`, or a body without it, is not refused.');
     }
     /**
