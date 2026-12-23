@@ -156,10 +156,13 @@ const TABLE = [
     'ImagePullNodeSource' => 'Service',
     'ImagePullRemoteSource' => 'Service',
     'RemotePull' => 'Service',
-    // The overview reads a join across remote sync tables without a model table.
+    // The providers read scoped joins without owning model tables.
+    'ArchiveOperationSnapshot' => 'Util',
     'BackgroundOperationOverview' => 'Util',
     'BackgroundOperationProvider' => 'Util',
     'ChunkIndexOverview' => 'Util',
+    'ImageArchiveOverview' => 'Util',
+    'ImageRestoreOverview' => 'Util',
     'ImageVerificationOverview' => 'Util',
     'RemoteSyncOverview' => 'Util',
     // Read-only release lookup and comparison shared by the version displays.
