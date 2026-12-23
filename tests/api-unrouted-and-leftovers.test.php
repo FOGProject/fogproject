@@ -36,9 +36,10 @@ use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $root = dirname(__DIR__);
-$routeSrc = (string)file_get_contents($root . '/packages/web/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 
 $childCase = isset($_GET['case']) ? (string)$_GET['case'] : null;
 if (null !== $childCase) {

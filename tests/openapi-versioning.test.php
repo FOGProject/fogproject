@@ -38,7 +38,7 @@ $t->check('info.x-fog-version is the FOG release', '1.6.0-versioning-test' === (
 $servers = $doc['servers'];
 $t->check('the unversioned document has one server', 1 === count($servers));
 $t->check('its server is not the v1 base', 1 !== preg_match('#/api/v1$#', (string)$servers[0]['url']));
-$t->check('its server is the frozen unversioned contract', 'Unversioned (frozen) contract' === $servers[0]['description']);
+$t->check('its server is the frozen, deprecated unversioned contract (#3216)', 'Unversioned (frozen, deprecated) contract' === $servers[0]['description']);
 $v1Servers = \FOG\Router\OpenAPI::document(true)['servers'];
 $t->check('the v1 document has one server', 1 === count($v1Servers));
 $t->check('its server ends in /api/v1', 1 === preg_match('#/api/v1$#', (string)$v1Servers[0]['url']));

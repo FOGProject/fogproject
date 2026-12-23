@@ -17,6 +17,7 @@ use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
 use FOG\Items\Snapin;
 use FOG\Items\User;
+use FOG\Router\RouteEntityDelete;
 
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
@@ -172,6 +173,8 @@ $bound = wsafePdo($db);
 $bound->setAttribute(\PDO::ATTR_EMULATE_PREPARES, false);
 $bound->setAttribute(\PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
 efdBind($bound, $db);
+// A router refusal comes back as an exception, not a terminal response.
+FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $as = static function ($perms) {
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => explode(',', $perms)]);
 };
@@ -184,10 +187,10 @@ $code = static function (callable $save) {
     return 0;
 };
 $image = static function () {
-    (new Image(1))->deleteFile();
+    RouteEntityDelete::withFileDelete([new Image(1), 'destroy']);
 };
 $snapin = static function () {
-    (new Snapin(1))->deleteFile();
+    RouteEntityDelete::withFileDelete([new Snapin(1), 'destroy']);
 };
 $reset();
 $as('image.delete');
@@ -204,10 +207,10 @@ $as('image.delete,snapin.delete,task.create');
 $got = $code($odd);
 $t->check("an unknown type needs full access, got $got", 403 === $got && 1 === $denied('*'));
 
-// The mass delete with "and file", and a snapin file that a new one replaces,
-// queue through FileDeleteQueueManager::insertBatch(). Neither asks for more
-// than the page's own permission,
-// and neither needs task.create.
+// The mass delete with "and file" queues through FileDeleteQueue::queueHeld(),
+// and a snapin file that a new one replaces through
+// FileDeleteQueueManager::insertBatch(). Neither asks for more than the page's
+// own permission, and neither needs task.create.
 class FdqImagePage extends \FOG\Pages\ImageManagement
 {
     use EfdPageStub;
@@ -216,13 +219,14 @@ class FdqSnapinPage extends \FOG\Pages\SnapinManagement
 {
     use EfdPageStub;
 }
-FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $_SERVER['REQUEST_METHOD'] = 'POST';
 $_SESSION['_csrf_token'] = 'fdq-token';
 $_SERVER['HTTP_X_CSRF_TOKEN'] = 'fdq-token';
 $reset();
 $as('image.view,image.delete');
 efdRequest('image', '', ['andFile' => '1']);
+// The page loads the object the URL names. Object 1 is deleted above.
+$GLOBALS['id'] = 5;
 $GLOBALS['filter_input_array_fixture'] = ['remitems' => ['3', '4']];
 $_POST = ['andFile' => '1', 'remitems' => ['3', '4']];
 $status = 0;
@@ -245,6 +249,7 @@ FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class {
     }
 });
 efdRequest('snapin', '', []);
+$GLOBALS['id'] = 5;
 $page = new FdqSnapinPage();
 $class = new \ReflectionClass(\FOG\Pages\SnapinManagement::class);
 $pending = $class->getProperty('_pendingSnapinFile');

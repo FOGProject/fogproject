@@ -41,6 +41,10 @@ use FOG\Router\Route;
 class Token extends FOGBase
 {
     const UNLIMITED = -1;
+    /**
+     * What state() answers.
+     */
+    const STATES = ['active', 'spent', 'expired'];
 
     /**
      * Mints a token and returns it, once.
@@ -137,7 +141,6 @@ class Token extends FOGBase
      */
     public static function rows()
     {
-        $now = self::niceDate();
         // The list has the viewer's times on a page and the stored ones in the
         // API, so the state comes from the column.
         $ends = array_column(
@@ -161,12 +164,26 @@ class Token extends FOGBase
                 'expires' => (string)($row['expires'] ?? ''),
                 'createdBy' => (string)($row['createdBy'] ?? ''),
                 'created' => (string)($row['created'] ?? ''),
-                // What the list shows at a glance: a token that can no
-                // longer approve anything, and why.
-                'state' => 0 === $uses ? 'spent'
-                    : (self::validDate($end) && self::niceDate($end) < $now ? 'expired' : 'active')
+                'state' => self::state($uses, $end)
             ];
         }
         return $rows;
+    }
+
+    /**
+     * What a list shows at a glance: a token that can no longer approve
+     * anything, and why.
+     *
+     * @param int    $uses    the uses that are left
+     * @param string $end     the stored end, in the storage time zone
+     *
+     * @return string one of STATES
+     */
+    public static function state($uses, $end)
+    {
+        if (0 === (int)$uses) {
+            return 'spent';
+        }
+        return self::validDate($end) && self::niceDate($end) < self::niceDate() ? 'expired' : 'active';
     }
 }

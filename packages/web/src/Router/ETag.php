@@ -15,6 +15,7 @@ namespace FOG\Router;
 
 use FOG\Base\FOGBase;
 use FOG\Items\Setting;
+use FOG\Util\StoredSecret;
 
 /**
  * The entity tag of a stored object, the header tests, and the object lock.
@@ -111,6 +112,23 @@ class ETag extends FOGBase
         $key = self::getSetting(self::KEY_SETTING);
         if (empty($key)) {
             $key = bin2hex(random_bytes(32));
+            // A stored key that is sealed and does not open reads '' (#3156).
+            // It is never regenerated over: that would replace a key the
+            // right stored.key still opens. This request gets a key of its
+            // own and stores none, so the tags of this request agree.
+            // fetch_all, so a missing row is an empty list, not 'Array'.
+            $rows = (array)self::$DB->query(
+                sprintf(
+                    'SELECT `settingValue` FROM `globalSettings` '
+                    . 'WHERE `settingKey` = %s LIMIT 1',
+                    self::$DB->escape(self::KEY_SETTING)
+                )
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $raw = (string)($rows[0]['settingValue'] ?? '');
+            if (StoredSecret::isSealed(trim($raw))) {
+                self::$_key = $key;
+                return $key;
+            }
             (new Setting())
                 ->set('name', self::KEY_SETTING)
                 ->set('description', 'Auto-generated key for API ETags. Do not edit; changing it only invalidates outstanding ETags.')
@@ -215,13 +233,12 @@ class ETag extends FOGBase
         return strlen($name) > 64 ? 'fog_etag_' . md5($name) : $name;
     }
     /**
-     * Takes the object lock, or answers 503.
-     *
-     * Answers through Route::sendResponse(), which ends the request, so this
-     * either returns the lock name or does not return.
+     * Takes the object lock, or throws a 503.
      *
      * @param string $table The table of the class.
      * @param int    $id    The object id.
+     *
+     * @throws RouteProblem 503 when the lock stays busy.
      *
      * @return string The lock name, for unlock().
      */
@@ -240,7 +257,7 @@ class ETag extends FOGBase
         if ('1' !== (string)$got) {
             // 0 is a timeout, NULL (or a thrown error) is a database that
             // cannot lock. Either way the caller may retry.
-            Route::refuse(
+            throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
                 'server.busy',
                 _('The object is being changed by another request. Try again.'),

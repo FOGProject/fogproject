@@ -13,6 +13,8 @@
 
 namespace FOG\Base;
 
+use FOG\Util\WebLogo;
+
 /**
  * The page display/modifier
  *
@@ -164,6 +166,7 @@ class Page extends FOGBase
      */
     protected static $onceJavascripts = [
         'js/swagger-ui-bundle.js',
+        'js/swagger-ui-standalone-preset.js',
         // Defines the CodeMirror global and touches nothing until an editor
         // is made from it (#2260).
         'js/codemirror.min.js',
@@ -210,6 +213,10 @@ class Page extends FOGBase
         'js/input-mask/jquery.inputmask.date.extensions.js',
         'js/fog/bootstrap-csrf.js',
         'js/fog/fog.common.js',
+        // Shows, hides and requires a field by the value of another field,
+        // from the attributes FOGPageRender::fieldWhen() writes (#3385).
+        // Authenticated list only -- the login page declares no rule.
+        'js/fog/fog.conditional.fields.js',
         // After fog.common.js: it uses $.escapeHtml. Defines $.fogOverview,
         // the list and pane loader every Overview page's own script calls.
         // Authenticated list only -- the login page has no Overview.
@@ -387,6 +394,7 @@ class Page extends FOGBase
             // UI's built-in curl tabs if it is missing rather than failing.
             if ('apidocs' === $node) {
                 $files[] = 'js/swagger-ui-bundle.js';
+                $files[] = 'js/swagger-ui-standalone-preset.js';
                 $files[] = 'js/fog/apidocs/fog.apidocs.snippets.js';
             }
             // Reports draw charts (ADR 0030), so Chart.js and the panel
@@ -654,12 +662,13 @@ class Page extends FOGBase
                         echo '<script src="js/fog/redirect.js?ver=' . self::assetVersion('js/fog/redirect.js') . '"></script>';
                         break;
                     case 1:
+                        // #3157: the brand text names the product; empty drops it.
+                        $brand = WebLogo::brandTitle(WebLogo::brandText());
                         header(
                             'X-FOG-PageTitle: '
                             . rawurlencode(
                                 $this->pageTitle
-                                . ' | '
-                                . _('FOG Project')
+                                . WebLogo::titleSuffix($brand)
                             )
                         );
                         header(

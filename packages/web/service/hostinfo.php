@@ -14,6 +14,7 @@
 use FOG\Agent\DirectoryJoin;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
+use FOG\Boot\WinpeConfig;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
 use FOG\Net\FirmwareCache;
@@ -23,7 +24,9 @@ use FOG\Net\UploadToken;
 use FOG\Util\FirmwareApproval;
 use FOG\Router\Route;
 use FOG\Util\DebugSshKeys;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
+use FOG\Util\ImagingEngine;
 
 /**
  * Hostinfo returns the host information
@@ -110,6 +113,20 @@ try {
     $Task->set('host', FOGCore::$Host);
     $TaskType = $Task->getTaskType();
     $Image = $Task->getImage();
+    // FOS or the FOG WinPE script (#3029). A WIM task gets its reply, and
+    // so its tokens, only for the WinPE runner; a Partclone task only for
+    // FOS. A refusal comes before any token is minted.
+    $runner = ImagingEngine::RUNNER_FOS;
+    $archived = ArchiveUnicast::selected($Task);
+    $archive = null;
+    if ($TaskType->isImagingTask() || $TaskType->isMulticast()) {
+        $runner = ImagingEngine::runnerFromRequest();
+        if ($archived) {
+            ArchiveUnicast::assertRunner($runner);
+        } else {
+            ImagingEngine::assertAllowed($Image, $TaskType->isMulticast(), $runner);
+        }
+    }
     if ($TaskType->isInitNeededTasking()) {
         if ($TaskType->isMulticast()) {
             $ids = Route::getList(
@@ -133,11 +150,13 @@ try {
                 $MulticastSession,
                 $Image
             );
+            ImagingEngine::assertAllowed($Image, true, $runner);
             if ($Image !== $TaskImage) {
                 $Task->save();
             }
         }
         $StorageGroup = $StorageNode = null;
+        $localWinpe = false;
         /*
          * FOS sends taskinfo=1 only when its kernel line came from the boot
          * menu's getTasking(). That boot already chose the node (plugin hook,
@@ -149,7 +168,61 @@ try {
          * still chooses its node (#2188).
          */
         $RecordedNode = $Task->getStorageNode();
-        if ('1' === (string)FOGCore::requestParam('taskinfo', '')
+        if ($archived) {
+            $archive = ArchiveUnicast::forTask($Task, $RecordedNode, true);
+            $StorageNode = $RecordedNode;
+        } elseif (!$archived
+            && ImagingEngine::RUNNER_WINPE === $runner
+            && $TaskType->isImagingTask()
+            && !$TaskType->isMulticast()
+            && ImagingEngine::WIM === $Image->get('engine')
+            && '1' !== (string)FOGCore::requestParam('taskinfo', '')
+        ) {
+            /*
+             * A locally staged WinPE (#3388): no boot menu chose a node, so
+             * choose and bind it here as getTasking() does. A refusal comes
+             * before any token is minted and leaves the task as it was. The
+             * menu's tests come first: the media was staged earlier, so the
+             * image, the task or the MAC can have changed since.
+             * An archived task never comes here: only FOS runs one (#3332).
+             */
+            $reason = FOGCore::$Host->get('mac')->isImageIgnored()
+                ? _('This MAC is set to be ignored for imaging.')
+                : ImagingEngine::hostTaskRefusal(
+                    $Task,
+                    $TaskType,
+                    $Image,
+                    FOGCore::$Host
+                );
+            if ('' !== $reason) {
+                throw new \Exception($reason);
+            }
+            list($StorageGroup, $StorageNode) = BootMenuBase::chooseTaskNode(
+                FOGCore::$Host,
+                $Task,
+                $TaskType,
+                $Image,
+                null,
+                (string)FOGCore::$remoteaddr,
+                false,
+                false
+            );
+            // The web address and pin the agent wrote to its fog.ini.
+            $config = WinpeConfig::values(WinpeConfig::requestWeb());
+            $reason = BootMenuBase::bindWinpeNode(
+                $Task,
+                $TaskType,
+                $Image,
+                $StorageGroup,
+                $StorageNode,
+                (string)($config['web'] ?? ''),
+                (string)($config['pin'] ?? '')
+            );
+            if ('' !== $reason) {
+                throw new \Exception($reason);
+            }
+            $localWinpe = true;
+        } elseif ('1' === (string)FOGCore::requestParam('taskinfo', '')
             && $RecordedNode
             && $RecordedNode->isValid()
         ) {
@@ -226,12 +299,11 @@ try {
             }
         }
         $osid = $Image->get('osID');
-        $img = $Image
-            ->get('path');
+        $img = $Image->get('path');
         // The hand-off (#2429): FOS takes this node from the reply, and a
         // value here overrides its kernel line. A refusal reaches FOS as the
         // text this file's catch block prints, with exit status 1.
-        if (null !== $deployImageID) {
+        if (!$archived && null !== $deployImageID) {
             DeployPolicy::assertNodeVerified(
                 $Image,
                 $StorageNode,
@@ -424,6 +496,10 @@ try {
             'Host'=>&FOGCore::$Host
         ]
     );
+    if (null !== $archive) {
+        // Post-download scripts read these fields alongside the FOS variables.
+        $repFields = array_replace($repFields, ArchiveUnicast::scriptMetadata($archive, (int)$osid));
+    }
     // A listener on the hook must not send a task variable that the kernel
     // line leaves out: FOS lets a reply value override the kernel line.
     foreach (BootMenuBase::TASK_KEYS as $taskKey) {
@@ -443,7 +519,8 @@ try {
             $Image,
             $StorageNode ?? null,
             $MulticastSession ?? null,
-            ''
+            '',
+            $runner
         )
     );
     foreach ((array)preg_split('#\s+#', trim($taskArgs)) as $token) {
@@ -515,6 +592,11 @@ try {
             false,
             (string)FOGCore::$Host->get('name')
         );
+    }
+    // The task a locally staged WinPE got this reply for. It posts the id at
+    // the check-in, so it never checks in a task that replaced this one.
+    if (!empty($localWinpe)) {
+        $repFields['fogtaskid'] = $Task->get('id');
     }
     // The firmware approval mode and the decision list (#2457, phase 3).
     // Last, as debugsshkeys is, and always sent, empty unless the task is a

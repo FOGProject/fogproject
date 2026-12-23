@@ -82,8 +82,7 @@ class FileDeleteQueue extends FOGController
      * permission of what the file belongs to. On an edit, that is also the
      * permission of the stored row.
      *
-     * Public, so the bulk edit can check every row before its transaction
-     * opens (Route::_joiningUpdate()). save() calls it too.
+     * save() calls it.
      *
      * @throws \Exception code 403
      *
@@ -166,96 +165,6 @@ class FileDeleteQueue extends FOGController
         }
     }
 
-    /**
-     * The rows that delete the files of these images or snapins: one for each
-     * path and storage group, not saved. An item with no group row uses the
-     * lowest group, as Image::loadStoragegroups() does.
-     *
-     * Call it before the delete, which removes what it reads, and queueRows()
-     * after it. A failed read and a path that cannot be queued both refuse
-     * here, while the items are still there. So it does not use the models:
-     * a model answers a failed read like a missing row.
-     *
-     * @param string $class Image or Snapin
-     * @param array  $ids   the item ids
-     *
-     * @throws \Exception
-     *
-     * @return FileDeleteQueue[]
-     */
-    public static function rowsFor($class, array $ids)
-    {
-        $ids = array_values(array_unique(array_map('intval', $ids)));
-        if (!$ids) {
-            return [];
-        }
-        $class = ucfirst(strtolower($class));
-        $query = self::$DB->link()->prepare(
-            (
-                'Image' === $class
-                ? 'SELECT `imageName`, `imagePath`, `igaStorageGroupID` FROM `images`'
-                . ' LEFT JOIN `imageGroupAssoc` ON `igaImageID` = `imageID` WHERE `imageID`'
-                : 'SELECT `sName`, `sFilePath`, `sgaStorageGroupID` FROM `snapins`'
-                . ' LEFT JOIN `snapinGroupAssoc` ON `sgaSnapinID` = `sID` WHERE `sID`'
-            )
-            . ' IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
-        );
-        $query->execute($ids);
-        $items = $query->fetchAll(\PDO::FETCH_NUM);
-        $lowest = (int)self::$DB->link()->query('SELECT MIN(`ngID`) FROM `nfsGroups`')->fetchColumn();
-        $rows = [];
-        foreach ($items as list($name, $path, $groupID)) {
-            // An item can be stored with a slash in front.
-            $path = ltrim(trim((string)$path), '/');
-            $groupID = (int)$groupID ?: $lowest;
-            if ('' === $path || !$groupID) {
-                continue;
-            }
-            try {
-                $path = (new self())->normalizeQueuePath($path);
-            } catch (\Exception $e) {
-                throw new \Exception(\Initiator::e($name) . ': ' . $e->getMessage());
-            }
-            $rows[$groupID . '/' . $path] = (new self())
-                ->set('path', $path)
-                ->set('pathtype', $class)
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $groupID);
-        }
-        return array_values($rows);
-    }
-
-    /**
-     * Saves the rows of rowsFor(), after the delete of their objects: the
-     * file deleter keeps a file that an object still names, and a failed
-     * delete must queue nothing.
-     *
-     * @param FileDeleteQueue[] $rows the rows
-     *
-     * @throws \Exception when a row is not saved
-     *
-     * @return void
-     */
-    public static function queueRows(array $rows)
-    {
-        $failed = 0;
-        foreach ($rows as $row) {
-            try {
-                $failed += $row->save() ? 0 : 1;
-            } catch (\Exception $e) {
-                error_log('FOG file delete queue: ' . $e->getMessage());
-                $failed++;
-            }
-        }
-        if ($failed) {
-            throw new \Exception(
-                _('The item is deleted, but FOG could not queue all of its files for deletion. Remove them on the storage node.')
-            );
-        }
-    }
-
     public function save()
     {
         $this->assertAssignable();
@@ -266,5 +175,48 @@ class FileDeleteQueue extends FOGController
         $this->set('pathtype', ucfirst($type));
         $this->set('path', $this->normalizeQueuePath($this->get('path')));
         return parent::save();
+    }
+
+    /**
+     * Queues a file delete that a Recently Deleted entry holds (#3158).
+     *
+     * The image or snapin delete calls it in its own transaction, after the
+     * entry is stored, so the row and the entry commit together or not at
+     * all. FOGFileDeleter skips the row while the entry exists. The column
+     * is not a model field, so the row is written here, with the path rule
+     * save() uses.
+     *
+     * @param string $pathtype       Image or Snapin
+     * @param string $path           the path the object names
+     * @param int    $storagegroupID the storage group to delete it from
+     * @param int    $doID           the deletedObjects id that holds it
+     *
+     * @throws \Exception    when the path would leave the storage folder
+     * @throws \PDOException when the row cannot be written. Nothing is deleted
+     *                       in either case
+     *
+     * @return void
+     */
+    public static function queueHeld($pathtype, $path, $storagegroupID, $doID)
+    {
+        $path = (new self())->normalizeQueuePath($path);
+        $result = self::$DB->query(
+            'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+            . ' `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`)'
+            . ' VALUES (:path, :group, :created, :by, :state, :type, :hold)',
+            [],
+            [
+                ':path' => $path,
+                ':group' => (int)$storagegroupID,
+                ':created' => self::storageNow(),
+                ':by' => (string)self::$FOGUser->get('name'),
+                ':state' => self::getQueuedState(),
+                ':type' => ucfirst(strtolower((string)$pathtype)),
+                ':hold' => (int)$doID
+            ]
+        );
+        if (false !== $result->error) {
+            throw new \PDOException('Unable to queue the held file delete');
+        }
     }
 }

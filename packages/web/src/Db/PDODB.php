@@ -747,6 +747,37 @@ class PDODB extends DatabaseManager
     private static $_txPriorThrow = false;
 
     /**
+     * Work to run once the open transaction() rolls back: the refusal rows
+     * a guard wrote inside it, which the ROLLBACK would otherwise remove.
+     *
+     * @var callable[]
+     */
+    private static $_afterRollback = [];
+
+    /**
+     * Runs $work again if the open transaction() rolls back.
+     *
+     * A guard inside a transaction writes its DENIED audit row and throws.
+     * The throw rolls the transaction back, and the row with it, so the
+     * refusal would leave no record. transaction() runs $work after its
+     * ROLLBACK, outside any transaction, and so does rollBackOpen() for a
+     * refusal that ended the request with exit. A COMMIT drops it: the row
+     * stayed.
+     *
+     * @param callable $work writes the row again
+     *
+     * @return bool false when no transaction is open, so nothing is held
+     */
+    public static function afterRollback(callable $work): bool
+    {
+        if (self::$_txDepth < 1) {
+            return false;
+        }
+        self::$_afterRollback[] = $work;
+        return true;
+    }
+
+    /**
      * The savepoint transaction() sets first. It exists for exactly as long
      * as the transaction does, so releasing it just before the COMMIT proves
      * that this is still the same transaction. Releasing it drops every
@@ -958,8 +989,7 @@ class PDODB extends DatabaseManager
      * Runs $work once the open transaction() commits or rolls back.
      *
      * A lock that guards a write must outlive the write's COMMIT: released
-     * earlier, a second request can read the rows before this one commits
-     * (#3351).
+     * earlier, a second request can read the rows before this one commits.
      *
      * @param callable $work runs after the transaction ends, and gets true
      *                       when it committed
@@ -996,6 +1026,53 @@ class PDODB extends DatabaseManager
                     'work held for the end of a transaction failed: '
                     . $e->getMessage()
                 );
+            }
+        }
+    }
+
+    /**
+     * Work to run once the open transaction() commits.
+     *
+     * @var callable[]
+     */
+    private static $_afterCommit = [];
+
+    /**
+     * Runs $work once the open transaction() commits, and never if it rolls
+     * back.
+     *
+     * For a side effect the ROLLBACK cannot undo, such as an event sent to a
+     * plugin or a file removed on the TFTP server (#3402). The work runs
+     * outside any transaction, so it can open its own.
+     *
+     * @param callable $work runs after the COMMIT
+     *
+     * @return bool false when no transaction is open, so the caller runs it
+     */
+    public static function afterCommit(callable $work): bool
+    {
+        if (self::$_txDepth < 1) {
+            return false;
+        }
+        self::$_afterCommit[] = $work;
+        return true;
+    }
+
+    /**
+     * Runs, once, the work afterCommit() held. A failure in one is logged,
+     * does not stop the rest, and does not change the committed result.
+     *
+     * @return void
+     */
+    private static function _runAfterCommit()
+    {
+        $held = self::$_afterCommit;
+        self::$_afterCommit = [];
+        foreach ($held as $work) {
+            try {
+                $work();
+            } catch (\Throwable $e) {
+                self::logFault('PDODB::afterCommit: ' . $e->getMessage());
             }
         }
     }
@@ -1070,10 +1147,11 @@ class PDODB extends DatabaseManager
                 self::_closeTransaction();
                 $this->query('COMMIT');
                 $committed = true;
-                return $result;
+                self::$_afterRollback = [];
             } catch (\Throwable $e) {
                 self::_closeTransaction();
                 $this->_rollBackOrDrop();
+                self::$_afterCommit = [];
                 throw $e;
             } finally {
                 // Not --: rollBackOpen() may have set it to 0 already.
@@ -1081,8 +1159,13 @@ class PDODB extends DatabaseManager
                 // Held work runs outside the transaction, with the caller's
                 // own error handling.
                 self::$throwOnQueryError = $throwing;
+                self::_runAfterRollback();
                 self::_runAfterTransaction($committed);
             }
+            // Committed, and the depth is back to 0.
+            self::$throwOnQueryError = $throwing;
+            self::_runAfterCommit();
+            return $result;
         } finally {
             self::$throwOnQueryError = $throwing;
         }
@@ -1139,10 +1222,15 @@ class PDODB extends DatabaseManager
     /**
      * Rolls back a transaction() that a request ended with exit.
      *
-     * A refusal that calls setErrorMessage() ends the request inside the
-     * closure, so transaction()'s catch and finally never run. The caller
-     * that is about to write an audit row calls this first, so the row
-     * is written outside the open transaction and is not rolled back with it.
+     * Code that answers with Route::sendResponse() ends the request inside
+     * the closure, so transaction()'s catch and finally never run. The router
+     * calls this before it answers, so its own writes (the outcome of the
+     * gate row, the idempotency record) are outside the open transaction
+     * and are not rolled back with it.
+     *
+     * The held work runs here, as in transaction()'s catch. The router
+     * writes no row of its own for a 401 or a 403, so a refusal row the
+     * guard wrote inside the transaction is the only record of it.
      *
      * @return bool whether a transaction was open and is now rolled back
      */
@@ -1155,8 +1243,31 @@ class PDODB extends DatabaseManager
         $this->_rollBackOrDrop();
         self::$_txDepth = 0;
         self::$throwOnQueryError = self::$_txPriorThrow;
+        self::$_afterCommit = [];
+        self::_runAfterRollback();
         self::_runAfterTransaction(false);
         return true;
+    }
+
+    /**
+     * Runs, once, the work afterRollback() held for the transaction that
+     * just rolled back. The caller has already closed the transaction, so
+     * the work writes outside it and is not held again.
+     *
+     * @return void
+     */
+    private static function _runAfterRollback()
+    {
+        $replay = self::$_afterRollback;
+        self::$_afterRollback = [];
+        foreach ($replay as $again) {
+            try {
+                $again();
+            } catch (\Throwable $ignored) {
+                // A refusal row that cannot be written again must not
+                // replace the refusal itself, nor stop the rows after it.
+            }
+        }
     }
 
     /**
