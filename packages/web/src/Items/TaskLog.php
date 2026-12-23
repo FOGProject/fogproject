@@ -81,9 +81,7 @@ class TaskLog extends FOGController
         // The storage group and node of an imaging run (schema 516). The
         // task row is deleted with its host, so the log keeps its own copy.
         'storagegroupID' => 'logStorageGroupID',
-        'storagenodeID' => 'logStorageNodeID',
-        'deploySource' => 'logDeploySource',
-        'deployGeneration' => 'logDeployGeneration'
+        'storagenodeID' => 'logStorageNodeID'
     ];
     /**
      * The grid list query, with the host joined in.
@@ -258,14 +256,12 @@ class TaskLog extends FOGController
             }
         }
 
-        $Row = (new TaskLog())
-            ->set('deploySource', $deployment['source'] ?? null)
-            ->set('deployGeneration', $deployment['generation'] ?? null);
+        $Row = new TaskLog();
         if ('' !== $text) {
             $Row->set('text', $text);
         }
 
-        return $Row
+        $saved = $Row
             ->set('taskID', $Task->get('id'))
             ->set('taskStateID', $Task->get('stateID'))
             ->set('createdTime', self::niceDate()->format('Y-m-d H:i:s'))
@@ -285,6 +281,22 @@ class TaskLog extends FOGController
             // The MAC of a hostless task; '' for a task with a host.
             ->set('mac', (string)$Task->get('mac'))
             ->save();
+        if (null === $deployment || !$saved) {
+            return $saved;
+        }
+        // These are internal history fields. The model's field map is also
+        // the pinned API and grid contract. Only the native handoff and
+        // checkout in the task's transaction write the snapshot.
+        self::$DB->query(
+            'UPDATE `taskLog` SET `logDeploySource` = :source, `logDeployGeneration` = :generation WHERE `id` = :id',
+            [],
+            [
+                ':source' => $deployment['source'],
+                ':generation' => $deployment['generation'],
+                ':id' => (int)$Row->get('id'),
+            ]
+        );
+        return 1 === self::$DB->affectedRows() ? $saved : false;
     }
 
     /**

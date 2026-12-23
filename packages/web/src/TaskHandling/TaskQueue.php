@@ -700,7 +700,7 @@ class TaskQueue extends TaskingElement
                     }
                 };
             $deployment = null;
-            if ($this->imagingTask && $this->Task->isDeploy()) {
+            if ($this->imagingTask && !$this->Task->isCapture()) {
                 if (null !== $archive) {
                     $deployment = ['source' => 'archive', 'generation' => $archive['generation']];
                 } else {
