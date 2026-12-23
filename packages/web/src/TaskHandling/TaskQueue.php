@@ -1092,7 +1092,7 @@ class TaskQueue extends TaskingElement
             $fits = self::_nameFits($this->_asideName($dest, (int)$this->Image->get('generation')));
             $next = function ($error) use ($fits) {
                 return \FOG\Items\ImageArchive::PATH_TOO_LONG === $error || !$fits
-                    ? 'Shorten the image path, or set Generations to keep to 0'
+                    ? 'Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder'
                     : 'FOG tries again at the next capture';
             };
             foreach ($kept ?? [] as $copy) {
@@ -1532,7 +1532,7 @@ class TaskQueue extends TaskingElement
                     self::$FOGSSH->disconnect();
                     throw new \Exception(
                         sprintf(
-                            _('The folder name of the image is too long to keep a second replaced copy beside it, and %s is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0.'),
+                            _('The folder name of the image is too long to keep a second replaced copy beside it, and %s is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder.'),
                             $backup
                         )
                     );

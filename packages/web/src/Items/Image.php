@@ -330,20 +330,50 @@ class Image extends FOGController
         );
     }
     /**
+     * The fields that a save gives a new or a changed value.
+     *
+     * An image that came with its task (Task::getImage()) has no original
+     * values: setQuery() does not set them (#3494). Then the stored row is
+     * read, so an old value is not taken for a changed one.
+     *
+     * @param string[] $fields the fields to compare
+     *
+     * @return string[] all of them for an image with no stored row
+     */
+    private function _changedFields(array $fields): array
+    {
+        $stored = $this->original;
+        if ((int)$this->get('id') < 1) {
+            $stored = [];
+        } elseif (array_diff_key(array_flip($fields), $stored)) {
+            $query = self::$DB->link()->prepare('SELECT * FROM `images` WHERE `imageID` = ?');
+            $query->execute([(int)$this->get('id')]);
+            $row = $query->fetchAll(\PDO::FETCH_ASSOC)[0] ?? [];
+            foreach ($fields as $field) {
+                $column = $this->databaseFields[$field];
+                if (!array_key_exists($field, $stored) && array_key_exists($column, $row)) {
+                    $stored[$field] = $row[$column];
+                }
+            }
+        }
+        return array_values(array_filter($fields, function ($field) use ($stored) {
+            return !array_key_exists($field, $stored)
+                || (string)$stored[$field] !== (string)$this->get($field);
+        }));
+    }
+    /**
      * Stores data into the database
      *
      * @return bool|object
      */
     public function save()
     {
+        $changed = $this->_changedFields(['name', 'path', 'archiveKeep']);
         // The name goes into the transfer log name that the lftp script
         // holds, and lftp splits that script at a newline. So a new or a
         // changed name may not have a control character.
         $imageName = (string)$this->get('name');
-        if ((int)$this->get('id') < 1
-            || !array_key_exists('name', $this->original)
-            || (string)$this->original['name'] !== $imageName
-        ) {
+        if (in_array('name', $changed, true)) {
             if (SyncPathRules::hasControlChar($imageName)) {
                 throw new \InvalidArgumentException(
                     sprintf(
@@ -360,19 +390,7 @@ class Image extends FOGController
         // files of the sync item. Checked only for a new or a changed path,
         // so an unrelated save of an image never reads the sync items.
         $path = (string)$this->get('path');
-        $stored = $this->original['path'] ?? null;
-        if (null === $stored && (int)$this->get('id') > 0) {
-            // An image that came with its task (Task::getImage()) has no
-            // original values: setQuery() does not set them (#3494).
-            $query = self::$DB->link()->prepare('SELECT `imagePath` FROM `images` WHERE `imageID` = ?');
-            $query->execute([(int)$this->get('id')]);
-            $stored = $query->fetchColumn();
-        }
-        if ((int)$this->get('id') < 1
-            || null === $stored
-            || false === $stored
-            || (string)$stored !== $path
-        ) {
+        if (in_array('path', $changed, true)) {
             // The path reaches the lftp script too: no control character.
             if (SyncPathRules::hasControlChar($path)) {
                 throw new \InvalidArgumentException(
@@ -453,9 +471,7 @@ class Image extends FOGController
         // number, as the name and the path are, so an unrelated save never
         // trips on the stored value.
         $keep = $this->get('archiveKeep');
-        if (((int)$this->get('id') < 1
-            || !array_key_exists('archiveKeep', $this->original)
-            || (string)$this->original['archiveKeep'] !== (string)$keep)
+        if (in_array('archiveKeep', $changed, true)
             && null !== $keep && '' !== trim((string)$keep)
             && (false === filter_var(
                 trim((string)$keep),

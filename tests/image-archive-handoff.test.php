@@ -846,7 +846,7 @@ foreach ([0 => true, 1 => false] as $over => $fits) {
             ? 1 === count(\FOGTest\ImageArchive::$rows) && [] === \FOGTest\Audit::$outcomes
             : [] === \FOGTest\ImageArchive::$rows && [] === preg_grep('#-> .*/pending/#', \FOGTest\Ssh::$log)
                 && 'the previous copy' === (\FOGTest\Ssh::$paths["/images/$path.movetmp.img7.gen2"] ?? '')
-                && onePartial(['is kept at', 'too long for the history. Shorten the image path, or set Generations to keep to 0'])
+                && onePartial(['is kept at', 'too long for the history. Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder'])
                 && false === strpos(\FOGTest\Audit::$outcomes[0][1], 'tries again'))
     );
 }
@@ -1052,9 +1052,9 @@ $t->check(
     '' === $one[0] && 'capture 1' === ($one[2]["/images/$long.movetmp"] ?? '')
         && false !== strpos(
             $one[1],
-            "is kept at /images/$long.movetmp: the copy could not be moved. Shorten the image path, or set Generations to keep to 0"
+            "is kept at /images/$long.movetmp: the copy could not be moved. Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder"
         )
-        && false !== strpos($error, "/images/$long.movetmp is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0.")
+        && false !== strpos($error, "/images/$long.movetmp is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder.")
         && $start === \FOGTest\Ssh::$paths && [] === preg_grep('/^(delete|rename)/', \FOGTest\Ssh::$log)
 );
 $error = runArchive(2, [], [], null, 'test-uuid', 0, $long, $start);
