@@ -47,7 +47,7 @@ The numbers match the original review. Design is recorded for all twelve. The im
 | B | [Merged #3325](https://github.com/FOGProject/fogproject/pull/3325) | Qualified and approved head `2d16816d644222e3270c9eda137ae964e4d24a15` merged into `working-1.9` as `78e548c3ab420da59a991bb58b8f47b72673cf15`. |
 | C | [Merged #3332](https://github.com/FOGProject/fogproject/pull/3332) | Native web unicast merged as `4c69ecc954`. [#3402](https://github.com/FOGProject/fogproject/issues/3402) closed after [#3408](https://github.com/FOGProject/fogproject/pull/3408) merged. |
 | D | [Draft #3407](https://github.com/FOGProject/fogproject/pull/3407) | Reviewed head `1401ec8dae57` includes Tom's corrections. Maintain the branch and physical test hold for this work session. |
-| E | Local preparation | `issue-3129-archive-deploy-e` starts at `6f56bc707156` with C and #3408. Local qualification precedes the draft. |
+| E | Local preparation | `issue-3129-archive-deploy-e` is based on `676a5b3bd032` with C and #3408. Registered-host entry points are in local preparation. Hostless admission and retry still need coordination with D before E can be qualified and opened. |
 | F | Deferred | History and audit follow the delivery PRs. |
 
 #3408 uses the archive's recorded architecture when available, defers task-cancel events and U-Boot file removal until commit, and surfaces unusable storage paths as a deployment refusal. Its PR records the database regression tests and both PHPStan passes.
