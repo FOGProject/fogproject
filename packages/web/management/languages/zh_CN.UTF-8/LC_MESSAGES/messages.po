@@ -19329,6 +19329,9 @@ msgstr ""
 msgid "The image does not exist."
 msgstr "方法不存在"
 
+msgid "The image file on this node is a symlink, and a symlink is not copied."
+msgstr ""
+
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "|文件或无法达成通道"

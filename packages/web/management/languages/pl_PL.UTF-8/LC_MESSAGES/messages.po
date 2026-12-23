@@ -17861,6 +17861,9 @@ msgstr ""
 msgid "The image does not exist."
 msgstr "Obraz nie istnieje."
 
+msgid "The image file on this node is a symlink, and a symlink is not copied."
+msgstr ""
+
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "nie można odczytać pliku"

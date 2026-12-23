@@ -444,6 +444,23 @@ $t->check(
     '' === $r['error'] && 1 === $r['starts'] && 1 === count($r['deleted']) && $includes($r['stdin'], 'i+1')
         && !$includes($r['stdin'], 'xi+1.bak')
 );
+$r = runPair(
+    [],
+    [],
+    function ($h, $target) {
+        file_put_contents(dirname($h) . '/real', 'new!');
+        symlink('real', dirname($h) . '/one');
+        file_put_contents(dirname($target) . '/one', 'older');
+    },
+    'Image',
+    true,
+    ['path' => 'one']
+);
+$t->check(
+    'an image that is a symlink to a file: the copy on the target stays, and the log says why',
+    '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted'] && !$r['synced']
+        && 1 === substr_count($r['log'], 'is a symlink, and a symlink is not copied')
+);
 
 // ---------------------------------------------------------------------------
 // A value that lftp cannot get is refused before a file is deleted.

@@ -19424,6 +19424,9 @@ msgstr ""
 msgid "The image does not exist."
 msgstr "Método no existe"
 
+msgid "The image file on this node is a symlink, and a symlink is not copied."
+msgstr ""
+
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "No se pudo leer el archivo temporal"

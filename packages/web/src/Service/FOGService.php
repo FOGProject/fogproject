@@ -1926,6 +1926,16 @@ abstract class FOGService extends FOGBase
                     $myAddItem = dirname($srcAdd);
                 }
                 $localfilescheck[0] = $srcAdd;
+                // vsftpd has no command that makes a symlink, so lftp sends
+                // nothing for one. Rule D answers for a snapin.
+                if (!$isSnapin && is_link($srcAdd)) {
+                    $notKnown(
+                        $StorageNode->id,
+                        $nodename,
+                        _('The image file on this node is a symlink, and a symlink is not copied.')
+                    );
+                    continue;
+                }
                 // The listing, not an ftp:// URL: PHP cuts a URL at a # or a ?.
                 if (self::$FOGFTP->exists($remItem . '/' . $removeFile)) {
                     $remotefilescheck[0] = $remItem . '/' . $removeFile;

@@ -17940,6 +17940,9 @@ msgstr ""
 msgid "The image does not exist."
 msgstr "Le fichier n'existe pas."
 
+msgid "The image file on this node is a symlink, and a symlink is not copied."
+msgstr ""
+
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "Le fichier est illisible."
