@@ -36,6 +36,7 @@ $ftp = $root . '/Net/FOGFTP.php';
 
 $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
     . FogTestHarness::liftMethod($service, 'globrecursive')
+    . FogTestHarness::liftMethod($service, 'syncLocalFiles')
     . FogTestHarness::liftMethod($service, '_lftpQuote')
     . FogTestHarness::liftMethod($service, '_transferLogName')
     . FogTestHarness::liftMethod($service, 'runAsRefusal')
