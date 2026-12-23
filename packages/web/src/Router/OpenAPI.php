@@ -3535,6 +3535,7 @@ class OpenAPI extends FOGBase
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
+                            . self::_stateEnded($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -3816,6 +3817,7 @@ class OpenAPI extends FOGBase
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
                         . ltrim(self::_nodeAddressTaken($class) . ' ')
+                        . ltrim(self::_stateEnded($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
@@ -5598,6 +5600,31 @@ class OpenAPI extends FOGBase
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
             . 'its own address on update.');
+    }
+    /**
+     * The sentence an edit adds for a task that has ended (#3448). It starts
+     * with a space, to follow the text before it, and is empty for a class
+     * that has no such state. Route::_saveEdited() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _stateEnded($class)
+    {
+        if (!isset(Route::ENDS_ONCE[$class])) {
+            return '';
+        }
+        $text = ' ' . _('A `stateID` that would move an object out of an end '
+            . 'state (complete, canceled, failed or no report) answers this '
+            . 'too, and nothing is written. The same `stateID`, or a body '
+            . 'without it, is not refused.');
+        if ('task' !== $class) {
+            return $text;
+        }
+        return $text . ' ' . _('Create a new task instead. An edit to canceled '
+            . 'changes the task only: it does not end the snapin job or the '
+            . 'multicast session of the task.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no

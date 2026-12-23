@@ -20,6 +20,7 @@ use FOG\Db\PDODB;
 use FOG\Items\AuditChange;
 use FOG\Items\AuditLog;
 use FOG\Items\User;
+use FOG\Managers\AuditLogManager;
 
 /**
  * Writes the audit trail.
@@ -287,6 +288,41 @@ class Audit extends FOGBase
         return self::$_correlationID;
     }
     /**
+     * The fields of one row, with every default. Without createdTime.
+     *
+     * @param array $row as record() takes it
+     *
+     * @return array the value of each field, always in the same order
+     */
+    private static function _fields(array $row)
+    {
+        return [
+            'correlationID' => self::correlationID(),
+            'createdBy' => $row['createdBy'] ?? self::_actor(),
+            'ip' => (string)self::$remoteaddr,
+            'authSource' => $row['authSource'] ?? self::_authSource(),
+            'type' => (string)($row['type'] ?? ''),
+            'subjectType' => (string)($row['subjectType'] ?? ''),
+            'subjectID' => (int)($row['subjectID'] ?? 0),
+            'subjectLabel' => (string)($row['subjectLabel'] ?? ''),
+            'permission' => (string)($row['permission'] ?? ''),
+            'outcome' => (string)($row['outcome'] ?? self::ALLOWED),
+            'affectedCount' => (int)($row['affectedCount'] ?? 0),
+            'renderable' => empty($row['renderable']) ? 0 : 1,
+            'text' => (string)($row['text'] ?? ''),
+            // The impersonation bracket (ADR 0033). Filled here, from
+            // the session, rather than by the call sites -- the same
+            // stance as createdBy, ip and correlationID above and for
+            // the same reason: forty call sites cannot each be relied on
+            // to remember, and a row that forgot would look exactly like
+            // one written by an administrator acting as themselves.
+            // Both are '' when no span is open, so `alActedAs <> ''` is
+            // the whole impersonated write surface in one predicate.
+            'actedAs' => Identity::impersonatedUserName(),
+            'spanID' => Identity::spanID()
+        ];
+    }
+    /**
      * Records one action.
      *
      * @param array $row type, subjectType, subjectID, subjectLabel,
@@ -299,30 +335,10 @@ class Audit extends FOGBase
     public static function record(array $row)
     {
         try {
-            $audit = (new AuditLog())
-                ->set('correlationID', self::correlationID())
-                ->set('createdBy', $row['createdBy'] ?? self::_actor())
-                ->set('ip', (string)self::$remoteaddr)
-                ->set('authSource', $row['authSource'] ?? self::_authSource())
-                ->set('type', (string)($row['type'] ?? ''))
-                ->set('subjectType', (string)($row['subjectType'] ?? ''))
-                ->set('subjectID', (int)($row['subjectID'] ?? 0))
-                ->set('subjectLabel', (string)($row['subjectLabel'] ?? ''))
-                ->set('permission', (string)($row['permission'] ?? ''))
-                ->set('outcome', (string)($row['outcome'] ?? self::ALLOWED))
-                ->set('affectedCount', (int)($row['affectedCount'] ?? 0))
-                ->set('renderable', empty($row['renderable']) ? 0 : 1)
-                ->set('text', (string)($row['text'] ?? ''))
-                // The impersonation bracket (ADR 0033). Filled here, from
-                // the session, rather than by the call sites -- the same
-                // stance as createdBy, ip and correlationID above and for
-                // the same reason: forty call sites cannot each be relied on
-                // to remember, and a row that forgot would look exactly like
-                // one written by an administrator acting as themselves.
-                // Both are '' when no span is open, so `alActedAs <> ''` is
-                // the whole impersonated write surface in one predicate.
-                ->set('actedAs', Identity::impersonatedUserName())
-                ->set('spanID', Identity::spanID());
+            $audit = new AuditLog();
+            foreach (self::_fields($row) as $field => $value) {
+                $audit->set($field, $value);
+            }
             // createdTime is left to save()'s auto-fill, which is where every
             // other model's gets set, so an audit row cannot disagree with a
             // history row about what "now" means.
@@ -391,6 +407,38 @@ class Audit extends FOGBase
         self::$_current = $keep;
 
         return $audit;
+    }
+    /**
+     * Records many side actions of one request in one batched INSERT (#3465).
+     *
+     * Like recordAside(), no row here becomes the request's header. A failed
+     * write is reported as record() reports it, and does not throw.
+     *
+     * @param array $rows each as record() takes it, with a type
+     *
+     * @return bool false when they did not store
+     */
+    public static function recordMany(array $rows)
+    {
+        if (count($rows) < 1) {
+            return true;
+        }
+        try {
+            // The batch has no save() to fill createdTime.
+            $now = ['createdTime' => self::storageNow()];
+            $fields = [];
+            $values = [];
+            foreach ($rows as $row) {
+                $row = $now + self::_fields($row);
+                $fields = array_keys($row);
+                $values[] = array_values($row);
+            }
+            (new AuditLogManager())->insertBatch($fields, $values);
+        } catch (\Exception $e) {
+            self::_writeFailed((string)$e->getMessage());
+            return false;
+        }
+        return true;
     }
     /**
      * The header this request wrote at its authorization gate.

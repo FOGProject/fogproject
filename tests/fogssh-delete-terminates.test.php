@@ -28,7 +28,7 @@
  * milliseconds instead of reproducing the out-of-memory kill inside CI.
  *
  * No ssh2 extension needed: FOGSSH has no constructor, sftp_rmdir/sftp_unlink
- * reach the real class only through __call, and exists()/scanFilesystem() are
+ * reach the real class only through __call, and exists()/listDir() are
  * ordinary methods -- so a subclass can stand in for the filesystem entirely.
  *
  * Usage: php tests/fogssh-delete-terminates.test.php
@@ -58,6 +58,29 @@ class FakeSshFs extends \FOG\Net\FOGSSH
     /** @var int the bound; past this the stub assumes a runaway */
     public $bound = 40;
 
+    /** @var int after this many lookups the session is gone; -1 for never */
+    public $dropAfter = -1;
+
+    /**
+     * The paths that are in the tree now.
+     *
+     * @return string[]
+     */
+    public function paths(): array
+    {
+        return array_keys($this->tree);
+    }
+
+    /**
+     * Whether the session still answers.
+     *
+     * @return bool
+     */
+    private function _up()
+    {
+        return $this->dropAfter < 0 || $this->passes <= $this->dropAfter;
+    }
+
     public function exists($path)
     {
         return isset($this->tree[$path]);
@@ -74,7 +97,9 @@ class FakeSshFs extends \FOG\Net\FOGSSH
             );
         }
 
-        return isset($this->tree[$path]) ? ['mode' => 0] : false;
+        // "/images/." is the folder itself.
+        $path = '/.' === substr($path, -2) ? (substr($path, 0, -2) ?: '/') : $path;
+        return $this->_up() && isset($this->tree[$path]) ? ['mode' => 0] : false;
     }
 
     public function scanFilesystem($remote_file)
@@ -82,8 +107,7 @@ class FakeSshFs extends \FOG\Net\FOGSSH
         if ('dir' !== ($this->tree[$remote_file] ?? '')) {
             return [];
         }
-        // Files only, matching the real method -- which is why a tree with
-        // nested directories cannot be emptied by delete() at all.
+        // Files only, matching the real method.
         $prefix = rtrim($remote_file, '/') . '/';
         $found = [];
         foreach ($this->tree as $path => $type) {
@@ -96,6 +120,21 @@ class FakeSshFs extends \FOG\Net\FOGSSH
         }
 
         return $found;
+    }
+
+    public function listDir($remote_dir)
+    {
+        if (!$this->_up() || 'dir' !== ($this->tree[$remote_dir] ?? '')) {
+            return null;
+        }
+        $names = [];
+        foreach (array_keys($this->tree) as $path) {
+            if (dirname($path) === $remote_dir) {
+                $names[] = basename($path);
+            }
+        }
+
+        return $names;
     }
 
     public function sftp_rmdir($path)
@@ -239,12 +278,46 @@ $t->check(
  * 5. Nothing to do. A path that is not there is not a failure -- the caller
  *    wanted it gone and it is gone.
  */
+$roots = ['/' => 'dir', '/images' => 'dir'];
 $fs = new FakeSshFs();
+$fs->tree = $roots;
 list($answer, $error) = tryDelete($fs, '/images/never-existed');
 $t->check(
     'a missing path answers true without touching anything',
-    '' === $error && true === $answer
+    '' === $error && true === $answer && array_keys($roots) === $fs->paths()
 );
+list($answer, $error) = tryDelete($fs, '/images/gone/deeper/file');
+$t->check('a path whose parent folders are gone too answers true', '' === $error && true === $answer);
+
+/*
+ * 5b. A session that is gone answers false to every lookup, as a missing path
+ *     does. The path can still be there, so the answer is false (#3494).
+ */
+$fs = new FakeSshFs();
+$fs->tree = $roots + ['/images/kept' => 'dir', '/images/kept/d1.img' => 'file'];
+$fs->dropAfter = 0;
+list($answer, $error) = tryDelete($fs, '/images/kept');
+$t->check('the session is gone before the delete: false, not "already gone"', '' === $error && false === $answer);
+$fs->dropAfter = 1;
+$fs->passes = 0;
+$fs->refuse = ['/images/kept', '/images/kept/d1.img'];
+list($answer, $error) = tryDelete($fs, '/images/kept');
+$t->check(
+    'the session goes away during the delete: false, and the folder is still there',
+    '' === $error && false === $answer && in_array('/images/kept', $fs->paths(), true)
+);
+// The lookup fails, and the parent lists the name: it is there.
+$fs = new class extends FakeSshFs {
+    public function sftp_lstat($path)
+    {
+        return '/images/kept' === $path ? false : parent::sftp_lstat($path);
+    }
+};
+$fs->tree = $roots + ['/images/kept' => 'dir'];
+$t->check('a path that the parent still lists is not gone', false === $fs->isGone('/images/kept') && true === $fs->isGone('/images/other'));
+$fs = new FakeSshFs();
+$fs->tree = ['/' => 'dir', '/images' => 'file'];
+$t->check('a parent that cannot be listed and is still there: not gone', false === $fs->isGone('/images/kept'));
 
 /*
  * 6. The return type itself. filedeleter.class.php tests
