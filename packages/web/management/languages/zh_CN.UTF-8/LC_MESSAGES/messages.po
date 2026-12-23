@@ -2640,9 +2640,29 @@ msgstr "图像已经存在具有此名称！"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "图像名是必需的！"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "使用此名称的主机名已经存在。"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "操作系统"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "图像名是必需的！"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "%s是必需的"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "添加管理单元失败！"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
