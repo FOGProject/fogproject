@@ -82,8 +82,7 @@ class FakeSshFs extends \FOG\Net\FOGSSH
         if ('dir' !== ($this->tree[$remote_file] ?? '')) {
             return [];
         }
-        // Files only, matching the real method -- which is why a tree with
-        // nested directories cannot be emptied by delete() at all.
+        // Files only, matching the real method.
         $prefix = rtrim($remote_file, '/') . '/';
         $found = [];
         foreach ($this->tree as $path => $type) {
@@ -96,6 +95,21 @@ class FakeSshFs extends \FOG\Net\FOGSSH
         }
 
         return $found;
+    }
+
+    public function listDir($remote_dir)
+    {
+        if ('dir' !== ($this->tree[$remote_dir] ?? '')) {
+            return null;
+        }
+        $names = [];
+        foreach (array_keys($this->tree) as $path) {
+            if (dirname($path) === $remote_dir) {
+                $names[] = basename($path);
+            }
+        }
+
+        return $names;
     }
 
     public function sftp_rmdir($path)

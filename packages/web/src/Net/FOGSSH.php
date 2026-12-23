@@ -793,7 +793,6 @@ class FOGSSH
                     }
                     // filetype() does not follow a symlink: a link reads as
                     // 'link', so it is listed as an entry and never walked.
-                    // delete() relies on that to unlink it.
                     $filetype = filetype($dir . DS . $file);
                     if ($filetype == 'dir') {
                         // The recursion returns full paths already, so merge
@@ -891,10 +890,8 @@ class FOGSSH
      * emptying a directory the primitives are retried EXACTLY ONCE, and if the
      * path is still there we say so instead of asking again.
      *
-     * Known limitation, unchanged from before and now honest about itself:
-     * scanFilesystem() returns files only, so a tree with nested directories
-     * cannot be emptied by this method and returns false. The old code
-     * responded to that case by recursing forever.
+     * Nested directories go depth first (#3494): each level is listed with
+     * listDir() and every entry is deleted before its directory.
      *
      * @param string $path the item to delete
      *
@@ -916,15 +913,17 @@ class FOGSSH
             return true;
         }
         // A link that could not be unlinked (its parent is not writable) must
-        // stop here. scanFilesystem() follows a top-level link to a directory,
-        // so going on would empty the link's target (#2613).
+        // stop here. listDir() follows a link to a directory, so going on would
+        // empty the link's target (#2613).
         $st = @$this->sftp_lstat($path);
         if (is_array($st) && 0120000 === ((int)($st['mode'] ?? 0) & 0170000)) {
             return false;
         }
+        // Null for a plain file or a directory that cannot be read: nothing to
+        // empty, and the retry below answers.
         $emptied = true;
-        foreach ((array)$this->scanFilesystem($path) as $file) {
-            if (!$this->delete($file)) {
+        foreach ((array)$this->listDir($path) as $name) {
+            if (!$this->delete(rtrim($path, '/') . '/' . $name)) {
                 $emptied = false;
             }
         }

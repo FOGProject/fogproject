@@ -212,6 +212,29 @@ $t->check(
     is_file($root . '/tgt/inner.txt') && is_link($root . '/toplink')
 );
 
+// Nested directories go depth first (#3494), an empty one too. A link deep in
+// the tree goes itself; its target stays.
+$nest = static function () use ($root) {
+    mkdir($root . '/n/a/b', 0700, true);
+    mkdir($root . '/n/a/empty', 0700);
+    touch($root . '/n/top.img');
+    touch($root . '/n/a/mid.img');
+    touch($root . '/n/a/b/deep.img');
+    symlink($root . '/tgt', $root . '/n/a/b/dirlink');
+};
+$nest();
+$fs->refuse = [];
+$t->check('delete() of a tree with nested directories returns true', true === $fs->delete('/n'));
+$t->check(
+    'the whole tree is gone, and the target of a link deep in it is untouched',
+    !file_exists($root . '/n') && is_file($root . '/tgt/inner.txt')
+);
+// One entry deep in the tree cannot be removed: false, and what holds it stays.
+$nest();
+$fs->refuse = ['/n/a/b/deep.img'];
+$t->check('delete() of a tree with one entry that stays returns false', false === $fs->delete('/n'));
+$t->check('the entry that stays is still there', is_file($root . '/n/a/b/deep.img'));
+
 // FileDeleter's gate must see a dangling link. The daemon needs a database
 // and an SSH node, so this pins the source: the gate uses lstat, not exists().
 $src = file_get_contents(__DIR__ . '/../packages/web/src/Service/FileDeleter.php');
