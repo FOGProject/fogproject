@@ -596,25 +596,41 @@ foreach ($callers as $who => list($user, $sites, $limited)) {
     $pdo->exec('DELETE FROM `savedFilterUserAssoc`');
     $ask($user, SavedFilterManager::class, 'setShares', ['args' => [1, 2, ['users' => [5, 6]]]]);
     $is("$who: a new share with a hidden user is dropped", $limited ? ['6'] : ['5', '6'], $rows($shares));
+    spsSeed($pdo, $sites, $ip);
     $ask($user, SavedFilterManager::class, 'setShares', ['args' => [1, 2, ['groups' => []]]]);
-    $is("SHARES: $who, a missing key changes nothing", $limited ? ['6'] : ['5', '6'], $rows($shares));
+    $is("SHARES: $who, a missing key clears the set", $limited ? ['5'] : [], $rows($shares));
 
-    // The editor leaves out the key of a section it does not show: those
-    // shares stay. An empty list clears, also for a person who may not list
-    // the set. A share outside their sites stays in both cases.
+    // A person who may not list a set: no key and an empty list clear it, the
+    // ids of their own GET keep it, and a new id is added: sharing needs no
+    // permission. A share outside their sites stays in every case.
     if (1 === $user) {
         continue;
     }
     foreach (['users' => 'user.view', 'groups' => 'usergroup.view', 'roles' => 'role.view'] as $key => $perm) {
-        foreach (['no key' => false, 'an empty list' => true] as $how => $posted) {
+        // An id the person may share with, which the filter does not have.
+        $new = ['users' => 2, 'groups' => 7, 'roles' => 6][$key];
+        foreach (['no key', 'an empty list', 'the ids of the GET', 'the ids of the GET and a new one'] as $how) {
             spsSeed($pdo, $sites, $ip);
             $pdo->exec('INSERT INTO `savedFilterRoleAssoc` (`sfraFilterID`, `sfraRoleID`) VALUES (1, 5)');
+            $pdo->exec('DELETE FROM `savedFilterGroupAssoc` WHERE `sfgaUserGroupID` = 7');
             $was = ['users' => $rows($shares), 'groups' => $rows($groups), 'roles' => $rows($roles)];
             $sent = ['users' => [], 'groups' => [], 'roles' => []];
             $want = $limited ? ['users' => ['5'], 'groups' => ['8'], 'roles' => []] : $sent;
-            if (!$posted) {
+            if ('no key' === $how) {
                 unset($sent[$key]);
+            } elseif ('an empty list' !== $how) {
+                $got = siteWalkRun(__FILE__, $pdo, $user, [
+                    'kind' => 'route', 'method' => 'savedfilter', 'args' => [1], 'perms' => $perms, 'without' => [$perm],
+                ]);
+                $sent[$key] = json_decode($got['body'], true)['shares'][$key] ?? null;
+                $hidden = $limited ? ['users' => ['5'], 'groups' => ['8'], 'roles' => []][$key] : [];
+                $is("SHARES: $who without $perm, the GET names the $key", array_values(array_diff($was[$key], $hidden)), array_map('strval', (array)$sent[$key]), $got['body']);
                 $want[$key] = $was[$key];
+                if ('the ids of the GET' !== $how) {
+                    $sent[$key][] = $new;
+                    $want[$key][] = (string)$new;
+                    sort($want[$key]);
+                }
             }
             $ask($user, SavedFilterManager::class, 'setShares', ['args' => [1, 2, $sent], 'without' => [$perm]]);
             $is("SHARES: $who without $perm, $how for $key", $want, ['users' => $rows($shares), 'groups' => $rows($groups), 'roles' => $rows($roles)]);

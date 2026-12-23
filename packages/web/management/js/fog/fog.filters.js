@@ -212,18 +212,46 @@
     }
 
     /**
-     * The ticked ids of each section the form shows. A section it does not
-     * show has no key: the server then leaves those shares as they are.
+     * The ids to save for each section: the ticked ones, or the loaded ones
+     * for a section the form does not show. The server clears a list that is
+     * not sent, so without them a save would end shares nobody saw.
      */
-    function pickedShares(scope) {
+    function pickedShares(scope, loaded) {
         var picked = {};
         ['Users', 'Groups', 'Roles'].forEach(function (legend) {
             var key = legend.toLowerCase();
-            if (scope.querySelector('[id^="fogshare-' + key + '-"]')) {
-                picked[key] = checkedIds(scope, legend);
-            }
+            picked[key] = scope.querySelector('[id^="fogshare-' + key + '-"]')
+                ? checkedIds(scope, legend)
+                : loaded[key];
         });
         return picked;
+    }
+
+    /**
+     * Shares the filter that was just saved, when a target is ticked. The
+     * save is by name, so the filter can be an old one that has shares: they
+     * are loaded first, for the sections the form does not show.
+     */
+    function saveNewShares(id, form) {
+        var url = api('system/savedfilter/' + id);
+        if (!form.querySelector('[id^="fogshare-"]:checked')) {
+            return;
+        }
+        $.ajax({
+            url: url,
+            global: false,
+            success: function (res) {
+                $.ajax({
+                    url: url,
+                    type: 'PUT',
+                    contentType: 'application/json',
+                    global: false,
+                    data: JSON.stringify({
+                        shares: pickedShares(form, res.shares || {})
+                    })
+                });
+            }
+        });
     }
 
     /**
@@ -389,21 +417,12 @@
                     var saved = (res.filters || []).filter(function (f) {
                         return f.name === name;
                     })[0];
-                    var picked = pickedShares(form);
                     // The share list is a second call on purpose: the save
                     // endpoint upserts by name, so it has no id to give back
                     // until the row exists. Nothing is lost if this one fails
                     // -- the filter is already saved, just not yet shared.
-                    if (saved && Object.keys(picked).some(function (key) {
-                        return picked[key].length;
-                    })) {
-                        $.ajax({
-                            url: api('system/savedfilter/' + saved.id),
-                            type: 'PUT',
-                            contentType: 'application/json',
-                            global: false,
-                            data: JSON.stringify({ shares: picked })
-                        });
+                    if (saved) {
+                        saveNewShares(saved.id, form);
                     }
                     // Applied immediately: the filter is already ON the table,
                     // so this only names it -- and the chip is what tells the
@@ -531,7 +550,7 @@
                 global: false,
                 // Always sent, even when everything is unticked: an empty list
                 // means "shared with nobody" and has to be able to say so.
-                data: JSON.stringify({ shares: pickedShares(body) }),
+                data: JSON.stringify({ shares: pickedShares(body, selected) }),
                 success: function () {
                     $.notify('Filter', 'Sharing updated.', 'success');
                     open(dt);
