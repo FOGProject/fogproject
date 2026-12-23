@@ -198,7 +198,11 @@ class Ping
             return false;
         }
 
-        return 0 === (int)$code || SOCKET_ECONNREFUSED === (int)$code;
+        // 111 is ECONNREFUSED on Linux. PHP has no constant for it without the
+        // sockets extension (#3416).
+        $refused = defined('SOCKET_ECONNREFUSED') ? constant('SOCKET_ECONNREFUSED') : 111;
+
+        return 0 === (int)$code || $refused === (int)$code;
     }
     /**
      * Test many hosts at once and return each one's errno.

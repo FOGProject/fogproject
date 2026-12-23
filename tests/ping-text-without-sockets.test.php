@@ -18,16 +18,23 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 $t = new FogChecks();
 
 $ping = dirname(__DIR__) . '/packages/web/src/Net/Ping.php';
-$code = 'namespace FOG\Net; abstract class Stub {} class_alias("FOG\Net\Stub", "FOG\Base\FOGBase");'
-    . ' require ' . var_export($ping, true) . '; echo Ping::errorText(110);';
-$run = static function ($flags) use ($code) {
-    return trim((string)shell_exec(escapeshellarg(PHP_BINARY) . " $flags -r " . escapeshellarg($code) . ' 2>&1'));
+// The PHP under test may have no gettext either, so _() is a stub.
+$code = 'namespace FOG\Net; function _($s) { return $s; } abstract class Stub {} class_alias("FOG\Net\Stub", "FOG\Base\FOGBase");'
+    . ' require ' . var_export($ping, true) . '; echo %s;';
+$run = static function ($flags, $call) use ($code) {
+    return trim((string)shell_exec(escapeshellarg(PHP_BINARY) . " $flags -r " . escapeshellarg(sprintf($code, $call)) . ' 2>&1'));
 };
 // A disabled function does not exist, the same as without the extension.
-$without = $run('-d disable_functions=socket_strerror');
+$without = $run('-d disable_functions=socket_strerror', 'Ping::errorText(110)');
 $t->check("the text has the number, got $without", 'Error 110' === $without);
 if (function_exists('socket_strerror')) {
-    $t->check('with sockets it is the system text', socket_strerror(110) === $run(''));
+    $t->check('with sockets it is the system text', socket_strerror(110) === $run('', 'Ping::errorText(110)'));
+}
+// Without php.ini, PHP has only its built-in extensions. A PHP that has
+// sockets built in cannot run this check.
+if ('0' === $run('-n', "(int)extension_loaded('sockets')")) {
+    $alive = $run('-n', 'json_encode([Ping::isAlive(0), Ping::isAlive(111), Ping::isAlive(110), Ping::isAlive(null)])');
+    $t->check("a refused connection still means alive, got $alive", '[true,true,false,false]' === $alive);
 }
 $route = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Router/Route.php');
 $t->check('the host list uses it', false === strpos($route, 'socket_strerror(') && 2 === substr_count($route, 'Ping::errorText('));
