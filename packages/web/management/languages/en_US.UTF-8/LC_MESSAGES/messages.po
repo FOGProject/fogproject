@@ -6211,6 +6211,10 @@ msgstr ""
 msgid "Error"
 msgstr "Error"
 
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "Errors"
+
 msgid "Error Code"
 msgstr "Error Code"
 
