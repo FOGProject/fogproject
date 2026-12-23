@@ -748,6 +748,26 @@ class Image extends FOGController
         return $inside;
     }
     /**
+     * The part of a file's path that names the folder of another image, for
+     * a caller that leaves out the files of images inside a folder (#3549).
+     *
+     * @param string $file    a file or a folder, relative to the outer folder
+     * @param array  $folders the folders in it, each 'below' of foldersInside()
+     *
+     * @return string|null that folder, as $file spells it; null when $file is
+     *                     in none of them
+     */
+    public static function insideFolder(string $file, array $folders): ?string
+    {
+        $plain = StorageNode::plainPath($file) . '/';
+        foreach ($folders as $folder) {
+            if (0 === strpos($plain, StorageNode::plainPath((string)$folder) . '/')) {
+                return implode('/', array_slice(explode('/', $file), 0, substr_count((string)$folder, '/') + 1));
+            }
+        }
+        return null;
+    }
+    /**
      * Finds a kept copy (keptName()) of an image at any depth in a folder on a
      * node, for a caller that moves or deletes that folder as a whole.
      *

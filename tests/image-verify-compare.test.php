@@ -17,7 +17,9 @@
  *    by path with their problem;
  *  - a symlink is not followed and not listed;
  *  - an unreadable folder and a file still being written give "unavailable"
- *    rather than a wrong verified or failed.
+ *    rather than a wrong verified or failed;
+ *  - the files of another image, whose folder is in this one, are neither
+ *    recorded nor compared, whatever an older manifest names (#3549).
  *
  * Usage: php tests/image-verify-compare.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -385,6 +387,54 @@ $r = ImageVerify::verifyFolder(1, 18, 4, $folder, $work, false, true, $mf, funct
 $t->check(
     'the generation is unchanged: the manifest is recorded',
     empty($r['superseded']) && 1 === $mf->replaced
+);
+
+// ---------------------------------------------------------------------------
+// The folder of another image inside this one (#3549).
+// ---------------------------------------------------------------------------
+$lab = $work . '/lab';
+mkdir($lab . '/win11/deep', 0777, true);
+mkdir($lab . '/win11-old', 0777);
+put($lab . '/a.img', 'aaaa', $old);
+put($lab . '/win11-old/o.img', 'oooo', $old);
+put($lab . '/win11/w.img', 'wwww', $old);
+put($lab . '/win11/deep/x.img', 'xxxx', $old);
+$verify = function ($imageID, $canBuild, array $nested) use ($lab, $work, &$mf) {
+    return ImageVerify::verifyFolder(1, $imageID, 1, $lab, $work, false, $canBuild, $mf, null, false, $nested);
+};
+$mf = new FakeManifests();
+$r = $verify(19, true, ['Win11']);
+$t->check(
+    'an inner image: the manifest names the files of this image only, and it is verified',
+    'verified' === $r['state'] && ['a.img', 'win11-old/o.img'] === array_keys($mf->sets['19|1'])
+);
+$mf = new FakeManifests();
+$verify(20, true, []);
+unlink($lab . '/win11/w.img');
+put($lab . '/win11/new.img', 'nnnn', $old);
+$r = $verify(20, false, ['win11']);
+$t->check(
+    'an older manifest that names files of the inner image: a missing and an extra one there are no problem',
+    4 === count($mf->sets['20|1']) && 'verified' === $r['state']
+);
+put($lab . '/more.img', 'm', $old);
+unlink($lab . '/win11-old/o.img');
+$r = $verify(20, false, ['win11']);
+$t->check(
+    'and a missing and an extra file of this image are still found',
+    'failed' === $r['state'] && [
+        ['path' => 'more.img', 'problem' => 'extra'],
+        ['path' => 'win11-old/o.img', 'problem' => 'missing']
+    ] === $r['failures']
+);
+$mf = new FakeManifests();
+$mf->sets['21|1'] = ['win11/w.img' => ['size' => 4, 'sha256' => hash('sha256', 'wwww')]];
+unlink($lab . '/a.img');
+unlink($lab . '/more.img');
+$r = $verify(21, false, ['win11']);
+$t->check(
+    'no file of this image is left, in the folder or the manifest: not verified, not "verified"',
+    'notverified' === $r['state'] && [] === $r['failures']
 );
 
 $t->finish();

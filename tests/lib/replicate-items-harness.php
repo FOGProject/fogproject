@@ -288,7 +288,29 @@ final class ReplicateItemsHarness
             . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
+            . FogTestHarness::liftMethod($root . '/Items/StorageNode.php', 'plainPath')
+            . FogTestHarness::liftMethod($root . '/Items/StorageNode.php', 'pathParts')
             . "}\n"
+            // The images inside the folder of another one (#3549): a test
+            // sets $paths to image ID => image path; $throw makes the read
+            // fail. The real foldersInside() runs on these rows.
+            . "class Image {\n"
+            . "    public static \$paths = [];\n"
+            . "    public static \$throw = false;\n"
+            . "    public static \$DB;\n"
+            . "    public static function link() { return new self(); }\n"
+            . "    public function prepare(\$sql) { if (self::\$throw) { throw new \\RuntimeException('images table is gone'); } return \$this; }\n"
+            . "    private \$_id;\n"
+            . "    public function execute(array \$ids) { \$this->_id = \$ids[0]; }\n"
+            . "    public function fetchAll(\$mode) {\n"
+            . "        \$rows = [];\n"
+            . "        foreach (self::\$paths as \$id => \$path) { if (\$id !== \$this->_id) { \$rows[] = [\$id, 'image' . \$id, \$path]; } }\n"
+            . "        return \$rows;\n"
+            . "    }\n"
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'foldersInside')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'insideFolder')
+            . "}\n"
+            . "Image::\$DB = new Image();\n"
             // Nothing answers HTTP, so sizes come from the FTP listing.
             . "class UrlRequests {\n"
             . "    public function isAvailable() { return []; }\n"

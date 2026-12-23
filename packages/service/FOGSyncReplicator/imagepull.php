@@ -14,9 +14,12 @@
  * The two talk over stdin and stdout, one JSON line per message:
  *
  *  - daemon -> child, once: {"job": {"image", "root", "folder", "manifest",
- *    "cached", "sources": [{"folder"}], "class"}} or {"sweep": {"root",
- *    "keep"}}. "sources" are the image folders chunks may come from, this
- *    image first. "class" is the installed ImageChunker.php;
+ *    "nested": [folders], "cached", "sources": [{"folder"}], "class"}} or
+ *    {"sweep": {"root", "keep"}}. "sources" are the image folders chunks may
+ *    come from, this image first. "class" is the installed ImageChunker.php.
+ *    "nested" are the folders of other images in this image's folder,
+ *    relative to it and in lower case: nothing in them is deleted or counted.
+ *    The daemon leaves their files out of "manifest";
  *  - child -> daemon, for each manifest file: {"have": path, "size",
  *    "mtime", "ctime", "sha256"} (live and right), {"staged": path} (checked
  *    in the temporary folder, not live) or {"need": path}, with {"hashing":
@@ -258,6 +261,13 @@ class ImagePullChild
      */
     private $_jobFolder = '';
     /**
+     * The folders of other images in the image folder, relative to it and in
+     * lower case (#3549). Their files are not this job's to delete.
+     *
+     * @var string[]
+     */
+    private $_nested = [];
+    /**
      * The folders chunks may come from, in order; empty when this process
      * cannot read an index (no class file).
      *
@@ -414,7 +424,7 @@ class ImagePullChild
     /**
      * Runs one image.
      *
-     * @param array $job image, root, folder, manifest, cached.
+     * @param array $job image, root, folder, manifest, nested, cached.
      *
      * @return int The exit status.
      */
@@ -435,6 +445,7 @@ class ImagePullChild
             ];
         }
         $cached = (array)($job['cached'] ?? []);
+        $this->_nested = array_map('strval', (array)($job['nested'] ?? []));
         $realRoot = realpath($root);
         if ($imageID < 1 || false === $realRoot || !is_dir($realRoot)
             || '' === $folder || false !== strpos($folder, "\0")
@@ -1774,7 +1785,9 @@ class ImagePullChild
     /**
      * Deletes every file below a folder that the manifest does not name, and
      * every folder that holds no manifest path, once it is empty. A symlink
-     * is deleted, never followed.
+     * is deleted, never followed. The folder of another image is not entered,
+     * and a symlink on the way to one stays (#3549). A folder that holds one
+     * is not empty, so it stays too.
      *
      * @param string $folder   The real image folder.
      * @param string $rel      The folder below it now, '' for the top.
@@ -1797,6 +1810,15 @@ class ImagePullChild
             $st = @lstat($full);
             if (false === $st) {
                 continue;
+            }
+            // Without letter case, as FOG compares two image paths: the
+            // node's disk can ignore it.
+            $plain = mb_strtolower($child, 'UTF-8');
+            $link = 0120000 === ($st['mode'] & 0170000);
+            foreach ($this->_nested as $nested) {
+                if ($plain === $nested || ($link && 0 === strpos($nested, $plain . '/'))) {
+                    continue 2;
+                }
             }
             if (0040000 !== ($st['mode'] & 0170000)) {
                 if (!isset($manifest[$child])) {

@@ -577,6 +577,30 @@ class ImagePull extends FOGBase
         if (null === $folder) {
             return $this->_failed($src, $name, $generation, _('The image path cannot be used'), $started);
         }
+        // The folders of other images of this server in the image folder
+        // (#3549). When the read fails, it is not known whose the files are:
+        // nothing is recorded, and the next pass tries again.
+        try {
+            $nested = $this->nestedFolders($imageID, (string)$image['path']);
+        } catch (\Throwable $e) {
+            $this->_line(
+                sprintf(
+                    _('Image %1$s: waiting, could not check whether the folder of another image is inside its folder: %2$s'),
+                    $name,
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+            return 'waiting';
+        }
+        if ([] !== $nested) {
+            $this->_line(
+                sprintf(
+                    _('Image %1$s: these folders inside its folder belong to other images, so they are left out: %2$s'),
+                    $name,
+                    addcslashes(implode(', ', $nested), "\0..\37\177")
+                )
+            );
+        }
         // The manifest.
         $body = '';
         $tooBig = false;
@@ -623,6 +647,7 @@ class ImagePull extends FOGBase
         }
         $generation = (int)$manifest['generation'];
         $sizes = [];
+        $own = [];
         foreach ($files as $file) {
             $path = is_array($file) ? ($file['path'] ?? null) : null;
             if (!is_string($path) || !self::safePath($path)
@@ -633,8 +658,27 @@ class ImagePull extends FOGBase
             ) {
                 return $this->_failed($src, $name, $generation, _('The manifest names a path that is not safe'), $started);
             }
+            // A manifest made while the folder of another image was in this
+            // one names its files. They are left out of the whole pull, so
+            // this image never writes over that one (#3549).
+            if (null !== Image::insideFolder($path, $nested)) {
+                continue;
+            }
             $sizes[$path] = $file['size'];
+            $own[] = $file;
         }
+        // Nothing of this image is left. A pull would delete every file the
+        // node has of it.
+        if ([] === $own && [] !== $files) {
+            return $this->_failed(
+                $src,
+                $name,
+                $generation,
+                _('The manifest names only files of other images, whose folders are inside the folder of this image'),
+                $started
+            );
+        }
+        $files = $own;
         // The cached hash rows, read only: a lookup never touches the file.
         $cached = [];
         foreach (array_keys($sizes) as $path) {
@@ -660,6 +704,7 @@ class ImagePull extends FOGBase
                             'root' => (string)$target->ftppath,
                             'folder' => trim((string)$image['path'], '/'),
                             'manifest' => $files,
+                            'nested' => array_map([StorageNode::class, 'plainPath'], $nested),
                             'cached' => (object)$cached,
                             'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
                             'class' => $this->chunkerClassFile()
@@ -979,6 +1024,21 @@ class ImagePull extends FOGBase
             'path' => (string)$Image->get('path'),
             'generation' => (int)$Image->get('generation')
         ];
+    }
+    /**
+     * The folders of the other images of this server inside the folder of an
+     * image (Image::foldersInside()). A test replaces it.
+     *
+     * @param int    $imageID The image.
+     * @param string $path    The image's path.
+     *
+     * @throws \Exception when the read fails
+     *
+     * @return string[] each folder, relative to the image folder
+     */
+    protected function nestedFolders(int $imageID, string $path): array
+    {
+        return array_column(Image::foldersInside($path, $imageID), 'below');
     }
     /**
      * The image folders the child may take chunks from, this image first,

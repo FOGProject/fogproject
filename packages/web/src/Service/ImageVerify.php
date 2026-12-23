@@ -450,6 +450,13 @@ class ImageVerify extends FOGService
      *                                            image built. A scheduled pass
      *                                            must not baseline a copy that
      *                                            may already be corrupt.
+     * @param array                    $nested    The folders of other images
+     *                                            in the image folder, relative
+     *                                            to it. Their files are not
+     *                                            this image's: replication
+     *                                            does not copy them, so they
+     *                                            are neither recorded nor
+     *                                            compared (#3549).
      *
      * @return array state, failures (the compare() list), message; readAt
      *               (the oldest file read time, Verified only); built => true
@@ -467,7 +474,8 @@ class ImageVerify extends FOGService
         $canBuild,
         $manifests,
         $isCurrent = null,
-        $baseline = false
+        $baseline = false,
+        array $nested = []
     ) {
         $realRoot = realpath((string)$root);
         $realFolder = realpath((string)$folder);
@@ -496,6 +504,10 @@ class ImageVerify extends FOGService
                 'message' => _('The image folder cannot be read on this node.')
             ];
         }
+        $isOwn = function ($rel) use ($nested) {
+            return null === Image::insideFolder((string)$rel, $nested);
+        };
+        $paths = array_filter($paths, $isOwn, ARRAY_FILTER_USE_KEY);
         $actual = [];
         $unhashed = 0;
         // The datetime each file was last read. The oldest is when the copy
@@ -592,7 +604,17 @@ class ImageVerify extends FOGService
             $has = $manifests->hasGeneration($imageID, $generation);
             $built = $has;
         }
-        if (!$has) {
+        // A manifest made before #3549 can name the files of those images. One
+        // that names nothing else, for a folder with no file of this image,
+        // proves nothing: an empty comparison must not read as Verified.
+        $manifest = $has
+            ? array_filter(
+                $manifests->forGeneration($imageID, $generation),
+                $isOwn,
+                ARRAY_FILTER_USE_KEY
+            )
+            : [];
+        if (!$has || ([] !== $nested && [] === $manifest && [] === $actual)) {
             return [
                 'state' => ImageIntegrity::NOT_VERIFIED,
                 'failures' => [],
@@ -601,10 +623,7 @@ class ImageVerify extends FOGService
                     : _('The image folder holds no files.')
             ];
         }
-        $failures = self::compare(
-            $manifests->forGeneration($imageID, $generation),
-            $actual
-        );
+        $failures = self::compare($manifest, $actual);
         if (count($failures) < 1) {
             return [
                 'state' => ImageIntegrity::VERIFIED,
@@ -2980,7 +2999,8 @@ class ImageVerify extends FOGService
                     $folder,
                     $canBuild,
                     $tick,
-                    $manifests
+                    $manifests,
+                    $Image
                 ) {
                     try {
                         return self::serveImage(
@@ -2997,7 +3017,13 @@ class ImageVerify extends FOGService
                                 return self::currentGeneration($imageID) === $generation;
                             },
                             $tick,
-                            (string)$StorageNode->name
+                            (string)$StorageNode->name,
+                            // A failed read throws: the image gets no result
+                            // in this pass (#3549).
+                            array_column(
+                                Image::foldersInside((string)$Image->get('path'), $imageID),
+                                'below'
+                            )
                         );
                     } finally {
                         // A storage node reports the hashes of one image
@@ -3113,6 +3139,7 @@ class ImageVerify extends FOGService
      * @param callable|null $isCurrent     See verifyFolder().
      * @param bool          $tick          True from the 60 second look.
      * @param string        $nodeName      The node's name, for the audit rows.
+     * @param array         $nested        See verifyFolder().
      *
      * @return bool True when a row was written
      */
@@ -3128,7 +3155,8 @@ class ImageVerify extends FOGService
         $canBuild,
         $isCurrent,
         $tick,
-        $nodeName
+        $nodeName,
+        array $nested = []
     ) {
         // The clock of the database, taken before the flag is read: a
         // request that arrives later than this keeps its flag (R6).
@@ -3157,7 +3185,8 @@ class ImageVerify extends FOGService
                 $canBuild,
                 $manifests,
                 $isCurrent,
-                ImageIntegrity::REQUESTED === $flag
+                ImageIntegrity::REQUESTED === $flag,
+                $nested
             );
         }
         // The manifest was written, whatever becomes of the result below, so
