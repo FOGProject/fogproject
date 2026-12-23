@@ -230,10 +230,7 @@ final class V2OpenAPI extends FOGBase
         } elseif ('get' === $op) {
             $parameters[] = 'IfNoneMatch';
         } elseif (in_array($op, ['replace', 'patch', 'delete'], true)) {
-            // A class with no read of one object gives no ETag.
-            if (in_array('get', V2Routes::operations($class), true)) {
-                $parameters[] = 'IfMatch';
-            }
+            $parameters[] = 'IfMatch';
         } elseif ('POST' === $route['method'] && !$route['secret']) {
             $parameters[] = 'IdempotencyKey';
         }
@@ -407,7 +404,7 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'rotateSecret':
                 $out = ['200' => ['description' => 'The webhook and its new secret.', 'content' => $ref($name . 'Issued')]];
-                $errors[] = '404';
+                array_push($errors, '400', '404');
                 break;
             case 'approve':
             case 'deny':
@@ -427,7 +424,7 @@ final class V2OpenAPI extends FOGBase
                 $out = isset(V2Routes::SERVICES[$class]['deletesLater'])
                     ? ['202' => ['description' => 'The server removes the files later. Until then the object stays, with the state `deleting`.', 'content' => $ref($name)]]
                     : ['204' => ['description' => 'Deleted.']];
-                array_push($errors, '404', ...($read ? ['409', '412'] : []));
+                array_push($errors, '404', '412', ...($read ? ['409'] : []));
                 break;
             case 'startTask':
                 $out = [
@@ -499,7 +496,7 @@ final class V2OpenAPI extends FOGBase
             // POST answers 409 with it while its Idempotency-Key is in use.
             if (429 === $status
                 || (409 === $status && $keyed)
-                || (503 === $status && in_array($op, ['replace', 'patch', 'delete', 'startTask'], true))
+                || (503 === $status && in_array($op, ['replace', 'patch', 'delete', 'startTask', 'rotateSecret'], true))
             ) {
                 $headers['Retry-After'] = 'RetryAfter';
             }

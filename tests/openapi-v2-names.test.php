@@ -136,8 +136,22 @@ foreach ($doc['paths'] as $path => $item) {
 }
 $t->check('every POST names Retry-After on its 409: ' . implode(', ', $bare), [] === $bare);
 $t->check('every POST but the secret ones takes a key: ' . implode(', ', $keys), [] === $keys && 4 === count($secret));
+// ---- every DELETE reads If-Match, and a rotation waits for a lock.
+$bare = [];
+foreach ($doc['paths'] as $path => $item) {
+    if (isset($item['delete'])
+        && (!in_array(['$ref' => '#/components/parameters/IfMatch'], $item['delete']['parameters'], true)
+        || !isset($item['delete']['responses']['412']))
+    ) {
+        $bare[] = $path;
+    }
+}
+$t->check('every DELETE names If-Match and its 412: ' . implode(', ', $bare), [] === $bare);
+$rotate = $doc['paths']['/webhooks/{id}/actions/rotate-secret']['post']['responses'];
+$t->check('a rotation names Retry-After on its 503', isset($rotate['503']['headers']['Retry-After']));
+$t->check('and the 400 of a body that is no object', isset($rotate['400']));
 foreach ($secret as $path) {
-    $post = $doc['paths'][$path]['post'];
+    $post =$doc['paths'][$path]['post'];
     $code = isset($post['responses']['201']) ? '201' : '200';
     $answer = $post['responses'][$code];
     $noun = substr((string)strrchr((string)$answer['content']['application/json']['schema']['$ref'], '/'), 1);

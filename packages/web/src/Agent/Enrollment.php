@@ -668,7 +668,7 @@ class Enrollment extends FOGBase
             return false;
         }
         $expires = (string)$Token->get('expires');
-        if (self::validDate($expires) && strtotime($expires) < time()) {
+        if (self::validDate($expires) && self::niceDate($expires) < self::niceDate()) {
             return false;
         }
         $uses = (int)$Token->get('uses');

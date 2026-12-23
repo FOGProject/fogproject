@@ -51,7 +51,8 @@ class Token extends FOGBase
      *
      * @param string $name    what the admin calls it (a rollout, a site)
      * @param int    $uses    how many enrollments it approves; -1 unlimited
-     * @param string $expires 'Y-m-d H:i:s', must be in the future
+     * @param string $expires 'Y-m-d H:i:s' in the storage time zone, or with
+     *                        its own offset; must be in the future
      * @param string $by      the minting user's name
      *
      * @throws \RuntimeException 400 on a bad field
@@ -69,10 +70,10 @@ class Token extends FOGBase
             throw new \RuntimeException('uses must be at least 1, or -1 for unlimited', 400);
         }
         $expires = trim((string)$expires);
-        if (!self::validDate($expires) || strtotime($expires) <= time()) {
+        if (!self::validDate($expires) || self::niceDate($expires) <= self::niceDate()) {
             throw new \RuntimeException('expires must be a date and time in the future', 400);
         }
-        $expires = date('Y-m-d H:i:s', strtotime($expires));
+        $expires = self::niceDate($expires)->setTimezone(self::storageTimeZone())->format('Y-m-d H:i:s');
         // 24 random bytes as hex: 48 characters that survive every shell,
         // every clipboard and every unattended-install file unquoted.
         $secret = bin2hex(random_bytes(24));
@@ -140,19 +141,30 @@ class Token extends FOGBase
      */
     public static function rows()
     {
+        // The list has the viewer's times on a page and the stored ones in the
+        // API, so the state comes from the column.
+        $ends = array_column(
+            (array)self::$DB
+                ->query('SELECT `atID`, `atExpires` FROM `agentEnrollToken`')
+                ->fetch('', 'fetch_all')
+                ->get(),
+            'atExpires',
+            'atID'
+        );
         $rows = [];
         foreach ((array)Route::getList('agentenrolltoken', [], 'AND', 'id') as $row) {
             $row = (array)$row;
             $uses = (int)($row['uses'] ?? 0);
-            $expires = (string)($row['expires'] ?? '');
+            $id = (int)($row['id'] ?? 0);
+            $end = (string)($ends[$id] ?? '');
             $rows[] = [
-                'id' => (int)($row['id'] ?? 0),
+                'id' => $id,
                 'name' => (string)($row['name'] ?? ''),
                 'uses' => $uses,
-                'expires' => $expires,
+                'expires' => (string)($row['expires'] ?? ''),
                 'createdBy' => (string)($row['createdBy'] ?? ''),
                 'created' => (string)($row['created'] ?? ''),
-                'state' => self::state($uses, $expires)
+                'state' => self::state($uses, $end)
             ];
         }
         return $rows;
@@ -163,15 +175,15 @@ class Token extends FOGBase
      * anything, and why.
      *
      * @param int    $uses    the uses that are left
-     * @param string $expires the stored end
+     * @param string $end     the stored end, in the storage time zone
      *
      * @return string one of STATES
      */
-    public static function state($uses, $expires)
+    public static function state($uses, $end)
     {
         if (0 === (int)$uses) {
             return 'spent';
         }
-        return self::validDate($expires) && strtotime($expires) < time() ? 'expired' : 'active';
+        return self::validDate($end) && self::niceDate($end) < self::niceDate() ? 'expired' : 'active';
     }
 }

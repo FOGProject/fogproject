@@ -407,11 +407,12 @@ foreach ($secrets as $label => list($method, $path, $body, $status, $table, $for
     }
     // A refusal that names the object does not hold it.
     $r = $v2($method, $path, ['nope' => $plain] + (array)$body);
-    if (null !== $body) {
-        $t->check("a problem does not repeat a value sent to $path", 422 === $r['status'] && false === strpos($r['body'], $plain) && [] === $holds($plain));
-    }
+    $t->check("a problem does not repeat a value sent to $path", 422 === $r['status'] && false === strpos($r['body'], $plain) && [] === $holds($plain));
 }
-$t->check('the scan can find a value', ['webhookEndpoints.wepSecretEnc'] === $holds('canary-wenc'));
+// Webhook 802 still has it, and 801 keeps it as the old secret.
+$where = $holds('canary-wenc');
+sort($where);
+$t->check('the scan can find a value: ' . implode(', ', $where), ['webhookEndpoints.wepPrevSecretEnc', 'webhookEndpoints.wepSecretEnc'] === $where);
 
 // ---- a webhook.
 $hook = (array)$made['secret']['json'];
@@ -432,6 +433,22 @@ foreach (
 }
 $r = $v2('POST', '/webhooks/801/actions/rotate-secret');
 $t->check('a rotation keeps the old secret for a day', null !== ($r['json']['prevSecretExpires'] ?? null) && !isset($r['json']['prevSecretEnc']));
+// It takes no field, so each one is unknown (ADR 0050).
+$rotate = '/webhooks/801/actions/rotate-secret';
+$stored = $one('SELECT `wepSecretEnc` FROM `webhookEndpoints` WHERE `wepID` = 801');
+$refused('a rotation with a field', $v2('POST', $rotate, ['secret' => 'mine']), 422, 'validation.unknown_field', 'secret');
+$refused('a rotation with a list', $v2('POST', $rotate, [1]), 400, 'request.body_not_object');
+// Another connection has the lock of the webhook.
+$pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_801', 5)")->fetchAll();
+$r = $v2('POST', $rotate);
+$refused('a rotation beside another one', $r, 503, 'server.busy');
+$t->check('it says when to try again', '1' === ($r['headers']['retry-after'] ?? ''));
+$t->check('no refusal changed the secret', $stored === $one('SELECT `wepSecretEnc` FROM `webhookEndpoints` WHERE `wepID` = 801'));
+$pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_801')")->fetchAll();
+$r = $v2('POST', $rotate, new \stdClass(), ['HTTP_IF_MATCH' => '"any"']);
+$t->check('an empty object and an If-Match rotate: ' . $r['status'], 200 === $r['status']);
+$t->check('the secret of the answer is the stored one', hash('sha256', (string)($r['json']['secret'] ?? '')) === $one('SELECT `wepSecretHash` FROM `webhookEndpoints` WHERE `wepID` = 801'));
+$t->check('and no lock is left', '1' === (string)$one("SELECT IS_FREE_LOCK('fog_etag_webhookEndpoints_801')"));
 
 // ---- a boot PIN.
 $pin = (array)$made['pin']['json'];
@@ -502,6 +519,33 @@ $t->check('as v1 says them', $v1rows === array_column($list, 'state', 'id'));
 $r = $v2('POST', '/agent-tokens', ['name' => 'all', 'uses' => null, 'expiresTime' => '2099-06-01T12:00:00+02:00']);
 $t->check('null uses is unlimited: ' . $r['status'], 201 === $r['status'] && null === $r['json']['uses'] && '-1' === (string)$one('SELECT `atUses` FROM `agentEnrollToken` WHERE `atID` = ' . (int)$r['json']['id']));
 $t->check('a time with an offset is kept', '2099-06-01T10:00:00Z' === ($r['json']['expiresTime'] ?? ''));
+// The time zone of PHP is no part of the end (#3410). tests/api-v2-agent-token-end-db.test.php
+// has the check of the sign-up.
+$zoneMinted = [];
+foreach (['America/Chicago', 'Asia/Tokyo'] as $zone) {
+    $ini = $work . '/ini-' . basename($zone);
+    mkdir($ini, 0700);
+    file_put_contents("$ini/zone.ini", "date.timezone=$zone\n");
+    $inZone = ['PHP_INI_SCAN_DIR' => ':' . $ini];
+    $in = static function ($seconds) {
+        return gmdate('Y-m-d\TH:i:s\Z', time() + $seconds);
+    };
+    $refused("$zone: an end one hour ago", $v2('POST', '/agent-tokens', ['name' => 'x', 'expiresTime' => $in(-3600)], $inZone), 422, 'validation.invalid', 'expiresTime');
+    $soon = $in(3600);
+    $r = $v2('POST', '/agent-tokens', ['name' => 'soon', 'expiresTime' => $soon], $inZone);
+    $id = (int)($r['json']['id'] ?? 0);
+    $zoneMinted[] = $id;
+    $t->check("$zone: an end in one hour is taken and answered: " . $r['status'] . ' ' . ($r['json']['expiresTime'] ?? ''), 201 === $r['status'] && $soon === $r['json']['expiresTime'] && 'active' === $r['json']['state']);
+    $t->check("$zone: and stored in the storage zone", str_replace(['T', 'Z'], [' ', ''], $soon) === (string)$one("SELECT `atExpires` FROM `agentEnrollToken` WHERE `atID` = $id"));
+    foreach (['active' => 3600, 'expired' => -3600] as $want => $seconds) {
+        $pdo->exec("UPDATE `agentEnrollToken` SET `atExpires` = '" . gmdate('Y-m-d H:i:s', time() + $seconds) . "' WHERE `atID` = $id");
+        $got = $byId($v2('GET', '/agent-tokens', null, $inZone))[$id]['state'] ?? null;
+        $t->check("$zone: the list calls it $want, got $got", $want === $got);
+        $got = array_column((array)$call('v1', 'GET', '/agent/tokens', null, $inZone)['json']['data'], 'state', 'id')[$id] ?? null;
+        $t->check("$zone: so does v1, got $got", $want === $got);
+    }
+}
+$t->check('each zone made its token', 2 === count(array_filter($zoneMinted)));
 $rows = (int)$one('SELECT COUNT(*) FROM `agentEnrollToken`');
 foreach (
     [
@@ -521,6 +565,10 @@ foreach (
 }
 $t->check('no refusal made a token', $rows === (int)$one('SELECT COUNT(*) FROM `agentEnrollToken`'));
 $refused('a missing token', $v2('DELETE', '/agent-tokens/999'), 404, 'agent_token.not_found');
+foreach (['/agent-tokens/601', '/boot-pins/501'] as $path) {
+    $refused("$path with a stale If-Match", $v2('DELETE', $path, null, ['HTTP_IF_MATCH' => '"stale"']), 412, 'request.precondition_failed');
+}
+$t->check('it deleted nothing', '1' === (string)$one('SELECT COUNT(*) FROM `agentEnrollToken` WHERE `atID` = 601') && '0' === (string)$one('SELECT `bpRevoked` FROM `bootPins` WHERE `bpID` = 501'));
 
 // ---- the lists follow the rules of every v2 list.
 $reset();

@@ -499,6 +499,12 @@ $secrets = static function () use ($send, $note, $pdo) {
     $pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` = 1");
     $pin = yield from $send('POST', '/boot-pins', 0, '', ['imageId' => 1, 'minutes' => 5]);
     $answered('a boot PIN', $pin, 201);
+    $answered('a rotation with a field', yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', ['x' => 1]), 422);
+    $answered('a rotation with a list', yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', [1]), 400);
+    $stale = ['HTTP_IF_MATCH' => '"stale"'];
+    $answered('a boot PIN with a stale tag', yield from $send('DELETE', '/boot-pins/{id}', (int)($pin['array']['id'] ?? 0), '', null, $stale), 412);
+    $token = (int)$pdo->query('SELECT MIN(`atID`) FROM `agentEnrollToken`')->fetchColumn();
+    $answered('a token with a stale tag', yield from $send('DELETE', '/agent-tokens/{id}', $token, '', null, $stale), 412);
     $gone = yield from $send('DELETE', '/boot-pins/{id}', (int)($pin['array']['id'] ?? 0));
     $answered('the end of a boot PIN', $gone, 204);
     $answered('no boot PIN', yield from $send('DELETE', '/boot-pins/{id}', 999999), 404);
