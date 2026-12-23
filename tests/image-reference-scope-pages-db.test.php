@@ -36,13 +36,16 @@ require_once __DIR__ . '/lib/edit-field-db.php';
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 require_once __DIR__ . '/lib/pages-filter-input-array-fixture.php';
 
-/** A plugin that limits every account to image 1. */
+/** A plugin that limits every account to image 1 and group 1. */
 class IrpImageScope
 {
     public function processEvent($event, $arguments = [])
     {
         if ('API_SCOPE_WHERE' === $event && 'image' === $arguments['classname']) {
             $arguments['where'] = '`images`.`imageID` = 1';
+        }
+        if ('API_SCOPE_WHERE' === $event && 'group' === $arguments['classname']) {
+            $arguments['where'] = '`groups`.`groupID` = 1';
         }
         return $this;
     }
@@ -58,7 +61,10 @@ class IrpImageScope
     }
 }
 
-/** A plugin that answers OBJECT_SCOPE_CHECK alone, with the same limit. */
+/**
+ * A plugin that answers OBJECT_SCOPE_CHECK alone, with the same limit for
+ * images and groups.
+ */
 class IrpObjectScope extends IrpImageScope
 {
     public function processEvent($event, $arguments = [])
@@ -541,6 +547,45 @@ foreach ([
         );
     }
 }
+// The group select of the settings page, the same.
+$setting = [
+    'settingID' => 2, 'settingKey' => 'FOG_QUICKREG_GROUP_ASSOC', 'settingValue' => 'IMG', 'settingCategory' => 'x',
+    'settingDesc' => '',
+];
+foreach ([
+    'a group out of scope' => [2, $limited, '2', 'Group 2 (not visible to you)', false],
+    'a group in scope' => [1, $limited, '1', 'irp - (1)', false],
+    'a * user, any group' => [2, ['*'], '2', null, true],
+    'no group' => [0, $limited, '', null, false],
+] as $who => list($group, $perms, $selected, $text, $named)) {
+    irpSeed($pdo, $group);
+    $r = $post(['node' => 'about', 'method' => '_renderSettingInput', 'args' => [$setting, [], [], true], 'post' => []], $group, $perms);
+    preg_match('/<option value="(\d+)" selected[^>]*>([^<]*)</', $r['body'], $m);
+    $t->check(
+        "quick registration group setting form, $who: " . json_encode(array_slice($m, 1)) . ' ' . (200 === $r['status'] ? '' : $r['body']),
+        200 === $r['status']
+        && $selected === ($m[1] ?? '')
+        && (null === $text || $text === $m[2])
+        && $named === (false !== strpos($r['body'], 'irp-g2'))
+    );
+}
+// The OS name beside the image setting.
+$setting = [
+    'settingID' => 3, 'settingKey' => 'FOG_QUICKREG_OS_ID', 'settingValue' => '', 'settingCategory' => 'x', 'settingDesc' => '',
+];
+foreach ([
+    'an image out of scope' => [2, $limited, [], 'No image specified'],
+    'an image out of scope, OBJECT_SCOPE_CHECK alone' => [2, $limited, ['object' => 1], 'No image specified'],
+    'an image in scope' => [1, $limited, [], 'irp'],
+    'a * user, any image' => [2, ['*'], [], 'irp'],
+] as $who => list($image, $perms, $plugin, $text)) {
+    irpSeed($pdo, $image);
+    $r = $post(['node' => 'about', 'method' => '_renderSettingInput', 'args' => [$setting, [], [], true], 'post' => []] + $plugin, $image, $perms);
+    $t->check(
+        "quick registration OS name, $who: " . substr($r['body'], 0, 300),
+        200 === $r['status'] && false !== strpos($r['body'], ">$text</p>")
+    );
+}
 // No stored image: nothing is selected.
 irpSeed($pdo, null);
 $r = $post(
@@ -565,7 +610,8 @@ foreach ([
     'the stored group' => ['2', 2, 2, $limited, ['object' => 1], 202, '2'],
     'no group' => ['2', 2, 0, $limited, ['object' => 1], 202, '0'],
     'a * user, any group' => ['2', 0, 2, ['*'], ['object' => 1], 202, '2'],
-    'an unknown group, no limits on groups' => ['2', 0, 99, $limited, [], 400, '0'],
+    'a new group out of scope, API_SCOPE_WHERE' => ['2', 0, 2, $limited, [], 403, '0'],
+    'a * user, an unknown group' => ['2', 0, 99, ['*'], [], 400, '0'],
 ] as $what => list($id, $stored, $value, $perms, $plugin, $status, $leaves)) {
     irpSeed($pdo, $stored);
     $r = $post(['node' => 'about', 'method' => 'settingsPost', 'post' => [$id => 'IMG']] + $plugin, $value, $perms);
@@ -573,6 +619,28 @@ foreach ([
     $t->check(
         "settings page, $what: {$r['status']}, '$got' " . substr($r['body'], 0, 300),
         $status === $r['status'] && $leaves === $got
+    );
+}
+
+// The name of the setting row compares without case.
+foreach (['1' => 'image', '2' => 'group'] as $id => $what) {
+    irpSeed($pdo, 0);
+    $pdo->exec('UPDATE `globalSettings` SET `settingKey` = LOWER(`settingKey`)');
+    $r = $post(['node' => 'about', 'method' => 'settingsPost', 'post' => [$id => 'IMG']], 2, $limited);
+    $got = $one("SELECT `settingValue` FROM `globalSettings` WHERE `settingID` = $id");
+    $t->check(
+        "settings page, a lower-case row name, a new $what out of scope: {$r['status']}, '$got' " . substr($r['body'], 0, 300),
+        403 === $r['status'] && '0' === $got
+    );
+}
+
+// No image has no OS name.
+foreach ([0, 99] as $image) {
+    irpSeed($pdo, null);
+    $r = $post(['node' => 'about', 'method' => 'getOSID', 'post' => ['image_id' => 'IMG']], $image, ['*']);
+    $t->check(
+        "OS name, image id $image: {$r['status']} " . substr($r['body'], 0, 300),
+        200 === $r['status'] && false !== strpos($r['body'], 'No Image specified')
     );
 }
 

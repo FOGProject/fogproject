@@ -2690,19 +2690,23 @@ abstract class FOGManagerController extends FOGBase
             $listed[] = (string)$Item->{$useKey};
             unset($Item);
         }
-        // An image the user may not see stays selected, as a disabled item
-        // does above: without an option the form would post an empty value and
-        // a save would clear the stored id. The text names only the id.
+        // An image or group the user may not see stays selected, as a disabled
+        // item does above: without an option the form would post an empty
+        // value and a save would clear the stored id. The text names only the
+        // id.
+        $class = strtolower($this->childClass);
+        $phrases = [
+            'image' => _('Image %d (not visible to you)'),
+            'group' => _('Group %d (not visible to you)')
+        ];
         if (
-            'image' === strtolower($this->childClass)
+            isset($phrases[$class])
             && 'id' === $useKey
             && is_numeric($matchID)
             && !in_array((string)(int)$matchID, $listed, true)
-            && !Authorization::objectInScope('image', $matchID)
+            && !Authorization::objectInScope($class, $matchID)
         ) {
-            $hidden = \Initiator::e(
-                sprintf(_('Image %d (not visible to you)'), $matchID)
-            );
+            $hidden = \Initiator::e(sprintf($phrases[$class], $matchID));
             echo '<option value="' . (int)$matchID . '" selected'
                 . ' data-label="' . $hidden . '">' . $hidden . '</option>';
         }
