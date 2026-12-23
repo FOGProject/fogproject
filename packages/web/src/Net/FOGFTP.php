@@ -297,9 +297,11 @@ class FOGFTP
         $lines = $this->rawlist($syncItem ? "-a $path" : $path);
         $rawlist = join("\n", $lines);
         // A symlink line starts with l. Only a sync item reads it, to skip it.
-        $types = $syncItem ? 'dlrwx+\-' : 'drwx+\-';
+        // The type has its own class: a socket line starts with s, which is
+        // also the setgid bit (#3443).
+        $types = $syncItem ? 'dl\-' : 'd\-';
         preg_match_all(
-            '/^([' . $types . ']{10})\s+(\d+)\s+(\w+)\s+(\w+)\s+(\d+)\s+(.{12}) (.*)$/m',
+            '/^([' . $types . '][rwxsStT+\-]{9})\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(.{12}) (.*)$/m',
             $rawlist,
             $matches,
             PREG_SET_ORDER
