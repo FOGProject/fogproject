@@ -128,7 +128,7 @@ $files = ['bzImage', 'init.xz'];
 $both = function (int $id, array $f = []) use ($row) {
     return [$row($id, 'bzImage', $f), $row($id, 'init.xz', $f)];
 };
-$pick = function (string $scheme, array $nodes, array $rows, array $over = [], string $ip = '172.30.0.9', array $names = null) use ($io, $files) {
+$pick = function (string $scheme, array $nodes, array $rows, array $over = [], string $ip = '172.30.0.9', ?array $names = null) use ($io, $files) {
     return SiteBootFiles::pick($ip, $scheme, $names ?? $files, $io($nodes, $rows, $over));
 };
 
