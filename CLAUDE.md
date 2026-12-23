@@ -751,6 +751,8 @@ reasoning and the rejected alternatives:
 - **Translation**: `_('string')` inline, with the whole phrase as one msgid. Never build a label from translated fragments. Do not read or add `$foglang` keys. `text.php` keeps only the language names and the keys old plugins read. `tests/no-foglang-reads-in-core.test.php` refuses any other use
 - **Newer files**: `declare(strict_types=1)` at top; older files do not have this — don't add it retroactively
 - **`getManager()`**: still the way to reach a model's manager, unchanged
+- **Conditional fields**: declare a field that depends on another field with `FOGPageRender::fieldWhen()`, and enforce
+  it in the model with `$databaseFieldsRequiredWhen`. No show-and-hide handler. See `docs/development/conditional-fields.md`
 
 ### Button color and alignment
 

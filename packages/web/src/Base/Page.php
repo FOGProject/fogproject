@@ -213,6 +213,10 @@ class Page extends FOGBase
         'js/input-mask/jquery.inputmask.date.extensions.js',
         'js/fog/bootstrap-csrf.js',
         'js/fog/fog.common.js',
+        // Shows, hides and requires a field by the value of another field,
+        // from the attributes FOGPageRender::fieldWhen() writes (#3385).
+        // Authenticated list only -- the login page declares no rule.
+        'js/fog/fog.conditional.fields.js',
         // After fog.common.js: it uses $.escapeHtml. Defines $.fogOverview,
         // the list and pane loader every Overview page's own script calls.
         // Authenticated list only -- the login page has no Overview.

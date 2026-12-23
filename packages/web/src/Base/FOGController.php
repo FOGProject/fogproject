@@ -92,6 +92,18 @@ abstract class FOGController extends FOGBase
      */
     protected $databaseFieldsRequired = [];
     /**
+     * Fields that are required while another field has a listed value (#3385).
+     *
+     *     ['bindPass' => ['authType' => ['simple', 'ntlm']]]
+     *
+     * Friendly names on both sides. With more than one controller, all of
+     * them must match. save() refuses an empty field, on every path that
+     * saves the object: a page, the API, an import and a daemon.
+     *
+     * @var array
+     */
+    protected $databaseFieldsRequiredWhen = [];
+    /**
      * Keys that end in "id" but do not hold a foreign key.
      *
      * save() infers "this is an integer id" from the key's name, which is
@@ -1392,6 +1404,63 @@ abstract class FOGController extends FOGBase
         return new DuplicateKey($this->databaseTable, $key, $columns, $fields);
     }
     /**
+     * Is a field empty, by the rule isValid() has for a required field?
+     *
+     * @param string $key the friendly name
+     *
+     * @return bool
+     */
+    private function _isRequiredEmpty($key)
+    {
+        $key = $this->key($key);
+        $val = $this->get($key);
+        // A foreign key holds an integer >= 1, unless the model says that the
+        // key is a string (GH-1153).
+        if (strtolower(substr($key, -2)) === 'id'
+            && !in_array($key, $this->databaseFieldsNotInt, true)
+        ) {
+            return false === filter_var(
+                $val,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
+        }
+
+        // 0 and "0" are values.
+        return $val === null || (is_string($val) && trim($val) === '');
+    }
+    /**
+     * Refuses an empty field that $databaseFieldsRequiredWhen requires.
+     *
+     * @throws \InvalidArgumentException code 400, naming the field
+     *
+     * @return void
+     */
+    protected function assertRequiredWhen()
+    {
+        foreach ($this->databaseFieldsRequiredWhen as $field => $when) {
+            foreach ($when as $controller => $values) {
+                if (!in_array(
+                    (string)$this->get($controller),
+                    array_map('strval', (array)$values),
+                    true
+                )) {
+                    continue 2;
+                }
+            }
+            // A sealed value this server cannot open reads as '', but the
+            // field is not empty.
+            if ($this->_isRequiredEmpty($field)
+                && !$this->isSealedUnreadable($field)
+            ) {
+                throw new \InvalidArgumentException(
+                    _('Required database field is empty') . ': ' . $field,
+                    400
+                );
+            }
+        }
+    }
+    /**
      * Stores data into the database.
      *
      * An existing row is UPDATEd with the columns a caller set whose bound
@@ -1401,13 +1470,17 @@ abstract class FOGController extends FOGBase
      *
      * A unique value another row holds throws DuplicateKey on every arm:
      * the UPDATE, the plain INSERT and the upsert. An edit conflict throws
-     * EditConflict (#2693), and a subclass may throw its own refusal. Other
-     * failures return false.
+     * EditConflict (#2693), and a subclass may throw its own refusal. So does
+     * a field that $databaseFieldsRequiredWhen requires. Other failures
+     * return false.
      *
      * @return bool|object
      */
     public function save()
     {
+        // Before the try: the refusal is the caller's to answer, not a
+        // failed write to log.
+        $this->assertRequiredWhen();
         try {
             $insertKeys = [];
             $insertValKeys = [];
