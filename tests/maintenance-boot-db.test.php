@@ -462,6 +462,21 @@ foreach ($paths as $method => [$name, $fields]) {
     ) && false !== strpos($r['body'], 'Done, without imaging!'));
 }
 
+// The primary MAC, through the endpoint, so the audit header is the real one.
+$macs = ['02:00:00:00:07:01', '02:00:00:00:07:02'];
+$r = $send(
+    'service/auto.register.php',
+    ['mac' => implode('|', $macs), 'sysserial' => base64_encode('primary')],
+    $race($macs[0], 0)
+);
+$t->check('a registration whose primary MAC is reserved is refused with a neutral text' . $show($r),
+    false !== strpos($r['body'], 'A MAC address is already in use.') && false === strpos($r['body'], 'maintenance'));
+$t->check('it leaves no host and no MAC', 0 === $count('hosts', "hostName = 'PC-PRIMARY'")
+    && 0 === $count('hostMAC', "hmMAC = '$macs[1]'") && 1 === $count('hostMAC', "hmMAC = '$macs[0]' AND hmHostID = 901"));
+$header = $pdo->query("SELECT alOutcome, alText FROM auditLog WHERE alType = 'host.register' ORDER BY alID DESC LIMIT 1")
+    ->fetch(\PDO::FETCH_NUM);
+$t->check('its audit header is failed: ' . json_encode($header), ['failed', 'primary MAC in use'] === $header);
+
 // The REST create runs in one transaction: 409 and no host, as for a taken MAC.
 $pdo->exec("INSERT INTO roles (rID, rName) VALUES (1, 'api')");
 $pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (1, '*')");
@@ -515,8 +530,8 @@ $callers = [
         static function (string $name, array $macs, array $env) use ($send): array {
             return $send('import', [], ['IMPORT_CSV' => "primac,name\n" . implode('|', $macs) . ",$name\n"] + $env);
         },
-        'reserved for firmware maintenance and was not added',
-        'The MAC is reserved for firmware maintenance.',
+        'A MAC address is already in use and was not added',
+        'A MAC address is already in use.',
     ],
 ];
 $at = 11;
@@ -545,10 +560,13 @@ $own = '02:00:00:00:01:01';
 $r = $client('registered', [$own, '02:00:00:00:21:01', '02:00:00:00:21:02'], $race('02:00:00:00:21:01', 0));
 $t->check('a check-in stores the new MACs that are free' . $show($r), '{"complete":true}' === trim($r['body'])
     && 1 === $count('hostMAC', "hmMAC = '02:00:00:00:21:02' AND hmHostID = 1 AND hmPending = 1") && $reserved('02:00:00:00:21:01'));
+$t->check('its audit row counts the stored MAC only',
+    1 === $count('auditLog', "alType = 'host.pendingmac' AND alOutcome = 'allowed' AND alAffectedCount = 1"));
 $r = $client('registered', [$own, '02:00:00:00:21:03'], $race('02:00:00:00:21:03', 0));
 $t->check('a check-in whose only new MAC is reserved answers as for an owned MAC' . $show($r),
     '{"error":"ig"}' === trim($r['body']) && $reserved('02:00:00:00:21:03')
-    && 1 === $count('auditLog', "alType = 'host.pendingmac' AND alOutcome = 'failed' AND alText = 'every new MAC is reserved'"));
+    && 1 === $count('auditLog', "alType = 'host.pendingmac' AND alOutcome = 'failed' AND alAffectedCount = 0"
+        . " AND alText = 'every new MAC is in use'"));
 
 // The firmware identity names host 1, so the reported MACs go to it.
 $uuid = 'b7ff3377-ca7f-4d04-86de-969c3a97b6ff';
@@ -564,5 +582,18 @@ $t->check('the attach stores the free MAC and answers the known host' . $show($r
     && false !== strpos($r['body'], 'already registered as registered'));
 $text = $pdo->query("SELECT alText FROM auditLog WHERE alText LIKE 'firmware identity:%'")->fetchAll(\PDO::FETCH_COLUMN);
 $t->check('its audit row names the stored MAC only: ' . json_encode($text), ["firmware identity: attached $macs[0]"] === $text);
+// Any other fault of the write is recorded too.
+$pdo->exec("CREATE TRIGGER noMac BEFORE INSERT ON hostMAC FOR EACH ROW"
+    . " IF NEW.hmMAC = '02:00:00:00:23:01' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture'; END IF");
+$r = $send('register', ['sysuuid' => base64_encode($uuid)], [
+    'REGISTER_METHOD' => 'regExists',
+    'REGISTER_MACS' => '02:00:00:00:23:01',
+]);
+$pdo->exec('DROP TRIGGER noMac');
+$header = $pdo->query("SELECT alOutcome, alSubjectID, alText FROM auditLog WHERE alText LIKE 'firmware identity:%' ORDER BY alID DESC LIMIT 1")
+    ->fetch(\PDO::FETCH_NUM);
+$t->check('an attach that cannot write is recorded as failed: ' . json_encode($header) . $show($r),
+    ['failed', '1', 'firmware identity: attach failed'] === array_map('strval', $header)
+    && false === strpos($r['body'], 'already registered'));
 
 $t->finish();

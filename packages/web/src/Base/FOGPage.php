@@ -7097,7 +7097,7 @@ abstract class FOGPage extends FOGBase
                         if ($isHost && count($macs ?: [])) {
                             $added = $Item->addUnreservedMacs($macs);
                             if (count($added) < count($macs)) {
-                                $rowWarnings[] = _('A MAC address is reserved for firmware maintenance and was not added');
+                                $rowWarnings[] = _('A MAC address is already in use and was not added');
                             }
                         }
                         // Apply any associations (lenient: warn and skip

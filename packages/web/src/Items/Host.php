@@ -172,7 +172,8 @@ class Host extends FOGController
         }
         return self::withMaintenanceMacLock($macs, static function () use ($macs, $write) {
             if (self::hasReservedMacs($macs, true)) {
-                throw new \RuntimeException(_('The MAC is reserved for firmware maintenance.'), 409);
+                // The text does not say that a temporary host holds the MAC.
+                throw new \RuntimeException(_('A MAC address is already in use.'), 409);
             }
             return $write();
         });
@@ -3326,7 +3327,8 @@ class Host extends FOGController
      * A temporary maintenance host can reserve a MAC between the caller's own
      * check and this write (#3146). The write then answers 409 and stores
      * nothing. The host row exists already, so the reserved MAC is left out
-     * and the rest is stored. Every other error is thrown as it is.
+     * and the rest is stored. When the reservation is gone again, the write is
+     * tried once more. Every other error is thrown as it is.
      *
      * @param array $macs    the MACs to add
      * @param bool  $pending whether an administrator must approve them
@@ -3335,6 +3337,7 @@ class Host extends FOGController
      */
     public function addUnreservedMacs(array $macs, bool $pending = false): array
     {
+        $retried = false;
         while (true) {
             try {
                 $pending ? $this->addPendMAC($macs) : $this->addMAC($macs);
@@ -3346,9 +3349,13 @@ class Host extends FOGController
                 $free = array_values(array_filter($macs, static function ($mac): bool {
                     return !self::hasReservedMacs([$mac]);
                 }));
-                // Nothing to leave out, so the 409 has another reason.
+                // Nothing to leave out: the reservation ended, or the 409
+                // has another reason.
                 if (count($free) === count($macs)) {
-                    throw $e;
+                    if ($retried) {
+                        throw $e;
+                    }
+                    $retried = true;
                 }
                 $macs = $free;
             }

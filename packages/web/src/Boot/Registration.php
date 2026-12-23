@@ -524,16 +524,26 @@ class Registration extends FOGBase
         if ($action === 'attach') {
             // Attach only a MAC no other host owns: addMAC() would move it.
             // Written before the audit row, so the row names what was stored.
-            $macs = $SmbiosHost->addUnreservedMacs(
-                $this->_dropOwnedMacs($SmbiosHost, $macs)
-            );
-            Audit::record([
+            $audit = [
                 'type' => 'host.register',
                 'authSource' => Audit::SOURCE_ANONYMOUS,
                 'subjectType' => 'host',
                 'subjectID' => $smbiosID,
                 'subjectLabel' => (string)$SmbiosHost->get('name'),
-                'renderable' => 1,
+                'renderable' => 1
+            ];
+            try {
+                $macs = $SmbiosHost->addUnreservedMacs(
+                    $this->_dropOwnedMacs($SmbiosHost, $macs)
+                );
+            } catch (\Exception $e) {
+                Audit::record($audit + [
+                    'outcome' => Audit::FAILED,
+                    'text' => 'firmware identity: attach failed'
+                ]);
+                throw $e;
+            }
+            Audit::record($audit + [
                 'text' => $macs
                     ? sprintf('firmware identity: attached %s', implode(',', $macs))
                     : 'firmware identity: attached none (every MAC is owned by another host)'
@@ -541,6 +551,26 @@ class Registration extends FOGBase
             self::$Host = $SmbiosHost;
         }
         return $action;
+    }
+    /**
+     * Saves the new host.
+     *
+     * A temporary maintenance host can reserve the primary MAC after the
+     * lookup (#3146). The save then answers 409 and writes no host row, and
+     * the audit header says that the registration failed.
+     *
+     * @return bool|object
+     */
+    private static function _saveNewHost()
+    {
+        try {
+            return self::$Host->save();
+        } catch (\RuntimeException $e) {
+            if (409 === $e->getCode()) {
+                Audit::markOutcome(Audit::FAILED, 'primary MAC in use');
+            }
+            throw $e;
+        }
     }
     /**
      * Drops the MACs that another host owns.
@@ -752,7 +782,7 @@ class Registration extends FOGBase
                 )
                 ->plainInsert();
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host took the name after the check above: refuse it
                 // rather than merge into that host (#2928). The name is
@@ -1268,7 +1298,7 @@ class Registration extends FOGBase
                 self::$Host->set('productKey', $productKey);
             }
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host already has this name: refuse it rather than merge
                 // the caller's MAC, image and groups into that host (#2928).
@@ -1342,7 +1372,7 @@ class Registration extends FOGBase
                 self::$Host->set('productKey', $productKey);
             }
             try {
-                $hostSaved = self::$Host->save();
+                $hostSaved = self::_saveNewHost();
             } catch (DuplicateKey $e) {
                 // A host is already named after this MAC: refuse it rather
                 // than merge into that host (#2928). Same answer and text

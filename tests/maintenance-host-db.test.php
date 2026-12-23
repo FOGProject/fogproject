@@ -426,6 +426,31 @@ $t->check('a refused batch stores none of its MACs', 0 === (int)$pdo->query(
 $pdo->exec('DROP TRIGGER slowTask');
 $t->check('additional MACs of a regular host are still stored', (new Host(1))->addMAC(['02:00:00:00:00:1f']) instanceof Host
     && 1 === (int)$pdo->query("SELECT hmHostID FROM hostMAC WHERE hmMAC = '02:00:00:00:00:1f'")->fetchColumn());
+// The reservation can end between the 409 and the second look: one more try.
+foreach ([1 => true, 2 => false] as $conflicts => $stored) {
+    $writer = new class(1) extends Host {
+        /** @var int How many of the next writes meet a reservation. */
+        public $conflicts = 0;
+        /** @var int */
+        public $writes = 0;
+
+        public function addMAC($addArray)
+        {
+            if (++$this->writes <= $this->conflicts) {
+                throw new \RuntimeException('fixture', 409);
+            }
+            return parent::addMAC($addArray);
+        }
+    };
+    $writer->conflicts = $conflicts;
+    $mac = '02:00:00:00:00:2' . (7 + $conflicts);
+    $threw = $refused(static function () use ($writer, $mac): void {
+        $writer->addUnreservedMacs([$mac]);
+    }, 409);
+    $t->check("a write that meets $conflicts ended reservation(s) is tried twice and " . ($stored ? 'stores the MAC' : 'then refused'),
+        2 === $writer->writes && $threw === !$stored
+        && (int)$stored === (int)$pdo->query("SELECT count(*) FROM hostMAC WHERE hmHostID = 1 AND hmMAC = '$mac'")->fetchColumn());
+}
 $pdo->exec('DELETE FROM hostMAC WHERE hmHostID IN (SELECT hostID FROM hosts WHERE hostMaintenanceOnly = 1)');
 $pdo->exec('DELETE FROM hosts WHERE hostMaintenanceOnly = 1');
 $pdo->exec('DELETE FROM tasks');

@@ -121,7 +121,7 @@ class RegisterClient extends FOGClient
                     if (409 !== $e->getCode()) {
                         throw $e;
                     }
-                    Audit::markOutcome(Audit::FAILED, 'primary MAC reserved');
+                    Audit::markOutcome(Audit::FAILED, 'primary MAC in use');
                     return ['error' => 'db'];
                 }
                 // The result, not isValid(): a host whose primary MAC did not
@@ -213,28 +213,37 @@ class RegisterClient extends FOGClient
                     )
                 ];
             }
-            // The host exists, so the header names it now (#2954).
-            Audit::record([
+            // The host exists, so the header names it now (#2954). It is
+            // recorded after the write, so it counts what was stored.
+            $audit = [
                 'type' => 'host.pendingmac',
                 'authSource' => Audit::SOURCE_ANONYMOUS,
                 'subjectType' => 'host',
                 'subjectID' => self::$Host->get('id'),
                 'subjectLabel' => self::$Host->get('name'),
-                'affectedCount' => count($MACs),
                 'renderable' => 1
-            ]);
+            ];
             try {
                 // insertBatch() writes the rows here, not at save().
                 $MACs = self::$Host->addUnreservedMacs($MACs, true);
             } catch (\Exception $e) {
-                Audit::markOutcome(Audit::FAILED, 'pending MAC insert failed');
+                // A failed row counts the MACs that were tried.
+                Audit::record($audit + [
+                    'affectedCount' => count($MACs),
+                    'outcome' => Audit::FAILED,
+                    'text' => 'pending MAC insert failed'
+                ]);
                 throw $e;
             }
             if (!$MACs) {
                 // Every new MAC is reserved now: the answer for owned MACs.
-                Audit::markOutcome(Audit::FAILED, 'every new MAC is reserved');
+                Audit::record($audit + [
+                    'outcome' => Audit::FAILED,
+                    'text' => 'every new MAC is in use'
+                ]);
                 return ['error' => 'ig'];
             }
+            Audit::record($audit + ['affectedCount' => count($MACs)]);
             if (!self::$Host->save()) {
                 Audit::markOutcome(Audit::FAILED, 'host save failed');
                 return ['error' => 'db'];
