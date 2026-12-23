@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\TaskState;
 
@@ -180,7 +181,27 @@ class ImageArchiveManager extends FOGManagerController
         if (!self::$DB->hasActiveTransaction()) {
             throw new \LogicException('Archive deployment source requires a transaction');
         }
-        $archive = $db->prepare(
+        $row = $this->lockDeploymentArchive($imageID, $generation, $nodeID);
+        $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
+        $source = $db->prepare(
+            'INSERT INTO `imageDeploySources` (`idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`)'
+            . ' VALUES (?, ?, ?, ?, ?)'
+        );
+        $source->execute([(int)$row['iaID'], $ownerType, $ownerID, $root, $settings]);
+        return (int)$db->lastInsertId();
+    }
+
+    /**
+     * Lock the selected archive before the caller writes its task.
+     *
+     * @return array The locked archive ID and capture settings.
+     */
+    public function lockDeploymentArchive(int $imageID, int $generation, int $nodeID): array
+    {
+        if (!self::$DB->hasActiveTransaction()) {
+            throw new \LogicException('The archive lock requires a transaction');
+        }
+        $archive = self::$DB->link()->prepare(
             'SELECT `iaID`, `iaCaptureSettings` FROM `imageArchive`'
             . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
             . ' FOR UPDATE'
@@ -189,15 +210,9 @@ class ImageArchiveManager extends FOGManagerController
         $row = $archive->fetch(\PDO::FETCH_ASSOC);
         $archive->closeCursor();
         if (false === $row) {
-            throw new \RuntimeException('The archive generation is unavailable on the serving node');
+            throw new DeployRefused('The archive generation is unavailable on the serving node');
         }
-        $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
-        $source = $db->prepare(
-            'INSERT INTO `imageDeploySources` (`idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`)'
-            . ' VALUES (?, ?, ?, ?, ?)'
-        );
-        $source->execute([(int)$row['iaID'], $ownerType, $ownerID, $root, $settings]);
-        return (int)$db->lastInsertId();
+        return $row;
     }
 
     /**
@@ -289,15 +304,16 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @return array|null The bound source ID, generation and decoded settings.
      */
-    public function readyDeployment(string $ownerType, int $ownerID, int $nodeID, string $root): ?array
+    public function readyDeployment(string $ownerType, int $ownerID, int $nodeID, string $root, ?int $imageID = null): ?array
     {
         $query = self::$DB->link()->prepare(
             'SELECT s.`idsID`, s.`idsRoot`, s.`idsSettings`, a.`iaGeneration`'
             . ' FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
             . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND a.`iaNodeID` = ?"
             . " AND s.`idsState` = 'ready' AND a.`iaState` = 'archived'"
+            . (null === $imageID ? '' : ' AND a.`iaImageID` = ?')
         );
-        $query->execute([$ownerType, $ownerID, $nodeID]);
+        $query->execute(null === $imageID ? [$ownerType, $ownerID, $nodeID] : [$ownerType, $ownerID, $nodeID, $imageID]);
         $row = $query->fetch(\PDO::FETCH_ASSOC);
         if (false === $row || $root !== $row['idsRoot']) {
             return null;
@@ -311,6 +327,50 @@ class ImageArchiveManager extends FOGManagerController
             'generation' => (int)$row['iaGeneration'],
             'settings' => self::decodeDeploymentSettings($settings),
         ];
+    }
+
+    /**
+     * List selectable generations and indicate which recorded settings.
+     *
+     * @return array<int, bool> Generation => whether settings were recorded.
+     */
+    public function deploymentChoices(int $imageID): array
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT `iaGeneration`, `iaCaptureSettings` IS NOT NULL FROM `imageArchive`"
+            . " WHERE `iaImageID` = ? AND `iaState` = 'archived' ORDER BY `iaGeneration` DESC"
+        );
+        $query->execute([$imageID]);
+        return array_map('boolval', $query->fetchAll(\PDO::FETCH_KEY_PAIR));
+    }
+
+    /**
+     * Nodes that have the requested generation available for preparation.
+     *
+     * @return int[]
+     */
+    public function deploymentNodeIDs(int $imageID, int $generation): array
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT `iaNodeID` FROM `imageArchive` WHERE `iaImageID` = ?"
+            . " AND `iaGeneration` = ? AND `iaState` = 'archived'"
+        );
+        $query->execute([$imageID, $generation]);
+        return array_map('intval', $query->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Whether the task's exact pinned source is still being prepared.
+     */
+    public function deploymentPreparing(int $taskID, int $imageID, int $nodeID, int $generation, string $root): bool
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT s.`idsRoot` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
+            . " WHERE s.`idsOwnerType` = 'task' AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
+            . " AND a.`iaImageID` = ? AND a.`iaNodeID` = ? AND a.`iaGeneration` = ? AND a.`iaState` = 'archived'"
+        );
+        $query->execute([$taskID, $imageID, $nodeID, $generation]);
+        return $root === $query->fetchColumn();
     }
 
     /**

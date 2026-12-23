@@ -2578,7 +2578,8 @@ class OpenAPI extends FOGBase
         $schemas = [
             'ListEnvelope' => self::_listEnvelopeSchema(),
             'BulkEditIds' => self::_bulkEditIdsSchema(),
-            'TaskRequest' => self::_taskRequestSchema(),
+            // Keep the unversioned $ref and add only an optional field.
+            'TaskRequest' => self::_taskRequestSchema(!self::$_v1),
             'NamesRequest' => self::_namesRequestSchema(),
             'ValueList' => self::_valueListSchema(),
             'Problem' => self::_problemSchema(),
@@ -2601,6 +2602,7 @@ class OpenAPI extends FOGBase
             ]
         ];
         if (self::$_v1) {
+            $schemas['HostTaskRequest'] = self::_taskRequestSchema(true);
             // The RFC 6749 section 5.2 error object of the token endpoint:
             // the one error body that is not a Problem (ADR 0054 D1).
             $schemas['OAuthError'] = [
@@ -4324,7 +4326,7 @@ class OpenAPI extends FOGBase
                             'application/json' => [
                                 'schema' => [
                                     '$ref' => '#/components/schemas/'
-                                        . 'TaskRequest'
+                                        . (self::$_v1 && 'host' === $class ? 'HostTaskRequest' : 'TaskRequest')
                                 ]
                             ]
                         ]
@@ -5359,16 +5361,14 @@ class OpenAPI extends FOGBase
     /**
      * The body POST /{class}/{id}/task takes.
      *
-     * Written inline at the route, which meant one anonymous copy per
-     * tasking class even though every copy was identical. Shared and named,
-     * because the body genuinely is the same body -- queueing a task against
-     * a host and against a group take the same fields.
+     * The host variant accepts an archived generation for native unicast.
      *
+     * @param bool $withGeneration Whether to describe the optional host-only generation.
      * @return array
      */
-    private static function _taskRequestSchema()
+    private static function _taskRequestSchema(bool $withGeneration = false)
     {
-        return [
+        $schema = [
             'type' => 'object',
             'description' => _('The fields a queued task accepts. '
                 . 'Wake-on-lan is this body with wol set, not a route of '
@@ -5444,6 +5444,15 @@ class OpenAPI extends FOGBase
                 ]
             ]
         ];
+        if ($withGeneration) {
+            $schema['properties']['generation'] = [
+                'type' => 'integer',
+                'minimum' => 0,
+                'maximum' => 2147483647,
+                'description' => _('Host unicast only. Select an archived generation of the assigned image. Omit for Current.'),
+            ];
+        }
+        return $schema;
     }
 
     /**

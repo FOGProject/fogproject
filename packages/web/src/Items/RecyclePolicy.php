@@ -169,16 +169,14 @@ class RecyclePolicy extends FOGBase
      * their rows. It counts them in `omitted`. A restored user has none of
      * them (D8): no API token, OAuth client, remember-me login or boot PIN.
      * Its webhook endpoints, which hold a signing secret, are left out too
-     * (D7). An open request to link an identity (oidcLinkRequest) is one
-     * too. The links themselves come back: see IDENTITY_LINKS. The restore
-     * note in RecycleBinManagement names these kinds in one translated
-     * sentence: change it with this list.
+     * (D7). The links to an identity come back: see IDENTITY_LINKS. The
+     * restore note in RecycleBinManagement names these kinds in one
+     * translated sentence: change it with this list.
      *
      * @var string[]
      */
     const CREDENTIAL_TABLES = [
-        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints',
-        'oidcLinkRequest'
+        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints'
     ];
 
     /**

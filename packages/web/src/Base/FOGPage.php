@@ -1669,13 +1669,44 @@ abstract class FOGPage extends FOGBase
     }
 
     /**
+     * The title of this node's list page: the label of its list entry in the
+     * menu. That is a whole phrase, which a plugin sets for its own nodes
+     * with SUB_MENULINK_DATA. Never the class name with an `s`, which gave
+     * "All Oidcs" and "All Softwares".
+     *
+     * @return string
+     */
+    private function _listTitle()
+    {
+        if ('ipxe' === $this->node) {
+            return _('All Boot Menu Items');
+        }
+        return $this->_menuLabel('list') ?? (string)$this->name;
+    }
+
+    /**
+     * The label this node's menu gives one of its entries, whether or not
+     * the menu shows that entry to this user.
+     *
+     * @param string $sub the entry: list, export or import
+     *
+     * @return string|null null when the node has no such entry
+     */
+    private function _menuLabel($sub)
+    {
+        return self::_buildSubMenuItems($this->node, true)[$sub] ?? null;
+    }
+
+    /**
      * Creates the sub menu items.
      *
      * @param string $refNode The node to "append"
+     * @param bool   $all     Every entry, before the ones this user cannot
+     *                        open are dropped. For page titles, not links.
      *
      * @return array
      */
-    private static function _buildSubMenuItems($refNode = '')
+    private static function _buildSubMenuItems($refNode = '', $all = false)
     {
         $node = strtolower($refNode);
         $refNode = ucfirst($refNode);
@@ -1915,6 +1946,10 @@ abstract class FOGPage extends FOGBase
             ]
         );
 
+        if ($all) {
+            return $menu;
+        }
+
         // A node the registry knows, that declares no `create` action, has
         // nothing to create -- so it must not advertise one.
         //
@@ -2073,11 +2108,7 @@ abstract class FOGPage extends FOGBase
                 echo self::stripGridPayload($data);
                 exit;
             }
-            if ($node == 'ipxe') {
-                $this->title = _('All Boot Menu Items');
-            } else {
-                $this->title = sprintf(_('All %s'), $this->childClass . 's');
-            }
+            $this->title = $this->_listTitle();
             $this->indexDivDisplay();
         } else {
             $vals = function ($value, $key) {
@@ -5015,17 +5046,14 @@ abstract class FOGPage extends FOGBase
         (new WakeOnLan(implode('|', $macs)))->send();
     }
     /**
-     * The title of the import page. A page with its own noun overrides it.
+     * The title of the import page: the label of its menu entry. A page with
+     * its own noun overrides it.
      *
      * @return string
      */
     protected function importTitle(): string
     {
-        return _('Import')
-            . ' '
-            . $this->childClass
-            . ' '
-            . _('List');
+        return $this->_menuLabel('import') ?? _('Import Items');
     }
     /**
      * Whether the import page offers the "First row is a header" box.
@@ -9160,16 +9188,19 @@ abstract class FOGPage extends FOGBase
             $this->attributes[] = [];
         }
 
-        // iPXE is the one node whose class name (PXEMenuOptions) is not its
-        // node name, so it would read "Export Pxemenuoptionss".
-        $this->title = 'PXEMenuOptions' == $this->childClass ?
-            _('Export iPXE Menu Items') :
+        $this->title = $this->_menuLabel('export') ?? _('Export Items');
+        // The Excel button names its file after the page title. Keep the
+        // name it had before the title came from the menu.
+        $fileTitle = 'PXEMenuOptions' == $this->childClass ?
+            $this->title :
             sprintf(
                 _('Export %s'),
                 ucfirst(strtolower($this->childClass)) . 's'
             );
 
-        echo '<div class="card">';
+        echo '<div class="card" data-export-file="'
+            . \Initiator::e($fileTitle)
+            . '">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
         echo $this->title;

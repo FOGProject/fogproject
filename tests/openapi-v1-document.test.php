@@ -134,6 +134,20 @@ $t->check('v1 documents the Location header once', isset($v1['components']['head
 $t->check('unversioned create stays 200', isset($opost['200']) && !isset($opost['201']));
 $t->check('unversioned has no Location header', !isset($old['components']['headers']['Location']));
 
+foreach (['TaskRequest' => $old, 'HostTaskRequest' => $v1] as $hostSchema => $document) {
+    $schemas = $document['components']['schemas'];
+    $generation = $schemas[$hostSchema]['properties']['generation'] ?? [];
+    $taskPaths = $document['paths'];
+    $t->check('the host task request documents the optional generation in ' . $hostSchema,
+        '#/components/schemas/' . $hostSchema === ($taskPaths['/host/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
+        && 'integer' === ($generation['type'] ?? null) && 0 === ($generation['minimum'] ?? null)
+        && 2147483647 === ($generation['maximum'] ?? null)
+        && !in_array('generation', $schemas[$hostSchema]['required'] ?? [], true));
+}
+$t->check('the v1 group task request keeps the schema without a generation',
+    '#/components/schemas/TaskRequest' === ($v1['paths']['/group/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
+    && !isset($v1['components']['schemas']['TaskRequest']['properties']['generation']));
+
 // Request body and filter.
 $vbody = $v1['paths']['/host']['post']['requestBody']['description'] ?? '';
 $t->check('v1 create body says a datetime needs a zone', false !== strpos($vbody, 'zone') && false !== strpos($vbody, '422'));

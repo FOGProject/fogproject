@@ -469,6 +469,9 @@ final class RouteRead extends FOGBase
             $fltrstr = $classman->getFilterStr();
             $ttlstr = $classman->getTotalStr();
             $tmpcolumns = $classman->getColumns();
+            if ('task' === $classname) {
+                unset($tmpcolumns['archiveGeneration']);
+            }
 
             $classVars = self::_classVars($class);
 
