@@ -22,7 +22,11 @@ if ('cgi-fcgi' === PHP_SAPI) {
         throw new \RuntimeException('Expected the parent bulk-form fixture database');
     }
     FogTestHarness::boot('bulk-form-child');
-    directoryTestBindPdodb(directoryTestPdo());
+    $link = directoryTestPdo();
+    if ('1' === getenv('FOG_BULK_SHORT_WAIT')) {
+        $link->exec('SET SESSION innodb_lock_wait_timeout = 1');
+    }
+    directoryTestBindPdodb($link);
     // Keep storage reachability inside the fixture. The real placement code
     // still checks the node record, image group, generation and source.
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class {
@@ -135,7 +139,7 @@ $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, ia
     (14, 10, 1, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":2}'),
     (15, 10, 2, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1}')");
 
-$post = static function (array $fields = [], bool $hideImage = false, int $storageFault = 0, array $route = ['sub' => 'deployMulti'], bool $ssh = false): array {
+$post = static function (array $fields = [], bool $hideImage = false, int $storageFault = 0, array $route = ['sub' => 'deployMulti'], bool $ssh = false, bool $shortWait = false): array {
     return webPageFormPost(__FILE__, ['node' => 'host', 'type' => 1] + $route, $fields, [
         'FOG_TEST_DSN' => (string)getenv('FOG_TEST_DSN'),
         'FOG_TEST_USER' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
@@ -144,6 +148,7 @@ $post = static function (array $fields = [], bool $hideImage = false, int $stora
         'FOG_BULK_HIDE_IMAGE' => $hideImage ? '1' : '0',
         'FOG_BULK_STORAGE_FAULT' => (string)$storageFault,
         'FOG_BULK_SSH' => $ssh ? '1' : '0',
+        'FOG_BULK_SHORT_WAIT' => $shortWait ? '1' : '0',
     ]);
 };
 $archiveForm = ['hosts' => [101, 102], 'archiveGeneration' => 'archive:0', 'archiveImageID' => 10];
@@ -257,6 +262,44 @@ $detail = static function (array $result): string {
     return $result['status'] . ' ' . substr($result['body'], 0, 240) . ' ' . substr($result['log'], -600);
 };
 $reset();
+
+// A checkout locks the host before the task (#3436), so an archived deploy
+// must do the same. Another process holds the host here. The log table is
+// MyISAM: a row in it survives the rollback.
+$db->exec('CREATE TABLE task_touch (id INT) ENGINE=MyISAM');
+$db->exec('CREATE TRIGGER task_touch_insert BEFORE INSERT ON tasks FOR EACH ROW INSERT INTO task_touch VALUES (1)');
+$rival = directoryTestPdo();
+try {
+    foreach ([
+        'bulk form, host lock' => static fn (): array => $post($archiveForm, false, 0, ['sub' => 'deployMulti'], false, true),
+        'single form, host lock' => static fn (): array => $post(
+            ['scheduleType' => 'instant', 'archiveImageID' => 10, 'archiveGeneration' => 'archive:0'],
+            false,
+            0,
+            ['sub' => 'deploy', 'id' => 101],
+            false,
+            true
+        ),
+    ] as $name => $deploy) {
+        $rival->beginTransaction();
+        $rival->query('SELECT hostID FROM hosts WHERE hostID IN (101, 102, 103) FOR UPDATE')->fetchAll();
+        $result = $deploy();
+        $rival->rollBack();
+        $touched = (int)$db->query('SELECT COUNT(*) FROM task_touch')->fetchColumn();
+        $checks->check("$name: it waits for the host before it writes a task; touched $touched, got " . $result['status'],
+            500 === $result['status'] && 0 === $touched);
+        $checks->check("$name: the lock timeout does not show its SQL; got " . substr($result['body'], 0, 200),
+            false === strpos($result['body'], 'SQLSTATE'));
+        $result = $deploy();
+        $checks->check("$name: it deploys when the host is free; got " . $result['status'] . ' ' . substr($result['body'], 0, 200),
+            201 === $result['status'] && 0 < (int)$db->query('SELECT COUNT(*) FROM task_touch')->fetchColumn());
+        $db->exec('DELETE FROM task_touch');
+        $reset();
+    }
+} finally {
+    $db->exec('DROP TRIGGER task_touch_insert');
+    $db->exec('DROP TABLE task_touch');
+}
 
 // A queued inventory task is canceled by the deploy. Its event and its boot
 // file removal wait for the commit of the whole batch (#3402).

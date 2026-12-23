@@ -2209,11 +2209,14 @@ class Group extends FOGController
                         }
                     }
                 };
-                MulticastSession::withPortLock(static function () use ($archiveGeneration, $createSessions): void {
+                MulticastSession::withPortLock(static function () use ($archiveGeneration, $createSessions, &$hostids): void {
                     if (null === $archiveGeneration) {
                         $createSessions();
                     } else {
-                        self::$DB->transaction($createSessions);
+                        self::$DB->transaction(static function () use ($createSessions, &$hostids): void {
+                            Host::lockRows($hostids);
+                            $createSessions();
+                        });
                     }
                 });
                 $this->_createSnapinTasking(

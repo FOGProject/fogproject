@@ -2581,6 +2581,7 @@ class Host extends FOGController
                         $diskSelectMode,
                         &$serverFault
                     ): void {
+                        self::lockRows([(int)$this->get('id')]);
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
                         $legacy = ImageArchiveManager::captureSettings($Image);
                         $settings = null === $archive['iaCaptureSettings']
@@ -2771,6 +2772,29 @@ class Host extends FOGController
     }
 
     /**
+     * Locks the host rows until the open transaction ends.
+     *
+     * A checkout locks the host before the task (#3436). A transaction that
+     * cancels or creates a task does the same, or the two can deadlock.
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @return void
+     */
+    public static function lockRows(array $hostIDs): void
+    {
+        $hostIDs = self::positiveIntIds($hostIDs);
+        if ($hostIDs) {
+            // The link is unbuffered: a lock that times out is an error of
+            // the fetch, and an unread result blocks the next statement.
+            self::$DB->query(
+                'SELECT `hostID` FROM `hosts` WHERE `hostID` IN ('
+                . implode(',', $hostIDs) . ') ORDER BY `hostID` FOR UPDATE'
+            )->fetch('', 'fetch_all')->get();
+        }
+    }
+
+    /**
      * Creates this host's task in a new archived multicast session.
      *
      * The session, its source and the task are one transaction under the port
@@ -2785,7 +2809,10 @@ class Host extends FOGController
     public function createArchivedMulticast(callable $create, bool $wol)
     {
         $made = MulticastSession::withPortLock(
-            static fn () => self::$DB->transaction($create)
+            fn () => self::$DB->transaction(function () use ($create) {
+                self::lockRows([(int)$this->get('id')]);
+                return $create();
+            })
         );
         UbootTftpSync::materialize($this);
         if ($wol) {
@@ -2947,6 +2974,7 @@ class Host extends FOGController
         }
         sort($hostIDs, SORT_NUMERIC);
         $queued = self::$DB->transaction(static function () use ($hostIDs, $imageID, $generation, $taskType, $options): array {
+            self::lockRows($hostIDs);
             $queued = [];
             foreach ($hostIDs as $hostID) {
                 $host = new self($hostID);

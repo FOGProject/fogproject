@@ -3512,6 +3512,8 @@ class ImageManagement extends FOGPage
             $code = 201;
             $hook = 'IMAGE_MULTICAST_SESSION_SUCCESS';
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             $code = ($serverFault ? 500 : 400);
             if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
                 $code = MulticastSession::busyStatus();
@@ -3519,7 +3521,7 @@ class ImageManagement extends FOGPage
             $hook = 'IMAGE_MULTICAST_SESSION_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => $titleFail
                 ]
             );

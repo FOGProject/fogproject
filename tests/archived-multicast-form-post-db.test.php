@@ -69,7 +69,11 @@ if ('cgi-fcgi' === PHP_SAPI) {
     if ('1' === (string)getenv('MC_FORM_LOCK_BUSY')) {
         directoryTestBindPdodb($busyLock());
     } else {
-        directoryTestBindPdodb(directoryTestPdo());
+        $link = directoryTestPdo();
+        if ('1' === (string)getenv('MC_FORM_SHORT_WAIT')) {
+            $link->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        }
+        directoryTestBindPdodb($link);
     }
     $hidden = (int)getenv('MC_FORM_HIDE_IMAGE');
     if ($hidden > 0) {
@@ -417,6 +421,37 @@ $checks->check('named session form: an archived generation of an image out of sc
 $result = $forms['named session form']('current');
 $checks->check('named session form: Current is not changed by that check' . $told($result), 201 === $result['status']);
 $clear();
+$fixture = ['MC_FORM_SHORT_WAIT' => '1'];
+// A checkout locks the host before the task (#3436), so an archived deploy
+// must do the same. Another process holds the host here. The log table is
+// MyISAM: a row in it survives the rollback.
+$db->exec('CREATE TABLE task_touch (id INT) ENGINE=MyISAM');
+$db->exec('CREATE TRIGGER task_touch_insert BEFORE INSERT ON tasks FOR EACH ROW INSERT INTO task_touch VALUES (1)');
+$rival = directoryTestPdo();
+try {
+    foreach ([
+        'host form, host lock' => static fn (): array => $forms['host form']('archive:0'),
+        'group form, host lock' => static fn (): array => $forms['group form']('archive:0'),
+    ] as $name => $deploy) {
+        $rival->beginTransaction();
+        $rival->query('SELECT hostID FROM hosts WHERE hostID IN (101, 102, 103) FOR UPDATE')->fetchAll();
+        $result = $deploy();
+        $rival->rollBack();
+        $touched = (int)$db->query('SELECT COUNT(*) FROM task_touch')->fetchColumn();
+        $checks->check("$name: it waits for the host before it writes a task; touched $touched, got " . $result['status'],
+            500 === $result['status'] && 0 === $touched);
+        $checks->check("$name: the lock timeout does not show its SQL; got " . substr($result['body'], 0, 200),
+            false === strpos($result['body'], 'SQLSTATE'));
+        $result = $deploy();
+        $checks->check("$name: it deploys when the host is free; got " . $result['status'] . ' ' . substr($result['body'], 0, 200),
+            201 === $result['status'] && 0 < (int)$db->query('SELECT COUNT(*) FROM task_touch')->fetchColumn());
+        $db->exec('DELETE FROM task_touch');
+        $clear();
+    }
+} finally {
+    $db->exec('DROP TRIGGER task_touch_insert');
+    $db->exec('DROP TABLE task_touch');
+}
 $fixture = [];
 
 // The server writes fewer task rows than it was given.
