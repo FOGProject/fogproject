@@ -985,7 +985,7 @@ class RemoteServerManagement extends FOGPage
             $compress = (int)($definition['compress'] ?? 6);
             $wasEnabled = (int)(1 === (int)($definition['isEnabled'] ?? 1));
             $groupID = (int)$row['rsStorageGroupID'];
-            $created = self::$DB->transaction(
+            $created = self::$DB->retryTransaction(
                 function () use ($name, $path, $definition, $ids, $format, $compress, $groupID, $row, $remoteID, $listed, $wasEnabled, $auto) {
                     $Image = (new Image())
                         ->set('name', $name)
@@ -1071,7 +1071,8 @@ class RemoteServerManagement extends FOGPage
     /**
      * The setup checklist of a server: what a pull from it needs.
      *
-     * Reads only, and sets nothing: a missing step names what to do and links
+     * Sets nothing but the contact status of the server, and that only when
+     * the source accepts the token (#3451): a missing step names what to do and links
      * to the existing page, on the source or here. On the source: the pin,
      * the image list and two exports narrowed to a group name no one has, so
      * a 404 proves the token may read groups and hosts. Here: the storage
@@ -1124,6 +1125,12 @@ class RemoteServerManagement extends FOGPage
             if ($reachable && null !== $token) {
                 try {
                     $listed = self::_list($row, $token);
+                    try {
+                        RemotePull::recordContact((int)$row['rsID']);
+                    } catch (\PDOException $e) {
+                        // A fault here, not at the source.
+                        self::logFault('Remote server contact not recorded: ' . $e->getMessage());
+                    }
                     $ready = count(array_filter(array_column($listed, 'transferable')));
                     $message = sprintf(
                         _('The source accepts the token. It offers %1$d images, %2$d ready to pull.'),
@@ -1140,7 +1147,7 @@ class RemoteServerManagement extends FOGPage
                         'fail',
                         'source',
                         $e->getMessage(),
-                        _('On the source, the token\'s user needs imagetransfer.pull, and the API must be on.'),
+                        _('On the source, the token\'s user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server.'),
                         $sourceUsers
                     );
                 }

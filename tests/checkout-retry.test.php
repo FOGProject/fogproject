@@ -824,6 +824,7 @@ $t->check(
 resetWorld(TaskType::MULTICAST);
 $refuse['hosts'] = true;
 $mailsBefore = mailsSent();
+$logAt = count($db->log);
 $out = runCheckout(new RetryHost());
 $t->check(
     "a. a failed host update answers its error (got: $out)",
@@ -832,7 +833,12 @@ $t->check(
 $t->check(
     'a. a failed host update leaves the client count and the mail alone',
     [] === $sessionWrites && mailsSent() === $mailsBefore
-    && -1 === lastTaskWrite()
+);
+// One transaction since #3436, so the task save goes with it.
+$trace = webhookStatements(array_slice($db->log, $logAt));
+$t->check(
+    'a. a failed host update rolls the task save back (' . json_encode($trace) . ')',
+    ['START TRANSACTION', 'INSERT webhookEvents', 'ROLLBACK'] === $trace
 );
 
 // ----- b and c. a capture

@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
@@ -1262,9 +1263,14 @@ class Host extends FOGController
     /**
      * Cancels and tasks/jobs for snapins on this host
      *
+     * @param bool $serverFault set true when a task could not be canceled
+     *
+     * @throws \Exception when a task could not be canceled: the jobs are left
+     *                    open and the new tasking is refused (#3409)
+     *
      * @return void
      */
-    private function _cancelJobsSnapinsForHost()
+    private function _cancelJobsSnapinsForHost(&$serverFault = false)
     {
         $find = [
             'hostID' => $this->get('id'),
@@ -1273,6 +1279,19 @@ class Host extends FOGController
                 (array)self::getProgressState()
             )
         ];
+        $AllTasks = Route::getIds(
+            'task',
+            $find
+        );
+        $MyTask = $this->get('task')->get('id');
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows(
+            array_diff((array)$AllTasks, (array)$MyTask),
+            $fileHosts
+        )) {
+            $serverFault = true;
+            throw new \Exception(_('Unable to update task'));
+        }
         $SnapinJobs = Route::getIds(
             'snapinjob',
             $find
@@ -1299,15 +1318,8 @@ class Host extends FOGController
                 '',
                 ['stateID' => self::getCancelledState()]
             );
-        $AllTasks = Route::getIds(
-            'task',
-            $find
-        );
-        $MyTask = $this->get('task')->get('id');
         // The host keeps $MyTask, so its U-Boot file is written again.
-        (new TaskManager())->cancelTaskRows(
-            array_diff((array)$AllTasks, (array)$MyTask)
-        );
+        UbootTftpSync::removeMany($fileHosts);
     }
     /**
      * Returns the hosts that still have a queued or in-progress snapin job
@@ -1362,11 +1374,15 @@ class Host extends FOGController
      * behind (forum 18325). This cancels each snapin task, each snapin job,
      * and each active snapin-typed task of the hosts.
      *
-     * @param array $hostIDs The host ids to clean up
+     * @param array $hostIDs     The host ids to clean up
+     * @param bool  $serverFault set true when a task could not be canceled
+     *
+     * @throws \Exception when a task could not be canceled: the jobs are left
+     *                    open and the new tasking is refused (#3409)
      *
      * @return void
      */
-    public static function cancelQueuedSnapins(array $hostIDs)
+    public static function cancelQueuedSnapins(array $hostIDs, &$serverFault = false)
     {
         $hostIDs = self::positiveIntIds($hostIDs);
         if (count($hostIDs) < 1) {
@@ -1376,6 +1392,22 @@ class Host extends FOGController
             self::getQueuedStates(),
             (array)self::getProgressState()
         );
+        $SnapinTasks = Route::getIds(
+            'task',
+            [
+                'hostID' => $hostIDs,
+                'stateID' => $liveStates,
+                'typeID' => [
+                    TaskType::ALL_SNAPINS,
+                    TaskType::SINGLE_SNAPIN
+                ]
+            ]
+        );
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($SnapinTasks, $fileHosts)) {
+            $serverFault = true;
+            throw new ServerFault(_('Unable to update task'));
+        }
         $SnapinJobs = Route::getIds(
             'snapinjob',
             [
@@ -1404,18 +1436,7 @@ class Host extends FOGController
                     ['stateID' => self::getCancelledState()]
                 );
         }
-        $SnapinTasks = Route::getIds(
-            'task',
-            [
-                'hostID' => $hostIDs,
-                'stateID' => $liveStates,
-                'typeID' => [
-                    TaskType::ALL_SNAPINS,
-                    TaskType::SINGLE_SNAPIN
-                ]
-            ]
-        );
-        (new TaskManager())->cancelTaskRows($SnapinTasks);
+        UbootTftpSync::removeMany($fileHosts);
     }
     /**
      * Creates the snapin tasking as needed
@@ -1465,7 +1486,7 @@ class Host extends FOGController
                         ->format('Y-m-d H:i:s')
                     );
                 if (!$SnapinJob->save()) {
-                    throw new \Exception(_('Failed to create Snapin Job'));
+                    throw new ServerFault(_('Failed to create Snapin Job'));
                 }
             } elseif ((int)$SnapinJob->get('abortOnFail')
                 !== (int)(bool)$abortOnFailure
@@ -1495,7 +1516,7 @@ class Host extends FOGController
             // behind. See the matching guard in Group::createImagePackage().
             $snapinJobID = (int)$SnapinJob->get('id');
             if ($snapinJobID < 1) {
-                throw new \Exception(_('Failed to create Snapin Job'));
+                throw new ServerFault(_('Failed to create Snapin Job'));
             }
             $nextSequence = 1;
             // listem order is ASC by the requested field, so the last row has max sequence.
@@ -1528,7 +1549,7 @@ class Host extends FOGController
         } catch (\Exception $e) {
             if ($error) {
                 $Task->cancel();
-                throw new \Exception($e->getMessage());
+                throw $e;
             }
         }
         return $this;
@@ -1955,7 +1976,7 @@ class Host extends FOGController
                         }
                         break;
                     case TaskType::ALL_SNAPINS:
-                        $this->_cancelJobsSnapinsForHost();
+                        $this->_cancelJobsSnapinsForHost($serverFault);
                         break;
                 }
             }
@@ -2277,13 +2298,14 @@ class Host extends FOGController
             // above (InTask, image, storage node, multicast session) must not
             // have canceled anything. The same goes for the stale non-imaging
             // task set aside above.
-            if ($staleTask) {
-                $staleTask->cancel();
+            if ($staleTask && !$staleTask->cancel()) {
+                $serverFault = true;
+                throw new \Exception(_('Unable to update task'));
             }
             if ($TaskType->isDeploy
                 || ($TaskType->isCapture && $cancelSnapins)
             ) {
-                self::cancelQueuedSnapins([(int)$this->get('id')]);
+                self::cancelQueuedSnapins([(int)$this->get('id')], $serverFault);
                 $this->set('snapinjob', new SnapinJob());
             }
             $username = ($username ? $username : self::$FOGUser->get('name'));
@@ -2382,9 +2404,9 @@ class Host extends FOGController
                 $this->wakeOnLAN();
             }
             if ($TaskType->id == 14) {
-                $Task
-                    ->set('stateID', self::getCompleteState())
-                    ->save();
+                // The row, with its event and log row (#3409).
+                (new TaskManager())->completeTaskRows($Task->get('id'));
+                $Task->set('stateID', self::getCompleteState());
                 // The host still holds its own live task, not the log row.
                 if ($liveTask) {
                     $this->set('task', $liveTask);
@@ -2397,7 +2419,7 @@ class Host extends FOGController
                 $newSession->destroy();
             }
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $message = $e->getMessage();
+            $message = self::taskFailureText($e, $serverFault);
             $title = _('Create Task Fail');
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;

@@ -1830,6 +1830,12 @@ abstract class FOGController extends FOGBase
             if ($e instanceof DuplicateKey) {
                 throw $e;
             }
+            // #3437: the whole transaction is gone, not this row alone, so
+            // the error is for whoever opened it. retryTransaction() runs
+            // the work again.
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             if (!$this->_isLogTable()) {
                 $msg = $this->_historyText(
                     'has failed to save',

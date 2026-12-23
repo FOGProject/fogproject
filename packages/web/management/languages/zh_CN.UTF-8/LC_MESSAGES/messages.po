@@ -252,11 +252,19 @@ msgid "%1$s: %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
 #, php-format
 msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
 msgstr ""
 
 #, php-format
@@ -268,7 +276,23 @@ msgid "%1$s: the capture into group %2$s never confirmed landing (since %3$s). %
 msgstr ""
 
 #, php-format
+msgid "%1$s: the copy on %2$s is verified and the copy on %3$s is not; nothing is sent to %2$s until Image Verify has checked the copy on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the copy on %2$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the files on %2$s stay as they are"
+msgstr ""
+
+#, php-format
 msgid "%1$s: the newest copy goes to the primary group first; not copying to %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters"
 msgstr ""
 
 #, php-format
@@ -7032,9 +7056,6 @@ msgstr "连接失败"
 msgid "Failed to update "
 msgstr "无法更新任务"
 
-msgid "Failed to update Session"
-msgstr "无法更新会话"
-
 msgid "Failed to update Task"
 msgstr "无法更新任务"
 
@@ -12891,7 +12912,7 @@ msgstr ""
 msgid "On the source, give the token's user %s."
 msgstr ""
 
-msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on."
+msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server."
 msgstr ""
 
 msgid "On the source, tick Allow remote pull on each image to share."
@@ -18705,6 +18726,10 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr ""
 
+#, fuzzy
+msgid "The cancel did not finish. Try again."
+msgstr "无法读取临时文件"
+
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
 msgstr ""
@@ -20442,6 +20467,10 @@ msgstr "方法不存在"
 
 #, fuzzy
 msgid "The source does not list this image."
+msgstr "方法不存在"
+
+#, fuzzy
+msgid "The source folder holds no file"
 msgstr "方法不存在"
 
 #, fuzzy
@@ -25262,6 +25291,9 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "无法创建会话"
+
+#~ msgid "Failed to update Session"
+#~ msgstr "无法更新会话"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "无法更新/创建图像日志"

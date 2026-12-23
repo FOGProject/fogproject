@@ -230,6 +230,35 @@ class FogFakePdo
 }
 
 /**
+ * The ids a bulk update asks its rows for (Route::_joinRows()), or null when
+ * the statement is not that query. A responder answers one [column => id] row
+ * for each id its fixture holds. It must test this before any other branch:
+ * the query's site clause names the site tables too.
+ *
+ * @param string $sql    the statement
+ * @param array  $params the bound values
+ * @param string $table  the table the responder answers for
+ * @param string $column the id column
+ *
+ * @return int[]|null
+ */
+function fogFakeJoinIds($sql, array $params, $table, $column)
+{
+    $head = 'SELECT `' . $column . '` FROM `' . $table . '` WHERE `' . $column
+        . '` IN (:where_0_';
+    if (0 !== strpos($sql, $head)) {
+        return null;
+    }
+    $ids = [];
+    foreach ($params as $name => $value) {
+        if (0 === strpos(ltrim((string)$name, ':'), 'where_0_')) {
+            $ids[] = (int)$value;
+        }
+    }
+    return $ids;
+}
+
+/**
  * Stands in for PDODB. Only the surface Route's paths actually call.
  */
 class FogFakeDb
@@ -390,9 +419,23 @@ class FogFakeDb
     }
 
     /**
+     * PDODB::retryTransaction(). No statement here loses to a rival, so it is
+     * one run.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @return mixed
+     */
+    public function retryTransaction(callable $work)
+    {
+        return $this->transaction($work);
+    }
+
+    /**
      * PDODB::transaction(), recorded in ->log: START TRANSACTION, then
      * COMMIT, or ROLLBACK when $work throws. The real one is driven against
-     * a server in tests/pdodb-transaction-and-faults-db.test.php.
+     * a server in tests/pdodb-transaction-and-faults-db.test.php. A call
+     * inside another is part of the outer one, as in PDODB.
      *
      * @param callable $work the writes
      *
@@ -400,6 +443,9 @@ class FogFakeDb
      */
     public function transaction(callable $work)
     {
+        if ($this->_throwing) {
+            return $work();
+        }
         $this->query('START TRANSACTION');
         // As in PDODB, a refused statement inside throws.
         $this->_throwing = true;
