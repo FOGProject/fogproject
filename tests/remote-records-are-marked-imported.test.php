@@ -121,7 +121,7 @@ $page = (string)file_get_contents($root . 'web/src/Base/FOGPage.php');
 $check(
     'importText() marks a host and a group, and then saves the row',
     1 === preg_match(
-        '/if \(\$isHost \|\| \$isGroup\) \{\s*\$Item->markImportedOrigin\(\$remote\);\s*\}\s*if \(\$Item->save\(\)\)/',
+        '/if \(\$isHost \|\| \$isGroup\) \{\s*\$Item->markImportedOrigin\(\$remote\);\s*\}(?:(?!->save\(|markImportedOrigin).)*?self::saveInSite\(\$Item, \$siteNode, \$rowSite\) : \$Item->save\(\)/s',
         $page
     )
 );
