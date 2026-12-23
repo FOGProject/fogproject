@@ -464,8 +464,8 @@ fi
 # Clone, or leave an existing checkout alone.
 #
 # Idempotent by refusing to be clever: if there is already a .git here, this
-# script's job is done and it has no business resetting, pulling, or deleting
-# somebody's working tree. bin/updatefog.sh is the thing that moves an existing
+# script's job is done and it has no business resetting or deleting somebody's
+# working tree. It only fast-forwards the branch. bin/updatefog.sh is the thing that moves an existing
 # checkout between channels, and it knows how to do it safely.
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -545,7 +545,10 @@ if [[ -d ${gitpath}/.git ]]; then
     echo -n " * Fetching ${gitpath}... "
     # origin only: the checkout below needs only origin's refs. --all also hit
     # any other remote an admin had added, and one needing credentials prompted.
-    if git -C "$gitpath" fetch --prune origin >/dev/null 2>&1; then
+    # The branch is named, because a single-branch clone fetches only its own
+    # branch (GH-3449). The plain fetch is for a --branch that is not a branch.
+    if git -C "$gitpath" fetch origin "+refs/heads/${branch}:refs/remotes/origin/${branch}" >/dev/null 2>&1 \
+        || git -C "$gitpath" fetch --prune origin >/dev/null 2>&1; then
         echo "Done"
     else
         echo "Failed"
@@ -569,9 +572,26 @@ else
 fi
 
 echo " * Checking out ${branch}"
-git -C "$gitpath" checkout "$branch" || fail "Could not check out ${branch}." \
+# A plain checkout cannot create a branch that is outside the clone's fetch
+# settings (GH-3449). The two config lines let git pull work on it.
+if ! git -C "$gitpath" show-ref --verify --quiet "refs/heads/${branch}" \
+    && git -C "$gitpath" show-ref --verify --quiet "refs/remotes/origin/${branch}"; then
+    git -C "$gitpath" checkout --no-track -b "$branch" "origin/${branch}" \
+        && git -C "$gitpath" config "branch.${branch}.remote" origin \
+        && git -C "$gitpath" config "branch.${branch}.merge" "refs/heads/${branch}"
+else
+    git -C "$gitpath" checkout "$branch"
+fi || fail "Could not check out ${branch}." \
     "If this is a channel, the branch may have been renamed; if you passed" \
     "--branch, check the name." 6
+# The fetch above does not move a local branch that is behind origin.
+if git -C "$gitpath" show-ref --verify --quiet "refs/remotes/origin/${branch}" \
+    && ! git -C "$gitpath" merge --ff-only "origin/${branch}" >/dev/null 2>&1; then
+    echo " * Could not bring ${branch} up to date with origin: the checkout has"
+    echo " | local commits or changes, or the branch was rewritten. Continuing"
+    echo " | with what is in the checkout, which can be an old version."
+    echo " | updatefog.sh can reset the checkout to origin."
+fi
 
 # ---------------------------------------------------------------------------
 # Hand over to the installer.
