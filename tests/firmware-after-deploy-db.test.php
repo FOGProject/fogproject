@@ -11,7 +11,10 @@
  *   - the window is closed: no task, so the host boots its new system. One
  *     scheduled task for the next opening, and a line in the task log;
  *   - the limit is reached: the same, half an hour later;
- *   - a failed deploy is followed as well;
+ *   - the tasks that wait count toward the limit too;
+ *   - a schedule made here is moved or removed by a later deploy, and one that
+ *     a person made is left alone;
+ *   - a failed deploy is followed as well, and wakes a host that powers off;
  *   - `off`, `before`, a capture, a debug deploy, a WIM image, a pending host,
  *     a deploy that updated firmware first and a model without firmware
  *     updates get nothing.
@@ -101,6 +104,18 @@ directoryTestBindPdodb($pdo);
 // Not UTC, so a schedule made in the wrong time zone fails.
 $zone = 'America/New_York';
 FogTestHarness::setStatic('FOGBase', 'TimeZone', $zone);
+
+// Takes the wake on LAN request.
+FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class () {
+    public function process(...$args)
+    {
+        return [];
+    }
+    public function isAvailable(...$args)
+    {
+        return [];
+    }
+});
 
 $t = new FogChecks();
 $say = static function ($got) {
@@ -261,12 +276,78 @@ $t->check(
 );
 $other->exec('UPDATE tasks SET taskStateID = 4 WHERE taskID = ' . (1000 + $busy));
 
+// The hosts of one multicast end together: one task, the rest are scheduled.
+$other->exec('UPDATE tasks SET taskStateID = 4');
+$ids = [$seed(), $seed(), $seed()];
+array_map($checkout, $ids);
+$got = [array_map('count', array_map($queued, $ids)), array_map('count', array_map($scheduled, $ids))];
+$t->check('limit 1, three hosts: one queued task, two schedules' . $say($got), [[1, 0, 0], [0, 1, 1]] === $got);
+$other->exec("UPDATE tasks SET taskCreateTime = taskCreateTime - INTERVAL 3 HOUR WHERE taskTypeID = 30 AND taskHostID = {$ids[0]}");
+$id = $seed();
+$checkout($id);
+$t->check('a task that waits for hours does not fill the limit', 1 === count($queued($id)));
+$other->exec('UPDATE tasks SET taskStateID = 4');
+
+// ------------------------------------------- a schedule that waits for the host
+
+$person = static function ($id, $at) use ($other) {
+    $other->exec("INSERT INTO scheduledTasks (stName, stType, stTaskTypeID, stGroupHostID, stDateTime) VALUES ('mine', 'S', 30, $id, $at)");
+};
+$names = static function ($id) use ($rows) {
+    return array_column($rows("SELECT stName FROM scheduledTasks WHERE stGroupHostID = $id ORDER BY stID"), 0);
+};
+$again = static function ($id) use ($other, $checkout) {
+    $other->exec('UPDATE tasks SET taskStateID = 3 WHERE taskID = ' . (1000 + $id));
+    $checkout($id);
+};
+$window = $opens->format('H:i') . '-' . $now->modify('+3 hours')->format('H:i');
+
+$set('after', $window);
+$id = $seed();
+$person($id, time() + 90 * 86400);
+$checkout($id);
+$t->check('a person\'s later schedule does not stop this one' . $say($names($id)), ['mine', 'Firmware update after deploy'] === $names($id));
+$set('after');
+$again($id);
+$t->check('a queued task takes over the schedule of an earlier deploy only' . $say($names($id)), 1 === count($queued($id)) && ['mine'] === $names($id));
+
+$set('after', $window);
+$id = $seed();
+$checkout($id);
+$other->exec("UPDATE scheduledTasks SET stDateTime = 5, stOther3 = 'old' WHERE stGroupHostID = $id");
+$again($id);
+$got = $scheduled($id);
+$t->check('a later deploy moves the schedule of an earlier one' . $say($got), 1 === count($got) && 'pat' === $got[0][2] && (int)$got[0][6] > time());
+
+$person($id, $soon = time() + 600);
+$again($id);
+$got = $warnings($id);
+$t->check('a person\'s earlier schedule replaces this one' . $say($names($id)), ['mine'] === $names($id));
+$t->check(
+    'and the task log names its time' . $say($got),
+    false !== strpos(end($got)[0], (new \DateTimeImmutable('@' . $soon))->setTimezone(new \DateTimeZone($zone))->format('Y-m-d H:i'))
+);
+$id = $seed();
+$person($id, time() - 600);
+$checkout($id);
+$t->check('a schedule of a person that is past does not count' . $say($names($id)), 2 === count($names($id)));
+
 // ------------------------------------------------------------- a failed deploy
 
 $set('after');
 $id = $seed(['taskStateID' => 6]);
 FirmwareAfterDeploy::follow(new Task(1000 + $id), new Host($id));
 $t->check('a failed deploy is followed', 1 === count($queued($id)));
+$wol = static function ($id) use ($rows) {
+    return (int)$rows("SELECT taskWOL FROM tasks WHERE taskHostID = $id AND taskTypeID = 30")[0][0];
+};
+$t->check('a failed deploy that powers off: its firmware task wakes the host', 1 === $wol($id));
+$id = $seed(['taskStateID' => 6, 'taskShutdown' => '0']);
+FirmwareAfterDeploy::follow(new Task(1000 + $id), new Host($id));
+$t->check('a failed deploy that reboots needs no wake', 0 === $wol($id));
+$id = $seed();
+$checkout($id);
+$t->check('a complete deploy needs no wake', 0 === $wol($id));
 $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/TaskHandling/TaskError.php');
 $t->check(
     'TaskError follows a deploy after it marked it failed',

@@ -70,6 +70,13 @@ class FirmwareAfterDeploy extends FOGBase
      * @var string
      */
     const KERNEL_ARGS = 'mode=fwupdate';
+    /**
+     * The description of a schedule made here. It tells that schedule from
+     * one a person made. The name cannot: it is translated.
+     *
+     * @var string
+     */
+    const MADE_BY = FirmwareApproval::DEPLOY_SETTING;
 
     /**
      * Whether a firmware update follows this deploy.
@@ -146,8 +153,16 @@ class FirmwareAfterDeploy extends FOGBase
             false,
             false,
             false,
-            (string)$Task->get('createdBy')
+            (string)$Task->get('createdBy'),
+            '',
+            false,
+            // A failed deploy with Shutdown on powers the host off, so wake it
+            // for the task. The scheduler wakes it again while the task waits.
+            $Task->get('shutdown')
+            && (int)self::getFailedState() === (int)$Task->get('stateID')
         );
+        // The update of an earlier deploy that still waits is this one now.
+        self::_dropSchedules(self::_waiting($hostID, ['description' => self::MADE_BY]));
     }
     /**
      * When a firmware update may start.
@@ -166,7 +181,11 @@ class FirmwareAfterDeploy extends FOGBase
         try {
             // An empty task: it leaves no running task out of the count.
             FirmwareHold::assertMayStart(new Task(), $now);
-            return null;
+            // The hosts of one multicast end together. A task that waits
+            // fills the limit too, or its host would wait in FOS for a slot.
+            if (!FirmwareHold::isFull()) {
+                return null;
+            }
         } catch (\Exception $e) {
             if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)) {
                 throw $e;
@@ -241,7 +260,10 @@ class FirmwareAfterDeploy extends FOGBase
     }
     /**
      * Saves the one-time scheduled update, and says so in the task log of the
-     * deploy. A host that already has one keeps it.
+     * deploy. A host has one from here at most: a later deploy moves it.
+     *
+     * An update that a person scheduled for the host does the same work, but
+     * only when it runs no later than this one would.
      *
      * @param Task $Task   the deploy that ended
      * @param int  $hostID its host
@@ -253,22 +275,24 @@ class FirmwareAfterDeploy extends FOGBase
      */
     private static function _schedule($Task, int $hostID, int $runAt): void
     {
-        $waiting = Route::getIds(
-            'scheduledtask',
-            [
-                'hostID' => $hostID,
-                'isGroupTask' => 0,
-                'taskTypeID' => TaskType::FIRMWARE_UPDATE,
-                'type' => 'S',
-                'isActive' => 1
-            ]
-        );
-        if (count($waiting) > 0) {
+        $own = self::_waiting($hostID, ['description' => self::MADE_BY]);
+        foreach (array_diff(self::_waiting($hostID), $own) as $id) {
+            $at = (int)(new ScheduledTask($id))->get('scheduleTime');
+            if ($at < time() || $at > $runAt) {
+                continue;
+            }
+            self::_dropSchedules($own);
+            self::_log(
+                $Task,
+                _('Firmware updates cannot start now. This host already has a scheduled Firmware Update for %s (server time).'),
+                $at
+            );
             return;
         }
-        $saved = (new ScheduledTask())
+        $saved = (new ScheduledTask((int)reset($own)))
             ->set('taskTypeID', TaskType::FIRMWARE_UPDATE)
             ->set('name', _('Firmware update after deploy'))
+            ->set('description', self::MADE_BY)
             ->set('hostID', $hostID)
             ->set('isGroupTask', 0)
             ->set('shutdown', (int)(bool)$Task->get('shutdown'))
@@ -282,12 +306,66 @@ class FirmwareAfterDeploy extends FOGBase
         if (!$saved) {
             throw new \Exception(_('Failed to create scheduled task'));
         }
+        self::_log(
+            $Task,
+            _('Firmware updates cannot start now. They are scheduled for %s (server time).'),
+            $runAt
+        );
+    }
+    /**
+     * The one-time Firmware Update schedules that wait for a host.
+     *
+     * @param int   $hostID the host
+     * @param array $find   more to match
+     *
+     * @return int[]
+     */
+    private static function _waiting(int $hostID, array $find = []): array
+    {
+        return array_map(
+            'intval',
+            Route::getIds(
+                'scheduledtask',
+                $find + [
+                    'hostID' => $hostID,
+                    'isGroupTask' => 0,
+                    'taskTypeID' => TaskType::FIRMWARE_UPDATE,
+                    'type' => 'S',
+                    'isActive' => 1
+                ]
+            )
+        );
+    }
+    /**
+     * Removes schedules.
+     *
+     * @param int[] $ids the schedules
+     *
+     * @return void
+     */
+    private static function _dropSchedules(array $ids): void
+    {
+        foreach ($ids as $id) {
+            (new ScheduledTask($id))->cancel();
+        }
+    }
+    /**
+     * Writes a warning with a time to the task log of the deploy.
+     *
+     * @param Task   $Task the deploy
+     * @param string $text the text, with %s for the time
+     * @param int    $at   the time stamp
+     *
+     * @return void
+     */
+    private static function _log($Task, string $text, int $at): void
+    {
         TaskError::_logRow(
             $Task,
             TaskLog::TYPE_WARNING,
             sprintf(
-                _('Firmware updates cannot start now. They are scheduled for %s (server time).'),
-                (new \DateTimeImmutable('@' . $runAt))
+                $text,
+                (new \DateTimeImmutable('@' . $at))
                     ->setTimezone(self::defaultDisplayTimeZone())
                     ->format('Y-m-d H:i')
             )
