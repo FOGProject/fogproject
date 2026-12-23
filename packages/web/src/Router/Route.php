@@ -1535,9 +1535,8 @@ class Route extends FOGBase
      * narrowed to the caller's hosts (#2725).
      *
      * The grid reads in-process, so no REST capture is behind it. For the
-     * group class this sets the narrowing flag around that one read. Any
-     * other class is a plain listem(). A '*' holder and an install with no
-     * sites are unchanged.
+     * group class this sets the narrowing flag around that one read. The
+     * host grid adds the joined asset columns to its DataTables response.
      *
      * @param string $class      The class to list.
      * @param mixed  $whereItems Any special things to search for.
@@ -1550,7 +1549,9 @@ class Route extends FOGBase
             'group' === strtolower((string)$class)
         );
         try {
-            self::listem($class, $whereItems);
+            self::$data = self::_answer(static function () use ($class, $whereItems) {
+                return RouteRead::listem(self::_scope(), $class, $whereItems, false, 'AND', 'name', true);
+            });
         } finally {
             if ($set) {
                 self::_scope()->endNarrow();

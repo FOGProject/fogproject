@@ -200,6 +200,7 @@ class HostManagement extends FOGPage
             $this->headerData[] = _('Ping Status');
             $this->attributes[] = ['data-col' => 'pingstatus'];
         }
+        [$otherTag1, $otherTag2] = self::otherTagLabels();
         array_push(
             $this->headerData,
             // The two halves of "when was this host last seen" (schema step
@@ -265,7 +266,10 @@ class HostManagement extends FOGPage
             // the last ring, which is the stored value, so a filter on blank
             // finds the hosts nobody has placed.
             _('Agent Update Ring'),
-            _('Description')
+            _('Description'),
+            _('Hardware Model'),
+            \Initiator::e($otherTag1),
+            \Initiator::e($otherTag2)
         );
         array_push(
             $this->attributes,
@@ -282,7 +286,10 @@ class HostManagement extends FOGPage
             ['data-col' => 'agentDesiredVersion'],
             ['data-col' => 'agentUpdateState'],
             ['data-col' => 'agentUpdateRing'],
-            ['data-col' => 'description']
+            ['data-col' => 'description'],
+            ['data-col' => 'hardwareModel'],
+            ['data-col' => 'otherTag1'],
+            ['data-col' => 'otherTag2']
         );
     }
     /**

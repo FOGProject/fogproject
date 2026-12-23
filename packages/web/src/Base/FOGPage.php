@@ -9340,6 +9340,7 @@ abstract class FOGPage extends FOGBase
             $keepSecrets
         );
         if ($this->childClass == 'Host') {
+            [$sqlstr, $filterstr] = Host::assetListQueries();
             $columns[] = [
                 'db' => 'hmMAC',
                 'dt' => 'primac'
@@ -9393,7 +9394,13 @@ abstract class FOGPage extends FOGBase
                 'db' => $real,
                 'dt' => $common
             ];
-            if (isset($fkConfig[$common])) {
+            if ($this->childClass === 'Host' && $common === 'hardwareModelID') {
+                // Keep the portable header while reading the model name in the join.
+                $column['db'] = Host::ASSET_COLUMNS['hardwareModel'];
+                $column['formatter'] = static function ($value) {
+                    return (string)$value;
+                };
+            } elseif (isset($fkConfig[$common])) {
                 // Emit the referenced object's name (it re-imports by id or
                 // name), mirroring the associations column for portability.
                 $fk = $fkConfig[$common];
@@ -9403,6 +9410,11 @@ abstract class FOGPage extends FOGBase
             }
             $columns[] = $column;
             unset($real);
+        }
+        if ($this->childClass === 'Host') {
+            foreach (['otherTag1', 'otherTag2'] as $key) {
+                $columns[] = ['db' => Host::ASSET_COLUMNS[$key], 'dt' => $key];
+            }
         }
         // Trailing associations column. It is computed per row from the item's
         // id (reusing the real id column for the query) and emitted as names
