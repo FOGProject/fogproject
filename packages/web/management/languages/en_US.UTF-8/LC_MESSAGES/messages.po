@@ -21932,6 +21932,10 @@ msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to cancel task"
+msgstr "Failed to update task"
+
+#, fuzzy
 msgid "Unable to connect to SSH"
 msgstr "Failed to connect"
 
@@ -23851,6 +23855,10 @@ msgid "could not be killed"
 msgstr "Could not read temp file"
 
 #, fuzzy
+msgid "could not be started; canceling task"
+msgstr "has been successfully updated"
+
+#, fuzzy
 msgid "curl_init failed"
 msgstr "Load failed: %s"
 
@@ -23959,10 +23967,6 @@ msgstr "Failed"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "Failed to delete image files"
-
-#, fuzzy
-msgid "failed to execute, image file"
 msgstr "Failed to delete image files"
 
 msgid "failed to execute, port must be even and numeric"
@@ -24161,6 +24165,10 @@ msgstr "Image"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "Printer already exists"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr ""
@@ -24449,10 +24457,6 @@ msgstr "Could not find any nodes containing this image"
 
 msgid "not built yet"
 msgstr ""
-
-#, fuzzy
-msgid "not found on this node"
-msgstr "Image not found on node"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -26202,6 +26206,10 @@ msgstr[1] "Not a number"
 #~ msgstr "Enabled"
 
 #, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "Failed to delete image files"
+
+#, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "has been successfully updated"
 
@@ -26244,6 +26252,10 @@ msgstr[1] "Not a number"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "Image not found on node"
+
+#, fuzzy
+#~ msgid "not found on this node"
 #~ msgstr "Image not found on node"
 
 #, fuzzy

@@ -20511,6 +20511,10 @@ msgstr ""
 msgid "UTC, with a Z."
 msgstr ""
 
+#, fuzzy
+msgid "Unable to cancel task"
+msgstr "Impossible de mettre à jour la tâche"
+
 msgid "Unable to connect to SSH"
 msgstr "Connexion SSH impossible"
 
@@ -22302,6 +22306,10 @@ msgid "could not be killed"
 msgstr "n'a pas pu être arrêté"
 
 #, fuzzy
+msgid "could not be started; canceling task"
+msgstr "L'annulation n'a pas pu être effectuée."
+
+#, fuzzy
 msgid "curl_init failed"
 msgstr "Le comptage a échoué"
 
@@ -22405,9 +22413,6 @@ msgstr "échoué"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "Échec de l'exécution du fichier image"
-
-msgid "failed to execute, image file"
 msgstr "Échec de l'exécution du fichier image"
 
 msgid "failed to execute, port must be even and numeric"
@@ -22579,6 +22584,10 @@ msgstr "image"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "%1$s : %2$s sur %3$s"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr "fichier image trouvé, fichier"
@@ -22847,9 +22856,6 @@ msgstr "nœuds contenant cette image"
 
 msgid "not built yet"
 msgstr "pas encore construit"
-
-msgid "not found on this node"
-msgstr "introuvable sur ce nœud"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -24680,6 +24686,9 @@ msgstr[1] "Problème"
 #~ msgid "either because you have updated"
 #~ msgstr "soit parce que vous avez mis à jour"
 
+#~ msgid "failed to execute, image file"
+#~ msgstr "Échec de l'exécution du fichier image"
+
 #, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "a été mis à jour avec succès"
@@ -24742,6 +24751,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "not found on disk"
 #~ msgstr "Image not found sur le noeud"
+
+#~ msgid "not found on this node"
+#~ msgstr "introuvable sur ce nœud"
 
 #~ msgid "off means an account must already exist"
 #~ msgstr "« Off » signifie qu'un compte doit déjà exister."

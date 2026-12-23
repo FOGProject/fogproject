@@ -21663,6 +21663,10 @@ msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to cancel task"
+msgstr "Impossibile aggiornare compito"
+
+#, fuzzy
 msgid "Unable to connect to SSH"
 msgstr "Connessione fallita"
 
@@ -23555,6 +23559,10 @@ msgid "could not be killed"
 msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
+msgid "could not be started; canceling task"
+msgstr "è stato cancellato"
+
+#, fuzzy
 msgid "curl_init failed"
 msgstr "Caricamento non riuscito"
 
@@ -23663,10 +23671,6 @@ msgstr "Fallito"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "Impossibile eliminare i file di immagine"
-
-#, fuzzy
-msgid "failed to execute, image file"
 msgstr "Impossibile eliminare i file di immagine"
 
 msgid "failed to execute, port must be even and numeric"
@@ -23856,6 +23860,10 @@ msgstr "Immagine"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "Questo host esiste già"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr ""
@@ -24134,9 +24142,6 @@ msgstr "nodi che contengono questa immagine"
 
 msgid "not built yet"
 msgstr ""
-
-msgid "not found on this node"
-msgstr "Non trovato su questo nodo"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -25951,6 +25956,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "either because you have updated"
 #~ msgstr "Sia perché hai aggiornato"
 
+#, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "Impossibile eliminare i file di immagine"
+
 #~ msgid "has been successfully destroyed"
 #~ msgstr "è stato distrutta con successo"
 
@@ -26006,6 +26015,9 @@ msgstr[1] "Non è un numero"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "Non trovato su questo nodo"
+
+#~ msgid "not found on this node"
 #~ msgstr "Non trovato su questo nodo"
 
 #, fuzzy

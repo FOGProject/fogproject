@@ -21941,6 +21941,10 @@ msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to cancel task"
+msgstr "Fehler beim Aktualisieren des Tasks"
+
+#, fuzzy
 msgid "Unable to connect to SSH"
 msgstr "Verbindung nicht möglich"
 
@@ -23862,6 +23866,10 @@ msgid "could not be killed"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
+msgid "could not be started; canceling task"
+msgstr "wurde abgebrochen"
+
+#, fuzzy
 msgid "curl_init failed"
 msgstr "Laden fehlgeschlagen: %s"
 
@@ -23971,10 +23979,6 @@ msgstr "fehlgeschlagen"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "Löschen der Imagedateien fehlgeschlagen"
-
-#, fuzzy
-msgid "failed to execute, image file"
 msgstr "Löschen der Imagedateien fehlgeschlagen"
 
 msgid "failed to execute, port must be even and numeric"
@@ -24173,6 +24177,10 @@ msgstr "Image"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "Dieser Host ist bereits vorhanden."
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr ""
@@ -24462,10 +24470,6 @@ msgstr "Knoten enthalten dieses Image"
 
 msgid "not built yet"
 msgstr ""
-
-#, fuzzy
-msgid "not found on this node"
-msgstr "auf diesem Knoten nicht gefunden"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -26330,6 +26334,10 @@ msgstr[1] "Keine Zahl"
 #~ msgstr "entweder weil Sie aktualisiert haben"
 
 #, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "Löschen der Imagedateien fehlgeschlagen"
+
+#, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "wurde erfolgreich zerstört"
 
@@ -26387,6 +26395,10 @@ msgstr[1] "Keine Zahl"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "auf diesem Knoten nicht gefunden"
+
+#, fuzzy
+#~ msgid "not found on this node"
 #~ msgstr "auf diesem Knoten nicht gefunden"
 
 #, fuzzy

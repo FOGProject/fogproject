@@ -21920,6 +21920,10 @@ msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to cancel task"
+msgstr "Falha ao atualizar tarefa"
+
+#, fuzzy
 msgid "Unable to connect to SSH"
 msgstr "Falhou ao conectar"
 
@@ -23840,6 +23844,10 @@ msgid "could not be killed"
 msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
+msgid "could not be started; canceling task"
+msgstr "foi atualizado com sucesso"
+
+#, fuzzy
 msgid "curl_init failed"
 msgstr "Carga falhou: %s"
 
@@ -23948,10 +23956,6 @@ msgstr "fracassado"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "Falha ao excluir arquivos de imagem"
-
-#, fuzzy
-msgid "failed to execute, image file"
 msgstr "Falha ao excluir arquivos de imagem"
 
 msgid "failed to execute, port must be even and numeric"
@@ -24150,6 +24154,10 @@ msgstr "Imagem"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "Impressora já existe"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr ""
@@ -24438,10 +24446,6 @@ msgstr "Não foi possível encontrar todos os nós que contêm esta imagem"
 
 msgid "not built yet"
 msgstr ""
-
-#, fuzzy
-msgid "not found on this node"
-msgstr "Imagem não encontrada no nó"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -26191,6 +26195,10 @@ msgstr[1] "Não é um número"
 #~ msgstr "ativado"
 
 #, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "Falha ao excluir arquivos de imagem"
+
+#, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "foi atualizado com sucesso"
 
@@ -26233,6 +26241,10 @@ msgstr[1] "Não é um número"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "Imagem não encontrada no nó"
+
+#, fuzzy
+#~ msgid "not found on this node"
 #~ msgstr "Imagem não encontrada no nó"
 
 #, fuzzy
