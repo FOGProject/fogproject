@@ -13,6 +13,11 @@
 - [x] T06a — Upstream integration and baseline revalidation. Synchronize Core, audit FOS, revalidate the native cache and local approval paths, and record baseline tests and the prior hardware evidence.
 - [x] T07 — Temporary maintenance host implementation. Add the named schema step, MAC reservation and idle cleanup, regular-assignment guards, and automated lifecycle coverage. Record CI for the exact revision in Draft PR #3182.
 - [ ] T08 — Firmware inventory and availability checks. Add independent menu switches and an inventory metadata-only variant with authenticated reports.
+  Before the first caller of `Host::reserveMaintenance()`, T08 also does these:
+  - Hide temporary hosts from host lists, pickers, counts, ping and the REST API.
+  - Refuse them in agent enrollment, so an agent does not bind to one.
+  - Close the registration race: a registration that checked the MAC before a reservation took it must change neither record. Today `Host::save()` writes the MAC as an upsert.
+  - Let an administrator release a reservation. Today a delete is refused, and only the expiry removes it. A site that holds a reservation cannot be deleted either, and the message names an assignment.
 - [ ] T09 — Firmware update authorization and approvals. Wire explicit release approval, task/content authorization, capability gating, and existing safeguards.
 - [ ] T10 — Reboot persistence and task continuation. Bind staging and readback to the same attempt, with a protected resume path and no repeated write.
 - [ ] T11 — Audit persistence and abandoned session cleanup. Ship the finalizer, site-scoped audit access, and bounded cleanup with recovery for uncertain writes.

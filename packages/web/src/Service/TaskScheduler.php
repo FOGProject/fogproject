@@ -229,7 +229,18 @@ class TaskScheduler extends FOGService
                         )
                     );
                 }
-                Host::reapIdleMaintenance();
+                // A failure here must not stop the scheduled tasks below.
+                try {
+                    Host::reapIdleMaintenance();
+                } catch (\Throwable $e) {
+                    self::outall(
+                        sprintf(
+                            ' * %s: %s',
+                            _('A temporary maintenance host could not be removed'),
+                            $e->getMessage()
+                        )
+                    );
+                }
                 //check for expired check-ins on active Tasks
                 self::outall(
                     ' * '

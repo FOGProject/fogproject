@@ -129,8 +129,11 @@ class Registration extends FOGBase
             /** @var Host|null $host */
             $host = self::$Host;
             if ($host && $host->isMaintenanceOnly()) {
-                echo '##refused';
-                return;
+                // The catch below prints this for the technician, and
+                // ##refused for the completion protocol.
+                throw new \Exception(
+                    _('This computer is reserved for firmware maintenance. Register it when the reservation ends.')
+                );
             }
             if (null !== $completion) {
                 echo !$check && 'sb-v1' === $completion

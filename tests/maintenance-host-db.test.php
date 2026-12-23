@@ -18,9 +18,12 @@ use FOG\Db\PDODB;
 use FOG\Items\GroupAssociation;
 use FOG\Items\Host;
 use FOG\Items\MACAddressAssociation;
+use FOG\Items\PowerManagement;
+use FOG\Items\PrinterAssociation;
 use FOG\Items\SoftwareAssociation;
 use FOG\Items\TaskType;
 use FOG\Items\User;
+use FOG\Managers\HostAutoLogoutManager;
 
 FogTestHarness::boot('maintenance-host-db');
 if (($argv[1] ?? '') === '--reserve') {
@@ -63,6 +66,21 @@ $pdo->exec("INSERT INTO hosts (hostName) VALUES ('registered'), ('pending')");
 $pdo->exec("UPDATE hosts SET hostPending = 1 WHERE hostID = 2");
 $pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmDesc) VALUES "
     . "(1, '02:00:00:00:00:01', ''), (2, '02:00:00:00:00:02', '')");
+// An update puts the new files in place before the schema step runs.
+DatabaseManager::forgetTableColumns();
+$early = false;
+// Kept for the whole test: its destructor closes the shared connection.
+$database = new PDODB();
+try {
+    $early = $database->transaction(static function (): bool {
+        return (bool)(new Host(1))->set('description', 'before the step')->save()
+            && (bool)(new MACAddressAssociation())->set('hostID', 1)->set('mac', '02:00:00:00:00:09')->save();
+    });
+} catch (\Throwable $e) {
+    echo $e->getMessage() . "\n";
+}
+$t->check('a host and a MAC can be saved before the schema step runs', $early);
+$pdo->exec("DELETE FROM hostMAC WHERE hmMAC = '02:00:00:00:00:09'");
 $step = require dirname(__DIR__) . '/packages/web/commons/schema-named/gh3146-maintenance-hosts.php';
 for ($run = 0; $run < 2; ++$run) {
     DatabaseManager::forgetTableColumns();
@@ -143,6 +161,15 @@ $t->check('group links are refused', $refused(static function () use ($id): void
 $t->check('software assignment is refused', $refused(static function () use ($id): void {
     (new SoftwareAssociation())->set('hostID', $id)->set('softwareID', 1)->set('state', 'present')->save();
 }, 409));
+$t->check('a power schedule is refused', $refused(static function () use ($id): void {
+    (new PowerManagement())->set('hostID', $id)->set('min', '0')->set('hour', '1')->set('action', 'shutdown')->save();
+}, 409));
+$t->check('a printer is refused', $refused(static function () use ($id): void {
+    (new PrinterAssociation())->set('hostID', $id)->set('printerID', 1)->save();
+}, 409));
+$t->check('a batch of auto-logout rows is refused', $refused(static function () use ($id): void {
+    (new HostAutoLogoutManager())->insertBatch(['hostID', 'time'], [[1, 5], [$id, 5]]);
+}, 409));
 $macID = (int)$pdo->query("SELECT hmID FROM hostMAC WHERE hmHostID = $id")->fetchColumn();
 $t->check('the reserved native MAC cannot be moved to a regular host', $refused(static function () use ($macID): void {
     (new MACAddressAssociation($macID))->set('hostID', 1)->save();
@@ -174,6 +201,18 @@ $t->check('site snapshot and native host membership are recorded',
 Host::reapIdleMaintenance();
 $t->check('fresh reservations survive reaping', (new Host($scopedID))->isValid());
 $pdo->exec("UPDATE hosts SET hostCreateDate = '2000-01-01 00:00:00' WHERE hostMaintenanceOnly = 1");
+// The first host cannot be removed: the others still are, and the caller hears of it.
+$pdo->exec("CREATE TRIGGER keepFirst BEFORE DELETE ON hostMAC FOR EACH ROW"
+    . " IF OLD.hmHostID = $id THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'kept'; END IF");
+$failed = '';
+try {
+    Host::reapIdleMaintenance();
+} catch (\RuntimeException $e) {
+    $failed = $e->getMessage();
+}
+$t->check('one host that cannot be removed does not keep the others, and is reported by ID', 0 === strpos($failed, $id . ': ')
+    && (new Host($id))->isValid() && !(new Host($scopedID))->isValid());
+$pdo->exec('DROP TRIGGER keepFirst');
 Host::reapIdleMaintenance();
 Host::reapIdleMaintenance();
 $t->check('the expired host and MAC are gone', !(new Host($scopedID))->isValid()

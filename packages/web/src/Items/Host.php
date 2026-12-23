@@ -21,6 +21,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
@@ -70,6 +71,19 @@ class Host extends FOGController
     private $maintenanceOnly;
 
     /**
+     * Whether the database does not have the maintenance column yet. An
+     * update puts the new files in place before it runs the schema step, and
+     * machines register and finish tasks in between. No host is reserved then.
+     *
+     * @return bool False also when the columns cannot be read.
+     */
+    private static function _beforeMaintenanceColumn(): bool
+    {
+        $columns = DatabaseManager::tableColumns('hosts');
+        return $columns && !in_array('hostmaintenanceonly', $columns, true);
+    }
+
+    /**
      * Whether this record belongs exclusively to firmware maintenance.
      *
      * @return bool
@@ -77,7 +91,7 @@ class Host extends FOGController
     public function isMaintenanceOnly(): bool
     {
         $id = (int)$this->get('id');
-        if ($id < 1) {
+        if ($id < 1 || self::_beforeMaintenanceColumn()) {
             return false;
         }
         if ($this->maintenanceOnly === null) {
@@ -103,7 +117,7 @@ class Host extends FOGController
         $ids = array_filter(array_unique(array_map('intval', $hostIDs)), static function (int $id): bool {
             return $id > 0;
         });
-        if (!$ids) {
+        if (!$ids || self::_beforeMaintenanceColumn()) {
             return;
         }
         $result = self::$DB->query(
@@ -135,7 +149,8 @@ class Host extends FOGController
             $table,
             [
                 'tasks', 'groupMembers', 'snapinAssoc', 'snapinJobs', 'softwareAssoc',
-                'bundleAssoc', 'hostMAC', 'siteHostMembers',
+                'bundleAssoc', 'hostMAC', 'siteHostMembers', 'powerManagement',
+                'printerAssoc', 'moduleStatusByHost', 'hostAutoLogOut',
             ],
             true
         );
@@ -274,8 +289,7 @@ class Host extends FOGController
         string $actor,
         string $event,
         string $mac = ''
-    ): void
-    {
+    ): void {
         if (!Audit::recordAside([
             'type' => 'firmware.maintenance.' . $event,
             'createdBy' => $actor,
@@ -290,8 +304,11 @@ class Host extends FOGController
 
     /**
      * Reap idle reservations. Hosts with tasks belong to the task lifecycle.
+     * One host that fails does not keep the others.
      *
      * @return void
+     *
+     * @throws \RuntimeException Names each host that failed, after every host was tried.
      */
     public static function reapIdleMaintenance(): void
     {
@@ -307,28 +324,36 @@ class Host extends FOGController
             [],
             [':cutoff' => $cutoff]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        $failed = [];
         foreach ((array)$rows as $row) {
             $id = (int)$row['hostID'];
-            self::$DB->transaction(static function () use ($id, $cutoff): void {
-                $host = self::$DB->query(
-                    'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1 '
-                    . 'AND hostCreateDate < :cutoff FOR UPDATE',
-                    [],
-                    [':host' => $id, ':cutoff' => $cutoff]
-                )->fetch(\PDO::FETCH_ASSOC)->get();
-                if (!$host || self::$DB->query(
-                    'SELECT taskID FROM tasks WHERE taskHostID = :host LIMIT 1 FOR UPDATE',
-                    [],
-                    [':host' => $id]
-                )->fetch()->get()) {
-                    return;
-                }
-                $site = $host['hostMaintenanceSiteID'];
-                self::recordMaintenance($id, $site === null ? null : (int)$site, 'FOG', 'expired');
-                self::$DB->query('DELETE FROM siteHostMembers WHERE shmHostID = :host', [], [':host' => $id]);
-                self::$DB->query('DELETE FROM hostMAC WHERE hmHostID = :host', [], [':host' => $id]);
-                self::$DB->query('DELETE FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1', [], [':host' => $id]);
-            });
+            try {
+                self::$DB->transaction(static function () use ($id, $cutoff): void {
+                    $host = self::$DB->query(
+                        'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1 '
+                        . 'AND hostCreateDate < :cutoff FOR UPDATE',
+                        [],
+                        [':host' => $id, ':cutoff' => $cutoff]
+                    )->fetch(\PDO::FETCH_ASSOC)->get();
+                    if (!$host || self::$DB->query(
+                        'SELECT taskID FROM tasks WHERE taskHostID = :host LIMIT 1 FOR UPDATE',
+                        [],
+                        [':host' => $id]
+                    )->fetch()->get()) {
+                        return;
+                    }
+                    $site = $host['hostMaintenanceSiteID'];
+                    self::recordMaintenance($id, $site === null ? null : (int)$site, 'FOG', 'expired');
+                    self::$DB->query('DELETE FROM siteHostMembers WHERE shmHostID = :host', [], [':host' => $id]);
+                    self::$DB->query('DELETE FROM hostMAC WHERE hmHostID = :host', [], [':host' => $id]);
+                    self::$DB->query('DELETE FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1', [], [':host' => $id]);
+                });
+            } catch (\Throwable $e) {
+                $failed[] = $id . ': ' . $e->getMessage();
+            }
+        }
+        if ($failed) {
+            throw new \RuntimeException(implode('; ', $failed));
         }
     }
     /**
