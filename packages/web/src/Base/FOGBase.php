@@ -1682,8 +1682,11 @@ abstract class FOGBase
     {
         $message = $e->getMessage();
         // insertBatch() and the assignment reads throw the database error as
-        // a plain exception, so the text is the only mark.
-        $database = $e instanceof \PDOException || false !== strpos($message, 'SQLSTATE');
+        // a plain exception, and a failed list read throws the API's JSON
+        // error, so the text is the only mark.
+        $database = $e instanceof \PDOException
+            || false !== strpos($message, 'SQLSTATE')
+            || false !== strpos($message, '"code":"server.');
         if (!$database && !$e instanceof ServerFault && 500 !== $e->getCode()) {
             return $message;
         }

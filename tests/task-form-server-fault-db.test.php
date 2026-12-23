@@ -213,6 +213,7 @@ $sql = "Assignment resolution failed: SQLSTATE[42S02]: INSERT INTO `x`";
 foreach ([
     'a plain exception with the driver text' => [new \Exception($sql), true, $plain],
     'the assignment read' => [new \RuntimeException($sql), true, $plain],
+    'a failed list read' => [new \RuntimeException('{"error":"An internal error","code":"server.database"}', 406), true, $plain],
     'a PDOException' => [new \PDOException('server has gone away'), true, $plain],
     'a coded server fault' => [new \RuntimeException('No free port', 500), true, 'No free port'],
     'a refusal' => [new \Exception('No snapins associated'), false, 'No snapins associated'],
