@@ -158,13 +158,14 @@ class PluginManagement extends FOGPage
         // action is emitted first and "Activate selected" stays the one
         // primary on this side. Secondary, not primary, for the same reason.
         //
-        // The button is rendered whenever the caller holds plugin.install --
-        // not only when uploads are switched on -- so an admin who has the
-        // permission is told what to turn on rather than left looking for a
-        // button that is not there. The modal body says which half is missing.
+        // The button is rendered whenever the caller may upload, which takes
+        // full access (Plugin::stageArchive()) -- not only when uploads are
+        // switched on -- so an admin who has it is told what to turn on
+        // rather than left looking for a button that is not there. The modal
+        // body says which half is missing.
         $uploadModal = '';
         $buttons = '';
-        if (Authorization::can('plugin.install')) {
+        if (Authorization::can('*')) {
             $buttons .= self::makeButton(
                 'plugin-upload',
                 _('Upload plugin'),
@@ -194,51 +195,54 @@ class PluginManagement extends FOGPage
             );
         }
 
-        // Activate/Deactivate Plugins
-        $buttons .= '<div class="btn-group float-end">';
-        $buttons .= self::makeSplitButton(
-            'activate',
-            _('Activate selected'),
-            [
+        // Every button below posts to a sub that takes the edit right.
+        if (self::mayPost('plugin', 'activate')) {
+            // Activate/Deactivate Plugins
+            $buttons .= '<div class="btn-group float-end">';
+            $buttons .= self::makeSplitButton(
+                'activate',
+                _('Activate selected'),
                 [
-                    'id' => 'deactivate',
-                    'text' => _('Deactivate selected'),
-                    'props' => $deactivate
-                ]
-            ],
-            'right',
-            'primary',
-            $activate
-        );
-        $buttons .= '</div>';
+                    [
+                        'id' => 'deactivate',
+                        'text' => _('Deactivate selected'),
+                        'props' => $deactivate
+                    ]
+                ],
+                'right',
+                'primary',
+                $activate
+            );
+            $buttons .= '</div>';
 
-        // Install/Uninstall Plugins
-        $buttons .= '<div class="btn-group float-start">';
-        $buttons .= self::makeSplitButton(
-            'install',
-            _('Install selected'),
-            [
+            // Install/Uninstall Plugins
+            $buttons .= '<div class="btn-group float-start">';
+            $buttons .= self::makeSplitButton(
+                'install',
+                _('Install selected'),
                 [
-                    'id' => 'remove',
-                    'text' => _('Uninstall selected'),
-                    'props' => $remove
+                    [
+                        'id' => 'remove',
+                        'text' => _('Uninstall selected'),
+                        'props' => $remove
+                    ],
+                    [
+                        'id' => 'update',
+                        'text' => _('Update selected'),
+                        'props' => $update
+                    ],
+                    [
+                        'id' => 'forget',
+                        'text' => _('Forget selected'),
+                        'props' => $forget
+                    ]
                 ],
-                [
-                    'id' => 'update',
-                    'text' => _('Update selected'),
-                    'props' => $update
-                ],
-                [
-                    'id' => 'forget',
-                    'text' => _('Forget selected'),
-                    'props' => $forget
-                ]
-            ],
-            'left',
-            'success',
-            $install
-        );
-        $buttons .= '</div>';
+                'left',
+                'success',
+                $install
+            );
+            $buttons .= '</div>';
+        }
 
         echo '<div class="card card-primary card-outline">';
         echo '<div id="plugins" class="">';

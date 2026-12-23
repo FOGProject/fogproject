@@ -45,9 +45,12 @@
           }
           return $.map(list, function(a) {
             return '<span class="badge text-bg-secondary me-1">' + e(a.alias)
-              + ' <a href="#" class="text-reset hardwaremanufacturer-alias-remove" '
-              + 'title="' + e(t('remove')) + '" data-id="' + (parseInt(a.id, 10) || 0)
-              + '"><i class="fas fa-xmark"></i></a></span>';
+              + (t('may-deletealias')
+                ? ' <a href="#" class="text-reset hardwaremanufacturer-alias-remove" '
+                  + 'title="' + e(t('remove')) + '" data-id="' + (parseInt(a.id, 10) || 0)
+                  + '"><i class="fas fa-xmark"></i></a>'
+                : '')
+              + '</span>';
           }).join('');
         }
       },
@@ -66,15 +69,21 @@
         width: '16rem',
         render: function(d, type, row) {
           var id = parseInt(d, 10) || 0;
-          return '<button type="button" class="btn btn-sm btn-danger me-1 '
-            + 'hardwaremanufacturer-delete" data-id="' + id + '">'
-            + e(t('remove')) + '</button>'
-            + '<button type="button" class="btn btn-sm btn-secondary me-1 '
-            + 'hardwaremanufacturer-rename" data-id="' + id + '" data-name="'
-            + e(row.name) + '">' + e(t('rename')) + '</button>'
-            + '<button type="button" class="btn btn-sm btn-secondary '
-            + 'hardwaremanufacturer-alias" data-id="' + id + '">'
-            + e(t('add-alias')) + '</button>';
+          return (t('may-deletemanufacturer')
+            ? '<button type="button" class="btn btn-sm btn-danger me-1 '
+              + 'hardwaremanufacturer-delete" data-id="' + id + '">'
+              + e(t('remove')) + '</button>'
+            : '')
+            + (t('may-editmanufacturer')
+              ? '<button type="button" class="btn btn-sm btn-secondary me-1 '
+                + 'hardwaremanufacturer-rename" data-id="' + id + '" data-name="'
+                + e(row.name) + '">' + e(t('rename')) + '</button>'
+              : '')
+            + (t('may-addalias')
+              ? '<button type="button" class="btn btn-sm btn-secondary '
+                + 'hardwaremanufacturer-alias" data-id="' + id + '">'
+                + e(t('add-alias')) + '</button>'
+              : '');
         }
       }
     ],

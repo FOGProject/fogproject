@@ -120,6 +120,54 @@ abstract class FOGPage extends FOGBase
      */
     public $selectable = true;
     /**
+     * The sub that this page's "Delete selected" posts to.
+     *
+     * process() draws the button for a user whom that post accepts. A page
+     * whose list script posts somewhere else names that sub here.
+     *
+     * @var string
+     */
+    public $deleteSub = 'deletemulti';
+    /**
+     * Set while tabFields() renders an edit page for a user who cannot edit,
+     * and while drawEditLocked() draws:
+     * makeButton() and makeSplitButton() then hide the buttons that write.
+     *
+     * Covered: a button inside a tab of an edit page whose id ends in -send,
+     * -save or -remove, or is in EDIT_LOCKED_BUTTONS.
+     * Not covered: a -create-send button and tasking-send (both post to
+     * another page), any other id, a button drawn outside tabFields(), and a
+     * control that is not a button.
+     *
+     * @var bool
+     */
+    private static $_editLocked = false;
+    /**
+     * The buttons of an edit tab that post to sub=edit, or open the form that
+     * does, and whose id does not end in -send, -save or -remove. The node
+     * pin and report key buttons post to their own subs, which also need edit.
+     *
+     * @var array
+     */
+    const EDIT_LOCKED_BUTTONS = [
+        'ad-clear',
+        'approve-report-key',
+        'clear-node-key',
+        'confirm-node-pin',
+        'deletepowermanagementConfirm',
+        'macaddress-add',
+        'macaddress-table-delete',
+        'macaddress-table-update-image',
+        'ondemandCreateBtn',
+        'pm-delete',
+        'powermanagement-delete',
+        'read-node-pin',
+        'regenerate-node-key',
+        'scheduleBtn',
+        'scheduleCreateBtn',
+        'storagenode-addresses-add'
+    ];
+    /**
      * The menu (always display)
      *
      * @var array
@@ -1225,6 +1273,13 @@ abstract class FOGPage extends FOGBase
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
+        // Both add storage nodes, which needs full access
+        // (StorageNode::assertAssignable()). Not in _buildSubMenuItems():
+        // importPost() reads that, and would answer "no import" in place of
+        // the reason.
+        if ('storagenode' === $link && !Authorization::can('*')) {
+            unset($subItems['add'], $subItems['import']);
+        }
         $hasChildren = count($subItems ?: []) > 0;
         // AL4: parents with children get .nav-item (+ .menu-open when active
         // so the treeview JS renders them expanded on load); the link is a
@@ -2365,6 +2420,11 @@ abstract class FOGPage extends FOGBase
      */
     public static function makeButton($id, $text, $class, $props = '')
     {
+        // Hidden, not left out: the tab scripts read the post's action and
+        // method from these buttons.
+        if (self::_isEditLocked($id) || self::_isDeleteRefused($id)) {
+            $class .= ' d-none';
+        }
         ob_start();
         echo '<button';
         if ($id) {
@@ -2384,6 +2444,65 @@ abstract class FOGPage extends FOGBase
         echo $text;
         echo '</button>';
         return ob_get_clean();
+    }
+    /**
+     * Whether this is an edit page's Delete for a user whom its post refuses.
+     *
+     * general-delete posts to sub=delete, which needs the delete permission,
+     * not edit. It is checked here so that plugin pages are covered too.
+     *
+     * @param string $id The id of the button.
+     *
+     * @return bool
+     */
+    private static function _isDeleteRefused($id)
+    {
+        global $node;
+        return 'general-delete' === $id
+            && !Authorization::can(
+                Authorization::resolvePagePermission($node, 'delete', true)
+            );
+    }
+    /**
+     * Draws with the edit lock on. See $_editLocked.
+     *
+     * For a page whose post also checks the object, not only the permission.
+     *
+     * @param callable $draw What to draw.
+     *
+     * @return void
+     */
+    protected static function drawEditLocked(callable $draw)
+    {
+        $wasLocked = self::$_editLocked;
+        self::$_editLocked = true;
+        try {
+            $draw();
+        } finally {
+            self::$_editLocked = $wasLocked;
+        }
+    }
+    /**
+     * Whether the edit lock hides this button. See $_editLocked.
+     *
+     * @param string $id The id of the button.
+     *
+     * @return bool
+     */
+    private static function _isEditLocked($id)
+    {
+        if (!self::$_editLocked) {
+            return false;
+        }
+        $id = (string)$id;
+        if (in_array($id, self::EDIT_LOCKED_BUTTONS, true)) {
+            return true;
+        }
+        // tasking-send posts the deploy form to sub=deploy, and a -create-send
+        // button posts to another page (renderAssocCreate()). Each keeps its
+        // own check.
+        return 'tasking-send' !== $id
+            && preg_match('/(?<!-create)-(send|save|remove)$/', $id);
     }
     /**
      * Makes the single pause/resume auto-refresh toggle button.
@@ -2451,8 +2570,10 @@ abstract class FOGPage extends FOGBase
     ) {
         ob_start();
         $float = ('left' === $pull) ? 'float-start' : 'float-end';
+        // The whole group: the dropdown items act as the main button does.
         echo '<div class="btn-group '
             . $float
+            . (self::_isEditLocked($id) ? ' d-none' : '')
             . '">';
         echo '<button type="button" class="btn btn-'
             . $class
@@ -2595,6 +2716,21 @@ abstract class FOGPage extends FOGBase
             '',
             'default',
             'modal-sm modal-dialog-scrollable'
+        );
+    }
+    /**
+     * Would the server accept this user's post to a sub? A control that posts
+     * there is drawn only then. The answer is the server check's own.
+     *
+     * @param string $node the node the control posts to
+     * @param string $sub  the sub the control posts to
+     *
+     * @return bool
+     */
+    protected static function mayPost($node, $sub)
+    {
+        return Authorization::can(
+            Authorization::resolvePagePermission($node, $sub, true)
         );
     }
     /**
@@ -2743,11 +2879,26 @@ abstract class FOGPage extends FOGBase
                 // added and was not when Agent Activity arrived, so that
                 // page shipped a red Delete selected it could not honor.
                 if ($this->selectable) {
-                    $actionbox .= self::makeButton(
-                        'deleteSelected',
-                        _('Delete selected'),
-                        'btn btn-danger float-start'
-                    );
+                    // Each control is drawn for a user whom the post behind
+                    // it accepts: the permission comes from the resolver that
+                    // the server check uses.
+                    $may = static function ($action) use ($node) {
+                        return Authorization::can(
+                            Authorization::resolvePagePermission(
+                                $node,
+                                $action,
+                                true
+                            )
+                        );
+                    };
+                    $canDelete = $may($this->deleteSub);
+                    if ($canDelete) {
+                        $actionbox .= self::makeButton(
+                            'deleteSelected',
+                            _('Delete selected'),
+                            'btn btn-danger float-start'
+                        );
+                    }
                     // Same seam as queueTaskActions() below: a page that can
                     // edit its selection in bulk says so by defining the
                     // method, and the toolbar does not learn a second node
@@ -2761,7 +2912,9 @@ abstract class FOGPage extends FOGBase
                     // buttons stack in emission order, so emitting it after
                     // Delete puts it to Delete's right; ms-2 is the gap the
                     // btn-group gives its own children for free.
-                    if (method_exists($this, 'massEditActions')) {
+                    if (method_exists($this, 'massEditActions')
+                        && $may('massedit')
+                    ) {
                         $mass = $this->massEditActions();
                         $actionbox .= $mass['button'];
                         $modals .= $mass['modal'];
@@ -2773,7 +2926,11 @@ abstract class FOGPage extends FOGBase
                     // because this is a btn-group -- a flex container, where
                     // emission order IS left-to-right and the float classes
                     // do nothing -- so the primary "Add" stays rightmost.
-                    if (method_exists($this, 'queueTaskActions')) {
+                    // deployMulti and taskPowerMulti, the two posts behind
+                    // it, take the same permission.
+                    if (method_exists($this, 'queueTaskActions')
+                        && $may('deploymulti')
+                    ) {
                         $queue = $this->queueTaskActions();
                         $actionbox .= $queue['button'];
                         $modals .= $queue['modal'];
@@ -2783,8 +2940,9 @@ abstract class FOGPage extends FOGBase
                         // ones to draw. Empty when the page offers none.
                         $modals .= $queue['quick'] ?? '';
                     }
+                    $editGroups = 'host' === $node && $may('savegroup');
                     if (method_exists($this, 'addModal')) {
-                        if ($node == 'host') {
+                        if ($editGroups) {
                             $actionbox .= self::makeButton(
                                 'addSelectedToGroup',
                                 // Not "Add selected to group" any more: the
@@ -2797,16 +2955,10 @@ abstract class FOGPage extends FOGBase
                             );
                         }
                     }
-                    // The permission that a post of the form needs, from the
-                    // resolver that the server check uses.
-                    if (method_exists($this, 'addModal')
-                        && Authorization::can(
-                            Authorization::resolvePagePermission(
-                                $node,
-                                'add',
-                                true
-                            )
-                        )
+                    // A new storage node also needs full access
+                    // (StorageNode::assertAssignable()).
+                    if (method_exists($this, 'addModal') && $may('add')
+                        && ('storagenode' !== $node || Authorization::can('*'))
                     ) {
                         $actionbox .= self::makeButton(
                             'createnew',
@@ -2836,7 +2988,7 @@ abstract class FOGPage extends FOGBase
                             'modal-lg'
                         );
                     }
-                    if ($node == 'host') {
+                    if ($editGroups) {
                         $modals .= self::makeModal(
                             'addToGroupModal',
                             _('Group Membership'),
@@ -2879,7 +3031,7 @@ abstract class FOGPage extends FOGBase
                         );
                     }
                     $actionbox .= '</div>';
-                    $modals .= self::makeModal(
+                    $modals .= !$canDelete ? '' : self::makeModal(
                         'deleteModal',
                         _('Confirm delete'),
                         // Confirmation, not a password: the confirm button
@@ -7620,6 +7772,17 @@ abstract class FOGPage extends FOGBase
         // Allow commonized tab data hooks.
         global $node;
         global $id;
+        global $sub;
+        // Every tab of an edit page posts to sub=edit, so a user whom that
+        // post refuses gets no commit button. Restored at the end, because a
+        // tab can render tabs of its own.
+        $wasLocked = self::$_editLocked;
+        self::$_editLocked = $wasLocked || (
+            'edit' === $sub
+            && !Authorization::can(
+                Authorization::resolvePagePermission($node, 'edit', true)
+            )
+        );
         // Set the obj to the current node and id field if
         // -1 is the value
         if ($obj === -1) {
@@ -7775,6 +7938,7 @@ abstract class FOGPage extends FOGBase
                     . '</script>';
             }
         }
+        self::$_editLocked = $wasLocked;
         return ob_get_clean();
     }
     /**

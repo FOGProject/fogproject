@@ -73,7 +73,8 @@
                     if (type !== 'display') {
                         return data;
                     }
-                    if (row.needsupdate > 0) {
+                    // Drawn only beside Update selected, whose post it shares.
+                    if (row.needsupdate > 0 && updateBtn.length) {
                         return data + ' <button type="button" class="btn btn-warning btn-sm plugin-update-btn" data-id="'+row.id+'" title="Apply pending database update"><i class="fas fa-triangle-exclamation"></i> Update available</button>';
                     }
                     // Not a button: there is nothing the admin can do to this
