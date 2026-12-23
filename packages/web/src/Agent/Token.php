@@ -47,8 +47,8 @@ class Token extends FOGBase
      *
      * @param string $name    what the admin calls it (a rollout, a site)
      * @param int    $uses    how many enrollments it approves; -1 unlimited
-     * @param string $expires 'Y-m-d H:i:s' in the storage time zone, must be
-     *                        in the future
+     * @param string $expires 'Y-m-d H:i:s' in the storage time zone, or with
+     *                        its own offset; must be in the future
      * @param string $by      the minting user's name
      *
      * @throws \RuntimeException 400 on a bad field
@@ -69,7 +69,7 @@ class Token extends FOGBase
         if (!self::validDate($expires) || self::niceDate($expires) <= self::niceDate()) {
             throw new \RuntimeException('expires must be a date and time in the future', 400);
         }
-        $expires = self::niceDate($expires)->format('Y-m-d H:i:s');
+        $expires = self::niceDate($expires)->setTimezone(self::storageTimeZone())->format('Y-m-d H:i:s');
         // 24 random bytes as hex: 48 characters that survive every shell,
         // every clipboard and every unattended-install file unquoted.
         $secret = bin2hex(random_bytes(24));
@@ -138,23 +138,33 @@ class Token extends FOGBase
     public static function rows()
     {
         $now = self::niceDate();
+        // The list has the viewer's times on a page and the stored ones in the
+        // API, so the state comes from the column.
+        $ends = array_column(
+            (array)self::$DB
+                ->query('SELECT `atID`, `atExpires` FROM `agentEnrollToken`')
+                ->fetch('', 'fetch_all')
+                ->get(),
+            'atExpires',
+            'atID'
+        );
         $rows = [];
         foreach ((array)Route::getList('agentenrolltoken', [], 'AND', 'id') as $row) {
             $row = (array)$row;
             $uses = (int)($row['uses'] ?? 0);
-            $expires = (string)($row['expires'] ?? '');
+            $id = (int)($row['id'] ?? 0);
+            $end = (string)($ends[$id] ?? '');
             $rows[] = [
-                'id' => (int)($row['id'] ?? 0),
+                'id' => $id,
                 'name' => (string)($row['name'] ?? ''),
                 'uses' => $uses,
-                'expires' => $expires,
+                'expires' => (string)($row['expires'] ?? ''),
                 'createdBy' => (string)($row['createdBy'] ?? ''),
                 'created' => (string)($row['created'] ?? ''),
-                // getList() answers dates in the viewer's time zone.
                 // What the list shows at a glance: a token that can no
                 // longer approve anything, and why.
                 'state' => 0 === $uses ? 'spent'
-                    : (self::validDate($expires) && self::viewerDate($expires) < $now ? 'expired' : 'active')
+                    : (self::validDate($end) && self::niceDate($end) < $now ? 'expired' : 'active')
             ];
         }
         return $rows;

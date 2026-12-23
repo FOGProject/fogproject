@@ -22,6 +22,8 @@
 
 use FOG\Agent\Enrollment;
 use FOG\Agent\Token;
+use FOG\Items\APIToken;
+use FOG\Items\Host;
 use FOG\Pages\HostManagement;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -67,9 +69,10 @@ $state = static function () {
     return end($rows)['state'];
 };
 
-// One zone on each side of the storage zone.
-foreach (['America/Chicago', 'Asia/Tokyo'] as $zone) {
-    date_default_timezone_set($zone);
+$pdo->exec("REPLACE INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FOG_AGENT_ENROLL_DEPLOY_WINDOW', '2')");
+// One zone on each side of the storage zone, and PHP on the other side.
+foreach (['America/Chicago' => 'Asia/Tokyo', 'Asia/Tokyo' => 'America/Chicago'] as $zone => $phpZone) {
+    date_default_timezone_set($phpZone);
     $zones($zone);
     $t->check("$zone: an end one hour ago is refused", 0 === strpos($mint($at('-1 hour')), 'expires must be'));
 
@@ -79,12 +82,33 @@ foreach (['America/Chicago', 'Asia/Tokyo'] as $zone) {
     $stored = $pdo->query('SELECT `atExpires` FROM `agentEnrollToken` ORDER BY `atID` DESC LIMIT 1')->fetchColumn();
     $t->check("$zone: and stored unchanged, got $stored", $wanted === $stored);
     $t->check("$zone: the list calls it active", 'active' === $state());
+    FogTestHarness::setStatic('Route', 'apiRequest', true);
+    $t->check("$zone: so does the API", 'active' === $state());
+    FogTestHarness::setStatic('Route', 'apiRequest', false);
     $t->check("$zone: and it works", true === (bool)$consume->invoke(null, $token));
 
     $token = $mint($at('+1 hour'));
     $pdo->exec("UPDATE `agentEnrollToken` SET `atExpires` = '" . $at('-1 hour') . "' ORDER BY `atID` DESC LIMIT 1");
     $t->check("$zone: the list calls an ended token expired", 'expired' === $state());
+    FogTestHarness::setStatic('Route', 'apiRequest', true);
+    $t->check("$zone: so does the API", 'expired' === $state());
+    FogTestHarness::setStatic('Route', 'apiRequest', false);
     $t->check("$zone: and it does not work", false === (bool)$consume->invoke(null, $token));
+
+    $mint('2037-06-10T17:00:00-05:00');
+    $stored = $pdo->query('SELECT `atExpires` FROM `agentEnrollToken` ORDER BY `atID` DESC LIMIT 1')->fetchColumn();
+    $t->check("$zone: an end with an offset is stored in UTC, got $stored", '2037-06-10 22:00:00' === $stored);
+
+    // The same fault in the other code that reads a stored time.
+    $host = new Host();
+    $t->check("$zone: a deploy one hour ago is recent", Enrollment::recentDeploy($host->set('deployed', $at('-1 hour'))));
+    $t->check("$zone: a deploy three hours ago is not", !Enrollment::recentDeploy($host->set('deployed', $at('-3 hours'))));
+    foreach (['-1 minute' => false, '-3 hours' => true] as $ago => $written) {
+        $last = $at($ago);
+        $key = (new APIToken())->set('lastUsed', $last);
+        $key->touch();
+        $t->check("$zone: a last use of $ago is " . ($written ? 'replaced' : 'kept'), $written === ($last !== $key->get('lastUsed')));
+    }
 }
 
 // 23:00 UTC is 17:00 in Chicago.
@@ -97,5 +121,10 @@ $page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/Ho
 $from = strpos($page, 'function createAgentTokenAjax(');
 $create = substr($page, $from, strpos($page, '::mint(', $from) - $from);
 $t->check('the page converts the typed time before it makes the token', false !== strpos($create, 'self::displayToStorage($expires)'));
+
+$form = substr($page, strpos($page, "'tokenName', _('Name')") - 400, 400);
+$t->check("the form starts from the viewer's time", false !== strpos($form, "self::toDisplay()->modify('+7 days')"));
+$service = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Service/FileDeleter.php');
+$t->check("the file deleter reads the time in the zone of the list", false !== strpos($service, 'self::viewerDate($filedelete->createdTime)') && false === strpos($service, 'strtotime('));
 
 $t->finish();

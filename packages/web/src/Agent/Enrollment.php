@@ -625,8 +625,7 @@ class Enrollment extends FOGBase
         if ($hours < 1 || !self::validDate($deployed)) {
             return false;
         }
-        $when = strtotime($deployed);
-        return $when !== false && (time() - $when) <= $hours * 3600;
+        return time() - self::niceDate($deployed)->getTimestamp() <= $hours * 3600;
     }
 
     /**

@@ -196,10 +196,10 @@ class FileDeleter extends FOGService
             unset($taskCount);
             $currTime = time();
             foreach ($filedeletes->data as $filedelete) {
-                $createdtime = strtotime($filedelete->createdTime);
-                $timediff = $currTime - $createdtime;
+                // The list answers the time in the viewer's zone.
+                $createdTime = self::viewerDate($filedelete->createdTime);
+                $timediff = $currTime - $createdTime->getTimestamp();
                 $toRunTime = self::$zzz - $timediff;
-                $createdTime = self::niceDate($filedelete->createdTime);
                 $timeDiff = clone $createdTime;
                 $timeDiff->modify('+'.$toRunTime+self::$zzz.' seconds');
                 if ($toRunTime > 0) {
