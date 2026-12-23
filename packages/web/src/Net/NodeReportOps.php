@@ -76,7 +76,8 @@ use FOG\Util\ImageIntegrity;
  *
  *  - snapinStart(task): the snapin task is queued or in progress and a group
  *    of its snapin holds a node of N. The main server runs
- *    Snapins::markInProgress().
+ *    Snapins::markInProgress(). A refusal carries `ended` when the run has
+ *    ended (#3447); an older node ignores it.
  *  - taskBind(task, node): node is in N and enabled; the task is active and
  *    its image, or the group it names, holds the node's group. It sets the
  *    node and the group of the task.
@@ -273,6 +274,9 @@ class NodeReportOps extends FOGBase
      * only when the snapin task is queued or in progress and a group of the
      * snapin holds a node of N.
      *
+     * A node of N that holds the snapin also learns that the run has ended:
+     * the refusal carries `ended`, and the node then sends no file (#3447).
+     *
      * @param array $op    The operation.
      * @param int[] $nodes N.
      *
@@ -292,7 +296,7 @@ class NodeReportOps extends FOGBase
         $st->execute([$id]);
         $row = $st->fetch(\PDO::FETCH_ASSOC);
         $st->closeCursor();
-        if (false === $row || !in_array((int)$row['stState'], self::_activeStates(), true)) {
+        if (false === $row) {
             return self::no();
         }
         $marks = implode(',', array_fill(0, count($nodes), '?'));
@@ -307,9 +311,14 @@ class NodeReportOps extends FOGBase
         if (false === $held) {
             return self::no();
         }
-        return self::_wrote(
-            Snapins::markInProgress(new Host((int)$row['sjHostID']), new SnapinTask($id)) ? 1 : false
-        );
+        // False also when the task, its job or the host task ended since the
+        // read above.
+        $marked = in_array((int)$row['stState'], self::_activeStates(), true)
+            ? Snapins::markInProgress(new Host((int)$row['sjHostID']), new SnapinTask($id))
+            : false;
+        return false === $marked
+            ? self::no('the run has ended') + ['ended' => true]
+            : self::_wrote($marked ? 1 : false);
     }
 
     /**

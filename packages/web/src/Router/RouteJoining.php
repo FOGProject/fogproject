@@ -19,6 +19,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Exception\DuplicateKey;
+use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Site;
 
@@ -180,6 +181,17 @@ final class RouteJoining extends FOGBase
         $ids = self::_joinIds($vars);
         // Before the first object is touched (#2295).
         RouteEntityWrite::_assertListsInScope($vars);
+        if ('group' === $classname && isset($vars->imageID)) {
+            foreach ($ids as $id) {
+                RouteEntityWrite::_assertGroupImageInScope(
+                    $vars,
+                    array_merge(
+                        (new Group($id))->targetHostIDs(),
+                        (array)($vars->hosts ?? [])
+                    )
+                );
+            }
+        }
         RouteEntityWrite::_assertGrantIdsWhole($classname, $vars);
         // Every id looked up before anything is written (#3392).
         RouteEntityWrite::_assertListIdsExist($classname, $vars);
@@ -334,6 +346,7 @@ final class RouteJoining extends FOGBase
                         RouteEntityWrite::_assertEditName($c, $classname, $vars);
                         RouteEntityWrite::_assertTaskTypeOf($c, $classname);
                         $policyBefore = RouteEntityWrite::_firmwarePolicyBefore($c, $classname);
+                        $stateBefore = RouteEntityWrite::_editState($c);
                         RouteEntityWrite::_applyEditFields(
                             $c,
                             $classname,
@@ -349,7 +362,7 @@ final class RouteJoining extends FOGBase
                         );
                         // Store the data and recreate.
                         // If failed present so.
-                        if (!RouteEntityWrite::_saveEdited($c, $endedTasks)) {
+                        if (!RouteEntityWrite::_saveEdited($c, $endedTasks, $stateBefore)) {
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }

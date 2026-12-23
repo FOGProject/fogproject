@@ -1353,7 +1353,7 @@ class Host extends FOGController
             );
         (new SnapinJobManager())
             ->update(
-                ['id' => $SnapinJobs],
+                ['id' => $SnapinJobs, 'stateID' => $find['stateID']],
                 '',
                 ['stateID' => self::getCancelledState()]
             );
@@ -1470,7 +1470,7 @@ class Host extends FOGController
                 );
             (new SnapinJobManager())
                 ->update(
-                    ['id' => $SnapinJobs],
+                    ['id' => $SnapinJobs, 'stateID' => $liveStates],
                     '',
                     ['stateID' => self::getCancelledState()]
                 );
@@ -1587,7 +1587,11 @@ class Host extends FOGController
             }
         } catch (\Exception $e) {
             if ($error) {
-                $Task->cancel();
+                // Only the task that this call is for. Another task of the
+                // host, such as a waiting deploy, stays (#3524).
+                if (in_array((int)$Task->get('typeID'), TaskType::SNAPINTASKS, true)) {
+                    $Task->cancel();
+                }
                 throw $e;
             }
         }
@@ -1963,6 +1967,8 @@ class Host extends FOGController
         $serverFault = false;
         // A session this call created, until a task is associated with it.
         $newSession = null;
+        // The task this call saved, for the same reason.
+        $newTask = null;
         try {
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
                 throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
@@ -2066,7 +2072,13 @@ class Host extends FOGController
                         // 1.5 guarded the whole block on $Task->isValid()
                         // (host.class.php:1359); e959f9d70 lost the guard
                         // while flattening the surrounding branches in 2018.
-                        if (!$Task->isValid()) {
+                        //
+                        // Only a snapin task is relabeled. A Deploy or any
+                        // other task stays as it is, and the snapin goes into
+                        // the host's snapin job (#3524).
+                        if (!$Task->isValid()
+                            || !in_array((int)$Task->get('typeID'), TaskType::SNAPINTASKS, true)
+                        ) {
                             break;
                         }
                         $find = [
@@ -2637,6 +2649,7 @@ class Host extends FOGController
                     $serverFault = true;
                     throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                 }
+                $newTask = $Task;
                 $this->set('task', $Task);
                 // Best-effort: a wget-less U-Boot board can only find its
                 // task over TFTP (see UbootTftpSync), and this is what
@@ -2712,6 +2725,14 @@ class Host extends FOGController
                 }
             }
         } catch (\Exception $e) {
+            // A multicast task that did not get its session would sit queued,
+            // refuse its host at check-in and block the next task (#3458).
+            // Before the session goes: the cancel ends what it finds. A
+            // multicast is a Deploy, so the snapin job it cancels is the one
+            // this request made; other types can hold an older job.
+            if ($newTask && $TaskType->isMulticast && !$newTask->cancel()) {
+                self::error(sprintf('%s: %d', _('Unable to cancel task'), (int)$newTask->get('id')));
+            }
             // A session made above that no task joined would sit queued with
             // no client; it goes with the failed request.
             if ($newSession instanceof MulticastSession && $newSession->isValid()) {

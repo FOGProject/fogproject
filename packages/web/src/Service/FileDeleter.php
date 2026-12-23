@@ -185,6 +185,106 @@ class FileDeleter extends FOGService
         return self::validDate($stored) ? max($queued, self::viewerDate($shown)) : $queued;
     }
     /**
+     * Deletes the copies that captures kept beside a deleted image folder on
+     * a node (#3494). The folder that holds the image is listed, and only a
+     * name that Image::keptName() knows goes. The queue row has no image ID,
+     * so the ID in the name decides: a copy of an image that is still there
+     * stays, whatever path it has now. So does a folder that an image has as
+     * its own path.
+     *
+     * @param object $filedelete  the queue row
+     * @param object $StorageNode the node; the session to it is open
+     * @param string $deleteFile  the absolute path of the image folder
+     * @param array  $binNeeds    what the items in Recently Deleted need, as
+     *                            the main check read it in this pass
+     *
+     * @return bool false when one is still there or that cannot be told: the
+     *              row stays queued
+     */
+    private function _deleteKept($filedelete, $StorageNode, $deleteFile, array &$binNeeds)
+    {
+        $deleteFile = rtrim($deleteFile, '/');
+        $slash = (int)strrpos($deleteFile, '/');
+        $parent = substr($deleteFile, 0, $slash);
+        $names = self::$FOGSSH->listDir($parent);
+        if (null === $names) {
+            if (self::$FOGSSH->isGone($parent)) {
+                return true;
+            }
+            self::outall(
+                sprintf(
+                    _('Cannot list %1$s on %2$s, so FOG cannot tell whether older copies of the image are there. Will retry on the next cycle.'),
+                    $parent,
+                    $StorageNode->name
+                )
+            );
+            return false;
+        }
+        $root = rtrim((string)$StorageNode->ftppath, '/') . '/';
+        $done = true;
+        foreach ($names as $name) {
+            if (null === Image::keptName((string)$name, substr($deleteFile, $slash + 1))) {
+                continue;
+            }
+            $copy = $parent . '/' . $name;
+            $where = [
+                substr($copy, strlen($root)),
+                (int)$filedelete->storagegroupID,
+                (string)$StorageNode->ip,
+                (string)$StorageNode->ftppath
+            ];
+            try {
+                $other = Image::folderUsedAt(...$where);
+                $binned = null;
+                if (null === $other) {
+                    $binned = RecycleBin::itemNeedingAt('image', $where[0], $where[1], $where[2], $where[3], $binNeeds);
+                    // Again: a restore between the two reads is in neither.
+                    $other = $binned ?? Image::folderUsedAt(...$where);
+                }
+            } catch (\Throwable $e) {
+                // Fail closed: no check, no delete.
+                self::outall(
+                    sprintf(
+                        _('Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s'),
+                        $copy,
+                        $StorageNode->name,
+                        $e->getMessage()
+                    )
+                );
+                $done = false;
+                continue;
+            }
+            if (null !== $other) {
+                self::outall(
+                    sprintf(
+                        null !== $binned
+                            ? _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it.')
+                            : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
+                        $copy,
+                        $StorageNode->name,
+                        $other['name'],
+                        $other['id']
+                    )
+                );
+                // As for the image folder itself: tried again (#3158).
+                $done = $done && null === $binned;
+                continue;
+            }
+            $gone = self::$FOGSSH->delete($copy);
+            self::outall(
+                sprintf(
+                    $gone
+                        ? _('Older copy of the image removed from %1$s: %2$s')
+                        : _('Failed to remove an older copy of the image from %1$s: %2$s. Will retry on the next cycle.'),
+                    $StorageNode->name,
+                    $copy
+                )
+            );
+            $done = $done && $gone;
+        }
+        return $done;
+    }
+    /**
      * Makes the output for this service
      *
      * @return void
@@ -452,10 +552,11 @@ class FileDeleter extends FOGService
                         );
                         $unfinished = true;
                         continue;
-                    } elseif (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
-                        // lstat, not exists(): exists() follows a link, so a
-                        // dangling one read as absent and was never removed
-                        // (#2613).
+                    } elseif (self::$FOGSSH->isGone($deleteFile)) {
+                        // isGone(), not exists(): exists() follows a link, so
+                        // a dangling one read as absent and was never removed
+                        // (#2613). A dropped session is not "gone" either: the
+                        // delete below fails, and the row is retried (#3494).
                         self::outall(
                             sprintf(
                                 "%s: %s.\n\t - %s: %s.\n\t - %s.",
@@ -489,6 +590,19 @@ class FileDeleter extends FOGService
                                 _('Will retry on the next cycle')
                             )
                         );
+                        // delete() could not prove it gone, and it is not
+                        // seen either. This can stay so (a parent folder that
+                        // cannot be listed), so an admin must be able to tell
+                        // it from a refused delete and cancel the row (#3494).
+                        if (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
+                            self::outall(
+                                sprintf(
+                                    "\t - %s: %s.",
+                                    _('Cannot tell whether the path is gone'),
+                                    $deleteFile
+                                )
+                            );
+                        }
                         $unfinished = true;
                     } else {
                         self::outall(
@@ -504,6 +618,9 @@ class FileDeleter extends FOGService
                             $StorageNode->id,
                             $deleteFile
                         );
+                    }
+                    if (!$isSnapin && !$this->_deleteKept($filedelete, $StorageNode, $deleteFile, $binNeeds)) {
+                        $unfinished = true;
                     }
                     if (!self::$FOGSSH->disconnect()) {
                         continue;

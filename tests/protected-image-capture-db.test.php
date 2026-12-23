@@ -142,6 +142,8 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
     $edit('join', ['ids' => [2], 'name' => 'c3'], 202, 'new:1:1,c3:2:2', 'also by the bulk edit');
 
     // The state of a capture of a protected image: 4 is complete, 5 canceled.
+    // $refused is the status of a refusal, or 0: 400 for the image, 409 for
+    // any task that has ended (#3448).
     $state = static function ($from, $to, $refused, $type = 2) use ($t, $db, $base, $seedTasks, $pdo) {
         foreach (['2', 'join'] as $path) {
             $seedTasks();
@@ -151,20 +153,23 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
             $r = wsafeRequest(__FILE__, $db, 'PUT', "$base/task/$path", json_encode($body));
             $now = implode(',', $pdo->query("SELECT CONCAT(`taskName`, ':', `taskStateID`) FROM `tasks` ORDER BY `taskID`")->fetchAll(\PDO::FETCH_COLUMN));
             $want = $refused ? "dep:1,cap:$from" : ('join' === $path ? "x:$to,x:$to" : "dep:1,x:$to");
-            $status = $refused ? 400 : ('join' === $path ? 202 : 200);
+            $status = $refused ?: ('join' === $path ? 202 : 200);
             $t->check(
                 "PUT $base/task/$path: type $type from state $from to $to is " . ($refused ? 'refused' : 'free') . ', got ' . $r['status'] . " $now",
-                $status === $r['status'] && $want === $now && (!$refused || false !== strpos($r['body'], 'Image is protected'))
+                $status === $r['status'] && $want === $now && (400 !== $refused || false !== strpos($r['body'], 'Image is protected'))
             );
         }
     };
     foreach ([[4, 1], [4, 2], [4, 3], [5, 1], [5, 2], [5, 3]] as $move) {
-        $state($move[0], $move[1], true);
+        $state($move[0], $move[1], 400);
     }
-    foreach ([[1, 2], [2, 3], [3, 1], [1, 5], [3, 4], [4, 5], [5, 4]] as $move) {
-        $state($move[0], $move[1], false);
+    foreach ([[1, 2], [2, 3], [3, 1], [1, 5], [3, 4]] as $move) {
+        $state($move[0], $move[1], 0);
     }
-    $state(5, 1, false, 1);
+    foreach ([[4, 5], [5, 4]] as $move) {
+        $state($move[0], $move[1], 409);
+    }
+    $state(5, 1, 409, 1);
 }
 
 // --- REST writes of a scheduled task --------------------------------------------

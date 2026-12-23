@@ -50,13 +50,6 @@ ReplicateItemsHarness::load(
     . "        ];\n"
     . "    }\n"
 );
-// The single-file branch asks file_exists() for the target file over ftp://.
-eval(
-    "namespace FOGTest;\n"
-    . "function file_exists(\$p) {\n"
-    . "    return 0 === strpos((string)\$p, 'ftp://') ? false : \\file_exists(\$p);\n"
-    . "}\n"
-);
 
 $work = sys_get_temp_dir() . '/fog-risn-runas-' . getmypid();
 foreach (['/m/snaps', '/m/ftp/drv', '/m/ftp/img'] as $d) {

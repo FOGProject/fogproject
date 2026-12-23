@@ -3963,6 +3963,8 @@ class GroupManagement extends FOGPage
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
                 }
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
                 $imaged = 0;
                 foreach (Route::getList('host', ['id' => $hosts]) as $host) {

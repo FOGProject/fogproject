@@ -176,8 +176,9 @@ class SchedLookService extends ImageVerify
     {
         $this->served[] = (int)$imageID;
         if (null !== $this->afterServe) {
-            ($this->afterServe)((int)$imageID);
+            return ($this->afterServe)((int)$imageID);
         }
+        return true;
     }
 
     public function look()
@@ -1043,6 +1044,22 @@ $svc6->serveFor($lm3);
 $t->check(
     'a Verify pressed on an already served image is served next, once, and the look ends',
     [31, 31, 32, 33] === $svc6->served
+);
+// An error keeps the flag of a request. The image is not read a second time
+// in the same look, and the next image is served (#3469).
+$lm4 = new SchedLookManager();
+$lm4->open = [41 => 1, 42 => 1];
+$svc7 = (new \ReflectionClass(SchedLookService::class))->newInstanceWithoutConstructor();
+$svc7->afterServe = function ($id) use ($lm4) {
+    if (41 === $id) {
+        return false;
+    }
+    $lm4->clear($id);
+};
+$svc7->serveFor($lm4);
+$t->check(
+    'a request that ends in an error is served once for the look, and the next one follows',
+    [41, 42] === $svc7->served
 );
 
 // The schedule window starts when the service starts, so a minute that falls

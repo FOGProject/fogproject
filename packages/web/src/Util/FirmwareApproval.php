@@ -133,22 +133,46 @@ class FirmwareApproval extends FOGBase
      */
     const BEFORE = 'before';
     /**
+     * DEPLOY_SETTING value: update firmware after every deploy, in a task of
+     * its own (FirmwareAfterDeploy).
+     *
+     * @var string
+     */
+    const AFTER = 'after';
+    /**
      * The values DEPLOY_SETTING may hold.
      *
      * @var array
      */
-    const DEPLOY_MODES = [self::OFF, self::BEFORE];
+    const DEPLOY_MODES = [self::OFF, self::BEFORE, self::AFTER];
 
     /**
      * Whether the setting puts firmware updates before every deploy (#3147).
      *
-     * @return bool true only for a stored `before`; any other value is off
+     * @return bool true only for a stored `before`
      */
     public static function beforeEveryDeploy(): bool
     {
-        return self::BEFORE === strtolower(
-            trim((string)self::getSetting(self::DEPLOY_SETTING))
-        );
+        return self::BEFORE === self::_deployMode();
+    }
+    /**
+     * Whether the setting puts a firmware update after every deploy (#3147).
+     *
+     * @return bool true only for a stored `after`
+     */
+    public static function afterEveryDeploy(): bool
+    {
+        return self::AFTER === self::_deployMode();
+    }
+    /**
+     * The stored DEPLOY_SETTING. A value that is not one of DEPLOY_MODES
+     * matches neither question above, so it is off.
+     *
+     * @return string
+     */
+    private static function _deployMode(): string
+    {
+        return strtolower(trim((string)self::getSetting(self::DEPLOY_SETTING)));
     }
     /**
      * Whether the setting may flag a task (#3147): a Deploy whose image is

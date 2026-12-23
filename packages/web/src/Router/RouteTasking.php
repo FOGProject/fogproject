@@ -196,6 +196,13 @@ final class RouteTasking extends FOGBase
             } elseif (null === $generation && $TaskType->isMulticast && !empty($task->sessionjoin)) {
                 self::_refuseGroupArchivedJoin($class, $task);
             }
+            if ($class instanceof Group) {
+                // The image the task names is checked like the image itself.
+                RouteEntityWrite::_assertReferencesInScope(
+                    'image',
+                    [($task->imageID ?? null) ?: null]
+                );
+            }
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
         }

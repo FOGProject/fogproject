@@ -2636,7 +2636,7 @@ class Group extends FOGController
      *                              drawn from targetHostIDs() (#2384). Never
      *                              get('hosts'), which is not site-scoped.
      *
-     * @return array
+     * @return array The hosts that got a snapin job.
      */
     private function _createSnapinTasking(
         $now,
@@ -2762,7 +2762,9 @@ class Group extends FOGController
             }
         }
 
-        return $hostIDs;
+        // Only the hosts with a job: a snapin-only task without one has
+        // nothing to run and would stay queued (#3447).
+        return array_keys($snapins);
     }
     /**
      * Sets all hosts AD information.

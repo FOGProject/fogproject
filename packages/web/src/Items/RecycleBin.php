@@ -273,8 +273,8 @@ class RecycleBin extends FOGBase
      * held by their Recently Deleted entries (#3158). The delete calls it in
      * its transaction, after captureDependents() and before the storage
      * group links go. A row with no path queues nothing: a snapin with no
-     * file. A path that would leave the storage folder, or a write that
-     * fails, refuses the whole delete.
+     * file. A path that would leave the storage folder or is too long, or a
+     * write that fails, refuses the whole delete.
      *
      * @param string $type the type
      * @param array  $rows the locked root rows
@@ -385,8 +385,21 @@ class RecycleBin extends FOGBase
         string $nodePath
     ): ?array {
         $here = $known = null;
+        // A copy that a capture kept beside an image is that of the ID in its
+        // name; with no ID it goes by the path. As in Image::folderUsedAt()
+        // (#3494).
+        $copy = 'image' === $type
+            ? Image::keptName($path, (string)substr($path, 0, (int)strripos($path, Image::ASIDE)))
+            : null;
         foreach ($needs as $need) {
-            if ($need['path'] !== $path && ('image' !== $type || 0 !== strpos($need['path'], $path . '/'))) {
+            if ($copy && $copy['image'] > 0 && $copy['image'] === $need['id']) {
+                return ['id' => $need['id'], 'name' => $need['name']];
+            }
+            if ($need['path'] !== $path
+                && ('image' !== $type
+                    || (0 !== strpos($need['path'], $path . '/')
+                        && (!$copy || $copy['image'] > 0 || null === Image::keptName($path, $need['path']))))
+            ) {
                 continue;
             }
             if (null === $here) {

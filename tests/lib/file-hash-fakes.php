@@ -56,6 +56,9 @@ final class FileHashFakes
         eval(
             'namespace FOG\\Managers;'
             . 'class FileHashManager {'
+            . '  public static function storablePath($path): bool {'
+            . '    return 1 === preg_match("//u", (string)$path);'
+            . '  }'
             . '  public function forPath($nodeID, $pathHash) {'
             . '    $k = (int)$nodeID . "|" . $pathHash;'
             . '    return \\FileHashFakes::$rows[$k] ?? null;'
