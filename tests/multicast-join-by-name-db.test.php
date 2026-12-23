@@ -329,8 +329,21 @@ $cases = [
     'a typed name, the second session has started: the open one' => [
         [920 => ['dup', 951], 921 => ['dup', 951, 960, true]], 'sesscheck', 'dup', 920
     ],
+    'a typed name, first with another image: the one with the image of the host' => [
+        [920 => ['dup', 951], 921 => ['dup', 950]], 'sesscheck', 'dup', 921
+    ],
+    'a typed name, started with the image of the host, open with another: refused' => [
+        [920 => ['dup', 951], 921 => ['dup', 950, 960, true]], 'sesscheck', 'dup', 'none',
+        'echo That session has already started'
+    ],
+    'a typed name, only with another image: that session' => [
+        [920 => ['dup', 951]], 'sesscheck', 'dup', 920
+    ],
     'a typed name, open in the group of the host and first in another: its own group' => [
-        [920 => ['dup', 950, 962], 921 => ['dup', 951]], 'sesscheck', 'dup', 921
+        [920 => ['dup', 951, 962], 921 => ['dup', 951]], 'sesscheck', 'dup', 921
+    ],
+    'a typed name, the image of the host only in another group: never the other image' => [
+        [920 => ['dup', 950, 962], 921 => ['dup', 951]], 'sesscheck', 'dup', 'new dup 950 mine 1'
     ],
     'a typed name, started in the group of the host and open in another: refused' => [
         [920 => ['dup', 951, 960, true], 921 => ['dup', 951, 962]], 'sesscheck', 'dup', 'none',

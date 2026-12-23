@@ -1915,17 +1915,23 @@ class IpxeBootMenu extends BootMenuBase
             $findWhere
         );
         $MulticastSession = new MulticastSession(0);
-        $best = 4;
+        // The image this host is set to receive; 0 for a host with none.
+        $ownImage = self::$Host->isValid() && !self::$Host->get('pending')
+            ? (int)self::$Host->get('imageID')
+            : 0;
+        $best = 8;
         foreach ($Sessions as $Found) {
             if ($Found->sessclients < 1) {
                 continue;
             }
-            // Several sessions can have this name (#3431). One in the storage
-            // group this host is served from comes first, because the join
-            // looks there. Then an open one: a started one is kept only for
-            // the refusal below.
+            // Several sessions can have this name (#3431). One that sends the
+            // host's own image comes first: any other would write the wrong
+            // image. Then one in the storage group this host is served from,
+            // because the join looks there. Then an open one: a started one
+            // is kept only for the refusal below.
             $Session = new MulticastSession($Found->id);
-            $rank = ($this->_servesHost($Session) ? 0 : 2)
+            $rank = ($ownImage > 0 && (int)$Session->get('image') !== $ownImage ? 4 : 0)
+                + ($this->_servesHost($Session) ? 0 : 2)
                 + ($Session->isJoinable() ? 0 : 1);
             if ($rank < $best) {
                 $best = $rank;
@@ -1942,8 +1948,9 @@ class IpxeBootMenu extends BootMenuBase
                     'echo -n Clients expected to join, including this one '
                     . '(0 to re-enter the name) > ',
                     'read sessclients',
-                    'echo -n Minutes to wait for them before starting > ',
-                    'read sessminutes',
+                    // 0 goes back to the name, so it needs no wait.
+                    'iseq ${sessclients} 0 || echo -n Minutes to wait for them before starting > ',
+                    'iseq ${sessclients} 0 || read sessminutes',
                 ],
                 [
                     'param sessname ${sessname}',
