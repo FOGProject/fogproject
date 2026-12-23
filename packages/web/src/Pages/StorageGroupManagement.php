@@ -434,8 +434,13 @@ class StorageGroupManagement extends FOGPage
                     ]
                 ]
             );
-            $images = $images['additems'];
-            if (count($images ?: []) > 0) {
+            $images = array_map('intval', (array)$images['additems']);
+            // A new image is checked like the image page.
+            Authorization::requirePageObjectScopeMass(
+                'image',
+                array_diff($images, (array)$this->obj->get('images'))
+            );
+            if (count($images) > 0) {
                 $this->obj->addImage($images);
             }
         }
@@ -448,8 +453,10 @@ class StorageGroupManagement extends FOGPage
                     ]
                 ]
             );
-            $images = $images['remitems'];
-            if (count($images ?: []) > 0) {
+            $images = array_map('intval', (array)$images['remitems']);
+            // Checked like an image that is added.
+            Authorization::requirePageObjectScopeMass('image', $images);
+            if (count($images) > 0) {
                 $this->obj->removeImage($images);
             }
         }
@@ -462,7 +469,9 @@ class StorageGroupManagement extends FOGPage
                     ]
                 ]
             );
-            $images = $images['additems'];
+            $images = array_map('intval', (array)$images['additems']);
+            // Every one: the primary group of an image already here changes.
+            Authorization::requirePageObjectScopeMass('image', $images);
             $imagesToAssoc = array_diff(
                 $images,
                 $this->obj->get('images')
@@ -470,7 +479,7 @@ class StorageGroupManagement extends FOGPage
             if (count($imagesToAssoc ?: []) > 0) {
                 $this->obj->addImage($imagesToAssoc)->save();
             }
-            if (count($images ?: []) > 0) {
+            if (count($images) > 0) {
                 (new ImageAssociationManager())->update(
                     [
                         'imageID' => $images,
@@ -499,8 +508,10 @@ class StorageGroupManagement extends FOGPage
                     ]
                 ]
             );
-            $images = $images['remitems'];
-            if (count($images ?: []) > 0) {
+            $images = array_map('intval', (array)$images['remitems']);
+            // Checked like "make primary" above.
+            Authorization::requirePageObjectScopeMass('image', $images);
+            if (count($images) > 0) {
                 (new ImageAssociationManager())->update(
                     [
                         'storagegroupID' => $this->obj->get('id'),

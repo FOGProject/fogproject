@@ -5359,21 +5359,28 @@ abstract class FOGBase
      *
      * @param string $file The file to get hash of.
      *
-     * @return string
+     * @return string Empty when the file cannot be read.
      */
     public static function getHash($file)
     {
         $filesize = self::getFilesize($file);
+        $want = 0;
         $fp = fopen($file, 'r');
         if ($fp) {
+            $want = min(fstat($fp)['size'] ?? 0, 10485760);
             $data = fread($fp, 10485760);
             if ($filesize >=  20971529) {
                 fseek($fp, -10485760, SEEK_END);
                 $data .= fread($fp, 10485760);
+                $want += 10485760;
             }
             fclose($fp);
         }
-        return isset($data) ? hash('sha256', $data) : '';
+        // A read that failed gives less than the file has. The hash of that
+        // part would be the hash of another file (#3475).
+        return isset($data) && strlen((string)$data) >= $want
+            ? hash('sha256', $data)
+            : '';
     }
     /**
      * Attempts to login

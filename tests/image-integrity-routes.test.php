@@ -179,6 +179,19 @@ $t->check(
         && 'f0' === $items[0]['path'] && null === ImageIntegrity::encodeFailures([])
         && [0, []] === ImageIntegrity::decodeFailures('')
 );
+// A file name on a disk is bytes. One that is not UTF-8 emptied the list (#3469).
+list($n, $items) = ImageIntegrity::decodeFailures(
+    (string)ImageIntegrity::encodeFailures(
+        [['path' => "d\xff1.img", 'problem' => 'size'], ['path' => 'd2.img', 'problem' => 'missing']]
+    )
+);
+$t->check(
+    'a name that is not UTF-8 keeps the count and every problem, and shows a replacement character (#3469)',
+    2 === $n && [
+        ['path' => "d\u{FFFD}1.img", 'problem' => 'size'],
+        ['path' => 'd2.img', 'problem' => 'missing']
+    ] === $items
+);
 $t->check(
     'a zero date is no date',
     '' === $rows[0]['lastAttempt'] && '' === $rows[0]['lastSuccess']

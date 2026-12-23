@@ -2401,7 +2401,11 @@ class FOGConfigurationPage extends FOGPage
     public function getOSID()
     {
         $imageid = (int)filter_input(INPUT_POST, 'image_id');
-        $osname = (new Image($imageid))->getOS()->get('name');
+        // Checked like the image page.
+        Authorization::requirePageObjectScope('image', $imageid);
+        $image = new Image($imageid);
+        // No image has no OS object to ask.
+        $osname = $image->isValid() ? $image->getOS()->get('name') : '';
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($osname ? $osname : _('No Image specified')));
     }
     /**
@@ -3146,7 +3150,10 @@ class FOGConfigurationPage extends FOGPage
                 break;
             case 'FOG_QUICKREG_OS_ID':
                 $image = new Image(self::getSetting('FOG_QUICKREG_IMG_ID'));
-                if (!$image->isValid()) {
+                // The OS of an image the user may not see is not shown.
+                if (!$image->isValid()
+                    || !Authorization::objectInScope('image', $image->get('id'))
+                ) {
                     $osname = _('No image specified');
                 } else {
                     $osname = $image->get('os')->get('name');
@@ -3505,6 +3512,14 @@ class FOGConfigurationPage extends FOGPage
                 $val = trim($Setting->value);
                 if ($val && $val == ($set ?? '')) {
                     continue;
+                }
+                // A new image or group is checked like its own page. Before
+                // the range check, whose list a plugin can shorten. The column
+                // of the name compares without case.
+                if ('FOG_QUICKREG_IMG_ID' === strtoupper($name)) {
+                    Authorization::requirePageObjectScope('image', (int)($set ?? 0));
+                } elseif ('FOG_QUICKREG_GROUP_ASSOC' === strtoupper($name)) {
+                    Authorization::requirePageObjectScope('group', (int)($set ?? 0));
                 }
                 if (isset($checkbox[$name])) {
                     $set = intval($set) < 1 ? 0 : 1;

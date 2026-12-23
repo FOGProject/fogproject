@@ -251,6 +251,26 @@ class Image extends FOGController
         return parent::destroy($key);
     }
     /**
+     * Whether giving this image to these hosts changes one of them.
+     *
+     * For an edit of several hosts, which is checked against the scope of the
+     * image only when the image is new to a host. No hosts counts as new.
+     *
+     * @param int   $imageID the image id
+     * @param array $hostIDs the ids of the hosts that get it
+     *
+     * @return bool
+     */
+    public static function isNewFor($imageID, array $hostIDs)
+    {
+        $hostIDs = array_values(array_unique(self::positiveIntIds($hostIDs)));
+        return count($hostIDs) < 1
+            || Route::getCount(
+                'host',
+                ['id' => $hostIDs, 'imageID' => [(int)$imageID]]
+            ) < count($hostIDs);
+    }
+    /**
      * Refuses an image delete when a host outside the scope uses the image.
      *
      * Deleting an image clears hostImage on every host that uses it, and

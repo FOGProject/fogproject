@@ -546,7 +546,9 @@ class ImageIntegrity extends FOGBase
             [
                 'count' => count($failures),
                 'items' => array_slice(array_values($failures), 0, self::MAX_FAILURES)
-            ]
+            ],
+            // One file name that is not UTF-8 must not empty the list (#3469).
+            JSON_INVALID_UTF8_SUBSTITUTE
         );
     }
     /**

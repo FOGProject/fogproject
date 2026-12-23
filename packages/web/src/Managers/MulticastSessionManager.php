@@ -34,6 +34,8 @@ class MulticastSessionManager extends FOGManagerController
      * When a task could not be canceled, every passed session stays open
      * with its tasks, so the next cancel finds them (#3409).
      *
+     * A session that has ended keeps its state and its time (#3508).
+     *
      * @param mixed $multicastsessionids the id's to cancel
      *
      * @return bool False when a session is still open.
@@ -43,7 +45,10 @@ class MulticastSessionManager extends FOGManagerController
         /**
          * Setup for our finding needs.
          */
-        $findWhere = ['id' => (array)$multicastsessionids];
+        $findWhere = ['id' => self::positiveIntIds($multicastsessionids)];
+        if ([] === $findWhere['id']) {
+            return true;
+        }
         /**
          * Get the current id for canceled state.
          */
@@ -53,7 +58,7 @@ class MulticastSessionManager extends FOGManagerController
          */
         $taskIDs = Route::getIds(
             'multicastsessionassociation',
-            ['msID' => $multicastsessionids],
+            ['msID' => $findWhere['id']],
             'taskID'
         );
         /**
@@ -65,33 +70,56 @@ class MulticastSessionManager extends FOGManagerController
             return false;
         }
         /*
-         * Set our canceled state
+         * Set our canceled state and remove the association rows, in one
+         * transaction: a refused update must not leave a live session with
+         * no association row.
          */
-        $saved = $this->update(
-            $findWhere,
-            '',
-            [
-                'stateID' => $canceled,
-                'name' => '',
-                'clients' => 0,
-                'completetime' => self::niceDate()->format('Y-m-d H:i:s')
-            ]
-        );
-        /*
-         * Perform change for alternative data
-         */
-        self::arrayChangeKey(
-            $findWhere,
-            'id',
-            'msID'
-        );
-        /*
-         * Remove the other entries
-         */
-        Route::deletemass(
-            'multicastsessionassociation',
-            $findWhere
-        );
+        $run = function () use ($findWhere, $canceled) {
+            // The lock keeps a session from completing before the update.
+            $open = self::$DB->query(
+                'SELECT `msID` FROM `multicastSessions`'
+                . ' WHERE `msID` IN (' . implode(',', $findWhere['id']) . ')'
+                . ' AND (`msState` IS NULL OR `msState` NOT IN (' . implode(',', self::getTerminalStates()) . '))'
+                . ' FOR UPDATE'
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            $open = self::positiveIntIds(array_column((array)$open, 'msID'));
+            if ($open && !$this->update(
+                ['id' => $open],
+                '',
+                [
+                    'stateID' => $canceled,
+                    'name' => '',
+                    'clients' => 0,
+                    'completetime' => self::niceDate()->format('Y-m-d H:i:s')
+                ]
+            )) {
+                throw new \PDOException('the update was refused');
+            }
+            Route::asValue(
+                static function () use ($findWhere) {
+                    Route::deletemass(
+                        'multicastsessionassociation',
+                        ['msID' => $findWhere['id']]
+                    );
+                }
+            );
+            return true;
+        };
+        try {
+            $saved = self::$DB->retryTransaction($run);
+        } catch (\Exception $e) {
+            if (self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault(
+                sprintf(
+                    'Multicast sessions %s were not canceled: %s',
+                    implode(', ', $findWhere['id']),
+                    $e->getMessage()
+                )
+            );
+            $saved = false;
+        }
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }

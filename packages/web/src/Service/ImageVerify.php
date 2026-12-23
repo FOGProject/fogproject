@@ -15,6 +15,7 @@ namespace FOG\Service;
 use FOG\Audit\Audit;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
+use FOG\Managers\FileHashManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
@@ -555,6 +556,21 @@ class ImageVerify extends FOGService
         // True when this pass wrote the manifest: serveImage() audits it
         // (image.baseline.created, #2429).
         $built = false;
+        // One name that the database cannot hold means no manifest, so the
+        // result names the file (#3469). It is final: to wait does not help.
+        foreach ($has || !$canBuild ? [] : array_keys($actual) as $rel) {
+            if (!FileHashManager::storablePath($rel)) {
+                return [
+                    'state' => ImageIntegrity::UNAVAILABLE,
+                    'final' => true,
+                    'failures' => [],
+                    'message' => sprintf(
+                        _('FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again.'),
+                        mb_substr(self::shownName((string)$rel), 0, 500)
+                    )
+                ];
+            }
+        }
         // Generation 0 was captured before this existed: the first manifest
         // is recorded only when $baseline allows it (see the docblock).
         if (!$has && $canBuild && count($actual) > 0
@@ -1023,7 +1039,10 @@ class ImageVerify extends FOGService
                 return;
             }
             $served[$next] = ($served[$next] ?? 0) + 1;
-            $this->_verifyImage($StorageNode, $next, true);
+            if (false === $this->_verifyImage($StorageNode, $next, true)) {
+                // An error is not tried again in this look.
+                $served[$next] = self::MAX_SERVES_PER_LOOK;
+            }
         }
     }
     /**
@@ -2903,13 +2922,13 @@ class ImageVerify extends FOGService
      * @param int    $imageID     The image.
      * @param bool   $tick        True from the 60 second look.
      *
-     * @return void
+     * @return bool False after an error that was logged
      */
     protected function _verifyImage($StorageNode, $imageID, $tick = false)
     {
         $Image = new Image($imageID);
         if (!$Image->isValid()) {
-            return;
+            return true;
         }
         $name = (string)$Image->get('name');
         $generation = (int)$Image->get('generation');
@@ -2928,7 +2947,7 @@ class ImageVerify extends FOGService
             self::outall(
                 sprintf(' | %s: %s', $name, _('A capture is queued or running'))
             );
-            return;
+            return true;
         }
         $folder = self::imageFolder(
             (string)$StorageNode->ftppath,
@@ -2989,13 +3008,33 @@ class ImageVerify extends FOGService
                 (int)self::getSetting('IMAGEVERIFYMAXJOBS'),
                 $name
             );
-        } catch (\RuntimeException $e) {
+        } catch (\Throwable $e) {
             // The main server did not take the first baseline: nothing was
             // written and no result is recorded. The next pass tries again.
+            // Any other error is logged, and the images after this one are
+            // still verified (#3469).
             if (ApiArchiveWrites::E_UNAVAILABLE !== $e->getCode()) {
-                throw $e;
+                self::outall(sprintf(' | %s: %s', $name, $e->getMessage()));
+                return false;
             }
         }
+        return true;
+    }
+    /**
+     * A file name as a text column can hold it.
+     *
+     * A name that the database cannot hold is written as JSON: a byte that is
+     * not UTF-8 is \ufffd, and a character above U+FFFF is its two \u codes.
+     *
+     * @param string $name The relative path.
+     *
+     * @return string
+     */
+    public static function shownName(string $name): string
+    {
+        return FileHashManager::storablePath($name)
+            ? $name
+            : (string)json_encode($name, JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES);
     }
     /**
      * Runs one verification inside a cluster-wide slot (IMAGEVERIFYMAXJOBS).
@@ -3152,6 +3191,7 @@ class ImageVerify extends FOGService
         // just recopied). A real Failed result from a scheduled pass is
         // recorded. The flag stays, so the look retries the young file.
         if ($tick
+            && empty($result['final'])
             && (
                 (ImageIntegrity::DUE === $flag
                     && ImageIntegrity::VERIFIED !== $result['state'])
@@ -3190,6 +3230,7 @@ class ImageVerify extends FOGService
         // asked for the truth, and a withheld forced pass would read every
         // file again on each 60 second look for the whole window.
         if (ImageIntegrity::VERIFIED !== $result['state']
+            && empty($result['final'])
             && ImageIntegrity::REQUESTED !== $flag
             && static::_repairEnabled('Image')
             && $verifications->repairWindowOpen(
@@ -3390,7 +3431,7 @@ class ImageVerify extends FOGService
                     self::_nodeLabel($nodeName, $nodeID),
                     $problems,
                     $first['problem'] ?? '',
-                    $first['path'] ?? ''
+                    self::shownName((string)($first['path'] ?? ''))
                 ),
                 Audit::FAILED
             );

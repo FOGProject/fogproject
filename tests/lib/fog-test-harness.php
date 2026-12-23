@@ -727,7 +727,16 @@ class FogTestHarness
         foreach (['cache', 'log', 'plugins'] as $dir) {
             @mkdir(self::$_tmp . '/' . $dir, 0700, true);
         }
-        register_shutdown_function([__CLASS__, 'cleanup']);
+        // A forked child inherits this callback, and the directory is the
+        // parent's: two children that delete it at once break each other.
+        $pid = getmypid();
+        register_shutdown_function(
+            static function () use ($pid): void {
+                if ($pid === getmypid()) {
+                    self::cleanup();
+                }
+            }
+        );
         self::armVerdictCheck('FogTestHarness::verdict()', false);
 
         if (!defined('FOG_CACHE_DIR')) {

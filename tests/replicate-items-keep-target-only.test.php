@@ -42,12 +42,15 @@ $svcBody = FogTestHarness::liftMethod($service, 'replicateItems')
     . FogTestHarness::liftMethod($service, 'runAsRefusal')
     . FogTestHarness::liftMethod($base, 'fastmerge')
     . FogTestHarness::liftMethod($base, 'getFilesize')
+    . FogTestHarness::liftMethod($base, 'getHash')
     . FogTestHarness::liftMethod($base, 'urlHost')
     . FogTestHarness::liftMethod($base, 'byteconvert');
 $ftpBody = str_replace(
     'FOGCore::',
     'Svc::',
     FogTestHarness::liftMethod($ftp, 'listrecursive') . FogTestHarness::liftMethod($ftp, '_listFrom')
+    . FogTestHarness::liftMethod($ftp, '_readFolder') . FogTestHarness::liftMethod($ftp, '_listName')
+    . FogTestHarness::liftMethod($ftp, '_listParts')
 );
 
 // replicateItems() compares whole-file hashes through FileHashCache (#2429).
@@ -57,6 +60,7 @@ require_once $root . '/Service/FileHashCache.php';
 
 $harness = "namespace FOGTest;\n"
     . "use FOG\\Service\\FileHashCache;\n"
+    . "class SyncPath { const EXCLUDED_REGEX = '.srvprivate'; }\n"
     . "class Route {\n"
     . "    public static \$nodes = [];\n"
     . "    public static function getList(\$c, \$f) { return array_values(self::\$nodes); }\n"
@@ -107,6 +111,8 @@ $harness = "namespace FOGTest;\n"
     // Seam for the run-as account and setpriv (#2366); the argv is not read here.
     . "    protected static function _runAsAccount() { return ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct']; }\n"
     . "    protected static function _setprivPath() { return '/usr/bin/setpriv'; }\n"
+    // The storage account reads every file here (#3475).
+    . "    protected static function _unreadableByAccount(\$p, array \$r, \$s) { return []; }\n"
     // The due mark of a recopied image (#2429) is tested in
     // tests/replicator-item-hash-keys.test.php.
     . "    protected static function _markImageDue(\$t, \$o, \$n) { }\n"

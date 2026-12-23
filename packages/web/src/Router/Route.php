@@ -280,10 +280,17 @@ class Route extends FOGBase
      * caller's scope with Authorization::objectInScope(), the same check
      * GET /{class}/{id} makes, so a caller can reference only an object it
      * could open. Keyed by FOG's field-name convention, so a plugin model
-     * with a hostID is covered too. Two classes need more than the name, and
+     * with a hostID is covered too. Four classes need more than the name, and
      * _referenceNode() handles them: ScheduledTask's hostID holds a group id
-     * for a group task, and AgentWake keeps host ids in targetID and
-     * senderID.
+     * for a group task, AgentWake keeps host ids in targetID and senderID,
+     * MulticastSession keeps an image id in image, and the settings
+     * FOG_QUICKREG_IMG_ID and FOG_QUICKREG_GROUP_ASSOC keep an image and a
+     * group id in value.
+     *
+     * Core does not scope images; a plugin can. An image is what a row uses,
+     * not its owner, so a row's stored image is checked only when a write
+     * changes the storage groups of that image. It never hides a row that
+     * stores it (_ownerScopeWhere(), _assertReadRowInScope()).
      */
     const REFERENCE_SCOPE_FIELDS = [
         'hostID' => 'host',
@@ -291,6 +298,7 @@ class Route extends FOGBase
         'userID' => 'user',
         'usergroupID' => 'usergroup',
         'taskID' => 'task',
+        'imageID' => 'image',
     ];
     /**
      * The REST classes whose row grants an item to a host or a group (#2708).
@@ -2595,7 +2603,8 @@ class Route extends FOGBase
                 continue;
             }
             $node = self::_referenceNode($classname, $key, (object)[]);
-            if (null === $node) {
+            // An image does not own the row.
+            if (null === $node || 'image' === $node) {
                 continue;
             }
             $part = $ref($node, $col($column));
@@ -2689,14 +2698,16 @@ class Route extends FOGBase
      */
     private static function _assertReadRowInScope($class, $classname, $classVars, $write = false)
     {
-        if (SiteScope::isScopedNode($classname)) {
+        // A setting belongs to the server, not to the object it names.
+        if (SiteScope::isScopedNode($classname) || 'setting' === $classname) {
             return;
         }
         $owners = [];
         $fields = (array)$classVars['databaseFields'];
         foreach (array_keys($fields) as $key) {
             $node = self::_referenceNode($classname, $key, (object)[], $class);
-            if (null !== $node) {
+            // An image does not own the row.
+            if (null !== $node && 'image' !== $node) {
                 $owners[$node][] = $class->get($key);
             }
         }
@@ -11616,6 +11627,17 @@ class Route extends FOGBase
         ) {
             return 'host';
         }
+        if ('multicastsession' === $classname && 'image' === $key) {
+            return 'image';
+        }
+        // The column of the name compares without case.
+        if ('setting' === $classname && 'value' === $key) {
+            $name = null !== $class ? $class->get('name') : ($vars->name ?? '');
+            return [
+                'FOG_QUICKREG_IMG_ID' => 'image',
+                'FOG_QUICKREG_GROUP_ASSOC' => 'group',
+            ][is_scalar($name) ? strtoupper(trim((string)$name)) : ''] ?? null;
+        }
         if (!isset(self::REFERENCE_SCOPE_FIELDS[$key])) {
             return null;
         }
@@ -11655,10 +11677,10 @@ class Route extends FOGBase
             // A caller whose scope is bounded must send a whole number: the
             // check casts to int, and a value such as 5.9 or an array would
             // be checked as one id and stored as another. A caller with no
-            // bound (scopedObjectIDs() null) keeps the old behavior, so an
+            // bound (mayRefuseObject() false) keeps the old behavior, so an
             // admin or a site-less install sees no change.
             if (!self::_isWholeId($id)
-                && null !== Authorization::scopedObjectIDs($node)
+                && Authorization::mayRefuseObject($node)
             ) {
                 throw new \Exception(
                     _('A referenced id must be a whole number.'),
@@ -11698,6 +11720,32 @@ class Route extends FOGBase
         }
     }
     /**
+     * Refuses a group body that gives its hosts an image outside the caller's
+     * scope.
+     *
+     * A group stores no image: imageID is written to its hosts. An image that
+     * every one of them has already is not a new reference. '' and false
+     * change nothing, see _addGroupImage().
+     *
+     * @param object $vars  The decoded request body.
+     * @param array  $hosts The ids of the hosts that get the image.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    private static function _assertGroupImageInScope($vars, array $hosts)
+    {
+        $image = $vars->imageID ?? '';
+        if ('' === $image
+            || false === $image
+            || (self::_isWholeId($image) && !Image::isNewFor((int)$image, $hosts))
+        ) {
+            return;
+        }
+        self::_assertReferencesInScope('image', [$image]);
+    }
+    /**
      * Refuses an edit that would point a field at an object outside the
      * caller's scope (#2295).
      *
@@ -11720,6 +11768,22 @@ class Route extends FOGBase
     {
         // A change to a row of a host out of scope is refused (#2708).
         self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
+        // A new image or storage group takes the stored image out of its
+        // group, and primary moves its primary group, so that image is
+        // checked as for a delete of the row.
+        if ('imageassociation' === $classname) {
+            foreach (['imageID', 'storagegroupID', 'primary'] as $key) {
+                $val = $vars->$key ?? null;
+                // JSON false is 0, not ''.
+                $val = is_bool($val) ? (int)$val : $val;
+                if (null !== $val
+                    && !(is_scalar($val)
+                    && (string)$val === (string)$class->get($key))
+                ) {
+                    self::_assertReferencesInScope('image', [$class->get('imageID')]);
+                }
+            }
+        }
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
@@ -11793,6 +11857,12 @@ class Route extends FOGBase
             self::_assertReferencesInScope(
                 'host',
                 array_diff((array)$vars->hosts, (array)$class->get('hosts'))
+            );
+        }
+        if ('group' === $classname) {
+            self::_assertGroupImageInScope(
+                $vars,
+                isset($vars->hosts) ? (array)$vars->hosts : $class->targetHostIDs()
             );
         }
     }
@@ -13693,6 +13763,10 @@ class Route extends FOGBase
             'host',
             self::_rowHosts($classname, $classVars, $row)
         );
+        // The delete takes the image out of its storage group.
+        if ('imageassociation' === $classname) {
+            self::_assertReferencesInScope('image', [$row->get('imageID')]);
+        }
         if (self::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(self::GRANT_CLASS_FIELDS[$classname][1]);
             if ($groupID > 0) {
@@ -14058,6 +14132,13 @@ class Route extends FOGBase
             }
             if ($class instanceof Host) {
                 self::_assertNamedSessionInScope($class, $TaskType, $task);
+            }
+            if ($class instanceof Group) {
+                // The image the task names is checked like the image itself.
+                self::_assertReferencesInScope(
+                    'image',
+                    [($task->imageID ?? null) ?: null]
+                );
             }
         } catch (\Exception $e) {
             self::_sendCaught($e);
@@ -14698,6 +14779,10 @@ class Route extends FOGBase
     private static function _applyCreateAssociations($class, $classname, $vars)
     {
         self::_assertListsInScope($vars);
+        // A new group reads imageID only with hosts.
+        if ('group' === $classname && isset($vars->hosts)) {
+            self::_assertGroupImageInScope($vars, (array)$vars->hosts);
+        }
         // Every id looked up before anything is written (#3392).
         self::_assertListIdsExist($classname, $vars, null, true);
         switch ($classname) {
@@ -15087,7 +15172,7 @@ class Route extends FOGBase
      *
      * @return void
      */
-    private static function _refuseBadReference($classname, $classVars, $vars, \Throwable $e = null)
+    private static function _refuseBadReference($classname, $classVars, $vars, ?\Throwable $e = null)
     {
         // A refusal with a status of its own keeps it.
         if (null !== $e && $e->getCode() >= 400 && $e->getCode() < 500) {
@@ -20701,6 +20786,17 @@ class Route extends FOGBase
         $ids = self::_joinIds($vars);
         // Before the first object is touched (#2295).
         self::_assertListsInScope($vars);
+        if ('group' === $classname && isset($vars->imageID)) {
+            foreach ($ids as $id) {
+                self::_assertGroupImageInScope(
+                    $vars,
+                    array_merge(
+                        (new Group($id))->targetHostIDs(),
+                        (array)($vars->hosts ?? [])
+                    )
+                );
+            }
+        }
         self::_assertGrantIdsWhole($classname, $vars);
         // Every id looked up before anything is written (#3392).
         self::_assertListIdsExist($classname, $vars);

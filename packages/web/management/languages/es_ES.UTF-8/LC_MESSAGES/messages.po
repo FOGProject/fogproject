@@ -66,6 +66,12 @@ msgstr "tipo de tarea no es válida"
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$d file cannot be copied to %2$s"
+msgid_plural "%1$d files cannot be copied to %2$s"
+msgstr[0] "se ha actualizado correctamente"
+msgstr[1] "se ha actualizado correctamente"
+
 #, php-format
 msgid "%1$d file could not be hashed. It is unreadable, or it changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again."
 msgid_plural "%1$d files could not be hashed. They are unreadable, or they changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again."
@@ -75,6 +81,12 @@ msgstr[1] ""
 #, php-format
 msgid "%1$d file not yet confirmed by a full hash on %2$s"
 msgid_plural "%1$d files not yet confirmed by a full hash on %2$s"
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
+msgid "%1$d file on this node could not be read, so it is not copied to %2$s"
+msgid_plural "%1$d files on this node could not be read, so they are not copied to %2$s"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -258,11 +270,23 @@ msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: FTP cannot carry the name %2$s, so the file is not copied"
+msgstr ""
+
+#, php-format
 msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
 msgstr ""
 
 #, php-format
 msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
+msgstr ""
+
+#, php-format
+msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied on %2$s in this pass: %3$s"
 msgstr ""
 
 #, php-format
@@ -299,6 +323,14 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: the source or a pending capture changed; not copying to %2$s now"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the storage account cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the transfer leaves out %2$s; a copy on %3$s stays as it is"
 msgstr ""
 
 #, php-format
@@ -1275,6 +1307,10 @@ msgstr "Evento debe ser una cadena"
 
 msgid "A parameter was sent more than once."
 msgstr ""
+
+#, fuzzy
+msgid "A part of the folder on this node could not be read"
+msgstr "No se pudo leer el archivo temporal"
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -3774,6 +3810,10 @@ msgstr ""
 
 #, php-format
 msgid "Cannot page by %s with a cursor: the column is an enum."
+msgstr ""
+
+#, php-format
+msgid "Cannot read %s, so it is not listed."
 msgstr ""
 
 #, fuzzy
@@ -6754,6 +6794,10 @@ msgstr "FOG Información de la versión"
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "No hay grupos en este servidor."
 
+#, php-format
+msgid "FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again."
+msgstr ""
+
 msgid "FOG cannot store this subject."
 msgstr ""
 
@@ -7724,6 +7768,10 @@ msgstr "habilitado"
 
 msgid "Group"
 msgstr "Grupo"
+
+#, php-format
+msgid "Group %d (not visible to you)"
+msgstr ""
 
 #, php-format
 msgid "Group %s holds the newest copy"
@@ -8770,6 +8818,10 @@ msgstr ""
 
 #, php-format
 msgid "Image %1$s: pulled over HTTPS, %2$d fetched, %3$d kept"
+msgstr ""
+
+#, php-format
+msgid "Image %d (not visible to you)"
 msgstr ""
 
 #, php-format
@@ -19400,6 +19452,9 @@ msgstr ""
 msgid "The image does not exist."
 msgstr "Método no existe"
 
+msgid "The image file on this node is a symlink, and a symlink is not copied."
+msgstr ""
+
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "No se pudo leer el archivo temporal"
@@ -20730,6 +20785,10 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The target must be a host record on this page, or the name of the FOG server. dnsmasq answers an alias only for a name it holds itself."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The target of the symlink %s cannot be read."
+msgstr "está protegido, no se permite la eliminación"
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
@@ -21997,6 +22056,10 @@ msgstr ""
 
 msgid "UTC, with a Z."
 msgstr ""
+
+#, fuzzy
+msgid "Unable to cancel task"
+msgstr "No se pudo crear la tarea"
 
 #, fuzzy
 msgid "Unable to connect to SSH"
@@ -23921,6 +23984,10 @@ msgid "could not be killed"
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
+msgid "could not be started; canceling task"
+msgstr "se ha actualizado correctamente"
+
+#, fuzzy
 msgid "curl_init failed"
 msgstr "Carga ha fallado: %s"
 
@@ -24029,10 +24096,6 @@ msgstr "Ha fallado"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "No se pudo crear la tarea"
-
-#, fuzzy
-msgid "failed to execute, image file"
 msgstr "No se pudo crear la tarea"
 
 msgid "failed to execute, port must be even and numeric"
@@ -24233,6 +24296,10 @@ msgstr "Imagen"
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "Impresora ya existe"
 
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
+
 msgid "image file found, file"
 msgstr ""
 
@@ -24340,6 +24407,9 @@ msgstr ""
 #, fuzzy
 msgid "is there one enabled"
 msgstr "La imagen no está habilitada"
+
+msgid "it is not known which files the storage account can read on this node"
+msgstr ""
 
 msgid "item"
 msgstr ""
@@ -24518,10 +24588,6 @@ msgstr "No se pudo encontrar ningún nodos que contienen esta imagen"
 
 msgid "not built yet"
 msgstr ""
-
-#, fuzzy
-msgid "not found on this node"
-msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -26252,6 +26318,10 @@ msgstr[1] "No un número"
 #~ msgstr "habilitado"
 
 #, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "se ha actualizado correctamente"
 
@@ -26288,6 +26358,10 @@ msgstr[1] "No un número"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "No se encontró Clase FOGPage para este nodo"
+
+#, fuzzy
+#~ msgid "not found on this node"
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
 
 #, fuzzy
