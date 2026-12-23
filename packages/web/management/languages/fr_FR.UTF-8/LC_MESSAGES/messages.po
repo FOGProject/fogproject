@@ -9025,6 +9025,11 @@ msgstr "L'image est invalide."
 msgid "Image is not compatible with this host"
 msgstr "L'image n'est pas compatible avec cet hôte."
 
+#, php-format
+msgid ""
+"Image is not compatible with this host: image is %1$s, host is %2$s"
+msgstr "L'image n'est pas compatible avec cet hôte : l'image est %1$s, l'hôte est %2$s"
+
 msgid "Image is not enabled"
 msgstr "L'image n'est pas activée."
 

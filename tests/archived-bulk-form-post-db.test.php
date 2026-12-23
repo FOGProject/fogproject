@@ -40,9 +40,37 @@ if ('cgi-fcgi' === PHP_SAPI) {
         public function connect(): bool
         {
             error_log('bulk-form boot-file connect');
+            // A reachable server only where a case reads the file removals.
+            return '1' === getenv('FOG_BULK_SSH');
+        }
+
+        public function exists($path): bool
+        {
+            return true;
+        }
+
+        public function unlinkFile($path): void
+        {
+            error_log('bulk-form boot-file unlink ' . basename($path));
+        }
+
+        public function __call($name, $arguments)
+        {
             return false;
         }
     });
+    // A plugin's view of a cancel: the event, with no core listener.
+    FogTestHarness::getStatic('FOGBase', 'EventManager')->register(
+        'TASK_CANCELED',
+        new class extends \FOG\Base\Event {
+            public $active = true;
+
+            public function onEvent($event, $data)
+            {
+                error_log('bulk-form TASK_CANCELED ' . (int)$data['Task']->get('id'));
+            }
+        }
+    );
     if ('1' === getenv('FOG_BULK_HIDE_IMAGE')) {
         // Core site membership scopes the hosts. Plugins can additionally
         // scope images through this event on the real authorization path.
@@ -107,7 +135,7 @@ $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, ia
     (14, 10, 1, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":2}'),
     (15, 10, 2, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1}')");
 
-$post = static function (array $fields = [], bool $hideImage = false, int $storageFault = 0, array $route = ['sub' => 'deployMulti']): array {
+$post = static function (array $fields = [], bool $hideImage = false, int $storageFault = 0, array $route = ['sub' => 'deployMulti'], bool $ssh = false): array {
     return webPageFormPost(__FILE__, ['node' => 'host', 'type' => 1] + $route, $fields, [
         'FOG_TEST_DSN' => (string)getenv('FOG_TEST_DSN'),
         'FOG_TEST_USER' => false === getenv('FOG_TEST_USER') ? 'root' : (string)getenv('FOG_TEST_USER'),
@@ -115,6 +143,7 @@ $post = static function (array $fields = [], bool $hideImage = false, int $stora
         'FOG_DIRECTORY_TEST_DB' => (string)getenv('FOG_DIRECTORY_TEST_DB'),
         'FOG_BULK_HIDE_IMAGE' => $hideImage ? '1' : '0',
         'FOG_BULK_STORAGE_FAULT' => (string)$storageFault,
+        'FOG_BULK_SSH' => $ssh ? '1' : '0',
     ]);
 };
 $archiveForm = ['hosts' => [101, 102], 'archiveGeneration' => 'archive:0', 'archiveImageID' => 10];
@@ -137,7 +166,7 @@ $holds = static function (): ?array {
     });
 };
 $denied = static function (string $name, array $result, int $status, string $reason, array $before = []) use (
-    $checks, $tasks, $sources, $archives, $originalArchives, $holds
+    $checks, $tasks, $sources, $archives, &$originalArchives, $holds
 ): void {
     $json = json_decode($result['body'], true);
     $checks->check($name . ' returns ' . $status . ' for the intended reason; got '
@@ -219,4 +248,199 @@ $checks->check('Current deploys the separate assigned images with no archive bin
         WHERE ((taskHostID = 103 AND taskImageID = 10) OR (taskHostID = 104 AND taskImageID = 11))
           AND taskTypeID = 1 AND taskArchiveGeneration IS NULL')->fetchColumn()
     && 4 === count($tasks()) && $archiveSources === $sources() && $originalArchives === $archives());
+
+$reset = static function () use ($db): void {
+    $db->exec('DELETE FROM imageDeploySources');
+    $db->exec('DELETE FROM tasks');
+};
+$detail = static function (array $result): string {
+    return $result['status'] . ' ' . substr($result['body'], 0, 240) . ' ' . substr($result['log'], -600);
+};
+$reset();
+
+// A queued inventory task is canceled by the deploy. Its event and its boot
+// file removal wait for the commit of the whole batch (#3402).
+$db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (10, 'Inventory', 'search')");
+$db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskStateChangedTime)
+    VALUES (899, 'queued inventory', 101, 1, 10, NOW()), (900, 'pre-existing deployment', 102, 1, 1, NOW())");
+$before = $tasks();
+$result = $post($archiveForm, false, 0, ['sub' => 'deployMulti'], true);
+$denied('refused batch with a queued inventory task on the first host', $result, 400, 'bulk-form-b:', $before);
+$checks->check('a refused batch sends no TASK_CANCELED; got ' . $detail($result),
+    false === strpos($result['log'], 'bulk-form TASK_CANCELED'));
+$checks->check('a refused batch removes no boot file; got ' . $detail($result),
+    false === strpos($result['log'], 'bulk-form boot-file unlink'));
+$db->exec('DELETE FROM tasks WHERE taskID = 900');
+$result = $post($archiveForm, false, 0, ['sub' => 'deployMulti'], true);
+$checks->check('an accepted batch cancels the inventory task; got ' . $detail($result),
+    201 === $result['status'] && 5 === (int)$db->query('SELECT taskStateID FROM tasks WHERE taskID = 899')->fetchColumn());
+$checks->check('an accepted batch sends TASK_CANCELED once; got ' . $detail($result),
+    1 === substr_count($result['log'], 'bulk-form TASK_CANCELED 899'));
+// The removal comes before the connection that writes the new files, so it
+// cannot delete one of them.
+$removed = strpos($result['log'], 'bulk-form boot-file unlink 01-02-00-00-00-00-01');
+$written = strrpos($result['log'], 'bulk-form boot-file connect');
+$checks->check('an accepted batch removes the boot file, before the new files are written; got ' . $detail($result),
+    false !== $removed && 2 === substr_count($result['log'], 'bulk-form boot-file connect') && $removed < $written);
+
+// The single-host form.
+$reset();
+$db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskStateChangedTime)
+    VALUES (899, 'queued inventory', 101, 1, 10, NOW())");
+$result = $post(['scheduleType' => 'instant', 'archiveImageID' => 10, 'archiveGeneration' => 'archive:0'], false, 0,
+    ['sub' => 'deploy', 'id' => 101], true);
+$removed = strpos($result['log'], 'bulk-form boot-file unlink 01-02-00-00-00-00-01');
+$written = strrpos($result['log'], 'bulk-form boot-file connect');
+$checks->check('single host: the event is sent and the boot file is removed before the new one is written; got '
+    . $detail($result),
+    201 === $result['status'] && 1 === substr_count($result['log'], 'bulk-form TASK_CANCELED 899')
+    && false !== $removed && 2 === substr_count($result['log'], 'bulk-form boot-file connect') && $removed < $written);
+$reset();
+
+// The architecture of the generation, not of the current image (#3402).
+// Generation 3 is arm64, 4 is x86_64, 5 recorded no architecture, and 2 has a
+// snapshot from before the architecture was recorded.
+$db->exec("INSERT INTO architectures (archID, archName) VALUES (1, 'x86_64'), (2, 'arm64')");
+$db->exec('UPDATE hosts SET hostArchID = 1 WHERE hostID IN (101, 102)');
+$db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings) VALUES
+    (16, 10, 3, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":2}'),
+    (17, 10, 4, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":1}'),
+    (18, 10, 5, 1, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1,\"archID\":null}')");
+$originalArchives = $archives();
+$currentArch = static function (int $arch) use ($db): void {
+    $db->exec('UPDATE images SET imageArchID = ' . $arch . ' WHERE imageID = 10');
+};
+$accepted = static function (string $name, array $result) use ($checks, $detail, $reset): void {
+    $checks->check($name . '; got ' . $detail($result), 201 === $result['status']);
+    $reset();
+};
+
+$currentArch(1);
+$denied('single host: an arm64 generation while the current image is x86_64',
+    $single(['archiveGeneration' => 'archive:3']), 400, 'not compatible');
+// A wrong acceptance above must not decide the next case.
+$reset();
+$denied('bulk: an arm64 generation while the current image is x86_64',
+    $post(['archiveGeneration' => 'archive:3'] + $archiveForm), 400, 'not compatible');
+$reset();
+$accepted('a snapshot without an architecture follows a compatible current image',
+    $single(['archiveGeneration' => 'archive:2']));
+$currentArch(2);
+$accepted('single host: an x86_64 generation while the current image is arm64',
+    $single(['archiveGeneration' => 'archive:4']));
+$accepted('bulk: an x86_64 generation while the current image is arm64',
+    $post(['archiveGeneration' => 'archive:4'] + $archiveForm));
+$accepted('a recorded unknown architecture is allowed', $single(['archiveGeneration' => 'archive:5']));
+$denied('a snapshot without an architecture follows an incompatible current image',
+    $single(['archiveGeneration' => 'archive:2']), 400, 'not compatible');
+$reset();
+$currentArch(0);
+
+// A pool that cannot be used is a refusal with its text (#3402).
+$db->exec("INSERT INTO storageNodePaths (snpID, snpNodeID, snpPath, snpFtpPath, snpEnabled)
+    VALUES (7, 1, '/pool', '/pool', 0)");
+$db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID, ionMoving) VALUES (10, 1, 7, 0)');
+$denied('single host: a disabled pool', $single(['archiveGeneration' => 'archive:0']),
+    400, 'Assigned storage path /pool is unavailable');
+$denied('bulk: a disabled pool', $post($archiveForm), 400, 'Assigned storage path /pool is unavailable');
+$db->exec('UPDATE storageNodePaths SET snpEnabled = 1');
+$db->exec('UPDATE imageOnNode SET ionMoving = 1');
+$denied('single host: a moving pool', $single(['archiveGeneration' => 'archive:0']), 400, 'is being moved');
+$denied('bulk: a moving pool', $post($archiveForm), 400, 'is being moved');
+$db->exec('DELETE FROM imageOnNode');
+$db->exec('RENAME TABLE storageNodePaths TO storageNodePathsAway');
+try {
+    $denied('single host: a database fault while the storage path is read',
+        $single(['archiveGeneration' => 'archive:0']), 500, 'storageNodePaths');
+} finally {
+    $db->exec('RENAME TABLE storageNodePathsAway TO storageNodePaths');
+}
+
+// The bulk cancel an image delete makes inside its transaction, and a cancel
+// whose plugin listener fails (#3402). In this process, with no web request.
+$bootFiles = new class {
+    public $username;
+    public $password;
+    public $host;
+    /** @var string[] */
+    private $removed = [];
+
+    /**
+     * The boot files removed since the last call.
+     *
+     * @phpstan-impure
+     *
+     * @return string[]
+     */
+    public function take(): array
+    {
+        $removed = $this->removed;
+        $this->removed = [];
+        return $removed;
+    }
+
+    public function connect(): bool
+    {
+        return true;
+    }
+
+    public function exists($path): bool
+    {
+        return true;
+    }
+
+    public function unlinkFile($path): void
+    {
+        $this->removed[] = basename($path);
+    }
+
+    public function disconnect(): void
+    {
+    }
+};
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $bootFiles);
+/** @var \FOG\Db\PDODB $link */
+$link = FogTestHarness::getStatic('FOGBase', 'DB');
+$db->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskStateChangedTime)
+    VALUES (950, 'bulk cancel', 101, 1, 10, NOW()), (951, 'listener cancel', 102, 1, 10, NOW())");
+$state = static function (int $taskID) use ($db): int {
+    return (int)$db->query('SELECT taskStateID FROM tasks WHERE taskID = ' . $taskID)->fetchColumn();
+};
+try {
+    $link->transaction(static function (): void {
+        (new \FOG\Managers\TaskManager())->cancel([950]);
+        throw new \RuntimeException('refused later');
+    });
+} catch (\RuntimeException $e) {
+}
+$removed = $bootFiles->take();
+$checks->check('a bulk cancel that rolls back removes no boot file; got ' . json_encode($removed),
+    1 === $state(950) && [] === $removed);
+$early = $link->transaction(static function () use ($bootFiles): array {
+    (new \FOG\Managers\TaskManager())->cancel([950]);
+    return $bootFiles->take();
+});
+$removed = $bootFiles->take();
+$checks->check('a bulk cancel that commits removes the boot file after the commit; got ' . json_encode([$early, $removed]),
+    5 === $state(950) && [] === $early && ['01-02-00-00-00-00-01'] === $removed);
+FogTestHarness::getStatic('FOGBase', 'EventManager')->register(
+    'TASK_CANCELED',
+    new class extends \FOG\Base\Event {
+        public $active = true;
+
+        public function onEvent($event, $data)
+        {
+            throw new \TypeError('a listener that fails');
+        }
+    }
+);
+$failure = '';
+try {
+    (new \FOG\Items\Task(951))->cancel();
+} catch (\TypeError $e) {
+    $failure = $e->getMessage();
+}
+$removed = $bootFiles->take();
+$checks->check('a failing cancel listener does not keep the boot file; got ' . json_encode($removed),
+    'a listener that fails' === $failure && 5 === $state(951) && ['01-02-00-00-00-00-02'] === $removed);
 $checks->finish();

@@ -9020,6 +9020,11 @@ msgstr "Obraz jest nieprawidłowy"
 msgid "Image is not compatible with this host"
 msgstr "Obraz nie jest zgodny z tym komputerem"
 
+#, php-format
+msgid ""
+"Image is not compatible with this host: image is %1$s, host is %2$s"
+msgstr "Obraz nie jest zgodny z tym komputerem: obraz jest %1$s, komputer jest %2$s"
+
 msgid "Image is not enabled"
 msgstr "Obraz jest wyłączony"
 

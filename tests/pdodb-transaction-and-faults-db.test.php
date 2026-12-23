@@ -276,6 +276,87 @@ $t->check('a held write that throws does not mask the original exception', $thro
 $t->check('and the held work after it still runs', $has(13));
 $t->check('throwOnQueryError is back to false after the replay', false === PDODB::$throwOnQueryError);
 
+// ------------------------------------------------------- afterCommit()
+// A side effect a ROLLBACK cannot undo waits for the COMMIT (#3402).
+
+$t->check('afterCommit() outside a transaction holds nothing', false === PDODB::afterCommit(function () {
+}));
+
+$seen = [];
+$result = $DB->transaction(function () use ($DB, $has, &$seen) {
+    $DB->query('INSERT INTO tx VALUES (20)');
+    $DB->transaction(function () use ($DB, $has, &$seen) {
+        PDODB::afterCommit(function () use ($DB, $has, &$seen) {
+            $seen['runs'] = ($seen['runs'] ?? 0) + 1;
+            $seen['committed'] = $has(20);
+            $seen['outside'] = false === PDODB::afterCommit(function () {
+            });
+            $seen['throwing'] = FogTestHarness::getStatic('PDODB', 'throwOnQueryError');
+            // Its own transaction is a real one: it rolls back on its own.
+            try {
+                $DB->transaction(function () use ($DB) {
+                    $DB->query('INSERT INTO tx VALUES (21)');
+                    throw new \RuntimeException('inner refusal');
+                });
+            } catch (\RuntimeException $e) {
+            }
+        });
+    });
+    $seen['early'] = isset($seen['committed']);
+    return 'result';
+});
+$t->check(
+    'afterCommit() work runs once, after the outer COMMIT, outside any transaction [' . json_encode($seen) . ']',
+    'result' === $result && 1 === ($seen['runs'] ?? 0) && false === $seen['early'] && true === ($seen['committed'] ?? null)
+    && true === ($seen['outside'] ?? null) && false === ($seen['throwing'] ?? null)
+);
+$t->check('and a transaction it opens rolls back on its own', !$has(21));
+
+$ran = 0;
+try {
+    $DB->transaction(function () use (&$ran) {
+        PDODB::afterCommit(function () use (&$ran) {
+            $ran++;
+        });
+        throw new \RuntimeException('refused');
+    });
+} catch (\RuntimeException $e) {
+}
+$DB->transaction(function () {
+});
+$t->check('a ROLLBACK drops the afterCommit() work, and no later COMMIT runs it', 0 === $ran);
+
+$escaped = null;
+$result = null;
+$ran = 0;
+try {
+    $result = $DB->transaction(function () use (&$ran) {
+        PDODB::afterCommit(function () {
+            throw new \RuntimeException('held effect failed');
+        });
+        PDODB::afterCommit(function () use (&$ran) {
+            $ran++;
+        });
+        return 'kept';
+    });
+} catch (\Throwable $e) {
+    $escaped = $e;
+}
+$t->check('an afterCommit() failure changes no result and stops nothing', null === $escaped && 'kept' === $result && 1 === $ran);
+$t->check('and it is logged', false !== strpos($faults(), 'held effect failed'));
+
+$DB->query('START TRANSACTION');
+FogTestHarness::setStatic('PDODB', '_txDepth', 1);
+FogTestHarness::setStatic('PDODB', '_txPriorThrow', false);
+$ran = 0;
+PDODB::afterCommit(function () use (&$ran) {
+    $ran++;
+});
+$DB->rollBackOpen();
+$DB->transaction(function () {
+});
+$t->check('rollBackOpen() drops the afterCommit() work', 0 === $ran);
+
 // rollBackOpen(): a refusal that ends the request with exit leaves the
 // transaction open, and the router rolls it back before it answers. Open
 // one the way transaction() does and stop there, as exit would.

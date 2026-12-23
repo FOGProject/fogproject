@@ -767,6 +767,53 @@ class PDODB extends DatabaseManager
     }
 
     /**
+     * Work to run once the open transaction() commits.
+     *
+     * @var callable[]
+     */
+    private static $_afterCommit = [];
+
+    /**
+     * Runs $work once the open transaction() commits, and never if it rolls
+     * back.
+     *
+     * For a side effect the ROLLBACK cannot undo, such as an event sent to a
+     * plugin or a file removed on the TFTP server (#3402). The work runs
+     * outside any transaction, so it can open its own.
+     *
+     * @param callable $work runs after the COMMIT
+     *
+     * @return bool false when no transaction is open, so the caller runs it
+     */
+    public static function afterCommit(callable $work): bool
+    {
+        if (self::$_txDepth < 1) {
+            return false;
+        }
+        self::$_afterCommit[] = $work;
+        return true;
+    }
+
+    /**
+     * Runs, once, the work afterCommit() held. A failure in one is logged,
+     * does not stop the rest, and does not change the committed result.
+     *
+     * @return void
+     */
+    private static function _runAfterCommit()
+    {
+        $held = self::$_afterCommit;
+        self::$_afterCommit = [];
+        foreach ($held as $work) {
+            try {
+                $work();
+            } catch (\Throwable $e) {
+                self::logFault('PDODB::afterCommit: ' . $e->getMessage());
+            }
+        }
+    }
+
+    /**
      * Whether this connection has an open transaction.
      *
      * Older PDO versions track beginTransaction() but cannot see a
@@ -817,7 +864,6 @@ class PDODB extends DatabaseManager
                 $this->query('COMMIT');
                 self::$_afterRollback = [];
                 self::_runAfterTransaction();
-                return $result;
             } catch (\Throwable $e) {
                 try {
                     $this->query('ROLLBACK');
@@ -828,6 +874,7 @@ class PDODB extends DatabaseManager
                 }
                 self::$_txDepth--;
                 self::$throwOnQueryError = $throwing;
+                self::$_afterCommit = [];
                 self::_runAfterRollback();
                 self::_runAfterTransaction();
                 self::$_txDepth++;
@@ -835,6 +882,10 @@ class PDODB extends DatabaseManager
             } finally {
                 self::$_txDepth--;
             }
+            // Committed, and the depth is back to 0.
+            self::$throwOnQueryError = $throwing;
+            self::_runAfterCommit();
+            return $result;
         } finally {
             self::$throwOnQueryError = $throwing;
         }
@@ -868,6 +919,7 @@ class PDODB extends DatabaseManager
         }
         self::$_txDepth = 0;
         self::$throwOnQueryError = self::$_txPriorThrow;
+        self::$_afterCommit = [];
         self::_runAfterRollback();
         self::_runAfterTransaction();
         return true;

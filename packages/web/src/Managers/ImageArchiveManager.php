@@ -84,8 +84,9 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param Image $image The image at capture or legacy deployment selection.
      *
-     * A NULL compress, format or osID is stored as JSON null. Format 0 is
-     * Partclone Gzip, so 0 is a real value and stays 0.
+     * A NULL compress, format, osID or archID is stored as JSON null. Format 0
+     * is Partclone Gzip, so 0 is a real value and stays 0. archID is the
+     * architecture a deploy of this generation is checked against (#3402).
      *
      * @return array<string, int|string|null>
      */
@@ -101,6 +102,7 @@ class ImageArchiveManager extends FOGManagerController
             'compress' => $nullable($image->get('compress')),
             'osID' => $nullable($image->get('osID')),
             'engine' => (string)$image->get('engine'),
+            'archID' => $nullable($image->get('archID')),
         ];
     }
 
