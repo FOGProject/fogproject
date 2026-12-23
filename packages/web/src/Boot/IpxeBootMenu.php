@@ -1931,11 +1931,18 @@ class IpxeBootMenu extends BootMenuBase
             // because the join looks there. Then an open one: a started one
             // is kept only for the refusal below.
             $Session = new MulticastSession($Found->id);
-            // One of another site comes last (#3535): it is kept only for
-            // the refusal.
-            $rank = ($hostID && !$Session->acceptsHost($hostID) ? 8 : 0)
+            $taken = !$hostID
+                || MulticastSession::acceptsHost((int)$Found->id, $hostID);
+            $serves = $this->_servesHost($Session);
+            // Another site's session in another storage group is not this
+            // host's to join, so the name is free for its own (#3535).
+            if (!$taken && !$serves) {
+                continue;
+            }
+            // One of another site comes last: it is kept only for the refusal.
+            $rank = ($taken ? 0 : 8)
                 + ($ownImage > 0 && (int)$Session->get('image') !== $ownImage ? 4 : 0)
-                + ($this->_servesHost($Session) ? 0 : 2)
+                + ($serves ? 0 : 2)
                 + ($Session->isJoinable() ? 0 : 1);
             if ($rank < $best) {
                 $best = $rank;
@@ -2381,7 +2388,10 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         if (self::$Host->isValid()
-            && !$session->acceptsHost((int)self::$Host->get('id'))
+            && !MulticastSession::acceptsHost(
+                (int)$session->get('id'),
+                (int)self::$Host->get('id')
+            )
         ) {
             $this->_pinRefused(
                 $row,
@@ -3342,9 +3352,14 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         // Here too, so a pending host, which takes falseTasking(), is refused
-        // like any other (#3535).
+        // like any other (#3535). A session of another storage group is not
+        // the one a registered host joins by name, so it does not refuse.
         if (self::$Host->isValid()
-            && !$MultiSess->acceptsHost((int)self::$Host->get('id'))
+            && !MulticastSession::acceptsHost(
+                (int)$MultiSess->get('id'),
+                (int)self::$Host->get('id')
+            )
+            && $this->_servesHost($MultiSess)
         ) {
             $this->_say(
                 'sessothersite',

@@ -836,11 +836,12 @@ class MulticastSession extends StubModel
     /**
      * These scenarios have no sites (#3535).
      *
-     * @param int $hostID the host
+     * @param int $sessionID the session
+     * @param int $hostID    the host
      *
      * @return bool
      */
-    public function acceptsHost($hostID)
+    public static function acceptsHost($sessionID, $hostID)
     {
         return true;
     }

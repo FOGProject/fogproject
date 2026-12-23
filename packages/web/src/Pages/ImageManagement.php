@@ -3355,7 +3355,7 @@ class ImageManagement extends FOGPage
         if (!SiteScope::sitesInUse()) {
             return null;
         }
-        $mine = MulticastSession::limitedSites();
+        $mine = MulticastSession::writerSites();
         $site = ctype_digit($posted) ? (int)$posted : 0;
         if (null === $mine) {
             if ('' === $posted || $site === SiteScope::catchAllID()) {
@@ -3365,9 +3365,10 @@ class ImageManagement extends FOGPage
                 return $site;
             }
         } else {
-            // One site needs no choice: the form shows it as text.
-            if ('' === $posted && count($mine) < 2) {
-                return $mine[0] ?? null;
+            // One site needs no choice: the form shows it as text. A user
+            // with no site, or several, is refused when none is posted.
+            if ('' === $posted || !$mine) {
+                return MulticastSession::unnamedSite();
             }
             if (in_array($site, $mine, true)) {
                 return $site;

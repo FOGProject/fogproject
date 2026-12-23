@@ -2170,8 +2170,10 @@ class Host extends FOGController
                     $MCSessions = array_filter(
                         $named,
                         function ($session) {
-                            return (new MulticastSession((int)$session->id))
-                                ->acceptsHost((int)$this->get('id'));
+                            return MulticastSession::acceptsHost(
+                                (int)$session->id,
+                                (int)$this->get('id')
+                            );
                         }
                     );
                     if ($named && !$MCSessions) {

@@ -2543,8 +2543,9 @@ class OpenAPI extends FOGBase
                 'The site of the session, null for all sites. Only a host of '
                 . 'that site, or of no site, may join. A create may name it; '
                 . 'an edit cannot change it. A user who is limited to sites '
-                . 'may name one of their own, and a create without it takes '
-                . 'their only site.'
+                . 'may name one of their own. Without it, a create takes their '
+                . 'only site, and is refused (400) when they have several or '
+                . 'none. A limited user never makes a session of all sites.'
             );
         }
         $properties += self::_listOnlyColumns($fields);

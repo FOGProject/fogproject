@@ -13675,7 +13675,7 @@ class Route extends FOGBase
         foreach (array_filter($sessions) as $session) {
             // createImagePackage() never joins one that does not take the
             // host (#3535).
-            if ((new MulticastSession((int)$session->id))->acceptsHost((int)$Host->get('id'))) {
+            if (MulticastSession::acceptsHost((int)$session->id, (int)$Host->get('id'))) {
                 self::_assertSessionInScope((int)$session->id);
             }
         }
@@ -13701,7 +13701,7 @@ class Route extends FOGBase
         $hostID = 'task' === $classname
             ? (int)$class->get('hostID')
             : (int)self::_newEntity('task', (int)$class->get('taskID'))->get('hostID');
-        if (!(new MulticastSession($sessionID))->acceptsHost($hostID)) {
+        if (!MulticastSession::acceptsHost($sessionID, $hostID)) {
             throw new \Exception(
                 _('That session belongs to another site'),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
@@ -13720,7 +13720,7 @@ class Route extends FOGBase
      */
     private static function _assertSessionSite($siteID)
     {
-        $mine = MulticastSession::limitedSites();
+        $mine = MulticastSession::writerSites();
         if ('' === $siteID || null === $mine) {
             return;
         }
@@ -13733,8 +13733,9 @@ class Route extends FOGBase
     }
     /**
      * Sets the site of a session that a create makes (#3535). A body that
-     * names none gets the only site of a user who is limited to one. The
-     * catch-all is every site, so it is stored as none.
+     * names none gets the only site of a user who is limited to one, and a
+     * user limited to several or to none is refused. The catch-all is every
+     * site, so it is stored as none.
      *
      * @param object $Session the session with the body applied
      * @param object $vars    the decoded request body
@@ -13745,9 +13746,9 @@ class Route extends FOGBase
     {
         $posted = $vars->siteID ?? '';
         if ('' === $posted) {
-            $mine = MulticastSession::limitedSites();
-            if (null !== $mine && 1 === count($mine)) {
-                $Session->set('siteID', $mine[0]);
+            $site = MulticastSession::unnamedSite();
+            if (null !== $site) {
+                $Session->set('siteID', $site);
             }
         } elseif (SiteScope::sitesInUse()
             && (int)$posted === SiteScope::catchAllID()

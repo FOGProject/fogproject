@@ -5615,13 +5615,16 @@ abstract class FOGPage extends FOGBase
             if ($token === '') {
                 continue;
             }
-            if (ctype_digit($token) && isset($idSet[$token])) {
-                $ids[] = (int)$token;
-                continue;
-            }
-            $nameKey = strtolower($token);
-            if (isset($nameToId[$nameKey])) {
-                $ids[] = $nameToId[$nameKey];
+            $id = ctype_digit($token) && isset($idSet[$token])
+                ? (int)$token
+                : ($nameToId[strtolower($token)] ?? null);
+            // The lookup applies the list limit only. An object a plugin
+            // hides from this user by OBJECT_SCOPE_CHECK counts as not found
+            // (#3536).
+            if (null !== $id
+                && Authorization::objectInScope(strtolower($class), (int)$id)
+            ) {
+                $ids[] = (int)$id;
                 continue;
             }
             $unresolved[] = $token;
@@ -7041,16 +7044,7 @@ abstract class FOGPage extends FOGBase
                                     [$raw],
                                     $fkUnresolved
                                 );
-                                // The lookup applies the list limit only. An
-                                // object a plugin hides from this user by
-                                // OBJECT_SCOPE_CHECK counts as not found
-                                // (#3536).
-                                if (count($fkIds) > 0
-                                    && Authorization::objectInScope(
-                                        strtolower($fkConfig[$field]['class']),
-                                        $fkIds[0]
-                                    )
-                                ) {
+                                if (count($fkIds) > 0) {
                                     $Item->set($field, $fkIds[0]);
                                 } else {
                                     if ('hardwareModelID' === $field) {
