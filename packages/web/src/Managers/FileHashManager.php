@@ -158,7 +158,24 @@ class FileHashManager extends FOGManagerController
         }
     }
     /**
+     * Can the database hold this path?
+     *
+     * The path columns are utf8mb3, varchar(1024). A name with other bytes, or
+     * with a character above U+FFFF, is refused with error 1366 (#3469).
+     *
+     * @param string $path The path text.
+     *
+     * @return bool
+     */
+    public static function storablePath($path): bool
+    {
+        return 1 === preg_match('/^[\x{0}-\x{FFFF}]{0,1024}$/Dsu', (string)$path);
+    }
+    /**
      * Stores the hash of one file, replacing the row of the same node and path.
+     *
+     * A path that the database cannot hold is not stored, so its file is
+     * hashed again on each pass.
      *
      * @param int    $nodeID   The storage node.
      * @param string $path     The normalized path text (not the real path).
@@ -183,6 +200,9 @@ class FileHashManager extends FOGManagerController
         $now = null
     ) {
         $now = null === $now ? self::storageNow() : (string)$now;
+        if (!self::storablePath($path)) {
+            return $now;
+        }
         // A storage node holds the row back, and reports the rows of one
         // image together (flushStores(), #2988, ADR 0062). The time it
         // returns is its own clock; the main server writes its own.

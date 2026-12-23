@@ -9108,14 +9108,22 @@ _installNodeWebCert() {
             echo " * This node keeps the certificate the master issued earlier. It"
             echo "   ${verb} $(openssl x509 -in "${PKI_web_vhost_cert}" -noout -enddate | cut -d= -f2),"
             echo "   and the master did not issue a new one."
-            echo " * Check that the master is reachable, then re-run the installer here"
-            echo "   before that date."
+            if [[ -n ${nodeCertDeclined:-} ]]; then
+                _nodeCertDeclinedHint "$nodeCertDeclined"
+            else
+                echo " * Check that the master is reachable, then re-run the installer here"
+                echo "   before that date."
+            fi
         else
             echo " * This node keeps the certificate the master issued earlier. It"
             echo "   does not name ${NET_fog_server_ip}, so a client that connects by"
             echo "   that address rejects it."
-            echo " * Make sure Storage Management lists this node at"
-            echo "   ${NET_fog_server_ip}, then re-run the installer here."
+            if [[ -n ${nodeCertDeclined:-} ]]; then
+                _nodeCertDeclinedHint "$nodeCertDeclined"
+            else
+                echo " * Make sure Storage Management lists this node at"
+                echo "   ${NET_fog_server_ip}, then re-run the installer here."
+            fi
         fi
     else
         echo "Skipped"
@@ -9123,9 +9131,35 @@ _installNodeWebCert() {
         echo "   storage nodes have always used and works exactly as before. It"
         echo "   just means the certificate is trusted only where it has been"
         echo "   installed by hand."
-        echo " * Update the master to this version and re-run the installer here"
-        echo "   to have it issued from the FOG Web CA instead."
+        if [[ -n ${nodeCertDeclined:-} ]]; then
+            _nodeCertDeclinedHint "$nodeCertDeclined"
+        else
+            echo " * Update the master to this version and re-run the installer here"
+            echo "   to have it issued from the FOG Web CA instead."
+        fi
     fi
+}
+# What to do when the master declined this node's certificate (#3481).
+#
+# $1 is the reason the master gave, which _requestNodeCert has printed. The one
+# that needs more is a name outside the Web CA (NodeCertIssuer::issue). The
+# names a CA permits are fixed when it is made, so the web UI cannot add one:
+# the node gets a name the CA permits, or the master gets a new Web CA.
+_nodeCertDeclinedHint() {
+    local names="${1#*does not permit the name(s) }"
+    if [[ $names == "$1" ]]; then
+        echo " * Correct what the master reported above, then re-run the installer"
+        echo "   here."
+        return 0
+    fi
+    echo " * The master's FOG Web CA does not permit ${names%%. It permits*}."
+    echo "   Give this node a name that the CA permits: on the master, open"
+    echo "   Storage Management, select this node and change its Storage Node"
+    echo "   Name. A PTR record with such a name works too. Then re-run the"
+    echo "   installer here."
+    echo " * To permit the refused name instead, the master needs a new Web CA."
+    echo "   On the master, remove its Web CA folder (/etc/fog/pki/web by"
+    echo "   default) and re-run the installer with --internal-domain <domain>."
 }
 # Add one public key line to ${SVC_user}'s authorized_keys.
 #
