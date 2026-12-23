@@ -254,15 +254,14 @@
   // Initialize plugins and (re)bind save handlers for the freshly rendered
   // body. Safe to call again after a fragment reload.
   function initSettings() {
-    $('#settings-content .jscolor').each(function() {
-      // Each picker starts from its own value. It read FOG_COMPANY_COLOR for
-      // every picker, which would paint FOG_SERVER_COLOR with it (#3044).
-      // An empty one stays empty: a value of '' would show (and then save)
-      // FFFFFF, and an empty FOG_SERVER_COLOR means "no color".
-      var color = $(this).val();
-      new jscolor(this, color ? {'value': color} : {'required': false});
+    $('#settings-content .fog-jscolor').each(function() {
+      // Each picker reads its own field (#3044). An empty color stays empty
+      // (#3544): an empty FOG_SERVER_COLOR means "no color".
+      new jscolor(this, {'required': false});
     });
     $('#settings-content .slider').slider();
+    // A slider draws its own handle, which a disabled fieldset does not stop.
+    $('#settings-content fieldset[disabled] input.slider').slider('disable');
     $('#settings-content [data-bs-toggle="tooltip"]').tooltip();
     $('#settings-content :password').each(function() {
       if (!$(this).prev().hasClass('input-group-text')) {

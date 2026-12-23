@@ -84,6 +84,10 @@ $db->responder = function ($sql, $params) use (&$seen) {
             'imageFound' => 5, 'mac' => MAC,
         ]];
     }
+    // TaskManager::lockLive(): the task is still active (#3436).
+    if (0 === strpos($sql, 'SELECT `taskID`, `taskHostID` FROM `tasks`')) {
+        return [['taskID' => 7, 'taskHostID' => null]];
+    }
     if (0 === strpos($sql, 'SELECT `tasks`.`taskID` AS `taskID`, '
         . '`tasks`.`taskStateID` AS `stateID`')
     ) {

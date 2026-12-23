@@ -31,6 +31,7 @@ use FOG\Auth\SiteScope;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\HostNetworkNeighbor;
+use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\Site;
 use FOG\Items\Task;
@@ -40,6 +41,7 @@ use FOG\Managers\SiteManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\FirmwareApproval;
 
 trait FOGPageRender
 {
@@ -262,7 +264,8 @@ trait FOGPageRender
      * appears.
      *
      * ACCESS CONTROL: the button and modal are suppressed unless the acting user
-     * holds the target node's create permission. This is presentation only and
+     * holds the target node's create permission, and may edit the page that
+     * holds the tab. This is presentation only and
      * grants nothing -- the create still POSTs to the real endpoint, which is
      * gated by Authorization::requirePagePermission() exactly as before. It is
      * here so a user who cannot create groups is not shown a form that would
@@ -295,7 +298,15 @@ trait FOGPageRender
         $ownerId,
         $noun = ''
     ) {
-        if (!Authorization::can($createNode . '.create')) {
+        // Associating the new item posts to the edit of the page that holds
+        // the tab, so that post must be accepted too.
+        global $node;
+        if (self::$_editLocked
+            || !Authorization::can($createNode . '.create')
+            || !Authorization::can(
+                Authorization::resolvePagePermission($node, 'edit', true)
+            )
+        ) {
             return '';
         }
         $label = _('Create New') . ' '
@@ -750,11 +761,36 @@ trait FOGPageRender
     }
 
     /**
+     * The `locked` column of a list of sites on a site grants tab: true for a
+     * site that assocPostInverse() refuses. $.registerSiteGrantTab reads it.
+     *
+     * @return array
+     */
+    protected static function siteLockColumn()
+    {
+        $manageable = [];
+        return [
+            'db' => 'siteID',
+            'dt' => 'locked',
+            'removeFromQuery' => true,
+            'prime' => function ($rows) use (&$manageable) {
+                $manageable = Site::manageable(array_column((array)$rows, 'siteID'));
+            },
+            'formatter' => function ($siteID) use (&$manageable) {
+                return !in_array((int)$siteID, $manageable, true);
+            }
+        ];
+    }
+
+    /**
      * Counts the items the object holds through one of its loaders.
      *
      * The one expression behind both an info-card association note and the
      * recordsAssociated an association tab sends after a change, so the card
      * and the tab cannot disagree about the number.
+     *
+     * The loader reads every item, because a save needs them all. The tab
+     * lists only the ones the user may see, so only those count (#3414).
      *
      * @param string $field the object field that loads the items, e.g. 'hosts'
      *
@@ -762,7 +798,16 @@ trait FOGPageRender
      */
     protected function assocCount($field)
     {
-        return count((array)$this->obj->get($field));
+        $scope = Authorization::scopedObjectIDs(rtrim($field, 's'));
+        if (null === $scope) {
+            return count((array)$this->obj->get($field));
+        }
+        return count(
+            array_intersect(
+                array_map('intval', (array)$this->obj->get($field)),
+                array_map('intval', $scope)
+            )
+        );
     }
 
     /**
@@ -1524,7 +1569,7 @@ trait FOGPageRender
         $accordionId,
         $basicHook = '',
         $advancedHook = '',
-        callable $powerAnchor = null
+        ?callable $powerAnchor = null
     ) {
         $items = Route::getList(
             'tasktype',
@@ -1799,7 +1844,8 @@ trait FOGPageRender
         // Update firmware first (#2457, phase 4): a unicast Deploy only, for
         // a user who may also start a Firmware Update task. Not offered for
         // multicast. The scheduling radios disable it: a scheduled task has
-        // no place to store it.
+        // no place to store it. With the setting on before (#3147), every
+        // deploy does it, and the box asks to wait for the firmware window.
         if (TaskType::DEPLOY == $type
             && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
         ) {
@@ -1809,7 +1855,9 @@ trait FOGPageRender
                     self::makeLabel(
                         $labelClass,
                         'firmwarefirst',
-                        _('Update firmware first')
+                        FirmwareApproval::beforeEveryDeploy()
+                            ? _('Wait for the firmware update window')
+                            : _('Update firmware first')
                     ) => self::makeInput(
                         '',
                         'firmwarefirst',
@@ -2358,6 +2406,8 @@ trait FOGPageRender
      *   - real sites exist -- blank. Which site a new object belongs to is
      *     the admin's call at that point, and preselecting the catch-all
      *     would quietly grant every new account sight of everything.
+     *   - a user who is limited to sites -- only the sites the post accepts
+     *     are offered, and their only site is selected (#3414).
      *
      * Returns [] when there are no sites and no catch-all, which is the
      * pre-schema-333 window: rendering a select box out of a table that
@@ -2372,16 +2422,36 @@ trait FOGPageRender
         if (SiteScope::catchAllID() < 1 && !SiteScope::sitesInUse()) {
             return [];
         }
+        // A user who is in no site has nothing to choose (#3414).
+        $note = Site::unsitedNote();
+        if ('' !== $note) {
+            return [
+                self::makeLabel($labelClass, 'site', _('Site')) =>
+                    '<p class="form-control-plaintext" id="site">' . \Initiator::e($note) . '</p>'
+            ];
+        }
+        $mine = MulticastSession::limitedSites();
+        $only = Site::onlySite();
         $siteID = (
             (int)filter_input(INPUT_POST, 'site') ?:
-            (SiteScope::sitesInUse() ? 0 : SiteScope::catchAllID())
+            (SiteScope::sitesInUse() ? $only : SiteScope::catchAllID())
         );
         return [
             self::makeLabel(
                 $labelClass,
                 'site',
                 _('Site')
-            ) => (new SiteManager())->buildSelectBox($siteID, 'site')
+            ) => (new SiteManager())->buildSelectBox(
+                $siteID,
+                'site',
+                'name',
+                // An empty filter means every site, so 0 stands for none.
+                null === $mine ? '' : (Site::manageable($mine) ?: [0]),
+                false,
+                'id',
+                '',
+                count((array)$mine) > 1 ? ' required' : ''
+            )
         ];
     }
     /**
@@ -2414,6 +2484,13 @@ trait FOGPageRender
             (int)reset($current)
         );
 
+        // siteTabPost() refuses every choice when it refuses one of the sites
+        // the object is in now.
+        $mayChange = Site::mayChangeSitesOf($current);
+        // Only the sites that the post accepts. buildSelectBox() adds the
+        // selected one. An empty filter means every site, so 0 stands for none.
+        $offered = Site::manageable((array)Route::getIds('site')) ?: [0];
+
         // The select writes the site membership, not a column of this object,
         // so it opts out (#2748).
         $fields = [
@@ -2425,28 +2502,32 @@ trait FOGPageRender
                 $siteID,
                 'site',
                 'name',
-                '',
+                $offered,
                 false,
                 'id',
                 '',
-                self::fogNoField()
+                self::fogNoField() . ($mayChange ? '' : ' disabled')
             )
         ];
 
         $buttons = self::makeButton(
             'site-send',
             _('Update'),
-            'btn btn-primary float-end'
+            'btn btn-primary float-end' . ($mayChange ? '' : ' d-none')
         );
         // Create-and-associate, same button and modal the grid tabs get.
         // Added before the *_FIELDS event so a listener still sees it, and
         // right after Update so Update stays the rightmost (primary) one.
-        $createModal = self::renderAssocCreate(
-            $node . '-site',
-            'site',
-            $buttons,
-            $objectID
-        );
+        // Only an unrestricted user may put the object in a site made here:
+        // nobody else belongs to it yet.
+        $createModal = Authorization::isUnrestricted()
+            ? self::renderAssocCreate(
+                $node . '-site',
+                'site',
+                $buttons,
+                $objectID
+            )
+            : '';
 
         self::$HookManager->processEvent(
             strtoupper($node) . '_SITE_FIELDS',

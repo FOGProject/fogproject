@@ -180,6 +180,30 @@ class TaskManagement extends FOGPage
         return array_map('intval', TaskState::getQueuedStates());
     }
     /**
+     * May the user act on a multicast session? The Boot PIN, Start Now and
+     * shutdown posts check the task right and the Multi-Cast task type.
+     *
+     * @return bool
+     */
+    private static function _mayTaskMulticast()
+    {
+        return Authorization::can('task.task')
+            && Authorization::canTaskType(TaskType::MULTICAST);
+    }
+    /**
+     * May the user act on a task of at least one of these types? For a
+     * control whose post checks the type of the tasks the user selects.
+     *
+     * @param array $types The task type ids.
+     *
+     * @return bool
+     */
+    private static function _mayTaskAny(array $types)
+    {
+        return Authorization::can('task.task')
+            && count(array_filter($types, [Authorization::class, 'canTaskType'])) > 0;
+    }
+    /**
      * Renders the single tabbed task page.
      *
      * @param string $initialTab The tab pane id to pre-select client side.
@@ -274,13 +298,21 @@ class TaskManagement extends FOGPage
             '',
             'success'
         );
-        if (Authorization::can('task.task')) {
+        if (self::_mayTaskMulticast()) {
             echo $this->_bootPinModal();
+        }
+        if (Authorization::can('task.task')) {
             // What the Force start selected button needs from the server:
             // which types and states it applies to, and its translated
             // text, so the JS carries no English and no ids.
             echo '<input type="hidden" id="force-start-config"'
-                . ' data-types="' . implode(',', self::FORCEABLE_TYPES) . '"'
+                . ' data-types="' . implode(
+                    ',',
+                    array_filter(
+                        self::FORCEABLE_TYPES,
+                        [Authorization::class, 'canTaskType']
+                    )
+                ) . '"'
                 . ' data-states="' . implode(
                     ',',
                     self::_forceableStates()
@@ -311,12 +343,15 @@ class TaskManagement extends FOGPage
             . '../management/index.php?node=task&sub='
             . $sub
             . '" ';
-        $buttons = self::makeButton(
-            'cancel-selected-' . $suffix,
-            _('Cancel Selected'),
-            'btn btn-danger cancel-selected float-start',
-            $props
-        );
+        $buttons = '';
+        if (self::mayPost('task', $sub)) {
+            $buttons .= self::makeButton(
+                'cancel-selected-' . $suffix,
+                _('Cancel Selected'),
+                'btn btn-danger cancel-selected float-start',
+                $props
+            );
+        }
         // One self-relabeling toggle, not a pause/resume pair -- pausing the
         // auto-refresh destroys nothing so it never belonged on the left with
         // Cancel Selected, and only ever one of the two was pressable. It is
@@ -325,20 +360,28 @@ class TaskManagement extends FOGPage
             'reload-toggle-' . $suffix,
             'btn btn-primary float-end'
         );
-        // Shutdown after deploy for the selected unicast tasks (#2286). Two
-        // supporting buttons, so both are secondary: the reload toggle
-        // stays the one primary. In this block container the first float-end
-        // button lands rightmost, so they follow the toggle.
-        if ('active' === $sub && Authorization::can('task.task')) {
-            // Force start (restored from 1.5) for the selected tasks that
-            // wait for a slot. Another supporting button, so secondary. The
-            // JS keeps it off until a selected task can be forced.
+        // Force start (restored from 1.5) for the selected tasks that wait
+        // for a slot. A supporting button, so secondary. The JS keeps it off
+        // until a selected task can be forced. forcestartPost() checks the
+        // type of each task, so one type it takes is enough to show it.
+        if ('active' === $sub && self::_mayTaskAny(self::FORCEABLE_TYPES)) {
             $buttons .= self::makeButton(
                 'force-start-selected-' . $suffix,
                 _('Force start selected'),
                 'btn btn-secondary force-start-selected float-end',
                 ' type="button" disabled="disabled"'
             );
+        }
+        // Shutdown after deploy for the selected unicast tasks (#2286). Two
+        // supporting buttons, so both are secondary: the reload toggle
+        // stays the one primary. In this block container the first float-end
+        // button lands rightmost, so they follow the toggle. The types are the
+        // ones TaskManager::setShutdown() changes.
+        if ('active' === $sub
+            && self::_mayTaskAny(
+                array_merge(TaskType::DEPLOYTASKS, TaskType::CAPTURETASKS)
+            )
+        ) {
             $shutdownProps = ' method="post" action="'
                 . '../management/index.php?node=task&sub=taskshutdown" ';
             $buttons .= self::makeButton(
@@ -356,8 +399,8 @@ class TaskManagement extends FOGPage
         }
         // Request PIN (#2213) for the one selected multicast session. A PIN
         // is a multicast join without a password, so the button, like its
-        // modal, exists only for a user who may task.
-        if ('activemulticast' === $sub && Authorization::can('task.task')) {
+        // modal, exists only for a user who may start one.
+        if ('activemulticast' === $sub && self::_mayTaskMulticast()) {
             $buttons .= self::makeButton(
                 'request-pin-' . $suffix,
                 _('Request PIN'),
@@ -509,7 +552,8 @@ class TaskManagement extends FOGPage
             self::requestParam('sessionid', 0),
             FILTER_VALIDATE_INT
         );
-        $sessions = $id > 0
+        // A session the user may not use reads as a missing one (#3414).
+        $sessions = BootPin::mayUseSession($id)
             ? (array)Route::getList('multicastsession', ['id' => $id])
             : [];
         $session = reset($sessions);
@@ -640,10 +684,10 @@ class TaskManagement extends FOGPage
             ],
             [
                 _('Shutdown after deploy'),
-                // A user who may task sees a Yes/No switch (#2286). It
+                // A user who may change it sees a Yes/No switch (#2286). It
                 // posts like the buttons above: method and action are on
                 // the control. Others see the value.
-                $canTask
+                self::_mayTaskMulticast()
                     ? '<div class="form-check form-switch">'
                     . '<input type="checkbox" class="form-check-input" '
                     . 'role="switch" id="multicast-session-shutdown-switch" '
@@ -710,28 +754,34 @@ class TaskManagement extends FOGPage
             // destroy, so it is success, and the one right-side button. The
             // footer is a block container, so float-end places it. Enabled
             // only while the session still waits for hosts.
-            echo self::makeButton(
-                'multicast-session-startnow',
-                _('Start Now'),
-                'btn btn-success float-end',
-                'type="button" method="post" action="'
-                . '../management/index.php?node=task&amp;sub=startnow"'
-                . ($info['waiting'] ? '' : ' disabled')
-            );
+            if (self::_mayTaskMulticast()) {
+                echo self::makeButton(
+                    'multicast-session-startnow',
+                    _('Start Now'),
+                    'btn btn-success float-end',
+                    'type="button" method="post" action="'
+                    . '../management/index.php?node=task&amp;sub=startnow"'
+                    . ($info['waiting'] ? '' : ' disabled')
+                );
+            }
             // Retry incomplete hosts (#2259) is a genuinely different
             // operation from Start Now, and neither is the card's primary
             // commit, so it is warning beside Start Now's success rather than
             // a second blue. Emitted after Start Now: the footer is a block
             // container, so the first float-end lands rightmost and this one
             // sits to its left. Enabled only while a host can be retried.
-            echo self::makeButton(
-                'multicast-session-retry',
-                _('Retry incomplete hosts'),
-                'btn btn-warning float-end',
-                'type="button" method="post" action="'
-                . '../management/index.php?node=task&amp;sub=retryhosts"'
-                . ($data['retryable'] > 0 ? '' : ' disabled')
-            );
+            // One host makes a Deploy task and more make a Multi-Cast session,
+            // so either type is enough to show it.
+            if (self::_mayTaskAny([TaskType::MULTICAST, TaskType::DEPLOY])) {
+                echo self::makeButton(
+                    'multicast-session-retry',
+                    _('Retry incomplete hosts'),
+                    'btn btn-warning float-end',
+                    'type="button" method="post" action="'
+                    . '../management/index.php?node=task&amp;sub=retryhosts"'
+                    . ($data['retryable'] > 0 ? '' : ' disabled')
+                );
+            }
             echo '</div>';
         }
         echo '</div>';
@@ -1331,6 +1381,8 @@ class TaskManagement extends FOGPage
                     'shutdown' => FILTER_VALIDATE_INT
                 ]
             );
+            // One task of another site refuses the whole batch (#3414).
+            Route::assertRowsVisible('task', (array)($post['tasks'] ?? []));
             $changed = (new TaskManager())->setShutdown(
                 (array)($post['tasks'] ?? []),
                 1 === (int)($post['shutdown'] ?? 0)
@@ -1501,13 +1553,15 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
+            $serverFault = false;
+            $error = self::taskFailureText($e, $serverFault);
             $code = (int)$e->getCode();
             if ($code < 400 || $code > 599) {
-                $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+                $code = self::failureCode($e, $serverFault);
             }
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Retry Failed')
                 ]
             );
@@ -1677,6 +1731,21 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+        // The types this user may run again. The post takes host.task and
+        // the type of the row, so the button is on only for these.
+        echo '<input type="hidden" id="recent-run-config" data-types="'
+            . (
+                Authorization::can('host.task')
+                ? implode(
+                    ',',
+                    array_filter(
+                        array_keys(Authorization::taskTypeNames()),
+                        [Authorization::class, 'canTaskType']
+                    )
+                )
+                : ''
+            )
+            . '"/>';
         // Run this task again (R2: no button in a row). The old per-row link
         // opened ?node=host&sub=deploy, which resolves to host.task, so the
         // button shows for the same permission and nothing else. The JS keeps
@@ -1815,6 +1884,10 @@ class TaskManagement extends FOGPage
      * `reportType` resolves the stored type name back to its icon;
      * taskTypes.ttName is UNIQUE, so it matches at most one row.
      *
+     * The caller sees the rows of their sites, by the same rule as the task
+     * log list on the Activity page. It judges the stored host, not
+     * `logHostID` of this table, which is empty for a deleted host.
+     *
      * Its own method so tests/tasklog-report-retention.test.php can run the
      * real statement rather than a copy of it that drifts.
      *
@@ -1822,6 +1895,11 @@ class TaskManagement extends FOGPage
      */
     private static function _logQueryFrom()
     {
+        $visible = Route::visibleWhere('tasklog');
+        // The result is a sprintf() template.
+        $visible = null === $visible
+            ? ''
+            : ' WHERE ' . str_replace('%', '%%', $visible);
         return "FROM (
             SELECT `taskLog`.`id` AS `id`,
                 `taskLog`.`createTime` AS `logTime`,
@@ -1858,7 +1936,7 @@ class TaskManagement extends FOGPage
             ON `hosts`.`hostID` = COALESCE(
                 `taskLog`.`logHostID`,
                 `tasks`.`taskHostID`
-            )
+            )$visible
         ) AS `%s`";
     }
     /**
@@ -1967,7 +2045,9 @@ class TaskManagement extends FOGPage
 
         $where = "`taskStates`.`tsName` IN ('"
             . implode("','", $activestates)
-            . "')";
+            . "')" . Route::visibleSql('task');
+        // The total is a sprintf() template.
+        $total = str_replace('%', '%%', $where);
 
         $tasksSqlStr = "SELECT `%s`
             FROM `%s`
@@ -2015,7 +2095,7 @@ class TaskManagement extends FOGPage
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
             ON `tasks`.`taskCreateBy` = `users`.`uName`
-            WHERE $where";
+            WHERE $total";
         $columns = $this->_taskJoinColumns();
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
             FOGManagerController::complex(
@@ -2097,6 +2177,9 @@ class TaskManagement extends FOGPage
                 . ")";
         }
         // Anything else ('all' included) adds no type clause.
+        $where .= Route::visibleSql('task');
+        // The total is a sprintf() template.
+        $total = str_replace('%', '%%', $where);
 
         $tasksSqlStr = "SELECT `%s`
             FROM `%s`
@@ -2144,7 +2227,7 @@ class TaskManagement extends FOGPage
             ON `tasks`.`taskNFSMemberID` = `nfsGroupMembers`.`ngmID`
             LEFT OUTER JOIN `users`
             ON `tasks`.`taskCreateBy` = `users`.`uName`
-            WHERE $where";
+            WHERE $total";
         $columns = $this->_taskJoinColumns();
         $columns[] = [
             'db' => 'taskStateChangedTime',
@@ -2326,30 +2409,25 @@ class TaskManagement extends FOGPage
         $queuedProgress[] = self::getProgressState();
         echo json_encode(
             [
-                'active' => Route::getCount(
+                'active' => Route::getVisibleCount(
                     'task',
-                    ['stateID' => $activeStates],
-                    true
+                    ['stateID' => $activeStates]
                 ),
-                'multicast' => Route::getCount(
+                'multicast' => Route::getVisibleCount(
                     'multicastsession',
-                    ['stateID' => $activeStates],
-                    true
+                    ['stateID' => $activeStates]
                 ),
-                'snapins' => Route::getCount(
+                'snapins' => Route::getVisibleCount(
                     'snapintask',
-                    ['stateID' => $queuedProgress],
-                    true
+                    ['stateID' => $queuedProgress]
                 ),
-                'scheduled' => Route::getCount(
+                'scheduled' => Route::getVisibleCount(
                     'scheduledtask',
-                    ['isActive' => 1],
-                    true
+                    ['isActive' => 1]
                 ),
-                'deletions' => Route::getCount(
+                'deletions' => Route::getVisibleCount(
                     'filedeletequeue',
-                    ['stateID' => $queuedProgress],
-                    true
+                    ['stateID' => $queuedProgress]
                 )
             ]
         );
@@ -2375,7 +2453,10 @@ class TaskManagement extends FOGPage
 
         $where = "`taskStates`.`tsName` IN ('"
             . implode("','", $activestates)
-            . "') AND `taskTypes`.`ttName` = 'Multi-Cast'";
+            . "') AND `taskTypes`.`ttName` = 'Multi-Cast'"
+            . Route::visibleSql('multicastsession');
+        // The total is a sprintf() template.
+        $total = str_replace('%', '%%', $where);
 
         $tasksSqlStr = "SELECT `%s`
             FROM `%s`
@@ -2396,7 +2477,7 @@ class TaskManagement extends FOGPage
             CROSS JOIN `taskTypes`
             LEFT OUTER JOIN `taskStates`
             ON `multicastSessions`.`msState` = `taskStates`.`tsID`
-            WHERE $where";
+            WHERE $total";
         foreach ((new MulticastSessionManager())
             ->getColumns() as $common => &$real
         ) {
@@ -2600,7 +2681,10 @@ class TaskManagement extends FOGPage
                 )
             );
         }
-        $sessions = Route::getList('multicastsession', ['id' => $id]);
+        // A session the user may not use reads as a missing one (#3414).
+        $sessions = BootPin::mayUseSession($id)
+            ? (array)Route::getList('multicastsession', ['id' => $id])
+            : [];
         $session = reset($sessions);
         if (!$session) {
             $this->jsonSend(
@@ -2728,11 +2812,17 @@ class TaskManagement extends FOGPage
             }
         }
         $failReports = self::_failureReports($failedTaskIDs);
+        // A host that updates its firmware first is in progress, but the
+        // session still waits for it (#3147). Count and show it that way.
+        $updating = array_flip(MulticastSession::updatingTaskIDs($taskIDs));
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
         foreach ($tasks as $task) {
-            $stateID = (int)$task->stateID;
+            $isUpdating = isset($updating[(int)$task->id]);
+            $stateID = $isUpdating
+                ? (int)TaskState::getCheckedInState()
+                : (int)$task->stateID;
             $taskStateIDs[] = $stateID;
             $progressRows[] = [
                 'stateID' => $stateID,
@@ -2745,8 +2835,12 @@ class TaskManagement extends FOGPage
                 'hostid' => $hostID,
                 // A task with no host row shows the MAC it booted with.
                 'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
-                'state' => (string)($states[$stateID]->name ?? ''),
-                'stateicon' => (string)($states[$stateID]->icon ?? ''),
+                'state' => $isUpdating
+                    ? _('Updating firmware')
+                    : (string)($states[$stateID]->name ?? ''),
+                'stateicon' => $isUpdating
+                    ? 'microchip'
+                    : (string)($states[$stateID]->icon ?? ''),
                 // The state cell links to the failure report when true.
                 'failed' => $stateID === $failedState,
                 'failTime' => $failReports[(int)$task->id]['failTime'] ?? '',
@@ -3030,7 +3124,10 @@ class TaskManagement extends FOGPage
             array_map('intval', (array)$states)
         );
 
-        $where = "`snapinTasks`.`stState` IN ($stateList)";
+        $where = "`snapinTasks`.`stState` IN ($stateList)"
+            . Route::visibleSql('snapintask');
+        // The total is a sprintf() template.
+        $total = str_replace('%', '%%', $where);
 
         // Join snapins/hosts so the snapin and host NAMES are real, sortable
         // columns (the generic snapintask listing only exposes their IDs, so
@@ -3056,7 +3153,7 @@ class TaskManagement extends FOGPage
         $snapinTotalStr = "SELECT COUNT(`%s`)
             FROM `%s`
             $joins
-            WHERE $where";
+            WHERE $total";
         $columns = [
             ['db' => 'stID', 'dt' => 'id'],
             [

@@ -428,7 +428,7 @@ $failed = [
         ]),
         'The folder /images/drivers/win10 cannot be listed.',
     ],
-    // _listName() drops a leading space, so ` x` and `x` are one key.
+    // _probeList() drops a leading space, so ` x` and `x` are one key.
     'two names that differ by a leading space' => [
         array_merge($good, [
             '/images/drivers/win10' => [['x', 'd', 4096], [' x', 'd', 4096]],
@@ -620,7 +620,7 @@ foreach ([
         return '/usr/bin/setpriv --reuid=4242 --regid=4343 --init-groups -- lftp'
             . "\n" . 'open -u "u,p" -p 21 "10.0.0.' . $n . '"' . "\n"
             . 'set xfer:log 1; set xfer:log-file "' . $log . '";'
-            . 'set ftp:list-options -a;set net:max-retries 10;'
+            . 'set ftp:list-options -a;set ftp:use-utf8 no;set net:max-retries 10;'
             . 'set net:timeout 30; mirror -c --parallel=20 -R '
             . '--ignore-time -vvv --exclude ".srvprivate" '
             . '--no-symlinks --exclude-glob "*.key" '

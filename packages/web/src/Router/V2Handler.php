@@ -73,7 +73,7 @@ final class V2Handler extends FOGBase
     /** @return array Task start fields applicable to this target. */
     public static function taskFields(string $class): array
     {
-        return array_diff_key(self::TASK_FIELDS, array_flip('group' === $class ? ['generation'] : self::GROUP_TASK));
+        return 'group' === $class ? self::TASK_FIELDS : array_diff_key(self::TASK_FIELDS, array_flip(self::GROUP_TASK));
     }
     /**
      * The fields of a task start that name an object: table and id column.
@@ -100,6 +100,9 @@ final class V2Handler extends FOGBase
             self::_refuseBody();
         }
         $class = $route['class'];
+        if ('delete' === $route['op'] && !V2Routes::hasTag($class)) {
+            self::_refuseMatch();
+        }
         switch ($route['op']) {
             case 'openapi':
                 return [HTTPResponseCodes::HTTP_SUCCESS, V2OpenAPI::document(), []];
@@ -148,6 +151,27 @@ final class V2Handler extends FOGBase
         }
 
         return V2Service::action($route['op'], self::_load($class, $id));
+    }
+    /**
+     * Refuses an If-Match on an object that v2 gives no tag of.
+     *
+     * No caller can have the tag, so there is no condition to check. A delete
+     * that ignored the header would look as if it was checked, and a 412
+     * would ask for a read that does not exist.
+     *
+     * @throws RouteProblem 422.
+     *
+     * @return void
+     */
+    private static function _refuseMatch()
+    {
+        if (null !== RouteRequest::requestHeader('HTTP_IF_MATCH')) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                'request.if_match_refused',
+                _('No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it.')
+            );
+        }
     }
     /**
      * Refuses the body of an operation that takes none: 400 when it is not an
@@ -230,15 +254,17 @@ final class V2Handler extends FOGBase
      * @param string $class  The lowercased class.
      * @param object $entity The object as it was read.
      * @param int    $id     The id.
+     * @param bool   $write  False for a GET, which also shows a row of the
+     *                       acting person.
      *
      * @return void
      */
-    private static function _assertVisible($class, $entity, $id)
+    private static function _assertVisible($class, $entity, $id, $write = true)
     {
         // V2Scope alone holds the rule of a service class.
         if (!isset(V2Routes::SERVICES[$class])) {
             // A row on another site's host or group reads as missing (#2719).
-            RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+            RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class), $write);
         }
         V2Scope::assertVisible($class, $id);
     }
@@ -329,7 +355,7 @@ final class V2Handler extends FOGBase
         if (!Route::getCount($class, ['id' => $id])) {
             throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
         }
-        self::_assertVisible($class, $entity, $id);
+        self::_assertVisible($class, $entity, $id, false);
         RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
@@ -423,6 +449,17 @@ final class V2Handler extends FOGBase
         $before = self::_load($class, $id);
         $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
+        // body() drops an unchanged value. A flag that the setting
+        // FOG_FIRMWARE_WITH_DEPLOY added reads as true, but a true from a
+        // PATCH is a person's request for it (#3147). A PUT sends every field
+        // back, so there it says nothing.
+        if (!$replace
+            && 'task' === $class
+            && true === ($given->firmwareFirst ?? null)
+            && 1 === (int)$before->get('firmwareBySetting')
+        ) {
+            $body->firmwareFirst = 1;
+        }
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
         // the lock (the web interface) can have changed another field since

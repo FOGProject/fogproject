@@ -32,6 +32,8 @@ require_once dirname(__DIR__, 2) . '/packages/web/src/Managers/ImageVerification
 // A task here has no node with serveHttps set, so no query or write runs. It
 // extends the stub FOGBase, so it loads after stub-buckets.php too.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ContentToken.php';
+// The manifest ContentToken names, for a scenario with a node that can serve.
+require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ContentEndpoint.php';
 // And ReportToken::forTask() (#2549). With report=1 its UPDATE goes to the
 // harness database, whose query() answers, so the token is minted.
 require_once dirname(__DIR__, 2) . '/packages/web/src/Net/ReportToken.php';
@@ -146,6 +148,7 @@ FOGBase::$settings = array_merge(
         'FOG_DISKSELECT_CONSOLE' => '0',
         'FOG_EFI_BOOT_EXIT_TYPE' => 'refind_efi',
         'FOG_IMAGE_LIST_MENU' => '0',
+        'FOG_PXE_ARCHIVE_DEPLOY' => '0',
         // The deploy policy (#2429): a scenario that lists `verifiedNodes`
         // is in Require Verified, any other is Off.
         'IMAGEVERIFYDEPLOYPOLICY' => isset($scenario['verifiedNodes'])
@@ -320,12 +323,13 @@ $sessionFixtures = array_merge(
 );
 foreach ($sessionFixtures as $js) {
     Route::$rows['multicastsession'][] = (object)[
-        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => 2,
+        'id' => $js['id'], 'name' => $js['name'], 'sessclients' => $js['sessclients'] ?? 2,
         'stateID' => 1,
     ];
     Route::$rows['multicastsessionassociation'][] = (object)[
         'id' => 90 + $js['id'], 'msID' => $js['id'], 'name' => $js['name'],
         'image' => $js['image'],
+        'archiveGeneration' => $js['archiveGeneration'] ?? null,
         'imageRow' => ['id' => $js['image'], 'name' => 'img', 'path' => 'img'],
     ];
 }
@@ -811,6 +815,7 @@ register_shutdown_function(
                     "namespace FOG\\HostinfoParity;\n"
                     . "use FOG\\Base\\FOGBase as FOGCore;\n"
                     . "use FOG\\Boot\\BootMenuBase;\n"
+                    . "use FOG\\Boot\\WinpeConfig;\n"
                     . "use FOG\\Items\\MulticastSession;\n"
                     . "use FOG\\Net\\ContentToken;\n"
                     . "use FOG\\Net\\FirmwareCache;\n"

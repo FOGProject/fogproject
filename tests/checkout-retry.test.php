@@ -319,6 +319,21 @@ class RetryFs extends \FOG\Net\FOGSSH
         return isset($this->tree[$path]);
     }
 
+    public function sftp_lstat($path)
+    {
+        return isset($this->tree[$path]) ? ['mode' => 0040775] : false;
+    }
+
+    public function isGone(string $path): bool
+    {
+        return !isset($this->tree[$path]);
+    }
+
+    public function listDir($remote_dir)
+    {
+        return [];
+    }
+
     public function captureDestinationExists(string $root, string $imagePath): bool
     {
         return $this->exists($root . '/' . $imagePath);
@@ -648,6 +663,11 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
         }
         return [];
     }
+    // The locked read before a failed move puts the task back (#3447).
+    if (0 === strpos($sql, 'SELECT `taskID` FROM `tasks` WHERE `taskID` = :id AND `taskStateID`')) {
+        $seen[] = [$sql, $params];
+        return (int)$tasks[7]['taskStateID'] === (int)$params[':state'] ? [['taskID' => 7]] : [];
+    }
     // A task save persists the new state, so a retry finds it.
     if (modelSave($sql, 'tasks')) {
         ++$taskSaves;
@@ -824,6 +844,7 @@ $t->check(
 resetWorld(TaskType::MULTICAST);
 $refuse['hosts'] = true;
 $mailsBefore = mailsSent();
+$logAt = count($db->log);
 $out = runCheckout(new RetryHost());
 $t->check(
     "a. a failed host update answers its error (got: $out)",
@@ -832,7 +853,12 @@ $t->check(
 $t->check(
     'a. a failed host update leaves the client count and the mail alone',
     [] === $sessionWrites && mailsSent() === $mailsBefore
-    && -1 === lastTaskWrite()
+);
+// One transaction since #3436, so the task save goes with it.
+$trace = webhookStatements(array_slice($db->log, $logAt));
+$t->check(
+    'a. a failed host update rolls the task save back (' . json_encode($trace) . ')',
+    ['START TRANSACTION', 'INSERT webhookEvents', 'ROLLBACK'] === $trace
 );
 
 // ----- b and c. a capture
@@ -884,7 +910,8 @@ $trace = webhookStatements(array_slice($db->log, $logAt));
 $t->check(
     'b. the task.completed event is retracted when the task is put back ('
     . json_encode($trace) . ')',
-    ['START TRANSACTION', 'INSERT webhookEvents', 'COMMIT', 'DELETE webhookEvents']
+    // The second transaction puts the task back, under a lock (#3447).
+    ['START TRANSACTION', 'INSERT webhookEvents', 'COMMIT', 'START TRANSACTION', 'COMMIT', 'DELETE webhookEvents']
     === $trace
 );
 $t->check(

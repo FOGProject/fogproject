@@ -82,6 +82,10 @@
 
   function stateSection(s) {
     var html = '';
+    // The pin and the token boxes belong to buttons that need the edit right.
+    if (!t('may-edit') && s.state !== states.ready) {
+      return html;
+    }
     if (s.state === states.pinNew || s.state === states.pinChanged) {
       html += '<p>' + e(t('pin-compare')) + '</p>';
       if (s.state === states.pinChanged) {
@@ -101,6 +105,9 @@
   }
 
   function stateButton(s) {
+    if (!t('may-edit') && s.state !== states.ready) {
+      return '';
+    }
     if (s.state === states.pinNew || s.state === states.pinChanged) {
       return '<button class="btn btn-primary float-end remoteserver-confirm-pin">'
         + e(s.state === states.pinNew ? t('confirm-pin') : t('confirm-new-pin')) + '</button>';
@@ -127,7 +134,7 @@
     if (s.lastError) {
       parts.push(e(t('last-error')) + ' ' + e(s.lastError));
     }
-    return '<p class="text-muted">' + parts.join(' &middot; ') + '</p>';
+    return '<p class="text-muted remoteserver-status">' + parts.join(' &middot; ') + '</p>';
   }
 
   function settingsTabs(s, overview) {
@@ -163,6 +170,7 @@
       // The card holds its own values for the edit modal, escaped.
       html += '<div class="card card-primary card-outline remoteserver-card" data-id="' + e(s.id)
         + '" data-name="' + e(s.name) + '" data-url="' + e(s.url) + '" data-group="' + e(s.groupID)
+        + '" data-bandwidth="' + e(s.receiveBandwidth || '')
         + '" data-enabled="' + e(s.enabled) + '" data-peer-pull="' + e(s.peerApprovalPull)
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
@@ -170,13 +178,17 @@
           status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s))
         + '</div>'
         + '<div class="card-footer">'
-        + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+        + (t('may-delete')
+          ? '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+          : '')
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
         + (s.canPullFirmware
           ? '<button class="btn btn-secondary float-end me-2 remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
           : '')
-        + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+        + (t('may-edit')
+          ? '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+          : '')
         + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
@@ -292,6 +304,11 @@
       cells += '<td></td>';
       actions += '<button class="btn btn-sm btn-secondary remoteserver-pull-open"'
         + (img.transferable ? '' : ' disabled') + '>' + e(t('pull')) + '</button>';
+    }
+    // Every row action posts to a sub that needs the edit right. Pull makes
+    // an image, so it needs more.
+    if (!t(link ? 'may-edit' : 'may-pull')) {
+      actions = '';
     }
     return '<tr data-remote="' + e(img.id) + '" data-name="' + e(img.defaultName || '') + '" data-path="'
       + e(img.defaultPath || '') + '" data-title="' + e(img.name) + '"'
@@ -425,6 +442,18 @@
         });
       });
       box.html(html);
+      // The test can clear an old error, so show the status it left. The
+      // cards can be drawn again meanwhile, so the card is looked up.
+      get('getRemoteServerList', function(err, list) {
+        if (err) {
+          return;
+        }
+        $.each(list.data || [], function(i, s) {
+          if (String(s.id) === String(card.data('id'))) {
+            root.find('.remoteserver-card[data-id="' + Number(s.id) + '"] .remoteserver-status').replaceWith(status(s));
+          }
+        });
+      });
     });
   });
 
@@ -456,7 +485,7 @@
       }
       // #2867: the destination site, offered only while the install has
       // real sites. Blank keeps the source's site names.
-      if ((res.sites || []).length) {
+      if (t('may-pull-group') && (res.sites || []).length) {
         html += '<div class="mb-2"><label class="form-label" for="remoteserver-site-' + e(card.data('id')) + '">'
           + e(t('dest-site')) + '</label><select class="form-select remoteserver-pull-site" id="remoteserver-site-'
           + e(card.data('id')) + '"><option value="">' + e(t('dest-site-source')) + '</option>';
@@ -469,8 +498,11 @@
         + '</th><th></th></tr></thead><tbody>';
       $.each(res.data || [], function(i, g) {
         html += '<tr data-group="' + e(g.name) + '"><td>' + e(g.name) + '</td><td>'
-          + '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
-          + e(t('pull-group')) + '</button></td></tr>';
+          + (t('may-pull-group')
+            ? '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
+              + e(t('pull-group')) + '</button>'
+            : '')
+          + '</td></tr>';
       });
       box.html(html + '</tbody></table>');
       btn.text(t('hide-groups'));
@@ -504,7 +536,7 @@
     });
   });
 
-  // The edit modal: the card's own values in, the four fields out. A refusal
+  // The edit modal: the card's own values in, the edited fields out. A refusal
   // (a new address or group while images are linked) comes back as a toast.
   root.on('click', '.remoteserver-edit', function() {
     var card = $(this).closest('.remoteserver-card');
@@ -512,6 +544,7 @@
     $('#remoteserver-edit-name').val(card.attr('data-name'));
     $('#remoteserver-edit-url').val(card.attr('data-url'));
     $('#remoteserver-edit-group').val(card.attr('data-group'));
+    $('#remoteserver-edit-bandwidth').val(card.attr('data-bandwidth'));
     $('#remoteserver-edit-enabled').prop('checked', card.attr('data-enabled') === '1');
     $('#remoteserver-edit-peer-pull').prop('checked', card.attr('data-peer-pull') === '1');
     $('#remoteserver-edit-peer-token').val(card.attr('data-peer-token'));
@@ -529,6 +562,7 @@
       name: $('#remoteserver-edit-name').val(),
       url: $('#remoteserver-edit-url').val(),
       groupid: $('#remoteserver-edit-group').val(),
+      receivebandwidth: $('#remoteserver-edit-bandwidth').val(),
       enabled: $('#remoteserver-edit-enabled').is(':checked') ? 1 : 0
     };
     var peerPull = $('#remoteserver-edit-peer-pull');

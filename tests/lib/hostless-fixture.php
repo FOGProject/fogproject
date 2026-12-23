@@ -133,11 +133,45 @@ function hostlessResponder(array &$tasks, array &$seen)
             return $out;
         }
 
+        // TaskManager::lockLive(): the tasks that have not ended (#3436).
+        if (preg_match(
+            '/^SELECT `taskID`, `taskHostID` FROM `tasks` WHERE `taskID` IN'
+            . ' \(([0-9,]+)\) AND `taskStateID` IN \(([0-9,]+)\) FOR UPDATE$/',
+            $sql,
+            $m
+        )) {
+            $out = [];
+            foreach (explode(',', $m[1]) as $id) {
+                $row = $tasks[(int)$id] ?? null;
+                if (null !== $row
+                    && in_array((string)$row['taskStateID'], explode(',', $m[2]), true)
+                ) {
+                    $out[] = [
+                        'taskID' => $row['taskID'],
+                        'taskHostID' => $row['taskHostID']
+                    ];
+                }
+            }
+            return $out;
+        }
+
         // Task::load(): the joined row of one task.
         if (0 === strpos($sql, 'SELECT `tasks`.*')
             && false !== strpos($sql, 'WHERE `taskID`=:id')
         ) {
             return $tasks[(int)$params[':id']] ?? [];
+        }
+        // Image::load(): a landing reads the image again (#3532). The task
+        // row holds the joined image.
+        if (0 === strpos($sql, 'SELECT `images`.*')
+            && false !== strpos($sql, 'WHERE `imageID`=:id')
+        ) {
+            foreach ($tasks as $row) {
+                if ((int)($row['imageID'] ?? 0) === (int)$params[':id']) {
+                    return $row;
+                }
+            }
+            return [];
         }
         // TaskType::load(): isImagingTask() reads the id, so the row has to
         // exist for `new TaskType($id)` to be a deploy at all.

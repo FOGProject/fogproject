@@ -268,7 +268,7 @@ function fweRun(array $case, $body)
  *
  * @return string
  */
-function fweOfferJson(array $releases = null)
+function fweOfferJson(?array $releases = null)
 {
     $releases = $releases ?? [
         [

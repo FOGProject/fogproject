@@ -351,8 +351,10 @@ foreach ([
     $t->check("the confirm script has $needle", false !== strpos($confirm, $needle));
 }
 $t->check(
-    'names go through _nameSafe()',
-    2 === substr_count($confirm, '_nameSafe(')
+    'names go through _nameSafe(), the image name in the text it shares',
+    1 === substr_count($confirm, '_nameSafe(')
+    && 1 === substr_count($confirm, '_sessionImageText($session)')
+    && 1 === substr_count(methodBody($menuSrc, '_sessionImageText'), '_nameSafe(')
 );
 
 // ---------------------------------------------------------------------------
@@ -396,9 +398,11 @@ $t->check(
     false !== strpos(methodBody($taskSrc, 'requestpinPost'), 'BootPin::issueForSession(')
 );
 $t->check(
-    'the Request PIN button and the modal are both gated on task.task',
-    false !== strpos(methodBody($taskSrc, '_paneButtons'), "Authorization::can('task.task')")
-    && false !== strpos(methodBody($taskSrc, '_tabbed'), "Authorization::can('task.task')")
+    'the Request PIN button and the modal are both gated on task.task and the Multi-Cast type',
+    false !== strpos(methodBody($taskSrc, '_paneButtons'), "if ('activemulticast' === \$sub && self::_mayTaskMulticast()) {")
+    && false !== strpos(methodBody($taskSrc, '_tabbed'), "if (self::_mayTaskMulticast()) {\n            echo \$this->_bootPinModal();")
+    && false !== strpos(methodBody($taskSrc, '_mayTaskMulticast'), "Authorization::can('task.task')")
+    && false !== strpos(methodBody($taskSrc, '_mayTaskMulticast'), 'Authorization::canTaskType(TaskType::MULTICAST)')
 );
 $t->check(
     'the JS has no Request PIN column: the button below the rows opens the modal for the one selected session',
@@ -527,7 +531,8 @@ $t->check(
 );
 $t->check(
     'and the manager seam delegates to it',
-    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'sessionVisible'), 'BootPin::sessionInScope(')
+    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'sessionVisible'), 'BootPin::mayUseSession(')
+    && false !== strpos(methodBody($pinSrc, 'mayUseSession'), 'self::sessionInScope(')
 );
 $t->check(
     'and the route and the page no longer carry a copy of it',
@@ -879,7 +884,7 @@ foreach ($packageArgCounts as $file => $counts) {
 $t->check(
     'wide task calls keep their native argument slots, including the archived host batch',
     count($packageArgCounts) >= 6
-    && [19, 19] === ($wide['IpxeBootMenu.php'] ?? [])
+    && [19, 21, 19] === ($wide['IpxeBootMenu.php'] ?? [])
     && [18] === ($wide['MulticastSession.php'] ?? [])
     && 1 === count($wide['GroupManagement.php'] ?? [])
     && 2 === count($wide['HostManagement.php'] ?? [])

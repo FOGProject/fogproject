@@ -21,8 +21,10 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
 use FOG\Managers\SnapinAssociationManager;
@@ -30,10 +32,12 @@ use FOG\Managers\SnapinJobManager;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\SoftwareAssociationManager;
 use FOG\Managers\TaskManager;
+use FOG\Net\NodeIdentity;
 use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
@@ -286,31 +290,49 @@ class Host extends FOGController
         // No 'Architecture' entry, deliberately -- see loadArch() below.
     ];
 
-    protected $sqlQueryStr = "SELECT `%s`
-        FROM `%s`
-        LEFT OUTER JOIN `images`
-        ON `hosts`.`hostImage` = `images`.`imageID`
-        LEFT JOIN `hostMAC`
-        ON `hosts`.`hostID` = `hostMAC`.`hmHostID`
-        AND `hostMAC`.`hmPrimary` = '1'
-        %s
-        %s
-        %s";
-    protected $sqlFilterStr = "SELECT COUNT(`%s`)
-        FROM `%s`
-        LEFT OUTER JOIN `images`
-        ON `hosts`.`hostImage` = `images`.`imageID`
-        LEFT JOIN `hostMAC`
-        ON `hosts`.`hostID` = `hostMAC`.`hmHostID`
-        AND `hostMAC`.`hmPrimary` = '1'
-        %s";
-    protected $sqlTotalStr = "SELECT COUNT(`%s`)
-        FROM `%s`
+    private const LIST_FROM = " FROM `%s`
         LEFT OUTER JOIN `images`
         ON `hosts`.`hostImage` = `images`.`imageID`
         LEFT JOIN `hostMAC`
         ON `hosts`.`hostID` = `hostMAC`.`hmHostID`
         AND `hostMAC`.`hmPrimary` = '1'";
+
+    private const ASSET_JOINS = "
+        LEFT JOIN `hardwareModels`
+        ON `hosts`.`hostHardwareModelID` = `hardwareModels`.`hwmID`
+        LEFT JOIN `inventory`
+        ON `hosts`.`hostID` = `inventory`.`iHostID`";
+
+    protected $sqlQueryStr = 'SELECT `%s`' . self::LIST_FROM . ' %s %s %s';
+    protected $sqlFilterStr = 'SELECT COUNT(`%s`)' . self::LIST_FROM . ' %s';
+    protected $sqlTotalStr = 'SELECT COUNT(`%s`)' . self::LIST_FROM;
+
+    /**
+     * Joined asset fields shared by the host list and export. Inventory's
+     * unique host key and the model primary key keep these joins one-to-one.
+     *
+     * @var array<string, string>
+     */
+    public const ASSET_COLUMNS = [
+        'hardwareModel' => 'hwmName',
+        'otherTag1' => 'iOtherTag',
+        'otherTag2' => 'iOtherTag1',
+    ];
+
+    /**
+     * Query templates for the management list and export. The total count
+     * uses the base query because it has no asset filters.
+     *
+     * @return array{string, string}
+     */
+    public static function assetListQueries(): array
+    {
+        $from = self::LIST_FROM . self::ASSET_JOINS;
+        return [
+            'SELECT `%s`' . $from . ' %s %s %s',
+            'SELECT COUNT(`%s`)' . $from . ' %s',
+        ];
+    }
     /**
      * Display val storage
      *
@@ -1309,7 +1331,7 @@ class Host extends FOGController
             $fileHosts
         )) {
             $serverFault = true;
-            throw new \Exception(_('Unable to update task'));
+            throw new ServerFault(_('Unable to update task'));
         }
         $SnapinJobs = Route::getIds(
             'snapinjob',
@@ -1333,7 +1355,7 @@ class Host extends FOGController
             );
         (new SnapinJobManager())
             ->update(
-                ['id' => $SnapinJobs],
+                ['id' => $SnapinJobs, 'stateID' => $find['stateID']],
                 '',
                 ['stateID' => self::getCancelledState()]
             );
@@ -1425,7 +1447,7 @@ class Host extends FOGController
         $fileHosts = [];
         if (!(new TaskManager())->cancelTaskRows($SnapinTasks, $fileHosts)) {
             $serverFault = true;
-            throw new \Exception(_('Unable to update task'));
+            throw new ServerFault(_('Unable to update task'));
         }
         $SnapinJobs = Route::getIds(
             'snapinjob',
@@ -1450,7 +1472,7 @@ class Host extends FOGController
                 );
             (new SnapinJobManager())
                 ->update(
-                    ['id' => $SnapinJobs],
+                    ['id' => $SnapinJobs, 'stateID' => $liveStates],
                     '',
                     ['stateID' => self::getCancelledState()]
                 );
@@ -1505,7 +1527,7 @@ class Host extends FOGController
                         ->format('Y-m-d H:i:s')
                     );
                 if (!$SnapinJob->save()) {
-                    throw new \Exception(_('Failed to create Snapin Job'));
+                    throw new ServerFault(_('Failed to create Snapin Job'));
                 }
             } elseif ((int)$SnapinJob->get('abortOnFail')
                 !== (int)(bool)$abortOnFailure
@@ -1535,7 +1557,7 @@ class Host extends FOGController
             // behind. See the matching guard in Group::createImagePackage().
             $snapinJobID = (int)$SnapinJob->get('id');
             if ($snapinJobID < 1) {
-                throw new \Exception(_('Failed to create Snapin Job'));
+                throw new ServerFault(_('Failed to create Snapin Job'));
             }
             $nextSequence = 1;
             // listem order is ASC by the requested field, so the last row has max sequence.
@@ -1567,8 +1589,12 @@ class Host extends FOGController
             }
         } catch (\Exception $e) {
             if ($error) {
-                $Task->cancel();
-                throw new \Exception($e->getMessage());
+                // Only the task that this call is for. Another task of the
+                // host, such as a waiting deploy, stays (#3524).
+                if (in_array((int)$Task->get('typeID'), TaskType::SNAPINTASKS, true)) {
+                    $Task->cancel();
+                }
+                throw $e;
             }
         }
         return $this;
@@ -1601,6 +1627,30 @@ class Host extends FOGController
             $filter['family'] = (int)$family;
         }
         return $filter;
+    }
+    /**
+     * The filter for the session a host joins by name.
+     *
+     * One definition, so the join and the scope check of the API
+     * (sessionsByName()) judge the same sessions. Two sessions of different
+     * images can have one name, so the image counts too (#3431). The name is
+     * in a list because a '%' in a plain value is a wildcard.
+     *
+     * @param string $name    the session name
+     * @param int    $imageID the image the host receives
+     * @param array  $states  the states a joinable session can be in
+     * @param int    $groupID the storage group the host is served from
+     *
+     * @return array
+     */
+    public static function namedSessionFilter($name, $imageID, $states, $groupID)
+    {
+        return [
+            'name' => [(string)$name],
+            'image' => $imageID,
+            'stateID' => $states,
+            'storagegroupID' => $groupID
+        ];
     }
     /**
      * The storage group and node an imaging task for this host is sent to.
@@ -1642,13 +1692,21 @@ class Host extends FOGController
      *                           so the node is the master of the chosen
      *                           group. A node the hook set then fixes the
      *                           group only.
+     * @param int|null $archiveGeneration The archived generation of a unicast
+     *                           deploy (#3332): only a node that holds it is
+     *                           returned. Null for Current and for a multicast.
+     * @param bool   $archivedMulticast True for an archived multicast. The
+     *                           sender is the node that holds the generation
+     *                           (MulticastSession::archiveSiteTarget()), so
+     *                           the group a hook chose need not hold the
+     *                           Current image, and its copy is not verified.
      *
      * @throws \Exception When the group is not valid, does not hold the image,
      *                    or has no node.
      *
      * @return array group (StorageGroup) and node (StorageNode).
      */
-    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null)
+    public function resolveStorageTarget($Image, &$TaskType, $masterNode = false, ?int $archiveGeneration = null, bool $archivedMulticast = false)
     {
         $isCapture = $TaskType->isCapture;
         $Host = $this;
@@ -1692,7 +1750,7 @@ class Host extends FOGController
             $message = _('The image storage group assigned is not valid');
             throw null === $archiveGeneration ? new \Exception($message) : new DeployRefused($message);
         }
-        if ($hookGroup && !$isCapture) {
+        if ($hookGroup && !($isCapture || $archivedMulticast)) {
             $inGroup = Route::getIds(
                 'imageassociation',
                 [
@@ -1719,7 +1777,7 @@ class Host extends FOGController
             }
             // Under Require Verified the session's master needs a verified
             // copy (#2429); the sender reads the image from it.
-            if (!$isCapture) {
+            if (!$isCapture && !$archivedMulticast) {
                 DeployPolicy::assertNodeVerified($Image, $StorageNode, true);
             }
             return ['group' => $StorageGroup, 'node' => $StorageNode];
@@ -1804,9 +1862,12 @@ class Host extends FOGController
      * @param bool   $isGroupTask     is the tasking a group task
      * @param string $username        the username creating the task
      * @param string $passreset       username that needs password reset
-     * @param mixed  $sessionjoin     true joins the session named $taskName;
-     *                                a MulticastSession joins that one, or
-     *                                its name in another storage group
+     * @param mixed  $sessionjoin     true joins the session named $taskName
+     *                                that sends the host's image; a
+     *                                MulticastSession joins that one. For a
+     *                                Current one of another storage group, its
+     *                                name and image count in the host's group.
+     *                                An archived one is only joined as itself
      * @param bool   $wol             should we wake the host up
      * @param bool   $bypassbitlocker bypass bitlocker?
      * @param bool   $snapinAbortOnFailure abort remaining snapins on failure?
@@ -1849,6 +1910,8 @@ class Host extends FOGController
      *                                images (#2457). Stored '0' for every
      *                                other type. The caller checks the
      *                                tasktype.30 permission.
+     * @param int|null $archiveGeneration the archived generation a deploy
+     *                                sends. Null is Current.
      *
      * @return string
      */
@@ -1878,7 +1941,11 @@ class Host extends FOGController
         // Only a unicast Deploy takes a picked image: a capture writes INTO
         // the host's image, and a multicast session carries its own.
         $isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;
-        $deferArchiveBoot = null !== $archiveGeneration && $isGroupTask;
+        $multicastGeneration = $TaskType->isMulticast ? $archiveGeneration : null;
+        if (null !== $multicastGeneration) {
+            $archiveGeneration = null;
+        }
+        $deferArchiveBoot = (null !== $archiveGeneration && $isGroupTask) || null !== $multicastGeneration;
         $chosenImageID = $isUnicastDeploy ? (int)$taskImageID : 0;
         // The disk-select mode the task row stores (#2640): 0, 1 or 2. A
         // bool true is the web tick, mode 1. Mode 2 is never refused, so a
@@ -1892,12 +1959,26 @@ class Host extends FOGController
                 . ' '
                 . self::niceDate()->format('Y-m-d H:i:s');
         }
+        $isBootMenu = 1 === preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname);
+        // Read here, because a join by name finds its session below. Only the
+        // boot menu knows the session itself, or creates one on its own page.
+        $menuJoin = $sessionjoin instanceof MulticastSession
+            || ($sessionjoin && $isBootMenu);
+        // A throw that sets this also has the code 500, or is a ServerFault,
+        // for isRefusal().
         $serverFault = false;
         // A session this call created, until a task is associated with it.
         $newSession = null;
+        // The task this call saved, for the same reason.
+        $newTask = null;
         try {
             if (null !== $archiveGeneration && (!$isUnicastDeploy || $archiveGeneration < 0)) {
                 throw new DeployRefused(_('Select an archived generation only for a unicast deploy'));
+            }
+            if (null !== $multicastGeneration
+                && ($multicastGeneration < 0 || !self::$DB->hasActiveTransaction() || $sessionjoin)
+            ) {
+                throw new DeployRefused(_('Select a valid archive generation for a new multicast session'));
             }
             if (!$this->isValid()) {
                 throw new DeployRefused(_('Host is not valid'));
@@ -1993,7 +2074,13 @@ class Host extends FOGController
                         // 1.5 guarded the whole block on $Task->isValid()
                         // (host.class.php:1359); e959f9d70 lost the guard
                         // while flattening the surrounding branches in 2018.
-                        if (!$Task->isValid()) {
+                        //
+                        // Only a snapin task is relabeled. A Deploy or any
+                        // other task stays as it is, and the snapin goes into
+                        // the host's snapin job (#3524).
+                        if (!$Task->isValid()
+                            || !in_array((int)$Task->get('typeID'), TaskType::SNAPINTASKS, true)
+                        ) {
                             break;
                         }
                         $find = [
@@ -2014,7 +2101,7 @@ class Host extends FOGController
                                 ->set('typeID', TaskType::ALL_SNAPINS);
                             if (!$Task->save()) {
                                 $serverFault = true;
-                                throw new \Exception(_('Unable to update task'));
+                                throw new \Exception(_('Unable to update task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                             }
                         }
                         break;
@@ -2061,13 +2148,36 @@ class Host extends FOGController
             $Image = $chosenImageID > 0
                 ? new Image($chosenImageID)
                 : $this->getImage();
+            // A join by name of an archived session is judged by the values
+            // recorded for it, as a join of the session itself is. The name
+            // finds it before the checks of the Current image below. A
+            // lookup that fails refuses the task: a new Current session must
+            // not take the place of the one the caller named.
+            if ($TaskType->isMulticast && $sessionjoin && !($sessionjoin instanceof MulticastSession)
+                && MulticastSession::liveArchivedByName((string)$taskName)
+            ) {
+                $named = $this->sessionsByName($TaskType, (string)$taskName)[0] ?? null;
+                if ($named && null !== $named->archiveGeneration()) {
+                    $sessionjoin = $named;
+                }
+            }
+            $archivedJoin = $sessionjoin instanceof MulticastSession
+                && null !== $sessionjoin->archiveGeneration();
+            if ($archivedJoin
+                && !MulticastSession::acceptsHost((int)$sessionjoin->get('id'), (int)$this->get('id'))
+            ) {
+                throw new DeployRefused(_('That session belongs to another site'));
+            }
+            if ($archivedJoin && (int)$sessionjoin->get('image') !== (int)$Image->get('id')) {
+                throw new DeployRefused(_('That multicast session does not send the image of this host'));
+            }
             $imagingTypes = $TaskType->isImagingTask;
             $isCapture = $TaskType->isCapture;
             if ($imagingTypes) {
                 if (!$Image->isValid()) {
                     throw new DeployRefused(_('Image is not valid'));
                 }
-                if (null === $archiveGeneration) {
+                if (null === $archiveGeneration && null === $multicastGeneration && !$archivedJoin) {
                     // A WIM image needs a registered host, no target-disk menu
                     // and no firmware-first step (#3029 U5).
                     ImagingEngine::assertTaskAllowed(
@@ -2121,8 +2231,12 @@ class Host extends FOGController
                 //
                 // An archived generation can have another architecture than
                 // the current image (#3402). It is checked below, with the
-                // settings recorded for it.
-                if (!$isCapture && null === $archiveGeneration) {
+                // settings recorded for it. A multicast join is checked when
+                // its session is known, because that can be an archived one.
+                $archOfSession = $TaskType->isMulticast && $sessionjoin;
+                if (!$isCapture && null === $archiveGeneration
+                    && null === $multicastGeneration && !$archOfSession
+                ) {
                     $imageArchName = $Image->get('arch')->get('name');
                     $this->_assertCanRunArch((string)$imageArchName);
                 }
@@ -2135,8 +2249,21 @@ class Host extends FOGController
                     $Image,
                     $TaskType,
                     (bool)$TaskType->isMulticast,
-                    $archiveGeneration
+                    $archiveGeneration,
+                    $archivedJoin || null !== $multicastGeneration
                 );
+                if (null !== $multicastGeneration) {
+                    $site = MulticastSession::archiveSiteTarget(
+                        $Image,
+                        $this,
+                        $target['node'],
+                        (int)$family,
+                        (new ImageArchiveManager())->deploymentNodeIDs((int)$Image->get('id'), $multicastGeneration)
+                    );
+                    if ($site) {
+                        $target = ['group' => $site[0], 'node' => $site[1]];
+                    }
+                }
                 $StorageGroup = $target['group'];
                 $StorageNode = $target['node'];
                 // A picked image leaves the host alone: its assigned image
@@ -2161,7 +2288,7 @@ class Host extends FOGController
                         );
                         if (!$this->save()) {
                             $serverFault = true;
-                            throw new \Exception(_('Could not update host'));
+                            throw new \Exception(_('Could not update host'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                         }
                     }
                     $this->set('imageID', $imageTaskImgID);
@@ -2188,17 +2315,45 @@ class Host extends FOGController
                 // for the image existed first. Scoped, each site's hosts
                 // converge on their own session -- same name, own group, own
                 // port, own local sender.
+                //
+                // An archived session is the exception: the node that holds
+                // the generation sends it, whatever its group. The session
+                // is already known, so only its state is read again.
                 $mcGroupID = $StorageNode->get('storagegroupID');
-                if ($sessionjoin) {
+                if ($archivedJoin) {
                     $MCSessions = Route::getList(
                         'multicastsession',
-                        [
-                            'name' => $taskName,
-                            'stateID' => $showStates,
-                            'storagegroupID' => $mcGroupID
-                        ]
+                        ['id' => $sessionjoin->get('id'), 'stateID' => $showStates]
                     );
                     $assoc = true;
+                } elseif ($sessionjoin) {
+                    $MCSessions = Route::getList(
+                        'multicastsession',
+                        self::namedSessionFilter(
+                            $taskName,
+                            $Image->get('id'),
+                            $showStates,
+                            $mcGroupID
+                        )
+                    );
+                    $assoc = true;
+                    // A session of another site does not take this host, and
+                    // no new session takes its place (#3535).
+                    $named = array_filter($MCSessions);
+                    $MCSessions = array_filter(
+                        $named,
+                        function ($session) {
+                            return MulticastSession::acceptsHost(
+                                (int)$session->id,
+                                (int)$this->get('id')
+                            );
+                        }
+                    );
+                    if ($named && !$MCSessions) {
+                        throw new \Exception(
+                            _('That session belongs to another site')
+                        );
+                    }
                 } else {
                     $MCSessions = Route::getList(
                         'multicastsession',
@@ -2219,10 +2374,11 @@ class Host extends FOGController
                         $MCSessions
                     )
                 );
-                // Two sessions can have one name: every group deploy uses the
-                // same one. A caller that knows its session gets that one.
+                // Two sessions can have one name. A caller that knows its
+                // session gets that one.
                 // When the host is served from another group, the name finds
-                // that group's session, as before.
+                // that group's Current session of the same image. An archived
+                // session is only ever joined as itself.
                 if ($sessionjoin instanceof MulticastSession) {
                     foreach ($MultiSessJoin as $found) {
                         if ((int)$found->id === (int)$sessionjoin->get('id')) {
@@ -2231,10 +2387,31 @@ class Host extends FOGController
                         }
                     }
                 }
+                if (null !== $multicastGeneration) {
+                    $MultiSessJoin = [];
+                } elseif (!$archivedJoin) {
+                    // The name can also be that of an archived session. The
+                    // join by name above has already taken one that wins.
+                    $MultiSessJoin = array_values(array_filter($MultiSessJoin, static function ($session) {
+                        return null === (new MulticastSession($session->id))->archiveGeneration();
+                    }));
+                }
+                // Several sessions can match a name: take the first open one. The
+                // refusal below is for when none is open (#3431).
+                if ($sessionjoin && count($MultiSessJoin) > 1) {
+                    foreach ($MultiSessJoin as $found) {
+                        if ((new MulticastSession($found->id))->isJoinable()) {
+                            $MultiSessJoin = [$found];
+                            break;
+                        }
+                    }
+                }
                 if (count($MultiSessJoin ?: [])) {
                     $MulticastSession = array_shift($MultiSessJoin);
                     $MulticastSession = new MulticastSession($MulticastSession->id);
-                    ImagingEngine::assertAllowed($MulticastSession->getImage(), true);
+                    if (null === $MulticastSession->archiveGeneration()) {
+                        ImagingEngine::assertAllowed($MulticastSession->getImage(), true);
+                    }
                     // Joining a session that is already transmitting hands
                     // this host a partial image while still counting it as
                     // part of the session.
@@ -2252,6 +2429,29 @@ class Host extends FOGController
                     }
                 }
                 unset($MultiSessJoin);
+                if ($archivedJoin && (!$MulticastSession || (int)$MulticastSession->get('id') !== (int)$sessionjoin->get('id'))) {
+                    throw new DeployRefused(_('The archived multicast session is unavailable for this host'));
+                }
+                if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
+                    $StorageNode = $MulticastSession->siteNode();
+                    if (null === $StorageNode) {
+                        throw new DeployRefused(_('The multicast sender is unavailable'));
+                    }
+                    // The task row names the sender's group with its node.
+                    $StorageGroup = new StorageGroup($MulticastSession->get('storagegroupID'));
+                }
+                // Before the session below is made and anything is canceled.
+                if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
+                    $this->assertCanRunSession($MulticastSession);
+                } elseif (null !== $multicastGeneration) {
+                    $this->assertCanRunGeneration(
+                        $Image,
+                        $multicastGeneration,
+                        (int)$StorageNode->get('id')
+                    );
+                } elseif ($sessionjoin) {
+                    $this->_assertCanRunArch((string)$Image->get('arch')->get('name'));
+                }
                 if (!($MulticastSession instanceof MulticastSession
                     && $MulticastSession->isValid())
                 ) {
@@ -2278,18 +2478,23 @@ class Host extends FOGController
                 $MulticastSession = $newSession = MulticastSession::withPortLock(
                     function () use (
                         $taskName,
+                        $Image,
                         $StorageNode,
                         $sessExpected,
                         $sessMaxwait,
                         $shutdown,
                         $family,
+                        $multicastGeneration,
                         &$serverFault
                     ) {
                         $Session = (new MulticastSession())
                             ->set('name', $taskName)
                             ->set('port', MulticastSession::allocatePort())
-                            ->set('logpath', $this->getImage()->get('path'))
-                            ->set('image', $this->getImage()->get('id'))
+                            // $Image, not getImage(): the save() above loads
+                            // the host's stored image again, and the boot
+                            // menu joins with the session's image (#3431).
+                            ->set('logpath', $Image->get('path'))
+                            ->set('image', $Image->get('id'))
                             ->set('interface', $StorageNode->get('interface'))
                             // QUEUED, never NULL or 0. Same reason as
                             // Group::createImagePackage()'s session: the
@@ -2300,7 +2505,7 @@ class Host extends FOGController
                             ->set('stateID', self::getQueuedState())
                             ->set('starttime', self::niceDate()->format('Y-m-d H:i:s'))
                             ->set('percent', 0)
-                            ->set('isDD', $this->getImage()->get('imageTypeID'))
+                            ->set('isDD', $Image->get('imageTypeID'))
                             ->set('storagegroupID', $StorageNode->get('storagegroupID'))
                             ->set('clients', -1)
                             // sessclients is what makes a session joinable by
@@ -2315,10 +2520,19 @@ class Host extends FOGController
                                 : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
                             )
                             ->set('shutdown', (int)$shutdown)
-                            ->set('family', (int)$family);
-                        if (!$Session->save()) {
+                            ->set('family', (int)$family)
+                            ->set(
+                                'siteID',
+                                MulticastSession::siteForHosts(
+                                    [(int)$this->get('id')]
+                                )
+                            );
+                        if (null !== $multicastGeneration) {
+                            $Session->set('nodeID', $StorageNode->get('id'));
+                            $Session->saveArchived($StorageNode, $multicastGeneration);
+                        } elseif (!$Session->save()) {
                             $serverFault = true;
-                            throw new \Exception(_('Failed to create multicast task'));
+                            throw new \Exception(_('Failed to create multicast task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                         }
                         return $Session;
                     }
@@ -2340,7 +2554,7 @@ class Host extends FOGController
             ): void {
                 if ($staleTask && !$staleTask->cancel()) {
                     $serverFault = true;
-                    throw new \Exception(_('Unable to update task'));
+                    throw new ServerFault(_('Unable to update task'));
                 }
                 if ($TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
                     self::cancelQueuedSnapins([(int)$this->get('id')], $serverFault);
@@ -2381,13 +2595,22 @@ class Host extends FOGController
                 // #2419: the boot line carries diskselect=1 for mode 1, and
                 // diskselect=multi for mode 2 (#2640).
                 $Task->set('diskselect', $diskSelectMode);
-                // #2457: only a type 1 Deploy keeps the flag.
-                $Task->set(
-                    'firmwareFirst',
-                    ($firmwareFirst && TaskType::DEPLOY == $TaskType->id)
-                        ? 1
-                        : 0
-                );
+                // #2457: only a type 1 Deploy keeps a person's flag. #3147:
+                // the global setting can add it, also to an archived
+                // generation.
+                foreach (FirmwareApproval::flagsFor(
+                    (bool)$firmwareFirst,
+                    (int)$TaskType->id,
+                    (int)$Task->get('imageID'),
+                    (bool)$debug
+                ) as $key => $flag) {
+                    $Task->set($key, $flag);
+                }
+                // Task::save() judges the engine of an archived session, so
+                // the task names its session before it is saved.
+                if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
+                    $Task->set('multicastSessionID', $MulticastSession->get('id'));
+                }
                 if (null !== $archiveGeneration) {
                     if (!isset($StorageNode) || !$StorageNode->isValid()) {
                         throw new DeployRefused(_('No valid storage nodes found'));
@@ -2417,6 +2640,7 @@ class Host extends FOGController
                         $diskSelectMode,
                         &$serverFault
                     ): void {
+                        self::lockRows([(int)$this->get('id')]);
                         $archive = $archives->lockDeploymentArchive($sourceImageID, $archiveGeneration, $sourceNodeID);
                         $legacy = ImageArchiveManager::captureSettings($Image);
                         $settings = null === $archive['iaCaptureSettings']
@@ -2435,17 +2659,24 @@ class Host extends FOGController
                                 _('Choosing the target disk at the client does not support a multiple-disk image')
                             );
                         }
-                        // The architecture of this generation (#3402). A
-                        // recorded null is unknown, which is allowed. A
-                        // snapshot without the key uses the current image.
-                        $imageArch = array_key_exists('archID', $settings)
-                            ? new Architecture((int)$settings['archID'])
-                            : $Image->get('arch');
-                        $this->_assertCanRunArch((string)$imageArch->get('name'));
+                        // The architecture of this generation (#3402).
+                        $this->_assertCanRunArch(ImageArchiveManager::settingsArchName($Image, $settings));
+                        // A deployment is checked against the manifest. The
+                        // main server records a missing one from the archive,
+                        // but takes none for an older generation from a
+                        // storage node, which has a key of its own (ADR 0059).
+                        // There the task could only fail later (#3525).
+                        if ('none' !== NodeIdentity::stateOf($sourceNodeID)['state']
+                            && !(new ImageManifestFileManager())->hasGeneration($sourceImageID, $archiveGeneration)
+                        ) {
+                            throw new DeployRefused(
+                                _('FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image.')
+                            );
+                        }
                         $cancelPrior();
                         if (!$Task->save()) {
                             $serverFault = true;
-                            throw new \Exception(_('Failed to create task'));
+                            throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                         }
                         $archives->holdForDeployment(
                             $sourceImageID,
@@ -2459,8 +2690,9 @@ class Host extends FOGController
                     });
                 } elseif (!$Task->save()) {
                     $serverFault = true;
-                    throw new \Exception(_('Failed to create task'));
+                    throw new \Exception(_('Failed to create task'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                 }
+                $newTask = $Task;
                 $this->set('task', $Task);
                 // Best-effort: a wget-less U-Boot board can only find its
                 // task over TFTP (see UbootTftpSync), and this is what
@@ -2500,7 +2732,7 @@ class Host extends FOGController
                         ->save();
                     if (!$stat) {
                         $serverFault = true;
-                        throw new \Exception(_('Unable to create association'));
+                        throw new \Exception(_('Unable to create association'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
                     }
                     $newSession = null;
                     // The lasting link to the session (#2259) is written by
@@ -2513,8 +2745,18 @@ class Host extends FOGController
                     ->set('checkInTime', self::storageNow())
                     ->save();
             }
-            if ($wol || $TaskType->id == 14) {
-                $this->wakeOnLAN();
+            if (null === $multicastGeneration && ($wol || $TaskType->id == 14)) {
+                try {
+                    $this->wakeOnLAN();
+                } catch (\Throwable $e) {
+                    // The host has its task, and it is awake: it asked for
+                    // this at the boot menu, by a join or a new session. Any
+                    // other caller still gets the error.
+                    if (!$menuJoin) {
+                        throw $e;
+                    }
+                    self::logFault($e->getMessage());
+                }
             }
             if ($TaskType->id == 14) {
                 // The row, with its event and log row (#3409).
@@ -2526,18 +2768,29 @@ class Host extends FOGController
                 }
             }
         } catch (\Exception $e) {
+            // A multicast task that did not get its session would sit queued,
+            // refuse its host at check-in and block the next task (#3458).
+            // Before the session goes: the cancel ends what it finds. A
+            // multicast is a Deploy, so the snapin job it cancels is the one
+            // this request made; other types can hold an older job.
+            if ($newTask && $TaskType->isMulticast && !$newTask->cancel()) {
+                self::error(sprintf('%s: %d', _('Unable to cancel task'), (int)$newTask->get('id')));
+            }
             // A session made above that no task joined would sit queued with
             // no client; it goes with the failed request.
             if ($newSession instanceof MulticastSession && $newSession->isValid()) {
                 $newSession->destroy();
             }
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $message = $e->getMessage();
+            $message = self::taskFailureText($e, $serverFault);
             $title = _('Create Task Fail');
             $busy = false;
-            if (null !== $archiveGeneration) {
-                if (!($e instanceof DeployRefused)) {
-                    $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
+            $refused = $e instanceof DeployRefused
+                || (null !== $multicastGeneration && !$serverFault && DeployRefused::isRefusal($e));
+            if (null !== $archiveGeneration || null !== $multicastGeneration) {
+                if (!$refused) {
+                    $errcode = MulticastSession::PORT_LOCK_BUSY === $e->getCode()
+                        ? HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
                 }
             } else {
                 if ($serverFault) {
@@ -2562,8 +2815,8 @@ class Host extends FOGController
             ));
             // Archived admission is used by callers that own the response
             // or an enclosing transaction. Let them handle the refusal.
-            if (null !== $archiveGeneration) {
-                if ($e instanceof DeployRefused) {
+            if (null !== $archiveGeneration || null !== $multicastGeneration) {
+                if ($refused) {
                     throw new DeployRefused($message, $errcode, $e);
                 }
                 throw new \RuntimeException($message, $errcode, $e);
@@ -2571,10 +2824,9 @@ class Host extends FOGController
             // Rethrow for the iPXE boot script, and for any CLI caller:
             // FOGTaskScheduler wraps this call in try/catch and skips the one
             // scheduled task, but the exit below would end the whole daemon.
-            if (preg_match('#/service/ipxe/boot.php#', (string)self::$scriptname)
-                || PHP_SAPI === 'cli'
-            ) {
-                throw new \Exception($message);
+            if ($isBootMenu || PHP_SAPI === 'cli') {
+                // The boot menu asks DeployRefused::isRefusal() what $e was.
+                throw new \Exception($message, 0, $e);
             }
             // /api/v2 answers in its own format, from its own handler.
             if (ApiVersion::isV2()) {
@@ -2596,6 +2848,56 @@ class Host extends FOGController
             exit;
         }
         return true;
+    }
+
+    /**
+     * Locks the host rows until the open transaction ends.
+     *
+     * A checkout locks the host before the task (#3436). A transaction that
+     * cancels or creates a task does the same, or the two can deadlock.
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @return void
+     */
+    public static function lockRows(array $hostIDs): void
+    {
+        $hostIDs = self::positiveIntIds($hostIDs);
+        if ($hostIDs) {
+            // The link is unbuffered: a lock that times out is an error of
+            // the fetch, and an unread result blocks the next statement.
+            self::$DB->query(
+                'SELECT `hostID` FROM `hosts` WHERE `hostID` IN ('
+                . implode(',', $hostIDs) . ') ORDER BY `hostID` FOR UPDATE'
+            )->fetch('', 'fetch_all')->get();
+        }
+    }
+
+    /**
+     * Creates this host's task in a new archived multicast session.
+     *
+     * The session, its source and the task are one transaction under the port
+     * lock. createImagePackage() leaves the boot file and the Wake-on-LAN to
+     * this method, which does them after the commit.
+     *
+     * @param callable $create Calls createImagePackage() on this host.
+     * @param bool     $wol    Whether to wake the host.
+     *
+     * @return mixed What createImagePackage() returned.
+     */
+    public function createArchivedMulticast(callable $create, bool $wol)
+    {
+        $made = MulticastSession::withPortLock(
+            fn () => self::$DB->transaction(function () use ($create) {
+                self::lockRows([(int)$this->get('id')]);
+                return $create();
+            })
+        );
+        UbootTftpSync::materialize($this);
+        if ($wol) {
+            $this->wakeOnLAN();
+        }
+        return $made;
     }
 
     /**
@@ -2622,6 +2924,121 @@ class Host extends FOGController
     }
 
     /**
+     * Refuses an archived generation this host cannot run.
+     *
+     * The architecture recorded with the generation decides, not the current
+     * image's: a recapture can have changed it.
+     *
+     * @param Image $Image      The image.
+     * @param int   $generation The archived generation.
+     * @param int   $nodeID     The node that holds the archive.
+     *
+     * @throws DeployRefused
+     *
+     * @return void
+     */
+    public function assertCanRunGeneration(Image $Image, int $generation, int $nodeID): void
+    {
+        $this->_assertCanRunArch(
+            (new ImageArchiveManager())->generationArchName($Image, $generation, $nodeID)
+        );
+    }
+
+    /**
+     * Refuses to join an archived session this host cannot run.
+     *
+     * The architecture pinned when the session was created decides, not the
+     * one the image has now.
+     *
+     * @param MulticastSession $Session The archived session.
+     *
+     * @throws DeployRefused
+     *
+     * @return void
+     */
+    public function assertCanRunSession(MulticastSession $Session): void
+    {
+        $this->_assertCanRunArch($Session->archivedArchName());
+    }
+
+    /**
+     * The open multicast sessions a join by name picks from for this host.
+     *
+     * This name, not finished. The first of these that has a session wins:
+     *  - archived, of the host's image, in the group the host is served from;
+     *  - Current, of the host's image, in the group the host is served from;
+     *  - archived, of the host's image, in another group;
+     *  - archived, of another image, which the join then refuses.
+     *
+     * In each of these, the sessions that have not started come first.
+     *
+     * The host's own group comes first, so a session of another site does not
+     * take the host away from its own site's session. A session that has
+     * ended has no name. So when the archived session ends just before the
+     * join, the join starts a new Current session. A caller that must have
+     * one generation starts the task with the generation, not with the name.
+     *
+     * The iPXE menu takes the first one. createImagePackage() takes it only
+     * when it is archived, else it reads the Current sessions of the group
+     * itself, by the same filter. RouteTasking checks the caller's scope on
+     * all of them.
+     *
+     * The target is resolved as for an archived session, without the deploy
+     * policy: an archived session is not judged by the Current copy, and the
+     * scope check must not skip a session because of it.
+     *
+     * @param object $TaskType The task type, as Route::getItem('tasktype')
+     *                         returns it.
+     * @param string $name     The session name.
+     *
+     * @throws \Exception When the host has no storage target.
+     *
+     * @return MulticastSession[]
+     */
+    public function sessionsByName($TaskType, string $name): array
+    {
+        $Image = $this->getImage();
+        $target = $this->resolveStorageTarget($Image, $TaskType, true, null, true);
+        $groupID = (int)$target['node']->get('storagegroupID');
+        $imageID = (int)$Image->get('id');
+        // A session of another site does not take this host (#3535).
+        $archived = array_values(array_filter(MulticastSession::liveArchivedByName($name), function ($session) {
+            return MulticastSession::acceptsHost((int)$session->get('id'), (int)$this->get('id'));
+        }));
+        $sameImage = array_values(array_filter($archived, static function ($session) use ($imageID) {
+            return $imageID === (int)$session->get('image');
+        }));
+        $sameGroup = array_values(array_filter($sameImage, static function ($session) use ($groupID) {
+            return $groupID === (int)$session->get('storagegroupID');
+        }));
+        if ($sameGroup) {
+            return $sameGroup;
+        }
+        $current = [];
+        $rows = Route::getList(
+            'multicastsession',
+            self::namedSessionFilter(
+                $name,
+                $imageID,
+                self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+                $groupID
+            )
+        );
+        foreach (array_filter((array)$rows) as $row) {
+            $session = new MulticastSession($row->id);
+            if (null === $session->archiveGeneration()
+                && MulticastSession::acceptsHost((int)$row->id, (int)$this->get('id'))
+            ) {
+                $current[] = $session;
+            }
+        }
+        return MulticastSession::openFirst($current) ?: ($sameImage ?: $archived);
+    }
+
+    /**
      * Admit an archived selection for registered hosts sharing one image.
      *
      * The browser's shared image is a constraint on the batch. Each host
@@ -2643,6 +3060,7 @@ class Host extends FOGController
         }
         sort($hostIDs, SORT_NUMERIC);
         $queued = self::$DB->transaction(static function () use ($hostIDs, $imageID, $generation, $taskType, $options): array {
+            self::lockRows($hostIDs);
             $queued = [];
             foreach ($hostIDs as $hostID) {
                 $host = new self($hostID);

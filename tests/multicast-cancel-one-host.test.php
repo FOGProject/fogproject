@@ -129,6 +129,34 @@ class SessionTables
      */
     public function answer($sql, $params)
     {
+        // TaskManager::lockLive(): every task here is still active (#3436).
+        if (preg_match('/`taskID` IN \(([0-9,]+)\) AND .* FOR UPDATE$/', $sql, $m)) {
+            return array_map(
+                static function ($id) {
+                    return ['taskID' => $id, 'taskHostID' => 40 + (int)$id];
+                },
+                explode(',', $m[1])
+            );
+        }
+        // TaskManager::cancel(): and every one of them is canceled then.
+        if (preg_match('/^SELECT `taskID` FROM `tasks` WHERE `taskID` IN \(([0-9,]+)\) AND `taskStateID` = 5$/', $sql, $m)) {
+            return array_map(
+                static function ($id) {
+                    return ['taskID' => $id];
+                },
+                explode(',', $m[1])
+            );
+        }
+        // MulticastSessionManager::cancel(): the sessions that have not ended.
+        if (preg_match('/`msID` IN \(([0-9,]+)\) AND \(`msState` IS NULL OR `msState` NOT IN \(([0-9,]+)\)\) FOR UPDATE$/', $sql, $m)) {
+            return array_values(array_filter(
+                $this->rows['multicastSessions'],
+                static function ($row) use ($m) {
+                    return in_array($row['msID'], explode(',', $m[1]))
+                        && !in_array($row['msState'], explode(',', $m[2]));
+                }
+            ));
+        }
         if (!preg_match(
             '/^\s*(SELECT|DELETE|UPDATE|INSERT)\b.*?`(multicastSessionsAssoc|multicastSessions|tasks)`/s',
             $sql,

@@ -3716,6 +3716,19 @@ abstract class FOGController extends FOGBase
             unset($column);
         }
 
+        // Only the items the user may see (#3414), in the rows and in both
+        // counts. complex() adds the last argument to the total as a WHERE,
+        // so a caller's own total, which can hold a WHERE, does not get it.
+        $visible = Route::visibleWhere($primary);
+        if (null !== $visible) {
+            $visible = '(' . $visible . ')';
+            if ('' !== $qTotalStr) {
+                $where = '' === (string)$where
+                    ? $visible
+                    : '(' . $where . ') AND ' . $visible;
+                $visible = null;
+            }
+        }
         // $extra adds keys beside the DataTables ones, such as
         // recordsAssociated for an association tab's info-card count. It
         // never replaces a key complex() set.
@@ -3728,7 +3741,8 @@ abstract class FOGController extends FOGBase
                 $sqlStr,
                 $sqlFilterStr,
                 $sqlTotalStr,
-                $where
+                $where,
+                $visible
             ) + $extra
         );
         exit;

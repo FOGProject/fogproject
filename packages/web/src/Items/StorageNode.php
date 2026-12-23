@@ -1047,6 +1047,35 @@ class StorageNode extends FOGController
         return $this->_slotCount(self::getQueuedStates());
     }
     /**
+     * The tasks that can take a slot, of every site (#3414).
+     *
+     * Plain SQL, because Route::getIds() and Route::getCount() leave out the
+     * tasks of other sites for a user who is limited to sites, and a slot is
+     * taken whoever looks. A caller that shows a name must judge it itself.
+     *
+     * @param int|array $states The task state id(s).
+     * @param array     $types  The task type ids.
+     * @param int       $nodeID The node the task records, 0 for any node.
+     *
+     * @return array[] taskID, taskHostID, taskTypeID of each task
+     */
+    public static function slotTasks($states, array $types, int $nodeID = 0): array
+    {
+        $states = array_map('intval', (array)$states);
+        $types = array_map('intval', $types);
+        if (!$states || !$types) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT `taskID`, `taskHostID`, `taskTypeID` FROM `tasks`'
+            . ' WHERE `taskStateID` IN (' . implode(',', $states) . ')'
+            . ' AND `taskTypeID` IN (' . implode(',', $types) . ')'
+            . ($nodeID > 0 ? ' AND `taskNFSMemberID` IN (' . $nodeID . ')' : '')
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false, and (array)false is [false].
+        return is_array($rows) ? $rows : [];
+    }
+    /**
      * Counts this node's slots in the given task state(s).
      *
      * A task takes one slot on the node it records, except a multicast task.
@@ -1078,32 +1107,17 @@ class StorageNode extends FOGController
                 }
             )
         );
-        // With no type left, skip the count: an empty filter matches
-        // nothing, so the query would only cost a round trip.
-        $countTasks = 0;
-        if (count($taskTypes) > 0) {
-            $countTasks = Route::getCount(
-                'task',
-                [
-                    'stateID' => $states,
-                    'storagenodeID' => $this->get('id'),
-                    'typeID' => $taskTypes
-                ]
-            );
-        }
+        // Node 0 would mean any node, so a node with no id has no tasks.
+        $countTasks = (int)$this->get('id') > 0
+            ? count(self::slotTasks($states, $taskTypes, (int)$this->get('id')))
+            : 0;
         if (!in_array(TaskType::MULTICAST, array_map('intval', (array)$usedtasks), true)
             || '1' !== (string)$this->get('isEnabled')
         ) {
             return $countTasks;
         }
         $isMaster = '1' === (string)$this->get('isMaster');
-        $taskids = Route::getIds(
-            'task',
-            [
-                'stateID' => $states,
-                'typeID' => TaskType::MULTICAST
-            ]
-        );
+        $taskids = array_column(self::slotTasks($states, [TaskType::MULTICAST]), 'taskID');
         $msids = array_unique(
             (array)Route::getIds(
                 'multicastsessionassociation',
@@ -1497,7 +1511,18 @@ class StorageNode extends FOGController
      */
     public static function plainPath(string $path): string
     {
-        $parts = explode('/', str_replace('\\', '/', trim($path)));
-        return mb_strtolower(implode('/', array_diff($parts, ['', '.'])), 'UTF-8');
+        return mb_strtolower(implode('/', self::pathParts($path)), 'UTF-8');
+    }
+    /**
+     * The folder names of a stored path, as plainPath() counts them, with
+     * their letter case.
+     *
+     * @param string $path the path
+     *
+     * @return string[]
+     */
+    public static function pathParts(string $path): array
+    {
+        return array_values(array_diff(explode('/', str_replace('\\', '/', trim($path))), ['', '.']));
     }
 }

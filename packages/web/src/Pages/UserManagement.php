@@ -19,6 +19,7 @@ use FOG\Base\FOGPage;
 use FOG\Exception\ServerFault;
 use FOG\Items\APIToken;
 use FOG\Items\OAuthClient;
+use FOG\Items\Site;
 use FOG\Items\User;
 use FOG\Managers\APITokenManager;
 use FOG\Managers\OAuthClientManager;
@@ -356,6 +357,7 @@ class UserManagement extends FOGPage
         }
 
         $serverFault = false;
+        $User = null;
         try {
             if (!preg_match($userPat, $user)) {
                 throw new \Exception($userErr);
@@ -381,16 +383,12 @@ class UserManagement extends FOGPage
                 ->set('apionly', $apionly)
                 ->set('type', 0)
                 ->set('token', $token);
-            if (!self::savePlainInsert($User, _('Add user failed!'))) {
-                $serverFault = true;
-                throw new \Exception(_('Add user failed!'));
-            }
-            $this->siteAddPost('user', $User);
+            $this->saveNewWithSite('user', $User, _('Add user failed!'));
             $code = HTTPResponseCodes::HTTP_CREATED;
             $hook = 'USER_ADD_SUCCESS';
             $msg = json_encode(
                 [
-                    'msg' => _('User added!'),
+                    'msg' => trim(_('User added!') . ' ' . Site::unsitedNote()),
                     'title' => _('User Create Success'),
                     'id' => $User->get('id')
                 ]
@@ -410,16 +408,17 @@ class UserManagement extends FOGPage
                 ]
             );
         }
-        $this->jsonHookResponse(
-            [
-                'User' => &$User,
-                'hook' => &$hook,
-                'code' => &$code,
-                'msg' => &$msg,
-                'serverFault' => &$serverFault
-            ],
-            $hook
-        );
+        $args = [
+            'User' => &$User,
+            'hook' => &$hook,
+            'code' => &$code,
+            'msg' => &$msg,
+            'serverFault' => &$serverFault
+        ];
+        self::$HookManager->processEvent($hook, $args);
+        // The Create New window on a Site page reads the new id from here.
+        $msg = self::attachCreatedObject($msg, $User);
+        $this->jsonSend($code, $msg);
     }
     /**
      * User general div element.

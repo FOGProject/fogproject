@@ -286,7 +286,7 @@ foreach ($joinHosts as $kind => $hostSc) {
     );
     $calls = $scopeCalls($out);
     $check(
-        false !== strpos($out, $sessRefusal)
+        false !== strpos($out, "$sessRefusal\nsleep 15\n")
         && [[2, 1]] === ($calls['image'] ?? null)
         && [] === scopeTasks($out) && false === strpos($out, 'fogtoken='),
         "sessionJoin: a session image out of scope is refused ($kind host), no task, no join",
@@ -314,6 +314,19 @@ foreach ($joinHosts as $kind => $hostSc) {
 $out = scopeRender(scopePost($joinPost, ['joinSession' => $joinSess, 'printPackageArgs' => true]));
 $args = 1 === preg_match('/^#package-args (.*)$/m', $out, $m) ? json_decode($m[1], true) : null;
 $check(is_array($args[0][8] ?? null), 'sessionJoin: the tasking gets the session, not only its name', $out);
+// The name of an archived session joins it: not an older Current session of
+// that name, and not the "create it" prompt, which would start Current. A
+// session made from a task form has no size.
+$archivedLab = ['id' => 9, 'name' => 'lab', 'image' => 1, 'archiveGeneration' => 0, 'sessclients' => 0];
+foreach (['alone' => ['joinSession' => $archivedLab], 'beside a Current one' => ['joinSession' => $joinSess, 'moreSessions' => [$archivedLab]]] as $what => $sessions) {
+    $out = scopeRender(scopePost($joinPost, $sessions + ['printPackageArgs' => true]));
+    $args = 1 === preg_match('/^#package-args (.*)$/m', $out, $m) ? json_decode($m[1], true) : null;
+    $check(9 === ($args[0][8]['id'] ?? null) && 1 === count($args), "sessionJoin: an archived session $what is the one joined", $out);
+}
+$out = scopeRender(
+    scopePost($joinPost, $joinHosts['unregistered'] + ['joinSession' => $archivedLab, 'outOfScopeImages' => [1]])
+);
+$check(false !== strpos($out, $sessRefusal), 'sessionJoin: a machine with no host finds the archived session too, and its scope is checked', $out);
 // A session whose image row is gone (id 0) has no image to scope: no site
 // refusal, the old behavior.
 $out = scopeRender(
@@ -392,6 +405,17 @@ $check(
     'sessionJoin: a second session with the name and an out-of-scope image is refused',
     $out
 );
+// The menu reads the session name as plain text, like the join
+// (Host::namedSessionFilter()): the value is in a list in each read.
+preg_match_all(
+    '/Route::getList\(\s*\'multicastsession\',\s*\[\s*\'name\' => (\S+),/',
+    (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'),
+    $nameReads
+);
+$check(
+    ['[$sessname]', '[$name]'] === $nameReads[1],
+    'the menu reads the session name as plain text, like the join; got ' . json_encode($nameReads[1])
+);
 // The list shows the images the account may deploy and hides the others.
 $list = ['imageID' => ''] + $branches['qihost'];
 $out = scopeRender(
@@ -413,6 +437,20 @@ $check(
     false !== strpos($out, 'item win11 Win11 (1)')
     && false === strpos($out, 'Ubuntu'),
     'the image list hides an image out of scope',
+    $out
+);
+
+$archiveSubmit = $branches['qihost'] + ['archiveGeneration' => '0'];
+$out = scopeRender(scopePost($archiveSubmit));
+$check(
+    false !== strpos($out, 'Archived deployment from PXE is disabled') && [] === scopeTasks($out),
+    'Deploy Image refuses an explicit archive with the default-off setting',
+    $out
+);
+$out = scopeRender(scopePost($archiveSubmit, ['outOfScopeHosts' => [1]]));
+$check(
+    false !== strpos($out, $refusal) && [] === scopeTasks($out),
+    'Deploy Image checks host scope before evaluating the generation',
     $out
 );
 

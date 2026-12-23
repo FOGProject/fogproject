@@ -57,6 +57,7 @@ namespace {
         public function taskCheckIn()
         {
             $this->fields['stateID'] = 2;
+            return true;
         }
         public function isCapture($nums = false)
         {
@@ -76,6 +77,12 @@ namespace {
                 $this->saved = true;
             }
             return true;
+        }
+        // No row to lock (#3436).
+        public function saveLive(array $fields, ?callable $also = null)
+        {
+            $this->fields = $fields + $this->fields;
+            return $this->save();
         }
         public function get($key = '')
         {
@@ -161,8 +168,8 @@ namespace {
     {
         $zone = new \DateTimeZone('America/New_York');
         $now = new \DateTimeImmutable('now', $zone);
-        return $now->modify("+$startHours hours")->format('H:i')
-            . '-' . $now->modify("+$endHours hours")->format('H:i');
+        return $now->modify(sprintf('%+d hours', $startHours))->format('H:i')
+            . '-' . $now->modify(sprintf('%+d hours', $endHours))->format('H:i');
     }
 
     $t->check(

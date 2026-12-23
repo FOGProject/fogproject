@@ -68,8 +68,12 @@ and fail on a node: see "Known gaps".
     (`verify due`, `verify repairing`, `hashStore`, `hashForget`, `syncState`):
     T is in N, or a node of N is the enabled master of a group that holds T, or
     T is the enabled master of a group the item belongs to and a node of N is
-    the enabled master of another group of the item. `hashStore` and
-    `hashForget` have no item, so the third part never applies to them.
+    the enabled master of another group of the item. `hashStore`
+    has no item, so the third part never applies to it. `hashForget` names the
+    item, and in the third part the stored path must also be one of that item
+    (#3443, 2026-12-23). That is exact for an image and a snapin. For a sync
+    path the main server does not know the real base path on the target, so it
+    looks for the item path anywhere in the stored path.
     The replicator is the one caller that reports for a node outside N. Its
     node pass copies to the nodes of a group it masters (the second part). Its
     group pass copies an item of its own group to the masters of the item's
@@ -83,7 +87,11 @@ and fail on a node: see "Known gaps".
     `UPDATE` of `MulticastSession::claimSender()`.
   - `snapinStart`: the snapin task is queued or in progress, and a group of
     its snapin holds a node of N. The main server runs
-    `Snapins::markInProgress()`.
+    `Snapins::markInProgress()`. When a node of N holds the snapin and the run
+    has ended, the refusal carries `ended`. The node then answers the client
+    401, as the main server does, and sends no file (#3447, 2026-12-23). With
+    any other refusal, or no answer, the file streams. An older node ignores
+    `ended`, and an older main server does not send it: the file streams.
   - `taskBind`: the node is in N and enabled, the task is active, and the
     node's group is a group of the task's image or the group the task names
     already. The main server sets the node and the group.
@@ -149,6 +157,11 @@ and fail on a node: see "Known gaps".
     FOS endpoints. FOS takes `web=` from the kernel line, and the line names
     the main server (`FosTlsPin`). No path of `boot.php` builds it.
   - Each operation checks its fields. An unknown field is refused.
+  - A node sends no audit row (#3443). The main server writes the image
+    integrity rows itself when it applies `verify record`, `verify repairing`
+    and `baseline`. The replicator's `image.repair.failed` and
+    `image.repair.nosource` have no operation, so on a node they are in its
+    log only.
 - **D4. A 404 falls back for one release (#2988).** A 404 from the main server
   means it is older than the node and has no `nodereport.php`. The write then
   goes to the database directly. Every other answer is final: a refusal or no

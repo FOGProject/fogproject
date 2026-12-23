@@ -136,17 +136,27 @@ foreach ($doc['paths'] as $path => $item) {
 }
 $t->check('every POST names Retry-After on its 409: ' . implode(', ', $bare), [] === $bare);
 $t->check('every POST but the secret ones takes a key: ' . implode(', ', $keys), [] === $keys && 4 === count($secret));
-// ---- every DELETE reads If-Match, and a rotation waits for a lock.
-$bare = [];
+// ---- a DELETE reads If-Match when a GET gives the tag, and a rotation waits
+// for a lock.
+$bare = $untagged = [];
 foreach ($doc['paths'] as $path => $item) {
-    if (isset($item['delete'])
-        && (!in_array(['$ref' => '#/components/parameters/IfMatch'], $item['delete']['parameters'], true)
-        || !isset($item['delete']['responses']['412']))
-    ) {
+    if (!isset($item['delete'])) {
+        continue;
+    }
+    $match = in_array(['$ref' => '#/components/parameters/IfMatch'], $item['delete']['parameters'], true);
+    if (!isset($item['get'])) {
+        $untagged[] = $path;
+    }
+    if ($match !== isset($item['get']) || $match !== isset($item['delete']['responses']['412'])) {
         $bare[] = $path;
     }
 }
-$t->check('every DELETE names If-Match and its 412: ' . implode(', ', $bare), [] === $bare);
+$t->check('every DELETE with a GET names If-Match and its 412, and no other: ' . implode(', ', $bare), [] === $bare);
+sort($untagged);
+$t->check('two have no GET: ' . implode(', ', $untagged), ['/agent-tokens/{id}', '/boot-pins/{id}'] === $untagged);
+foreach ($untagged as $path) {
+    $t->check("$path says an If-Match is refused", false !== strpos((string)$doc['paths'][$path]['delete']['responses']['422']['description'], 'request.if_match_refused'));
+}
 $rotate = $doc['paths']['/webhooks/{id}/actions/rotate-secret']['post']['responses'];
 $t->check('a rotation names Retry-After on its 503', isset($rotate['503']['headers']['Retry-After']));
 $t->check('and the 400 of a body that is no object', isset($rotate['400']));

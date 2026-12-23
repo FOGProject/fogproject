@@ -434,7 +434,8 @@ class FogFakeDb
     /**
      * PDODB::transaction(), recorded in ->log: START TRANSACTION, then
      * COMMIT, or ROLLBACK when $work throws. The real one is driven against
-     * a server in tests/pdodb-transaction-and-faults-db.test.php.
+     * a server in tests/pdodb-transaction-and-faults-db.test.php. A call
+     * inside another is part of the outer one, as in PDODB.
      *
      * @param callable $work the writes
      *
@@ -442,6 +443,9 @@ class FogFakeDb
      */
     public function transaction(callable $work)
     {
+        if ($this->_throwing) {
+            return $work();
+        }
         $this->query('START TRANSACTION');
         // As in PDODB, a refused statement inside throws.
         $this->_throwing = true;
@@ -723,7 +727,16 @@ class FogTestHarness
         foreach (['cache', 'log', 'plugins'] as $dir) {
             @mkdir(self::$_tmp . '/' . $dir, 0700, true);
         }
-        register_shutdown_function([__CLASS__, 'cleanup']);
+        // A forked child inherits this callback, and the directory is the
+        // parent's: two children that delete it at once break each other.
+        $pid = getmypid();
+        register_shutdown_function(
+            static function () use ($pid): void {
+                if ($pid === getmypid()) {
+                    self::cleanup();
+                }
+            }
+        );
         self::armVerdictCheck('FogTestHarness::verdict()', false);
 
         if (!defined('FOG_CACHE_DIR')) {

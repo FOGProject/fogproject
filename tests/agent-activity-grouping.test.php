@@ -269,7 +269,7 @@ foreach (
 $t->check(
     'registerTable drops selectAll/selectNone on select:false',
     1 === preg_match(
-        '/if\s*\(opts\.select\s*===\s*false\)\s*\{\s*defaults\.buttons\s*=\s*defaults\.buttons\.filter/',
+        '/if\s*\(opts\.select\s*===\s*false[^{]*\)\s*\{\s*defaults\.buttons\s*=\s*defaults\.buttons\.filter/',
         $common
     )
     && false !== strpos($common, "b.extend !== 'selectAll'")

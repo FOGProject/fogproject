@@ -16,8 +16,10 @@ namespace FOG\Items;
 use FOG\Boot\UbootTftpSync;
 use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
+use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\Util\ArchiveUnicast;
+use FOG\Util\FirmwareHold;
 use FOG\Util\ImagingEngine;
 use FOG\Webhook\Outbox;
 
@@ -100,8 +102,8 @@ class Task extends TaskType
         // The link speed in Mb/s that FOS reported (#2391), the optional
         // eighth field of service/progress.php. NULL when FOS sent none.
         'linkMbps' => 'taskLinkMbps',
-        // '1' on a unicast deploy that installs the approved firmware
-        // updates first (#2457, phase 4). '0' on every other task.
+        // '1' on a unicast or multicast deploy that installs the approved
+        // firmware updates first (#2457, #3147). '0' on every other task.
         'firmwareFirst' => 'taskFirmwareFirst',
         // The first IP that booted the task, when it booted, and whether
         // the FOS secrets were sent for that boot (#2607). Server-owned:
@@ -110,7 +112,14 @@ class Task extends TaskType
         'bootIP' => 'taskBootIP',
         'bootTime' => 'taskBootTime',
         'secretsServed' => 'taskSecretsServed',
-        'archiveGeneration' => 'taskArchiveGeneration'
+        'archiveGeneration' => 'taskArchiveGeneration',
+        // '1' when FOG_FIRMWARE_WITH_DEPLOY, and no person, set
+        // firmwareFirst (#3147). Never '1' without that flag. Server-owned.
+        'firmwareBySetting' => 'taskFirmwareBySetting',
+        // FirmwareApproval::STAGE_* of a multicast deploy with firmwareFirst
+        // (#3147), 0 before the firmware step and on every other task.
+        // Server-owned: only TaskQueue::checkIn() sets it.
+        'firmwareStage' => 'taskFirmwareStage'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -354,7 +363,7 @@ class Task extends TaskType
      * updates checkin time with when it expired.
      *
      * @throws Exception
-     * @return bool
+     * @return bool False too when the task has ended (#3436).
      */
     public function expireTaskCheckin()
     {
@@ -365,14 +374,18 @@ class Task extends TaskType
             return false;
         }
         $curtime = self::niceDate();
-        $this->set('stateID', self::getQueuedState())
-             ->set('checkInTime', $curtime->format('Y-m-d H:i:s'))
-             // GH-1245: requeuing clears the scheduled start; NULL says so.
-             ->set('scheduledStartTime', null);
-        if (!$this->save()) {
+        $saved = $this->saveLive(
+            [
+                'stateID' => self::getQueuedState(),
+                'checkInTime' => $curtime->format('Y-m-d H:i:s'),
+                // GH-1245: requeuing clears the scheduled start; NULL says so.
+                'scheduledStartTime' => null
+            ]
+        );
+        if (null === $saved) {
             throw new \Exception(_('Failed to update task'));
         }
-        return true;
+        return $saved;
     }
     /**
      * Returns the in front of number.
@@ -390,7 +403,9 @@ class Task extends TaskType
      * The checked-in tasks of every type in FOG_USED_TASKS, captures
      * included, on this task's group and node, whose scheduled start is
      * before this one's (task id breaks a tie). A task whose check-in has
-     * expired is requeued to the back and left out.
+     * expired is requeued to the back and left out. A task that FirmwareHold
+     * holds now is left out too. It counts again, with the same scheduled
+     * start, when the hold ends (#3479).
      *
      * @return array<int, array{hostID: int, deploy: bool}> One entry per
      *               task: hostID (0 when the task has no host) and deploy
@@ -400,6 +415,7 @@ class Task extends TaskType
     public function getInFrontOfHostTasks(): array
     {
         $inFront = [];
+        $firmware = [];
         // The unicast deploy types, as StorageNode::runningDeployHostIDs().
         $deployTypes = array_diff(
             (array)$this->isDeploy(true),
@@ -444,7 +460,15 @@ class Task extends TaskType
             if ($stStart < $myStStart // Their scheduled start is before mine, they are ahead of me
                 || ($stStart == $myStStart && $tid < $myTaskID) // Break ties with taskID if scheduled start times are the same
             ) {
-                $inFront[] = [
+                // The two fields the hold reads, off the row: no query per
+                // task.
+                $Flagged = (new Task())
+                    ->set('typeID', $Task->typeID ?? 0)
+                    ->set('firmwareFirst', '1' === (string)($Task->firmwareFirst ?? ''));
+                if (FirmwareHold::appliesTo($Flagged)) {
+                    $firmware[] = $tid;
+                }
+                $inFront[$tid] = [
                     'hostID' => (int)($Task->hostID ?? 0),
                     'deploy' => in_array(
                         (int)($Task->typeID ?? 0),
@@ -455,7 +479,22 @@ class Task extends TaskType
             }
         }
 
-        return $inFront;
+        // One read of the hold for the list; none with no firmware task.
+        $held = FirmwareHold::holdReasons($firmware);
+        if ($held) {
+            // A deploy that only the setting flagged does not wait for the
+            // hold (#3147), so it keeps its place.
+            $held = array_diff_key(
+                $held,
+                array_flip(
+                    (array)Route::getIds(
+                        'task',
+                        ['id' => array_keys($held), 'firmwareBySetting' => 1]
+                    )
+                )
+            );
+        }
+        return array_values(array_diff_key($inFront, $held));
     }
     /**
      * Removes this task from its multicast session(s).
@@ -487,7 +526,11 @@ class Task extends TaskType
             Route::deletemass('multicastsessionassociation', $find);
             foreach ((array)$msIDs as $msID) {
                 $Session = new MulticastSession($msID);
-                if (!$Session->isValid()) {
+                // A session that completed stays Complete: its sender ended,
+                // and this host failed in its last steps (#3508).
+                if (!$Session->isValid()
+                    || !MulticastSession::isActive($Session->get('stateID'))
+                ) {
                     continue;
                 }
                 if ($Session->removeExpectedClients(1) < 1
@@ -499,27 +542,162 @@ class Task extends TaskType
         }
     }
     /**
+     * Ends this task, unless it has already ended (#3436).
+     *
+     * A task ends once, and the first request wins. The stored state is read
+     * under a row lock, in the transaction that saves the task and its
+     * webhook event (ADR 0051 section 6). TaskManager::cancelTaskRows() does
+     * the same for many tasks.
+     *
+     * The task is loaded again under that lock, so a value that was set and
+     * not saved is lost: pass it in $fields. A task that had already ended
+     * then holds its stored state.
+     *
+     * The transaction can run more than once (PDODB::retryTransaction()), so
+     * $also may only write to the database.
+     *
+     * Inside a transaction the caller opened, nothing is rolled back here: a
+     * caller that gets null must roll back.
+     *
+     * @param int           $stateID The end state.
+     * @param string        $wire    The Outbox wire name of that move.
+     * @param array         $fields  Other fields to save with the state.
+     * @param callable|null $also    More writes for the same transaction.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return bool|null True when this call ended the task, false when it
+     *                   had already ended, null when the write failed.
+     */
+    public function endOnce($stateID, $wire, array $fields = [], ?callable $also = null)
+    {
+        return $this->_whileLive(
+            ['stateID' => $stateID] + $fields,
+            function () use ($wire, $also) {
+                return Outbox::announce(
+                    $this,
+                    $wire,
+                    function () use ($also) {
+                        if (!$this->save()) {
+                            return false;
+                        }
+                        if (null !== $also) {
+                            $also();
+                        }
+                        return true;
+                    }
+                );
+            },
+            $wire
+        );
+    }
+    /**
+     * Saves fields of this task, unless it has ended (#3436).
+     *
+     * For a write that moves the task between live states, such as a
+     * check-in: it must not bring a canceled task back. The lock, the second
+     * load and the caller's transaction are as in endOnce().
+     *
+     * @param array         $fields The fields to save, the state among them.
+     * @param callable|null $also   More writes for the same transaction.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return bool|null True when the task was saved, false when it had
+     *                   already ended, null when the write failed.
+     */
+    public function saveLive(array $fields, ?callable $also = null)
+    {
+        return $this->_whileLive(
+            $fields,
+            function () use ($also) {
+                if (!$this->save()) {
+                    return false;
+                }
+                if (null !== $also) {
+                    $also();
+                }
+                return true;
+            },
+            'a check-in or a requeue'
+        );
+    }
+    /**
+     * Sets fields and runs $save while this task is locked and live, for
+     * endOnce() and saveLive().
+     *
+     * @param array    $fields The fields to set before $save runs.
+     * @param callable $save   Does the save; returns true when it worked.
+     * @param string   $what   What the save is for, for the log.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return bool|null True when $save worked, false when the task had
+     *                   already ended, null when the write failed.
+     */
+    private function _whileLive(array $fields, callable $save, $what)
+    {
+        $logged = false;
+        $run = function () use ($fields, $save, &$logged) {
+            $live = (new TaskManager())->lockLive($this->get('id'));
+            // save() compares with what this object last wrote. After a
+            // rollback that is not the row, so every run loads it again.
+            $this->load();
+            if (count($live) < 1) {
+                return false;
+            }
+            foreach ($fields as $key => $value) {
+                $this->set($key, $value);
+            }
+            if (!$save()) {
+                // save() has logged it with the ID of this task, but not for
+                // a task with neither a host nor a token.
+                $logged = $this->_hasHostOrToken();
+                // Thrown, so that nothing of this run is committed.
+                throw new \PDOException('the save was refused');
+            }
+            return true;
+        };
+        try {
+            return self::$DB->retryTransaction($run);
+        } catch (\PDOException $e) {
+            if (!$logged) {
+                Outbox::notSaved(
+                    $e,
+                    sprintf('Task %d was not saved for %s', (int)$this->get('id'), $what)
+                );
+            }
+            return null;
+        }
+    }
+    /**
      * Cancels the task.
      *
      * The task is saved first. Its snapin job and its multicast session are
      * touched only after that, so they stay open while the task could not be
      * canceled, and the next cancel finds all of them (#3409).
      *
+     * A task that had already ended is a success, and nothing changes: this
+     * object then holds the stored state (#3436).
+     *
+     * A snapin-only task takes its job with it, if no other task needs it
+     * (SnapinTaskManager::jobsOfTasks()). A deploy takes the job that the
+     * host runs now, and a snapin-only task that then has none. A task of
+     * another type has no snapins, and leaves those of the host alone.
+     *
      * @return bool|object This task, or false when it could not be canceled.
      */
     public function cancel()
     {
-        // The save and the task.canceled webhook event are one transaction
-        // (ADR 0051 section 6), so the event row is written with the state.
-        $this->set('stateID', self::getCancelledState());
-        if (!Outbox::transition(
-            $this,
-            Outbox::TASK_CANCELED,
-            function () {
-                return $this->save();
-            }
-        )) {
-            return false;
+        $SnapinTaskManager = new SnapinTaskManager();
+        $paired = in_array($this->get('typeID'), TaskType::SNAPINTASKS);
+        // Before the task ends: its place is among the active ones.
+        $jobs = $paired
+            ? $SnapinTaskManager->jobsOfTasks([$this->get('id')])
+            : [];
+        $ended = $this->endOnce(self::getCancelledState(), Outbox::TASK_CANCELED);
+        if (true !== $ended) {
+            return null === $ended ? false : $this;
         }
         // Recorded only if the save actually happened, so the log cannot
         // claim a transition the database never took. Before this, canceling
@@ -527,24 +705,31 @@ class Task extends TaskType
         // transition stayed the last word on the task, and Task Management's
         // log pane showed a canceled task as still running.
         TaskLog::recordState($this);
+        (new TaskManager())->auditCancel([$this->get('id')]);
         $SnapinJob = $this
             ->getHost()
             ->get('snapinjob');
-        if ($SnapinJob instanceof SnapinJob
-            && $SnapinJob->isValid()
-        ) {
-            (new SnapinTaskManager())->update(
-                ['jobID' => $SnapinJob->get('id')],
-                '',
-                [
-                    'complete' => self::niceDate()->format('Y-m-d H:i:s'),
-                    'stateID' => self::getCancelledState()
-                ]
-            );
-            $SnapinJob->set(
-                'stateID',
-                self::getCancelledState()
-            )->save();
+        $hasJob = $SnapinJob instanceof SnapinJob && $SnapinJob->isValid();
+        $jobIDs = [];
+        if ($paired) {
+            $jobIDs = $jobs[(int)$this->get('hostID')][(int)$this->get('id')] ?? [];
+        } elseif ($hasJob && in_array($this->get('typeID'), TaskType::DEPLOYTASKS)) {
+            $jobIDs = [$SnapinJob->get('id')];
+            // A snapin-only task that has no job then. First, so that the job
+            // stays open while its task could not be canceled (#3409). The
+            // U-Boot file is the one of this host, which goes last, below.
+            $fileHosts = [];
+            if (!(new TaskManager())->cancelTaskRows(
+                $SnapinTaskManager->surplusTasks($jobIDs),
+                $fileHosts
+            )) {
+                $jobIDs = [];
+            }
+        }
+        $SnapinTaskManager->cancelJobs($jobIDs);
+        if ($hasJob) {
+            // For the listeners below.
+            $SnapinJob->load();
         }
         $this->leaveMulticastSession();
         // TASK_CANCELED is the internal event for the same fact (ADR
@@ -643,7 +828,9 @@ class Task extends TaskType
     /**
      * Updates the task checkin time, state, and scheduled start time as needed
      *
-     * @return void
+     * A poll that changes nothing reads and locks nothing.
+     *
+     * @return bool False when the task had already ended (#3436).
      * @throws Exception
      */
     public function taskCheckIn()
@@ -657,23 +844,23 @@ class Task extends TaskType
         $almost = $this->isAlmostExpired($checkInTime); // expiring in 30 seconds or less
         $expire = $this->isExpired($checkInTime); // checkin time expired
 
-        $store_update = false;
+        $fields = [];
         $checkInState = self::getCheckedInState();
 
         if ($curState != $checkInState || $expire) {
-            $this
-                ->set('stateID', $checkInState)
-                ->set('checkInTime', $curTime->format('Y-m-d H:i:s'))
-                ->set('scheduledStartTime', $curTime->format('Y-m-d H:i:s'));
-            $store_update = true;
+            $fields = [
+                'stateID' => $checkInState,
+                'checkInTime' => $curTime->format('Y-m-d H:i:s'),
+                'scheduledStartTime' => $curTime->format('Y-m-d H:i:s')
+            ];
         } elseif ($almost && in_array($curState, self::getQueuedStates())) {
-            $this
-                ->set('checkInTime', $curTime->format('Y-m-d H:i:s'));
-            $store_update = true;
+            $fields = ['checkInTime' => $curTime->format('Y-m-d H:i:s')];
         }
-        if ($store_update && !$this->save()) {
+        $saved = $fields ? $this->saveLive($fields) : true;
+        if (null === $saved) {
             throw new \Exception(_('Failed to update task'));
         }
+        return $saved;
     }
     /**
      * Returns true when the task has no host row (taskHostID NULL).
@@ -744,18 +931,29 @@ class Task extends TaskType
                 if ($imageID < 1 && $Host) {
                     $imageID = (int)$Host->get('imageID');
                 }
-                // A WIM task needs a registered host, not a hostless or boot
-                // PIN task (#3029 U5), and the WinPE script has no
-                // target-disk menu and no firmware-first step.
-                ImagingEngine::assertTaskAllowed(
-                    new Image($imageID),
-                    (int)$type->get('id'),
-                    (bool)$type->isMulticast(),
-                    $Host && $Host->isValid() && !$Host->get('pending')
-                        && '' === trim((string)$this->get('tokenHash')),
-                    (int)$this->get('diskselect'),
-                    (bool)$this->get('firmwareFirst')
-                );
+                // A task of an archived session is judged by the engine
+                // recorded with that generation, not the Current one. Only
+                // when the task deploys the session's own image.
+                $sessionID = $type->isMulticast() ? (int)$this->get('multicastSessionID') : 0;
+                $session = $sessionID > 0 ? new MulticastSession($sessionID) : null;
+                if ($session && null !== $session->archiveGeneration()
+                    && $imageID === (int)$session->get('image')
+                ) {
+                    $session->assertEngineAllowed();
+                } else {
+                    // A WIM task needs a registered host, not a hostless or
+                    // boot PIN task (#3029 U5), and the WinPE script has no
+                    // target-disk menu and no firmware-first step.
+                    ImagingEngine::assertTaskAllowed(
+                        new Image($imageID),
+                        (int)$type->get('id'),
+                        (bool)$type->isMulticast(),
+                        $Host && $Host->isValid() && !$Host->get('pending')
+                            && '' === trim((string)$this->get('tokenHash')),
+                        (int)$this->get('diskselect'),
+                        (bool)$this->get('firmwareFirst')
+                    );
+                }
             }
         }
         return parent::save();

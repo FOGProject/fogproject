@@ -116,6 +116,10 @@ $t->check(
     'a value and a reason are mutually exclusive, and one is always given',
     ('' === $tag['value']) !== ('' === $tag['reason'])
 );
+$t->check(
+    'a reason is a sentence, not the error text of attr (#3545): ' . $tag['reason'],
+    false === strpos($tag['reason'], 'attr_get') && false === strpos($tag['reason'], $dir)
+);
 $missing = $page::bootFileXattr($dir . '/not-here', 'tag_name');
 $t->check(
     'a file that does not exist gets a reason, not an empty answer',

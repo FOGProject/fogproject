@@ -17,6 +17,7 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Audit\Audit;
 use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Items\HostImagingRate;
 use FOG\Items\Image;
@@ -26,6 +27,7 @@ use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
@@ -37,6 +39,8 @@ use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareAfterDeploy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
@@ -182,11 +186,158 @@ class TaskQueue extends TaskingElement
      */
     private static function _sendShutdownHeader($Task)
     {
-        $flag = trim((string)$Task->get('shutdown'));
-        if ('' === $flag || headers_sent()) {
+        if (headers_sent()) {
             return;
         }
-        header('X-FOG-Shutdown: ' . ($flag ? '1' : '0'));
+        foreach (self::_finalActionHeaders($Task) as $name => $value) {
+            header($name . ': ' . $value);
+        }
+    }
+    /**
+     * The headers that tell FOS how a completed task ends.
+     *
+     * A firmware update queued behind a deploy (#3147) carries the shutdown
+     * flag now. The deploy answers 0, so the host does not power off with
+     * that task still open, and X-FOG-Next tells FOS to run it in this boot.
+     * An older FOS ignores that header and reboots into the task.
+     *
+     * @param Task $Task the task that completed
+     *
+     * @return array header name => value
+     */
+    private static function _finalActionHeaders($Task): array
+    {
+        if (FirmwareAfterDeploy::isQueued($Task, self::$Host)) {
+            return ['X-FOG-Shutdown' => '0']
+                + (FirmwareAfterDeploy::sameBoot() ? ['X-FOG-Next' => 'firmware'] : []);
+        }
+        $flag = trim((string)$Task->get('shutdown'));
+        return '' === $flag ? [] : ['X-FOG-Shutdown' => $flag ? '1' : '0'];
+    }
+    /**
+     * The answer for a check-in whose task ended while the request ran, by a
+     * cancel for example (#3436). FOS waits on it, as it does when it checks
+     * in after the cancel.
+     *
+     * @return \Exception
+     */
+    private function _taskEnded()
+    {
+        $hostless = $this->Task->isHostless();
+        return self::noActiveTask(
+            $hostless ? '' : self::$Host->get('name'),
+            $hostless ? $this->Task->get('mac') : self::$Host->get('mac')
+        );
+    }
+    /**
+     * Takes the firmware step off a deploy that FOG_FIRMWARE_WITH_DEPLOY
+     * flagged (#3147). The reason goes to the task log with the save, so it
+     * is logged once.
+     *
+     * @param string $reason Why the deploy goes on without firmware updates.
+     *
+     * @return bool|null As Task::saveLive().
+     */
+    private function _dropFirmware(string $reason)
+    {
+        return $this->Task->saveLive(
+            ['firmwareFirst' => 0, 'firmwareBySetting' => 0],
+            function () use ($reason) {
+                TaskError::_logRow(
+                    $this->Task,
+                    TaskLog::TYPE_WARNING,
+                    sprintf(
+                        _('This deploy skips the firmware updates: %s'),
+                        $reason
+                    )
+                );
+            }
+        );
+    }
+    /**
+     * The session of a multicast task.
+     *
+     * @throws \Exception when it has none
+     *
+     * @return MulticastSession
+     */
+    private function _multicastSession(): MulticastSession
+    {
+        $Session = new MulticastSession(
+            self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'))
+        );
+        if (!$Session->isValid()) {
+            throw new \Exception(_('Invalid Multicast Session'));
+        }
+        return $Session;
+    }
+    /**
+     * The check-in for the firmware step of a multicast deploy (#3147).
+     *
+     * The host does not join its session here: it can take long, and it can
+     * reboot for a capsule. Session and join are untouched until the host
+     * checks in again without `fwstage`. The task goes in progress, because
+     * FirmwareCache and HostFirmware serve only such a task. The step never
+     * waits for the firmware window or limit: the session would not wait
+     * with it.
+     *
+     * @throws \Exception when the task ended or could not be saved
+     *
+     * @return string the answer for FOS
+     */
+    private function _firmwareStage(): string
+    {
+        $stage = (int)$this->Task->get('firmwareStage');
+        if (!FirmwareApproval::isFirmwareFirst($this->Task)
+            || FirmwareApproval::STAGE_JOINED === $stage
+        ) {
+            return '##@GO nofirmware';
+        }
+        $answer = '##@GO';
+        $saved = null;
+        $Session = $this->_multicastSession();
+        if (FirmwareApproval::STAGE_RUNNING !== $stage
+            && !$Session->takesHosts()
+        ) {
+            // The host is too late already, so it updates nothing. The stage
+            // makes the check-in that follows fail the task with the reason.
+            // Without the flag, a lost answer is given again.
+            $answer = '##@GO nofirmware';
+            $saved = $this->Task->saveLive([
+                'stateID' => self::getProgressState(),
+                'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
+                'firmwareFirst' => 0,
+                'firmwareBySetting' => 0,
+                'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+            ]);
+        } elseif (FirmwareApproval::STAGE_RUNNING !== $stage) {
+            // A host back from a capsule reboot is never held.
+            try {
+                FirmwareHold::assertMayStart($this->Task);
+            } catch (\Exception $e) {
+                if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)) {
+                    throw $e;
+                }
+                $answer = '##@GO nofirmware';
+                $saved = $this->_dropFirmware(
+                    substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
+                );
+            }
+        }
+        if ('##@GO' === $answer) {
+            $saved = $this->Task->saveLive([
+                'stateID' => self::getProgressState(),
+                'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
+                'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+            ]);
+        }
+        if (false === $saved) {
+            throw $this->_taskEnded();
+        }
+        if (!$saved) {
+            throw new \Exception(_('Failed to update Task'));
+        }
+        return $answer;
     }
     /**
      * Handles task checkin
@@ -200,15 +351,27 @@ class TaskQueue extends TaskingElement
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.
             $runner = ImagingEngine::RUNNER_FOS;
+            $archive = null;
             if ($this->imagingTask) {
                 $runner = ImagingEngine::runnerFromRequest();
                 if (ArchiveUnicast::selected($this->Task)) {
                     ArchiveUnicast::assertRunner($runner);
                     $this->StorageNode = $this->Task->getStorageNode();
-                    ArchiveUnicast::forTask($this->Task, $this->StorageNode);
+                    $archive = ArchiveUnicast::forTask($this->Task, $this->StorageNode);
+                } elseif ($this->Task->isMulticast()
+                    && null !== $this->_multicastSession()->archiveGeneration()
+                ) {
+                    ArchiveUnicast::assertRunner($runner);
                 } else {
                     ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
                 }
+            }
+            // A multicast host updates its firmware before it joins (#3147).
+            if ('1' === (string)self::requestParam('fwstage')
+                && $this->Task->isMulticast()
+            ) {
+                echo $this->_firmwareStage();
+                return;
             }
             /*
              * Read before taskCheckIn() moves it. A multicast task whose
@@ -220,15 +383,27 @@ class TaskQueue extends TaskingElement
              * question being asked here.
              */
             $priorState = (int)$this->Task->get('stateID');
+            // The firmware step moved the state too, and the host has not
+            // joined (#3147).
+            $fromFirmware = FirmwareApproval::STAGE_RUNNING === (int)$this->Task->get('firmwareStage');
             $MulticastSession = null;
             if ($this->imagingTask && $this->Task->isMulticast()) {
-                $msID = self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'));
-                $MulticastSession = new MulticastSession($msID);
-                if (!$MulticastSession->isValid()) {
-                    throw new \Exception(_('Invalid Multicast Session'));
-                }
+                $MulticastSession = $this->_multicastSession();
                 $sessionImage = $MulticastSession->getImage();
-                ImagingEngine::assertAllowed($sessionImage, true, $runner);
+                $archiveMulticast = null !== $MulticastSession->archiveGeneration();
+                if ($archiveMulticast) {
+                    $archive = $MulticastSession->archivedSource();
+                } else {
+                    ImagingEngine::assertAllowed($sessionImage, true, $runner);
+                }
+                // The session went on without this host. FOS stops on this
+                // answer before it writes the disk, and reports it, so the
+                // task fails with the reason (#3147).
+                if ($fromFirmware && !$MulticastSession->takesHosts()) {
+                    throw new \Exception(
+                        '##@FAIL ' . _('The multicast session started before this computer joined it. The disk is not changed. Start a new deploy for this computer.')
+                    );
+                }
                 // A session a site node sends (#2892): that node serves the
                 // task, so it is the node the task records and the policy
                 // check below reads.
@@ -244,24 +419,97 @@ class TaskQueue extends TaskingElement
                 // rejoin rule below reads that state, and would otherwise
                 // lock the host out once the master is verified and another
                 // host gets in first.
-                if (DeployPolicy::isRequired()) {
+                if (!$archiveMulticast && DeployPolicy::isRequired()) {
                     DeployPolicy::assertNodeVerified(
                         $sessionImage,
                         $this->StorageNode,
                         true
                     );
                 }
+                /*
+                 * A host cannot rejoin a session that is already under
+                 * way. udpcast binds a stream to a partition by nothing
+                 * but position -- the Nth receiver gets the Nth stream
+                 * -- so a host coming back part way through opens its
+                 * FIRST receiver against whichever sender is running
+                 * now, and is one or more streams out of step for the
+                 * rest of the session. Since #1743 FOS refuses the
+                 * mismatched stream by name rather than restoring it to
+                 * the wrong partition, but by then it has laid the
+                 * partition table. Refusing here costs the host
+                 * nothing: fog.checkin blocks on this answer before
+                 * fog.download touches the disk. Issue #1744.
+                 *
+                 * Both halves are required. The state alone would lock
+                 * a host out after any transient failure later in this
+                 * method, because taskCheckIn() below moves it before the
+                 * rest can fail -- the client would retry forever against
+                 * its own first attempt. A client count above zero says some
+                 * host really did get through, which is what makes this
+                 * a rejoin rather than a retry.
+                 *
+                 * Before taskCheckIn(), so a refused host keeps its state:
+                 * its task stayed Checked In otherwise (#3464).
+                 *
+                 * A host of a stream that has ended is not a rejoin of the
+                 * stream that another host has asked for since. It gets in
+                 * until that one transfers.
+                 *
+                 * A host that comes from its firmware step has not joined
+                 * yet (#3147).
+                 */
+                $begun = [
+                    (int)self::getCheckedInState(),
+                    (int)self::getProgressState()
+                ];
+                if (!$fromFirmware
+                    && in_array($priorState, $begun, true)
+                    && (int)$MulticastSession->get('clients') > 0
+                    && !($MulticastSession->isFromEarlierStream($this->Task)
+                    && !$MulticastSession->isTransferring())
+                ) {
+                    throw new \Exception(
+                        _('This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished.')
+                    );
+                }
             }
-            $this->Task->taskCheckIn();
+            if (false === $this->Task->taskCheckIn()) {
+                throw $this->_taskEnded();
+            }
             // The firmware hold (#2457). After taskCheckIn(), so a held task
             // stays checked in, as a queued imaging task does. A task that
             // was already in progress (a host that rebooted mid-flash) is
-            // never held. The hold delays a start; it stops nothing.
-            if (FirmwareHold::appliesTo($this->Task)
+            // never held. The hold delays a start; it stops nothing. A
+            // multicast task asked in _firmwareStage().
+            if (null === $MulticastSession
+                && FirmwareHold::appliesTo($this->Task)
                 && $priorState !== (int)self::getProgressState()
             ) {
-                FirmwareHold::assertMayStart($this->Task);
+                try {
+                    FirmwareHold::assertMayStart($this->Task);
+                } catch (\Exception $e) {
+                    // #3147: a deploy that only the setting flagged never
+                    // waits for the hold. It goes on without the firmware
+                    // step: FirmwareCache refuses an unflagged task, so
+                    // nothing is flashed.
+                    if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)
+                        || 1 !== (int)$this->Task->get('firmwareBySetting')
+                    ) {
+                        throw $e;
+                    }
+                    $dropped = $this->_dropFirmware(
+                        substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
+                    );
+                    if (false === $dropped) {
+                        throw $this->_taskEnded();
+                    }
+                    // A task that keeps its flag must wait.
+                    if (!$dropped) {
+                        throw $e;
+                    }
+                }
             }
+            $fields = [];
             if ($this->imagingTask) {
                 if ($this->Task->isCapture()) {
                     $this->Task->getImage()->set('size', '')->save();
@@ -270,50 +518,7 @@ class TaskQueue extends TaskingElement
                     ? 'getMasterStorageNode'
                     : 'getOptimalStorageNode';
                 if ($MulticastSession) {
-                    /*
-                     * A host cannot rejoin a session that is already under
-                     * way. udpcast binds a stream to a partition by nothing
-                     * but position -- the Nth receiver gets the Nth stream
-                     * -- so a host coming back part way through opens its
-                     * FIRST receiver against whichever sender is running
-                     * now, and is one or more streams out of step for the
-                     * rest of the session. Since #1743 FOS refuses the
-                     * mismatched stream by name rather than restoring it to
-                     * the wrong partition, but by then it has laid the
-                     * partition table. Refusing here costs the host
-                     * nothing: fog.checkin blocks on this answer before
-                     * fog.download touches the disk. Issue #1744.
-                     *
-                     * Both halves are required. The state alone would lock
-                     * a host out after any transient failure later in this
-                     * method, because taskCheckIn() above has already moved
-                     * it -- the client would retry forever against its own
-                     * first attempt. A client count above zero says some
-                     * host really did get through, which is what makes this
-                     * a rejoin rather than a retry.
-                     */
-                    $begun = [
-                        (int)self::getCheckedInState(),
-                        (int)self::getProgressState()
-                    ];
-                    if (in_array($priorState, $begun, true)
-                        && (int)$MulticastSession->get('clients') > 0
-                    ) {
-                        throw new \Exception(
-                            _('This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished.')
-                        );
-                    }
-                    if ($MulticastSession->get('clients') < 0) {
-                        $clients = 1;
-                    } else {
-                        $clients = $MulticastSession->get('clients') + 1;
-                    }
-                    $MulticastSession
-                        ->set('clients', $clients)
-                        ->set('stateID', self::getProgressState());
-                    if (!$MulticastSession->save()) {
-                        throw new \Exception(_('Failed to update Session'));
-                    }
+                    // The session takes this host with the last save below.
                     // The host keeps its own assigned image; the task and the
                     // session carry the image (#2213).
                 } elseif ($this->Task->isForced()) {
@@ -427,8 +632,8 @@ class TaskQueue extends TaskingElement
                     // hold the deploy (#2506).
                     $this->_holdForBudget($MyLineTime);
                 }
-                $this->Task
-                    ->set('storagenodeID', $this->StorageNode->get('id'));
+                $fields['storagenodeID'] = $this->StorageNode->get('id');
+                $this->Task->set('storagenodeID', $fields['storagenodeID']);
                 // The Warn line (#2429). Here, where the task starts, so a
                 // host that waits in the queue does not write one on every
                 // poll. Every unicast deploy, a boot-token deploy included,
@@ -454,14 +659,78 @@ class TaskQueue extends TaskingElement
                 'subjectLabel' => BootToken::label($this->Task, self::$Host),
                 'renderable' => 1
             ]);
-            $this->Task
-                ->set('stateID', self::getProgressState())
-                ->set('checkInTime', self::niceDate()->format('Y-m-d H:i:s'));
-            if (!$this->Task->save()) {
+            if ($fromFirmware) {
+                $fields['firmwareStage'] = FirmwareApproval::STAGE_JOINED;
+            } elseif ($MulticastSession
+                && FirmwareApproval::isFirmwareFirst($this->Task)
+                && FirmwareApproval::STAGE_JOINED !== (int)$this->Task->get('firmwareStage')
+            ) {
+                // An older FOS does not know the step. A newer one gives up
+                // after ten tries.
+                $this->_dropFirmware(
+                    _('this computer did not start them before it joined the session. Its FOS version is too old for this, or its firmware check-in failed')
+                );
+            }
+            $fields['stateID'] = self::getProgressState();
+            $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
+            // In the transaction of the task, whose row a cancel must take
+            // first: the host joins its session before a cancel or not at
+            // all. A canceled session stays canceled (#3436). A completed one
+            // starts again: its host booted before its checkout, and needs a
+            // new stream.
+            $join = null === $MulticastSession
+                ? null
+                : static function () use ($MulticastSession) {
+                    self::$DB->query(
+                        'UPDATE `multicastSessions` SET'
+                        . ' `msClients` = IF(`msClients` < 0, 1, `msClients` + 1),'
+                        . ' `msState` = :progress'
+                        . ' WHERE `msID` = :id AND `msState` <> :canceled',
+                        [],
+                        [
+                            ':progress' => (int)self::getProgressState(),
+                            ':canceled' => (int)self::getCancelledState(),
+                            ':id' => (int)$MulticastSession->get('id')
+                        ]
+                    );
+                    // No sender starts for that session, so the host must not
+                    // start either. The throw takes the task save back.
+                    if (self::$DB->affectedRows() < 1) {
+                        throw new \PDOException('the multicast session is canceled or gone');
+                    }
+                };
+            $deployment = null;
+            if ($this->imagingTask && !$this->Task->isCapture()) {
+                if (null !== $archive) {
+                    $deployment = ['source' => 'archive', 'generation' => $archive['generation']];
+                } else {
+                    $image = null === $MulticastSession ? $this->Image : $sessionImage;
+                    if ($image instanceof Image && $image->isValid()) {
+                        $deployment = ['source' => 'current', 'generation' => (int)$image->get('generation')];
+                    }
+                }
+            }
+            // Only a committed admission can supply the generation to checkout.
+            $saved = $this->Task->saveLive($fields, function () use ($join, $deployment) {
+                if (null !== $join) {
+                    $join();
+                }
+                if (null !== $deployment && !TaskLog::recordState($this->Task, '', $deployment)) {
+                    throw new \PDOException('the deployment handoff was not logged');
+                }
+            });
+            if (null === $saved) {
                 Audit::markOutcome(Audit::FAILED, 'task save failed');
                 throw new \Exception(_('Failed to update Task'));
             }
-            if (!$this->taskLog()) {
+            if (!$saved) {
+                Audit::markOutcome(
+                    Audit::FAILED,
+                    'The task had already ended; it was not started'
+                );
+                throw $this->_taskEnded();
+            }
+            if (null === $deployment && !$this->taskLog()) {
                 throw new \Exception(_('Failed to update/create task log'));
             }
             // HOST_CHECKIN listeners are about a host. A hostless task has
@@ -493,7 +762,16 @@ class TaskQueue extends TaskingElement
                     ['Host' => &self::$Host]
                 );
             }
-            echo '##@GO';
+            // FOS read fwfirst=1 at boot and says so here. When the task does
+            // not have the flag any more, the answer tells FOS to leave the
+            // step out (#3147). An older FOS sends no fwfirst.
+            if ('1' === (string)self::requestParam('fwfirst')
+                && !FirmwareApproval::isFirmwareFirst($this->Task)
+            ) {
+                echo '##@GO nofirmware';
+            } else {
+                echo '##@GO';
+            }
         } catch (DeployRefused $e) {
             // A refused unicast deploy has not started, whatever state it
             // came in with, and whichever check refused it: the hand-off or
@@ -506,8 +784,9 @@ class TaskQueue extends TaskingElement
             if ($this->imagingTask
                 && !$this->Task->isMulticast()
                 && !$this->Task->isCapture()
+                && false === $this->Task->saveLive(['stateID' => self::getQueuedState()])
             ) {
-                $this->Task->set('stateID', self::getQueuedState())->save();
+                $e = $this->_taskEnded();
             }
             echo \Initiator::e($e->getMessage());
         } catch (\Exception $e) {
@@ -815,8 +1094,786 @@ class TaskQueue extends TaskingElement
         );
     }
     /**
+     * The generation of a copy that an earlier capture left at Image::ASIDE
+     * beside an image that is there (#3494).
+     *
+     * It is the one before the image's own: its capture landed and went on.
+     * But a request that ended before it raised the number left the copy of
+     * the image's own generation. Then the history or a kept copy has the one
+     * before.
+     *
+     * Not told apart: a copy that another image left there before it got
+     * another path. Image::ASIDE names no image, so that copy becomes one of
+     * this image.
+     *
+     * @return int
+     */
+    private function _asideGeneration()
+    {
+        $own = (int)$this->Image->get('generation');
+        if ($own < 1) {
+            return $own;
+        }
+        try {
+            $taken = (new ImageArchiveManager())->hasGeneration((int)$this->Image->get('id'), $own - 1);
+            foreach ($taken ? [] : $this->_keptCopies() ?? [] as $copy) {
+                $taken = $taken || $own - 1 === $copy['generation'];
+            }
+        } catch (\Throwable $e) {
+            $taken = true;
+        }
+        return $taken ? $own : $own - 1;
+    }
+    /**
+     * The copies that earlier captures of this image kept beside it (#3494),
+     * the oldest first. The folder of another image is never one, and neither
+     * is a copy with the ID of another image. A copy with a higher generation
+     * than the image's own is left alone: the database is older than it.
+     *
+     * Copies at a path the image had before are not looked for. A change of
+     * the path moves no files, so they stay there, as the image folder does.
+     *
+     * @param bool $dropped true for those that a delete began on instead
+     *
+     * @throws \Exception when the images cannot be read
+     *
+     * @return array|null each ['path' => the absolute path, 'generation' =>
+     *                    int, 'number' => int]; null when the folder that
+     *                    holds the image cannot be listed
+     */
+    private function _keptCopies($dropped = false)
+    {
+        $rel = trim((string)$this->Image->get('path'), '/');
+        $slash = strrpos($rel, '/');
+        $parent = false === $slash ? '' : substr($rel, 0, $slash + 1);
+        $root = rtrim((string)$this->StorageNode->get('ftppath'), '/') . '/';
+        $names = self::$FOGSSH->listDir(rtrim($root . $parent, '/'));
+        if (null === $names) {
+            return null;
+        }
+        $copies = [];
+        foreach ($names as $name) {
+            $copy = \FOG\Items\Image::keptName((string)$name, substr($rel, strlen($parent)));
+            if (null === $copy || $copy['drop'] !== $dropped
+                || (!$dropped && $copy['generation'] < 0)
+                // Only the running landing and its delete have no ID.
+                || ($copy['image'] > 0 && $copy['image'] !== (int)$this->Image->get('id'))
+                || $copy['generation'] > (int)$this->Image->get('generation')
+                || $this->_isImageFolder($parent . $name)
+            ) {
+                continue;
+            }
+            $copies[] = [
+                'path' => $root . $parent . $name,
+                'generation' => $copy['generation'],
+                'number' => $copy['number']
+            ];
+        }
+        usort($copies, [self::class, '_byAge']);
+        return $copies;
+    }
+    /**
+     * Whether an image has this folder, or one in it, as its own (#3494).
+     *
+     * @param string $rel the folder, relative to the node's ftppath
+     *
+     * @throws \Exception when the images cannot be read
+     *
+     * @return bool
+     */
+    private function _isImageFolder($rel)
+    {
+        return null !== Image::folderUsedAt(
+            $rel,
+            (int)$this->StorageNode->get('storagegroupID'),
+            (string)$this->StorageNode->get('ip'),
+            (string)$this->StorageNode->get('ftppath'),
+            false
+        );
+    }
+    /**
+     * Orders two copies, the oldest first.
+     *
+     * @param array $a ['generation' => int, 'number' => int]
+     * @param array $b the same
+     *
+     * @return int
+     */
+    private static function _byAge(array $a, array $b)
+    {
+        return [$a['generation'], $a['number']] <=> [$b['generation'], $b['number']];
+    }
+    /**
+     * The name of its own that a replaced copy of this image gets (#3494).
+     *
+     * @param string $dest       The image folder.
+     * @param int    $generation The generation of the copy.
+     *
+     * @return string
+     */
+    private function _asideName($dest, $generation)
+    {
+        return sprintf(
+            '%s%s.img%d.gen%d',
+            $dest,
+            \FOG\Items\Image::ASIDE,
+            (int)$this->Image->get('id'),
+            (int)$generation
+        );
+    }
+    /**
+     * Whether a file system takes the last name in a path. Image::save()
+     * leaves room for each name here, but an older image path can be longer.
+     *
+     * @param string $path The path.
+     *
+     * @return bool
+     */
+    private static function _nameFits($path)
+    {
+        return strlen(substr($path, (int)strrpos($path, '/') + 1)) <= \FOG\Items\Image::FOLDER_BYTES;
+    }
+    /**
+     * Gives a replaced copy a name of its own beside the image (#3494):
+     * _asideName(), or that name with the first free .<n>. It never writes
+     * over a name that is there.
+     *
+     * @param string $from       Where the copy is.
+     * @param string $dest       The image folder.
+     * @param int    $generation The generation of the copy.
+     *
+     * @return string the new path; '' when the copy could not be moved
+     */
+    private function _parkCopy($from, $dest, $generation)
+    {
+        $name = $this->_asideName($dest, $generation);
+        for ($n = 1; $n < 1000; $n++) {
+            $to = 1 === $n ? $name : $name . '.' . $n;
+            if (false === @self::$FOGSSH->sftp_lstat($to)) {
+                return self::$FOGSSH->sftp_rename($from, $to) ? $to : '';
+            }
+        }
+        return '';
+    }
+    /**
+     * Deletes a replaced copy (#3494). It gets another name first, so what is
+     * at the name of a copy is always whole: a delete can stop part way. When
+     * that name is too long it is deleted where it is.
+     *
+     * @param string $path The copy.
+     *
+     * @return string '' when it is gone, else where it is now
+     */
+    private function _dropCopy($path)
+    {
+        $drop = $path . \FOG\Util\ImageArchiveStore::DROP;
+        if (!self::_nameFits($drop)) {
+            return self::$FOGSSH->delete($path) ? '' : $path;
+        }
+        // What a delete before this one left at that name.
+        self::$FOGSSH->delete($drop);
+        if (!self::$FOGSSH->isGone($path) && !self::$FOGSSH->sftp_rename($path, $drop)) {
+            return $path;
+        }
+        return self::$FOGSSH->delete($drop) ? '' : $drop;
+    }
+    /**
+     * Archives or deletes the replaced copies of the image, after the new
+     * capture has landed.
+     *
+     * The archive tier (#2331): with the image's keep number above 0 (its
+     * own, else IMAGEARCHIVEGENERATIONS; ImageGenerations::keepFor()) a
+     * replaced copy goes to the node's .chunks/fog-<ID>/pending folder, and
+     * the node's FOGImageVerify ingests it later. The generation of the
+     * previous copy is the one BEFORE this capture's increment.
+     *
+     * A copy the archive does not take is not deleted (#3494). It stays beside
+     * the image under a name of its own (_parkCopy()), the run is PARTIAL, and
+     * each later capture tries it again, the oldest first. Only the keep
+     * number deletes one (_trimCopies()). When the folder name is too long for
+     * a name of its own, the copy stays at Image::ASIDE, and _moveUpload()
+     * stops the next capture before it moves anything.
+     *
+     * With the keep number 0 the previous copy and the one that was at
+     * Image::ASIDE are deleted. Copies that were kept while the history was on
+     * are left alone.
+     *
+     * @param string $dest   The image folder.
+     * @param string $parked Where a copy went that was at Image::ASIDE when
+     *                       this capture began; '' for none.
+     * @param int    $keep   The image's keep number.
+     *
+     * @return string[] What went wrong, for the audit row. Untranslated: the
+     *                  Audit Log shows this text as stored (ADR 0021).
+     */
+    private function _settleCopies($dest, $parked, $keep)
+    {
+        $previous = $dest . \FOG\Items\Image::ASIDE;
+        $texts = [];
+        try {
+            if ($keep < 1) {
+                // The likeliest cause of a failure is ownership: the copy has
+                // the owner of the folder it was, and the storage node's user
+                // cannot empty a folder of root.
+                if ('' !== ($left = $this->_dropCopy($previous))) {
+                    $texts[] = 'Image captured; previous copy needs manual removal: ' . $left;
+                }
+                if ('' !== $parked && '' !== ($left = $this->_dropCopy($parked))) {
+                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $left;
+                }
+                $kept = $this->_keptCopies() ?? [];
+                if ($kept) {
+                    $texts[] = sprintf(
+                        'Image captured; the history of this image is off, and %d older kept copies stay, the first at %s',
+                        count($kept),
+                        $kept[0]['path']
+                    );
+                }
+                return $texts;
+            }
+            foreach ($this->_keptCopies(true) ?? [] as $copy) {
+                if (!self::$FOGSSH->delete($copy['path'])) {
+                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $copy['path'];
+                }
+            }
+            $kept = $this->_keptCopies();
+            if (null === $kept) {
+                $texts[] = 'Image captured; the folder of the image could not be listed, so older kept copies were not looked for: '
+                    . dirname($dest);
+            }
+            $stay = [];
+            $why = $whyNot = '';
+            // What comes next for a copy that stays beside the image. Two
+            // causes do not end by themselves, so the text names the way out.
+            $fits = self::_nameFits($this->_asideName($dest, (int)$this->Image->get('generation')));
+            $next = function ($error) use ($fits) {
+                return \FOG\Items\ImageArchive::PATH_TOO_LONG === $error || !$fits
+                    ? 'Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder'
+                    : 'FOG tries again at the next capture';
+            };
+            foreach ($kept ?? [] as $copy) {
+                list($now, $error) = $this->_archiveCopy($copy['path'], $copy['generation']);
+                if ('' === $error) {
+                    continue;
+                }
+                if ($now !== $copy['path']) {
+                    $texts[] = sprintf(
+                        'Image captured; an older copy was not archived and is in the pending folder at %s: %s',
+                        $now,
+                        $error
+                    );
+                    continue;
+                }
+                if ('' === $why) {
+                    $whyNot = $error;
+                    $why = sprintf('%s: %s', $now, $error);
+                }
+                $stay[] = $copy;
+            }
+            if ('' !== $why) {
+                $texts[] = sprintf(
+                    'Image captured; older kept copies were not archived. %s. The first is at %s',
+                    $next($whyNot),
+                    $why
+                );
+            }
+            $generation = (int)$this->Image->get('generation');
+            list($now, $error) = $this->_archiveCopy($previous, $generation);
+            if ('' !== $error) {
+                $text = 'Image captured; the previous copy was not archived and is in the pending folder at %s: %s';
+                $after = '';
+                if ($now === $previous) {
+                    $now = $this->_parkCopy($previous, $dest, $generation) ?: $previous;
+                    $text = 'Image captured; the previous copy was not archived and is kept at %s: %s. ';
+                    $after = $next($error);
+                }
+                // First: the audit row cuts a long text.
+                array_unshift(
+                    $texts,
+                    sprintf($text, $now, $error) . $after
+                );
+            }
+            // An empty previous copy is gone and does not count.
+            return array_merge($texts, $this->_trimCopies($stay, '' === $now ? $keep : $keep - 1));
+        } catch (\Throwable $e) {
+            $texts[] = sprintf(
+                'Image captured; the replaced copies beside %s were not all handled, and nothing more was deleted: %s',
+                $dest,
+                $e->getMessage()
+            );
+            return $texts;
+        }
+    }
+    /**
+     * Hands one replaced copy to the archive: a rename into the pending
+     * folder on the same filesystem, so it takes no time, and one pending row.
+     * A folder or a row that is there for the generation is never written over.
+     *
+     * @param string $from       Where the copy is.
+     * @param int    $generation The generation of the copy.
+     *
+     * @return array [string where the copy is now, string why it was not
+     *               archived; '' when it was, or when it held nothing]
+     */
+    private function _archiveCopy($from, $generation)
+    {
+        // An empty folder is no copy. This works on an empty folder only.
+        if (@self::$FOGSSH->sftp_rmdir($from)) {
+            return ['', ''];
+        }
+        $archived = false;
+        // Everything the archive writes lives in one folder per FOG
+        // server: .chunks/fog-<ID>, <ID> from FOG_UUID. The node
+        // machine's id comes over the SFTP session this task already
+        // holds (no remote command), and the owner file, which only the
+        // node service writes, must not name another machine. Two FOG
+        // servers cloned from one database share a FOG_UUID, so a
+        // folder one node machine's service sweeps is the only one that
+        // stays safe: the other server keeps its copy out of it.
+        $ftppath = (string)$this->StorageNode->get('ftppath');
+        $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+        $machineId = '' === $serverDir ? '' : \FOG\Util\ImageArchiveStore::remoteMachineId(self::$FOGSSH);
+        // A folder no machine has claimed yet is free (#3494): the copy
+        // waits in it until the node service claims it and ingests it.
+        $claimError = function () use ($ftppath, $serverDir, $machineId): string {
+            $claim = \FOG\Util\ImageArchiveStore::remoteClaimedBy(
+                self::$FOGSSH,
+                $ftppath,
+                $serverDir,
+                $machineId
+            );
+            return null === $claim
+                ? ''
+                : sprintf('archive folder claimed by another FOG server (%s)', $claim);
+        };
+        // An image path can be stored as '/img' or 'a//img'. The service
+        // reads a pending path only without empty parts (#3494). The
+        // image ID tells this image's copies from those of another one
+        // that had the same path before.
+        $pendingRel = sprintf(
+            '.chunks/%s/pending/%s.img%d.gen%d',
+            $serverDir,
+            implode('/', array_diff(explode('/', (string)$this->Image->get('path')), [''])),
+            (int)$this->Image->get('id'),
+            $generation
+        );
+        $pendingAbs = sprintf(
+            '%s/%s',
+            $ftppath,
+            $pendingRel
+        );
+        $recorded = function () use ($generation): string {
+            try {
+                return (new ImageArchiveManager())->hasGeneration((int)$this->Image->get('id'), $generation)
+                    ? 'the history already has this generation'
+                    : '';
+            } catch (\Throwable $e) {
+                return $e->getMessage() ?: 'the history could not be read';
+            }
+        };
+        if ('' === $serverDir) {
+            $error = 'the FOG_UUID setting gives no archive folder name';
+        } elseif ('' === $machineId) {
+            $error = 'the storage node machine id could not be read';
+        } elseif ('' !== ($error = $claimError())) {
+            // Another machine sweeps the folder and would delete a copy
+            // it does not know. $error says whose folder it is.
+        } elseif (mb_strlen($pendingRel, 'UTF-8') > \FOG\Items\ImageArchive::PENDING_PATH_LENGTH) {
+            // The row would hold a cut path, and nothing would find it.
+            $error = \FOG\Items\ImageArchive::PATH_TOO_LONG;
+        } elseif (self::$FOGSSH->exists($pendingAbs)) {
+            $error = 'a pending folder for this generation exists';
+        } elseif ('' !== ($error = $recorded())) {
+            // Looked at before the move: a copy with no row of its own must
+            // not stay in the pending folder, where the row of the other copy
+            // would make the sweep take it for settled (#3494).
+        } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
+            && !self::$FOGSSH->sftp_mkdir(dirname($pendingAbs), 0775, true)
+        ) {
+            $error = 'the pending folder could not be created';
+        } elseif (!self::$FOGSSH->sftp_rename($from, $pendingAbs)) {
+            $error = 'the copy could not be moved';
+        } else {
+            // Looked at again after the move: another machine can claim
+            // a free folder between the first look and the move.
+            $error = $claimError();
+            // save() returns false on some failures instead of
+            // throwing, so both are checked. A plain insert: a generation
+            // number can come back (an imported or restored database), and
+            // an upsert would turn the entry of the archived copy back to
+            // pending (#3494).
+            try {
+                $archive = (new ImageArchive())
+                    ->plainInsert()
+                    ->set('imageID', (int)$this->Image->get('id'))
+                    ->set('generation', $generation)
+                    ->set('nodeID', (int)$this->StorageNode->get('id'))
+                    ->set('state', 'pending')
+                    ->set('pendingPath', $pendingRel)
+                    ->set('created', self::niceDate()->format('Y-m-d H:i:s'));
+                // The snapshot is optional: NULL is a legacy archive. A failed
+                // read must not cost the archive, so it falls back to NULL.
+                try {
+                    $settings = (new ImageArchiveManager())->capturedSettings(
+                        (int)$this->Image->get('id'),
+                        $generation
+                    );
+                } catch (\Throwable $e) {
+                    $settings = null;
+                    // Not an Audit outcome: the capture itself worked.
+                    // The line makes a NULL snapshot traceable.
+                    self::logFault(
+                        sprintf(
+                            'The settings of image %d generation %d could not be read: %s. The archive was kept without a settings snapshot.',
+                            (int)$this->Image->get('id'),
+                            $generation,
+                            $e->getMessage()
+                        )
+                    );
+                }
+                // Also when it is null: a column that is never set is stored
+                // as '', and a deploy cannot read '' as settings (#3494).
+                $archive->set('captureSettings', $settings);
+                $archived = '' === $error && false !== $archive->save();
+                if (!$archived && '' === $error) {
+                    $error = 'the archive row was not saved';
+                }
+                if ($archived && null === $settings && $generation < (int)$this->Image->get('generation')) {
+                    // Only the settings of the last capture are on record.
+                    self::logFault(
+                        sprintf(
+                            'Image %d generation %d was archived late, without its capture settings. A deploy of it uses the settings that the image has at that time.',
+                            (int)$this->Image->get('id'),
+                            $generation
+                        )
+                    );
+                }
+            } catch (\FOG\Exception\DuplicateKey $e) {
+                $error = 'the history already has this generation';
+            } catch (\Throwable $e) {
+                // An exception with no message must still record a PARTIAL.
+                $error = $e->getMessage() ?: 'the archive row was not saved';
+            }
+            // A folder with no row is never ingested; the service only
+            // keeps it and logs it. Put it back, with one retry. When
+            // it cannot be put back, the pending path is where it is.
+            if (!$archived
+                && !self::$FOGSSH->sftp_rename($pendingAbs, $from)
+                && !self::$FOGSSH->sftp_rename($pendingAbs, $from)
+            ) {
+                $from = $pendingAbs;
+            }
+        }
+        return [$archived ? $pendingAbs : $from, $error];
+    }
+    /**
+     * Deletes the oldest copies of the image beyond its keep number (#3494).
+     *
+     * The copies that wait for the service and those kept beside the image
+     * count together, so a copy the archive could not take never lowers the
+     * number. The archived copies are not in this count: the service trims
+     * those to the same number by itself, so for a time an image can have
+     * more copies than the number, never fewer.
+     *
+     * A waiting one is deleted only while no machine has claimed the archive
+     * folder: nothing ingests it there, so a service that never runs would
+     * fill the disk. In a claimed folder the service may be reading it.
+     *
+     * @param array $stay What _keptCopies() gave and is still there.
+     * @param int   $keep How many copies stay, without the one that this
+     *                    capture replaced.
+     *
+     * @return string[] What went wrong, for the audit row
+     */
+    private function _trimCopies(array $stay, $keep)
+    {
+        $ftppath = (string)$this->StorageNode->get('ftppath');
+        $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
+        $free = function () use ($ftppath, $serverDir): bool {
+            return '' !== $serverDir
+                && \FOG\Util\ImageArchiveStore::remoteUnclaimed(self::$FOGSSH, $ftppath, $serverDir);
+        };
+        $archives = new ImageArchiveManager();
+        $copies = $stay;
+        foreach (
+            $archives->waitingCopies(
+                (int)$this->Image->get('id'),
+                (int)$this->StorageNode->get('id')
+            ) as $row
+        ) {
+            // Only a path in this server's pending folder, and not the copy
+            // that this capture replaced: the caller counted that one.
+            if ($row['generation'] === (int)$this->Image->get('generation')
+                || !\FOG\Util\ImageArchiveStore::validPending($serverDir, $row['pendingPath'])
+            ) {
+                continue;
+            }
+            $row['number'] = 0;
+            $row['path'] = $ftppath . '/' . $row['pendingPath'];
+            // The row of a copy that is gone counts for nothing. A delete
+            // that did not end left the rest at the other name.
+            if (self::$FOGSSH->isGone($row['path'])) {
+                $drop = $row['path'] . \FOG\Util\ImageArchiveStore::DROP;
+                if ($row['broken'] && !self::$FOGSSH->isGone($drop) && $free() && self::$FOGSSH->delete($drop)) {
+                    $archives->dropBroken($row['id']);
+                }
+                continue;
+            }
+            $copies[] = $row;
+        }
+        usort($copies, [self::class, '_byAge']);
+        $texts = [];
+        foreach (array_slice($copies, 0, max(0, count($copies) - $keep)) as $copy) {
+            if (!isset($copy['id'])) {
+                $left = $this->_dropCopy($copy['path']);
+                if ('' !== $left) {
+                    $texts[] = 'Image captured; an older kept copy needs manual removal: ' . $left;
+                }
+                continue;
+            }
+            // Looked at for each copy: the service can claim the folder now.
+            if (!$free()) {
+                continue;
+            }
+            // Broken first, so the service does not archive it now. The row
+            // goes only when the folder is gone. The service puts a whole
+            // copy back to pending, and its sweep deletes what is left at the
+            // other name.
+            $archives->markBroken($copy['id']);
+            if (!$free()) {
+                $archives->putBack($copy['id']);
+                continue;
+            }
+            if (!self::_nameFits($copy['path'] . \FOG\Util\ImageArchiveStore::DROP)) {
+                // Deleted where it is, so the row goes first: the service must
+                // not take what a stopped delete left for a whole copy.
+                $archives->dropBroken($copy['id']);
+            }
+            $left = $this->_dropCopy($copy['path']);
+            if ('' !== $left) {
+                $texts[] = 'Image captured; an older waiting copy was not deleted: ' . $left;
+                continue;
+            }
+            $archives->dropBroken($copy['id']);
+        }
+        return $texts;
+    }
+    /**
+     * Seconds a capture waits for another one that lands in the same folder.
+     *
+     * A landing can delete a large replaced copy, so this is not short. It is
+     * below the 60 seconds after which a web server drops a request.
+     *
+     * @var int
+     */
+    private static $_landingWait = 30;
+    /**
+     * Lets one capture at a time replace the files of a folder (#3532).
+     *
+     * Two landings in one folder delete the copy that the other one just
+     * moved aside. The key is the folder and the address of its node, not the
+     * image: two images can have one path, and two node records one folder.
+     *
+     * Limit: two node records that name one machine in two ways (an address
+     * and a host name, or two mounts of one disk) get two locks. Nothing in
+     * the database says that they are one folder, and itemsAt() has the same
+     * limit.
+     *
+     * checkout() calls this before the commit, so a wait or a refusal leaves
+     * the task as it was. No caller has a transaction open, and nothing else
+     * takes this lock, so it cannot wait in a circle with a row lock. MySQL
+     * frees it when the request dies.
+     *
+     * @throws \Exception when the lock does not come in time, or the database
+     *                    cannot lock
+     *
+     * @return callable releases the lock. It keeps the connection that has the
+     *                  lock, so a reconnect of PDODB does not lose it.
+     */
+    private function _lockLanding(): callable
+    {
+        $folder = $this->StorageNode->get('ftppath') . '/' . $this->Image->get('path');
+        // A lock name has 64 characters at the most.
+        $name = 'fog_landing_' . md5(
+            strtolower((string)$this->StorageNode->get('ip')) . '|' . StorageNode::plainPath($folder)
+        );
+        $link = self::$DB->link();
+        $got = null;
+        try {
+            $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
+            $lock->execute([':name' => $name, ':wait' => self::$_landingWait]);
+            $got = $lock->fetchColumn();
+            $lock->closeCursor();
+        } catch (\Throwable $e) {
+            self::logFault('Capture landing lock: ' . $e->getMessage());
+        }
+        // 0 is a timeout, NULL is a database that cannot lock.
+        if ('1' !== (string)$got) {
+            throw new \Exception(
+                sprintf(
+                    _('Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    $folder,
+                    $this->StorageNode->get('name')
+                )
+            );
+        }
+        return static function () use ($link, $name) {
+            try {
+                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
+                $free->execute([':name' => $name]);
+                $free->closeCursor();
+            } catch (\Throwable $e) {
+                // The lock goes with the connection.
+                unset($e);
+            }
+        };
+    }
+    /**
+     * Refuses the capture when another image has its folder inside the folder
+     * that the capture replaces (#3531): that folder moves as a whole, so the
+     * files of the inner image would move, and be deleted, with it.
+     *
+     * A capture can land in a group that its image is not in
+     * (HOST_NEW_SETTINGS), and an image that left a group can still have its
+     * files there. So an inner image that is not at this location counts when
+     * its folder is on the node. A lookup that fails counts as "it is there".
+     *
+     * A kept copy of another image in the folder counts too: see
+     * Image::keptCopyInside().
+     *
+     * The text names the outer path as the one to change. A path change moves
+     * no files, so with a new path for the inner image its files would stay in
+     * this folder with nothing to protect them.
+     *
+     * @throws \Exception also when the images or the node cannot be read
+     *
+     * @return void
+     */
+    private function _assertNoImageInside()
+    {
+        $imageID = (int)$this->Image->get('id');
+        $root = (string)$this->StorageNode->get('ftppath');
+        $inside = Image::foldersInside((string)$this->Image->get('path'), $imageID);
+        $here = $inside ? StorageNode::itemsAt(
+            'image',
+            (int)$this->StorageNode->get('storagegroupID'),
+            (string)$this->StorageNode->get('ip'),
+            $root
+        ) : [];
+        $found = array_intersect_key($inside, array_column($here, null, 'id'));
+        $copy = null;
+        if (!$found) {
+            $dest = rtrim($root, '/') . '/' . trim((string)$this->Image->get('path'), '/');
+            $this->_connectNode();
+            try {
+                foreach ($inside as $row) {
+                    if (!self::$FOGSSH->isGone($dest . '/' . $row['below'])) {
+                        $found = [$row];
+                        break;
+                    }
+                }
+                $copy = $found ? null : Image::keptCopyInside(self::$FOGSSH, $dest, $imageID);
+            } catch (\Throwable $e) {
+                // The text that captureDestinationExists() has for this.
+                throw new \Exception(
+                    sprintf(_('Unable to verify the capture destination: %s'), $dest) . ' (' . $e->getMessage() . ')',
+                    0,
+                    $e
+                );
+            } finally {
+                self::$FOGSSH->disconnect();
+            }
+        }
+        if ($found) {
+            throw new \Exception(
+                sprintf(
+                    _('The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own.'),
+                    $this->Image->get('name'),
+                    reset($found)['name']
+                )
+            );
+        }
+        if ($copy) {
+            throw new \Exception(
+                sprintf(
+                    _('The folder of image %1$s contains %2$s, a kept copy of image %3$s, so this capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own.'),
+                    $this->Image->get('name'),
+                    $copy['path'],
+                    $copy['name']
+                )
+            );
+        }
+    }
+    /**
+     * Reads the image again, now that this capture has the lock (#3532).
+     *
+     * The wait can be long. The object from before it would save the whole old
+     * row after the move: a new path, a Protected flag and the generation of
+     * the capture this one waited for would all go back.
+     *
+     * The lock and the folder checks are for the path that the task started
+     * with. So with another path, or with no image, nothing lands: FOS asks
+     * again, and that request starts with the new path.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private function _reloadImage()
+    {
+        $image = new Image((int)$this->Image->get('id'));
+        if (!$image->wasFound()) {
+            throw new \Exception(
+                sprintf(
+                    _('Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    $this->Image->get('name')
+                )
+            );
+        }
+        if ((string)$image->get('path') !== (string)$this->Image->get('path')) {
+            throw new \Exception(
+                sprintf(
+                    _('The path of image %s changed while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted. The next try uses the new path.'),
+                    $image->get('name')
+                )
+            );
+        }
+        $this->Image = $image;
+    }
+    /**
+     * Opens the SSH session to the node of the capture.
+     *
+     * @throws \Exception when there is no session
+     *
+     * @return void
+     */
+    private function _connectNode()
+    {
+        $sshUser = $this->StorageNode->get('user');
+        $sshPass = $this->StorageNode->get('pass');
+        // A storage node reads no password from the database (#2998, ADR
+        // 0063): its own storage account is in its config (TFTP_FTP_*).
+        if (NodeWrites::active()
+            && defined('TFTP_FTP_USERNAME')
+            && defined('TFTP_FTP_PASSWORD')
+            && '' !== (string)TFTP_FTP_PASSWORD
+        ) {
+            $sshUser = (string)TFTP_FTP_USERNAME;
+            $sshPass = (string)TFTP_FTP_PASSWORD;
+        }
+        self::$FOGSSH->username = $sshUser;
+        self::$FOGSSH->password = $sshPass;
+        self::$FOGSSH->host = $this->StorageNode->get('ip');
+        // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
+        if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
+            throw new \Exception(_('Unable to connect to ssh during move upload'));
+        }
+    }
+    /**
      * Function moves the images from dev into root when upload
      * tasking is finished.
+     *
+     * checkout() holds the lock of the folder: _lockLanding().
      *
      * @throws Exception
      * @return void
@@ -876,25 +1933,7 @@ class TaskQueue extends TaskingElement
             rtrim((string)$this->StorageNode->get('ftppath'), '/'),
             trim((string)$this->Image->get('path'), '/')
         );
-        $sshUser = $this->StorageNode->get('user');
-        $sshPass = $this->StorageNode->get('pass');
-        // A storage node reads no password from the database (#2998, ADR
-        // 0063): its own storage account is in its config (TFTP_FTP_*).
-        if (NodeWrites::active()
-            && defined('TFTP_FTP_USERNAME')
-            && defined('TFTP_FTP_PASSWORD')
-            && '' !== (string)TFTP_FTP_PASSWORD
-        ) {
-            $sshUser = (string)TFTP_FTP_USERNAME;
-            $sshPass = (string)TFTP_FTP_PASSWORD;
-        }
-        self::$FOGSSH->username = $sshUser;
-        self::$FOGSSH->password = $sshPass;
-        self::$FOGSSH->host = $this->StorageNode->get('ip');
-        // The node's own ssh port, not only FOG_SSH_PORT (forum 18303).
-        if (!self::$FOGSSH->connect('', $this->StorageNode->sshPort())) {
-            throw new \Exception(_('Unable to connect to ssh during move upload'));
-        }
+        $this->_connectNode();
         // A token was minted, but FOS may not have used it: a lost or unusable
         // reply leaves FOS on NFS, and dev-https/<MAC> stays as prepareFolder()
         // made it, empty. Moving that over the image would delete the previous
@@ -933,36 +1972,99 @@ class TaskQueue extends TaskingElement
         // Move any existing image aside instead of deleting it up front. If the
         // rename below fails we can put it back, rather than having destroyed
         // the previous image for a capture that never landed.
-        $backup = sprintf('%s.movetmp', $dest);
-        $moved = false;
+        //
+        // The copy of an earlier capture can still be at $backup (#3494): the
+        // request ended early, or a delete failed. It gets a name of its own
+        // ($parked), and nothing is deleted before this capture landed. So a
+        // retry, or a crash between two steps, never costs a copy that no
+        // landed capture replaced.
+        $backup = $dest . \FOG\Items\Image::ASIDE;
+        $parked = '';
+        $notAside = sprintf(
+            '%s: %s',
+            _('Unable to move the existing image aside'),
+            $dest
+        );
+        $notLanded = sprintf(
+            '%s: %s -> %s. %s',
+            _('Unable to move the captured image into place'),
+            $src,
+            $dest,
+            _('Check the capture folder is owned by and writable to the storage node user')
+        );
+        // No capture to land: a retry after the capture landed. Nothing is
+        // touched.
+        if (false === @self::$FOGSSH->sftp_lstat($src)) {
+            self::$FOGSSH->disconnect();
+            throw new \Exception($notLanded);
+        }
+        // A lookup that failed reads as "not there". That is safe: a rename
+        // onto a folder that is there fails.
+        $hasBackup = false !== @self::$FOGSSH->sftp_lstat($backup);
+        // With no image at $dest, a copy at $backup is the image that a
+        // checkout moved aside before it stopped. It is the previous copy.
+        $moved = $hasDestination || $hasBackup;
+        $keep = $moved ? \FOG\Util\ImageGenerations::keepFor($this->Image) : 0;
         if ($hasDestination) {
-            self::$FOGSSH->delete($backup);
-            if (!self::$FOGSSH->sftp_rename($dest, $backup)) {
-                self::$FOGSSH->disconnect();
-                throw new \Exception(
-                    sprintf(
-                        '%s: %s',
-                        _('Unable to move the existing image aside'),
-                        $dest
-                    )
-                );
+            $generation = $hasBackup ? $this->_asideGeneration() : 0;
+            if ($hasBackup && !self::_nameFits($this->_asideName($dest, $generation))) {
+                // An old image path with a very long name: there is no room
+                // for a second copy. With the history on, the copy must stay
+                // until a new one has landed, so nothing is moved. With it off
+                // the copy goes now: the capture that replaced it has landed.
+                if ($keep > 0) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception(
+                        sprintf(
+                            _('The folder name of the image is too long to keep a second replaced copy beside it, and %s is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder.'),
+                            $backup
+                        )
+                    );
+                }
+                $left = $this->_dropCopy($backup);
+                if ('' !== $left) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception(
+                        sprintf('%s: %s', _('Unable to delete an older kept copy of the image'), $left)
+                    );
+                }
+            } elseif ($hasBackup) {
+                // With the history off that copy goes when this one has
+                // landed. When the delete of the one before it cannot end,
+                // stop here: else each capture would leave one more.
+                $drop = $backup . \FOG\Util\ImageArchiveStore::DROP;
+                if ($keep < 1 && !self::$FOGSSH->delete($drop)) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception(
+                        sprintf(
+                            '%s: %s',
+                            _('Unable to delete an older kept copy of the image'),
+                            $drop
+                        )
+                    );
+                }
+                $parked = $this->_parkCopy($backup, $dest, $generation);
+                if ('' === $parked) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception($notAside);
+                }
             }
-            $moved = true;
+            if (!self::$FOGSSH->sftp_rename($dest, $backup)) {
+                if ('' !== $parked) {
+                    self::$FOGSSH->sftp_rename($parked, $backup);
+                }
+                self::$FOGSSH->disconnect();
+                throw new \Exception($notAside);
+            }
         }
         if (!self::$FOGSSH->sftp_rename($src, $dest)) {
-            if ($moved) {
-                self::$FOGSSH->sftp_rename($backup, $dest);
+            // Only what this run moved goes back: a copy that was at $backup
+            // with no image beside it does not become the live image.
+            if ($hasDestination && self::$FOGSSH->sftp_rename($backup, $dest) && '' !== $parked) {
+                self::$FOGSSH->sftp_rename($parked, $backup);
             }
             self::$FOGSSH->disconnect();
-            throw new \Exception(
-                sprintf(
-                    '%s: %s -> %s. %s',
-                    _('Unable to move the captured image into place'),
-                    $src,
-                    $dest,
-                    _('Check the capture folder is owned by and writable to the storage node user')
-                )
-            );
+            throw new \Exception($notLanded);
         }
         // A .part file is a piece that was never committed. It is swept only
         // after the rename: the endpoint never recreates the staging folder,
@@ -970,201 +2072,32 @@ class TaskQueue extends TaskingElement
         // before the rename would race a commit still in flight. The capture
         // has landed by now, so a failed delete is logged, not thrown: a
         // throw here would make the checkout retry move a folder that is gone.
+        //
+        // $partial collects what this move could not finish. The audit row
+        // keeps only the first text and cuts a long one, so they go in one
+        // text below, the one with the previous copy's path first (#3494).
+        $partial = [];
         if ($staged) {
             foreach ((array)self::$FOGSSH->listDir($dest) as $entry) {
                 if ($isPart($entry)
                     && !self::$FOGSSH->unlinkFile($dest . '/' . $entry)
                 ) {
-                    Audit::markOutcome(
-                        Audit::PARTIAL,
-                        sprintf(
-                            '%s: %s',
-                            'Image captured; an uncommitted upload file was not deleted',
-                            $dest . '/' . $entry
-                        )
+                    $partial[] = sprintf(
+                        '%s: %s',
+                        'Image captured; an uncommitted upload file was not deleted',
+                        $dest . '/' . $entry
                     );
                 }
             }
         }
-        // The archive tier (#2331): with the image's keep number above 0 (its
-        // own, else IMAGEARCHIVEGENERATIONS; ImageGenerations::keepFor()) the
-        // replaced generation is handed to the node's
-        // .chunks/fog-<ID>/pending folder
-        // instead of being deleted, and the node's FOGImageVerify ingests it
-        // later. Only a rename on the same filesystem, so the capture task
-        // ends as fast as it does today. The generation is the one BEFORE
-        // this capture's increment below: it names the copy that was just
-        // replaced. With the setting absent or 0 nothing here runs, and the
-        // delete below is today's behavior.
-        //
-        // Never fatal, for the reason of the delete below: the capture has
-        // landed. Any failure here falls back to that delete and marks the
-        // run PARTIAL, naming the archive step. A folder that is already
-        // pending for this image and generation is never overwritten.
-        // $leftover is where the previous copy is NOW, for the delete below:
-        // the .movetmp path, or the pending path when a failed archive could
-        // not put it back.
-        $archived = false;
-        $archiveError = '';
-        $leftover = $backup;
-        if ($moved && \FOG\Util\ImageGenerations::keepFor($this->Image) > 0) {
-            $archiveGen = (int)$this->Image->get('generation');
-            // Everything the archive writes lives in one folder per FOG
-            // server: .chunks/fog-<ID>, <ID> from FOG_UUID. The node
-            // machine's id comes over the SFTP session this task already
-            // holds (no remote command), and the owner file, which only the
-            // node service writes, must not name another machine. Two FOG
-            // servers cloned from one database share a FOG_UUID, so a
-            // folder one node machine's service sweeps is the only one that
-            // stays safe: the other server falls back to the delete below.
-            $serverDir = \FOG\Util\ImageArchiveStore::serverDir((string)self::getSetting('FOG_UUID'));
-            $machineId = '' === $serverDir ? '' : \FOG\Util\ImageArchiveStore::remoteMachineId(self::$FOGSSH);
-            // #2857: the owner file's existence is read FIRST, and its text
-            // only when it exists. Read the other way round, an owner that
-            // another machine published between the two reads would look
-            // like a free folder and be taken as ours.
-            $owned = '' !== $machineId && \FOG\Util\ImageArchiveStore::remoteOwnerExists(
-                self::$FOGSSH,
-                (string)$this->StorageNode->get('ftppath'),
-                $serverDir
-            );
-            $claim = !$owned ? null : \FOG\Util\ImageArchiveStore::remoteClaimedBy(
-                self::$FOGSSH,
-                (string)$this->StorageNode->get('ftppath'),
-                $serverDir,
-                $machineId
-            );
-            $pendingRel = sprintf(
-                '.chunks/%s/pending/%s.gen%d',
-                $serverDir,
-                $this->Image->get('path'),
-                $archiveGen
-            );
-            $pendingAbs = sprintf(
-                '%s/%s',
-                $this->StorageNode->get('ftppath'),
-                $pendingRel
-            );
-            if ('' === $serverDir) {
-                $archiveError = 'the FOG_UUID setting gives no archive folder name';
-            } elseif ('' === $machineId) {
-                $archiveError = 'the storage node machine id could not be read';
-            } elseif (!$owned) {
-                // #2857: only the node service writes the owner file. Without
-                // it nothing can ingest a pending folder (storage with no
-                // hard links never can), so the copy would pile up there.
-                // Fall back to the delete below and record PARTIAL instead.
-                $archiveError = 'the storage node has not claimed its archive folder yet';
-            } elseif (null !== $claim) {
-                $archiveError = sprintf('archive folder claimed by another FOG server (%s)', $claim);
-            } elseif (self::$FOGSSH->exists($pendingAbs)) {
-                $archiveError = 'a pending folder for this generation exists';
-            } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
-                && !self::$FOGSSH->sftp_mkdir(dirname($pendingAbs), 0775, true)
-            ) {
-                $archiveError = 'the pending folder could not be created';
-            } elseif (!self::$FOGSSH->sftp_rename($backup, $pendingAbs)) {
-                $archiveError = 'the previous copy could not be moved';
-            } else {
-                // save() returns false on some failures instead of
-                // throwing, so both are checked.
-                try {
-                    $archive = (new ImageArchive())
-                        ->set('imageID', (int)$this->Image->get('id'))
-                        ->set('generation', $archiveGen)
-                        ->set('nodeID', (int)$this->StorageNode->get('id'))
-                        ->set('state', 'pending')
-                        ->set('pendingPath', $pendingRel)
-                        ->set('created', self::niceDate()->format('Y-m-d H:i:s'));
-                    // The snapshot is optional: NULL is a legacy archive.
-                    // A failed read must not cost the archive, so it falls
-                    // back to NULL instead of to the delete below.
-                    try {
-                        $settings = (new ImageArchiveManager())->capturedSettings(
-                            (int)$this->Image->get('id'),
-                            $archiveGen
-                        );
-                    } catch (\Throwable $e) {
-                        $settings = null;
-                        // Not an Audit outcome: the capture itself worked.
-                        // The line makes a NULL snapshot traceable.
-                        self::logFault(
-                            sprintf(
-                                'The settings of image %d generation %d could not be read: %s. The archive was kept without a settings snapshot.',
-                                (int)$this->Image->get('id'),
-                                $archiveGen,
-                                $e->getMessage()
-                            )
-                        );
-                    }
-                    if (null !== $settings) {
-                        $archive->set('captureSettings', $settings);
-                    }
-                    $archived = false !== $archive->save();
-                    if (!$archived) {
-                        $archiveError = 'the archive row was not saved';
-                    }
-                } catch (\Throwable $e) {
-                    // An exception with no message must still record a PARTIAL.
-                    $archiveError = $e->getMessage() ?: 'the archive row was not saved';
-                }
-                // A folder with no row is never ingested. Put it back, so
-                // the delete below treats it like any other copy. When it
-                // cannot be put back, the pending path is where it is.
-                if (!$archived
-                    && !self::$FOGSSH->sftp_rename($pendingAbs, $backup)
-                ) {
-                    $leftover = $pendingAbs;
-                }
-            }
+        // The replaced copies: this one, and any that an earlier capture kept.
+        // Never fatal: the capture has landed, so a throw here would trade a
+        // folder on the disk for a task that never ends.
+        if ($moved) {
+            $partial = array_merge($this->_settleCopies($dest, $parked, $keep), $partial);
         }
-        if ($moved && !$archived) {
-            $deleted = self::$FOGSSH->delete($leftover);
-            if ('' !== $archiveError) {
-                // One message for the archive step and the delete together,
-                // written after the delete so it says what happened to the
-                // copy. Untranslated, as below.
-                Audit::markOutcome(
-                    Audit::PARTIAL,
-                    $deleted
-                        ? sprintf(
-                            '%s: %s',
-                            'Image captured; the previous copy was not archived and is deleted',
-                            $archiveError
-                        )
-                        : sprintf(
-                            '%s: %s (%s)',
-                            'Image captured; the previous copy was not archived and needs manual removal',
-                            $leftover,
-                            $archiveError
-                        )
-                );
-            } elseif (!$deleted) {
-                // Deliberately NOT fatal. By this line the rename above has
-                // already put the captured image at its final path -- the
-                // capture succeeded, and all that is left is removing the
-                // previous copy. Failing the task for that trades a stale
-                // directory (disk, which an admin can reclaim) for a task
-                // stuck short of Complete after a good capture (an hour of
-                // imaging, which nobody can reclaim).
-                //
-                // It is not silent either: the run is marked PARTIAL, so the
-                // audit trail names the leftover and says the capture itself
-                // was fine. The likeliest cause is ownership -- .movetmp
-                // inherits the permissions of whatever it was renamed from,
-                // and a root-owned directory cannot be emptied by the storage
-                // node's user.
-                Audit::markOutcome(
-                    Audit::PARTIAL,
-                    sprintf(
-                        '%s: %s',
-                        // Untranslated: the Audit Log shows this text as
-                        // stored (ADR 0021).
-                        'Image captured; previous copy needs manual removal',
-                        $backup
-                    )
-                );
-            }
+        if ($partial) {
+            Audit::markOutcome(Audit::PARTIAL, implode('; ', $partial));
         }
         self::$FOGSSH->sftp_chmod($dest, 0775);
         // Sector size, read out of the image's own sfdisk dump while the
@@ -1350,12 +2283,20 @@ class TaskQueue extends TaskingElement
         if ($this->Task->isSnapinTasking()) {
             die('##');
         }
+        $endLanding = null;
         try {
             // A WIM task completes only for the WinPE runner, a Partclone
             // task only for FOS (#3029), as at check-in.
             if ($this->imagingTask) {
                 $runner = ImagingEngine::runnerFromRequest();
-                if (ArchiveUnicast::selected($this->Task)) {
+                // An archived multicast is judged by its own rule too: the
+                // image can have another engine now. The lasting link names
+                // the session after udp-sender's exit completed it.
+                $msID = $this->Task->isMulticast()
+                    ? (int)$this->Task->get('multicastSessionID') : 0;
+                if (ArchiveUnicast::selected($this->Task)
+                    || ($msID > 0 && null !== (new MulticastSession($msID))->archiveGeneration())
+                ) {
                     ArchiveUnicast::assertRunner($runner);
                 } else {
                     ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
@@ -1436,8 +2377,13 @@ class TaskQueue extends TaskingElement
             $isCapture = !$isDeploy && $this->Task->isCapture();
             $landGroup = 0;
             $promoted = null;
+            $deploymentRecorded = false;
             if ($isCapture) {
                 ImageSource::assertLandable($this->StorageNode);
+                // Held until the end of this method (#3532).
+                $endLanding = $this->_lockLanding();
+                $this->_reloadImage();
+                $this->_assertNoImageInside();
                 $landGroup = (int)$this->StorageNode->get('storagegroupID');
             }
             // What the task was, so a capture whose upload cannot be moved
@@ -1445,47 +2391,104 @@ class TaskQueue extends TaskingElement
             $previousState = $this->Task->get('stateID');
             $previousPct = $this->Task->get('pct');
             $previousPercent = $this->Task->get('percent');
-            $this->Task
-                ->set('pct', 100)
-                ->set('percent', 100)
-                ->set('stateID', self::getCompleteState());
             // The commit. Nothing that a retry would repeat has run, so a
             // throw from here to the end of this block leaves FOS to try
             // again from a clean start.
-            if (!$hostless) {
-                $updatedHost = (new HostManager())->update(
-                    ['id' => self::$Host->get('id')],
-                    '',
-                    $updateFields
-                );
-                if (!$updatedHost) {
-                    throw new \Exception(_('Failed to update host'));
+            //
+            // The host update, the task save and the task.completed webhook
+            // event are one transaction (ADR 0051 section 6): a crash cannot
+            // lose the event or announce a save that did not happen. A
+            // refused event insert is logged and never fails the task.
+            $commit = function () use (
+                $hostless,
+                $updateFields,
+                $isCapture,
+                $isDeploy,
+                $landGroup,
+                &$promoted,
+                &$deploymentRecorded
+            ) {
+                // The host row is locked before the task row, the order of
+                // DirectoryOperation::claim() and of a host delete, so that
+                // these cannot wait for each other.
+                if (!$hostless) {
+                    self::$DB->query(
+                        'SELECT `hostID` FROM `hosts` WHERE `hostID` = :id FOR UPDATE',
+                        [],
+                        [':id' => (int)self::$Host->get('id')]
+                    )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
                 }
-            }
-            // The task save and the task.completed webhook event are one
-            // transaction (ADR 0051 section 6): a crash cannot lose the
-            // event or announce a save that did not happen. A refused event
-            // insert is logged and never fails the task.
-            if (!Outbox::transition(
-                $this->Task,
-                Outbox::TASK_COMPLETED,
-                function () use ($isCapture, $landGroup, &$promoted) {
-                    $saved = $this->Task->save();
-                    // The newest-copy flag is written in the transaction that
-                    // completes the capture task, so a task is never Complete
-                    // with the flag missing, and a flag is never written for a
-                    // task that did not complete (#2961). A throw rolls both
-                    // back.
-                    if ($saved && $isCapture) {
-                        $promoted = ImageSource::promote(
-                            (int)$this->Image->get('id'),
-                            $landGroup
-                        );
+                $ended = $this->Task->endOnce(
+                    self::getCompleteState(),
+                    Outbox::TASK_COMPLETED,
+                    ['pct' => 100, 'percent' => 100],
+                    function () use ($isCapture, $isDeploy, $landGroup, &$promoted, &$deploymentRecorded) {
+                        // The newest-copy flag is written in the transaction
+                        // that completes the capture task, so a task is never
+                        // Complete with the flag missing, and a flag is never
+                        // written for a task that did not complete (#2961). A
+                        // throw rolls both back.
+                        if ($isCapture) {
+                            $promoted = ImageSource::promote(
+                                (int)$this->Image->get('id'),
+                                $landGroup
+                            );
+                        } elseif ($isDeploy && $this->imagingTask) {
+                            $deploymentRecorded = $this->_recordDeploymentCompletion();
+                        }
                     }
-                    return $saved;
+                );
+                if (null === $ended) {
+                    throw new \Exception(_('Failed to update Task'));
                 }
-            )) {
+                // Also for a task that was canceled first: the disk is
+                // written, so the client on it needs new keys (#3436).
+                $canceled = !$ended
+                    && (int)$this->Task->get('stateID') === (int)self::getCancelledState();
+                if (($ended || $canceled) && !$hostless) {
+                    try {
+                        $updatedHost = (new HostManager())->update(
+                            ['id' => self::$Host->get('id')],
+                            '',
+                            $updateFields
+                        );
+                    } catch (\PDOException $e) {
+                        if (PDODB::askedToRestart($e)) {
+                            throw $e;
+                        }
+                        $updatedHost = false;
+                    }
+                    if (!$updatedHost) {
+                        throw new \Exception(_('Failed to update host'));
+                    }
+                }
+                return $ended;
+            };
+            try {
+                $ended = self::$DB->retryTransaction($commit);
+            } catch (\PDOException $e) {
+                self::logFault(
+                    sprintf(
+                        'Task %d was not completed: %s',
+                        (int)$this->Task->get('id'),
+                        $e->getMessage()
+                    )
+                );
                 throw new \Exception(_('Failed to update Task'));
+            }
+            // Another request ended the task after this one loaded it: a
+            // cancel, or an earlier try of FOS whose answer was lost. The task
+            // is not changed. FOS gets the answer it got before (#3436).
+            if (!$ended) {
+                Audit::markOutcome(
+                    Audit::FAILED,
+                    // Untranslated: an audit row stays in one language (ADR
+                    // 0021).
+                    'The task had already ended; this completion did not change it'
+                );
+                self::_sendShutdownHeader($this->Task);
+                echo '##';
+                return;
             }
             // A capture moves its upload only now: the move cannot be run
             // twice (the retry would find dev/<mac> gone, push the image
@@ -1519,20 +2522,43 @@ class TaskQueue extends TaskingElement
                             );
                         }
                     }
-                    $this->Task
-                        ->set('pct', $previousPct)
-                        ->set('percent', $previousPercent)
-                        ->set('stateID', $previousState);
                     $restoreError = '';
                     try {
-                        if (!$this->Task->save()) {
-                            $restoreError = _('Failed to update Task');
-                        }
+                        // The row is Complete during the move. A cancel in
+                        // that window changes nothing, since it ends only an
+                        // active task, and this put-back makes the task
+                        // active again. Only while the row still holds that
+                        // Complete: another state that was stored during the
+                        // move stays (#3447).
+                        self::$DB->retryTransaction(
+                            function () use ($previousPct, $previousPercent, $previousState) {
+                                $stored = self::$DB->query(
+                                    'SELECT `taskID` FROM `tasks` WHERE `taskID` = :id'
+                                    . ' AND `taskStateID` = :state FOR UPDATE',
+                                    [],
+                                    [
+                                        ':id' => (int)$this->Task->get('id'),
+                                        ':state' => (int)self::getCompleteState()
+                                    ]
+                                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                                $this->Task->load();
+                                if (count((array)$stored) < 1) {
+                                    return;
+                                }
+                                $this->Task
+                                    ->set('pct', $previousPct)
+                                    ->set('percent', $previousPercent)
+                                    ->set('stateID', $previousState);
+                                if (!$this->Task->save()) {
+                                    throw new \Exception(_('Failed to update Task'));
+                                }
+                            }
+                        );
                     } catch (\Throwable $saveError) {
                         $restoreError = $saveError->getMessage();
                     }
                     if ('' === $restoreError) {
-                        // The task is not Complete after all, so the event
+                        // The task did not complete after all, so the event
                         // written with the save above must not stand.
                         Outbox::retract(
                             $this->Task,
@@ -1590,10 +2616,14 @@ class TaskQueue extends TaskingElement
                         // exits and leaves this task and its association row
                         // for us (see MulticastSession::complete()). The
                         // session no longer counts clients, so release the
-                        // row instead. A missing session is left alone:
+                        // row instead. The same holds for a session that a
+                        // host joined again: its count is of the new stream,
+                        // and a 0 would let a host rejoin while that stream
+                        // runs (#1744). A missing session is left alone:
                         // save() on it would insert an empty row.
                         if ($MulticastSession->isValid()
-                            && $MulticastSession->get('stateID') == self::getCompleteState()
+                            && ($MulticastSession->get('stateID') == self::getCompleteState()
+                            || $MulticastSession->isFromEarlierStream($this->Task))
                         ) {
                             $MCTask->destroy();
                         } elseif ($MulticastSession->isValid()) {
@@ -1701,20 +2731,31 @@ class TaskQueue extends TaskingElement
             );
             // The task is already Complete, so a log row that did not write
             // is a failure to log, not a failed task.
-            $this->_afterCommit(
-                _('Task completed; the task log row was not written'),
-                function () {
-                    if (!$this->taskLog()) {
-                        throw new \Exception(_('Failed to update task log'));
+            if (!$deploymentRecorded) {
+                $this->_afterCommit(
+                    _('Task completed; the task log row was not written'),
+                    function () {
+                        if (!$this->taskLog()) {
+                            throw new \Exception(_('Failed to update task log'));
+                        }
                     }
-                }
-            );
+                );
+            }
             $this->_afterCommit(
                 _('Task completed; the imaging notification was not sent'),
                 function () {
                     $this->_notifyImagingOutcome();
                 }
             );
+            // Last, because it can end the request (see follow()).
+            if ($isDeploy && !$hostless) {
+                $this->_afterCommit(
+                    _('Task completed; the firmware update after it was not queued'),
+                    function () {
+                        FirmwareAfterDeploy::follow($this->Task, self::$Host);
+                    }
+                );
+            }
             self::_sendShutdownHeader($this->Task);
             echo '##';
         } catch (\Exception $e) {
@@ -1727,8 +2768,51 @@ class TaskQueue extends TaskingElement
             Audit::markOutcome(Audit::FAILED, (string)$e->getMessage());
             $this->_notifyImagingOutcome($e->getMessage());
             echo $e->getMessage();
+        } finally {
+            if (null !== $endLanding) {
+                $endLanding();
+            }
         }
     }
+
+    /**
+     * Copy the accepted source before cleanup, inside the winning checkout.
+     * An already running task from before the upgrade has no observed source.
+     */
+    private function _recordDeploymentCompletion(): bool
+    {
+        $taskID = (int)$this->Task->get('id');
+        $deployment = TaskLog::deploymentSource($taskID);
+        if (null === $deployment) {
+            return false;
+        }
+        // The history text is translated. The audit text is not (ADR 0021).
+        $archived = 'archive' === $deployment['source'];
+        $generation = $deployment['generation'];
+        $history = TaskLog::recordState(
+            $this->Task,
+            sprintf($archived ? _('Archived generation %d') : _('Current generation %d'), $generation),
+            $deployment
+        );
+        if (!$history instanceof TaskLog) {
+            throw new \PDOException('the completed deployment was not logged');
+        }
+        Audit::recordAside([
+            'type' => 'task.deploy.source',
+            'authSource' => Audit::SOURCE_ANONYMOUS,
+            'subjectType' => 'task',
+            'subjectID' => $taskID,
+            'subjectLabel' => BootToken::label($this->Task, self::$Host),
+            'renderable' => 1,
+            'text' => sprintf(
+                $archived ? 'Image %d: Archived generation %d' : 'Image %d: Current generation %d',
+                (int)$history->get('imageID'),
+                $generation
+            ),
+        ]);
+        return true;
+    }
+
     /**
      * Runs one step of checkout() that comes after the commit.
      *

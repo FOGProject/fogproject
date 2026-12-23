@@ -483,6 +483,17 @@ $r = $bl('A', 10, 6, $base);
 $t->check('the same baseline again answers ok with no change', true === $r['ok'] && false === $r['changed'] && 2 === $nfiles(10, 6));
 $other = ['f/1' => ['size' => 10, 'sha256' => $sha('different')]];
 $r = $bl('A', 10, 6, $other);
+// The node cannot write auditLog, so the main server writes the row (#3443).
+$t->check(
+    'the one baseline that was written has one audit row, as the server, naming the generation and the node',
+    [['image.baseline.created', '10', 'image10', '(system)', 'image-verify', 'Baseline built for generation 6 on node node1']]
+        === array_map(
+            static function ($row) {
+                return array_map('strval', $row);
+            },
+            $pdo->query('SELECT `alType`, `alSubjectID`, `alSubjectLabel`, `alCreatedBy`, `alAuthSource`, `alText` FROM `auditLog`')->fetchAll(\PDO::FETCH_NUM)
+        )
+);
 $t->check('another baseline over it is refused and replaces nothing', false === $r['ok']
     && 2 === $nfiles(10, 6) && $sha('1') === ownVal($pdo, "SELECT `imfSha256` FROM `imageManifestFiles` WHERE `imfImageID` = 10 AND `imfGeneration` = 6 AND `imfPath` = 'f/1'"));
 $r = $bl('A', 99, 1, $base);

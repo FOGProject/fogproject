@@ -24,6 +24,7 @@ use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
 use FOG\Items\HostDiskHealth;
+use FOG\Items\MulticastSession;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
 use FOG\Items\TaskLog;
@@ -228,11 +229,7 @@ class GroupManagement extends FOGPage
                     ->set('name', $group)
                     ->set('description', $description)
                     ->set('order', $order);
-                if (!self::savePlainInsert($Group, _('Add group failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add group failed!'));
-                }
-                $this->siteAddPost('group', $Group);
+                $this->saveNewWithSite('group', $Group, _('Add group failed!'));
                 return $Group;
             }
         );
@@ -2257,20 +2254,21 @@ class GroupManagement extends FOGPage
      */
     public function groupInventory()
     {
-        // Get this group's Host Inventory items.
-        $inventories = Route::getList(
+        // Only the members the user may see (#3414). An empty filter would
+        // read every host, so an empty group reads nothing.
+        $hostIDs = $this->obj->targetHostIDs();
+        $inventories = !$hostIDs ? [] : Route::getList(
             'inventory',
-            ['hostID' => $this->obj->get('hosts')],
+            ['hostID' => $hostIDs],
             'AND',
             'hostID'
         );
 
-        // Get the host names
-        $hostnames = Route::getIds(
-            'host',
-            ['id' => $this->obj->get('hosts')],
+        // The host names by id. A host with no inventory has no row above, so
+        // the position in the list does not pair the two.
+        $hostnames = !$hostIDs ? [] : array_column(
+            (array)Route::getIds('host', ['id' => $hostIDs], ['id', 'name']),
             'name',
-            'AND',
             'id'
         );
 
@@ -2295,22 +2293,23 @@ class GroupManagement extends FOGPage
             [\Initiator::class, 'e'],
             self::otherTagLabels()
         );
-        foreach ($inventories as $i => &$inventory) {
+        foreach ($inventories as &$inventory) {
+            $i = (int)$inventory->hostID;
             if (!isset($hostnames[$i])) {
                 continue;
             }
             echo '<div class="card card-primary card-outline">';
             echo '<div class="card-header">';
             echo '<h4 class="card-title">';
-            echo '<a data-bs-toggle="collapse" data-bs-parent="#accordion" href="#'
-                . $hostnames[$i]
+            echo '<a data-bs-toggle="collapse" data-bs-parent="#accordion" href="#inventory-host-'
+                . $i
                 . '">';
-            echo $hostnames[$i] . ' ' . _('Inventory Data');
+            echo \Initiator::e($hostnames[$i]) . ' ' . _('Inventory Data');
             echo '</a>';
             echo '</h4>';
             echo '</div>';
-            echo '<div id="'
-                . $hostnames[$i]
+            echo '<div id="inventory-host-'
+                . $i
                 . '" class="collapse">';
             $puser = $inventory->primaryUser;
             $other1 = $inventory->other1;
@@ -2323,7 +2322,7 @@ class GroupManagement extends FOGPage
             $sysuuid = $inventory->sysuuid;
             $biosven = $inventory->biosvendor;
             $biosver = $inventory->biosversion;
-            $biosdate = $inventory->biosversion;
+            $biosdate = $inventory->biosdate;
             $mbman = $inventory->mbman;
             $mbprod = $inventory->mbproductname;
             $mbver = $inventory->mbversion;
@@ -2870,7 +2869,7 @@ class GroupManagement extends FOGPage
             echo '<div class="card-body">';
             echo self::makeFormTag(
                 '',
-                'group-inventory-form-' . $hostnames[$i],
+                'group-inventory-form-' . $i,
                 '#',
                 'get',
                 'application/x-www-form-urlencoded',
@@ -2925,9 +2924,11 @@ class GroupManagement extends FOGPage
                 _('Time'),
                 _('State'),
                 _('Task Type'),
-                _('Image')
+                _('Image'),
+                _('Message')
             ],
             [
+                [],
                 [],
                 [],
                 [],
@@ -3810,6 +3811,11 @@ class GroupManagement extends FOGPage
                 );
             }
 
+            if ($TaskType->isMulticast()) {
+                $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
+                    = ImageManagement::multicastGenerationSelect();
+            }
+
             // $buttons is echoed below, after the rendered fields. It was
             // passed here by reference while being neither initialized nor
             // rendered, so the argument this hook advertises did nothing and
@@ -3955,6 +3961,8 @@ class GroupManagement extends FOGPage
                 if ($imageID < 1) {
                     throw new \Exception(_('Select an image to deploy'));
                 }
+                // The id comes from the browser: checked like the image page.
+                Authorization::requirePageObjectScope('image', $imageID);
             } elseif ($TaskType->isImagingTask()) {
                 $imaged = 0;
                 foreach (Route::getList('host', ['id' => $hosts]) as $host) {
@@ -3965,6 +3973,16 @@ class GroupManagement extends FOGPage
                 if ($imaged < 1) {
                     throw new \Exception(_('No hosts are assigned an image'));
                 }
+            }
+
+            $generationChoice = self::requestParam('archiveGeneration', 'current');
+            if ('current' !== $generationChoice && '' !== $generationChoice
+                && 'instant' !== self::requestParam('scheduleType', 'instant')
+            ) {
+                throw new \Exception(_('Archived multicast requires an immediate task'));
+            }
+            if ($TaskType->isMulticast() && 'current' !== $generationChoice && '' !== $generationChoice) {
+                Authorization::requirePageObjectScope('image', $imageID);
             }
 
             // Password reset setup
@@ -4151,6 +4169,11 @@ class GroupManagement extends FOGPage
                 /** @var array<int> $leftOutIDs */
                 $leftOutIDs = [];
                 // Kept for the automatic split's message below (#2466).
+                $archiveGeneration = HostManagement::archiveGenerationFor(
+                    self::requestParam('archiveGeneration', 'current'),
+                    false,
+                    $TaskType->isMulticast()
+                );
                 $made = $this->obj->createImagePackage(
                     $tasktype,
                     $taskName,
@@ -4182,7 +4205,8 @@ class GroupManagement extends FOGPage
                     // storage group confirmation above.
                     $speedSplit,
                     $slowHostIDs,
-                    $firmwareFirst
+                    $firmwareFirst,
+                    $archiveGeneration
                 );
                 // Hosts whose task checked in before the cancel ran were
                 // left out too.
@@ -4287,19 +4311,17 @@ class GroupManagement extends FOGPage
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = self::multicastSpeedSplitBody($e);
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             // 403 for a task type the role may not start.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            $code = self::failureCode($e, $serverFault);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );

@@ -400,6 +400,7 @@ class ArchiveCheckinTask extends Task
     public function taskCheckIn()
     {
         $this->checkedIn = true;
+        return true;
     }
     public function getStorageNode()
     {
@@ -416,6 +417,11 @@ class ArchiveCheckinTask extends Task
     public function isForced()
     {
         return true;
+    }
+    public function saveLive(array $fields, ?callable $also = null)
+    {
+        $this->fields = $fields + $this->fields;
+        return $this->save();
     }
     public function save()
     {
@@ -507,6 +513,8 @@ class ArchiveBootMenu extends BootMenuBase
 {
     /** @var string|null the refusal shown */
     public $refused = null;
+    /** @var string|null the reason on the waiting screen */
+    public $preparing = null;
     /** @var array|null the kernel arguments of the tasking */
     public $tasking = null;
     public function __construct()
@@ -525,6 +533,10 @@ class ArchiveBootMenu extends BootMenuBase
     protected function _printDeployRefused($reason)
     {
         $this->refused = (string)$reason;
+    }
+    protected function _printArchivePreparing($reason)
+    {
+        $this->preparing = (string)$reason;
     }
     protected function _printTasking($kernelArgsArray)
     {
@@ -585,6 +597,11 @@ $checks->check('boot: a pinned node with maxClients 0 is refused, not swapped fo
     . var_export($menu->refused, true) . ')',
     null !== $menu->refused && null === $menu->tasking);
 $db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1");
+$ready('preparing');
+$menu = $boot(2);
+$checks->check('boot: a Preparing source shows the waiting screen, not a refusal (got: '
+    . var_export($menu->preparing, true) . ')',
+    'Preparing archived generation 0' === $menu->preparing && null === $menu->refused && null === $menu->tasking);
 $ready('done');
 $menu = $boot(2);
 $checks->check('boot: a pinned source that is not Ready is refused, not swapped for the listener node (got: '
@@ -673,4 +690,29 @@ $checks->check('bulk applies native placement separately and pins both tasks to 
 $checks->check('each selected host gets a distinct Preparing source for the selected generation',
     2 === (int)$db->query("SELECT COUNT(DISTINCT s.idsID) FROM imageDeploySources s JOIN tasks t ON s.idsOwnerType = 'task' AND s.idsOwnerID = t.taskID
         WHERE t.taskHostID IN (101, 102) AND s.idsArchiveID = 12 AND s.idsState = 'preparing'")->fetchColumn());
+
+// #3525: the generation has no manifest. The node service of the main server
+// records it from the archive. For a storage node, which has a key of its own,
+// nothing can, so the task is refused when it is made.
+$create = static function () use ($bulk, $db): string {
+    $db->exec("DELETE s FROM imageDeploySources s JOIN tasks t ON s.idsOwnerType = 'task' AND s.idsOwnerID = t.taskID"
+        . ' WHERE t.taskHostID IN (101, 102)');
+    $db->exec('DELETE FROM tasks WHERE taskHostID IN (101, 102)');
+    try {
+        $bulk(0);
+        return '';
+    } catch (\Exception $error) {
+        return $error->getMessage();
+    }
+};
+$db->exec("INSERT INTO nodeIdentities (niNodeID, niPublicKey, niFingerprint) VALUES (1, 'fixture', '" . str_repeat('e', 64) . "')");
+$got = $create();
+$checks->check("a storage node deploys a generation that has a manifest (got: $got)", '' === $got && 2 === $bulkTaskCount());
+$db->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = 0');
+$got = $create();
+$checks->check("a storage node without the manifest is refused with the reason, and no task is made (got: $got)",
+    false !== strpos($got, 'no recorded checksums') && 0 === $bulkTaskCount());
+$db->exec('DELETE FROM nodeIdentities');
+$got = $create();
+$checks->check("the main server's node is accepted without a manifest (got: $got)", '' === $got && 2 === $bulkTaskCount());
 $checks->finish();

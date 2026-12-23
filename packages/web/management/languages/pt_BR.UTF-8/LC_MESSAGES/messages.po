@@ -115,6 +115,14 @@ msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%1$s %2$s (%3$s): invalid CAB"
+msgstr "Impressora já existe"
+
+#, fuzzy, php-format
+msgid "%1$s %2$s (%3$s): missing CAB"
+msgstr "Impressora já existe"
+
+#, fuzzy, php-format
 msgid "%1$s (%2$d hosts)"
 msgstr "Impressora já existe"
 
@@ -256,6 +264,10 @@ msgid "%1$s: %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
@@ -310,6 +322,10 @@ msgstr ""
 #, php-format
 msgid "%d Mbps"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "Impressora atualizado!"
 
 #, fuzzy, php-format
 msgid "%d architecture(s) updated."
@@ -1120,6 +1136,9 @@ msgstr "Uma imagem já existe com este nome!"
 msgid "A Windows Key already exists with this product key!"
 msgstr "Uma imagem já existe com este nome!"
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 #, fuzzy
 msgid "A broadcast already exists with this name!"
 msgstr "Uma imagem já existe com este nome!"
@@ -1160,12 +1179,19 @@ msgstr ""
 msgid "A completed download is already staged."
 msgstr ""
 
+#, fuzzy
+msgid "A create must send this field."
+msgstr "Nenhuma imagem especificada"
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
 #, fuzzy
 msgid "A database read failed"
 msgstr "atualização de banco de dados falhou"
+
+msgid "A database update is pending. Try again when it is done."
+msgstr ""
 
 #, fuzzy
 msgid "A database write failed"
@@ -2744,6 +2770,13 @@ msgstr ""
 msgid "Already reserved"
 msgstr "Já está registado como"
 
+#, fuzzy, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr "não foi capaz de salvar"
+
+msgid "Also answered when one of these names no object: hosts."
+msgstr ""
+
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
 
@@ -2919,9 +2952,29 @@ msgstr "Uma imagem já existe com este nome!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Um nome de imagem é necessário!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Um nome de host com esse nome já existe."
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Sistema operacional"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Um nome de imagem é necessário!"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "%s é necessária"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Adicionar snap-in falhou!"
 
 msgid "An image was changed. `data.fields` names what changed."
 msgstr ""
@@ -2970,6 +3023,9 @@ msgstr ""
 #, fuzzy
 msgid "An issuer URL is required"
 msgstr "%s é necessária"
+
+msgid "An item in this request was not found. Nothing was changed."
+msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr ""
@@ -3191,6 +3247,10 @@ msgid "Approve Pending Hosts"
 msgstr "Anfitriões pendentes"
 
 #, fuzzy
+msgid "Approve Pending MACs"
+msgstr "Anfitriões pendentes"
+
+#, fuzzy
 msgid "Approve all matching"
 msgstr "hospedar aprovado"
 
@@ -3212,6 +3272,10 @@ msgstr "Aprovar Hosts selecionados"
 msgid "Approved but the signer is unavailable; the agent retries."
 msgstr ""
 
+#, php-format
+msgid "Approved firmware: %1$d fetched, %2$d already cached, %3$d unavailable."
+msgstr ""
+
 #, fuzzy
 msgid "Approved selected agents!"
 msgstr "Aprovar Hosts selecionados"
@@ -3229,6 +3293,10 @@ msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "Aprovar Hosts selecionados"
 
 #, fuzzy
 msgid "Approving the selected pending hosts."
@@ -3353,6 +3421,10 @@ msgstr ""
 #, php-format
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Archive state unknown"
+msgstr "Verifique o banco de dados está em execução"
 
 #, fuzzy, php-format
 msgid "Archive step failed for %s"
@@ -3640,6 +3712,10 @@ msgstr "Nenhum arquivo foi transferido"
 #, fuzzy
 msgid "Available versions could not be loaded."
 msgstr "foi atualizado com sucesso"
+
+#, fuzzy
+msgid "Awaiting archive"
+msgstr "Nome Plugin"
 
 msgid "Awaiting index, activity unconfirmed"
 msgstr ""
@@ -4022,6 +4098,10 @@ msgstr "Caminho"
 msgid "CAB"
 msgstr ""
 
+#, php-format
+msgid "CAB files in the local cache: %d."
+msgstr ""
+
 msgid "CPU Cache"
 msgstr "cache CPU"
 
@@ -4073,6 +4153,9 @@ msgstr "Padrão Refresh Rate"
 #, fuzzy
 msgid "Cache Refreshed"
 msgstr "Padrão Refresh Rate"
+
+msgid "Cache availability only. FOS verifies firmware signatures, compatibility, and applicable policy during a task."
+msgstr ""
 
 #, fuzzy
 msgid "Cache on this server"
@@ -4543,6 +4626,10 @@ msgstr ""
 
 msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
+
+#, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
 msgid "Choose a group"
@@ -5633,6 +5720,9 @@ msgstr "usuário criado"
 msgid "Create a %s"
 msgstr "Criar novo %s"
 
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
+
 msgid "Create a snapin and upload its file"
 msgstr ""
 
@@ -6096,6 +6186,10 @@ msgid "Delete Generation Failed"
 msgstr "Registro de acolhimento"
 
 #, fuzzy
+msgid "Delete Host Fail"
+msgstr "Apagar dados de arquivo"
+
+#, fuzzy
 msgid "Delete MAC Fail"
 msgstr "Apagar dados de arquivo"
 
@@ -6238,6 +6332,10 @@ msgstr "Menu Criar falhou"
 #, fuzzy, php-format
 msgid "Deletion of generation %d requested."
 msgstr "Criar novo %s"
+
+#, fuzzy
+msgid "Deletion recorded"
+msgstr "Delete Selected"
 
 msgid "Deliveries"
 msgstr ""
@@ -7003,9 +7101,6 @@ msgstr ""
 msgid "Every configured multicast port is already in use"
 msgstr ""
 
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
-msgstr ""
-
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
 msgstr ""
 
@@ -7753,9 +7848,6 @@ msgstr "Falhou ao conectar"
 msgid "Failed to update "
 msgstr "Falha ao atualizar Task"
 
-msgid "Failed to update Session"
-msgstr "Falha ao atualizar Session"
-
 msgid "Failed to update Task"
 msgstr "Falha ao atualizar Task"
 
@@ -7807,6 +7899,9 @@ msgid "Family"
 msgstr ""
 
 msgid "Fast (XPRESS)"
+msgstr ""
+
+msgid "Fetch approved firmware"
 msgstr ""
 
 msgid "Field"
@@ -7977,7 +8072,17 @@ msgstr ""
 msgid "Firmware Releases"
 msgstr ""
 
+#, php-format
+msgid "Firmware cache pulled (%d CAB files from the source)."
+msgstr ""
+
+msgid "Firmware cache transfer requires HTTPS."
+msgstr ""
+
 msgid "Firmware decisions saved."
+msgstr ""
+
+msgid "Firmware offline mode is enabled."
 msgstr ""
 
 msgid "Firmware policy"
@@ -7993,6 +8098,14 @@ msgstr ""
 
 #, php-format
 msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
+#, fuzzy
+msgid "Firmware pull failed"
+msgstr "atualização da impressora falhou!"
+
+#, php-format
+msgid "Firmware transfer or SHA-256 verification failed for %s."
 msgstr ""
 
 #, php-format
@@ -8591,6 +8704,10 @@ msgstr "Criar novo %s"
 
 msgid "HTTPS netboot is one decision, not three."
 msgstr ""
+
+#, fuzzy
+msgid "HTTPS or the pairing permission is required."
+msgstr "Um nome de imagem é necessário!"
 
 msgid "HTTPS service (TCP 443)"
 msgstr ""
@@ -9545,6 +9662,10 @@ msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
+msgid "Image Archive"
+msgstr "Protegido"
+
+#, fuzzy
 msgid "Image Associated"
 msgstr "Associação imagem"
 
@@ -9620,6 +9741,10 @@ msgstr "Protegido"
 #, fuzzy
 msgid "Image Replicate"
 msgstr "Replicator imagem"
+
+#, fuzzy
+msgid "Image Restore"
+msgstr "História imagem"
 
 #, fuzzy
 msgid "Image Size"
@@ -10508,6 +10633,10 @@ msgid "Invalid value for splitByStorageGroup"
 msgstr "Grupo de armazenamento inválido"
 
 #, fuzzy
+msgid "Invalid value for taskName"
+msgstr "Grupo de armazenamento inválido"
+
+#, fuzzy
 msgid "Inventoried"
 msgstr "Inventário"
 
@@ -10573,6 +10702,13 @@ msgid "It can no longer be joined"
 msgstr ""
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+#, fuzzy
+msgid "It has ended, so its state cannot change."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -11445,6 +11581,9 @@ msgstr "Sem conexão com o banco de dados"
 msgid "Lists"
 msgstr "Linha"
 
+msgid "Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission."
+msgstr ""
+
 msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
@@ -12002,6 +12141,10 @@ msgstr "Impressora atualizado!"
 
 msgid "Message"
 msgstr "Mensagem"
+
+#, php-format
+msgid "Metadata cached on %s."
+msgstr ""
 
 #, fuzzy
 msgid "Method Not Allowed"
@@ -12604,6 +12747,10 @@ msgid "No applicable peer approval."
 msgstr ""
 
 #, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "Impressora atualizado!"
+
+#, fuzzy
 msgid "No archive was uploaded."
 msgstr "Nenhum arquivo foi transferido"
 
@@ -12916,6 +13063,9 @@ msgstr "Nenhum de hash disponíveis"
 
 msgid "No open slots"
 msgstr "Não há vagas abertas"
+
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
+msgstr ""
 
 #, fuzzy
 msgid "No paired FOG servers."
@@ -13944,6 +14094,14 @@ msgid "Offline Hosts"
 msgstr "Hosts Ping"
 
 #, fuzzy
+msgid "Offline mode is off."
+msgstr "Hosts Ping"
+
+#, fuzzy
+msgid "Offline mode is on."
+msgstr "Hosts Ping"
+
+#, fuzzy
 msgid "Old key must be a string"
 msgstr "Evento deve ser uma string"
 
@@ -14745,6 +14903,9 @@ msgstr ""
 msgid "Placement"
 msgstr "Gestão de tarefas"
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Placing"
 msgstr "Gestão de tarefas"
@@ -15450,6 +15611,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull firmware cache"
+msgstr "Nome da impressora"
+
+#, fuzzy
 msgid "Pull group"
 msgstr "grupo"
 
@@ -15609,6 +15774,9 @@ msgstr ""
 msgid "Read the documentation"
 msgstr "Localização"
 
+msgid "Read the paired server firmware cache"
+msgstr ""
+
 msgid "Read-only"
 msgstr ""
 
@@ -15694,9 +15862,16 @@ msgstr "Delete Selected"
 msgid "Recommended line:"
 msgstr "Registro não encontrado, erro: %s"
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 #, fuzzy
 msgid "Record not found"
 msgstr "Registro não encontrado, erro: %s"
+
+#, fuzzy, php-format
+msgid "Recorded %s"
+msgstr "Registros atuais"
 
 msgid "Recorded By"
 msgstr ""
@@ -16399,6 +16574,10 @@ msgstr "Remover snapins selecionados"
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
 msgstr ""
+
+#, fuzzy
+msgid "Restore state unknown"
+msgstr "Versão CPU"
 
 #, fuzzy
 msgid "Restore this version"
@@ -17401,7 +17580,13 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 msgid "Send one or more files in this multipart field."
+msgstr ""
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
 msgstr ""
 
 msgid "Send test email"
@@ -20014,6 +20199,9 @@ msgstr "O método não existe"
 msgid "The WinPE media is not valid."
 msgstr "A imagem não está habilitado"
 
+msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
+msgstr ""
+
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
@@ -20250,6 +20438,13 @@ msgstr "O método não existe"
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
+msgid "The cache manifest, or the named file when file is supplied."
+msgstr ""
+
+#, fuzzy
+msgid "The cache or file is unavailable."
+msgstr "Grupo de armazenamento Atualizado"
+
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "Não há snapins neste servidor."
@@ -20268,6 +20463,10 @@ msgstr ""
 
 msgid "The calling user's preferences."
 msgstr ""
+
+#, fuzzy
+msgid "The cancel did not finish. Try again."
+msgstr "Não foi possível ler arquivo temporário"
 
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
@@ -20435,6 +20634,10 @@ msgid "The database refused the write. Nothing was restored."
 msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
 msgid "The default item must be on the top menu."
 msgstr "Evento deve ser uma string"
 
@@ -20518,6 +20721,9 @@ msgstr ""
 #, fuzzy
 msgid "The enrollment is no longer pending."
 msgstr " não existe mais"
+
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr ""
 
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
@@ -20663,6 +20869,18 @@ msgstr ""
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
 
+#, fuzzy
+msgid "The firmware cache could not stage a file."
+msgstr "Não foi possível ler arquivo temporário"
+
+#, fuzzy
+msgid "The firmware cache is busy or unavailable."
+msgstr "Não existem grupos neste servidor."
+
+#, fuzzy
+msgid "The firmware cache staging directory could not be created."
+msgstr "Não foi possível ler arquivo temporário"
+
 msgid "The firmware policy must be empty, off, required or none."
 msgstr ""
 
@@ -20673,6 +20891,9 @@ msgid "The first 1 KiB of the last answer. Only for a caller that holds webhook.
 msgstr ""
 
 msgid "The fog-export document."
+msgstr ""
+
+msgid "The fog.ini values service/winpe/config.php serves, without ip."
 msgstr ""
 
 #, fuzzy, php-format
@@ -21015,6 +21236,9 @@ msgstr "imagens"
 msgid "The imaging engine cannot change after an image is created."
 msgstr ""
 
+msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
+msgstr ""
+
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
 msgstr ""
 
@@ -21287,6 +21511,18 @@ msgstr "reinicialização"
 #, fuzzy
 msgid "The menu item to clone does not exist."
 msgstr "O método não existe"
+
+#, fuzzy
+msgid "The metadata age is unknown."
+msgstr "Verifique o banco de dados está em execução"
+
+#, fuzzy
+msgid "The metadata pair is invalid."
+msgstr "tipo de tarefa não é válido"
+
+#, fuzzy
+msgid "The metadata pair is missing."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
 #, fuzzy
 msgid "The metrics."
@@ -21659,6 +21895,9 @@ msgstr "não foi capaz de salvar"
 msgid "The payload bytes."
 msgstr ""
 
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
+msgstr ""
+
 #, fuzzy
 msgid "The pin does not match the key the node presents. Nothing was saved."
 msgstr "O método não existe"
@@ -21814,6 +22053,13 @@ msgstr "chave privada não pode ser lido"
 #, fuzzy
 msgid "The release signature is not readable"
 msgstr "chave privada não pode ser lido"
+
+msgid "The remote firmware source changed its TLS key."
+msgstr ""
+
+#, fuzzy
+msgid "The remote firmware source does not have a valid HTTPS pairing."
+msgstr "O nó de armazenamento grupos de armazenamento associado não é válido"
 
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
@@ -22319,6 +22565,9 @@ msgstr "Não foi possível ler arquivo temporário"
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
+msgid "The source LVFS metadata and signature catalog do not form a complete pair."
+msgstr ""
+
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
@@ -22343,8 +22592,20 @@ msgid "The source does not list this image."
 msgstr "O método não existe"
 
 #, fuzzy
+msgid "The source firmware cache manifest is incomplete."
+msgstr "chave privada não pode ser lido"
+
+#, fuzzy
+msgid "The source firmware cache manifest is invalid."
+msgstr "A imagem não está habilitado"
+
+#, fuzzy
 msgid "The source folder holds no file"
 msgstr "O método não existe"
+
+#, fuzzy
+msgid "The source has no exportable firmware cache."
+msgstr " | Este não é o nó mestre"
 
 #, fuzzy
 msgid "The source has no group with this name."
@@ -22489,6 +22750,10 @@ msgstr ""
 #, fuzzy
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "A imagem não está habilitado"
+
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr " não existe mais"
 
 msgid "The task type ids that need an init image."
 msgstr ""
@@ -22641,6 +22906,10 @@ msgstr "Não existem grupos neste servidor."
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
+#, fuzzy
+msgid "The verified firmware cache could not be published."
+msgstr "Não foi possível ler arquivo temporário"
+
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""
 
@@ -22698,6 +22967,9 @@ msgstr "Não existem grupos neste servidor."
 #, fuzzy
 msgid "The webhook signing key is not available on this server."
 msgstr "Não existem grupos neste servidor."
+
+msgid "The wim, sdi and bcd files, and the FOG script and winpeshl.ini that PXE injects. Each path is relative to the FOG web root."
+msgstr ""
 
 msgid "The winget source has no version"
 msgstr ""
@@ -22792,6 +23064,9 @@ msgstr "não foi capaz de salvar"
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
 msgstr ""
 
+msgid "There is not enough space to stage the firmware cache."
+msgstr ""
+
 msgid "There is nothing to replicate"
 msgstr "Não há nada para replicar"
 
@@ -22832,6 +23107,9 @@ msgid "This DNS record does not exist."
 msgstr "O método não existe"
 
 msgid "This Idempotency-Key was used for a different request."
+msgstr ""
+
+msgid "This MAC is set to be ignored for imaging."
 msgstr ""
 
 #, fuzzy
@@ -22955,6 +23233,10 @@ msgid "This field cannot be null."
 msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
+msgid "This field is for a PIN of an image only."
+msgstr " | Arquivo ou o caminho não pode ser alcançado"
+
+#, fuzzy
 msgid "This field is not known or cannot be set."
 msgstr " | Arquivo ou o caminho não pode ser alcançado"
 
@@ -22984,6 +23266,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This field takes a string."
+msgstr "Evento deve ser uma string"
+
+#, fuzzy
+msgid "This field takes a whole number of at least 1, or null for no limit."
 msgstr "Evento deve ser uma string"
 
 #, fuzzy
@@ -23083,6 +23369,10 @@ msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr ""
+
+#, fuzzy
+msgid "This host has none of the selected schedules."
+msgstr " não existe mais"
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""
@@ -23332,6 +23622,16 @@ msgstr ""
 
 msgid "This object is in the file twice."
 msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+#, fuzzy
+msgid "This operation takes no If-Match"
+msgstr "O método não existe"
 
 #, fuzzy
 msgid "This page allows you to upload a CSV file into fog."
@@ -23950,6 +24250,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Não foi possível ler arquivo temporário"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "Falha ao atualizar tarefa"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "Falha ao atualizar tarefa"
+
+#, fuzzy
 msgid "Unable to load background operations."
 msgstr "Não é possível abrir arquivo para leitura"
 
@@ -24007,6 +24315,10 @@ msgstr "Falha ao excluir arquivos de imagem"
 #, fuzzy
 msgid "Unable to read Recently Deleted."
 msgstr "Delete Selected"
+
+#, fuzzy, php-format
+msgid "Unable to read the source firmware cache (HTTP %d)."
+msgstr "Não é possível abrir arquivo para leitura"
 
 #, fuzzy
 msgid "Unable to record the host recycle bin operation."
@@ -25991,6 +26303,10 @@ msgstr "Cliente"
 msgid "clients"
 msgstr "Cliente"
 
+#, fuzzy, php-format
+msgid "config must be one of: %s"
+msgstr "Impressora já existe"
+
 #, fuzzy
 msgid "confirm"
 msgstr "tarefa inválido"
@@ -26333,6 +26649,9 @@ msgstr " não existe mais"
 #, fuzzy
 msgid "image replication"
 msgstr "Replicator imagem"
+
+msgid "imageID (with hosts)"
+msgstr ""
 
 #, fuzzy
 msgid "images"
@@ -27387,9 +27706,6 @@ msgstr[1] "Não é um número"
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Não é possível conectar ao banco de dados"
 
-#~ msgid "Check that database is running"
-#~ msgstr "Verifique o banco de dados está em execução"
-
 #, fuzzy
 #~ msgid "Click "
 #~ msgstr "Clique"
@@ -27571,6 +27887,9 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "Failed to refresh check-in time"
 #~ msgstr "Falha ao criar sessão"
+
+#~ msgid "Failed to update Session"
+#~ msgstr "Falha ao atualizar Session"
 
 #~ msgid "Failed to update/create image log"
 #~ msgstr "Falha ao atualizar / criar o registo de imagem"
@@ -27784,9 +28103,6 @@ msgstr[1] "Não é um número"
 
 #~ msgid "Image Association"
 #~ msgstr "Associação imagem"
-
-#~ msgid "Image History"
-#~ msgstr "História imagem"
 
 #~ msgid "Image Replicator"
 #~ msgstr "Replicator imagem"
@@ -28036,10 +28352,6 @@ msgstr[1] "Não é um número"
 #, fuzzy
 #~ msgid "Recorded Source Generation"
 #~ msgstr "Registro de acolhimento"
-
-#, fuzzy
-#~ msgid "Recorded."
-#~ msgstr "Registros atuais"
 
 #, fuzzy
 #~ msgid "Remove Selected"

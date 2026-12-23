@@ -20,6 +20,7 @@ use FOG\Auth\CSRF;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Exception\ServerFault;
 use FOG\Items\History;
 use FOG\Items\Host;
 use FOG\Items\MACAddress;
@@ -1665,6 +1666,35 @@ abstract class FOGBase
         }
 
         return $raw;
+    }
+    /**
+     * The error text for a task that was not created (#3459).
+     *
+     * A refusal keeps its own text. A server fault sets $serverFault and goes
+     * to the fault log. The text of a database error holds the SQL, so a
+     * plain phrase answers for it.
+     *
+     * @param \Throwable $e           What stopped the task.
+     * @param bool       $serverFault Set true when the server is at fault.
+     *
+     * @return string
+     */
+    public static function taskFailureText(\Throwable $e, &$serverFault): string
+    {
+        $message = $e->getMessage();
+        // insertBatch() and the assignment reads throw the database error as
+        // a plain exception, and a failed list read throws the API's JSON
+        // error, so the text is the only mark.
+        $database = $e instanceof \PDOException
+            || false !== strpos($message, 'SQLSTATE')
+            || false !== strpos($message, '"code":"server.');
+        if (!$database && !$e instanceof ServerFault && 500 !== $e->getCode()) {
+            return $message;
+        }
+        $serverFault = true;
+        self::logFault('Task not created: ' . $message);
+
+        return $database ? _('Failed to create task') : $message;
     }
     /**
      * The fault log's path, or '' if there is nowhere to write.
@@ -5379,21 +5409,28 @@ abstract class FOGBase
      *
      * @param string $file The file to get hash of.
      *
-     * @return string
+     * @return string Empty when the file cannot be read.
      */
     public static function getHash($file)
     {
         $filesize = self::getFilesize($file);
+        $want = 0;
         $fp = fopen($file, 'r');
         if ($fp) {
+            $want = min(fstat($fp)['size'] ?? 0, 10485760);
             $data = fread($fp, 10485760);
             if ($filesize >=  20971529) {
                 fseek($fp, -10485760, SEEK_END);
                 $data .= fread($fp, 10485760);
+                $want += 10485760;
             }
             fclose($fp);
         }
-        return isset($data) ? hash('sha256', $data) : '';
+        // A read that failed gives less than the file has. The hash of that
+        // part would be the hash of another file (#3475).
+        return isset($data) && strlen((string)$data) >= $want
+            ? hash('sha256', $data)
+            : '';
     }
     /**
      * Attempts to login

@@ -2157,9 +2157,20 @@ class NetworkManagement extends FOGPage
                 $title
             );
         }
-        if (in_array($action, ['delete', 'toggle'], true)) {
+        // The stored host is judged before any write (#3414). A reservation of
+        // a host of another site answers as one that does not exist.
+        $row = null;
+        if (in_array($action, ['delete', 'toggle', 'edit'], true)) {
             $row = $manager->find($id);
-            if (null === $row) {
+            $hidden = false;
+            if (null !== $row && $row['hostID'] > 0) {
+                $hidden = !Authorization::objectInScope('host', $row['hostID']);
+            } elseif (null !== $row) {
+                // The row can hold no host id while a host has its MAC.
+                $hosts = (new NetworkLeaseManager())->hostsByMAC([$row['client']]);
+                $hidden = !($hosts[$row['client']]['visible'] ?? true);
+            }
+            if (null === $row || $hidden) {
                 $this->_jsonExit(
                     HTTPResponseCodes::HTTP_NOT_FOUND,
                     [
@@ -2168,6 +2179,8 @@ class NetworkManagement extends FOGPage
                     ]
                 );
             }
+        }
+        if (in_array($action, ['delete', 'toggle'], true)) {
             $what = $row['family'] . ' ' . $row['client'] . ' '
                 . $row['address'];
             if ('delete' === $action) {
@@ -2201,15 +2214,6 @@ class NetworkManagement extends FOGPage
                 ['error' => _('This action is not known.'), 'title' => $title]
             );
         }
-        if ('edit' === $action && null === $manager->find($id)) {
-            $this->_jsonExit(
-                HTTPResponseCodes::HTTP_NOT_FOUND,
-                [
-                    'error' => _('This reservation does not exist.'),
-                    'title' => $title
-                ]
-            );
-        }
 
         // The row being changed is not "another row" to itself.
         $others = [];
@@ -2239,7 +2243,18 @@ class NetworkManagement extends FOGPage
                 $hosts = (new NetworkLeaseManager())->hostsByMAC(
                     [$values['client']]
                 );
-                $hostID = (int)($hosts[$values['client']]['id'] ?? 0);
+                $host = $hosts[$values['client']] ?? null;
+                if (null !== $host && !$host['visible']) {
+                    // The MAC of a host of another site. Nothing is written.
+                    $this->_jsonExit(
+                        HTTPResponseCodes::HTTP_NOT_FOUND,
+                        [
+                            'error' => _('You cannot reserve an address for this MAC.'),
+                            'title' => $title
+                        ]
+                    );
+                }
+                $hostID = (int)($host['id'] ?? 0);
             }
             try {
                 if ('add' === $action) {
@@ -6769,6 +6784,7 @@ class NetworkManagement extends FOGPage
         $out .= $this->_box(_('Set by the installer'), $read);
 
         if ([] !== $keys) {
+            $maySave = self::mayPost('network', 'netsettings');
             $disabled = '' !== $reason;
             $rows = '';
             foreach ($keys as $key) {
@@ -6778,7 +6794,7 @@ class NetworkManagement extends FOGPage
                     isset($errors[$key])
                         ? $this->_netSettingsError($errors[$key])
                         : '',
-                    $disabled
+                    $disabled || !$maySave
                 );
             }
             // The id is what js/fog/network/fog.network.netsettings.js submits.
@@ -6791,9 +6807,12 @@ class NetworkManagement extends FOGPage
                     _('Saving stores a request. The FOGNetworkServices service '
                         . 'checks it again and applies it.')
                 ) . '</p>'
-                . '<button type="submit" class="btn btn-primary float-end"'
-                . ($disabled ? ' disabled' : '') . '>' . $e(_('Save'))
-                . '</button><div class="clearfix"></div></form>';
+                . ($maySave
+                    ? '<button type="submit" class="btn btn-primary float-end"'
+                    . ($disabled ? ' disabled' : '') . '>' . $e(_('Save'))
+                    . '</button>'
+                    : '')
+                . '<div class="clearfix"></div></form>';
             $out .= $this->_box(_('Network Settings'), $form);
         }
 

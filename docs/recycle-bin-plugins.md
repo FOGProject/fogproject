@@ -53,7 +53,7 @@ Unit 5b turns on users, user groups, roles, sites and storage nodes.
 
 - Restoring a user, role, user group, site or storage node needs `*` (`RecyclePolicy::restoreNeedsAll()`).
 - A restored user is turned off, with no password and no API token (`RecyclePolicy::RESTORE_AS`). An administrator sets a new password and turns the account on.
-- A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, and webhook endpoints. The restore notes count them.
+- A snapshot never keeps a row of `RecyclePolicy::CREDENTIAL_TABLES`: API tokens, OAuth clients, remember-me logins, boot PINs, webhook endpoints, and image transfer grants. The restore notes count them, except the transfer grants: a grant lives one hour, and the other server asks for a new one.
 - A copy of a user, and of an OIDC provider or an LDAP server, keeps the identity links (`RecyclePolicy::IDENTITY_LINKS`: `oidcIdentity` and `ldapIdentity`), and a restore writes them back. The restore leaves a link out, and the notes say so, when:
   - the provider or its table is gone;
   - the provider with that id has another issuer or client ID now, or the LDAP server has another address;

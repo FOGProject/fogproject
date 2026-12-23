@@ -470,6 +470,11 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
         $seen[] = [$sql, $params];
         return [];
     }
+    // The locked read before a failed move puts the task back (#3447).
+    if (0 === strpos($sql, 'SELECT `taskID` FROM `tasks` WHERE `taskID` = :id AND `taskStateID`')) {
+        $seen[] = [$sql, $params];
+        return (int)$tasks[7]['taskStateID'] === (int)$params[':state'] ? [['taskID' => 7]] : [];
+    }
     if (newestModelSave($sql, 'tasks') && $refuse['tasks']) {
         $db->error = 'refused';
         $seen[] = [$sql, $params];
@@ -618,7 +623,7 @@ $t->check(
 // The flag becomes 1 (landed) only after the upload moved and the new
 // generation is saved, so handBack() cannot clear it in between.
 $moved = newestAt($db->log, 'FS UPLOAD MOVED', $commit);
-$generationSave = newestAt($db->log, 'INSERT INTO `images`', $moved);
+$generationSave = newestAt($db->log, 'UPDATE `images` SET', $moved);
 $landedWrite = newestAt($db->log, 'UPDATE `imageGroupAssoc` SET `igaNewest` = 1 WHERE', $commit);
 $t->check(
     "a. the flag turns 1 only after the move and the generation save, both after the COMMIT (commit $commit, move $moved, generation $generationSave, landed $landedWrite)",
@@ -834,6 +839,8 @@ foreach (['mount table unavailable' => '', 'mount table truncated' => rtrim($mou
         );
         $fs->symlinks = [$dest => true];
         $fs->tree[$staging] = 'new capture';
+        // The next capture: a task that has ended moves nothing (#3436).
+        $tasks[7]['taskStateID'] = $progress;
         $t->check(
             "$case over " . ($staging === $dev ? 'NFS' : 'HTTPS') . ': a symbolic link is still refused',
             false !== strpos(newestCheckout(), 'symbolic link')

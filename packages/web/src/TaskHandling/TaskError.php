@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
+use FOG\Util\FirmwareAfterDeploy;
 use FOG\Webhook\Outbox;
 
 /**
@@ -179,8 +180,13 @@ class TaskError extends FOGBase
             // state. The host's Task History shows each row's state and not
             // its text, so a report row written first read In-Progress for a
             // task the same report had just failed.
-            if (TaskLog::TYPE_ERROR === $type) {
-                self::_markFailed($Task);
+            //
+            // A task that ended after it was read above is the case of the
+            // check above: there is no active task to report on (#3436).
+            if (TaskLog::TYPE_ERROR === $type
+                && !self::_markFailed($Task)
+            ) {
+                throw new \Exception(_('No active task found for this host'));
             }
             // Recorded for EVERY task type, imaging or not. A wipe that dies
             // on a bad disk is exactly as worth having in the task's log as a
@@ -283,6 +289,21 @@ class TaskError extends FOGBase
                     )
                 ]
             );
+            // A failed deploy gets its firmware update too (#3147). Last,
+            // because it can end the request (see follow()).
+            if (!$Task->isHostless()) {
+                try {
+                    FirmwareAfterDeploy::follow($Task, self::$Host);
+                } catch (\Throwable $e) {
+                    self::_record(
+                        sprintf(
+                            'FOG: the firmware update after task %d was not queued: %s',
+                            (int)$Task->get('id'),
+                            $e->getMessage()
+                        )
+                    );
+                }
+            }
         } catch (\Throwable $e) {
             // Throwable, not Exception: the exit in the finally below would
             // swallow an \Error (a TypeError, say) with no trace at all.
@@ -348,13 +369,13 @@ class TaskError extends FOGBase
      *
      * @param Task $Task the task the report arrived for
      *
-     * @return void
+     * @return bool False when the task had already ended (#3436).
      */
     private static function _markFailed($Task)
     {
         $failed = TaskState::getFailedState();
         if (!(new TaskState($failed))->isValid()) {
-            return;
+            return true;
         }
         // The state row, as Task::cancel() and the reaper in TaskManager
         // write one. Without it the last state row of a task FOS failed
@@ -364,18 +385,17 @@ class TaskError extends FOGBase
         // The save and the task.failed webhook event are one transaction
         // (ADR 0051 section 6), for every task type: the event is the task
         // outcome, not the imaging notification.
-        if (Outbox::transition(
-            $Task,
-            Outbox::TASK_FAILED,
-            function () use ($Task, $failed) {
-                return $Task->set('stateID', $failed)->save();
-            }
-        )) {
+        $ended = $Task->endOnce($failed, Outbox::TASK_FAILED);
+        if (false === $ended) {
+            return false;
+        }
+        if ($ended) {
             TaskLog::recordState($Task);
         }
         UbootTftpSync::remove($Task->getHost());
+        return true;
     }
-    private static function _logRow($Task, $type, $text)
+    public static function _logRow($Task, $type, $text)
     {
         // Host and task type are copied onto the row, not left to the join.
         // Route::deletemass('host') cascades to `task`, taskLog is in no

@@ -513,12 +513,14 @@ $t->check('no refusal made a PIN', $rows === (int)$one('SELECT COUNT(*) FROM `bo
 $t->check('a revoke is 204', 204 === $v2('DELETE', '/boot-pins/503')['status'] && '1' === (string)$one('SELECT `bpRevoked` FROM `bootPins` WHERE `bpID` = 503'));
 $t->check('and again', 204 === $v2('DELETE', '/boot-pins/503')['status']);
 $refused('a missing PIN', $v2('DELETE', '/boot-pins/999'), 404, 'boot_pin.not_found');
-$refused(
-    'a tag does not tell a hidden PIN from a missing one',
-    $v2('DELETE', '/boot-pins/502', null, ['HTTP_IF_MATCH' => '"x"', 'SNAP_HIDE' => 'multicastsession:920'] + $perms('task.task')),
-    404,
-    'boot_pin.not_found'
-);
+foreach ([502, 999] as $pin) {
+    $refused(
+        "a tag does not tell a hidden PIN from a missing one: $pin",
+        $v2('DELETE', '/boot-pins/' . $pin, null, ['HTTP_IF_MATCH' => '"x"', 'SNAP_HIDE' => 'multicastsession:920'] + $perms('task.task')),
+        422,
+        'request.if_match_refused'
+    );
+}
 foreach (['an administrator' => [], 'a caller who may ask for one' => $perms('task.task')] as $who => $env) {
     foreach (['/boot-pins' => 'POST', '/boot-pins/501' => 'DELETE'] as $path => $verb) {
         $r = $v2('GET', $path, null, $env);
@@ -595,8 +597,15 @@ foreach (
 }
 $t->check('no refusal made a token', $rows === (int)$one('SELECT COUNT(*) FROM `agentEnrollToken`'));
 $refused('a missing token', $v2('DELETE', '/agent-tokens/999'), 404, 'agent_token.not_found');
-foreach (['/agent-tokens/601', '/boot-pins/501'] as $path) {
-    $refused("$path with a stale If-Match", $v2('DELETE', $path, null, ['HTTP_IF_MATCH' => '"stale"']), 412, 'request.precondition_failed');
+// No operation gives the tag of these two, so no If-Match can be checked. `*`
+// matched every object, and the delete went through.
+foreach (['/agent-tokens/601', '/boot-pins/501', '/agent-tokens/999'] as $path) {
+    // A blank one is a space: proc_open() drops an empty value.
+    foreach (['"stale"', '*', ' '] as $tag) {
+        $r = $v2('DELETE', $path, null, ['HTTP_IF_MATCH' => $tag]);
+        $refused("$path with the If-Match '$tag'", $r, 422, 'request.if_match_refused');
+        $t->check("$path does not answer a tag for '$tag'", !isset($r['headers']['etag']));
+    }
 }
 $t->check('it deleted nothing', '1' === (string)$one('SELECT COUNT(*) FROM `agentEnrollToken` WHERE `atID` = 601') && '0' === (string)$one('SELECT `bpRevoked` FROM `bootPins` WHERE `bpID` = 501'));
 

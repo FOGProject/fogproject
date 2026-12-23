@@ -19,6 +19,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Exception\DuplicateKey;
+use FOG\Items\Group;
 use FOG\Items\Host;
 use FOG\Items\Site;
 
@@ -102,7 +103,9 @@ final class RouteJoining extends FOGBase
     }
     /**
      * The rows a bulk update writes: the named ids that a GET of the list
-     * shows the caller, with the same two site rules (#3427).
+     * shows the caller, with the same two site rules (#3427). A row of the
+     * acting person is judged by every reference, as in
+     * Route::_assertTargetVisible().
      *
      * Its own query and not listem(): a list takes ?start= and ?length= from
      * the request, so a write left rows out, and it builds every column of
@@ -130,7 +133,7 @@ final class RouteJoining extends FOGBase
                 'id',
                 RouteQuery::_andWhere(
                     RouteQuery::_requestScopeWhere($classname, "`$column`"),
-                    RouteQuery::_ownerScopeWhere($classname, $classVars, $table)
+                    RouteQuery::_ownerScopeWhere($classname, $classVars, $table, true)
                 )
             );
             $res = self::$DB->query($sql['sql'], [], $sql['params']);
@@ -178,6 +181,17 @@ final class RouteJoining extends FOGBase
         $ids = self::_joinIds($vars);
         // Before the first object is touched (#2295).
         RouteEntityWrite::_assertListsInScope($vars);
+        if ('group' === $classname && isset($vars->imageID)) {
+            foreach ($ids as $id) {
+                RouteEntityWrite::_assertGroupImageInScope(
+                    $vars,
+                    array_merge(
+                        (new Group($id))->targetHostIDs(),
+                        (array)($vars->hosts ?? [])
+                    )
+                );
+            }
+        }
         RouteEntityWrite::_assertGrantIdsWhole($classname, $vars);
         // Every id looked up before anything is written (#3392).
         RouteEntityWrite::_assertListIdsExist($classname, $vars);
@@ -332,6 +346,7 @@ final class RouteJoining extends FOGBase
                         RouteEntityWrite::_assertEditName($c, $classname, $vars);
                         RouteEntityWrite::_assertTaskTypeOf($c, $classname);
                         $policyBefore = RouteEntityWrite::_firmwarePolicyBefore($c, $classname);
+                        $stateBefore = RouteEntityWrite::_editState($c);
                         RouteEntityWrite::_applyEditFields(
                             $c,
                             $classname,
@@ -347,7 +362,7 @@ final class RouteJoining extends FOGBase
                         );
                         // Store the data and recreate.
                         // If failed present so.
-                        if (!RouteEntityWrite::_saveEdited($c, $endedTasks)) {
+                        if (!RouteEntityWrite::_saveEdited($c, $endedTasks, $stateBefore)) {
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }
@@ -545,6 +560,8 @@ final class RouteJoining extends FOGBase
             $names[] = $name;
         }
         $ids = [];
+        // The site of the groups made here (#3414), read for the first one.
+        $site = null;
         foreach ($names as &$name) {
             $exists = $classman->exists($name);
             // A one-element list compiles to IN, an exact match. A scalar
@@ -569,6 +586,7 @@ final class RouteJoining extends FOGBase
                 }
                 continue;
             }
+            $site = $site ?? RouteEntityWrite::_newObjectSite($classname, $vars);
             $c = self::getClass($classname)
                 ->set('name', $name);
             // #2756: the name was found missing above. A request that
@@ -579,6 +597,8 @@ final class RouteJoining extends FOGBase
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
+            // Before the list below, which holds only what the caller sees.
+            Site::addNewMember($classname, $c->get('id'), $site);
             $ids[] = $c->get('id');
             unset($name);
         }

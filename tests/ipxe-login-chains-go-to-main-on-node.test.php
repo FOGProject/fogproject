@@ -181,6 +181,56 @@ $cr->setValue($m, [5]);
 $ps = implode("\n", $sc->invoke($m, item($plainItem), '', [':fog.custom']));
 $t->check('node: an item run with a carried password goes to :bootlogin', false !== strpos($ps, 'goto bootlogin') && false === strpos($ps, 'goto bootme'));
 $cr->setValue($m, []);
+
+// The platform and SMBIOS fields of an item script (#3553). The script jumps
+// away at the first absent NIC, so each field must be sent before that line.
+$fields = ['platform', 'buildarch', 'sysuuid', 'sysserial', 'mbserial', 'caseasset'];
+for ($i = 0; $i < \FOG\Base\SmbiosIdentity::MEMORY_INSTANCES; $i++) {
+    $fields[] = "memserial$i";
+}
+/**
+ * The fields that a script does not send exactly once before its first jump.
+ *
+ * @param string   $script the emitted script
+ * @param string[] $fields the field names
+ *
+ * @return string[]
+ */
+function badFields($script, array $fields)
+{
+    $jump = strpos($script, '|| goto ');
+    $head = false === $jump ? '' : substr($script, 0, $jump);
+    return array_values(array_filter($fields, function ($f) use ($script, $head) {
+        $re = '/^param ' . $f . '( |$)/m';
+        return 1 !== preg_match_all($re, $head) || 1 !== preg_match_all($re, $script);
+    }));
+}
+$bad = badFields($lg, $fields);
+$t->check('node: a login item sends each platform and SMBIOS field once, before the first jump; not so: ' . implode(' ', $bad), [] === $bad);
+$t->check('node: a login item ends with goto bootlogin', 'goto bootlogin' === substr($lg, -14));
+$bad = badFields($ps, $fields);
+$t->check('node: an item with a carried password and its own sysuuid line sends each field once; not so: ' . implode(' ', $bad), [] === $bad);
+$t->check('node: the carried password is still sent, before the first jump', 1 === substr_count($ps, 'param menupass5 ${mp5}')
+    && strpos($ps, 'param menupass5 ${mp5}') < strpos($ps, '|| goto '));
+$ownItem = "params\nparam mac0 \${net0/mac}\nparam platform custom\n# param buildarch is left to FOG\n"
+    . "isset \${net1/mac} && param mac1 \${net1/mac} || goto bootme";
+$own = implode("\n", $sc->invoke($m, item($ownItem), '', [':fog.custom']));
+$bad = badFields($own, $fields);
+$t->check('a custom item keeps its own platform line and gets the other fields; not so: ' . implode(' ', $bad), [] === $bad
+    && false !== strpos($own, "\nparam platform custom\n") && false === strpos($own, 'param platform ${platform}'));
+$late = implode("\n", $sc->invoke($m, item("params\nisset \${net1/mac} && param mac1 \${net1/mac} || goto bootme\nparam sysuuid own"), '', [':fog.custom']));
+$t->check('a field that a custom item sends only after a jump is also sent before it, and the own line stays last',
+    strpos($late, 'param sysuuid ${uuid}') < strpos($late, '|| goto ') && false !== strpos($late, 'param sysuuid ${uuid}')
+    && strpos($late, 'param sysuuid own') > strpos($late, '|| goto '));
+$t->check('an item without a login ends with goto bootme', 'goto bootme' === substr($own, -11));
+$two = implode("\n", $sc->invoke($m, item("params\nparam platform custom\nparams\nparam a 1"), '', [':fog.custom']));
+$lists = explode("\nparams\n", $two);
+$t->check('a second params line starts a new list, with its own fields', 3 === count($lists)
+    && false === strpos($lists[1], '${platform}') && false !== strpos($lists[2], 'param platform ${platform}'));
+$none = implode("\n", $sc->invoke($m, item('echo hello'), '', [':fog.custom']));
+$t->check('an item with no params line is unchanged: the SMBIOS lines at the end, no platform', 0 === strpos($none, ":fog.custom\necho hello\nparam sysuuid \${uuid}\n")
+    && false === strpos($none, 'param platform') && "}\ngoto bootme" === substr($none, -13));
+
 $al = renderMenuMethod('advLogin');
 $t->check('node: advLogin without a password stays on the node', false !== strpos($al, LOCAL_ADV) && false === strpos($al, MAIN_ADV));
 $adv = new \ReflectionMethod(IpxeBootMenu::class, 'advLogin');
@@ -206,8 +256,8 @@ $ret = $mo->invoke(newNodeMenu(), $row11, '', []);
 ob_end_clean();
 $c11 = implode("\n", (array)$ret);
 $t->check('node: menu item 11 without a password stays on the node', false !== strpos($c11, LOCAL_ADV));
-// A boot PIN is posted to the main server: every chain with `param bootpin`.
-$t->check('every `param bootpin` chain ends in _bootChain(true)', 2 === substr_count($src0 = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'), "'param bootpin \${bootpin}',"));
+// The archive generation form is also checked with the real menu in boot-pin-menu.test.php.
+$t->check('the join, deploy and archive confirmation forms carry the boot PIN', 3 === substr_count((string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'), "'param bootpin \${bootpin}',"));
 
 // ---- the main server --------------------------------------------------------
 NodeWrites::useForTest(null, false);

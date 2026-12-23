@@ -71,8 +71,16 @@ class Blame extends TaskingElement
             'subjectLabel' => BootToken::label($this->Task, self::$Host),
             'renderable' => 1
         ]);
-        $this->Task->set('stateID', self::getQueuedState());
-        if ($this->Task->save()) {
+        // A task that ended while this request ran stays ended (#3436). FOS
+        // gets the same answer, and stops on the mount error either way.
+        $saved = $this->Task->saveLive(['stateID' => self::getQueuedState()]);
+        if (false === $saved) {
+            Audit::markOutcome(
+                Audit::FAILED,
+                'The task had already ended; it was not queued again'
+            );
+        }
+        if (null !== $saved) {
             echo '##';
         }
         exit;

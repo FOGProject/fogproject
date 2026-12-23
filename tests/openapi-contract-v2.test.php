@@ -513,9 +513,9 @@ $secrets = static function () use ($send, $note, $pdo) {
     $answered('a rotation with a field', yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', ['x' => 1]), 422);
     $answered('a rotation with a list', yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', [1]), 400);
     $stale = ['HTTP_IF_MATCH' => '"stale"'];
-    $answered('a boot PIN with a stale tag', yield from $send('DELETE', '/boot-pins/{id}', (int)($pin['array']['id'] ?? 0), '', null, $stale), 412);
+    $answered('a boot PIN with a tag', yield from $send('DELETE', '/boot-pins/{id}', (int)($pin['array']['id'] ?? 0), '', null, $stale), 422);
     $token = (int)$pdo->query('SELECT MIN(`atID`) FROM `agentEnrollToken`')->fetchColumn();
-    $answered('a token with a stale tag', yield from $send('DELETE', '/agent-tokens/{id}', $token, '', null, $stale), 412);
+    $answered('a token with a tag', yield from $send('DELETE', '/agent-tokens/{id}', $token, '', null, $stale), 422);
     $gone = yield from $send('DELETE', '/boot-pins/{id}', (int)($pin['array']['id'] ?? 0));
     $answered('the end of a boot PIN', $gone, 204);
     $answered('no boot PIN', yield from $send('DELETE', '/boot-pins/{id}', 999999), 404);
@@ -600,6 +600,51 @@ $inOrder = (static function () use ($keepJobs, $writeJobs) {
     }
 })();
 cfwRun([$inOrder], 1, $timing);
+
+// ---- what the document says of each operation: the 400 names what the
+// operation reads, and If-Match is there when a GET gives the tag.
+foreach ($doc['paths'] as $template => $item) {
+    foreach ($item as $verb => $operation) {
+        $key = strtoupper($verb) . ' ' . $template;
+        $has = static function ($name) use ($operation) {
+            return in_array(['$ref' => '#/components/parameters/' . $name], $operation['parameters'] ?? [], true);
+        };
+        $text = (string)($operation['responses']['400']['description'] ?? '');
+        if (('get' === $verb) !== ('' === $text)) {
+            $note("$key: the 400 is " . ('' === $text ? 'missing' : 'there') . ', and a GET alone reads no body and no key');
+        }
+        if ($has('IdempotencyKey') !== (false !== strpos($text, 'Idempotency-Key'))) {
+            $note("$key: the 400 and the parameters differ on Idempotency-Key: $text");
+        }
+        if ('get' !== $verb && isset($operation['requestBody']) === (false !== strpos($text, 'takes no body'))) {
+            $note("$key: the 400 is wrong about the body: $text");
+        }
+        if (isset($operation['requestBody']['content']['application/json']) && false === strpos($text, 'The body is not a JSON object')) {
+            $note("$key: the 400 does not name the body: $text");
+        }
+        if ($has('IfMatch') !== (isset($item['get']) && in_array($verb, ['put', 'patch', 'delete'], true))
+            || $has('IfMatch') !== isset($operation['responses']['412'])
+        ) {
+            $note("$key: If-Match, its 412 and the GET that gives the tag do not agree");
+        }
+    }
+}
+// ---- every text that is a secret says so to a client.
+$secretCount = 0;
+$issued = [];
+foreach (\FOG\Router\V2Service::SECRETS as $class => $member) {
+    $issued[\FOG\Router\V2Routes::noun($class) . 'Issued.' . $member] = true;
+}
+foreach ($doc['components']['schemas'] as $schema => $object) {
+    foreach ($object['properties'] ?? [] as $name => $property) {
+        $isSecret = isset($issued["$schema.$name"]) || !empty($property['writeOnly']);
+        $secretCount += (int)$isSecret;
+        if ($isSecret !== ('password' === ($property['format'] ?? ''))) {
+            $note("$schema.$name: a secret has the format password, and nothing else has");
+        }
+    }
+}
+$t->check("the secrets were found: $secretCount", count($issued) < $secretCount);
 
 // ---- the coverage: every operation of the document, and its success.
 foreach ($doc['paths'] as $template => $item) {

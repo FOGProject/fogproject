@@ -260,6 +260,7 @@
     // colIndex maps a key to its position, because columnDefs addresses
     // columns by index and those indexes move whenever a column is added or
     // gated. That was the other half of the same bug.
+    var assetColumns = ['hardwareModel', 'otherTag1', 'otherTag2'];
     var columns = [],
         colIndex = {};
     $('#dataTable thead th').each(function() {
@@ -275,7 +276,18 @@
             return;
         }
         colIndex[key] = columns.length;
-        columns.push({data: key});
+        if (assetColumns.indexOf(key) !== -1) {
+            columns.push({
+                data: key,
+                visible: false,
+                defaultContent: '',
+                // Plain text: the Filter picker escapes the title by itself.
+                searchBuilderTitle: $(this).text(),
+                render: $.fn.dataTable.render.text()
+            });
+        } else {
+            columns.push({data: key});
+        }
     });
 
     var columnDefs = [];
@@ -620,6 +632,20 @@
 
     var table = $('#dataTable').registerTable(onSelect, {
         searchCols: searchCols,
+        stateLoadParams: function (settings, state) {
+            // These columns were appended. Keep existing layouts so users
+            // retain the same visible columns after upgrading.
+            var oldCount = columns.length - assetColumns.length;
+            if (!state.columns || state.columns.length !== oldCount) {
+                return;
+            }
+            assetColumns.forEach(function (key, index) {
+                state.columns.push({visible: false});
+                if (state.colReorder) {
+                    state.colReorder.push(oldCount + index);
+                }
+            });
+        },
         // Sort on the host name. Named rather than numbered for the same
         // reason columnDefs is: the position moves when a column is added
         // or gated, and a stale index silently sorts the wrong column.
@@ -635,7 +661,22 @@
         serverSide: true,
         ajax: {
             url: '../management/index.php?node=host&sub=list',
-            type: 'POST'
+            type: 'POST',
+            data: function (request, settings) {
+                var api = new $.fn.dataTable.Api(settings);
+                request.columns.forEach(function (column, index) {
+                    if (assetColumns.indexOf(column.data) !== -1) {
+                        // Hidden asset columns keep the existing global search.
+                        // Explicit column filters and Filter rules still apply.
+                        column.globalSearch = api.column(index).visible();
+                    }
+                });
+            }
+        }
+    });
+    table.on('column-visibility.dt', function(e, settings, index) {
+        if (assetColumns.indexOf(table.column(index).dataSrc()) !== -1 && table.search()) {
+            table.draw();
         }
     });
 
