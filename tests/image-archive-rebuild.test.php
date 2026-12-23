@@ -1608,6 +1608,21 @@ $t->check(
 );
 list($rc, $err) = arbRun($script, [$classFile, $root, 'archive-restore', $serverDir, 'arbA', '7', '21', (string)$r['restoreID']], arbExpectedJson($g[21]));
 $t->check('claim: the restore child itself refuses a folder another machine owns', 0 !== $rc && !is_dir($restoreDir . '/' . $r['restoreID']));
+// The same folder, claimed by this machine on storage without hard links
+// (#3494): the restore that waited runs to its end, byte for byte.
+unlink($root . '/.chunks/fog-arbA/owner');
+$claimed = (new class ($root, $serverDir) extends ImageArchiveStore {
+    protected function linkFile(string $from, string $to): bool
+    {
+        return false;
+    }
+})->claim('arbA', ImageArchiveStore::localMachineId(), 'this-host');
+$drive($r['restoreID']);
+$row = arbRestoreRow($pdo, $r['restoreID']);
+$t->check(
+    'claim: a folder claimed without hard links restores a generation whole, got ' . json_encode($row),
+    $claimed && 'done' === $row[0] && $g[21] === arbReadTree($root . '/img7_gen21')
+);
 if ('1' === getenv('FOG_ARCHIVE_VIA_API')) {
     // The writes really went over the signed report, not the database.
     $opsSent = [];
