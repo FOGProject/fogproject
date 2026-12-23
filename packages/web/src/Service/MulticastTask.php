@@ -1614,9 +1614,13 @@ class MulticastTask extends FOGService
     /**
      * Kills the tasking as needed
      *
+     * @param bool $release Release the sender reference too. False when the
+     *                      caller ends the session next: a storage node may
+     *                      end only a session it still holds (#3462).
+     *
      * @return bool
      */
-    public function killTask()
+    public function killTask($release = true)
     {
         $gone = $this->killTasking();
         if (file_exists($this->getUDPCastLogFile())) {
@@ -1626,7 +1630,9 @@ class MulticastTask extends FOGService
         // unconditional: on a successful kill it releases the row, and on a
         // sender that survived it deliberately does nothing, leaving the
         // reference for _reconcileOrphanedSenders() to find.
-        $this->clearSenderRef();
+        if ($release) {
+            $this->clearSenderRef();
+        }
         return $gone;
     }
     /**

@@ -401,7 +401,7 @@ $task = file_get_contents($taskFile);
 $mgr = file_get_contents($mgrFile);
 
 $killTask = '';
-if (preg_match('/public function killTask\(\).*?\n    \}/s', $task, $m)) {
+if (preg_match('/public function killTask\(\$release = true\).*?\n    \}/s', $task, $m)) {
     $killTask = $m[0];
 }
 check(
@@ -429,8 +429,105 @@ check(
 
 check(
     'the manager still acts on the kill result',
-    substr_count($mgr, '->killTask()') >= 3
+    substr_count($mgr, '->killTask(') >= 3
     && false !== strpos($mgr, 'could not be killed')
+);
+
+// --- the order: end the session, then release it (#3462) -------------------
+//
+// The main server lets a storage node end only a session the node holds. A
+// release before the cancel got the cancel refused, and the session stayed
+// open. This runs the shipped code of the manager on tasks that record.
+
+$arms = substr($mgr, (int)strpos($mgr, "_('is no longer running')"));
+check(
+    'both arms that end a session keep the reference at the kill',
+    2 === substr_count($arms, '->killTask(false)')
+    && false === strpos($arms, '->killTask()')
+);
+check(
+    'killTask(false) does not release',
+    1 === preg_match('/if \(\$release\) \{\s+\$this->clearSenderRef\(\);\s+\}/', $killTask)
+    && 1 === substr_count($killTask, 'clearSenderRef();')
+);
+
+$GLOBALS['order'] = [];
+
+/**
+ * Records the two writes that end a session.
+ */
+class MulticastSessionWrites
+{
+    public static function cancel($session)
+    {
+        $GLOBALS['order'][] = "cancel $session";
+        return true;
+    }
+    public static function complete($session, $await)
+    {
+        $GLOBALS['order'][] = "complete $session" . ($await ? ' await' : '');
+        return true;
+    }
+}
+
+/**
+ * A task that records its release.
+ */
+class EndedTask
+{
+    private $_id;
+    public function __construct($id)
+    {
+        $this->_id = $id;
+    }
+    public function getID()
+    {
+        return $this->_id;
+    }
+    public function getName()
+    {
+        return 't' . $this->_id;
+    }
+    public function getSess()
+    {
+        return $this->_id;
+    }
+    public function clearSenderRef()
+    {
+        $GLOBALS['order'][] = 'release ' . $this->_id;
+    }
+}
+
+/**
+ * Runs the end loops of the manager.
+ */
+class EndLoops extends KillProbe
+{
+    public static function endAll($code, $cancelTasks, $completeTasks, $awaitCheckout)
+    {
+        $startStr = '%s %s %s';
+        eval($code);
+    }
+}
+
+$from = strpos($mgr, 'foreach ($cancelTasks as $Task)');
+$to = strpos($mgr, '} catch (\Exception $e)', (int)$from);
+check('the end loops were found', false !== $from && false !== $to);
+$both = new EndedTask(1);
+EndLoops::endAll(
+    'namespace FOG; ' . substr($mgr, (int)$from, (int)$to - (int)$from),
+    [$both],
+    [$both, new EndedTask(2)],
+    [2 => true]
+);
+$order = $GLOBALS['order'];
+check(
+    'each session is ended before any is released',
+    ['cancel 1', 'complete 1', 'complete 2 await'] === array_slice($order, 0, 3)
+);
+check(
+    'and each one is released',
+    in_array('release 1', $order, true) && in_array('release 2', $order, true)
 );
 
 // --- report ----------------------------------------------------------------

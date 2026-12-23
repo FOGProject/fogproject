@@ -403,6 +403,9 @@ $r = wrOne('A', ['op' => 'mcClaim', 'session' => 3, 'node' => 1]);
 $r = wrOne('A', ['op' => 'mcCancel', 'session' => 3]);
 $t->check('mcCancel on its own session works', true === $r['ok']
     && (int)\FOG\Base\FOGBase::getCancelledState() === (int)wrVal($pdo, 'SELECT `msState` FROM `multicastSessions` WHERE `msID` = 3'));
+$r = wrOne('A', ['op' => 'mcRelease', 'session' => 3]);
+$t->check('mcRelease after mcCancel works, so a node can end first and release last (#3462)', true === $r['ok'] && null === $sender(3));
+$pdo->exec('UPDATE `multicastSessions` SET `msSenderNode` = 1 WHERE `msID` = 3');
 $r = wrOne('A', ['op' => 'mcComplete', 'session' => 3, 'await' => 'yes']);
 $t->check('mcComplete with a bad flag is refused', false === $r['ok']);
 
