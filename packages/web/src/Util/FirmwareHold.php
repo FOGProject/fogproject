@@ -14,6 +14,7 @@
 namespace FOG\Util;
 
 use FOG\Base\FOGBase;
+use FOG\TaskHandling\MaintenanceInventory;
 
 /**
  * Holds a Firmware Update or dbx Update task at check-in (#2457, phase 3).
@@ -371,6 +372,7 @@ class FirmwareHold extends FOGBase
         $cutoff = self::niceDate()
             ->modify('-' . self::SLOT_SECONDS . ' seconds')
             ->format('Y-m-d H:i:s');
+        $recovery = MaintenanceInventory::hasRecoverySchema();
         $rows = self::$DB->query(
             'SELECT COUNT(*) AS `n` FROM `tasks` '
             . 'WHERE (`taskTypeID` IN (:fw, :dbx) '
@@ -380,6 +382,10 @@ class FirmwareHold extends FOGBase
             . 'OR (`taskTypeID` = :multicast AND `taskFirmwareStage` = :running)) '
             . 'AND `taskStateID` = :state '
             . 'AND `taskID` <> :id AND `taskCheckIn` >= :cutoff'
+            . ($recovery
+                ? ' OR (`taskMaintenanceDeadline` > :recoveryNow AND `taskMaintenanceResult` IS NULL '
+                    . 'AND `taskID` <> :recoveryTask)'
+                : '')
             . ($waiting
                 ? ' OR `taskTypeID` IN (' . implode(',', self::TYPES) . ') '
                 . 'AND `taskStateID` IN (' . implode(',', array_map('intval', self::getQueuedStates())) . ') '
@@ -396,7 +402,10 @@ class FirmwareHold extends FOGBase
                 ':state' => (int)self::getProgressState(),
                 ':id' => $taskID,
                 ':cutoff' => $cutoff
-            ]
+            ] + ($recovery ? [
+                ':recoveryNow' => self::niceDate()->format('Y-m-d H:i:s'),
+                ':recoveryTask' => $taskID,
+            ] : [])
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if ($requireCount && !isset($rows[0]['n'])) {
             return null;

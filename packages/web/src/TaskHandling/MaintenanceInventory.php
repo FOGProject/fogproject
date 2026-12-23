@@ -11,6 +11,7 @@ namespace FOG\TaskHandling;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Db\DatabaseManager;
 use FOG\Items\Host;
 use FOG\Items\HostFirmware;
 use FOG\Items\MACAddress;
@@ -26,12 +27,15 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
+use FOG\Webhook\Outbox;
 
 final class MaintenanceInventory extends FOGBase
 {
     const INVENTORY = 'inventory';
     const AVAILABILITY = 'availability';
     const UPDATE = 'update';
+    const VERIFY = 'verify';
+    const RECOVERY_AGE = '+7 days';
     const MENUS = [
         self::INVENTORY => 'fog.fwmaintenance.inventory',
         self::AVAILABILITY => 'fog.fwmaintenance.availability',
@@ -188,7 +192,250 @@ final class MaintenanceInventory extends FOGBase
             [],
             [':task' => (int)$task->get('id')]
         )->fetch()->get('taskMaintenanceMode');
+        if ($mode === self::VERIFY && $type === TaskType::FIRMWARE_UPDATE) {
+            return self::VERIFY;
+        }
         return is_string($mode) && isset(self::MENUS[$mode]) && self::taskType($mode) === $type ? $mode : '';
+    }
+
+    /** A web tree can be updated while its database is still on the previous step. */
+    public static function hasRecoverySchema(): bool
+    {
+        return in_array('taskmaintenancedeadline', DatabaseManager::tableColumns('tasks'), true)
+            && in_array('taskmaintenanceresult', DatabaseManager::tableColumns('tasks'), true);
+    }
+
+    /** A native PXE boot for the reserved MAC can get only readback authority. */
+    public static function resume(Host $host, string $mac): ?string
+    {
+        if (NodeWrites::active() || !self::hasRecoverySchema() || !$host->isMaintenanceOnly()
+            || $host->get('pending') || !self::inServingSite($host)
+        ) {
+            return null;
+        }
+        return self::$DB->transaction(static function () use ($host, $mac): ?string {
+            $hostID = (int)$host->get('id');
+            if (!self::lockHost($hostID) || !self::inServingSite($host)) {
+                return null;
+            }
+            $row = self::$DB->query(
+                'SELECT taskID FROM tasks WHERE taskHostID = :host AND taskMAC = :mac AND taskTypeID = :type '
+                . "AND taskMaintenanceMode IN ('update', 'verify') AND taskMaintenanceResult IS NULL "
+                . 'AND taskMaintenanceDeadline > :now ORDER BY taskID DESC LIMIT 1 FOR UPDATE',
+                [],
+                [
+                    ':host' => $hostID,
+                    ':mac' => $mac,
+                    ':type' => TaskType::FIRMWARE_UPDATE,
+                    ':now' => self::niceDate()->format('Y-m-d H:i:s'),
+                ]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$row) {
+                return null;
+            }
+            $raw = BootToken::newProof();
+            self::$DB->query(
+                "UPDATE tasks SET taskMaintenanceMode = 'verify', taskTokenHash = :proof WHERE taskID = :task",
+                [],
+                [':proof' => hash('sha256', $raw), ':task' => (int)$row['taskID']]
+            );
+            return $raw;
+        });
+    }
+
+    /** Lock in the same order as release and the scheduler. */
+    private static function lockHost(int $hostID): bool
+    {
+        return (bool)self::$DB->query(
+            'SELECT hostID FROM hosts WHERE hostID = :host AND hostMaintenanceOnly = 1 FOR UPDATE',
+            [],
+            [':host' => $hostID]
+        )->fetch()->get();
+    }
+
+    /** End an update with no grant. A concurrent grant and checkout cannot both win. */
+    public static function checkoutUnwritten(string $mac, string $proof): ?int
+    {
+        $task = self::requestTask($mac, $proof);
+        if (!$task || self::mode($task) !== self::UPDATE) {
+            return null;
+        }
+        $host = self::$Host;
+        return self::$DB->transaction(static function () use ($host, $task, $mac, $proof): int {
+            if (!self::lockHost((int)$host->get('id'))) {
+                return 403;
+            }
+            $row = self::$DB->query(
+                'SELECT taskMaintenanceGrants FROM tasks WHERE taskID = :task FOR UPDATE',
+                [],
+                [':task' => (int)$task->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$row || !BootToken::taskForMaintenance($host, $mac, $proof, true)) {
+                return BootToken::taskForMaintenance($host, $mac, $proof, true, true) ? 200 : 403;
+            }
+            if ($row['taskMaintenanceGrants'] !== null) {
+                return 409;
+            }
+            if (true !== self::endTask($task, TaskState::getCompleteState(), Outbox::TASK_COMPLETED)) {
+                return 500;
+            }
+            self::audit($host, 'no-write-granted', (string)$task->get('createdBy'), "$mac " . $task->get('id'));
+            return 200;
+        });
+    }
+
+    /**
+     * Complete the same attempt from an authenticated scan. Only versions
+     * observed on every granted device establish a final result.
+     */
+    private static function readback(Host $host, string $mac, string $proof, string $body): int
+    {
+        if (NodeWrites::active() || !self::hasRecoverySchema() || strlen($body) > HostFirmware::MAX_BODY) {
+            return 403;
+        }
+        $rows = HostFirmware::parse($body);
+        $devices = json_decode($body, true)['Devices'] ?? [];
+        $pending = [];
+        foreach (is_array($devices) ? $devices : [] as $device) {
+            if (($device['UpdateState'] ?? null) === 4 && is_string($device['DeviceId'] ?? null)) {
+                $pending[strtolower($device['DeviceId'])] = true;
+            }
+        }
+        return self::$DB->transaction(static function () use ($host, $mac, $proof, $rows, $pending): int {
+            if (!self::lockHost((int)$host->get('id'))) {
+                return 403;
+            }
+            // Both the writer and the verifier serialize on the same task.
+            $task = BootToken::maintenanceReadback($host, $mac, $proof);
+            if (!$task) {
+                return 403;
+            }
+            $id = (int)$task->get('id');
+            $row = self::$DB->query(
+                'SELECT taskMaintenanceGrants, taskMaintenanceResult, taskTokenHash FROM tasks WHERE taskID = :task FOR UPDATE',
+                [],
+                [':task' => $id]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$row || !hash_equals((string)$row['taskTokenHash'], hash('sha256', $proof))) {
+                return 403;
+            }
+            if ($row['taskMaintenanceGrants'] === null) {
+                return 409;
+            }
+            $versions = [];
+            foreach ($rows ?? [] as $device) {
+                $key = $device['deviceID'];
+                if (isset($versions[$key]) || $device['version'] === '') {
+                    return 422;
+                }
+                $versions[$key] = $device['version'];
+            }
+            $grants = json_decode((string)$row['taskMaintenanceGrants'], true);
+            if (!is_array($grants) || !$grants) {
+                return 422;
+            }
+            $success = true;
+            $evidence = [];
+            foreach ($grants as $sha => $grant) {
+                if (!isset($grant[2], $versions[$grant[2]]) || isset($pending[$grant[2]])) {
+                    return 422;
+                }
+                [$file, $target, $device] = $grant;
+                $observed = $versions[$device];
+                $success = $success && $observed === $target;
+                $evidence[$sha] = ['file' => $file, 'target' => $target, 'device' => $device, 'observed' => $observed];
+            }
+            $outcome = $success ? 'verified' : 'verification-failed';
+            $detail = json_encode(['task' => $id, 'mac' => $mac, 'releases' => $evidence], JSON_THROW_ON_ERROR);
+            if ($row['taskMaintenanceResult'] !== null) {
+                return hash_equals($row['taskMaintenanceResult'], $detail) ? 200 : 409;
+            }
+            self::finishRecovery($host, $task, $outcome, $detail);
+            HostFirmwareManager::replaceForHost((int)$host->get('id'), $rows ?? [], self::niceDate()->format('Y-m-d H:i:s'), []);
+            return 200;
+        });
+    }
+
+    /** Record a terminal attempt while the caller owns the host and task locks. */
+    public static function finishRecovery(Host $host, Task $task, string $outcome, string $detail): void
+    {
+        $success = $outcome === 'verified';
+        $state = $success ? TaskState::getCompleteState() : ($outcome === 'outcome-unknown'
+            ? TaskState::getNoReportState() : TaskState::getFailedState());
+        $ended = self::endTask($task, $state, $success ? Outbox::TASK_COMPLETED : Outbox::TASK_FAILED);
+        if ($ended === null) {
+            throw new \RuntimeException(_('Could not end the firmware task.'));
+        }
+        self::$DB->query(
+            "UPDATE tasks SET taskMaintenanceMode = 'verify', taskMaintenanceResult = :result, taskStateChangedTime = :ended "
+            . 'WHERE taskID = :task',
+            [],
+            [
+                ':result' => $detail,
+                ':ended' => self::niceDate()->format('Y-m-d H:i:s'),
+                ':task' => (int)$task->get('id'),
+            ]
+        );
+        self::audit($host, $outcome, (string)$task->get('createdBy'), $detail);
+    }
+
+    /** Called with both the reservation and its tasks already locked by the reaper. */
+    public static function expireGrantedWrites(Host $host, string $now): bool
+    {
+        $rows = self::$DB->query(
+            'SELECT taskID, taskMAC, taskMaintenanceGrants FROM tasks WHERE taskHostID = :host '
+            . 'AND taskMaintenanceDeadline <= :deadline AND taskMaintenanceResult IS NULL',
+            [],
+            [':host' => (int)$host->get('id'), ':deadline' => $now]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        foreach ((array)$rows as $row) {
+            $task = new Task((int)$row['taskID']);
+            $detail = json_encode([
+                'task' => (int)$row['taskID'],
+                'mac' => (string)$row['taskMAC'],
+                'grants' => json_decode((string)$row['taskMaintenanceGrants'], true),
+            ], JSON_THROW_ON_ERROR);
+            self::finishRecovery($host, $task, 'outcome-unknown', $detail);
+        }
+        return (bool)$rows;
+    }
+
+    /**
+     * The no-write deadline applies even if FOS checked in and went offline
+     * before it requested a grant. The caller owns the host and task locks.
+     */
+    public static function expireUnwritten(Host $host, string $cutoff): bool
+    {
+        $states = implode(',', array_map(
+            'intval',
+            array_merge((array)TaskState::getQueuedStates(), [TaskState::getProgressState()])
+        ));
+        $rows = self::$DB->query(
+            'SELECT taskID, taskMAC FROM tasks WHERE taskHostID = :host '
+            . "AND taskMaintenanceMode = 'update' "
+            . 'AND taskStateID IN (' . $states . ') AND taskMaintenanceGrants IS NULL '
+            . 'AND GREATEST(taskCreateTime, COALESCE(taskCheckIn, taskCreateTime)) < :cutoff',
+            [],
+            [':host' => (int)$host->get('id'), ':cutoff' => $cutoff]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        foreach ((array)$rows as $row) {
+            $task = new Task((int)$row['taskID']);
+            if (true !== self::endTask($task, TaskState::getNoReportState(), Outbox::TASK_FAILED)) {
+                throw new \RuntimeException(_('Could not end the abandoned firmware task.'));
+            }
+            self::audit($host, 'abandoned-before-write', (string)$task->get('createdBy'), $row['taskMAC'] . ' ' . $task->get('id'));
+        }
+        return (bool)$rows;
+    }
+
+    /** @return bool|null As Task::endOnce(). */
+    private static function endTask(Task $task, int $state, string $event): ?bool
+    {
+        return $task->endOnce($state, $event, [], static function () use ($task): void {
+            if (!TaskLog::recordState($task)) {
+                throw new \RuntimeException(_('Could not record the firmware task result.'));
+            }
+        });
     }
 
     /** Resolve authenticated metadata and report requests on the main server. */
@@ -235,15 +482,25 @@ final class MaintenanceInventory extends FOGBase
      * Issue one grant per exact package in the active task. A lost response
      * remains spent. FOS needs a successful response before it calls fwupd.
      */
-    public static function grantWrite(string $mac, string $proof, string $version, string $file, string $sha): bool
+    public static function grantWrite(
+        string $mac,
+        string $proof,
+        string $version,
+        string $file,
+        string $sha,
+        string $device
+    ): bool
     {
+        if (!self::hasRecoverySchema() || !preg_match('/^[0-9a-f]{40}$/D', $device)) {
+            return false;
+        }
         $task = self::requestTask($mac, $proof);
         if (!$task || self::UPDATE !== self::mode($task)) {
             return false;
         }
         $id = (int)$task->get('id');
         $host = self::$Host;
-        $grant = static function () use ($id, $host, $mac, $proof, $version, $file, $sha): bool {
+        $grant = static function () use ($id, $host, $mac, $proof, $version, $file, $sha, $device): bool {
             $row = self::$DB->query(
                 'SELECT taskMaintenanceGrants FROM tasks WHERE taskID = :task AND taskStateID = :state FOR UPDATE',
                 [],
@@ -273,11 +530,28 @@ final class MaintenanceInventory extends FOGBase
             if (!self::approvesFile($task, $version, $file, $sha, true)) {
                 return false;
             }
-            $grants[$sha] = [$file, $version];
-            self::$DB->query(
-                'UPDATE tasks SET taskMaintenanceGrants = :grants, taskCheckIn = :fresh WHERE taskID = :task',
+            $offer = self::$DB->query(
+                'SELECT foDeviceID, foVersion, foCab, foSha256, foPlugin FROM firmwareOffer '
+                . 'WHERE foHostID = :host AND foDeviceID = :device AND foVersion = :version AND foSha256 = :sha',
                 [],
-                [':grants' => json_encode($grants), ':fresh' => self::niceDate()->format('Y-m-d H:i:s'), ':task' => $id]
+                [':host' => (int)$host->get('id'), ':device' => $device, ':version' => $version, ':sha' => $sha]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$offer || $offer['foDeviceID'] !== $device || $offer['foVersion'] !== $version
+                || $offer['foCab'] !== $file || $offer['foSha256'] !== $sha || $offer['foPlugin'] === 'uefi_dbx'
+            ) {
+                return false;
+            }
+            $grants[$sha] = [$file, $version, $device];
+            self::$DB->query(
+                'UPDATE tasks SET taskMaintenanceGrants = :grants, taskCheckIn = :fresh, '
+                . 'taskMaintenanceDeadline = :deadline WHERE taskID = :task',
+                [],
+                [
+                    ':grants' => json_encode($grants, JSON_THROW_ON_ERROR),
+                    ':fresh' => self::niceDate()->format('Y-m-d H:i:s'),
+                    ':deadline' => self::niceDate(self::RECOVERY_AGE)->format('Y-m-d H:i:s'),
+                    ':task' => $id,
+                ]
             );
             self::audit($host, 'write-authorized', (string)$task->get('createdBy'), "$version $file $sha");
             return true;
@@ -334,6 +608,9 @@ final class MaintenanceInventory extends FOGBase
     /** Store the native advisory device/offer report for a live attempt. */
     public static function report(string $mac, string $proof, string $body, string $status): int
     {
+        if ($status === 'readback') {
+            return self::readback(self::$Host, $mac, $proof, $body);
+        }
         $task = self::requestTask($mac, $proof);
         if (!$task) {
             return 403;

@@ -269,6 +269,18 @@ class BootToken extends FOGBase
         ) {
             return null;
         }
+        if ($mode === MaintenanceInventory::UPDATE && MaintenanceInventory::hasRecoverySchema()) {
+            $row = self::$DB->query(
+                'SELECT taskMaintenanceDeadline FROM tasks WHERE taskID = :task',
+                [],
+                [':task' => $id]
+            )->fetch(\PDO::FETCH_ASSOC)->get();
+            if (!$row || ($row['taskMaintenanceDeadline'] !== null
+                && $row['taskMaintenanceDeadline'] <= self::niceDate()->format('Y-m-d H:i:s'))
+            ) {
+                return null;
+            }
+        }
         if ($completed) {
             $checked = (string)$task->get('checkInTime');
             if (!self::validDate($checked) || self::niceDate($checked) < self::niceDate(self::NO_REPORT_AGE)) {
@@ -276,6 +288,33 @@ class BootToken extends FOGBase
             }
         }
         return $task;
+    }
+
+    /**
+     * Resolve only an update's readback authority. Ended attempts can still
+     * report before their recovery deadline, even with new updates switched off.
+     */
+    public static function maintenanceReadback(Host $host, string $mac, string $raw): ?Task
+    {
+        if (self::$httpproto !== 'https' || !MaintenanceInventory::hasRecoverySchema()
+            || !$host->isValid() || $host->get('pending') || !$host->isMaintenanceOnly()
+            || !MaintenanceInventory::inServingSite($host)
+        ) {
+            return null;
+        }
+        $id = self::_findTaskID(
+            [$mac],
+            $raw,
+            '((taskMaintenanceResult IS NULL AND (taskMaintenanceDeadline > :now OR taskMaintenanceDeadline IS NULL)) '
+            . 'OR (taskMaintenanceResult IS NOT NULL AND taskStateChangedTime > :recent))',
+            [
+                ':now' => self::niceDate()->format('Y-m-d H:i:s'),
+                ':recent' => self::niceDate(self::NO_REPORT_AGE)->format('Y-m-d H:i:s'),
+            ],
+            (int)$host->get('id'),
+            true
+        );
+        return $id > 0 ? new Task($id) : null;
     }
     /**
      * Finds the newest task for a token, a MAC and a state clause: a hostless
@@ -291,6 +330,7 @@ class BootToken extends FOGBase
      * @param string $stateClause SQL for the state test, no user data in it.
      * @param array  $stateParams values bound for the state clause.
      * @param int    $hostID      Exact temporary host ID, or zero for hostless.
+     * @param bool   $readback    Only the update or verification task of that host.
      *
      * @return int the task id, or 0 when nothing matches.
      */
@@ -299,7 +339,8 @@ class BootToken extends FOGBase
         $raw,
         $stateClause,
         array $stateParams,
-        int $hostID = 0
+        int $hostID = 0,
+        bool $readback = false
     ) {
         $raw = strtolower(trim((string)$raw));
         $lowered = [];
@@ -322,7 +363,11 @@ class BootToken extends FOGBase
             $params[':mac' . $i] = $mac;
         }
         $hostClause = '`taskHostID` IS NULL';
-        if ($hostID > 0) {
+        if ($readback) {
+            $hostClause = "`taskHostID` = :host AND `taskTypeID` = :update AND `taskMaintenanceMode` IN ('update', 'verify')";
+            $params[':host'] = $hostID;
+            $params[':update'] = TaskType::FIRMWARE_UPDATE;
+        } elseif ($hostID > 0) {
             $hostClause = '`taskHostID` = :host AND ((`taskTypeID` = :inventory '
                 . "AND `taskMaintenanceMode` IN ('inventory', 'availability')) "
                 . "OR (`taskTypeID` = :update AND `taskMaintenanceMode` = 'update'))";

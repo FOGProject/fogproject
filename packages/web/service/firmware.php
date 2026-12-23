@@ -106,6 +106,7 @@ try {
     );
     $Host = FOGBase::$Host;
     if ($Host->isMaintenanceOnly()) {
+        $status = 500;
         $status = MaintenanceInventory::report(
             $mac,
             (string)filter_input(INPUT_POST, BootToken::FIELD),

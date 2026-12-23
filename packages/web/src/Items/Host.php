@@ -42,6 +42,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\NodeWrites;
 use FOG\TaskHandling\BootToken;
+use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
@@ -248,6 +249,14 @@ class Host extends FOGController
             if ($active) {
                 throw new \RuntimeException(_('Finish or cancel the live firmware task before releasing the host.'), 409);
             }
+            $unresolved = self::_unresolvedMaintenanceCondition();
+            if ($unresolved !== '' && self::$DB->query(
+                'SELECT taskID FROM tasks WHERE taskHostID = :host AND ' . $unresolved . ' LIMIT 1 FOR UPDATE',
+                [],
+                [':host' => $id]
+            )->fetch()->get()) {
+                throw new \RuntimeException(_('The firmware write still needs readback or recovery timeout.'), 409);
+            }
             self::recordMaintenance($id, $site, (string)$user->get('name'), 'released');
             self::_removeMaintenance($id);
             return true;
@@ -261,6 +270,19 @@ class Host extends FOGController
             'intval',
             array_merge((array)TaskState::getQueuedStates(), [TaskState::getProgressState()])
         ));
+    }
+
+    /**
+     * On a web-first upgrade, hold previous grants until the named step
+     * gives them a deadline. Neither manual release nor reaping may erase them.
+     */
+    private static function _unresolvedMaintenanceCondition(): string
+    {
+        if (MaintenanceInventory::hasRecoverySchema()) {
+            return 'taskMaintenanceDeadline IS NOT NULL AND taskMaintenanceResult IS NULL';
+        }
+        return in_array('taskmaintenancegrants', DatabaseManager::tableColumns('tasks'), true)
+            ? 'taskMaintenanceGrants IS NOT NULL' : '';
     }
 
     /** Site administrators must release reservations before deleting the site. */
@@ -538,6 +560,8 @@ class Host extends FOGController
             return;
         }
         $cutoff = self::niceDate(BootToken::NO_REPORT_AGE)->format('Y-m-d H:i:s');
+        $recovery = MaintenanceInventory::hasRecoverySchema();
+        $now = self::niceDate()->format('Y-m-d H:i:s');
         // No task still holds the host: none is live, and none ended lately
         // with a completion or a report to keep.
         $over = 'hostMaintenanceOnly = 1 '
@@ -545,9 +569,25 @@ class Host extends FOGController
             . 'AND (t.taskStateID IN (' . self::_liveTaskStates() . ') '
             . 'OR (COALESCE(t.taskStateChangedTime, t.taskCreateTime) >= :ended '
             . 'AND (t.taskStateID = ' . (int)TaskState::getCompleteState()
+            . ($recovery ? ' OR t.taskMaintenanceResult IS NOT NULL' : '')
             . ' OR EXISTS (SELECT 1 FROM hostFirmware f WHERE f.hfHostID = hosts.hostID))))) '
             . 'AND (hostCreateDate < :created OR EXISTS (SELECT 1 FROM tasks n WHERE n.taskHostID = hosts.hostID))';
         $times = [':ended' => $cutoff, ':created' => $cutoff];
+        if ($recovery) {
+            $unresolved = 'SELECT 1 FROM tasks w WHERE w.taskHostID = hosts.hostID '
+                . 'AND w.taskMaintenanceDeadline IS NOT NULL AND w.taskMaintenanceResult IS NULL';
+            $over = '((' . $over . ') AND NOT EXISTS (' . $unresolved . ')) '
+                . 'OR (hostMaintenanceOnly = 1 AND EXISTS (' . $unresolved . ' AND w.taskMaintenanceDeadline <= :now) '
+                . 'AND NOT EXISTS (' . $unresolved . ' AND w.taskMaintenanceDeadline > :waiting)) '
+                . 'OR (hostMaintenanceOnly = 1 AND NOT EXISTS (' . $unresolved . ') '
+                . 'AND EXISTS (SELECT 1 FROM tasks i WHERE i.taskHostID = hosts.hostID '
+                . "AND i.taskMaintenanceMode = 'update' AND i.taskMaintenanceGrants IS NULL "
+                . 'AND i.taskStateID IN (' . self::_liveTaskStates() . ') '
+                . 'AND GREATEST(i.taskCreateTime, COALESCE(i.taskCheckIn, i.taskCreateTime)) < :idle))';
+            $times += [':now' => $now, ':waiting' => $now, ':idle' => $cutoff];
+        } elseif (($unresolved = self::_unresolvedMaintenanceCondition()) !== '') {
+            $over .= ' AND NOT EXISTS (SELECT 1 FROM tasks WHERE taskHostID = hosts.hostID AND ' . $unresolved . ')';
+        }
         $rows = self::$DB->query(
             'SELECT hostID FROM hosts WHERE ' . $over . ' ORDER BY hostID LIMIT 100',
             [],
@@ -557,7 +597,7 @@ class Host extends FOGController
         foreach ((array)$rows as $row) {
             $id = (int)$row['hostID'];
             try {
-                self::$DB->transaction(static function () use ($id, $over, $times): void {
+                self::$DB->transaction(static function () use ($id, $over, $times, $recovery, $now, $cutoff): void {
                     // Both locks in the order of releaseMaintenance(), then
                     // the same test again: a state change waits for this.
                     foreach (['SELECT hostID FROM hosts WHERE hostID', 'SELECT taskID FROM tasks WHERE taskHostID'] as $rows) {
@@ -565,7 +605,7 @@ class Host extends FOGController
                             ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
                     }
                     $host = self::$DB->query(
-                        'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND ' . $over,
+                        'SELECT hostMaintenanceSiteID FROM hosts WHERE hostID = :host AND (' . $over . ')',
                         [],
                         [':host' => $id] + $times
                     )->fetch(\PDO::FETCH_ASSOC)->get();
@@ -573,6 +613,18 @@ class Host extends FOGController
                         return;
                     }
                     $site = $host['hostMaintenanceSiteID'];
+                    if ($recovery) {
+                        $reservation = new self($id);
+                        $expired = MaintenanceInventory::expireGrantedWrites($reservation, $now);
+                        $idle = MaintenanceInventory::expireUnwritten($reservation, $cutoff);
+                        if (!$expired && $idle && self::$DB->query(
+                            'SELECT hfHostID FROM hostFirmware WHERE hfHostID = :host LIMIT 1',
+                            [],
+                            [':host' => $id]
+                        )->fetch()->get()) {
+                            return; // Give the administrator the usual day to read the report.
+                        }
+                    }
                     self::recordMaintenance($id, $site === null ? null : (int)$site, 'FOG', 'expired');
                     self::_removeMaintenance($id);
                 });

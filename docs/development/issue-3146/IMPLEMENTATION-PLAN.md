@@ -77,6 +77,14 @@ Check the approval again immediately before granting a write, after FOS complete
 
 Local preparation passed 421 checks in seven suites covering temporary release approval, model policy, firmware hold, cache, the cache endpoint, and the native registered-host approval paths. Both PHPStan passes and the source checks passed. T09 adds protected CAB fetch and a single-use write grant per package. T10 owns the protected reboot continuation and verification-only proof. [T09 regression scope](TEST-PLAN.md#t09-preparation)
 
+### T10 and T11 recovery and audit
+
+The native type 30 task keeps its temporary host and original boot MAC. Booting that MAC after a grant rotates the task proof into a verification-only mode. The FOS companion only scans installed versions in that mode, and Core refuses further policy, CAB, and grant requests. An installation that completes immediately can return the same readback on its original proof. Core compares versions for every granted device. Missing or pending evidence keeps the attempt recoverable, and a repeated terminal report can acknowledge only the already stored result.
+
+The separately named recovery migration keeps previous grants recoverable for seven days from the last recorded grant or check-in, whichever historical timestamp is available. The old FOS companion cannot obtain a grant without a device ID. The new companion checks the server's recovery capability before requesting a write. Turning off new temporary updates still allows exact-MAC readback of an unresolved grant.
+
+The scheduler serializes cleanup with grant issuance and readback. A granted write continues to occupy its firmware slot until readback or its seven-day deadline, including after cancellation or an empty advisory report. At timeout the scheduler records outcome unknown before deleting the reservation. Existing unstarted and read-only expiration rules still apply. The native audit keeps the task, original site and actor, release and observed versions under `FOG_AUDIT_RETENTION_DAYS`. Operator release cannot remove an unresolved write.
+
 ### T06a upstream baseline
 
 Core `working-1.9` was audited at `6f56bc707156b3314ae14141ba9086a30e36dbea`, including #3262 and #3200. FOS `master` was audited at `1768aa95330baf7377f1c53a4a95d26ddfd4175f`. Keep the native cache service and offline mode. For T08, agree on the protected metadata-only lookup and preserve type 29's read-only contract. For T09, enforce the current serving site's local firmware and model policy and require explicit release approval on both cached and fetched content. Keep task serving separate from administrative peer pulls. Start with the serving server unless equivalent session authorization for node delivery is approved. [Cache pull and offline mode](https://github.com/FOGProject/fogproject/pull/3262) · [CAB retry protection](https://github.com/FOGProject/fogproject/pull/3200)

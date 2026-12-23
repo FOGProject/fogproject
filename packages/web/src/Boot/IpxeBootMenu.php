@@ -1900,6 +1900,28 @@ class IpxeBootMenu extends BootMenuBase
             'exit',
         ])]);
     }
+    /** A reserved MAC with a granted write boots only into readback. */
+    public function getTasking()
+    {
+        if (!self::$renderOnly && self::$Host->isMaintenanceOnly()
+            && 'https' === parse_url($this->_kernelWeb[0], PHP_URL_SCHEME)
+        ) {
+            $mac = (string)(self::$requestMacs[0] ?? '');
+            try {
+                $proof = MaintenanceInventory::resume(self::$Host, $mac);
+            } catch (\Throwable $e) {
+                self::logFault('FOG: could not resume temporary firmware verification: ' . self::shortName($e));
+                $proof = null;
+            }
+            if ($proof !== null) {
+                $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
+                $this->_printTasking(['mode=fwmaintenanceverify', 'fwmaintenance=verify', BootToken::FIELD . '=' . $proof]);
+                return;
+            }
+        }
+        parent::getTasking();
+    }
+
     /**
      * Prints the current tasking for the host
      *

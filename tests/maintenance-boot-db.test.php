@@ -56,6 +56,16 @@ if ('' !== $file) {
     }
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
     $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+    if ('maintenance-reap' === $file) {
+        FogTestHarness::markVerdict();
+        try {
+            Host::reapEndedMaintenance();
+            echo 'swept';
+        } catch (\RuntimeException $e) {
+            echo 'sweep deferred a reservation';
+        }
+        FogTestHarness::verdict(0);
+    }
     if ('page' === $file) {
         // The management page sets this global.
         $GLOBALS['tab'] = (string)filter_input(INPUT_GET, 'tab');
@@ -725,7 +735,7 @@ $r = $send('service/firmware-cache.php', [], [
 ]);
 $t->check('temporary update cannot use the registered MAC-only CAB path', $r['status'] === 404);
 $pdo->exec("UPDATE firmwareDecision SET fdState = 'excluded' WHERE fdGuid = '$guid'");
-$grant = $identity + $file + ['action' => 'grant'];
+$grant = $identity + $file + ['action' => 'grant', 'device' => str_repeat('a', 40)];
 $t->check('revocation after download refuses the write grant', $cache($grant)['status'] === 404);
 $pdo->exec("UPDATE firmwareDecision SET fdState = 'approved' WHERE fdGuid = '$guid'");
 $setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '1']);
@@ -757,5 +767,95 @@ $t->check('a start waits while another host has the admission lock' . $show($r),
 $pdo->query("SELECT RELEASE_LOCK($lockName)")->fetchColumn();
 $r = $send('service/Pre_Stage1.php', $second, $tls);
 $t->check('the start goes on when the lock is free' . $show($r), false !== strpos($r['body'], '##@GO'));
+
+$r = $send('service/Post_Wipe.php', $identity, $tls);
+$t->check('an unresolved grant cannot check out as completed', $r['status'] === 409);
+$bootReadback = static function (string $address) use ($send, $tls): array {
+    return $send('service/ipxe/boot.php', ['mac0' => $address, 'arch' => 'x86_64', 'platform' => 'efi'], $tls);
+};
+$r = $bootReadback('02:00:00:00:24:09');
+$t->check('an unrelated MAC cannot resume the write', false === strpos($r['body'], 'mode=fwmaintenanceverify'));
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
+$r = $bootReadback($updateMac);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $resume);
+$t->check('PXE boots verification on the same host and task with a fresh proof' . $show($r),
+    isset($resume[1]) && $resume[1] !== $identity['fogtoken']
+    && false !== strpos($r['body'], 'mode=fwmaintenanceverify')
+    && 1 === $count('tasks', 'taskID = ' . (int)$task['taskID'] . " AND taskMaintenanceMode = 'verify'"));
+$verifier = ['mac' => $updateMac, 'fogtoken' => $resume[1] ?? ''];
+$r = $bootReadback($updateMac);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $resume);
+$latest = ['mac' => $updateMac, 'fogtoken' => $resume[1] ?? ''];
+$t->check('repeated PXE boots replace the previous verification proof', $latest['fogtoken'] !== $verifier['fogtoken']);
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
+$t->check('neither proof can download or grant firmware in verification',
+    $cache($identity + $file)['status'] === 404 && $cache($latest + $file)['status'] === 404
+    && $cache($latest + $file + ['action' => 'grant', 'device' => str_repeat('a', 40)])['status'] === 404);
+$deviceReport = static function (string $version): string {
+    return base64_encode((string)json_encode(['Devices' => [[
+        'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Version' => $version
+    ]]]));
+};
+$readback = static function (array $who, string $report) use ($send, $tls): array {
+    return $send('service/firmware.php', $who + ['firmware' => $report, 'maintenance_status' => 'readback'], $tls);
+};
+$t->check('the old write proof and replaced verification proof cannot report',
+    $readback($identity, $deviceReport('2.0'))['status'] === 403
+    && $readback($verifier, $deviceReport('2.0'))['status'] === 403);
+$t->check('missing readback evidence leaves the attempt recoverable',
+    $readback($latest, base64_encode('{"Devices":[]}'))['status'] === 422);
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '0']);
+$r = $readback($latest, $deviceReport('2.0'));
+$t->check('readback completes once and rejects contradictory evidence' . $show($r),
+    $r['status'] === 200 && $readback($latest, $deviceReport('2.0'))['status'] === 200
+    && $readback($latest, $deviceReport('2.1'))['status'] === 409
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.verified'"));
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
+
+// A canceled task with a granted write must still reserve its MAC until
+// it can be verified or the seven day deadline has passed.
+$secondTask = $pdo->query("SELECT taskID, taskHostID FROM tasks WHERE taskMAC = '$secondMac'")->fetch(\PDO::FETCH_ASSOC);
+$send('service/firmware.php', $second + [
+    'firmware' => base64_encode((string)$report), 'maintenance_status' => 'metadata-verified'
+], $tls);
+$r = $cache($second + $file + ['action' => 'grant', 'device' => str_repeat('a', 40)]);
+$t->check('the interrupted fixture owns a genuine grant' . $show($r), $r['status'] === 204);
+$recoveryID = (int)($secondTask['taskID'] ?? 0);
+$recoveryHost = (int)($secondTask['taskHostID'] ?? 0);
+$pdo->exec("UPDATE tasks SET taskStateID = 5, taskStateChangedTime = '2000-01-01' WHERE taskID = $recoveryID");
+$r = $bootReadback($secondMac);
+$t->check('a canceled, unresolved write can still boot for verification' . $show($r),
+    false !== strpos($r['body'], 'mode=fwmaintenanceverify'));
+$pdo->exec('UPDATE tasks SET taskStateChangedTime = \'2000-01-01\' WHERE taskID = ' . (int)$task['taskID']);
+$r = $send('maintenance-reap', []);
+$t->check('sweep removes the verified host without deleting native audit',
+    0 === $count('hosts', 'hostID = ' . (int)$task['taskHostID'])
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.verified'"));
+$t->check('an ended, silent granted write retains its MAC and task for recovery',
+    1 === $count('hostMAC', "hmMAC = '$secondMac'") && 1 === $count('tasks', "taskID = $recoveryID"));
+$pdo->exec("UPDATE tasks SET taskMaintenanceDeadline = '2000-01-07' WHERE taskID = $recoveryID");
+$pdo->exec("CREATE TRIGGER noRecoveryAudit BEFORE INSERT ON auditLog FOR EACH ROW BEGIN"
+    . " IF NEW.alType = 'firmware.maintenance.outcome-unknown' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'fixture'; END IF; END");
+$r = $send('maintenance-reap', []);
+$t->check('a failed terminal audit keeps the reservation for scheduler retry',
+    false !== strpos($r['body'], 'sweep deferred') && 1 === $count('hosts', "hostID = $recoveryHost")
+    && 1 === $count('hostMAC', "hmMAC = '$secondMac'"));
+$pdo->exec('DROP TRIGGER noRecoveryAudit');
+$send('maintenance-reap', []);
+$send('maintenance-reap', []);
+$t->check('after seven days the scheduler records unknown once and releases the MAC',
+    0 === $count('hosts', "hostID = $recoveryHost") && 0 === $count('hostMAC', "hmMAC = '$secondMac'")
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.outcome-unknown'"));
+
+$idleMac = '02:00:00:00:24:04';
+$r = $menu($idleMac, 'update', 'updater', $tls);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $idle);
+$r = $send('service/Pre_Stage1.php', ['mac' => $idleMac, 'fogtoken' => $idle[1] ?? ''], $tls);
+$t->check('the idle fixture really checked in before going offline', false !== strpos($r['body'], '##@GO'));
+$pdo->exec("UPDATE tasks SET taskCreateTime = '2000-01-01', taskCheckIn = '2000-01-01' WHERE taskMAC = '$idleMac'");
+$send('maintenance-reap', []);
+$t->check('an idle checked-in task without a grant ends after 24 hours',
+    0 === $count('hostMAC', "hmMAC = '$idleMac'")
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.abandoned-before-write'"));
 
 $t->finish();

@@ -31,6 +31,12 @@ Extend `ipxe-firmware-menu-entries.test.php`, `bootmenu-firmware-task-reboot.tes
 - R09 hold coverage rechecks the native window boundary and cap for an already checked-in update. A queued or type 29 task cannot pass the write check. When a cap is configured, an unavailable count holds the grant.
 - Integration coverage drives the real native iPXE, check-in, firmware report, and cache CGI endpoints on a scratch database. It exercises separate type 30 permission, default-off admission, boot transport, a warm offline CAB, wrong proof, MAC and version, approval revocation after fetch, a registered task occupying the shared cap, and denial of a repeated grant. The FOS fixture verifies that a refusal or a lost response invokes no firmware installer. The remaining cross-version, concurrent, and reboot cases stay in the broader matrix. Physical qualification remains T13.
 
+### T10 and T11 recovery
+
+- Boot the granted attempt again on the same MAC and on another MAC. Repeat the boot and try both earlier proofs. Check that the current proof can only report versions, even when new temporary updates are off. Try missing evidence, an identical replay, and a conflicting result.
+- Cancel a task after a grant and keep the MAC reserved until readback or its deadline. Exercise the seven-day timeout twice and force the terminal audit write to fail on its first attempt. Verify rollback, retry, an outcome-unknown event, and durable audit after removing the temporary host.
+- Boot the FOS verification mode with a firmware-tool double. Confirm one read-only scan and an authenticated report, including refusal of a failed report. Check that it does not fetch metadata or a CAB, install firmware, or use ordinary task checkout.
+
 ## T07 lifecycle coverage
 
 The database regression in `tests/maintenance-host-db.test.php` covers the default-off migration, task permission, site configuration and scope, pre-existing regular and pending MACs, parallel reservations, blocked regular assignments, idle cleanup, and retained audit. The iPXE firmware-menu regression also exercises the refusal to route a temporary host through a registered-host firmware action. Task admission using ADR 0044 boot proof, availability reports, and later write and reboot qualification stay in T08–T13.
