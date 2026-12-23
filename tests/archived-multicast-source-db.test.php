@@ -129,6 +129,22 @@ $checks->check('the sender lists only the Ready session with a local tree and us
     && 0 === $senders[0]->getOSID());
 $checks->check('the master lists no sender for the archive held by the site node',
     empty(MulticastTask::getAllMulticastTasks($testRoot, 1, [1])));
+// The copy is gone: the session waits as long as a Current one, then the list
+// carries it, so the manager can end it.
+rename($path, $path . '.gone');
+$firstRow = (int)$first->get('id');
+$started = $db->prepare("UPDATE multicastSessions SET msStartDateTime = ? WHERE msID = $firstRow");
+$started->execute([FOGBase::niceDate()->format('Y-m-d H:i:s')]);
+$checks->check('a session whose archived copy is missing waits before its max wait',
+    empty(MulticastTask::getAllMulticastTasks($testRoot, 2, [1])));
+$started->execute([FOGBase::niceDate('-1 hour')->format('Y-m-d H:i:s')]);
+$late = MulticastTask::getAllMulticastTasks($testRoot, 2, [1]);
+$checks->check('...and goes to the manager after it, which ends it',
+    1 === count($late) && $firstRow === (int)$late[0]->getID()
+    && !file_exists($late[0]->getImagePath()) && $late[0]->getSess()->mayEndWithoutImage(2));
+$checks->check('...and never starts a sender', isset($late[0]) && false === $late[0]->startTask());
+rename($path . '.gone', $path);
+$started->execute([FOGBase::niceDate()->format('Y-m-d H:i:s')]);
 $db->exec("UPDATE imageDeploySources SET idsRoot = '/images' WHERE idsOwnerType = 'session'");
 
 $db->exec("UPDATE nfsGroupMembers SET ngmRootPath = '/changed' WHERE ngmID = 2");

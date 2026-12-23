@@ -260,7 +260,9 @@ class MulticastTask extends FOGService
             if (null !== $session->archiveGeneration()) {
                 try {
                     $archive = $session->archivedSource((int)$myStorageNodeID);
-                    $fullPath = self::_archiveDirectory($archive);
+                    // The path only. A missing copy waits below, as a missing
+                    // image does; startTask() checks where the path leads.
+                    $fullPath = rtrim($archive['root'], '/') . '/' . $archive['path'];
                 } catch (ArchivePreparing $error) {
                     // A normal wait: the next pass looks again.
                     continue;
