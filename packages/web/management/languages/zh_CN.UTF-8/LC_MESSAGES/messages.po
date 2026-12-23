@@ -23888,10 +23888,6 @@ msgstr "失败"
 msgid "failed to execute, %s"
 msgstr "无法删除图像文件"
 
-#, fuzzy
-msgid "failed to execute, image file"
-msgstr "无法删除图像文件"
-
 msgid "failed to execute, port must be even and numeric"
 msgstr ""
 
@@ -24088,6 +24084,10 @@ msgstr "图片"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "打印机已经存在"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr ""
@@ -24376,10 +24376,6 @@ msgstr "找不到包含该图像的任何节点"
 
 msgid "not built yet"
 msgstr ""
-
-#, fuzzy
-msgid "not found on this node"
-msgstr "图片没有节点发现"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -26129,6 +26125,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "启用"
 
 #, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "无法删除图像文件"
+
+#, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "已成功更新"
 
@@ -26171,6 +26171,10 @@ msgstr[1] "不是一个数字"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "图片没有节点发现"
+
+#, fuzzy
+#~ msgid "not found on this node"
 #~ msgstr "图片没有节点发现"
 
 #, fuzzy

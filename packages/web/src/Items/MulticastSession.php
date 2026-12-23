@@ -791,6 +791,19 @@ class MulticastSession extends FOGController
         return self::niceDate()->getTimestamp() < $this->windowEnd();
     }
     /**
+     * Has this session waited longer than its max wait?
+     *
+     * For a session whose image path is missing. One with no readable start
+     * time has no age, so it is never over.
+     *
+     * @return bool
+     */
+    public function waitIsOver(): bool
+    {
+        return null !== self::startAge($this->get('starttime'), time())
+            && !$this->windowIsOpen();
+    }
+    /**
      * The nodes that already hold an active child of a session (#2892).
      *
      * @param int $parentID The parent session.
@@ -1838,39 +1851,81 @@ class MulticastSession extends FOGController
         return count($unfinished);
     }
     /**
-     * Takes the stored shutdown flag and client count before cancel() or
-     * complete() saves.
+     * Deletes association rows and stores the end state, in one transaction,
+     * for cancel() and complete().
      *
-     * The multicast manager loads the session once, when it first sees it,
-     * and later calls cancel() or complete() on that object. save() writes a
-     * set column only when it differs from that first copy.
+     * A stop or a failed save between the two left a live session with no
+     * association row. The manager then canceled it as empty, although every
+     * host had finished.
      *
-     * The shutdown flag: an admin can have changed it with setShutdown()
-     * (#2286), and the retry that reads this object must carry the stored
-     * one. It goes into the data and into the loaded snapshot, not through
-     * set(): the save then writes nothing for it, and a change made between
-     * this read and the save is not written back.
+     * The row is locked and loaded again first. The multicast manager loads
+     * the session once, when it first sees it, and save() writes a set column
+     * only when it differs from that copy:
      *
-     * The client count: the first copy holds 0, and check-ins count up in the
-     * database. The 0 of an ended session was "no change" and never written,
-     * so a host that rebooted stayed refused (#3464).
+     * - The shutdown flag: an admin can have changed it with setShutdown()
+     *   (#2286), and the retry that reads this object must carry the stored
+     *   one.
+     * - The client count: the first copy holds 0, and check-ins count up in
+     *   the database. The 0 of an ended session was "no change" and never
+     *   written, so a host that rebooted stayed refused (#3464).
      *
-     * @return void
+     * @param int        $stateID The end state.
+     * @param array|null $links   The filter of the association rows to delete,
+     *                            null for none.
+     *
+     * @throws \Exception when a transaction the caller opened must roll back
+     *
+     * @return bool|object This session, or false when nothing was changed.
      */
-    private function _rereadStored()
+    private function _end($stateID, ?array $links)
     {
-        foreach (['shutdown', 'clients'] as $key) {
-            $stored = Route::getIds(
-                'multicastsession',
-                ['id' => $this->get('id')],
-                $key
-            );
-            if (count($stored) > 0) {
-                $value = (int)reset($stored);
-                $this->data[$key] = $value;
-                $this->original[$key] = $value;
-                unset($this->dirty[$key]);
+        $run = function () use ($stateID, $links) {
+            self::$DB->query(
+                'SELECT `msID` FROM `multicastSessions` WHERE `msID` = :id FOR UPDATE',
+                [],
+                [':id' => (int)$this->get('id')]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            // Every run starts from the row, not from what a run that was
+            // rolled back had set.
+            $this->dirty = [];
+            if (!$this->load()->wasFound()) {
+                throw new \PDOException('the session could not be read');
             }
+            if (null !== $links) {
+                // As a value: a refused delete throws here. It would end the
+                // daemon otherwise.
+                Route::asValue(
+                    static function () use ($links) {
+                        Route::deletemass('multicastsessionassociation', $links);
+                    }
+                );
+            }
+            $saved = $this
+                ->set('stateID', $stateID)
+                ->set('name', '')
+                ->set('clients', 0)
+                ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
+                ->save();
+            if (!$saved) {
+                // Thrown, so that the delete is not committed.
+                throw new \PDOException('the save was refused');
+            }
+            return $saved;
+        };
+        try {
+            return self::$DB->retryTransaction($run);
+        } catch (\Exception $e) {
+            if (self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault(
+                sprintf(
+                    'Multicast session %d was not ended: %s',
+                    (int)$this->get('id'),
+                    $e->getMessage()
+                )
+            );
+            return false;
         }
     }
     /**
@@ -2113,17 +2168,7 @@ class MulticastSession extends FOGController
         if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
             return false;
         }
-        Route::deletemass(
-            'multicastsessionassociation',
-            ['msID' => $this->get('id')]
-        );
-        $this->_rereadStored();
-        $saved = $this
-            ->set('stateID', self::getCancelledState())
-            ->set('name', '')
-            ->set('clients', 0)
-            ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
-            ->save();
+        $saved = $this->_end(self::getCancelledState(), $find);
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }
@@ -2213,16 +2258,10 @@ class MulticastSession extends FOGController
         if (count($awaiting)) {
             $find['taskID'] = array_values(array_diff($taskIDs, $awaiting));
         }
-        if (!isset($find['taskID']) || count($find['taskID'])) {
-            Route::deletemass('multicastsessionassociation', $find);
-        }
-        $this->_rereadStored();
-        $saved = $this
-            ->set('stateID', self::getCompleteState())
-            ->set('name', '')
-            ->set('clients', 0)
-            ->set('completetime', self::niceDate()->format('Y-m-d H:i:s'))
-            ->save();
+        $saved = $this->_end(
+            self::getCompleteState(),
+            !isset($find['taskID']) || count($find['taskID']) ? $find : null
+        );
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }

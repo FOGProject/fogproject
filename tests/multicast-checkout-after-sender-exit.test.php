@@ -101,7 +101,7 @@ mcCheck(
 
 $complete = '';
 if (preg_match(
-    '/public function complete\(\$awaitCheckout = false\) \{.*?->save\(\);.*?return \$saved; \}/',
+    '/public function complete\(\$awaitCheckout = false\) \{.*?\$this->_end\(.*?return \$saved; \}/',
     $sess,
     $m
 )) {

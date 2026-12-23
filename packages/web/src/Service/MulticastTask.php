@@ -278,7 +278,12 @@ class MulticastTask extends FOGService
                 $Task->image
             );
             $fullPath = sprintf('%s/%s', $root, $Task->logpath);
-            if (!file_exists($fullPath)) {
+            // A missing path can be a mount that comes back, so the session
+            // waits as long as its sender would. After that it goes on to the
+            // manager, which ends it.
+            if (!file_exists($fullPath)
+                && !(new MulticastSession($Task->id))->waitIsOver()
+            ) {
                 self::outall(
                     sprintf(
                         ' | ' . _('Session %d (%s): unable to find the image path %s; skipping'),

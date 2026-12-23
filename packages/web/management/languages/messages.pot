@@ -20811,9 +20811,6 @@ msgstr ""
 msgid "failed to execute, %s"
 msgstr ""
 
-msgid "failed to execute, image file"
-msgstr ""
-
 msgid "failed to execute, port must be even and numeric"
 msgstr ""
 
@@ -20978,6 +20975,10 @@ msgstr ""
 
 #, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
+msgstr ""
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
 msgstr ""
 
 msgid "image file found, file"
@@ -21235,9 +21236,6 @@ msgid "nodes containing this image"
 msgstr ""
 
 msgid "not built yet"
-msgstr ""
-
-msgid "not found on this node"
 msgstr ""
 
 msgid "not in the certificate"

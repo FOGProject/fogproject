@@ -22247,9 +22247,6 @@ msgstr "nie powiodło się"
 msgid "failed to execute, %s"
 msgstr "nie udało się uruchomić — plik obrazu"
 
-msgid "failed to execute, image file"
-msgstr "nie udało się uruchomić — plik obrazu"
-
 msgid "failed to execute, port must be even and numeric"
 msgstr "nie udało się uruchomić — port musi być parzystą liczbą"
 
@@ -22420,6 +22417,10 @@ msgstr "obraz"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "%1$s: %2$s na %3$s"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr "znaleziono plik obrazu, plik"
@@ -22689,9 +22690,6 @@ msgstr "węzły zawierające ten obraz"
 
 msgid "not built yet"
 msgstr "jeszcze nie zbudowano"
-
-msgid "not found on this node"
-msgstr "nie znaleziono na tym węźle"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -23796,6 +23794,9 @@ msgstr[2] "Problem"
 #~ msgid "either because you have updated"
 #~ msgstr "albo dlatego, że zaktualizowano"
 
+#~ msgid "failed to execute, image file"
+#~ msgstr "nie udało się uruchomić — plik obrazu"
+
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "Aktualizacja konfiguracji iPXE nie powiodła się"
 
@@ -23834,6 +23835,9 @@ msgstr[2] "Problem"
 
 #~ msgid "no such host"
 #~ msgstr "nie istnieje taki komputer"
+
+#~ msgid "not found on this node"
+#~ msgstr "nie znaleziono na tym węźle"
 
 #~ msgid "off means an account must already exist"
 #~ msgstr "wyłączone oznacza, że konto musi już istnieć"

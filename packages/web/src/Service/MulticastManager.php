@@ -858,9 +858,9 @@ class MulticastManager extends FOGService
                             // claimed here, on first sight, before the
                             // policy and budget checks: it is this node's or
                             // nobody's, and claimSender() lets one node win.
-                            // A session with no node is claimed just before
-                            // its sender starts, below, so a node that fails
-                            // a check never holds it.
+                            // A session with no node is claimed after those
+                            // checks, below, so a node where it waits never
+                            // holds it.
                             $pinned = $curTask->getSess()->isPinned();
                             $claimIsOurs = $pinned
                                 ? MulticastSessionWrites::claim(
@@ -900,11 +900,20 @@ class MulticastManager extends FOGService
                             // session is known so it is asked again on a
                             // later tick: a Verify can clear it. Said once,
                             // for the reason the claim note above gives.
+                            //
+                            // Neither this check nor the budget holds a
+                            // session whose image path is missing: no sender
+                            // starts for it.
+                            $imageGone = !file_exists($curTask->getImagePath());
+                            // Gone since the list was made: it still waits.
+                            if ($imageGone && !$curTask->getSess()->waitIsOver()) {
+                                continue;
+                            }
                             $refusal = $this->_deployPolicyRefusal(
                                 $curTask,
                                 $StorageNode
                             );
-                            if (null !== $refusal) {
+                            if (null !== $refusal && !$imageGone) {
                                 self::_noteOnce(
                                     $this->_policyNoted,
                                     $curTask->getID(),
@@ -929,7 +938,7 @@ class MulticastManager extends FOGService
                             // task with no sender goes down the running
                             // branch, which ends it. It stays new, so the
                             // next pass checks it again.
-                            if ($budgetOn) {
+                            if ($budgetOn && !$imageGone) {
                                 $nodeID = (int)$StorageNode->id;
                                 // $StorageNode is a Route::getItem() row,
                                 // not a model.
@@ -1008,16 +1017,53 @@ class MulticastManager extends FOGService
                                     _('is new')
                                 )
                             );
-                            if (!file_exists($curTask->getImagePath())) {
+                            // The claim of a session with no node, made as
+                            // one conditional UPDATE: of two nodes that pass
+                            // the free check in the same tick, one wins. A
+                            // loser is not known, so it checks again later.
+                            // A site node that cannot claim a session (the
+                            // main server did not answer, #2988) does not
+                            // start udp-sender.
+                            //
+                            // Before the refusals below: the next pass
+                            // cancels a refused session, and a storage node
+                            // may cancel only a session it holds (#3462).
+                            if (!$pinned
+                                && !MulticastSessionWrites::claim(
+                                    (int)$curTask->getID(),
+                                    (int)$StorageNode->id
+                                )
+                            ) {
+                                $KnownTasks = self::_removeFromKnownList(
+                                    $KnownTasks,
+                                    $curTask->getID()
+                                );
+                                self::_noteOnce(
+                                    $this->_claimNoted,
+                                    $curTask->getID(),
+                                    sprintf(
+                                        $startStr,
+                                        $curTask->getID(),
+                                        $curTask->getName(),
+                                        _(
+                                            'is already being sent '
+                                            . 'by another node'
+                                        )
+                                    )
+                                );
+                                continue;
+                            }
+                            if ($imageGone) {
                                 self::outall(
                                     sprintf(
                                         $startStr,
                                         $curTask->getID(),
                                         $curTask->getName(),
-                                        _('failed to execute, image file')
-                                        . ': '
-                                        . $curTask->getImagePath()
-                                        . _('not found on this node')
+                                        sprintf(
+                                            _('image %1$s: the path %2$s is missing, and the max wait of the session is over'),
+                                            $curTask->getSess()->getImage()->get('name'),
+                                            $curTask->getImagePath()
+                                        )
                                     )
                                 );
                                 continue;
@@ -1047,38 +1093,6 @@ class MulticastManager extends FOGService
                                         _(
                                             'failed to execute, '
                                             . 'port must be even and numeric'
-                                        )
-                                    )
-                                );
-                                continue;
-                            }
-                            // The claim of a session with no node, made as
-                            // one conditional UPDATE: of two nodes that pass
-                            // the free check in the same tick, one wins. A
-                            // loser is not known, so it checks again later.
-                            // A site node that cannot claim a session (the
-                            // main server did not answer, #2988) does not
-                            // start udp-sender.
-                            if (!$pinned
-                                && !MulticastSessionWrites::claim(
-                                    (int)$curTask->getID(),
-                                    (int)$StorageNode->id
-                                )
-                            ) {
-                                $KnownTasks = self::_removeFromKnownList(
-                                    $KnownTasks,
-                                    $curTask->getID()
-                                );
-                                self::_noteOnce(
-                                    $this->_claimNoted,
-                                    $curTask->getID(),
-                                    sprintf(
-                                        $startStr,
-                                        $curTask->getID(),
-                                        $curTask->getName(),
-                                        _(
-                                            'is already being sent '
-                                            . 'by another node'
                                         )
                                     )
                                 );

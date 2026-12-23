@@ -23911,10 +23911,6 @@ msgstr "fehlgeschlagen"
 msgid "failed to execute, %s"
 msgstr "Löschen der Imagedateien fehlgeschlagen"
 
-#, fuzzy
-msgid "failed to execute, image file"
-msgstr "Löschen der Imagedateien fehlgeschlagen"
-
 msgid "failed to execute, port must be even and numeric"
 msgstr ""
 
@@ -24111,6 +24107,10 @@ msgstr "Image"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "Dieser Host ist bereits vorhanden."
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr ""
@@ -24400,10 +24400,6 @@ msgstr "Knoten enthalten dieses Image"
 
 msgid "not built yet"
 msgstr ""
-
-#, fuzzy
-msgid "not found on this node"
-msgstr "auf diesem Knoten nicht gefunden"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -26268,6 +26264,10 @@ msgstr[1] "Keine Zahl"
 #~ msgstr "entweder weil Sie aktualisiert haben"
 
 #, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "Löschen der Imagedateien fehlgeschlagen"
+
+#, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "wurde erfolgreich zerstört"
 
@@ -26325,6 +26325,10 @@ msgstr[1] "Keine Zahl"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "auf diesem Knoten nicht gefunden"
+
+#, fuzzy
+#~ msgid "not found on this node"
 #~ msgstr "auf diesem Knoten nicht gefunden"
 
 #, fuzzy

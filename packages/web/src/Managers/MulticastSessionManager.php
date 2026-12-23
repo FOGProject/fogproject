@@ -65,33 +65,48 @@ class MulticastSessionManager extends FOGManagerController
             return false;
         }
         /*
-         * Set our canceled state
+         * Set our canceled state and remove the association rows, in one
+         * transaction: a refused update must not leave a live session with
+         * no association row.
          */
-        $saved = $this->update(
-            $findWhere,
-            '',
-            [
-                'stateID' => $canceled,
-                'name' => '',
-                'clients' => 0,
-                'completetime' => self::niceDate()->format('Y-m-d H:i:s')
-            ]
-        );
-        /*
-         * Perform change for alternative data
-         */
-        self::arrayChangeKey(
-            $findWhere,
-            'id',
-            'msID'
-        );
-        /*
-         * Remove the other entries
-         */
-        Route::deletemass(
-            'multicastsessionassociation',
-            $findWhere
-        );
+        $run = function () use ($findWhere, $canceled) {
+            if (!$this->update(
+                $findWhere,
+                '',
+                [
+                    'stateID' => $canceled,
+                    'name' => '',
+                    'clients' => 0,
+                    'completetime' => self::niceDate()->format('Y-m-d H:i:s')
+                ]
+            )) {
+                throw new \PDOException('the update was refused');
+            }
+            Route::asValue(
+                static function () use ($findWhere) {
+                    Route::deletemass(
+                        'multicastsessionassociation',
+                        ['msID' => $findWhere['id']]
+                    );
+                }
+            );
+            return true;
+        };
+        try {
+            $saved = self::$DB->retryTransaction($run);
+        } catch (\Exception $e) {
+            if (self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
+            self::logFault(
+                sprintf(
+                    'Multicast sessions %s were not canceled: %s',
+                    implode(', ', $findWhere['id']),
+                    $e->getMessage()
+                )
+            );
+            $saved = false;
+        }
         UbootTftpSync::removeMany($fileHosts);
         return $saved;
     }

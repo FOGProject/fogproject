@@ -22361,9 +22361,6 @@ msgstr "失敗"
 msgid "failed to execute, %s"
 msgstr "実行に失敗しました。イメージファイル"
 
-msgid "failed to execute, image file"
-msgstr "実行に失敗しました。イメージファイル"
-
 msgid "failed to execute, port must be even and numeric"
 msgstr "実行に失敗しました。ポートは偶数の数値である必要があります"
 
@@ -22532,6 +22529,10 @@ msgstr "イメージ"
 #, fuzzy, php-format
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "%1$s: %2$s（%3$s 上）"
+
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
 
 msgid "image file found, file"
 msgstr "イメージファイルが見つかりました。ファイル"
@@ -22800,9 +22801,6 @@ msgstr "このイメージを保持しているノード"
 
 msgid "not built yet"
 msgstr "まだビルドされていません"
-
-msgid "not found on this node"
-msgstr "このノード上に見つかりません"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -25888,6 +25886,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "either because you have updated"
 #~ msgstr "更新したため、または"
 
+#~ msgid "failed to execute, image file"
+#~ msgstr "実行に失敗しました。イメージファイル"
+
 #~ msgid "for the advanced menu parameters"
 #~ msgstr "詳細メニューパラメーター用"
 
@@ -25999,6 +26000,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "not found on disk"
 #~ msgstr "ディスク上に見つかりません"
+
+#~ msgid "not found on this node"
+#~ msgstr "このノード上に見つかりません"
 
 #~ msgid "off means an account must already exist"
 #~ msgstr "オフの場合、アカウントがあらかじめ存在している必要があります"

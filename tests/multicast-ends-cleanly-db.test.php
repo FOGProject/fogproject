@@ -9,7 +9,10 @@
  *     that ends it was loaded with, so a host that rebooted gets in again. A
  *     refused rejoin does not move the task;
  *   - #3470: a session whose sender never started is canceled, not completed;
- *   - #3480: an empty percent is stored as 0.
+ *   - #3480: an empty percent is stored as 0;
+ *   - the end state and the association rows change together or not at all,
+ *     also when a storage node asks;
+ *   - a session whose image path is missing is canceled after its max wait.
  *
  * The manager cases run the real service loop, with a shell script in place of
  * udp-sender. The 500 is read from a php-cgi child: under the CLI
@@ -30,12 +33,17 @@ use FOG\Items\MulticastSession;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Managers\MulticastSessionManager;
+use FOG\Net\NodeIdentity;
+use FOG\Net\NodeReportOps;
 use FOG\Pages\GroupManagement;
 use FOG\Pages\TaskManagement;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Service\MulticastSessionWrites;
 use FOG\Service\MulticastTask;
+use FOG\Service\NodeReportClient;
+use FOG\Service\NodeWrites;
 use FOG\TaskHandling\TaskQueue;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -157,6 +165,24 @@ class McEndsManager extends MulticastManager
     }
 }
 
+/** A session whose connection is killed when its end state is set. */
+class McEndsDying extends MulticastSession
+{
+    /** @var int */
+    public static $id = 0;
+    /** @var \PDO */
+    public static $killer;
+
+    public function set($key, $value)
+    {
+        if ('stateID' === $key && self::$id > 0) {
+            self::$killer->exec('KILL ' . self::$id);
+            self::$id = 0;
+        }
+        return parent::set($key, $value);
+    }
+}
+
 /** The real sender task with a command of the test's own. */
 class McEndsSender extends MulticastTask
 {
@@ -223,6 +249,8 @@ file_put_contents("$work/img/d1p1.img", 'x');
 file_put_contents("$work/udp-sender", "#!/bin/sh\ncat >/dev/null\nexit \$(cat '$work/code')\n");
 chmod("$work/udp-sender", 0700);
 define('UDPSENDERPATH', "$work/udp-sender");
+// A refused delete logs its stack trace here.
+ini_set('error_log', "$work/php.log");
 
 $t = new FogChecks();
 $say = static function ($got) {
@@ -593,6 +621,141 @@ $answer = $checkin(1);
 $got = $row('SELECT msState, msClients FROM multicastSessions');
 $t->check('it gets in when the session has completed' . $say([$answer, $got]), '##@GO' === $answer && [3, 1] === $got);
 
+// ------------------------ the end state and the association rows, all or none
+
+// A storage node asks the main server. This one answers in this process, with
+// the operation handler of the real endpoint, for node 1.
+$asNode = static function (callable $work) {
+    $key = FOG_LOG_DIR . '/mcends.key';
+    NodeIdentity::ensureKey($key);
+    $answer = static function ($url, $headers, $body, $pin) {
+        NodeWrites::useForTest(null, false);
+        $results = [];
+        foreach (json_decode($body, true)['ops'] as $op) {
+            $results[] = NodeReportOps::run($op, [1]);
+        }
+        NodeWrites::useForTest($GLOBALS['mcEndsClient'], true);
+        return [200, json_encode(['results' => $results])];
+    };
+    $GLOBALS['mcEndsClient'] = new NodeReportClient([1], [
+        'keyFile' => static function () use ($key) {
+            return $key;
+        },
+        'url' => static function () {
+            return 'https://10.0.0.9/fog/service/nodereport.php';
+        },
+        'pin' => static function () {
+            return str_repeat('a', 64);
+        },
+        'now' => static function () {
+            return time();
+        },
+        'log' => static function ($line) {
+        },
+        'post' => $answer
+    ]);
+    NodeWrites::useForTest($GLOBALS['mcEndsClient'], true);
+    try {
+        return $work();
+    } finally {
+        NodeWrites::useForTest(null, false);
+    }
+};
+$enders = [
+    'complete()' => [4, [3, 3], static function () {
+        return (new MulticastSession(1))->complete();
+    }],
+    'complete(true)' => [4, [3, 3], static function () {
+        return (new MulticastSession(1))->complete(true);
+    }],
+    'cancel()' => [5, [3, 3], static function () {
+        return (new MulticastSession(1))->cancel();
+    }],
+    'the cancel of many sessions' => [5, [3, 3], static function () {
+        return (new MulticastSessionManager())->cancel([1]);
+    }],
+    'complete() for a node' => [4, [3, 3], static function () use ($asNode) {
+        return $asNode(static function () {
+            return MulticastSessionWrites::complete(new MulticastSession(1), false);
+        });
+    }],
+    'cancel() for a node' => [5, [3, 3], static function () use ($asNode) {
+        return $asNode(static function () {
+            return MulticastSessionWrites::cancel(new MulticastSession(1));
+        });
+    }]
+];
+// One host never arrived, so complete(true) has a row to delete too.
+$enders['complete(true)'][1] = [3, 1];
+$ended = static function () use ($row) {
+    return $row('SELECT msState, (SELECT COUNT(*) FROM multicastSessionsAssoc) FROM multicastSessions');
+};
+foreach ($enders as $name => list($state, $clients, $end)) {
+    foreach ([
+        'the end state is refused' => ['UPDATE', 'multicastSessions'],
+        'a link delete is refused' => ['DELETE', 'multicastSessionsAssoc']
+    ] as $what => list($verb, $table)) {
+        $seed();
+        $session($clients);
+        $pdo->exec('UPDATE multicastSessions SET msSenderNode = 1');
+        $pdo->exec("CREATE TRIGGER `refuse` BEFORE $verb ON `$table` FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused by the test'");
+        try {
+            $done = $end();
+        } catch (\Exception $e) {
+            $done = $e->getMessage();
+        }
+        $got = $ended();
+        $t->check("$name, $what: it says no" . $say(is_object($done) ? true : $done), false === $done);
+        $t->check("$name, $what: the session is live with its links" . $say($got), [3, 2] === $got);
+        $pdo->exec('DROP TRIGGER `refuse`');
+        $end();
+        $got = $ended();
+        $t->check("$name, $what: the next try ends it" . $say($got), [$state, 'complete(true)' === $name ? 1 : 0] === $got);
+    }
+
+    // Another request takes the first run: it goes again, from the row.
+    $seed();
+    $session($clients, 3, 2);
+    $pdo->exec("UPDATE multicastSessions SET msSenderNode = 1");
+    $pdo->exec('SET @mcends = 0');
+    $pdo->exec(
+        'CREATE TRIGGER `refuse` BEFORE UPDATE ON `multicastSessions` FOR EACH ROW IF @mcends = 0 THEN SET @mcends = 1; '
+        . "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'a deadlock by the test'; END IF"
+    );
+    $done = $end();
+    $got = $row('SELECT msState, msClients FROM multicastSessions');
+    $t->check("$name: a deadlock is tried again" . $say($got), $done && [$state, 0] === $got);
+}
+
+// The connection dies between the delete and the save, as when the process
+// stops. The next daemon still ends the session as Complete.
+$seed();
+$session([4, 4]);
+$pdo->exec('UPDATE multicastSessions SET msSessClients = 0');
+$dying = new \PDO(
+    directoryTestDsn($database),
+    (string)getenv('FOG_TEST_USER'),
+    (string)getenv('FOG_TEST_PASS'),
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION, \PDO::ATTR_EMULATE_PREPARES => false]
+);
+$dying->exec("SET SESSION sql_mode = ''");
+McEndsDying::$id = (int)$dying->query('SELECT CONNECTION_ID()')->fetchColumn();
+McEndsDying::$killer = $pdo;
+FogTestHarness::setStatic('PDODB', '_link', $dying);
+try {
+    (new McEndsDying(1))->complete();
+} catch (\Throwable $e) {
+    // Nothing is left to answer on.
+}
+FogTestHarness::setStatic('PDODB', '_link', $pdo);
+$t->check('the connection died in the middle', 0 === McEndsDying::$id);
+$got = $ended();
+$t->check('a stop in the middle leaves the links' . $say($got), [3, 2] === $got);
+file_put_contents("$work/code", '0');
+(new McEndsManager())->passes();
+$got = $ended();
+$t->check('and the next daemon completes the session' . $say($got), [4, 0] === $got);
+
 // ------------------------------------------------- #3470: the sender's exit code
 
 $sender = static function ($command, $over = false) {
@@ -677,8 +840,8 @@ foreach ([
     'every client checked out before a restart' => [[4, 4], 3, 63100, 'img', '4: 4,4'],
     'the same, and no sender can be tried' => [[4, 4], 3, 63101, 'img', '4: 4,4'],
     'no client, never started' => [[], 1, 63100, 'img', '5: -'],
-    // It waits: the image can still arrive on this node.
-    'no image path' => [[1, 1], 1, 63100, 'gone', '1: 1,1'],
+    // No start time, so no age: it waits.
+    'no image path and no start time' => [[1, 1], 1, 63100, 'gone', '1: 1,1'],
 ] as $name => list($clients, $state, $port, $path, $states)) {
     $seed();
     $session($clients, $state, 0, $port);
@@ -690,6 +853,88 @@ foreach ([
     )->fetchColumn();
     $t->check("$name: ends as $states" . $say($got), $states === $got);
 }
+
+// A missing image path: the session waits as long as its sender would, and is
+// then canceled. [task states, session state, its age, msMaxwait, path, port,
+// the end, how many log lines say that the wait is over].
+// FOG_UDPCAST_MAXWAIT is 10 minutes, for a max wait of 0.
+$log = FOG_LOG_DIR . '/multicast.log';
+foreach ([
+    'an image path missing for less than the max wait' => [[1, 1], 1, 300, 600, 'gone', 63100, '1: 1,1', 0],
+    'an image path missing for longer' => [[1, 1], 1, 700, 600, 'gone', 63100, '5: 5,5', 1],
+    'the same with a max wait of its own, not over' => [[1, 1], 1, 700, 1200, 'gone', 63100, '1: 1,1', 0],
+    'the same with the max wait of the setting, not over' => [[1, 1], 1, 300, 0, 'gone', 63100, '1: 1,1', 0],
+    'the same with the max wait of the setting, over' => [[1, 1], 1, 700, 0, 'gone', 63100, '5: 5,5', 1],
+    'the same, but every client checked out' => [[4, 4], 3, 700, 600, 'gone', 63100, '4: 4,4', 1],
+    'an old session with its image' => [[2, 3], 1, 700, 600, 'img', 63100, '4: 2,3', 0],
+    'an odd port' => [[1, 1], 1, 0, 600, 'img', 63101, '5: 5,5', 0],
+] as $name => list($clients, $state, $age, $wait, $path, $port, $states, $said)) {
+    foreach (['the main server' => false, 'a storage node' => true] as $where => $isNode) {
+        $seed();
+        $session($clients, $state, 0, $port);
+        $pdo->exec(
+            "UPDATE multicastSessions SET msLogPath = '$path', msMaxwait = $wait, msStartDateTime = '"
+            . FOGBase::niceDate()->modify("-$age seconds")->format('Y-m-d H:i:s') . "'"
+        );
+        file_put_contents("$work/code", '0');
+        $had = strlen((string)@file_get_contents($log));
+        $pass = static function () {
+            return (new McEndsManager())->passes();
+        };
+        $why = $isNode ? $asNode($pass) : $pass();
+        $t->check("$name, on $where: the loop ran" . $say($why), 'enough passes' === $why);
+        $got = $pdo->query(
+            "SELECT CONCAT(msState, ': ', (SELECT GROUP_CONCAT(taskStateID ORDER BY taskID) FROM tasks)) FROM multicastSessions"
+        )->fetchColumn();
+        $t->check("$name, on $where: ends as $states" . $say($got), $states === $got);
+        $got = $row('SELECT COUNT(*) FROM multicastSessions WHERE msSenderNode IS NOT NULL');
+        $t->check("$name, on $where: nobody holds it" . $say($got), [0] === $got);
+        $lines = preg_grep(
+            "#Task ID: 1 Name: mcends .*image mcends: .*$work/gone#",
+            explode("\n", (string)substr((string)file_get_contents($log), $had))
+        );
+        $t->check(
+            "$name, on $where: $said line(s) name the session, the image and the path" . $say($lines),
+            $said === count((array)$lines)
+        );
+    }
+}
+
+// The deploy policy holds a session. One whose path is missing sends nothing,
+// so the policy does not keep it past its max wait.
+foreach (['img' => 1, 'gone' => 5] as $path => $state) {
+    $seed();
+    $session([1, 1], 1);
+    $pdo->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('IMAGEVERIFYDEPLOYPOLICY', 'require')");
+    FOGBase::clearSettingsCache();
+    $pdo->exec(
+        "UPDATE multicastSessions SET msLogPath = '$path', msStartDateTime = '"
+        . FOGBase::niceDate()->modify('-700 seconds')->format('Y-m-d H:i:s') . "'"
+    );
+    (new McEndsManager())->passes();
+    $got = $row('SELECT msState FROM multicastSessions');
+    $t->check("with a deploy policy and the path '$path', the state is $state" . $say($got), [$state] === $got);
+}
+$seed();
+FOGBase::clearSettingsCache();
+
+// The path goes while a sender runs, and the max wait is over: the sender
+// goes on, and so do its hosts. It ends by itself after the passes.
+$seed();
+$session([3, 3], 1);
+$pdo->exec(
+    "UPDATE multicastSessions SET msStartDateTime = '"
+    . FOGBase::niceDate()->modify('-700 seconds')->format('Y-m-d H:i:s') . "'"
+);
+$script = (string)file_get_contents("$work/udp-sender");
+file_put_contents("$work/udp-sender", "#!/bin/sh\nmv '$work/img' '$work/away'\nexec sleep 6\n");
+(new McEndsManager())->passes();
+$got = [is_dir("$work/away"), $row('SELECT msState, (SELECT SUM(taskStateID = 3) FROM tasks) FROM multicastSessions')];
+$t->check('a running sender is not ended when the path goes' . $say($got), [true, [3, 2]] === $got);
+if (is_dir("$work/away")) {
+    rename("$work/away", "$work/img");
+}
+file_put_contents("$work/udp-sender", $script);
 
 // ------------------------------------------------------ #3480: an empty percent
 
