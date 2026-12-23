@@ -29,6 +29,7 @@ use FOG\Items\AuditLog;
 use FOG\Items\History;
 use FOG\Items\Plugin;
 use FOG\Router\Route;
+use FOG\Service\NodeWrites;
 
 /**
  * FOGController, individual SQL getters/setters.
@@ -2522,6 +2523,58 @@ abstract class FOGController extends FOGBase
         );
     }
     /**
+     * Is a storage group the primary one of an image or a snapin?
+     *
+     * With no primary flag on any association row, the primary group is the
+     * lowest associated group, else the lowest group, as ImageSource reads
+     * it. The main server then sets the flag. A storage node only reads the
+     * database (NodeReadSchema), so it gives the answer and writes nothing.
+     *
+     * @param int    $groupID    the storage group id to check
+     * @param int    $entityID   the owning entity id
+     * @param string $field      the entity id field (e.g. 'imageID')
+     * @param string $assocRoute the association route to query
+     * @param string $assocClass the association class name
+     *
+     * @return bool
+     */
+    protected static function _isPrimaryGroup(
+        $groupID,
+        $entityID,
+        $field,
+        $assocRoute,
+        $assocClass
+    ) {
+        $primary = Route::getIds(
+            $assocRoute,
+            [$field => $entityID, 'primary' => 1],
+            'storagegroupID'
+        );
+        if (count($primary) < 1) {
+            $groupids = Route::getIds(
+                $assocRoute,
+                [$field => $entityID],
+                'storagegroupID'
+            );
+            if (count($groupids) < 1) {
+                $groupids = Route::getIds('storagegroup', false);
+            }
+            $primary = [self::minId($groupids)];
+            if ($primary[0] > 0 && !NodeWrites::active()) {
+                self::_setPrimaryGroup(
+                    $primary[0],
+                    $entityID,
+                    $field,
+                    $assocRoute,
+                    $assocClass
+                );
+            }
+        }
+
+        return (int)$groupID > 0
+            && in_array((int)$groupID, array_map('intval', $primary), true);
+    }
+    /**
      * The storage groups this image or snapin is really in.
      *
      * The 'storagegroups' list of an item with no association row holds the
@@ -2578,6 +2631,23 @@ abstract class FOGController extends FOGBase
             $this->set('storagegroups', []);
         }
         return $this->addRemItem('storagegroups', $addArray, 'merge');
+    }
+    /**
+     * Removes storage groups from an image or a snapin.
+     *
+     * An item in no group has none to remove. Its list is the group that
+     * _holdStorageGroups() filled in, and an edit of that list would save it.
+     *
+     * @param array $removeArray the group ids to remove
+     *
+     * @return object
+     */
+    protected function _removeStorageGroups(array $removeArray)
+    {
+        if ([] === $this->ownStorageGroups()) {
+            return $this;
+        }
+        return $this->addRemItem('storagegroups', $removeArray, 'diff');
     }
     /**
      * Adds or removes items from key field.

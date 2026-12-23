@@ -231,6 +231,32 @@ foreach (ISG_CLASS as $kind => $class) {
     );
 }
 
+// Removing groups from an item: only the groups it is in.
+foreach (ISG_CLASS as $kind => $class) {
+    $cases = [
+        'no group, a group it is not in goes' => [[], [5], [], ''],
+        'no group, the lowest group goes' => [[], [3], [], ''],
+        'no group, one goes and another comes' => [[], [5], [7], '7'],
+        'two groups, one goes' => [[3, 5], [5], [], '3'],
+        'two groups, both go' => [[3, 5], [3, 5], [], ''],
+        'two groups, both go and another comes' => [[3, 5], [3, 5], [7], '7'],
+    ];
+    foreach ($cases as $case => list($has, $out, $in, $want)) {
+        $item = isgNew($kind, 'isgrem' . ++$n);
+        $item->save();
+        $oid = (int)$item->get('id');
+        list($table, $group, , $owner) = ISG_TABLE[$kind];
+        $pdo->exec("DELETE FROM `$table` WHERE `$owner` = $oid");
+        foreach ($has as $gid) {
+            $pdo->exec("INSERT INTO `$table` (`$owner`, `$group`) VALUES ($oid, $gid)");
+        }
+        $item = new $class($oid);
+        $item->removeGroup($out)->addGroup($in)->save();
+        $got = isgGroups($pdo, $kind, $oid);
+        $t->check("$kind with $case: want '$want', got '$got'", $want === $got);
+    }
+}
+
 // Items that an earlier import or the API left with groups and no primary.
 foreach (ISG_CLASS as $kind => $class) {
     $item = isgNew($kind, 'isgnoprimary' . $kind)->addGroup([9, 5]);

@@ -345,11 +345,7 @@ class Snapin extends FOGController
      */
     public function removeGroup($removeArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array) $removeArray,
-            'diff'
-        );
+        return $this->_removeStorageGroups((array)$removeArray);
     }
     /**
      * Gets the storage group.
@@ -394,43 +390,13 @@ class Snapin extends FOGController
      */
     public static function getPrimaryGroup($groupID, $snapinID)
     {
-        $find = [
-            'snapinID' => $snapinID,
-            'primary' => 1
-        ];
-        $primaryCount = Route::getCount(
+        return self::_isPrimaryGroup(
+            $groupID,
+            $snapinID,
+            'snapinID',
             'snapingroupassociation',
-            $find
+            'SnapinGroupAssociation'
         );
-        if ($primaryCount < 1) {
-            // No primary group: the lowest associated group, else the lowest
-            // group, as Image::getPrimaryGroup() does. A snapin in groups
-            // with no primary was copied from none of them.
-            unset($find['primary']);
-            $groupids = Route::getIds(
-                'snapingroupassociation',
-                $find,
-                'storagegroupID'
-            );
-            if (count($groupids) < 1) {
-                $groupids = Route::getIds('storagegroup', false);
-            }
-            $groupid = self::minId($groupids);
-            if ($groupid > 0) {
-                self::setPrimaryGroup($groupid, $snapinID);
-            }
-        }
-        $find = [
-            'storagegroupID' => $groupID,
-            'snapinID' => $snapinID
-        ];
-        $assocID = Route::getIds(
-            'snapingroupassociation',
-            $find
-        );
-        $assocID = self::minId($assocID);
-
-        return (new SnapinGroupAssociation($assocID))->isPrimary();
     }
     /**
      * Sets the primary group for the snapin.
