@@ -111,7 +111,10 @@ class Task extends TaskType
         'bootIP' => 'taskBootIP',
         'bootTime' => 'taskBootTime',
         'secretsServed' => 'taskSecretsServed',
-        'archiveGeneration' => 'taskArchiveGeneration'
+        'archiveGeneration' => 'taskArchiveGeneration',
+        // '1' when FOG_FIRMWARE_WITH_DEPLOY, and no person, set
+        // firmwareFirst (#3147). Never '1' without that flag. Server-owned.
+        'firmwareBySetting' => 'taskFirmwareBySetting'
     ];
     /**
      * Fields save() writes on a new task only (#2551).

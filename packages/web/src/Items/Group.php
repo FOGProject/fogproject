@@ -2243,10 +2243,11 @@ class Group extends FOGController
                     'isDebug',
                     'passreset',
                     'NFSLastMemberID',
-                    'firmwareFirst'
+                    'firmwareFirst',
+                    'firmwareBySetting'
                 ];
                 // #2457: only a type 1 Deploy keeps the flag. #3147: the
-                // global setting can add it, by image. Image id => 0 or 1.
+                // global setting can add it, by image: image id => flags.
                 $fwFirst = [];
                 $batchTask = [];
                 for ($i = 0; $i < $hostCount; ++$i) {
@@ -2256,7 +2257,7 @@ class Group extends FOGController
                         ? $chosenImageID
                         : ($imageMap[$hostIDs[$i]] ?? 0));
                     $fwFirst[$rowImageID] = $fwFirst[$rowImageID]
-                        ?? (int)FirmwareApproval::flagFor(
+                        ?? FirmwareApproval::flagsFor(
                             (bool)$firmwareFirst,
                             (int)$TaskType->id,
                             $rowImageID
@@ -2276,7 +2277,8 @@ class Group extends FOGController
                         $debug,
                         $passreset,
                         $StorageNode->get('id'),
-                        $fwFirst[$rowImageID]
+                        $fwFirst[$rowImageID]['firmwareFirst'],
+                        $fwFirst[$rowImageID]['firmwareBySetting']
                     ];
                 }
                 if (count($batchTask ?: []) > 0) {

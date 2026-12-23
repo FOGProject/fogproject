@@ -480,7 +480,7 @@ final class RouteRead extends FOGBase
             }
             $tmpcolumns = $classman->getColumns();
             if ('task' === $classname) {
-                unset($tmpcolumns['archiveGeneration']);
+                unset($tmpcolumns['archiveGeneration'], $tmpcolumns['firmwareBySetting']);
             }
 
             $classVars = self::_classVars($class);

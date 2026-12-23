@@ -278,7 +278,29 @@ class TaskQueue extends TaskingElement
             if (FirmwareHold::appliesTo($this->Task)
                 && $priorState !== (int)self::getProgressState()
             ) {
-                FirmwareHold::assertMayStart($this->Task);
+                try {
+                    FirmwareHold::assertMayStart($this->Task);
+                } catch (\Exception $e) {
+                    // #3147: a deploy that only the setting flagged never
+                    // waits for the hold. It goes on without the firmware
+                    // step: FOS still asks for the metadata, and FirmwareCache
+                    // refuses an unflagged task, so nothing is flashed.
+                    if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)
+                        || 1 !== (int)$this->Task->get('firmwareBySetting')
+                    ) {
+                        throw $e;
+                    }
+                    $dropped = $this->Task->saveLive(
+                        ['firmwareFirst' => 0, 'firmwareBySetting' => 0]
+                    );
+                    if (false === $dropped) {
+                        throw $this->_taskEnded();
+                    }
+                    // A task that keeps its flag must wait.
+                    if (!$dropped) {
+                        throw $e;
+                    }
+                }
             }
             $fields = [];
             if ($this->imagingTask) {

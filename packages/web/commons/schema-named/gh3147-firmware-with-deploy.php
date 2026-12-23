@@ -14,11 +14,13 @@ return [
             . "firmware. before installs the approved firmware updates before "
             . "every Deploy task of a registered host, wherever the task "
             . "starts. A failed or unavailable update does not stop the "
-            . "deploy. The firmware window and the limit of firmware updates "
-            . "at once apply, so a deploy waits for them. Multicast, Deploy - "
-            . "No Snapins, WIM images and unregistered computers are not "
-            . "included. off updates firmware only when the person who starts "
-            . "the deploy asks for it. (Default off)','off','Firmware')",
+            . "deploy. Outside the firmware window, or at the limit of "
+            . "firmware updates at once, the deploy does not wait: it goes on "
+            . "without the firmware step. The limit counts each running deploy "
+            . "that updates firmware first, also while it writes the image. "
+            . "Multicast, Deploy - No Snapins, Deploy - Debug, WIM images and "
+            . "unregistered computers are not included. off updates firmware "
+            . "only when the person who starts the deploy asks for it. (Default off)','off','Firmware')",
         ];
     },
 ];

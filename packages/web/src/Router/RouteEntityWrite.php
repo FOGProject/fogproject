@@ -665,6 +665,46 @@ final class RouteEntityWrite extends FOGBase
         if ('filedeletequeue' === $classname) {
             $class->assertObjectDeletable();
         }
+        if ('task' === $classname) {
+            self::_settleFirmwareFlag($class);
+        }
+    }
+    /**
+     * Judges an edit of a task whose firmware first flag the setting
+     * FOG_FIRMWARE_WITH_DEPLOY added (#3147). Nobody asked for that flag, so:
+     *
+     *  - an edit that leaves it alone needs no extra permission;
+     *  - an edit to a type or an image that cannot have it takes it away;
+     *  - turning it off needs the Firmware Update permission, as every
+     *    change of the flag by a person does.
+     *
+     * @param object $Task the task, with the body applied
+     *
+     * @throws \Exception 403 without the Firmware Update permission
+     *
+     * @return void
+     */
+    private static function _settleFirmwareFlag($Task)
+    {
+        if (1 !== (int)$Task->get('firmwareBySetting')) {
+            return;
+        }
+        $may = FirmwareApproval::settingMayFlag(
+            (int)$Task->get('typeID'),
+            (int)$Task->get('imageID')
+        );
+        $on = 1 === (int)$Task->get('firmwareFirst');
+        if ($may && $on) {
+            return;
+        }
+        if ($may) {
+            self::_assertFirmwareFirstFor(
+                $Task->get('typeID'),
+                'task',
+                (int)$Task->get('id')
+            );
+        }
+        $Task->set('firmwareFirst', 0)->set('firmwareBySetting', 0);
     }
     /**
      * Applies the association changes an edit's body asks for.
@@ -1559,6 +1599,8 @@ final class RouteEntityWrite extends FOGBase
      * A task row that sets firmwareFirst to '1' (#2457) also needs the
      * Firmware Update permission, tasktype.30, and must be a Deploy: the
      * flag on any other type is refused with 400, as a bad field value is.
+     * A flag that FOG_FIRMWARE_WITH_DEPLOY set needs neither (#3147);
+     * _settleFirmwareFlag() judges an edit of it.
      *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
@@ -1580,6 +1622,7 @@ final class RouteEntityWrite extends FOGBase
         );
         if ('task' === $classname
             && 1 === (int)$class->get('firmwareFirst')
+            && 1 !== (int)$class->get('firmwareBySetting')
         ) {
             self::_assertFirmwareFirstFor(
                 $class->get('typeID'),
@@ -1715,8 +1758,7 @@ final class RouteEntityWrite extends FOGBase
      * @param int    $id        the entity id, for the audit row
      *
      * @throws \Exception 400 for a type other than Deploy, 403 without
-     *                    the Firmware Update permission, unless the setting
-     *                    updates firmware before every deploy
+     *                    the Firmware Update permission
      *
      * @return void
      */
@@ -1729,11 +1771,6 @@ final class RouteEntityWrite extends FOGBase
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem('firmwareFirst', 'validation.invalid', $message)
             );
-        }
-        // The setting puts the flag on every deploy (#3147), so whoever may
-        // deploy may also edit such a task.
-        if (FirmwareApproval::beforeEveryDeploy()) {
-            return;
         }
         Authorization::assertTaskType(
             TaskType::FIRMWARE_UPDATE,

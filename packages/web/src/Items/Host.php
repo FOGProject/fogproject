@@ -2403,14 +2403,13 @@ class Host extends FOGController
                 $Task->set('diskselect', $diskSelectMode);
                 // #2457: only a type 1 Deploy keeps the flag. #3147: the
                 // global setting can add it.
-                $Task->set(
-                    'firmwareFirst',
-                    (int)FirmwareApproval::flagFor(
-                        (bool)$firmwareFirst,
-                        (int)$TaskType->id,
-                        (int)$Task->get('imageID')
-                    )
-                );
+                foreach (FirmwareApproval::flagsFor(
+                    (bool)$firmwareFirst,
+                    (int)$TaskType->id,
+                    (int)$Task->get('imageID')
+                ) as $key => $flag) {
+                    $Task->set($key, $flag);
+                }
                 if (null !== $archiveGeneration) {
                     if (!isset($StorageNode) || !$StorageNode->isValid()) {
                         throw new DeployRefused(_('No valid storage nodes found'));

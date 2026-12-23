@@ -1801,9 +1801,8 @@ trait FOGPageRender
         // a user who may also start a Firmware Update task. Not offered for
         // multicast. The scheduling radios disable it: a scheduled task has
         // no place to store it. With the setting on before (#3147), every
-        // deploy does it, so there is nothing to choose.
+        // deploy does it, and the box asks to wait for the firmware window.
         if (TaskType::DEPLOY == $type
-            && !FirmwareApproval::beforeEveryDeploy()
             && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
         ) {
             $fields = self::fastmerge(
@@ -1812,7 +1811,9 @@ trait FOGPageRender
                     self::makeLabel(
                         $labelClass,
                         'firmwarefirst',
-                        _('Update firmware first')
+                        FirmwareApproval::beforeEveryDeploy()
+                            ? _('Wait for the firmware update window')
+                            : _('Update firmware first')
                     ) => self::makeInput(
                         '',
                         'firmwarefirst',

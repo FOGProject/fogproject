@@ -151,28 +151,45 @@ class FirmwareApproval extends FOGBase
         );
     }
     /**
-     * Whether a new task gets the firmware first flag (#3147).
+     * Whether the setting may flag a task (#3147): a Deploy whose image is
+     * not WIM, because WinPE cannot run the firmware step.
+     *
+     * @param int $typeID  the task type id
+     * @param int $imageID the image the task deploys
+     *
+     * @return bool
+     */
+    public static function settingMayFlag(int $typeID, int $imageID): bool
+    {
+        return self::DEPLOY_TASK === $typeID
+            && ImagingEngine::WIM !== (new Image($imageID))->get('engine');
+    }
+    /**
+     * The firmware first fields of a new task (#3147).
      *
      * Host::createImagePackage() and Group::createImagePackage() ask this for
      * each task row, so every path that creates a deploy follows the setting.
-     * WinPE cannot run the firmware step. The setting skips a WIM image, so
-     * it never refuses a deploy. A request for the flag on a WIM image is
-     * refused before this, by ImagingEngine::taskRefusal().
+     * The setting skips a WIM image, so it never refuses a deploy. A request
+     * for the flag on a WIM image is refused before this, by
+     * ImagingEngine::taskRefusal().
      *
      * @param bool $asked   whether the person asked for firmware first
      * @param int  $typeID  the task type id
      * @param int  $imageID the image the task deploys
      *
-     * @return bool
+     * @return array firmwareFirst and firmwareBySetting, each 0 or 1
      */
-    public static function flagFor(bool $asked, int $typeID, int $imageID): bool
+    public static function flagsFor(bool $asked, int $typeID, int $imageID): array
     {
-        if (self::DEPLOY_TASK !== $typeID) {
-            return false;
-        }
-        return $asked
-            || (self::beforeEveryDeploy()
-            && ImagingEngine::WIM !== (new Image($imageID))->get('engine'));
+        $asked = $asked && self::DEPLOY_TASK === $typeID;
+        $bySetting = !$asked
+            && self::DEPLOY_TASK === $typeID
+            && self::beforeEveryDeploy()
+            && self::settingMayFlag($typeID, $imageID);
+        return [
+            'firmwareFirst' => (int)($asked || $bySetting),
+            'firmwareBySetting' => (int)$bySetting
+        ];
     }
     /**
      * Whether a deploy task installs firmware updates first (#2457, phase 4).

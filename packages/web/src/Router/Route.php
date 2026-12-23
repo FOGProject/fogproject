@@ -646,6 +646,8 @@ class Route extends FOGBase
             'uploadTokenHash',
             // Internal binding until the archive delivery history surface lands.
             'archiveGeneration',
+            // Internal: who set firmwareFirst (#3147).
+            'firmwareBySetting',
         ],
         'storagenode' => [
             'pass',
@@ -803,6 +805,9 @@ class Route extends FOGBase
             'mac',
             // Only native archived task admission assigns this marker.
             'archiveGeneration',
+            // Only the server sets it. A caller choosing it could change
+            // firmwareFirst without the Firmware Update permission (#3147).
+            'firmwareBySetting',
         ],
         'host' => [
             'pub_key',

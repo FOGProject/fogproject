@@ -5429,9 +5429,10 @@ class OpenAPI extends FOGBase
                         . 'Update permission, tasktype.30, or the answer is '
                         . '403. Any value other than 0 or 1 answers 400, as '
                         . 'does a task type other than Deploy. With the '
-                        . 'setting FOG_FIRMWARE_WITH_DEPLOY on before, every '
-                        . 'Deploy of an image that is not WIM does this, '
-                        . 'with no extra permission.')
+                        . 'setting FOG_FIRMWARE_WITH_DEPLOY on before, a '
+                        . 'Deploy of an image that is not WIM does this '
+                        . 'without asking, but it does not wait for the '
+                        . 'firmware window or limit. A 1 waits.')
                 ],
                 // Group only: the image every host receives (#2213). Omitted
                 // or 0 keeps the old choice, the lowest image id among the
