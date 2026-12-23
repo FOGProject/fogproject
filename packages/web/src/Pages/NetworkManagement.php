@@ -1539,9 +1539,7 @@ class NetworkManagement extends FOGPage
             _('MAC or DUID'),
             _('Client hostname'),
             _('Expires'),
-            _('FOG host'),
-            _('Reserve'),
-            _('Create host')
+            _('FOG host')
         ];
         $this->attributes = [
             [],
@@ -1550,16 +1548,33 @@ class NetworkManagement extends FOGPage
             [],
             [],
             [],
-            [],
-            [],
             []
         ];
-        // The toggle and the labels the script prints. Create host is shown
-        // only to a user who may create a host.
-        $tools = '<div id="leaseTools" data-can-create-host="'
-            . (Authorization::can('host.create') ? 1 : 0)
-            . '" data-create-label="' . \Initiator::e(_('Create host'))
-            . '" data-imported-label="' . \Initiator::e(_('imported'))
+        // The actions on one selected lease, below the rows (rule R2): the
+        // reservation form and the host create page each take one lease, so
+        // the grid selects one row. Reserve selected is the primary and sits
+        // rightmost. Each button is there only for a user who may do it, and
+        // the script keeps it off until a lease it applies to is selected.
+        list($canEdit) = $this->_reservationsAccess();
+        $buttons = '';
+        if ($canEdit) {
+            $buttons .= self::makeButton(
+                'leaseReserve',
+                _('Reserve selected'),
+                'btn btn-primary float-end',
+                ' type="button" disabled="disabled"'
+            );
+        }
+        if (Authorization::can('host.create')) {
+            $buttons .= self::makeButton(
+                'leaseCreateHost',
+                _('Create host from selected'),
+                'btn btn-secondary float-end',
+                ' type="button" disabled="disabled"'
+            );
+        }
+        // The toggle and the labels the script prints.
+        $tools = '<div id="leaseTools" data-imported-label="' . \Initiator::e(_('imported'))
             . '" class="form-check mb-3">'
             . '<input type="checkbox" class="form-check-input" '
             . 'id="leaseNoHost"> <label class="form-check-label" '
@@ -1592,7 +1607,7 @@ class NetworkManagement extends FOGPage
             . $this->process(
                 12,
                 'dataTable',
-                '',
+                $buttons,
                 'display table table-bordered table-striped'
             )
             . '<p><a href="' . \Initiator::e(
@@ -1602,9 +1617,8 @@ class NetworkManagement extends FOGPage
             ) . '</a></p>'
         );
         // Not the Reservations card: only the form modal, so the Reserve
-        // button on a lease row can open it here. The reservation script
+        // button below the leases can open it here. The reservation script
         // (fog.network.netreservations.js) is loaded on this page for it.
-        list($canEdit) = $this->_reservationsAccess();
         $modals = $this->_reservationModals($canEdit);
         echo $this->_reservationsWrap($canEdit, $modals['form']);
     }
@@ -2066,10 +2080,8 @@ class NetworkManagement extends FOGPage
      */
     private function _reservationsWrap($canEdit, $inner)
     {
-        $e = ['Initiator', 'e'];
         return '<div id="reservations" data-can-edit="' . ($canEdit ? 1 : 0)
-            . '" data-reserve-label="' . $e(_('Reserve')) . '">'
-            . $inner . '</div>';
+            . '">' . $inner . '</div>';
     }
     /**
      * The Reservations page: the card with its table, the Add button and

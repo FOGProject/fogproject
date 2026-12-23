@@ -42,13 +42,14 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('api-unauthenticated-401');
 
 $t = new FogChecks();
 
 $web = dirname(__DIR__) . '/packages/web';
-$routeSrc = file_get_contents($web . '/src/Router/Route.php');
+$routeSrc = fogRouteSource();
 
 $bodyOf = function ($src, $signature, $len = 6000) {
     $at = strpos($src, $signature);
@@ -100,8 +101,10 @@ $t->check(
 $t->check(
     '_testToken() returns on a match rather than inverting the compare',
     (bool)preg_match(
-        "/if \(hash_equals\(\(string\)self::\\\$_token, \(string\)"
-        . "\\\$passtoken\)\) \{\s*return;\s*\}/s",
+        // The presented token is hashed before the compare (#3169).
+        "/if \(hash_equals\(\s*\(string\)self::\\\$_token,\s*"
+        . "self::apiTokenHash\(\(string\)\\\$passtoken\)\s*\)\) "
+        . "\{\s*return;\s*\}/s",
         $tokenBody
     )
 );

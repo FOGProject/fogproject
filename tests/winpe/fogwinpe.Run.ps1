@@ -1,0 +1,103 @@
+# fogwinpe.Run.ps1 - one run of the real Invoke-FogMain and Stop-FogTask of
+# the FOG WinPE script, with the Windows calls and the server stubbed (#3388).
+#
+# Run by tests/winpe/fogwinpe.Tests.ps1, one process for each run, because
+# Stop-FogTask ends the process. Each stubbed call appends one line to -Out.
+#
+#   -Boot      the fog.ini boot= value, '' for a PXE boot
+#   -Type      the task type hostinfo.php names: down or up
+#   -CheckIn   the Pre_Stage1.php answers, in order: go, none (no active
+#              task, with X-FOG-Task: none) or wait (no header)
+#   -NoDisk    WinPE has no storage cmdlets
+#   -NoContent hostinfo.php offers no HTTPS transfer
+#   -ShowInfo  also note the taskinfo value of the hostinfo.php request
+#
+# FOGWINPE_SCRIPT names the script.
+
+param(
+    [string]$Out,
+    [string]$Root,
+    [string]$Boot = '',
+    [string]$Type = 'down',
+    [string]$CheckIn = 'go',
+    [switch]$NoDisk,
+    [switch]$NoContent,
+    [switch]$ShowInfo
+)
+
+$ErrorActionPreference = 'Stop'
+. $env:FOGWINPE_SCRIPT
+
+$script:FogLog = Join-Path $Root 'fogwinpe.log'
+$env:SystemRoot = Join-Path $Root 'win'
+$ini = "[fog]`r`nweb=https://192.0.2.10/fog/`r`npin=$('A' * 43)=`r`nprotocol=$script:FogProtocol`r`n"
+if ('' -ne $Boot) { $ini += "boot=$Boot`r`n" }
+# The script's path has backslashes. Test-Path reads them as separators; on
+# Linux [IO.File] reads them as part of the name. So the file is in both.
+$null = New-Item -ItemType Directory -Force -Path (Join-Path $env:SystemRoot 'System32')
+[IO.File]::WriteAllText((Join-Path (Join-Path $env:SystemRoot 'System32') 'fog.ini'), $ini)
+[IO.File]::WriteAllText("$env:SystemRoot\System32\fog.ini", $ini)
+
+$script:Answers = @($CheckIn -split ',')
+$script:CheckIns = 0
+
+function Note { param([string]$Text) Add-Content -LiteralPath $Out -Value $Text }
+
+if (-not $NoDisk) {
+    function Get-Disk { }
+}
+function Wait-FogNetwork { }
+function Get-FogMacList { return '02:00:00:00:00:01' }
+function New-FogRequest { return $null }
+function Get-FogAnswer { return @{ Status = 200; Body = 'test' } }
+function Start-Sleep { param($Seconds) }
+function Start-Process { Note 'cmd.exe' }
+function wpeutil.exe { Note "wpeutil $args" }
+# hostinfo.php's reply, read by the real Get-FogTaskInfo.
+function Get-InfoReply {
+    $info = [ordered]@{ type = $Type; imagename = 'i'; hostname = 'h'; imgid = '1'; fogtaskid = '9' }
+    if (-not $NoContent) {
+        foreach ($k in 'fogcontenturl', 'fogcontentpin', 'fogcontenttoken', 'fogcontentmanifest',
+            'fogcontentupurl', 'fogcontentuppin', 'fogcontentuptoken') {
+            $info[$k] = 'x'
+        }
+    }
+    return (@($info.Keys | ForEach-Object { "[[ -z `$$_ ]] && export $_='$($info[$_])'" }) -join "`n") + "`n"
+}
+function Invoke-FogForm {
+    param([string]$Path, [System.Collections.IDictionary]$Fields)
+    if ('service/taskerror.php' -eq $Path) {
+        Note "report $($Fields['type'])"
+        return @{ Status = 200; Body = '##'; Task = '' }
+    }
+    if ('status/hostgetkey.php' -eq $Path) {
+        return @{ Status = 200; Body = 'a' * 128; Task = '' }
+    }
+    if ('service/hostinfo.php' -eq $Path) {
+        if ($ShowInfo) { Note "hostinfo taskinfo=$($Fields['taskinfo'])" }
+        return @{ Status = 200; Body = Get-InfoReply; Task = '' }
+    }
+    $id = ''
+    if ($Fields.Contains('taskid')) { $id = " taskid=$($Fields['taskid'])" }
+    Note "post $Path$id"
+    if ('service/Pre_Stage1.php' -ne $Path) {
+        throw "the run posted $Path"
+    }
+    if ($script:CheckIns -ge $script:Answers.Count) {
+        Note 'the check-in loop did not end'
+        exit 3
+    }
+    $answer = $script:Answers[$script:CheckIns]
+    $script:CheckIns++
+    if ('go' -eq $answer) {
+        return @{ Status = 200; Body = '##@GO'; Task = '' }
+    }
+    $task = ''
+    if ('none' -eq $answer) { $task = 'none' }
+    return @{ Status = 200; Body = 'No Active Task found for Host'; Task = $task }
+}
+# The transfer itself is not run: it fails at once, after the check-in.
+function Invoke-FogDeploy { Note "deploy checkedin=$script:FogCheckedIn"; Stop-FogTask 'stopped in the deploy' }
+function Invoke-FogCapture { Note "capture checkedin=$script:FogCheckedIn"; Stop-FogTask 'stopped in the capture' }
+
+Invoke-FogMain

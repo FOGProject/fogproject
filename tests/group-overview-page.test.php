@@ -197,6 +197,14 @@ $t->check(
     )
     && false !== strpos($quick[1], 'sub=deploy')
 );
+// The multicast page and the group task form call it with no quick-task click
+// first, so it is defined when the file loads, not inside another function.
+$t->check(
+    '$.bindMulticastGeneration is defined at the top level of fog.common.js',
+    1 === preg_match_all('#^\$\.bindMulticastGeneration = function\(form\) \{$#m', $commonJs)
+    && 1 === substr_count($commonJs, 'bindMulticastGeneration = ')
+    && false === strpos($quick[1] ?? '', 'bindMulticastGeneration')
+);
 $t->check(
     'the edit page script holds no copy of the loader',
     false === strpos($editJs, 'openTaskForm')

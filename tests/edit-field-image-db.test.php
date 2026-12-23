@@ -68,8 +68,8 @@ const EFI_OPTOUT = [
     'andFile' => [],
 ];
 // The sibling tables an image edit may write, apart from the images row: the
-// audit row of a write. Nothing else.
-const EFI_SIBLINGS = ['history'];
+// audit row of a write, and its image.updated webhook event (#3216). Nothing else.
+const EFI_SIBLINGS = ['history', 'webhookEvents'];
 
 /**
  * The fixtures: one image, with two of every row a select can switch to.
@@ -278,6 +278,39 @@ foreach ([
         . ($accepted ? 'stores ' . var_export($stored, true) :'is refused and leaves 7')
         . " (got status $status, stored " . var_export($now, true) . ", $error)",
         $stored === $now && $accepted === (202 === $status)
+    );
+}
+
+// WIM Compression (#3384). The fixtures above are Partclone images, and step
+// 1 proves their form has no such input. A WIM image has it, with the stored
+// level selected, and a save writes only that column.
+foreach ([['fast', 'fast', true], ['none', 'none', true], ['lzms', 'max', false]] as list($posted, $stored, $accepted)) {
+    efiSeed($pdo, true);
+    $pdo->exec("UPDATE `images` SET `imageEngine` = 'wim' WHERE `imageID` = 1");
+    $before = efdRow($pdo, 'images', 'imageID');
+    $rows = [];
+    foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list($tab, $form)) {
+        if ('image-general' === $tab) {
+            $rows = efdElements($form);
+        }
+    }
+    $post = efdDefaults($rows);
+    $t->check('a WIM image: the form selects the stored level max', 'max' === ($post['wimCompress'] ?? null));
+    $tags = [];
+    foreach ($rows as $r) {
+        if ('wimCompress' === $r['name']) {
+            $tags[] = $r['el']->getAttribute('data-fog-field');
+        }
+    }
+    $t->check('a WIM image: the select names its column', ['wimCompress'] === $tags);
+    $post['wimCompress'] = $posted;
+    list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
+    $after = efdRow($pdo, 'images', 'imageID');
+    $t->check(
+        "general save: wimCompress '$posted' " . ($accepted ? 'is stored' : 'is refused and leaves max')
+        . " (got status $status, stored " . var_export($after['imageWimCompress'], true) . ", $error)",
+        $stored === $after['imageWimCompress'] && $accepted === (202 === $status)
+        && ($accepted ? ['imageWimCompress'] : []) === efdChangedColumns($before, $after)
     );
 }
 

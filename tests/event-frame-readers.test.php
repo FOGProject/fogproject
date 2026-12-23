@@ -40,6 +40,7 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 
 FogTestHarness::boot('event-frame-readers');
 
@@ -220,7 +221,7 @@ foreach ($cases as $classname => $cols) {
     }
 
     // Deleted host: nothing to look up, so the stored copy answers.
-    FogTestHarness::setStatic('Route', 'relCache', []);
+    fogScopeSet('relCache', []);
     $row = [$cols['id'] => 41, $cols['name'] => 'gone-host'];
     $out = $link(41, $row);
     $t->check(
@@ -229,8 +230,7 @@ foreach ($cases as $classname => $cols) {
     );
 
     // Live host: the current name wins, so a rename shows immediately.
-    FogTestHarness::setStatic(
-        'Route',
+    fogScopeSet(
         'relCache',
         ['host:41' => (new Host())->set('id', 41)->set('name', 'renamed')]
     );
@@ -240,7 +240,7 @@ foreach ($cases as $classname => $cols) {
         false !== strpos($out, 'renamed')
         && false === strpos($out, 'gone-host')
     );
-    FogTestHarness::setStatic('Route', 'relCache', []);
+    fogScopeSet('relCache', []);
 }
 
 // ---------------------------------------------------------------------
@@ -250,7 +250,7 @@ foreach ($cases as $classname => $cols) {
 $utSummary = readerFormatter('usertracking', 'summary');
 $t->check('usertracking has a summary formatter', is_callable($utSummary));
 if (is_callable($utSummary)) {
-    FogTestHarness::setStatic('Route', 'relCache', []);
+    fogScopeSet('relCache', []);
     $out = $utSummary(null, [
         'utAction' => \FOG\Items\UserTracking::ACTION_LOGIN,
         'utUserName' => 'jsmith',
@@ -285,7 +285,7 @@ if (is_callable($utSummary)) {
 $tlSummary = readerFormatter('tasklog', 'summary');
 $t->check('tasklog has a summary formatter', is_callable($tlSummary));
 if (is_callable($tlSummary)) {
-    FogTestHarness::setStatic('Route', 'relCache', []);
+    fogScopeSet('relCache', []);
     // An error row is already a sentence somebody wrote; it is used whole.
     $out = $tlSummary(null, [
         'logText' => 'partclone exited 1',
@@ -324,7 +324,7 @@ if (is_callable($tlSummary)) {
 $name = readerFormatter('usertracking', 'hostname');
 $t->check('usertracking has a hostname formatter', is_callable($name));
 if (is_callable($name)) {
-    FogTestHarness::setStatic('Route', 'relCache', []);
+    fogScopeSet('relCache', []);
     $out = $name(41, ['utHostID' => 41, 'utHostName' => 'gone-host']);
     $t->check(
         "usertracking's hostname falls back to the stored copy (got: $out)",

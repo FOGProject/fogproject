@@ -57,7 +57,7 @@ $reset = static function () use ($pdo) {
     foreach (['roleUserAssoc', 'rolePermissions', 'roles'] as $table) {
         $pdo->exec('DELETE FROM `' . $table . '`');
     }
-    $pdo->exec('DELETE FROM `users` WHERE `uId` IN (20, 21)');
+    $pdo->exec('DELETE FROM `users` WHERE `uId` IN (20, 21, 22)');
     $pdo->exec("INSERT INTO `roles` (`rID`, `rName`) VALUES (1, 'Administrator')");
     $pdo->exec("INSERT INTO `rolePermissions` (`rpID`, `rpRoleID`, `rpName`) VALUES (1, 1, '*')");
     foreach ([20 => 'admin20', 21 => 'admin21'] as $id => $name) {
@@ -235,5 +235,55 @@ $t->check(
     'the last administrator\'s row is still there',
     1 === (int)$pdo->query('SELECT COUNT(*) FROM `roleUserAssoc` WHERE `ruaID` = 1')->fetchColumn()
 );
+
+// The delete's own id read sees the latest rows too. The snapshot holds
+// rows 1 and 2. Another connection then gives a third user the role and
+// commits. A delete by role must judge all three rows: with a stale id read
+// it judged rows 1 and 2, counted the third user as the one left, and then
+// its DELETE removed all three.
+$reset();
+$filterError = '';
+try {
+    FogTestHarness::getStatic('FOGBase', 'DB')->transaction(
+        function () use ($holder) {
+            FogTestHarness::getStatic('FOGBase', 'DB')
+                ->query('SELECT `ruaID` FROM `roleUserAssoc`')
+                ->fetch(\PDO::FETCH_ASSOC, 'fetch_all')
+                ->get();
+            $holder->exec(
+                'INSERT INTO `users` (`uId`, `uName`, `uPass`, `uAuthSource`, `uAPIOnly`) '
+                . "VALUES (22, 'admin22', 'x', '', '0')"
+            );
+            $holder->exec(
+                'INSERT INTO `roleUserAssoc` (`ruaID`, `ruaName`, `ruaRoleID`, `ruaUserID`) '
+                . "VALUES (3, 'c', 1, 22)"
+            );
+            Route::asValue(
+                function () {
+                    Route::deletemass('roleuserassociation', ['roleID' => [1]]);
+                }
+            );
+        }
+    );
+} catch (\Throwable $e) {
+    $filterError = $e->getMessage();
+}
+// MariaDB 11.6+ (innodb_snapshot_isolation) refuses the locking read of a
+// row changed after the snapshot with error 1020 before the guard decides;
+// the delete is refused either way. MySQL and older MariaDB reach the guard,
+// so there a database error means the locking read itself is broken.
+$isMaria = false !== stripos((string)$pdo->query('SELECT VERSION()')->fetchColumn(), 'mariadb');
+$t->check(
+    "a delete by role after another connection added an administrator: refused, got '"
+    . substr($filterError, 0, 160) . "'",
+    false !== strpos($filterError, 'This would leave no account able to administer FOG')
+    || ($isMaria && false !== strpos($filterError, 'General error: 1020 '))
+);
+$t->check(
+    'every administrator row is still there',
+    3 === $rows()
+);
+$pdo->exec('DELETE FROM `roleUserAssoc` WHERE `ruaID` = 3');
+$pdo->exec('DELETE FROM `users` WHERE `uId` = 22');
 
 $t->finish();

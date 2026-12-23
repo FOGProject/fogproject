@@ -293,7 +293,69 @@ $r = $as('fog_it_hostview', 'POST', '/fog/api/v1/imagetransfer/1');
 $t->check('host.view token: grant is 403, got ' . $r['status'], 403 === $r['status']);
 $r = $as('fog_it_hostview', 'GET', '/fog/api/v1/imagetransfer');
 $t->check('host.view token: list is 403, got ' . $r['status'], 403 === $r['status']);
+
+$versionPath = '/fog/api/v1/imagetransfer/versions';
+$r = $as('fog_it_pull', 'GET', $versionPath);
+$versions = json_decode((string)($r['body'] ?? ''), true);
+$t->check(
+    'the existing scoped pairing token can read versions without minting a transfer grant',
+    200 === $r['status'] && is_string($versions['version'] ?? null)
+    && is_string($versions['channel'] ?? null) && is_bool($versions['hasBuild'] ?? null)
+    && is_array($versions['files'] ?? null) && 1 === count($rows())
+);
+$r = $as('fog_it_hostview', 'GET', $versionPath);
+$t->check('an unrelated Bearer scope cannot read peer versions', 403 === $r['status']);
+$r = wsafeRequest(__FILE__, $db, 'GET', $versionPath, '', [], true);
+$t->check('legacy credentials cannot read peer versions', 401 === $r['status'] && $code($r) === 'auth.bearer_required');
+$r = $as('fog_it_pull', 'GET', '/fog/imagetransfer/versions');
+$t->check('the unversioned API does not expose peer versions', 404 === $r['status']);
+$r = $as('fog_it_pull', 'POST', $versionPath);
+$t->check('the peer versions endpoint rejects writes', 405 === $r['status']);
 $t->check('host.view token: no row stored', 1 === count($rows()));
+
+$settingsPath = '/fog/api/v1/imagetransfer/settings';
+$install = $pdo->prepare(
+    'INSERT INTO `globalSettings` (`settingKey`, `settingValue`) VALUES (?, ?)'
+    . ' ON DUPLICATE KEY UPDATE `settingValue` = VALUES(`settingValue`)'
+);
+$install->execute(['FOG_OTHER_TAG_1_LABEL', '']);
+$install->execute(['FOG_OTHER_TAG_2_LABEL', 'Asset number']);
+$install->execute(['FOG_SERVER_LABEL', 'synthetic identity']);
+$install->execute(['FOG_AD_DEFAULT_PASSWORD', 'synthetic excluded value']);
+$install->execute(['FOG_API_ALLOW_HTTP', '1']);
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'FOG_WEB_BRAND_TEXT'");
+$r = $as('fog_it_pull', 'GET', $settingsPath);
+$settings = json_decode($r['body'], true);
+$values = array_column((array)($settings['settings'] ?? []), 'value', 'key');
+$t->check(
+    'peer settings preserve empty and omit absent rows and excluded keys',
+    200 === $r['status'] && ($settings['format'] ?? null) === 1 && is_string($settings['fogVersion'] ?? null)
+    && ($values['FOG_OTHER_TAG_1_LABEL'] ?? null) === '' && ($values['FOG_OTHER_TAG_2_LABEL'] ?? null) === 'Asset number'
+    && !isset($values['FOG_WEB_BRAND_TEXT']) && !isset($values['FOG_SERVER_LABEL'])
+    && !isset($values['FOG_AD_DEFAULT_PASSWORD'])
+    && false === strpos($r['body'], 'synthetic excluded value')
+    && [] === array_diff(array_keys($values), [
+        'FOG_OTHER_TAG_1_LABEL', 'FOG_OTHER_TAG_2_LABEL', 'FOG_TIME_FORMAT', 'FOG_TABLE_SCROLL_MODE',
+        'FOG_VIEW_DEFAULT_SCREEN', 'FOG_DATA_RETURNED', 'FOG_USE_ANIMATION_EFFECTS',
+    ])
+    && ($r['headers']['cache-control'] ?? '') === 'no-store'
+);
+$r = $as('fog_it_hostview', 'GET', $settingsPath);
+$t->check('the settings route rejects an unrelated scope', 403 === $r['status']);
+$r = wsafeRequest(__FILE__, $db, 'GET', $settingsPath, '', [], true);
+$t->check('the settings route requires Bearer', 401 === $r['status'] && $code($r) === 'auth.bearer_required');
+$r = $as('fog_it_pull', 'GET', '/fog/imagetransfer/settings');
+$t->check('the unversioned API does not expose peer settings', 404 === $r['status']);
+$r = wsafeRequest(
+    __FILE__,
+    $db,
+    'GET',
+    $settingsPath,
+    '',
+    ['HTTP_AUTHORIZATION' => 'Bearer fog_it_pull', 'HTTPS' => ''],
+    false
+);
+$t->check('peer settings require TLS even with HTTP allowed for other API routes', 403 === $r['status'] && $code($r) === 'auth.tls_required');
 
 // The two 409s and the 404.
 $r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/2');

@@ -25,6 +25,7 @@ use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
 
@@ -155,6 +156,13 @@ class ImageVerify extends FOGService
      * @var array|null
      */
     protected $chunkIndexProc = null;
+
+    /**
+     * An exited deployment child whose result has yet to reach the database.
+     *
+     * @var array|null
+     */
+    private $deploymentResult = null;
     /**
      * The images whose last chunk-index child failed: node id => image id
      * => true. The choice skips them, so one image that always fails cannot
@@ -207,6 +215,15 @@ class ImageVerify extends FOGService
      * @var bool[]
      */
     protected $archiveKept = [];
+    /**
+     * The archived generations whose manifest _archiveManifests() could not
+     * record (#3525): "<image>/<generation>" => true. In memory only, so each
+     * is tried and logged once per service run, and cannot keep the others
+     * from their turn.
+     *
+     * @var bool[]
+     */
+    protected $archiveNoManifest = [];
     /**
      * The inputs of the last archive sweep started per ftppath: ftppath =>
      * [hash of its keep list, hash of its pending folders to delete]. A
@@ -829,8 +846,8 @@ class ImageVerify extends FOGService
      */
     protected function waitUntilDue($nextrun)
     {
-        // The look only reaps the chunk-index child: it never starts one
-        // and never waits for one (#2487).
+        // Reap without blocking. Only a due deployment or restore follow-up
+        // can start a child between full passes.
         $this->reapChunkIndex();
         // A restore or place child that ended: its next step runs now, not
         // a pass from now (S3). Still one child at a time.
@@ -843,6 +860,7 @@ class ImageVerify extends FOGService
         // The wait released the database connection; the look needs it.
         $this->waitDbReady();
         try {
+            $this->_checkDeployments($this->_myNodes());
             // First the schedule, so a minute that came due is served by this
             // same look.
             $this->_markSchedule();
@@ -1080,6 +1098,7 @@ class ImageVerify extends FOGService
                 throw new \Exception(_(' | This is not a storage node'));
             }
             $this->_chunkSweepDue = [];
+            $this->_checkDeployments($nodes);
             foreach ($nodes as $StorageNode) {
                 $this->_verifyNode($StorageNode);
             }
@@ -1400,6 +1419,11 @@ class ImageVerify extends FOGService
                     array_merge(...array_values($paths))
                 );
                 $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                // The main server takes a manifest from a storage node only for
+                // the current generation, and these are older (ADR 0059).
+                if (!static::isStorageNodeInstall()) {
+                    $this->_archiveManifests($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                }
                 // The restart rules (S3): only with no child running, so
                 // no live job can be mistaken for a dead one.
                 if (null === $this->chunkIndexProc) {
@@ -1425,6 +1449,182 @@ class ImageVerify extends FOGService
                 );
             }
         }
+    }
+
+    /**
+     * Run pending deployment work through the existing chunk-index child slot.
+     *
+     * @param array $nodes The local storage node objects.
+     * @return void
+     */
+    private function _checkDeployments(array $nodes): void
+    {
+        try {
+            $this->_deploymentPass($nodes);
+        } catch (\Throwable $error) {
+            self::outall(sprintf(' * %s', addcslashes($error->getMessage(), "\0..\37\177")));
+        }
+    }
+
+    /**
+     * Reconcile deployment sources and prepare or clean up one local tree.
+     *
+     * @param array $nodes The local storage node objects.
+     * @return void
+     */
+    private function _deploymentPass(array $nodes): void
+    {
+        if (!ImageChunker::isSupported()) {
+            return;
+        }
+        $this->reapChunkIndex();
+        $nodeIDs = [];
+        foreach ($nodes as $node) {
+            $nodeIDs[] = (int)$node->id;
+        }
+        $archives = new ImageArchiveManager();
+        if (!static::isStorageNodeInstall()) {
+            $archives->reconcileDeploymentOwners();
+        }
+        $sources = $archives->deploymentSources($nodeIDs);
+        $running = $this->chunkIndexProc['job'] ?? null;
+        if (is_array($running) && 'deploy-prepare' === $running['kind']
+            && 'preparing' !== ($sources[$running['id']]['idsState'] ?? null)
+            && empty($running['signaled'])
+        ) {
+            $this->chunkIndexProc['job']['signaled'] = proc_terminate($this->chunkIndexProc['proc']);
+        }
+        if (null !== $this->deploymentResult) {
+            $result = $this->deploymentResult;
+            if ('preparing' === ($sources[$result['id']]['idsState'] ?? null)) {
+                $state = $result['state'];
+                if ('ready' === $state) {
+                    try {
+                        $this->_deploymentRoot($sources[$result['id']]);
+                    } catch (\RuntimeException $error) {
+                        self::outall(sprintf(' * %s', addcslashes($error->getMessage(), "\0..\37\177")));
+                        $state = 'failed';
+                    }
+                }
+                static::archiveWrites($nodeIDs)->deploymentPrepared($result['id'], $result['nodeID'], $state);
+            }
+            $this->deploymentResult = null;
+            $sources = $archives->deploymentSources($nodeIDs);
+        }
+        if (null !== $this->chunkIndexProc || !$nodeIDs) {
+            return;
+        }
+        $uuid = (string)static::getSetting('FOG_UUID');
+        $serverDir = ImageArchiveStore::serverDir($uuid);
+        $machine = static::_archiveMachineId();
+        if ('' === $serverDir || '' === $machine) {
+            return;
+        }
+        foreach ($sources as $id => $row) {
+            if ('preparing' !== $row['idsState']) {
+                continue;
+            }
+            $nodeID = (int)$row['iaNodeID'];
+            $imageID = (int)$row['iaImageID'];
+            $generation = (int)$row['iaGeneration'];
+            try {
+                $path = $this->_deploymentRoot($row);
+                if (!is_file(rtrim($path, '/') . '/.mntcheck')
+                    || !ImageArchiveStore::ownerExists($path, $serverDir)
+                    || null !== ImageArchiveStore::claimedBy($path, $serverDir, $machine)
+                ) {
+                    throw new \RuntimeException(_('The archived deployment storage is unavailable'));
+                }
+                // A generation that was archived before Image Verify recorded
+                // its files has no manifest yet (#3525). A storage node cannot
+                // record it: see _archivePass().
+                if (!static::isStorageNodeInstall()) {
+                    $this->_archiveManifest($path, $serverDir, [$nodeID], $imageID, $generation);
+                }
+                $manifest = (new ImageManifestFileManager())->forGeneration($imageID, $generation);
+                if (!$manifest) {
+                    throw new \RuntimeException(_('Nothing to check against'));
+                }
+                $files = [];
+                foreach ($manifest as $name => $info) {
+                    $files[] = ['path' => $name, 'size' => (int)$info['size'], 'sha256' => (string)$info['sha256']];
+                }
+                $payload = json_encode($files, JSON_THROW_ON_ERROR);
+                if (strlen($payload) > ImageArchiveStore::RESTORE_MAX) {
+                    throw new \RuntimeException(_('The archived deployment manifest is too large'));
+                }
+            } catch (\RuntimeException | \JsonException $error) {
+                self::outall(sprintf(' * %s', addcslashes($error->getMessage(), "\0..\37\177")));
+                static::archiveWrites($nodeIDs)->deploymentPrepared($id, $nodeID, 'failed');
+                continue;
+            }
+            $this->startChunkIndex(
+                $path,
+                ['archive-deploy-prepare', $serverDir, $uuid, $imageID, $generation, $id],
+                self::_deploymentLog($id),
+                $nodeID,
+                0,
+                ['kind' => 'deploy-prepare', 'id' => $id, 'nodeID' => $nodeID],
+                $payload
+            );
+            return;
+        }
+        $paths = StoragePaths::ftpPathsForNodes($nodeIDs);
+        foreach ($nodes as $node) {
+            $paths[] = (string)$node->ftppath;
+        }
+        foreach (array_unique($paths) as $path) {
+            if (!is_file(rtrim($path, '/') . '/.mntcheck')
+                || !ImageArchiveStore::ownerExists($path, $serverDir)
+                || null !== ImageArchiveStore::claimedBy($path, $serverDir, $machine)
+            ) {
+                continue;
+            }
+            foreach (ImageArchiveStore::deploymentDirectories($path, $serverDir) as $id) {
+                if ($archives->deploymentSourceOpen($id)) {
+                    continue;
+                }
+                $this->startChunkIndex(
+                    $path,
+                    ['archive-deploy-drop', $serverDir, $uuid, $id],
+                    self::_deploymentLog($id, true)
+                );
+                return;
+            }
+        }
+    }
+
+    /**
+     * The current local storage alias for the source's pinned root.
+     */
+    private function _deploymentRoot(array $source): string
+    {
+        $image = new Image((int)$source['iaImageID']);
+        if ((int)$image->get('id') < 1 || 'archived' !== $source['iaState']) {
+            throw new \RuntimeException(_('The archived deployment storage is unavailable'));
+        }
+        $root = StoragePaths::resolve($image, new StorageNode((int)$source['iaNodeID']));
+        $local = realpath($root['path']);
+        if ($root['path'] !== $source['idsRoot'] || false === $local || $local !== realpath($root['ftppath'])) {
+            throw new \RuntimeException(_('The archived deployment storage is unavailable'));
+        }
+        return $root['ftppath'];
+    }
+
+    /**
+     * Native child log lines for an archived deployment source.
+     *
+     * @return array<string, string>
+     */
+    private static function _deploymentLog(int $id, bool $drop = false): array
+    {
+        $subject = sprintf(_('Archived deployment source %d'), $id);
+        return [
+            'subject' => $subject,
+            'started' => sprintf($drop ? _('%s: cleanup started') : _('%s: preparation started'), $subject),
+            'done' => sprintf($drop ? _('%s: cleanup finished') : _('%s: preparation verified'), $subject),
+            'failed' => sprintf($drop ? _('%s: cleanup failed') : _('%s: preparation failed'), $subject),
+        ];
     }
     /**
      * Starts the archive-claim child for an ftppath, if it may (#2857): no
@@ -1687,6 +1887,123 @@ class ImageVerify extends FOGService
         $writes->flush();
     }
     /**
+     * Records the manifest of the archived generations that have none (#3525),
+     * the highest generation number first: those the pass has just archived,
+     * and those archived by an earlier release. At most
+     * ImageArchiveStore::MANIFESTS_PER_PASS of them, so a long history cannot
+     * hold up the pass. Only the main server runs this.
+     *
+     * @param ImageArchiveManager $archives  The rows.
+     * @param string              $ftppath   The ftppath.
+     * @param string              $serverDir The per-server archive folder.
+     * @param int[]               $nodeIDs   Its nodes on this machine.
+     *
+     * @return void
+     */
+    private function _archiveManifests($archives, $ftppath, $serverDir, array $nodeIDs)
+    {
+        $manifests = new ImageManifestFileManager();
+        $left = ImageArchiveStore::MANIFESTS_PER_PASS;
+        foreach (array_reverse($archives->rowsInState($nodeIDs, 'archived')) as $row) {
+            $key = $row['imageID'] . '/' . $row['generation'];
+            if (isset($this->archiveNoManifest[$key])
+                || $manifests->hasGeneration($row['imageID'], $row['generation'])
+            ) {
+                continue;
+            }
+            if (--$left < 0) {
+                return;
+            }
+            try {
+                $this->_archiveManifest($ftppath, $serverDir, $nodeIDs, $row['imageID'], $row['generation']);
+            } catch (\Throwable $e) {
+                // Not fatal: a restore uses the .done, and a deployment of
+                // the generation tries again.
+                $this->archiveNoManifest[$key] = true;
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('The checksums of archived generation %1$d of image ID %2$d on %3$s are not recorded: %4$s'),
+                            $row['generation'],
+                            $row['imageID'],
+                            addcslashes($ftppath, "\0..\37\177"),
+                            addcslashes($e->getMessage(), "\0..\37\177")
+                        )
+                    )
+                );
+            }
+        }
+    }
+    /**
+     * Records the manifest of one archived generation from its archive, when
+     * it has none (#3525): the checksums of the .done and the sizes of the
+     * recipes. Image Verify may never have read the generation: it was
+     * replaced too soon after its capture, or it is older than Image Verify.
+     * A deployment and the HTTPS content need these rows. They are as good as
+     * Image Verify's own first manifest: both hash the stored files after the
+     * capture.
+     *
+     * Rows that exist are never replaced. Only the main server runs this.
+     *
+     * @param string $ftppath    The ftppath.
+     * @param string $serverDir  The per-server archive folder.
+     * @param int[]  $nodeIDs    Its nodes on this machine.
+     * @param int    $imageID    The image.
+     * @param int    $generation The generation, in the state `archived`.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException when it has no manifest and none was recorded
+     */
+    private function _archiveManifest($ftppath, $serverDir, array $nodeIDs, $imageID, $generation)
+    {
+        $nodeID = (int)min($nodeIDs);
+        $manifests = static::archiveWrites($nodeIDs)->manifests($nodeID);
+        if ($manifests->hasGeneration($imageID, $generation)) {
+            return;
+        }
+        $done = ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation);
+        if (null === $done || !$done['files']) {
+            throw new \RuntimeException(_('Nothing to check against'));
+        }
+        foreach (array_keys($done['files']) as $name) {
+            if (!FileHashManager::storablePath($name)) {
+                throw new \RuntimeException(
+                    sprintf(_('FOG cannot record the file name %s'), self::shownName((string)$name))
+                );
+            }
+        }
+        $files = ImageArchiveStore::doneManifest($ftppath, $serverDir, $imageID, $generation, $done);
+        // The recipes take time to read. Look at both sides again, so the rows
+        // never mix two archives and never replace a manifest.
+        if ($manifests->hasGeneration($imageID, $generation)) {
+            return;
+        }
+        if ($done !== ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation)) {
+            throw new \RuntimeException(_('The archived generation changed while its checksums were read'));
+        }
+        $manifests->replace($imageID, $generation, $files);
+        self::auditBaseline(
+            $imageID,
+            (string)(new Image($imageID))->get('name'),
+            $generation,
+            $nodeID,
+            (string)(new StorageNode($nodeID))->get('name')
+        );
+        self::outall(
+            sprintf(
+                ' * %s',
+                sprintf(
+                    _('Recorded the checksums of archived generation %1$d of image ID %2$d on %3$s'),
+                    $generation,
+                    $imageID,
+                    addcslashes((string)$ftppath, "\0..\37\177")
+                )
+            )
+        );
+    }
+    /**
      * Starts one archive child for an ftppath, if one is due: the ingest of
      * the oldest pending generation (lowest generation, then row id), or
      * else a sweep. A row whose last ingest failed waits until the ftppath
@@ -1696,10 +2013,11 @@ class ImageVerify extends FOGService
      * The sweep runs only when the per-server folder has an archive, store
      * or pending folder, so a node that never archived gets no folder and no
      * child. It keeps the recipe folder of every row of every node row with
-     * this ftppath (enabled or not) but the `deleting` ones, and deletes the
-     * pending folders of completed rows plus the leftovers of
-     * _archiveOrphans(). It does not run again with the same inputs (see
-     * $archiveSwept).
+     * this ftppath (enabled or not) but the `deleting` ones, and of each
+     * image in Recently Deleted (#3158; it does not sweep when those cannot
+     * be read), and deletes the pending folders of completed rows plus the
+     * leftovers of _archiveOrphans(). It does not run again with the same
+     * inputs (see $archiveSwept).
      *
      * @param ImageArchiveManager $archives The rows.
      * @param string              $ftppath   The ftppath.
@@ -1771,16 +2089,39 @@ class ImageVerify extends FOGService
         $sharing = array_values(
             array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath)))
         );
-        $named = array_merge(
-            array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath'),
-            $archives->brokenPaths()
-        );
+        // The archives of an image in Recently Deleted stay until its entry
+        // goes (#3158, D5). When a list cannot be read, nothing is swept. Both
+        // are read twice, in turn: an image that is deleted, restored or both
+        // in between is then in one of the lists (#3523).
+        $named = $keep = [];
+        try {
+            for ($read = 0; $read < 2; ++$read) {
+                $binned = $archives->binnedKeep($sharing);
+                $named = array_merge(
+                    $named,
+                    $binned['pending'],
+                    array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath'),
+                    $archives->brokenPaths()
+                );
+                $keep = array_merge($keep, $binned['keep'], $archives->keepList($sharing));
+            }
+        } catch (\Throwable $e) {
+            self::outall(
+                sprintf(
+                    ' * %s: %s',
+                    _('Archive sweep skipped: the lists of archives to keep cannot be read'),
+                    addcslashes($e->getMessage(), "\0..\37\177")
+                )
+            );
+            return false;
+        }
         foreach ($this->_archiveOrphans($archives, $ftppath, $serverDir, $named) as $rel) {
             $delete[$rel] = true;
         }
         $delete = array_map('strval', array_keys($delete));
         sort($delete, SORT_STRING);
-        $keep = $archives->keepList($sharing);
+        $keep = array_values(array_unique($keep));
+        sort($keep, SORT_STRING);
         // The restores whose folder and result file go (S3): every id there
         // that is not `running` or `placing`, so a failed, a done and a
         // gone restore are all swept.
@@ -2766,6 +3107,13 @@ class ImageVerify extends FOGService
         proc_close($child['proc']);
         $this->chunkIndexProc = null;
         $job = $child['job'] ?? null;
+        if (is_array($job) && 'deploy-prepare' === $job['kind']) {
+            $this->deploymentResult = [
+                'id' => $job['id'],
+                'nodeID' => $job['nodeID'],
+                'state' => 0 === (int)$status['exitcode'] ? 'ready' : 'failed',
+            ];
+        }
         $ingest = is_array($job) && 'ingest' === $job['kind'];
         // A restore or place step ended, whatever its exit: the next step
         // of that restore is due (see _restoreFollow()). A flag only.

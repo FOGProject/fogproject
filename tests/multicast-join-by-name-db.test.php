@@ -11,7 +11,8 @@
  * Two entry points, both on a real database:
  *
  *  - POST /host/{id}/task with `sessionjoin`, through the real router. The
- *    scope check of that route judges the same sessions as the join.
+ *    scope check of that route judges the same sessions as the join. API v2
+ *    (POST /hosts/{id}/tasks) reaches the same check.
  *  - the boot menu: IpxeBootMenu::multijoin(), which the typed name and the
  *    session PIN both end in, and sesscheck(), which reads the typed name.
  *    The menu gives the host the image of the session, so the user joins the
@@ -138,7 +139,8 @@ foreach ([
  * Puts the sessions of one case in place, all queued, and removes the tasks.
  *
  * @param \PDO  $pdo      the connection
- * @param array $sessions id => [name, image, group, started, id of a host in it]
+ * @param array $sessions id => [name, image, group, started, id of a host in
+ *                        it, archived generation or null for Current]
  *
  * @return void
  */
@@ -149,14 +151,16 @@ function joinSessions(\PDO $pdo, array $sessions)
     $pdo->exec('DELETE FROM `multicastSessions`');
     $add = $pdo->prepare(
         'INSERT INTO `multicastSessions` (`msID`, `msName`, `msBasePort`, `msImage`, `msSessClients`, `msInterface`,'
-        . ' `msState`, `msNFSGroupID`, `msSenderPID`, `msTransferStart`) '
-        . "VALUES (?, ?, ?, ?, 2, 'lo', 1, ?, ?, ?)"
+        . ' `msState`, `msNFSGroupID`, `msSenderPID`, `msTransferStart`,'
+        . ' `msArchiveGeneration`) '
+        . "VALUES (?, ?, ?, ?, 2, 'lo', 1, ?, ?, ?, ?)"
     );
     foreach ($sessions as $id => $row) {
-        list($name, $image, $group, $started, $hostID) = $row + ['', 0, 960, false, 0];
+        list($name, $image, $group, $started, $hostID, $generation) = $row + ['', 0, 960, false, 0, null];
         $add->execute([
             $id, $name, 51000 + 2 * ($id - 900), $image, $group,
-            $started ? 7 : 0, $started ? date('Y-m-d H:i:s') : null
+            $started ? 7 : 0, $started ? date('Y-m-d H:i:s') : null,
+            $generation
         ]);
         if ($hostID > 0) {
             $pdo->exec(
@@ -271,6 +275,25 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     }
 }
 
+// API v2 reaches the same rule through V2Handler.
+$v2 = $scoped + ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
+// what => [the host in the session, the name, the status, what it joined]
+$cases = [
+    'the session has a host of another site' => [902, 'dup', 404, 'none'],
+    'the session is of the own site' => [912, 'dup', 201, 920],
+    'the name is no text' => [912, ['dup'], 422, 'none'],
+];
+foreach ($cases as $what => list($hostID, $name, $status, $joins)) {
+    joinSessions($pdo, [920 => ['dup', 950, 960, false, $hostID]] + $over);
+    $body = ['taskTypeId' => 8, 'wol' => false, 'taskName' => $name, 'sessionJoin' => true];
+    $r = wsafeRequest(__FILE__, $db, 'POST', '/fog/api/v2/hosts/911/tasks', (string)json_encode($body), $v2, false);
+    $got = joinedSession($pdo);
+    $t->check(
+        "API v2, $what: {$r['status']} " . json_encode($got) . ' ' . substr($r['body'], 0, 300),
+        $status === $r['status'] && $joins === $got
+    );
+}
+
 // ------------------------------------------------------------- the boot menu
 $menu = static function ($method, $argument, $account = '') use ($db, $pdo) {
     $errFile = (string)tempnam(sys_get_temp_dir(), 'fog-join-name-err-');
@@ -356,6 +379,10 @@ $cases = [
     'the chosen session is in another group, its namesake has started: refused on the screen' => [
         [920 => ['dup', 951, 962], 921 => ['dup', 951, 960, true]], 'multijoin', 920, 'none',
         'echo That session has already started'
+    ],
+    'a typed name, one started, one open, one archived in another group: the open one' => [
+        [919 => ['dup', 950, 960, true], 920 => ['dup', 950], 921 => ['dup', 950, 962, false, 0, 1]],
+        'sesscheck', 'dup', 920
     ],
     'a typed name, every session has started: refused' => [
         [920 => ['dup', 951, 960, true], 921 => ['dup', 951, 960, true]], 'sesscheck', 'dup', 'none',
