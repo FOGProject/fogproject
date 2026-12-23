@@ -198,7 +198,9 @@ $t->check(
 );
 // The column holds 255 characters. A longer name would be cut, and could name
 // another folder, so it is not queued: 247 + 8 fits, 247 + 12 does not (#3494).
-$pdo->exec("SET SESSION sql_mode = ''");
+// A server that is not strict cuts without an error, a strict one refuses the
+// row after the image is gone. $bound is the connection of the model.
+$bound->exec("SET SESSION sql_mode = ''");
 foreach ([247 => 2, 248 => 1, 243 => 3, 255 => 1, 256 => 0] as $length => $want) {
     $reset();
     $long = str_repeat('é', $length);

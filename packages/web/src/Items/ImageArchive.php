@@ -39,8 +39,9 @@ use FOG\Base\FOGController;
 class ImageArchive extends FOGController
 {
     /**
-     * The characters that iaPendingPath holds. MySQL cuts a longer path
-     * without an error, and the row would then name no folder (#3494).
+     * The characters that iaPendingPath holds. A database server that is not
+     * strict cuts a longer path without an error, and the row would then
+     * name no folder (#3494).
      *
      * @var int
      */

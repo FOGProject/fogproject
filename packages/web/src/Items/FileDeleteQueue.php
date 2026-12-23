@@ -66,8 +66,9 @@ class FileDeleteQueue extends FOGController
      */
     const PATH_TYPES = ['image', 'snapin'];
     /**
-     * The characters that fdqPathName holds. MySQL cuts a longer path without
-     * an error, and the row would then name another folder (#3494).
+     * The characters that fdqPathName holds. A database server that is not
+     * strict cuts a longer path without an error, and the row would then name
+     * another folder (#3494).
      *
      * @var int
      */
