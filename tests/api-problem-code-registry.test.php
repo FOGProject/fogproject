@@ -48,7 +48,9 @@ $t->check('the core table lists the brief\'s codes', [] === array_diff(
         // A duplicate create (#2756)
         'resource.duplicate',
         // A key on an operation that answers a secret (ADR 0050)
-        'idempotency.key_refused'
+        'idempotency.key_refused',
+        // An If-Match on an object with no ETag (ADR 0050)
+        'request.if_match_refused'
     ],
     array_keys(ProblemCode::core())
 ));

@@ -518,6 +518,18 @@ final class V2Routes extends FOGBase
         return $ops;
     }
     /**
+     * Whether a caller can get the ETag of an object of a class. Only a read
+     * of one object gives it first.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return bool
+     */
+    public static function hasTag($class)
+    {
+        return in_array('get', self::operations($class), true);
+    }
+    /**
      * The routed classes by group, plugin classes included: group => class
      * => path.
      *
