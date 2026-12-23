@@ -275,7 +275,7 @@ $listing = function ($dir) {
  * A pass over a fresh directory. $files seeds it; $rows is the wanted list;
  * $serve maps a URL's name to the bytes the fake download writes.
  */
-$run = function (array $files, array $rows, array $serve = null, array $over = []) use ($root, $bodies, $pinSeam) {
+$run = function (array $files, array $rows, ?array $serve = null, array $over = []) use ($root, $bodies, $pinSeam) {
     $dir = $root . '/' . bin2hex(random_bytes(4));
     mkdir($dir, 0755);
     foreach ($files as $n => $b) {
@@ -862,7 +862,7 @@ $wpAll = function (int $id) use ($wpRow) {
 /**
  * $prep($base) builds the node's folder; $serve maps a URL path to bytes.
  */
-$wp = function (callable $prep, array $rows, $ssh = null, array $serve = null, array $over = []) use ($root, $wpBodies, $pinSeam) {
+$wp = function (callable $prep, array $rows, $ssh = null, ?array $serve = null, array $over = []) use ($root, $wpBodies, $pinSeam) {
     $base = $root . '/wp' . bin2hex(random_bytes(4));
     mkdir($base, 0755);
     $prep($base);

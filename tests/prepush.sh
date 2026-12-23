@@ -30,7 +30,7 @@ if [ -z "$base" ]; then
     echo "FAIL prepush: no base found; run git fetch origin, or pass a base ref"
     exit 1
 fi
-tests="global-class-prefix us-spelling getclass-literals no-raw-request-superglobal
+tests="global-class-prefix nullable-default-null us-spelling getclass-literals no-raw-request-superglobal
 no-foglang-reads-in-core db-tests-use-a-per-run-database no-bare-core-references
 psr4-layout psr4-bridge optional-columns-carry-defaults php-version-docblocks
 composer-classmap-current"
