@@ -1921,6 +1921,13 @@ class Route extends FOGBase
         self::_registerRoute(
             $r,
             'GET',
+            '/imagetransfer/firmware',
+            [__CLASS__, 'peerFirmwareCache'],
+            'peerfirmwarecache'
+        );
+        self::_registerRoute(
+            $r,
+            'GET',
             '/imagetransfer/settings',
             [__CLASS__, 'peerSharedSettings'],
             'peersharedsettings'
@@ -3102,6 +3109,32 @@ class Route extends FOGBase
             HTTPResponseCodes::HTTP_SUCCESS,
             json_encode($versions, JSON_INVALID_UTF8_SUBSTITUTE)
         );
+    }
+
+    /**
+     * The handler of RouteAgent::peerFirmwareCache() (ADR 0066).
+     *
+     * @return void
+     */
+    public static function peerFirmwareCache()
+    {
+        header('Cache-Control: no-store');
+        $answer = self::_handle(static function () {
+            return RouteAgent::peerFirmwareCache();
+        });
+        if (is_string($answer)) {
+            self::sendResponse(HTTPResponseCodes::HTTP_SUCCESS, $answer);
+            return;
+        }
+        $info = fstat($answer);
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: application/octet-stream');
+        header('Content-Length: ' . $info['size']);
+        fpassthru($answer);
+        fclose($answer);
+        exit;
     }
 
     /**
