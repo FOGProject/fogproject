@@ -32,6 +32,7 @@ $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
 $pdo->exec('CREATE TABLE `runs` (`at` INT) ENGINE=MyISAM');
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`) VALUES (1, 'Deploy')");
 $one = static function ($sql) use ($pdo) {
     return $pdo->query($sql)->fetchColumn();
 };
@@ -52,7 +53,7 @@ $lose = static function ($what, $table, $errno, $losses) use ($pdo) {
 };
 $seed = static function () use ($pdo) {
     $pdo->exec('DROP TRIGGER IF EXISTS `lose`');
-    foreach (['hostMAC', 'groupMembers', 'groups', 'hosts', 'history'] as $table) {
+    foreach (['webhookEvents', 'tasks', 'hostMAC', 'groupMembers', 'groups', 'hosts', 'history'] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
     $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (1, 'one'), (2, 'two')");
@@ -99,6 +100,20 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
         $lose('UPDATE', 'hosts', $errno, 1);
         $r = $send('PUT', '/host/join', ['ids' => [1, 2], 'description' => 'joined']);
         $t->check("$what bulk edit writes both rows (got {$r['status']} {$r['body']})", 202 === $r['status'] && 2 === (int)$one("SELECT COUNT(*) FROM `hosts` WHERE `hostDesc` = 'joined'"));
+
+        // An edit that ends a task writes its webhook event with the save.
+        foreach (["/task/1", '/task/join'] as $path) {
+            $seed();
+            $pdo->exec("INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (1, 't', 1, 3, 1)");
+            $lose('UPDATE', 'tasks', $errno, 1);
+            $r = $send('PUT', $path, ['stateID' => 4] + ('/task/join' === $path ? ['ids' => [1]] : []));
+            $t->check(
+                "$what PUT $path ends the task with one event (got {$r['status']} {$r['body']})",
+                2 === intdiv($r['status'], 100)
+                && 4 === (int)$one('SELECT `taskStateID` FROM `tasks`')
+                && 1 === (int)$one('SELECT COUNT(*) FROM `webhookEvents`')
+            );
+        }
 
         $seed();
         $lose('INSERT', 'groups', $errno, 1);

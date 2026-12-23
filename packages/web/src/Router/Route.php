@@ -29,6 +29,7 @@ use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
 use FOG\Boot\FosTlsPin;
 use FOG\Boot\SecureBootState;
+use FOG\Boot\UbootTftpSync;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
@@ -64,6 +65,7 @@ use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
 use FOG\Items\User;
@@ -87,6 +89,7 @@ use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\PasswordPolicy;
 use FOG\Webhook\Endpoints;
+use FOG\Webhook\Outbox;
 
 class Route extends FOGBase
 {
@@ -13485,6 +13488,7 @@ class Route extends FOGBase
             // One transaction for every write: a refusal at any step leaves
             // the database as it was (#3392). sendResponse() rolls back a
             // refusal that ends the request inside it.
+            $endedTasks = [];
             self::$DB->retryTransaction(
                 static function () use (
                     $class,
@@ -13492,8 +13496,10 @@ class Route extends FOGBase
                     $classVars,
                     $id,
                     $ifMatch,
-                    &$vars
+                    &$vars,
+                    &$endedTasks
                 ) {
+                    $endedTasks = [];
                     $class = self::_newEntity($class, $id);
                     self::_requireFound($class);
                     if ('' !== $ifMatch) {
@@ -13555,7 +13561,7 @@ class Route extends FOGBase
                     self::_assertPrinterType($class);
                     // Store the data and recreate.
                     // If failed present so.
-                    if ($class->save()) {
+                    if (self::_saveEdited($class, $endedTasks)) {
                         // An object that does not read back answers 404 below, so it
                         // is checked before the COMMIT.
                         self::_requireFound(new $class($id));
@@ -13567,6 +13573,7 @@ class Route extends FOGBase
                     }
                 }
             );
+            self::_finishEndedTasks($endedTasks);
             // The body of an update is the saved object, shaped as a v1 read.
             self::_armV1('single', $classname);
             self::_answerWritten($classname, $id);
@@ -13579,6 +13586,83 @@ class Route extends FOGBase
         } finally {
             ETag::unlock($lock);
         }
+    }
+    /**
+     * Saves the object of an edit. A task the edit moves to Complete,
+     * Canceled or Failed also gets its webhook event, in the transaction of
+     * the save (ADR 0051 section 6, #3409).
+     *
+     * Only the task row is written, as before: its snapin job and its
+     * multicast session are not touched. The cancel route does that.
+     *
+     * @param object $class      The edited object.
+     * @param array  $endedTasks Takes the host id of each task that moved,
+     *                           by task id, for _finishEndedTasks().
+     *
+     * @throws DuplicateKey when a unique value is taken, as save() does
+     *
+     * @return bool Whether the object was saved.
+     */
+    private static function _saveEdited($class, array &$endedTasks)
+    {
+        $wires = [
+            (int)self::getCompleteState() => Outbox::TASK_COMPLETED,
+            (int)self::getCancelledState() => Outbox::TASK_CANCELED,
+            (int)self::getFailedState() => Outbox::TASK_FAILED
+        ];
+        $stateID = $class instanceof Task ? (int)$class->get('stateID') : 0;
+        if (!isset($wires[$stateID])) {
+            return (bool)$class->save();
+        }
+        $moved = false;
+        $save = static function () use ($class) {
+            return (bool)$class->save();
+        };
+        try {
+            $saved = self::$DB->transaction(
+                static function () use ($class, $wires, $stateID, $save, &$moved) {
+                    // The stored state, locked: another process can have
+                    // ended the task since the edit loaded it.
+                    $rows = self::$DB->query(
+                        'SELECT `taskStateID` FROM `tasks`'
+                        . ' WHERE `taskID` = :id FOR UPDATE',
+                        [],
+                        [':id' => (int)$class->get('id')]
+                    )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                    $stored = array_column((array)$rows, 'taskStateID');
+                    if ($stateID === (int)($stored[0] ?? 0)) {
+                        return $save();
+                    }
+                    $moved = true;
+                    return Outbox::transition($class, $wires[$stateID], $save);
+                }
+            );
+        } catch (\PDOException $e) {
+            // The whole edit is gone, and runs again (#3437).
+            if (PDODB::askedToRestart($e)) {
+                throw $e;
+            }
+            // Rolled back, and PDODB logged the statement. In a bulk edit
+            // the caller rolls back the other objects on this false.
+            $saved = false;
+        }
+        if ($saved && $moved) {
+            $endedTasks[(int)$class->get('id')] = (int)$class->get('hostID');
+        }
+        return $saved;
+    }
+    /**
+     * Writes the log row of each task an edit ended, and refreshes the
+     * U-Boot files of their hosts. Call it after the COMMIT.
+     *
+     * @param array $endedTasks The host ids by task id, of _saveEdited().
+     *
+     * @return void
+     */
+    private static function _finishEndedTasks(array $endedTasks)
+    {
+        TaskLog::recordStates(array_keys($endedTasks));
+        UbootTftpSync::removeMany(array_values($endedTasks));
     }
     /**
      * Generates our task element.
@@ -15591,6 +15675,7 @@ class Route extends FOGBase
                 (array)self::getQueuedStates(),
                 (array)self::getProgressState()
             );
+            $done = true;
             switch ($classname) {
                 case 'group':
                     self::_requireFound($class);
@@ -15630,7 +15715,7 @@ class Route extends FOGBase
                             _('No active tasks to cancel for this group')
                         );
                     }
-                    (new TaskManager())->cancel($taskIDs);
+                    $done = (new TaskManager())->cancel($taskIDs);
                     break;
                 case 'host':
                     self::_requireFound($class);
@@ -15650,7 +15735,7 @@ class Route extends FOGBase
                             _('Host has no active task to cancel')
                         );
                     }
-                    $Task->cancel();
+                    $done = $Task->cancel();
                     break;
                 case 'scheduledtask':
                     // Has no stateID at all -- it carries isActive -- so it
@@ -15700,7 +15785,15 @@ class Route extends FOGBase
                             )
                         );
                     }
-                    $class->cancel();
+                    $done = $class->cancel();
+            }
+            // Only false is a failure: the cancel() of a plugin's class can
+            // return nothing.
+            if (false === $done) {
+                throw new \Exception(
+                    _('The cancel did not finish. Try again.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
             }
         } catch (\Exception $e) {
             // A 404 from the scope check answers the class's own not-found
@@ -20329,6 +20422,7 @@ class Route extends FOGBase
         // transaction open; sendResponse() rolls it back through
         // PDODB::rollBackOpen() before it writes the audit row.
         $saveFailed = false;
+        $endedTasks = [];
         try {
             self::$DB->retryTransaction(
                 static function () use (
@@ -20336,8 +20430,10 @@ class Route extends FOGBase
                     $classname,
                     $classVars,
                     $vars,
-                    &$saveFailed
+                    &$saveFailed,
+                    &$endedTasks
                 ) {
+                    $endedTasks = [];
                     foreach ($classes->data as $row) {
                         $c = self::getClass($classname, $row->id);
                         // A row deleted after listem() is not found here, and
@@ -20367,7 +20463,7 @@ class Route extends FOGBase
                         );
                         // Store the data and recreate.
                         // If failed present so.
-                        if (!$c->save()) {
+                        if (!self::_saveEdited($c, $endedTasks)) {
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }
@@ -20375,6 +20471,7 @@ class Route extends FOGBase
                     }
                 }
             );
+            self::_finishEndedTasks($endedTasks);
         } catch (\RuntimeException $e) {
             // Rolled back. Any other failure (DuplicateKey, a PDOException)
             // is rolled back by transaction() and reaches joining() as it

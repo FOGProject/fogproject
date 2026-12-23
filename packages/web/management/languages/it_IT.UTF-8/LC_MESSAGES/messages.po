@@ -18457,6 +18457,10 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr ""
 
+#, fuzzy
+msgid "The cancel did not finish. Try again."
+msgstr "Impossibile leggere il file temporaneo"
+
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
 msgstr ""
