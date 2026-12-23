@@ -24,8 +24,10 @@ use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\Ipxe;
 use FOG\Items\MulticastSession;
+use FOG\Items\Snapin;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageNode;
+use FOG\Items\SyncPath;
 use FOG\Items\TaskType;
 use FOG\Managers\FileHashManager;
 use FOG\Managers\HostManager;
@@ -33,6 +35,7 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\SyncStateManager;
 use FOG\Router\Route;
+use FOG\Service\FileHashCache;
 use FOG\Service\FOGService;
 use FOG\Service\ImageVerify;
 use FOG\Service\MulticastSessionWrites;
@@ -1085,6 +1088,10 @@ class NodeReportOps extends FOGBase
     /**
      * Operation hashForget.
      *
+     * The node may name the item that the file belongs to (#3443). The
+     * replicator needs that for the master of another group of the item. On
+     * such a node only a hash of a file of that item may go.
+     *
      * @param array $op    The operation.
      * @param int[] $nodes N.
      *
@@ -1094,12 +1101,59 @@ class NodeReportOps extends FOGBase
     {
         $node = self::int($op['node'] ?? null, 1);
         $hash = (string)($op['pathHash'] ?? '');
-        if (!self::_only($op, ['op', 'node', 'pathHash']) || null === $node
-            || 1 !== preg_match('/^[0-9a-f]{64}$/', $hash) || !self::_mayTarget($nodes, $node)
+        if (!self::_only($op, ['op', 'node', 'pathHash', 'kind', 'item']) || null === $node
+            || 1 !== preg_match('/^[0-9a-f]{64}$/', $hash)
         ) {
             return self::no();
         }
+        if (!self::_mayTarget($nodes, $node)) {
+            $kind = (string)($op['kind'] ?? '');
+            $item = (int)self::int($op['item'] ?? null, 1);
+            if (!self::_mayTarget($nodes, $node, $kind, $item)
+                || !self::_hashIsOfItem($node, $hash, $kind, $item)
+            ) {
+                return self::no();
+            }
+        }
         return self::_wrote((new FileHashManager())->forget($node, $hash));
+    }
+
+    /**
+     * Is the stored hash one of a file of the item? True when no row is
+     * stored: there is nothing to delete.
+     *
+     * The stored path is <base>/<item path>, or a file below it. The base of
+     * a snapin and a sync item is the real path on that node, which the main
+     * server does not know, so only the item path is compared.
+     *
+     * @param int    $node The storage node of the row.
+     * @param string $hash The sha256 of the path text.
+     * @param string $kind A key of ITEMS.
+     * @param int    $item The item.
+     *
+     * @return bool
+     */
+    private static function _hashIsOfItem(int $node, string $hash, string $kind, int $item): bool
+    {
+        $st = self::$DB->link()->prepare(
+            'SELECT `fhPath` FROM `fileHashes` WHERE `fhNodeID` = ? AND `fhPathHash` = ?'
+        );
+        $st->execute([$node, $hash]);
+        $stored = $st->fetchColumn();
+        $st->closeCursor();
+        if (false === $stored) {
+            return true;
+        }
+        $path = '';
+        if ('image' === $kind) {
+            $path = (new Image($item))->get('path');
+        } elseif ('snapin' === $kind) {
+            $path = (new Snapin($item))->get('file');
+        } elseif ('syncpath' === $kind) {
+            $path = (new SyncPath($item))->get('path');
+        }
+        $path = trim(FileHashCache::normalizePath((string)$path), '/');
+        return '' !== $path && false !== strpos($stored . '/', '/' . $path . '/');
     }
 
     /**

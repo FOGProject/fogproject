@@ -2076,7 +2076,7 @@ abstract class FOGService extends FOGBase
                     }
                     self::$FOGFTP->delete($remotefilename);
                     // The cached hash described the file just deleted.
-                    FileHashCache::forget($StorageNode->id, $remoteKey);
+                    FileHashCache::forget($StorageNode->id, $remoteKey, strtolower($objType), (int)$Obj->get('id'));
                     // The target is not in sync this cycle (#2961): an extra
                     // file was there. There is nothing local to compare, so
                     // the compare below must not run on the missing file: it
@@ -2312,7 +2312,7 @@ abstract class FOGService extends FOGBase
                 // keep describing it (a same size and mtime would pass the
                 // freshness test), so the next compare would use a stale
                 // hash and delete the new copy again.
-                FileHashCache::forget($StorageNode->id, $remoteKey);
+                FileHashCache::forget($StorageNode->id, $remoteKey, strtolower($objType), (int)$Obj->get('id'));
                 unset($filename);
             }
             $unconfirmedText = $keepReason;

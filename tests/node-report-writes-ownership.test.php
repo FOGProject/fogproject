@@ -271,6 +271,33 @@ $r = wrOne('B', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h]);
 $t->check('hashForget of a node of another key is refused', false === $r['ok'] && 1 === $fh(1));
 $r = wrOne('A', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h]);
 $t->check('hashForget of the own node works', true === $r['ok'] && 0 === $fh(1));
+// The master of another group of the item: node 2 for image 12, sync path 7 and
+// snapin 8. The stored path must be one of the item (#3443).
+$pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (8, 'eight', 'eight.zip')");
+$pathOf = [
+    'image' => [12, '/images/' . wrVal($pdo, 'SELECT `imagePath` FROM `images` WHERE `imageID` = 12') . '/d1.img'],
+    'syncpath' => [7, '/mnt/store/seven/sub/file'],
+    'snapin' => [8, '/opt/fog/snapins/eight.zip'],
+];
+foreach ($pathOf as $kind => list($item, $path)) {
+    $forget = static function (string $who, string $path, array $of = [], int $node = 2) {
+        return wrOne($who, ['op' => 'hashForget', 'node' => $node, 'pathHash' => hash('sha256', $path)] + $of)['ok'];
+    };
+    $of = ['kind' => $kind, 'item' => $item];
+    foreach ([$path, '/images/other/d1.img', $path . 'x/y'] as $p) {
+        wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $p)]]);
+    }
+    $t->check("hashForget of a $kind with no item is refused", false === $forget('A', $path) && 3 === $fh(2));
+    $t->check("hashForget of a file that is not of the $kind is refused", false === $forget('A', '/images/other/d1.img', $of) && 3 === $fh(2));
+    $t->check("hashForget of a longer name than the $kind file is refused", 'snapin' !== $kind || (false === $forget('A', $path . 'x/y', $of) && 3 === $fh(2)));
+    $t->check("hashForget of a $kind by a key that masters no group is refused", false === $forget('C', $path, $of) && 3 === $fh(2));
+    $t->check("hashForget of a $kind on a plain member of the other group is refused", false === $forget('A', $path, $of, 4));
+    $t->check("hashForget of a $kind of the other group works", true === $forget('A', $path, $of) && 2 === $fh(2));
+    $t->check("and again, with no row, is no refusal", true === $forget('A', $path, $of) && 2 === $fh(2));
+    $pdo->exec('DELETE FROM `fileHashes`');
+}
+$r = wrOne('A', ['op' => 'hashForget', 'node' => 2, 'pathHash' => $h, 'kind' => 'image', 'item' => 11]);
+$t->check('hashForget is refused when no group of the key holds the image', false === $r['ok']);
 
 // ---- syncState -------------------------------------------------------------
 $ss = static function (int $item, int $node) use ($pdo) {
