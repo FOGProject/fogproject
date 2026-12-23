@@ -17,6 +17,7 @@ use FOG\Agent\DirectoryFacts;
 use FOG\Agent\PrinterFacts;
 use FOG\Agent\Snapins;
 use FOG\Agent\SoftwareSet;
+use FOG\Agent\Token;
 use FOG\Agent\Update;
 use FOG\Agent\UserSessions;
 use FOG\Agent\WakeRelay;
@@ -38,6 +39,7 @@ use FOG\Items\Software;
 use FOG\Items\TaskLog;
 use FOG\Items\UserTracking;
 use FOG\Items\WebhookDelivery;
+use FOG\Items\WebhookEndpoint;
 use FOG\Net\Ping;
 use FOG\Pages\HostManagement;
 use FOG\Util\FirmwareApproval;
@@ -86,6 +88,8 @@ final class V2Entity extends FOGBase
             'nextNumber' => self::CREATE_ONLY,
         ],
         'setting' => ['name' => self::CREATE_ONLY],
+        // Plugin::getPlugins() writes it from the plugin's own files.
+        'plugin' => ['icon' => self::READ_ONLY],
         // The list of the parent writes these links (V2Routes::LINKED_BY_LIST).
         'macaddressassociation' => ['hostID' => self::READ_ONLY, 'mac' => self::READ_ONLY, 'primary' => self::READ_ONLY],
         'snapinassociation' => ['hostID' => self::READ_ONLY, 'snapinID' => self::READ_ONLY],
@@ -280,10 +284,7 @@ final class V2Entity extends FOGBase
         $parents = self::_parents($table);
         $shown = V2Service::SHOWN[$class] ?? null;
         $computed = V2Service::computed($class);
-        $needed = array_merge(
-            (array)($vars['databaseFieldsRequired'] ?? []),
-            V2Service::REQUIRED[$class] ?? []
-        );
+        $needed = V2Service::REQUIRED[$class] ?? (array)($vars['databaseFieldsRequired'] ?? []);
         $fields = [];
         foreach ((array)$vars['databaseFields'] as $key => $column) {
             if ((null !== $shown && !isset($shown[$key])) || in_array($key, self::HIDDEN[$class] ?? [], true)) {
@@ -327,6 +328,13 @@ final class V2Entity extends FOGBase
                 'required' => self::READ_ONLY !== $mode
                     && (in_array($key, $needed, true)
                     || (isset($parents[$column]) && !V1Shape::nullable($definition))),
+            ];
+        }
+        // A computed value with no column of its own.
+        foreach (array_diff_key($computed, (array)$vars['databaseFields']) as $key => $schema) {
+            $fields[self::_name($class, $key)] = [
+                'key' => $key, 'definition' => '', 'mode' => self::READ_ONLY, 'schema' => $schema, 'computed' => true,
+                'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
             ];
         }
 
@@ -696,6 +704,8 @@ final class V2Entity extends FOGBase
     private static function _sets($class)
     {
         switch ($class) {
+            case 'agentenrolltoken':
+                return ['state' => Token::STATES];
             case 'agentwake':
                 return [
                     'status' => array_merge(
@@ -784,7 +794,10 @@ final class V2Entity extends FOGBase
                 return ['state' => WebhookDelivery::STATES];
             case 'webhookendpoint':
                 // What an endpoint may ask for. An event may be any wire name.
-                return ['events' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::WIRE_PREFIX])];
+                return [
+                    'events' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::WIRE_PREFIX]),
+                    'apiVersion' => WebhookEndpoint::API_VERSIONS,
+                ];
             case 'webhookevent':
                 return ['wireName' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::TEST_WIRE])];
         }
@@ -1085,6 +1098,33 @@ final class V2Entity extends FOGBase
     public static function fieldError($field, $code, $message)
     {
         return ['field' => $field, 'code' => $code, 'message' => $message];
+    }
+    /**
+     * The errors[] entry for a body field that is unknown or has a wrong type.
+     *
+     * For a body that no table of fields describes.
+     *
+     * @param string $name  The name in the body.
+     * @param mixed  $value The value.
+     * @param array  $types The JSON types it takes. None is an unknown field.
+     *
+     * @return array|null The entry, or null when there is nothing wrong.
+     */
+    public static function typeError($name, $value, array $types)
+    {
+        if (!count($types)) {
+            return self::fieldError((string)$name, 'validation.unknown_field', _('There is no such field.'));
+        }
+        // gettype() has the JSON names of the types these bodies use.
+        if (in_array(gettype($value), $types, true)) {
+            return null;
+        }
+
+        return self::fieldError(
+            $name,
+            'validation.invalid',
+            sprintf(_('This field takes one of these types: %s.'), implode(', ', $types))
+        );
     }
     /**
      * The errors[] entry for an id that names no object.

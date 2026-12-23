@@ -80,7 +80,16 @@ class ApiRouteSlowPdo extends \PDO
                 $raced = true;
                 if ('1' === (string)getenv('SNAP_RACE_OWN_CONN')) {
                     $rival = new \PDO(...$this->_connArgs);
-                    $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                    $rival->exec('SET SESSION innodb_lock_wait_timeout = 2');
+                    try {
+                        $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                    } catch (\PDOException $e) {
+                        // The request holds the row in a transaction, so the
+                        // rival cannot write between: it comes after.
+                        if (1205 !== (int)($e->errorInfo[1] ?? 0)) {
+                            throw $e;
+                        }
+                    }
                 } else {
                     $this->exec((string)getenv('SNAP_RACE_SQL'));
                 }

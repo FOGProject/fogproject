@@ -66,6 +66,38 @@ The rules below apply to them.
 - **Prefix.** An endpoint may name the nine events one by one. `task.*` is
   still the one prefix entry the API accepts.
 
+Amended 2026-12-22 (#3387): a webhook has a body version. `/api/v2` names a
+field another way than v1, and a webhook body had the v1 names for everyone. So
+a client of v2 read `hostId` in an answer and `hostID` in an event.
+
+- **One version for each webhook.** `webhookEndpoints.wepApiVersion` is `v1` or
+  `v2`. Every webhook that existed is `v1`, because a receiver in use must not
+  see its body change. Stripe has the same model.
+- **A new webhook has the version of the API that makes it.** `POST
+  /api/v2/webhooks` makes a `v2` one, and takes `apiVersion` for another. The
+  web page and the v1 and unversioned routes make a `v1` one.
+- **The v1 body does not change.** It is the text in `wevPayload`, byte for
+  byte.
+- **The v2 body** is `id`, `type`, `apiVersion` (`"v2"`), `occurredAt` and
+  `data`. A task event has `taskId`, `hostId`, `typeId` and `stateId`. An entity
+  event has `hostId`, `imageId` or `snapinId`. `webhook.test` has `webhookId`.
+  `fields` holds the v2 names of the properties, sorted. A property that v2 does
+  not have is left out. The list can then be empty, and the event is still sent.
+- **The names have one source.** `FOG\Webhook\EventBody` makes the v2 body with
+  `V2Name` and `V2Entity`, as v2 itself does. A test fails when an event has a
+  key with no v2 name.
+- **The stored event stays v1.** The sender makes the body at each attempt. So
+  one event is one row for every webhook, a change of version applies from
+  the next pass of the sender, and the owner and site checks read what they read before. The
+  event id, the headers, the signature and the retries do not change. The
+  signature is of the bytes sent.
+- **Where it is set.** The web page, `POST /api/v2/webhooks`, and `PUT` and
+  `PATCH /api/v2/webhooks/{id}`. The v1 and unversioned routes do not show it,
+  refuse it as any unknown field, and do not change it.
+
+Rejected: a v2 body for every webhook, because it breaks the receivers in use;
+and both sets of names in one body, because the old names could then never go.
+
 ## Context
 
 The REST API has no push channel. An integrator learns that a task ended by
@@ -257,9 +289,9 @@ found in the build):
 
 | Wire name | Where the state changes |
 |---|---|
-| `task.completed` | `TaskQueue::checkout()`, the one save that moves a task to Complete. `HOST_TASKING_COMPLETE`, `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` all follow it |
-| `task.failed` | `TaskError::_markFailed()`, imaging and non-imaging alike. `TaskManager::reapUnrunnable()` (a task that can never run) and `TaskManager::reapSilentHostless()` (a hostless task that never reported, moved to No Report, with that state id in the payload) |
-| `task.canceled` | `Task::cancel()`, and `TaskManager::cancel()`, the bulk path the UI and `Route::cancel()` use |
+| `task.completed` | `TaskQueue::checkout()`, the one save that moves a task to Complete. `HOST_TASKING_COMPLETE`, `HOST_IMAGE_COMPLETE` and `HOST_IMAGEUP_COMPLETE` all follow it. (Amended 2026-12-22, #3409) Not the one save: `TaskManager::completeTaskRows()` moves a task that ends without a checkout (a snapin job that ends, a multicast session that the server completes, a Wake Up task). A REST edit that sets `stateID` fires all three names, in `Route::_saveEdited()` |
+| `task.failed` | `TaskError::_markFailed()`, imaging and non-imaging alike. `TaskManager::reapUnrunnable()` (a task that can never run) and `TaskManager::reapSilentHostless()` (a hostless task that never reported, moved to No Report, with that state id in the payload). (Amended 2026-12-22, #3409) A REST edit that sets `stateID` to Failed, in `Route::_saveEdited()` |
+| `task.canceled` | `Task::cancel()`, and `TaskManager::cancel()`, the bulk path the UI and `Route::cancel()` use. (Amended 2026-12-22, #3409) A REST edit that sets `stateID` to Canceled, in `Route::_saveEdited()` |
 
 The row the original table cited at `TaskQueue.php:1371` (`HOST_IMAGE_FAIL`
 in the checkout) is not a fire point: that catch path logs and does not save
@@ -453,6 +485,13 @@ Each item has a provisional call. A later ADR or the 2.0 design may change it.
 - **Does `task.completed` fire once per snapin or once per job?** Provisional:
   `snapin.completed` fires once per snapin task, and `task.completed` does not
   fire for a snapin job. This matches the two existing internal names.
+  **Amended 2026-12-22 (#3409):** `task.completed` fires once for the task that
+  carries a snapin job (All Snapins, Single Snapin), when its last snapin ends.
+  It does not fire for each snapin, or for a job that a deploy task carries.
+  The completions outside `TaskQueue::checkout()` go through
+  `TaskManager::completeTaskRows()`: a snapin job that ends, a multicast session
+  that the server completes, and a Wake Up task. `snapin.completed` is still not
+  sent in 1.x.
 - **Does a plugin plan to ship the 1.x webhook?** Provisional: not in this
   workstream. If a plugin author asks, the four fire points are enough to
   build it.

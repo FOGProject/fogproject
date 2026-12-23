@@ -43,6 +43,8 @@ final class ReadScope
      * while serving the request -- a group's member check, the bundle lock's
      * grantor count -- must still see every row, or the check that counts
      * rows outside the caller's sites would never find one.
+     * Route::_assertTargetVisible() applies the same boundary to the row that
+     * a write names, and a bulk update reads its rows with it.
      *
      * @var string|null
      */

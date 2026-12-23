@@ -252,6 +252,10 @@ final class RouteWebhooks extends FOGBase
         } catch (WebhookProblem $e) {
             self::_sendProblem($scope, $e);
             return;
+        } catch (RouteProblem $e) {
+            // Another request has the lock: 503 server.busy.
+            RouteResponse::sendProblem($scope, $e);
+            return;
         }
         self::_printOne(
             $scope,

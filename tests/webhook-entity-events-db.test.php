@@ -552,4 +552,19 @@ $new = array_slice($rows(), $before);
 $taskRows = (int)$pdo->query("SELECT COUNT(*) FROM `webhookEvents` WHERE `wevWireName` = 'task.failed' AND `wevTaskID` = 7")->fetchColumn();
 $t->check('a task event still writes its task id, once per task and wire name', 1 === $taskRows);
 
+// Every event the cases above wrote has a v2 body with each of its keys, and
+// a name for each property that changed.
+FogTestHarness::boot('webhook-entity-events-db');
+FogTestHarness::fakeDb();
+$lost = $seen = [];
+foreach ($pdo->query('SELECT `wevWireName`, `wevPayload` FROM `webhookEvents`')->fetchAll(\PDO::FETCH_NUM) as list($wire, $text)) {
+    $v1 = json_decode($text, true)['data'];
+    $v2 = json_decode(\FOG\Webhook\EventBody::of($text, 'v2'), true)['data'];
+    $seen[$wire] = true;
+    if (count($v1) !== count($v2) || count($v1['fields'] ?? []) !== count($v2['fields'] ?? [])) {
+        $lost[] = $wire . ' ' . json_encode($v1);
+    }
+}
+$t->check('no key of a written event is lost in v2: ' . implode(' ', $lost), [] === $lost && count($seen) > 5);
+
 $t->finish();

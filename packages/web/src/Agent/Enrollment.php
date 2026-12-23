@@ -645,8 +645,7 @@ class Enrollment extends FOGBase
         if ($hours < 1 || !self::validDate($deployed)) {
             return false;
         }
-        $when = strtotime($deployed);
-        return $when !== false && (time() - $when) <= $hours * 3600;
+        return time() - self::niceDate($deployed)->getTimestamp() <= $hours * 3600;
     }
 
     /**
@@ -668,7 +667,7 @@ class Enrollment extends FOGBase
             return false;
         }
         $expires = (string)$Token->get('expires');
-        if (self::validDate($expires) && strtotime($expires) < time()) {
+        if (self::validDate($expires) && self::niceDate($expires) < self::niceDate()) {
             return false;
         }
         $uses = (int)$Token->get('uses');

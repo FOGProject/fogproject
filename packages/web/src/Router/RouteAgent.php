@@ -19,6 +19,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
+use FOG\Net\FirmwareCache;
 use FOG\Net\ReportToken;
 use FOG\TaskHandling\FosProgress;
 use FOG\Util\UpdateInformation;
@@ -486,7 +487,7 @@ final class RouteAgent extends FOGBase
      *
      * @return array of [id => int, name => string]
      */
-    private static function _enrollmentConflictHosts(array $row, $identity)
+    public static function _enrollmentConflictHosts(array $row, $identity)
     {
         if (\FOG\Agent\Enrollment::REASON_CONFLICT !== (string)($row['reason'] ?? '')) {
             return [];
@@ -684,6 +685,43 @@ final class RouteAgent extends FOGBase
             throw RouteProblem::coded(500, 'settings.export_failed', _('Could not export the shared settings.'));
         }
         return $body;
+    }
+    /**
+     * Read-only firmware export for a server paired with HTTPS and a Bearer.
+     *
+     * @throws RouteProblem 404, 401 or 403.
+     *
+     * @return string|resource The manifest as a JSON string, or the open
+     *                         export file for the handler to send.
+     */
+    public static function peerFirmwareCache()
+    {
+        RouteImages::_requireImageTransfer('peerfirmwarecache');
+        if (!HttpsOnly::requestIsHttps($_SERVER, (string)self::getSetting('FOG_API_TRUSTED_PROXIES'))) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_FORBIDDEN,
+                'auth.tls_required',
+                _('Firmware cache transfer requires HTTPS.')
+            );
+        }
+        $cache = new FirmwareCache(FirmwareCache::storeDir());
+        $file = filter_input(INPUT_GET, 'file');
+        if ($file === null) {
+            $manifest = $cache->manifest();
+            $body = $manifest === null ? false : json_encode($manifest);
+            if ($body !== false && strlen($body) <= FirmwareCache::MANIFEST_MAX) {
+                return $body;
+            }
+        } elseif (is_string($file)) {
+            $handle = $cache->openExport($file);
+            if ($handle !== null) {
+                if (fstat($handle) !== false) {
+                    return $handle;
+                }
+                fclose($handle);
+            }
+        }
+        throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound('imagetransfer'));
     }
     /**
      * Read-only approval evidence for an explicitly paired scoped Bearer.

@@ -72,6 +72,17 @@ overwrites a new capture with old files.
   missing sizes and two missing hashes as equal. Any doubt keeps the branch as
   the source. The next cycle, the primary master is the source and fans out as
   before.
+- **D6a. A branch master that is a storage node.** A storage node writes nothing
+  to the database (ADR 0062), and no node key gets the right to move the source.
+  The main server decides, in `ImageSource::handBackVerified()`, before the push
+  of each of its replicator cycles. It reads the verification rows. A generation
+  has one manifest, and nothing replaces it. Two copies that are Verified at the
+  same generation match the same manifest, so they are equal. The conditional
+  UPDATE has the conditions of D6 and these: the generation is not 0, the target
+  is still the primary group, and every enabled master of the branch group and
+  of the primary group is Verified at the current generation, after the copy
+  landed, with no check due. The rejected option was a node report that asks for
+  the hand-back: a node could then move the source with its own word.
 - **D7. One capture per image.** `Host::createImagePackage()` and the group
   capture arm refuse a second capture task for an image, with the host that
   holds the first. A capture of one image by two hosts would write two uploads
@@ -117,9 +128,15 @@ overwrites a new capture with old files.
   - **The two actions.** On the image's Storage Groups tab, only while stuck,
     behind a confirmation each, both gated by `image.edit` and audited.
     Confirm branch copy turns the 2 into 1: the primary group's copy is
-    replaced by it, then the branch hands back. Use primary copy clears the
+    replaced by it, then the branch hands back. The confirmed copy gets a new
+    generation, because the stuck one may have the generation of the old files.
+    Use primary copy clears the
     flag: the branch copy is replaced by the primary copy. Each is one
     conditional UPDATE that changes nothing if the landing stopped being stuck.
 - **The hand-back needs a confirmed hash.** A file the replicator cannot hash
   (too large for the whole-file compare) keeps the branch as the source until
   an admin acts.
+- **A storage node branch needs Image Verify.** With FOGImageVerify off, or not
+  running on one of the two masters, nothing confirms the copies. The branch
+  stays the source and the other groups do not get the image. The replicator log
+  of the branch says what the primary group waits for.

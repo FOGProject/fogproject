@@ -277,7 +277,8 @@ class Authorization extends FOGBase
             'gethostdevicelist' => 'host.view',
             'approve' => 'firmware.approve',
             'exclude' => 'firmware.approve',
-            'clear' => 'firmware.approve'
+            'clear' => 'firmware.approve',
+            'fetchapproved' => 'firmware.approve'
         ],
         // The Remote FOG Servers page (ADR 0055, slice 3b). Every sub is
         // listed, so the sub map and not the naming convention decides. Edit
@@ -303,6 +304,7 @@ class Authorization extends FOGBase
             'settoken' => 'remoteserver.edit',
             'editserver' => 'remoteserver.edit',
             'pullnow' => 'remoteserver.edit',
+            'pullfirmware' => 'remoteserver.edit',
             'setauto' => 'remoteserver.edit',
             'accept' => 'remoteserver.edit',
             'unlink' => 'remoteserver.edit',
@@ -766,6 +768,7 @@ class Authorization extends FOGBase
         'imagetransferlist' => 'imagetransfer.pull',
         'imagetransfergrant' => 'imagetransfer.pull',
         'peerversioninformation' => 'imagetransfer.pull',
+        'peerfirmwarecache' => 'imagetransfer.pull',
         'peersharedsettings' => 'imagetransfer.pull',
         'agentpeerapproval' => 'agentpeer.read',
         // Image integrity (#2429). Reading the per-node results is reading

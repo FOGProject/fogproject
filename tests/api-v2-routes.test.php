@@ -51,20 +51,22 @@ const V2R_DECISIONS = [
         'webhookdeliveries', 'webhookredeliver',
         'imageintegrity', 'imageverify', 'imagegenerations', 'imagerestore',
         'imagegenerationdelete', 'imagegenerationupdate',
-        'uploadSnapinFiles', 'pluginInstall',
+        'uploadSnapinFiles', 'pluginInstall', 'webhookcreate', 'webhookrotate',
+        'imagepin', 'bootpinrevoke', 'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
+        'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',
     ],
     'rule' => [
+        // POST /boot-pins, with the permission of imagepin.
+        'multicastsessionpin',
         'status', 'openapiSwaggerAlias', 'count', 'names', 'ids', 'search', 'active',
         'pendingmacs', 'snapinCreateWithFile', 'join', 'joinupdate',
     ],
     'v1' => [
-        'export', 'metrics', 'openapiForUi', 'oauthtoken', 'webhookcreate', 'webhookrotate',
+        'export', 'metrics', 'openapiForUi', 'oauthtoken',
         'agentenroll', 'agentfeatures', 'agentidentitycheck', 'agentrejoinstart', 'agentpoll',
         'agentrenew', 'agentresult', 'agentpayload', 'fostaskprogress',
-        'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',
-        'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
-        'multicastsessionpin', 'imagepin', 'bootpinrevoke',
         'imagetransferlist', 'imagetransfergrant', 'peerversioninformation', 'peersharedsettings', 'agentpeerapproval',
+        'peerfirmwarecache',
         'networkleaseimport', 'userprefs', 'userpref', 'savedfilters', 'savedfilter',
         'savedfiltertargets', 'unisearch', 'kernelUpdate', 'initrdUpdate', 'bandwidth',
         'logfiles', 'classexport', 'classimport',
@@ -135,7 +137,13 @@ foreach ($services as $class => $service) {
     $t->check("$class shows fields of its model", $shown && !array_diff($shown, $keys));
     $secret = array_intersect($shown, \FOG\Router\RouteFieldPolicy::unfilterableFields($class));
     $t->check("$class shows no secret: " . implode(',', $secret), !$secret);
-    $t->check("$class has a list and a read", isset($service['routes']['list'], $service['routes']['get']));
+    // v1 has no read of a PIN, and reads a token and an enrollment in its
+    // list only.
+    $reads = array_values(array_intersect(['list', 'get'], array_keys($service['routes'])));
+    $t->check(
+        "$class has a list and a read",
+        (['bootpin' => [], 'agentenrolltoken' => ['list'], 'agentenrollment' => ['list']][$class] ?? ['list', 'get']) === $reads
+    );
     foreach ($service['routes'] as $op => $name) {
         $t->check("$class.$op names a route with a permission", isset($apiRoutes[$name]));
     }
@@ -148,6 +156,26 @@ foreach ($services as $class => $service) {
     }
 }
 $t->check('no service without its fields', array_keys($services) === array_keys($allowed));
+// A secret answer is never kept for a retry, on v1 and here.
+$both = $constant(\FOG\Auth\Authorization::class, 'API_ROUTE_PERMISSIONS');
+$t->check('the multicast PIN has the permission of the image one', $both['multicastsessionpin'] === $both['imagepin']);
+$unkeyed = $constant(Route::class, 'IDEMPOTENT_POST_EXCLUDED');
+$secretRoutes = [];
+foreach (V2Routes::all() as $route) {
+    if ('POST' === $route['method']) {
+        $t->check(
+            "$route[path] takes an Idempotency-Key where v1 does",
+            $route['secret'] === (0 === strpos((string)($unkeyed[$route['route']] ?? ''), 'answers '))
+        );
+    }
+    if ($route['secret']) {
+        $secretRoutes[] = "$route[method] $route[path]";
+    }
+}
+$t->check(
+    'the operations that answer a secret: ' . implode(', ', $secretRoutes),
+    ['POST /webhooks', 'POST /webhooks/{id}/actions/rotate-secret', 'POST /boot-pins', 'POST /agent-tokens'] === $secretRoutes
+);
 
 // ---- one writer for each relation.
 $t->check('a join row of two ids has no route', !array_intersect($routed, $listOnly) && !array_diff($listOnly, $valid));
@@ -235,7 +263,7 @@ $lines = [];
 foreach (array_merge($routed, array_keys(V2Routes::SERVICES)) as $class) {
     $vars = \FOG\Base\FOGCore::getClass($class, '', true);
     $names = [];
-    $keys = array_keys(V2Service::SHOWN[$class] ?? (array)$vars['databaseFields']);
+    $keys = array_keys((V2Service::SHOWN[$class] ?? (array)$vars['databaseFields']) + V2Service::computed($class));
     $hidden = $constant(V2Entity::class, 'HIDDEN')[$class] ?? [];
     $t->check("$class hides fields of its model", !array_diff($hidden, $keys));
     foreach (array_diff($keys, $hidden) as $key) {
@@ -256,6 +284,7 @@ $t->check(
     'the names are the pinned ones: ' . implode('; ', array_slice(array_merge(array_diff($lines, $pinned), array_diff($pinned, $lines)), 0, 6)),
     $lines === $pinned
 );
+$t->check('the archived task binding is internal', !isset(V2Entity::fields('task')['archiveGeneration']));
 
 // ---- the readers of the v1 flag.
 $readers = [];

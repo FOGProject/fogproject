@@ -219,10 +219,6 @@ msgstr ""
 msgid "%1$s on %2$s: %3$s"
 msgstr "打印机已经存在"
 
-#, php-format
-msgid "%1$s signed you in as %2$s. A FOG account with that name exists. Enter the FOG password of that account to link the two. FOG asks for it only once."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "%1$s via %2$s"
 msgstr "打印机已经存在"
@@ -268,6 +264,10 @@ msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
+msgstr ""
+
+#, php-format
 msgid "%1$s: repair stopped after %2$d attempts"
 msgstr ""
 
@@ -276,7 +276,23 @@ msgid "%1$s: the capture into group %2$s never confirmed landing (since %3$s). %
 msgstr ""
 
 #, php-format
+msgid "%1$s: the copy on %2$s is verified and the copy on %3$s is not; nothing is sent to %2$s until Image Verify has checked the copy on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the copy on %2$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the files on %2$s stay as they are"
+msgstr ""
+
+#, php-format
 msgid "%1$s: the newest copy goes to the primary group first; not copying to %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters"
 msgstr ""
 
 #, php-format
@@ -542,8 +558,8 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
-msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
-msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins, boot PINs and open requests to link a sign-in ID are not restored."
+msgid "%d sign-in credential was not kept: API tokens, OAuth clients, remember-me logins and boot PINs are not restored."
+msgid_plural "%d sign-in credentials were not kept: API tokens, OAuth clients, remember-me logins and boot PINs are not restored."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -753,10 +769,6 @@ msgid "%s is not one of: %s"
 msgstr "打印机已经存在"
 
 #, php-format
-msgid "%s is not text, so like does not apply."
-msgstr ""
-
-#, php-format
 msgid "%s is not writable by the web server. Run \"bin/fog-plugin-uploads.sh enable\" as root."
 msgstr ""
 
@@ -817,12 +829,24 @@ msgid "%s still has items in it. Move them or delete them first."
 msgstr ""
 
 #, php-format
-msgid "%s takes a date, or a date and time with a zone, as the answer shows it."
+msgid "%s takes a date and time with a zone, for example 2026-12-12T14:03:00Z."
+msgstr ""
+
+#, php-format
+msgid "%s takes a day as YYYY-MM-DD."
 msgstr ""
 
 #, fuzzy, php-format
 msgid "%s takes a whole number."
 msgstr "事件必须是字符串"
+
+#, fuzzy, php-format
+msgid "%s takes one of these values: %s."
+msgstr "未能保存"
+
+#, fuzzy, php-format
+msgid "%s takes these filter operators: %s."
+msgstr "没有文件被上传"
 
 #, fuzzy, php-format
 msgid "%s takes true or false."
@@ -1966,6 +1990,10 @@ msgstr ""
 msgid "API v1 requires HTTPS on this server. Open API Documentation over HTTPS to use API v1."
 msgstr ""
 
+#, fuzzy
+msgid "API v2 (preview)"
+msgstr "回顾。"
+
 msgid "API?"
 msgstr ""
 
@@ -2588,10 +2616,6 @@ msgstr ""
 msgid "All"
 msgstr "所有"
 
-#, fuzzy, php-format
-msgid "All %s"
-msgstr "所有主机"
-
 msgid "All Boot Menu Items"
 msgstr ""
 
@@ -2655,6 +2679,9 @@ msgid "All ports must be numeric, greater than 0, and less than 65536"
 msgstr "带宽应该是数字和大于0"
 
 msgid "All rights reserved."
+msgstr ""
+
+msgid "All selected hosts must be registered and still share the selected image"
 msgstr ""
 
 #, fuzzy
@@ -2849,6 +2876,9 @@ msgid "An alias is another spelling of the name that the inventory can report. A
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
 msgid "An assigned group reaches hosts outside your sites."
@@ -3161,10 +3191,6 @@ msgid "Approve Pending Hosts"
 msgstr "待主机"
 
 #, fuzzy
-msgid "Approve Sign-in Link"
-msgstr "待主机"
-
-#, fuzzy
 msgid "Approve all matching"
 msgstr "主机批准"
 
@@ -3393,9 +3419,33 @@ msgstr "没有文件被上传"
 msgid "Archived deployment source %d"
 msgstr "图片更新"
 
+#, fuzzy
+msgid "Archived deployment source has no client slots"
+msgstr "图片更新"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable"
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable for this task"
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable on this node"
+msgstr "有此服务器上没有组。"
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archived generation %d"
+msgstr "没有文件被上传"
+
+#, fuzzy, php-format
+msgid "Archived generation %d (settings not recorded)"
+msgstr "任务类型无效"
 
 msgid "Area"
 msgstr ""
@@ -4995,16 +5045,16 @@ msgid "Confirm you would like to delete this %s"
 msgstr "错误：无法下载内核"
 
 #, fuzzy
+msgid "Confirm you would like to delete this identity provider."
+msgstr "错误：无法下载内核"
+
+#, fuzzy
 msgid "Confirm you would like to download a new initrd"
 msgstr "错误：无法下载内核"
 
 #, fuzzy
 msgid "Confirm you would like to download a new kernel"
 msgstr "错误：无法下载内核"
-
-#, fuzzy
-msgid "Confirm your FOG account"
-msgstr "发生未知上传错误。返回代码："
 
 #, fuzzy
 msgid "Confirmed"
@@ -5122,6 +5172,9 @@ msgstr "无法创建管理单元工作"
 
 #, php-format
 msgid "Could not check whether another snapin names the file %1$s on this node: %2$s. The file is not replaced."
+msgstr ""
+
+msgid "Could not contact the FOG server to retry the deployment."
 msgstr ""
 
 msgid "Could not copy. Select and copy the value manually."
@@ -5481,6 +5534,10 @@ msgid "Create New Provider Group"
 msgstr "新建%s"
 
 #, fuzzy
+msgid "Create New Pushbullet Account"
+msgstr "Pushbullet账户"
+
+#, fuzzy
 msgid "Create New Registration Profile"
 msgstr "新建%s"
 
@@ -5493,6 +5550,10 @@ msgstr "新建%s"
 
 msgid "Create New Site"
 msgstr "新建分钟"
+
+#, fuzzy
+msgid "Create New Slack Account"
+msgstr "斯莱克账户"
 
 msgid "Create New Snapin"
 msgstr "新建管理单元"
@@ -5535,6 +5596,10 @@ msgstr "新建%s"
 
 #, fuzzy
 msgid "Create New Windows Key"
+msgstr "新建%s"
+
+#, fuzzy
+msgid "Create New ntfy Account"
 msgstr "新建%s"
 
 #, fuzzy
@@ -5694,6 +5759,10 @@ msgid "Currency"
 msgstr "当前记录"
 
 #, fuzzy
+msgid "Current"
+msgstr "当前记录"
+
+#, fuzzy
 msgid "Current Local Generation"
 msgstr "主机注册"
 
@@ -5837,6 +5906,10 @@ msgstr "仪表板"
 #, fuzzy
 msgid "Data"
 msgstr "没有数据"
+
+#, fuzzy
+msgid "Data format"
+msgstr "文件系统信息"
 
 #, fuzzy
 msgid "Database Backup & Restore"
@@ -6298,6 +6371,18 @@ msgid "Directory Groups: group hosts by Active Directory OU, across one or more 
 msgstr ""
 
 #, fuzzy
+msgid "Directory Link"
+msgstr "活动目录"
+
+#, fuzzy
+msgid "Directory Link Fail"
+msgstr "活动目录"
+
+#, fuzzy
+msgid "Directory Links"
+msgstr "活动目录"
+
+#, fuzzy
 msgid "Directory Membership"
 msgstr "籍"
 
@@ -6380,9 +6465,6 @@ msgid "Disk issues"
 msgstr ""
 
 msgid "Disks with an issue"
-msgstr ""
-
-msgid "Dismiss"
 msgstr ""
 
 #, fuzzy
@@ -6837,6 +6919,10 @@ msgstr ""
 msgid "Error"
 msgstr "错误"
 
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "错误"
+
 msgid "Error Code"
 msgstr "错误代码"
 
@@ -7000,6 +7086,9 @@ msgstr "出口Snapins"
 msgid "Exit code"
 msgstr "返回代码"
 
+msgid "Exit iPXE"
+msgstr ""
+
 msgid "Expand - walk the chain (any directory)"
 msgstr ""
 
@@ -7071,6 +7160,10 @@ msgstr "主机出口"
 #, fuzzy
 msgid "Export Image"
 msgstr "导出图像"
+
+#, fuzzy
+msgid "Export Items"
+msgstr "出口"
 
 #, fuzzy
 msgid "Export LDAP"
@@ -7166,6 +7259,10 @@ msgstr "设置"
 #, fuzzy
 msgid "Export the database"
 msgstr "日期"
+
+#, fuzzy
+msgid "External ID"
+msgstr "错误"
 
 msgid "External root CA"
 msgstr ""
@@ -7274,12 +7371,11 @@ msgid "FOG Version Information"
 msgstr "FOG版本信息"
 
 #, fuzzy
-msgid "FOG account"
-msgstr "所有访问控制"
-
-#, fuzzy
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "有此服务器上没有snapins。"
+
+msgid "FOG cannot store this subject."
+msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
 msgstr ""
@@ -7341,10 +7437,6 @@ msgstr ""
 
 msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
-
-#, fuzzy
-msgid "FOG password"
-msgstr "管理密码"
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
@@ -7714,6 +7806,9 @@ msgstr "无法添加/更新管理单元文件"
 msgid "Family"
 msgstr ""
 
+msgid "Fast (XPRESS)"
+msgstr ""
+
 msgid "Field"
 msgstr ""
 
@@ -8074,9 +8169,6 @@ msgstr ""
 #, fuzzy
 msgid "From address"
 msgstr "IP地址"
-
-msgid "From then on the account signs in only with an identity provider: its FOG password is replaced and stops working."
-msgstr ""
 
 msgid "Full"
 msgstr ""
@@ -9019,6 +9111,9 @@ msgstr "主机名"
 msgid "Host token is currently in use"
 msgstr ""
 
+msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
+msgstr ""
+
 #, fuzzy
 msgid "Host update failed!"
 msgstr "用户更新失败"
@@ -9293,6 +9388,9 @@ msgid "If none is ticked, every event is sent."
 msgstr ""
 
 msgid "If that chain loads but the network never comes up, the firmware's own UEFI network stack is at fault. Point the boot filename at"
+msgstr ""
+
+msgid "If the account has a link to another LDAP server, that server must accept the same sign-in. To let a new directory entry use the account, remove every link that belongs to the old one."
 msgstr ""
 
 msgid "If the account signs in only with an identity provider, nobody can sign in to it after its last identity is unlinked."
@@ -9608,8 +9706,8 @@ msgstr "图片说明"
 msgid "Image is invalid"
 msgstr "图片无效"
 
-#, fuzzy
-msgid "Image is not compatible with this host"
+#, fuzzy, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 msgid "Image is not enabled"
@@ -9850,6 +9948,10 @@ msgstr "进口主机"
 
 #, fuzzy
 msgid "Import Image"
+msgstr "导入图像"
+
+#, fuzzy
+msgid "Import Items"
 msgstr "导入图像"
 
 #, fuzzy
@@ -10470,6 +10572,9 @@ msgstr ""
 msgid "It can no longer be joined"
 msgstr ""
 
+msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
 msgid "It is not the default item, because another item is now the default."
 msgstr ""
 
@@ -10502,6 +10607,9 @@ msgstr "删除的文件数据"
 #, fuzzy
 msgid "Item restored."
 msgstr "打印机型号"
+
+msgid "Its links to FOG accounts are deleted too. The people whose account it created cannot sign in any more. The same provider, added again, does not get the accounts back."
+msgstr ""
 
 msgid "Its site node was deleted, so no node will send this session."
 msgstr ""
@@ -11100,10 +11208,6 @@ msgid "Link Slack Account Success"
 msgstr "链接松弛账户"
 
 #, fuzzy
-msgid "Link and sign in"
-msgstr "CPU版本"
-
-#, fuzzy
 msgid "Link ntfy Topic"
 msgstr "链接松弛账户"
 
@@ -11123,6 +11227,10 @@ msgstr "列表中的所有分钟s"
 msgid "Link speed"
 msgstr "列表中的所有分钟s"
 
+#, fuzzy
+msgid "Linked Directory Entries"
+msgstr "活动目录"
+
 msgid "Linked Identities"
 msgstr ""
 
@@ -11139,10 +11247,6 @@ msgstr ""
 msgid "Linux, with isc-dhcp-relay:"
 msgstr ""
 
-#, fuzzy
-msgid "List"
-msgstr "线"
-
 #, fuzzy, php-format
 msgid "List %s"
 msgstr "列表中的所有%s"
@@ -11152,8 +11256,20 @@ msgid "List All %s"
 msgstr "列表中的所有%s"
 
 #, fuzzy
+msgid "List All Broadcasts"
+msgstr "列表中的所有主办s"
+
+#, fuzzy
 msgid "List All Bundles"
 msgstr "列表中的所有%s"
+
+#, fuzzy
+msgid "List All Capones"
+msgstr "列表中的所有管理单元s"
+
+#, fuzzy
+msgid "List All Domains"
+msgstr "列表中的所有管理单元s"
 
 msgid "List All Groups"
 msgstr "列表中的所有组s"
@@ -11161,6 +11277,10 @@ msgstr "列表中的所有组s"
 #, fuzzy
 msgid "List All Hardware Models"
 msgstr "列表中的所有Storage Nodes"
+
+#, fuzzy
+msgid "List All Hello World Entries"
+msgstr "添加主机"
 
 msgid "List All Hosts"
 msgstr "列表中的所有主办s"
@@ -11171,8 +11291,28 @@ msgstr "列表中的所有图片s"
 msgid "List All Ipxe Menus"
 msgstr "列表中的所有Ipxe Menus"
 
+#, fuzzy
+msgid "List All LDAP Groups"
+msgstr "列表中的所有组s"
+
+#, fuzzy
+msgid "List All LDAP Servers"
+msgstr "列表中的所有打印机s"
+
+#, fuzzy
+msgid "List All Locations"
+msgstr "列表中的所有管理单元s"
+
 msgid "List All Modules"
 msgstr "列表中的所有模块名称s"
+
+#, fuzzy
+msgid "List All OUs"
+msgstr "列表中的所有%s"
+
+#, fuzzy
+msgid "List All OpenID Connect Providers"
+msgstr "新建%s"
 
 #, fuzzy
 msgid "List All Plugins"
@@ -11180,6 +11320,14 @@ msgstr "安装插件"
 
 msgid "List All Printers"
 msgstr "列表中的所有打印机s"
+
+#, fuzzy
+msgid "List All Provider Groups"
+msgstr "列表中的所有User Groups"
+
+#, fuzzy
+msgid "List All Pushbullet Accounts"
+msgstr "链接Pushbullet账户"
 
 #, fuzzy
 msgid "List All Registration Profiles"
@@ -11190,6 +11338,10 @@ msgstr "列表中的所有模块名称s"
 
 msgid "List All Sites"
 msgstr "列表中的所有分钟s"
+
+#, fuzzy
+msgid "List All Slack Accounts"
+msgstr "链接松弛账户"
 
 msgid "List All Snapins"
 msgstr "列表中的所有管理单元s"
@@ -11209,6 +11361,10 @@ msgid "List All Storage Sync Items"
 msgstr "列表中的所有Storage Nodes"
 
 #, fuzzy
+msgid "List All Subnet Groups"
+msgstr "列表中的所有组s"
+
+#, fuzzy
 msgid "List All Task States"
 msgstr "任务的国家"
 
@@ -11225,6 +11381,14 @@ msgstr "列表中的所有用户s"
 #, fuzzy
 msgid "List All WinPE Boot Media"
 msgstr "列表中的所有打印机s"
+
+#, fuzzy
+msgid "List All Windows Keys"
+msgstr "Windows 8的"
+
+#, fuzzy
+msgid "List All ntfy Accounts"
+msgstr "斯莱克账户"
 
 #, fuzzy
 msgid "List Available Plugins"
@@ -11753,6 +11917,9 @@ msgstr ""
 #, fuzzy
 msgid "Max wait"
 msgstr "最大客户"
+
+msgid "Maximum (LZX)"
+msgstr ""
 
 msgid "Maximum rows per class; 0 or absent means no cap."
 msgstr ""
@@ -12381,13 +12548,6 @@ msgstr "不可用"
 msgid "No FOG Client has checked in with a key yet."
 msgstr ""
 
-#, php-format
-msgid "No FOG account exists for %s"
-msgstr ""
-
-msgid "No FOG password? Ask a FOG administrator with full access to open your user account in FOG and approve the link. Then sign in with your identity provider again."
-msgstr ""
-
 msgid "No FOS release is published for this selection."
 msgstr ""
 
@@ -12517,6 +12677,10 @@ msgstr ""
 
 #, fuzzy
 msgid "No eligible storage node for the WinPE task."
+msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
+msgid "No eligible storage node has the archived generation"
 msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
@@ -13823,7 +13987,7 @@ msgstr ""
 msgid "On the source, give the token's user %s."
 msgstr ""
 
-msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on."
+msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server."
 msgstr ""
 
 msgid "On the source, tick Allow remote pull on each image to share."
@@ -13832,6 +13996,9 @@ msgstr ""
 #, fuzzy
 msgid "On this server"
 msgstr "有此服务器上没有组。"
+
+msgid "On: a new person gets a FOG account. It has no roles unless a provider group mapping gives some, and an administrator can add roles to it. Off: nobody new can sign in. An account that you create by hand is a local account, and this provider cannot sign in to it."
+msgstr ""
 
 msgid "One IP or CIDR range per line (or comma separated)"
 msgstr ""
@@ -13904,6 +14071,12 @@ msgstr ""
 msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
+msgid "Only a host or a group can start a task"
+msgstr ""
+
+msgid "Only a sign-in links an account to a directory."
+msgstr ""
+
 msgid "Only a software item can have a state."
 msgstr ""
 
@@ -13918,6 +14091,10 @@ msgstr ""
 
 msgid "Only a user with full access can add, change or remove a storage node address."
 msgstr ""
+
+#, fuzzy
+msgid "Only a user with full access can change how an account is linked to a directory."
+msgstr "无法创建管理单元工作"
 
 msgid "Only a user with full access can change how an account is linked to an identity provider."
 msgstr ""
@@ -13954,6 +14131,9 @@ msgid "Only administrators may use it until the plugin declares a permission for
 msgstr ""
 
 msgid "Only administrators may use it until the plugin registers a matching permission node."
+msgstr ""
+
+msgid "Only an account that signs in with an identity provider can be linked to an identity."
 msgstr ""
 
 #, fuzzy
@@ -13993,6 +14173,9 @@ msgid "Only the client_credentials grant is supported."
 msgstr ""
 
 msgid "Only the sender can pause an endpoint."
+msgstr ""
+
+msgid "Only these directory entries can sign in to this FOG account, also when another entry gets the username."
 msgstr ""
 
 msgid "Only when no Authorization header is sent."
@@ -14178,10 +14361,6 @@ msgstr "其他标签＃1"
 
 msgid "Other Tag #2"
 msgstr "其他标签＃2"
-
-#, php-format
-msgid "Other identities that can sign in to this account: %d. The approval does not remove them."
-msgstr ""
 
 msgid "Outbound webhooks: endpoints that FOG sends signed task events to, and their deliveries."
 msgstr ""
@@ -14851,10 +15030,6 @@ msgstr "港口"
 msgid "Port description"
 msgstr "主机描述"
 
-#, fuzzy
-msgid "Port is not valid ldap/ldaps port"
-msgstr "端口是无效的LDAP / LDAPS端口"
-
 msgid "Port must be a whole number from 1 to 65535"
 msgstr ""
 
@@ -14952,6 +15127,10 @@ msgstr ""
 
 msgid "Prefix only"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Preparing archived generation %d"
+msgstr "主机注册"
 
 msgid "Present"
 msgstr ""
@@ -15226,10 +15405,6 @@ msgstr "用户更新失败"
 #, fuzzy
 msgid "Provider group updated!"
 msgstr "用户更新"
-
-#, fuzzy, php-format
-msgid "Provider subject: %s"
-msgstr "主要组"
 
 #, fuzzy
 msgid "Provider update failed!"
@@ -15757,6 +15932,10 @@ msgid "Remove %s seat"
 msgstr "图像协会"
 
 #, fuzzy
+msgid "Remove Directory Link"
+msgstr "活动目录"
+
+#, fuzzy
 msgid "Remove Fail"
 msgstr "去除"
 
@@ -15783,6 +15962,9 @@ msgstr "图像协会"
 #, fuzzy
 msgid "Remove VLAN"
 msgstr "去掉"
+
+msgid "Remove a link only when the username still belongs to the person who owns this account. If somebody else has the username now, delete the account."
+msgstr ""
 
 #, fuzzy
 msgid "Remove agent seat"
@@ -16275,6 +16457,10 @@ msgstr ""
 #, fuzzy
 msgid "Retry Failed"
 msgstr "摧毁失败： %s"
+
+#, fuzzy
+msgid "Retry deployment"
+msgstr "打印机管理"
 
 msgid "Retry incomplete hosts"
 msgstr ""
@@ -17133,11 +17319,21 @@ msgstr "选择一个有效的图像"
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr "选择一个有效的图像"
 
+msgid "Select a valid archive generation for a host unicast deploy"
+msgstr ""
+
+msgid "Select a valid archive generation for an instant unicast deploy"
+msgstr ""
+
 msgid "Select a valid image"
 msgstr "选择一个有效的图像"
 
 msgid "Select a version to compare it with the editor."
 msgstr ""
+
+#, fuzzy
+msgid "Select an archived generation only for a unicast deploy"
+msgstr "主机注册"
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -17762,9 +17958,6 @@ msgstr ""
 msgid "Sign in with Kerberos"
 msgstr ""
 
-msgid "Sign-in Link Requests"
-msgstr ""
-
 #, fuzzy
 msgid "Sign-in failed"
 msgstr "加载失败： %s"
@@ -18332,9 +18525,6 @@ msgid "Some hosts would slow the multicast down"
 msgstr ""
 
 msgid "Some nice description, should be short."
-msgstr ""
-
-msgid "Somebody signed in to this account with its FOG password before, so this link cannot be approved. Set a new password on the account and give it to the person. They sign in with the identity provider again and enter that password."
 msgstr ""
 
 msgid "Source"
@@ -19639,19 +19829,12 @@ msgstr ""
 msgid "The FOG Web CA does not permit %s, so the certificate would not verify."
 msgstr ""
 
-msgid "The FOG account changed during the sign-in; please start again"
-msgstr ""
-
 #, fuzzy
 msgid "The FOG account could not be created. Ask your FOG administrator."
 msgstr "无法读取临时文件"
 
 #, fuzzy
 msgid "The FOG account for this identity no longer exists"
-msgstr "不复存在"
-
-#, fuzzy
-msgid "The FOG account no longer exists"
 msgstr "不复存在"
 
 msgid "The FOG schema update must be run before this plugin can be updated: users.uAuthSource does not exist yet."
@@ -19838,16 +20021,8 @@ msgstr ""
 msgid "The access token."
 msgstr "访问令牌"
 
-#, php-format
-msgid "The account also keeps its sign-in through %s."
-msgstr ""
-
 #, fuzzy
 msgid "The account could not be read."
-msgstr "无法读取临时文件"
-
-#, fuzzy
-msgid "The account could not be updated"
 msgstr "无法读取临时文件"
 
 #, fuzzy
@@ -19914,9 +20089,6 @@ msgstr ""
 msgid "The approval could not be saved."
 msgstr "无法读取临时文件"
 
-msgid "The approval removes the remembered sign-ins, API tokens and OAuth clients of the account."
-msgstr ""
-
 msgid "The architecture columns do not exist yet. Run the Database Schema Installer / Updater, then reload this page."
 msgstr ""
 
@@ -19965,6 +20137,9 @@ msgstr "任务类型无效"
 #, fuzzy
 msgid "The archived deployment storage is unavailable"
 msgstr "有此服务器上没有组。"
+
+msgid "The archived generation does not support native unicast deployment"
+msgstr ""
 
 #, fuzzy
 msgid "The archived generation is gone"
@@ -20209,10 +20384,6 @@ msgid "The created object."
 msgstr ""
 
 #, fuzzy
-msgid "The credentials of the account could not be removed"
-msgstr "已成功更新"
-
-#, fuzzy
 msgid "The current local approval, bound to this query."
 msgstr "发现主机没有活动任务"
 
@@ -20227,6 +20398,13 @@ msgstr "发现主机没有活动任务"
 #, fuzzy
 msgid "The cursor parameter cannot be used with start."
 msgstr "|文件或无法达成通道"
+
+#, fuzzy
+msgid "The data format must be v1 or v2."
+msgstr "未能保存"
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
 
 #, fuzzy
 msgid "The database could not be read"
@@ -20379,6 +20557,9 @@ msgstr ""
 msgid "The expiry date must be a date after today, written YYYY-MM-DD."
 msgstr ""
 
+msgid "The field names in the data FOG sends. API v2 is a preview and can change."
+msgstr ""
+
 msgid "The fields a queued task accepts. Wake-on-lan is this body with wol set, not a route of its own."
 msgstr ""
 
@@ -20462,10 +20643,6 @@ msgstr ""
 msgid "The filter on %s needs a date as Y-m-d."
 msgstr "没有文件被上传"
 
-#, fuzzy, php-format
-msgid "The filter operators are: %s."
-msgstr "没有文件被上传"
-
 msgid "The filter state, opaque. It is DataTables SearchBuilder's own serialization and the server does not interpret it."
 msgstr ""
 
@@ -20503,9 +20680,6 @@ msgid "The folder %s cannot be listed."
 msgstr "|文件或无法达成通道"
 
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
-msgstr ""
-
-msgid "The form was out of date; please try again"
 msgstr ""
 
 #, fuzzy
@@ -20576,6 +20750,10 @@ msgstr ""
 #, fuzzy
 msgid "The host is outside your sites."
 msgstr "没有找到主机定义图片"
+
+#, fuzzy
+msgid "The host no longer uses the selected image"
+msgstr "不复存在"
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -20670,9 +20848,6 @@ msgstr ""
 msgid "The idempotency store is not available."
 msgstr "有此服务器上没有组。"
 
-msgid "The identity is linked. The person can now sign in with the identity provider."
-msgstr ""
-
 #, fuzzy
 msgid "The identity is unlinked."
 msgstr "无法读取临时文件"
@@ -20693,9 +20868,6 @@ msgid "The identity provider returned no ID token (%s)"
 msgstr ""
 
 msgid "The identity provider sent a subject that FOG cannot store. Ask your FOG administrator."
-msgstr ""
-
-msgid "The identity provider sent a username that FOG cannot store. No account was created. Ask your FOG administrator."
 msgstr ""
 
 msgid "The identity provider sent an unreadable response"
@@ -20964,6 +21136,14 @@ msgstr "已成功更新"
 #, fuzzy
 msgid "The link could not be stored"
 msgstr "已成功更新"
+
+#, fuzzy
+msgid "The link is removed."
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The link no longer exists. Load the page again."
+msgstr "不复存在"
 
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
@@ -21251,6 +21431,9 @@ msgstr "事件必须是字符串"
 msgid "The next pass replaces the local copy."
 msgstr ""
 
+msgid "The next person who signs in with this username at this LDAP server gets this account, with its roles. The API tokens of the account stay valid."
+msgstr ""
+
 msgid "The node accepted the password but not the FOG SSH key"
 msgstr ""
 
@@ -21389,10 +21572,6 @@ msgstr ""
 #, php-format
 msgid "The password can be at most %d bytes."
 msgstr ""
-
-#, fuzzy
-msgid "The password is not correct for this FOG account"
-msgstr "没有FOGPage类中找到此节点"
 
 #, php-format
 msgid "The path %1$s has a folder named %2$s, which ends in .key or contains .srvprivate."
@@ -21696,16 +21875,8 @@ msgid "The request for %1$s failed: %2$s"
 msgstr "图片更新"
 
 #, fuzzy
-msgid "The request is dismissed."
-msgstr "任务类型无效"
-
-#, fuzzy
 msgid "The request is too large"
 msgstr "任务类型无效"
-
-#, fuzzy
-msgid "The request or the link no longer exists. Load the page again."
-msgstr "不复存在"
 
 #, fuzzy
 msgid "The request was refused"
@@ -21931,6 +22102,10 @@ msgstr "没有可用的散列"
 #, fuzzy
 msgid "The selected site no longer exists"
 msgstr "不复存在"
+
+#, fuzzy
+msgid "The selected storage node does not have the archived generation"
+msgstr "存储组更新"
 
 #, fuzzy
 msgid "The selected storage pool could not be found"
@@ -22168,6 +22343,10 @@ msgid "The source does not list this image."
 msgstr "方法不存在"
 
 #, fuzzy
+msgid "The source folder holds no file"
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "The source has no group with this name."
 msgstr "|这不是主节点"
 
@@ -22267,6 +22446,9 @@ msgid "The storage node has no IPv%d address for this multicast session"
 msgstr ""
 
 msgid "The storage node has no default pool to preserve"
+msgstr ""
+
+msgid "The storage node with the archived generation is disabled or has no client slots"
 msgstr ""
 
 #, fuzzy, php-format
@@ -22435,9 +22617,6 @@ msgid "The user is restored and turned off, with no API token. Turn on Enabled o
 msgstr ""
 
 msgid "The user is restored and turned off, with no password and no API token. Set a new password, then turn on Enabled on the General tab."
-msgstr ""
-
-msgid "The user search did not match exactly one entry"
 msgstr ""
 
 msgid "The v1 URL of the task, for example /api/v1/task/12."
@@ -22634,7 +22813,8 @@ msgstr ""
 msgid "These identities can sign in to this FOG account."
 msgstr ""
 
-msgid "These identities signed in at an identity provider with the name of this FOG account. Approve a request only when you know that the person owns this account."
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
 msgstr ""
 
 msgid "These objects were not written. Preview the file again to see why."
@@ -22679,9 +22859,6 @@ msgid "This account already has a token called \"%s\". Pick a different name."
 msgstr ""
 
 msgid "This account is for API access only and cannot sign in."
-msgstr ""
-
-msgid "This account no longer has the name that the provider sent. Dismiss the request and ask the person to sign in again."
 msgstr ""
 
 #, fuzzy
@@ -23098,10 +23275,6 @@ msgid "This is what hosts report as installed (agent-reported), not the software
 msgstr ""
 
 #, fuzzy
-msgid "This links the identity to the account."
-msgstr "|这不是主要组"
-
-#, fuzzy
 msgid "This location does not exist."
 msgstr "方法不存在"
 
@@ -23412,6 +23585,10 @@ msgstr ""
 msgid "This user holds nothing that you also hold and that a client may have, so the client would grant nothing."
 msgstr ""
 
+#, fuzzy
+msgid "This username cannot sign in here yet. Ask your FOG administrator."
+msgstr "无法读取临时文件"
+
 msgid "This value has a character that is not allowed."
 msgstr ""
 
@@ -23505,6 +23682,12 @@ msgid "To give the account a FOG password again, use Return To Local Login on th
 msgstr ""
 
 msgid "To have your own CA issue FOG's web certificates, import the CA and its key by re-running the installer. That replaces the CA that signs the web server certificate and the storage node certificates -- and only that. The root fog-client pins is left alone, so no client re-enrolls."
+msgstr ""
+
+msgid "To let a person in again, link the identity to the account with the REST API class oidcidentity, use Return To Local Login on the account, or delete the account so that a new one is made."
+msgstr ""
+
+msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
@@ -24366,6 +24549,10 @@ msgid "Use for WIM imaging"
 msgstr "客户"
 
 #, fuzzy
+msgid "Use generation to select an archived image"
+msgstr "任务类型无效"
+
+#, fuzzy
 msgid "Use primary copy"
 msgstr "更新主要组"
 
@@ -24730,12 +24917,19 @@ msgstr ""
 msgid "WIM (WinPE)"
 msgstr ""
 
+#, fuzzy
+msgid "WIM Compression"
+msgstr "图像协会"
+
 #, fuzzy, php-format
 msgid "WIM capture needs \"Accept captures over HTTPS\" on the storage node %s."
 msgstr "重启"
 
 #, php-format
 msgid "WIM capture needs the FTP path of the storage node %s to be its image path."
+msgstr ""
+
+msgid "WIM compression must be none, fast or max."
 msgstr ""
 
 #, fuzzy, php-format
@@ -24799,6 +24993,10 @@ msgstr "打印机类型变更为"
 
 msgid "Waiting"
 msgstr ""
+
+#, fuzzy
+msgid "Waiting for WIM image verification"
+msgstr "管理单元路径"
 
 msgid "Waiting for a hash check"
 msgstr ""
@@ -26053,10 +26251,6 @@ msgid "host \"%s\""
 msgstr "主办"
 
 #, fuzzy
-msgid "host is"
-msgstr "主办"
-
-#, fuzzy
 msgid "host no longer exists"
 msgstr "不复存在"
 
@@ -26131,10 +26325,6 @@ msgstr "打印机已经存在"
 
 msgid "image file found, file"
 msgstr ""
-
-#, fuzzy
-msgid "image is"
-msgstr "图片"
 
 #, fuzzy
 msgid "image no longer exists"
@@ -26471,10 +26661,6 @@ msgstr ""
 
 msgid "off"
 msgstr ""
-
-#, fuzzy
-msgid "off means an account must already exist"
-msgstr "打印机已经存在"
 
 msgid "ok"
 msgstr ""
@@ -27147,6 +27333,10 @@ msgstr[1] "不是一个数字"
 #~ msgid "Alias removed!"
 #~ msgstr "去除"
 
+#, fuzzy, php-format
+#~ msgid "All %s"
+#~ msgstr "所有主机"
+
 #~ msgid "All Storage Groups"
 #~ msgstr "所有存储组"
 
@@ -27172,6 +27362,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Applications"
 #~ msgstr "操作"
+
+#, fuzzy
+#~ msgid "Approve Sign-in Link"
+#~ msgstr "待主机"
 
 #, fuzzy, php-format
 #~ msgid "Assignment #%d was not restored."
@@ -27216,6 +27410,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Confirm password"
 #~ msgstr "管理密码"
+
+#, fuzzy
+#~ msgid "Confirm your FOG account"
+#~ msgstr "发生未知上传错误。返回代码："
 
 #, fuzzy
 #~ msgid "Could not create a temporary file."
@@ -27336,6 +27534,14 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "FOG Sourceforge Page"
 #~ msgstr "FOG Sourceforge上页"
+
+#, fuzzy
+#~ msgid "FOG account"
+#~ msgstr "所有访问控制"
+
+#, fuzzy
+#~ msgid "FOG password"
+#~ msgstr "管理密码"
 
 #~ msgid "FTP Path"
 #~ msgstr "FTP路径"
@@ -27674,6 +27880,14 @@ msgstr[1] "不是一个数字"
 #~ msgstr "最新版本"
 
 #, fuzzy
+#~ msgid "Link and sign in"
+#~ msgstr "CPU版本"
+
+#, fuzzy
+#~ msgid "List"
+#~ msgstr "线"
+
+#, fuzzy
 #~ msgid "Login accepted"
 #~ msgstr "加载失败： %s"
 
@@ -27797,6 +28011,10 @@ msgstr[1] "不是一个数字"
 #~ msgid "Please confirm you want to delete"
 #~ msgstr "请确认您要删除"
 
+#, fuzzy
+#~ msgid "Port is not valid ldap/ldaps port"
+#~ msgstr "端口是无效的LDAP / LDAPS端口"
+
 #~ msgid "Primary Group"
 #~ msgstr "主要组"
 
@@ -27806,6 +28024,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Product Keys"
 #~ msgstr "主机产品密钥"
+
+#, fuzzy, php-format
+#~ msgid "Provider subject: %s"
+#~ msgstr "主要组"
 
 #, fuzzy
 #~ msgid "Recently Deleted Failed"
@@ -27999,16 +28221,36 @@ msgstr[1] "不是一个数字"
 #~ msgstr "此设置定义"
 
 #, fuzzy
+#~ msgid "The FOG account no longer exists"
+#~ msgstr "不复存在"
+
+#, fuzzy
+#~ msgid "The account could not be updated"
+#~ msgstr "无法读取临时文件"
+
+#, fuzzy
 #~ msgid "The created task."
 #~ msgstr "无法创建任务"
+
+#, fuzzy
+#~ msgid "The credentials of the account could not be removed"
+#~ msgstr "已成功更新"
 
 #, fuzzy
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "有此服务器上没有组。"
 
 #, fuzzy
+#~ msgid "The password is not correct for this FOG account"
+#~ msgstr "没有FOGPage类中找到此节点"
+
+#, fuzzy
 #~ msgid "The permissions of the role could not be read."
 #~ msgstr "无法读取临时文件"
+
+#, fuzzy
+#~ msgid "The request is dismissed."
+#~ msgstr "任务类型无效"
 
 #, fuzzy
 #~ msgid "The script could not be written to a temporary file on this server."
@@ -28031,6 +28273,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "This host"
 #~ msgstr "主办"
+
+#, fuzzy
+#~ msgid "This links the identity to the account."
+#~ msgstr "|这不是主要组"
 
 #, fuzzy
 #~ msgid "This setting"
@@ -28194,6 +28440,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "未能被销毁"
 
 #, fuzzy
+#~ msgid "host is"
+#~ msgstr "主办"
+
+#, fuzzy
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "管理单元更新失败"
 
@@ -28213,6 +28463,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "已成功更新"
 
 #, fuzzy
+#~ msgid "image is"
+#~ msgstr "图片"
+
+#, fuzzy
 #~ msgid "min (all)"
 #~ msgstr "启用"
 
@@ -28226,6 +28480,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "not found on disk"
 #~ msgstr "图片没有节点发现"
+
+#, fuzzy
+#~ msgid "off means an account must already exist"
+#~ msgstr "打印机已经存在"
 
 #, fuzzy
 #~ msgid "there one enabled within this Storage Group"

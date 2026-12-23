@@ -8213,6 +8213,10 @@ configureMySql() {
 
         echo "OK"
 
+        # The services stop here too, so that they start again with the new
+        # code: startInitScript leaves a running service alone.
+        stopInitScript
+
         # Return early to skip local DB configuration, preserving existing logic
         return 0
     fi
@@ -8395,7 +8399,13 @@ configureMySql() {
                 echo "   you save the following password in an appropriate place as"
                 echo "   the installer won't store it for you."
                 echo
-                echo "   Database root password: $snmysqlrootpass"
+                # Nothing stores this password, so without a terminal it goes
+                # into a file that only root can read.
+                if ! { : >/dev/tty; } 2>/dev/null; then
+                    (umask 077; printf '%s\n' "$snmysqlrootpass" >/root/fog-database-root-password)
+                fi
+                _showPasswordLine "   Database root password: $snmysqlrootpass" \
+                    "   Database root password: see /root/fog-database-root-password"
                 echo
                 echo "   Press [Enter] to procede..."
                 read -rs procede
@@ -8529,7 +8539,8 @@ configureMySql() {
         echo "   on all your storage nodes' $fogprogramdir/.fogsettings configuration"
         echo "   files and re-run (!) the FOG installer:"
         echo "   DB_user='fogstorage'"
-        echo "   DB_password='${snmysqlstoragepass}'"
+        _showPasswordLine "   DB_password='${snmysqlstoragepass}'" \
+            "   DB_password: see FOG_STORAGENODE_MYSQLPASS in FOG Settings"
         echo
         if [[ -z $autoaccept ]]; then
             echo "   Press [Enter] to proceed after you noted down the credentials."
@@ -10948,6 +10959,38 @@ EOF
     errorStat $ret
     unset cnt
     unset ret
+}
+# Show a line that holds a password on the terminal only.
+#
+#   _showPasswordLine <line> <line without a terminal>
+#
+# installfog.sh and updatefog.sh copy what the installer prints into
+# error_logs/, and people attach those logs when they ask for help. /dev/tty
+# goes past the copy. Without a terminal, print the second line, which says
+# where the value is.
+_showPasswordLine() {
+    # The lines before this one go through tee: let them reach the screen.
+    sleep 1
+    if { printf '%s\n' "$1" >/dev/tty; } 2>/dev/null; then
+        echo "   (The password is on the screen only, not in the install log.)"
+    else
+        printf '%s\n' "$2"
+    fi
+}
+# Remove the passwords that an earlier install wrote to a log.
+#
+# Rewrites the file in place: updatefog.sh can have its log open, and a new
+# file would take the rest of the log away from it.
+_scrubLoggedPasswords() {
+    local file text
+    local lines='^( +(Management Password: |Database root password: |DB_password=))[^ ]+$'
+    for file in "$@"; do
+        [[ -f $file && ! -L $file ]] || continue
+        grep -qaE "$lines" "$file" || continue
+        text=$(sed -E "s/$lines/\\1(removed)/" "$file") || continue
+        printf '%s\n' "$text" >"$file"
+    done
+    return 0
 }
 # _warnSshPasswordAuth -- warn when sshd refuses password login to the service
 # account (GH-1945).

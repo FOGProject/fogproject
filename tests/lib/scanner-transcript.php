@@ -133,37 +133,20 @@ class Route
 }
 
 /**
- * Stands in for the newest-copy rules of an image (#2961). With no scenario
- * state every item's source is the group asked, and no item is flagged, so
- * the transcript is the one before the rules existed. The SQL runs in
- * tests/image-source-db.test.php.
+ * Stands in for the source rule of an image (#2961). It gives the scenario's
+ * list. The SQL runs in tests/primary-group-read-only-db.test.php.
  */
 class ImageSourceStub
 {
-    /** @var int[] Image ids whose source is another group. */
-    public static $elsewhere = [];
-    /** @var int[] Image ids flagged in this group. */
-    public static $flagged = [];
-
-    /**
-     * @param int $groupID The group.
-     * @param int $imageID The image.
-     *
-     * @return bool
-     */
-    public static function isSource($groupID, $imageID)
-    {
-        return !in_array($imageID, self::$elsewhere, true);
-    }
-
     /**
      * @param int $groupID The group.
      *
      * @return int[]
      */
-    public static function flaggedImageIDs($groupID)
+    public static function sourceImageIDs($groupID)
     {
-        return self::$flagged;
+        Scenario::$out[] = sprintf('[sourceImageIDs %d]', $groupID);
+        return Scenario::$groupItems[$groupID] ?? Scenario::$itemIDs;
     }
 }
 class_alias(ImageSourceStub::class, 'FOG\\Util\\ImageSource');
@@ -238,6 +221,18 @@ class Image extends ModelStub
  */
 class Snapin extends ModelStub
 {
+    /**
+     * Gives the scenario's list.
+     *
+     * @param int $groupID The group.
+     *
+     * @return int[]
+     */
+    public static function primarySnapinIDs($groupID)
+    {
+        Scenario::$out[] = sprintf('[primarySnapinIDs %d]', $groupID);
+        return Scenario::$groupItems[$groupID] ?? Scenario::$itemIDs;
+    }
 }
 
 /**
@@ -502,9 +497,9 @@ $scenarios = [
     ]
 ];
 
-// A fourth argument, a JSON scenario, runs that one scenario only. The
-// newest-copy test (tests/image-size-newest-copy.test.php) uses it; the
-// default transcript above is unchanged.
+// A fourth argument, a JSON scenario, runs that one scenario only
+// (tests/snapin-hash-remote-master.test.php). The default transcript above is
+// unchanged.
 if (isset($argv[3])) {
     $scenarios = ['custom' => json_decode($argv[3], true)];
 }
@@ -519,13 +514,7 @@ foreach ($scenarios as $name => $state) {
     Scenario::$remoteNodes = [];
     Scenario::$groupItems = [];
     Scenario::$throwFor = [];
-    ImageSourceStub::$elsewhere = [];
-    ImageSourceStub::$flagged = [];
     foreach ($state as $key => $value) {
-        if ('elsewhere' === $key || 'flagged' === $key) {
-            ImageSourceStub::${$key} = $value;
-            continue;
-        }
         Scenario::${$key} = $value;
     }
     // Bucketed first, flat as the fallback: Move 2 put the daemons in

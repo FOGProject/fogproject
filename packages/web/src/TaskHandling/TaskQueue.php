@@ -35,6 +35,7 @@ use FOG\Net\UploadToken;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
@@ -201,7 +202,13 @@ class TaskQueue extends TaskingElement
             $runner = ImagingEngine::RUNNER_FOS;
             if ($this->imagingTask) {
                 $runner = ImagingEngine::runnerFromRequest();
-                ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                if (ArchiveUnicast::selected($this->Task)) {
+                    ArchiveUnicast::assertRunner($runner);
+                    $this->StorageNode = $this->Task->getStorageNode();
+                    ArchiveUnicast::forTask($this->Task, $this->StorageNode);
+                } else {
+                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                }
             }
             /*
              * Read before taskCheckIn() moves it. A multicast task whose
@@ -426,7 +433,7 @@ class TaskQueue extends TaskingElement
                 // host that waits in the queue does not write one on every
                 // poll. Every unicast deploy, a boot-token deploy included,
                 // starts through this method, and only Warn writes.
-                if (!$this->Task->isCapture() && !$this->Task->isMulticast()) {
+                if (!$this->Task->isCapture() && !$this->Task->isMulticast() && !ArchiveUnicast::selected($this->Task)) {
                     DeployPolicy::warnIfUnverified(
                         $this->Image,
                         $this->StorageNode,
@@ -545,6 +552,10 @@ class TaskQueue extends TaskingElement
      */
     private function _requireVerified(): void
     {
+        if (ArchiveUnicast::selected($this->Task)) {
+            ArchiveUnicast::forTask($this->Task, $this->StorageNode);
+            return;
+        }
         if ($this->Task->isCapture() || !DeployPolicy::isRequired()) {
             return;
         }
@@ -1343,11 +1354,12 @@ class TaskQueue extends TaskingElement
             // A WIM task completes only for the WinPE runner, a Partclone
             // task only for FOS (#3029), as at check-in.
             if ($this->imagingTask) {
-                ImagingEngine::assertAllowed(
-                    $this->Image,
-                    $this->Task->isMulticast(),
-                    ImagingEngine::runnerFromRequest()
-                );
+                $runner = ImagingEngine::runnerFromRequest();
+                if (ArchiveUnicast::selected($this->Task)) {
+                    ArchiveUnicast::assertRunner($runner);
+                } else {
+                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                }
             }
             Audit::record([
                 'type' => 'task.complete',

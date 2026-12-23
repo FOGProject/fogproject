@@ -14,6 +14,9 @@
  * - PATCH with a stale If-Match answers 412, and with an unknown field 422;
  * - DELETE, then 404, then POST of the same values.
  *
+ * Every operation that can carry a body and has none in the document refuses
+ * one, after the check of the permission.
+ *
  * A task start and each cancel run on their own with a task type that needs no
  * image.
  *
@@ -72,7 +75,8 @@ if (null === $validator) {
 const V2W_REFUSED = [
     'DELETE /host-directories/{id}' => 'The only rows are the fixture\'s, and each host has a directory operation (409).',
     'POST /storage-groups/{id}/snapin-files' => 'The files go to a storage node over SFTP, and this rig has none. The refusals are walked, and tests/api-duplicate-routes-db.test.php sends a file.',
-    'POST /plugins/{id}/actions/install' => 'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
+    'POST /agent-enrollments/{id}/actions/approve' => 'The fixture has no request that an agent signed. The 409 of one with no host is walked, and tests/api-v2-secrets.test.php approves one.',
+    'POST /plugins/{id}/actions/install' =>'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
 /**
  * A delete that a service finishes later: the object stays, with this state.
@@ -93,6 +97,10 @@ const V2W_WRITE_ONLY = [
     // keeps the row, so the create needs a name of its own.
     '/settings' => ['name' => 'WALK_SETTING', 'value' => 'walk'],
     '/users' => ['password' => 'walk-User-Password-1'],
+    // Not write-only, but the fixture has no value a create takes: a token
+    // that ends in the future, and an address.
+    '/agent-tokens' => ['expiresTime' => '2099-01-01T00:00:00Z'],
+    '/webhooks' => ['url' => 'https://192.0.2.50/hook'],
 ];
 
 FogTestHarness::boot('openapi-contract-v2');
@@ -112,6 +120,9 @@ if (!$iso['isolated'] && getenv('CI')) {
     $t->check('CI isolates the requests: ' . $iso['why'] . '. ' . $iso['fix'], false);
     $t->finish();
 }
+// The webhook signing key: a key file this run owns.
+mkdir($iso['pki'] . '/secrets', 0700, true);
+file_put_contents($iso['pki'] . '/secrets/webhook.key', str_repeat('ab', 32));
 $db = cfxBuild();
 $pdo = wsafePdo($db);
 $canaries = cfxCanaries($pdo);
@@ -247,7 +258,7 @@ $valid = static function ($value, $schema) use ($validator, &$defsId) {
 };
 
 /** The reads. They run side by side, so nothing in them may write. */
-$reads = static function ($base, $class) use ($send, $names, $note) {
+$reads = static function ($base, $class) use ($send, $names, $note, $doc) {
     $one = $base . '/{id}';
     $page = yield from $send('GET', $base, 0, '?limit=2');
     if (200 !== $page['status']) {
@@ -266,6 +277,14 @@ $reads = static function ($base, $class) use ($send, $names, $note) {
     if ($next['array']['data'][0]['id'] <= $rows[1]['id'] || $back['array']['data'] !== $rows) {
         $note("$base: the next page and the way back do not meet");
     }
+    // v2 answers data. The web page makes the markup.
+    foreach (array_merge($rows, $next['array']['data']) as $any) {
+        foreach ($any as $field => $value) {
+            if (1 === preg_match('/<[a-z!\\/]|&(#\w+|[a-z]+);/i', (string)json_encode($value, JSON_UNESCAPED_SLASHES))) {
+                $note("$base: $field is markup: " . json_encode($value, JSON_UNESCAPED_SLASHES));
+            }
+        }
+    }
     $row = $rows[0];
     $have = array_keys($row);
     sort($have);
@@ -273,6 +292,16 @@ $reads = static function ($base, $class) use ($send, $names, $note) {
         $note("$base: a row does not hold every field: " . implode(',', array_merge(array_diff($names($class), $have), array_diff($have, $names($class)))));
     }
     $id = $row['id'];
+    yield from $send('GET', $base, 0, '?start=1');
+    if (!isset($doc['paths'][$one]['get'])) {
+        // v1 has a list only, so v2 has too.
+        $some = yield from $send('GET', $base, 0, '?fields=id&limit=1');
+        if ([['id' => $id]] !== $some['array']['data']) {
+            $note("$base: fields=id answered more");
+        }
+
+        return;
+    }
     $get = yield from $send('GET', $one, $id);
     if ($get['array'] !== $row) {
         $note("$one: the object is not the row of the list");
@@ -286,7 +315,6 @@ $reads = static function ($base, $class) use ($send, $names, $note) {
     if (['id' => $id] !== $some['array']) {
         $note("$one: fields=id answered more");
     }
-    yield from $send('GET', $base, 0, '?start=1');
     yield from $send('GET', $one, 999999);
 };
 /** The writes that keep the row. */
@@ -358,7 +386,7 @@ $writes = static function ($base, $class, array $verbs) use ($send, $names, $not
 
             return;
         } else {
-            yield from $send('GET', $one, $row['id']);
+            yield from $send(isset($doc['paths'][$one]['get']) ? 'GET' : 'DELETE', $one, $row['id']);
         }
     }
     if (!$create) {
@@ -374,7 +402,8 @@ $writes = static function ($base, $class, array $verbs) use ($send, $names, $not
 
         return;
     }
-    if ('/fog/api/v2' . $base . '/' . $made['array']['id'] !== ($made['headers']['location'] ?? '')) {
+    $location = isset($doc['paths'][$one]['get']) ? '/fog/api/v2' . $base . '/' . $made['array']['id'] : '';
+    if ($location !== ($made['headers']['location'] ?? '')) {
         $note("$base: Location is " . ($made['headers']['location'] ?? 'absent'));
     }
     $lost = array_diff_assoc(
@@ -464,11 +493,85 @@ $actions = static function () use ($send, $note) {
     }
     yield from $send('POST', '/storage-groups/{id}/snapin-files', 999999);
 };
+/** The operations that answer a secret and are no create of a list, the agents and the PINs. */
+$secrets = static function () use ($send, $note, $pdo) {
+    $answered = static function ($what, $r, $status) use ($note) {
+        if ($status !== $r['status']) {
+            $note("$what answered " . $r['status'] . ' ' . substr($r['body'], 0, 300));
+        }
+    };
+    $rotated = yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1);
+    $answered('a rotation', $rotated, 200);
+    if (64 !== strlen((string)($rotated['array']['secret'] ?? ''))) {
+        $note('a rotation answered no secret');
+    }
+    $keyed = yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', null, ['HTTP_IDEMPOTENCY_KEY' => 'walk-key-0001']);
+    $answered('a rotation with a key', $keyed, 422);
+    $pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` = 1");
+    $pin = yield from $send('POST', '/boot-pins', 0, '', ['imageId' => 1, 'minutes' => 5]);
+    $answered('a boot PIN', $pin, 201);
+    $answered('a rotation with a field', yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', ['x' => 1]), 422);
+    $answered('a rotation with a list', yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', [1]), 400);
+    $stale = ['HTTP_IF_MATCH' => '"stale"'];
+    $answered('a boot PIN with a stale tag', yield from $send('DELETE', '/boot-pins/{id}', (int)($pin['array']['id'] ?? 0), '', null, $stale), 412);
+    $token = (int)$pdo->query('SELECT MIN(`atID`) FROM `agentEnrollToken`')->fetchColumn();
+    $answered('a token with a stale tag', yield from $send('DELETE', '/agent-tokens/{id}', $token, '', null, $stale), 412);
+    $gone = yield from $send('DELETE', '/boot-pins/{id}', (int)($pin['array']['id'] ?? 0));
+    $answered('the end of a boot PIN', $gone, 204);
+    $answered('no boot PIN', yield from $send('DELETE', '/boot-pins/{id}', 999999), 404);
+    $answered('a boot PIN for nothing', yield from $send('POST', '/boot-pins', 0, '', new \stdClass()), 422);
+    $pdo->exec('UPDATE `agentEnrollment` SET `aeHostID` = NULL WHERE `aeID` = 1');
+    $answered('the approval of no host', yield from $send('POST', '/agent-enrollments/{id}/actions/approve', 1), 409);
+    $answered('a denial', yield from $send('POST', '/agent-enrollments/{id}/actions/deny', 1), 200);
+    $answered('a second denial', yield from $send('POST', '/agent-enrollments/{id}/actions/deny', 1), 409);
+    $pdo->prepare('INSERT INTO `hostAgents` (`haHostID`, `haOS`, `haFingerprint`) VALUES (1, ?, ?)')->execute(['cfwos', str_repeat('c', 64)]);
+    $seat = '/hosts/{id}/actions/remove-agent-seat';
+    $answered('the end of a seat', yield from $send('POST', $seat, 1, '', ['os' => 'cfwos']), 204);
+    $answered('no seat', yield from $send('POST', $seat, 1, '', ['os' => 'cfwos']), 422);
+    $answered('a seat with no os', yield from $send('POST', $seat, 1, '', new \stdClass()), 422);
+};
+/**
+ * An operation the document gives no body: a field is a 422 that names it, a
+ * body that is no object a 400, and an empty object is no body. The object is
+ * a missing one, so an answer other than 404 comes from the check of the body.
+ */
+$bodyless = static function ($method, $template) use ($send, $note) {
+    $problem = static function ($r) {
+        return $r['status'] . ' ' . ($r['array']['code'] ?? '') . ' ' . ($r['array']['errors'][0]['field'] ?? '');
+    };
+    foreach (
+        [
+            'a field' => [['noSuchField' => 1], [], '422 validation.unknown_field noSuchField'],
+            'a list' => [[1], [], '400 request.body_not_object '],
+            'an empty list' => [[], [], '400 request.body_not_object '],
+            'a field and no permission' => [['noSuchField' => 1], ['SNAP_PERMS' => 'walk.none'], '403 auth.forbidden '],
+        ] as $what => list($body, $env, $want)
+    ) {
+        $got = $problem(yield from $send($method, $template, 999999, '', $body, $env));
+        if ($want !== $got) {
+            $note("$method $template with $what answered $got, not $want");
+        }
+    }
+    foreach (['no body' => null, 'an empty object' => new \stdClass()] as $what => $body) {
+        $r = yield from $send($method, $template, 999999, '', $body);
+        if (404 !== $r['status']) {
+            $note("$method $template with $what answered " . $problem($r) . ', not 404');
+        }
+    }
+};
+$bodylessCount = 0;
 $readJobs = [];
-$keepJobs = [$tasks(), $actions()];
+$keepJobs = [$tasks(), $actions(), $secrets()];
 $writeJobs = [];
 foreach ($doc['paths'] as $template => $item) {
-    if ('_List' === substr((string)($item['get']['operationId'] ?? ''), -5)) {
+    // Before the writes, and beside the reads: none of these changes a row.
+    foreach (array_diff(array_keys($item), ['get']) as $verb) {
+        if (!isset($item[$verb]['requestBody'])) {
+            $readJobs[] = $bodyless(strtoupper($verb), $template);
+            $bodylessCount++;
+        }
+    }
+    if ('_List' ===substr((string)($item['get']['operationId'] ?? ''), -5)) {
         $class = substr($item['get']['responses']['200']['content']['application/json']['schema']['$ref'], strlen('#/components/schemas/'), -strlen('List'));
         $verbs = array_merge(array_keys($item), array_keys($doc['paths'][$template . '/{id}'] ?? []));
         $readJobs[] = $reads($template, $class);
@@ -518,5 +621,6 @@ foreach ($doc['paths'] as $template => $item) {
 foreach (array_keys($findings) as $finding) {
     $t->check($finding, false);
 }
+$t->check("the operations with no body were found: $bodylessCount", 0 < $bodylessCount);
 $t->check('every walked answer matches the document (' . count($walked) . ' operations, ' . $timing['n'] . ' requests)', 0 === count($findings));
 $t->finish();

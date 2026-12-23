@@ -420,6 +420,9 @@ function cfxOverrides($table)
             'imageEngine' => static function ($k) {
                 return 'partclone';
             },
+            'imageWimCompress' => static function ($k) {
+                return 'max';
+            },
         ],
         'hosts' => [
             'hostName' => static function ($k) {
@@ -571,6 +574,11 @@ function cfxOverrides($table)
                 return '{}';
             },
         ],
+        'webhookEndpoints' => [
+            'wepApiVersion' => static function ($k) {
+                return 0 === $k % 2 ? 'v1' : 'v2';
+            },
+        ],
         'webhookDeliveries' => [
             'wdlState' => static function ($k) {
                 return 'pending';
@@ -585,6 +593,10 @@ function cfxOverrides($table)
             // Complete or Canceled: never queued or in progress.
             'taskStateID' => static function ($k) {
                 return 0 === $k % 2 ? 4 : 5;
+            },
+            // These are ordinary tasks without an archived source.
+            'taskArchiveGeneration' => static function () {
+                return null;
             },
         ],
         'users' => [

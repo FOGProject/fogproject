@@ -70,6 +70,20 @@ if (false === strpos($page, 'NodeReadSchema::lastError()')) {
     $fails[] = 'SchemaUpdaterPage does not show the rebuild error text';
 }
 
+// 2b. An update with no new step rebuilds the views too: a new release can
+// change NodeReadSchema::SETTINGS alone. The installer sends its token in the
+// header on every run, and the page rebuilds before it answers "up to date".
+if (1 !== preg_match(
+    '#if \(self::validSchemaBootstrap\(\)\) \{(?:(?!\bexit;).)*?NodeReadSchema::rebuildQuietly\(self::\$DB->link\(\)\);(?:(?!\bexit;).)*?Database schema is already up to date#s',
+    $page
+)) {
+    $fails[] = 'SchemaUpdaterPage does not rebuild the views for an installer run on a current schema';
+}
+$installer = (string)file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh');
+if (1 !== preg_match('#curl [^\n]*-X POST -H "X-Fog-Install-Token: \$\{installToken\}"[^\n]*index\.php\?node=schema#', $installer)) {
+    $fails[] = 'the installer does not send its schema deploy with the token header';
+}
+
 // 3. The plugin paths rebuild in installdb() once, not in each caller.
 $plugin = $read('Items/Plugin.php');
 if (!preg_match('#function installdb\(\).*?applyUpdates.*?NodeReadSchema::rebuildQuietly#s', $plugin)) {

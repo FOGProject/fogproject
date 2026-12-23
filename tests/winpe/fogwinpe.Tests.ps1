@@ -359,6 +359,19 @@ Check 'integrity (fails open): a short file stops' ((Get-FogFileRefusal 'image.w
 Check 'integrity (fails open): a file the manifest does not list stops' ('' -ne (Get-FogFileRefusal 'image.wim' $null 3 $hexA))
 Check 'sha256: the empty string' ('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' -eq (Get-FogSha256Hex ([byte[]]@())))
 
+# ----- the capture's compression level (#3384)
+
+foreach ($level in 'none', 'fast', 'max') {
+    Check "compress: $level is used" ($level -ceq (Get-FogWimCompress $level))
+}
+Check 'compress: an empty value is max' ('max' -ceq (Get-FogWimCompress ''))
+Check 'compress: a missing hostinfo key (an older server) is max' ('max' -ceq (Get-FogWimCompress (@{})['wimcompress']))
+foreach ($bad in 'lzms', 'recovery', 'FAST', 'fast /Verify') {
+    Check "compress: $bad is max" ('max' -ceq (Get-FogWimCompress $bad))
+}
+$captureText = (Get-Command Invoke-FogCapture).Definition
+Check 'compress: the capture passes the hostinfo value to dism' ($captureText.Contains('"/Compress:$(Get-FogWimCompress $script:FogInfo[''wimcompress''])"'))
+
 # ----- a commit that timed out
 
 Check 'commit: a whole, unlocked .part means commit again' ('recommit' -eq (Get-FogCommitVerdict 200 0))

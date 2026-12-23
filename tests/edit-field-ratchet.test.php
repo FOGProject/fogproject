@@ -316,6 +316,10 @@ function ratchetExtraStates()
             'type-cups' => [['config' => 'Cups'], 'a CUPS printer']
         ],
         'Image' => [
+            'wim' => [
+                ['engine' => 'wim'],
+                'a WIM image, which has the WIM Compression select (#3384)'
+            ],
             'unprotected' => [
                 ['protected' => '0', 'isEnabled' => '0', 'toReplicate' => '0'],
                 'an image with every box unchecked'
@@ -794,7 +798,7 @@ function ratchetScanPlans()
                     '/^(?:_bootPinModal|_bootPinModeFields)$/' => 'the Boot PIN modal: its inputs'
                         . ' have no name, and the tab holds no form'
                 ],
-                [],
+                ['_wimCompressSelect' => ['$extra']],
                 'FOG\\Pages\\ImageManagement'
             ],
             ['edit', 'imageGeneral', 'imageHosts', 'imageStoragegroups', 'imageIntegrity',
@@ -2140,7 +2144,7 @@ foreach ($classes as $class => $model) {
             'model', 'configFile', 'uri'],
         'Image' => ['name', 'description', 'path', 'compress', 'osID',
             'imageTypeID', 'imagePartitionTypeID', 'archID', 'format',
-            'protected', 'isEnabled', 'toReplicate'],
+            'protected', 'isEnabled', 'toReplicate', 'wimCompress'],
         'Snapin' => ['name', 'description', 'packtype', 'runWith', 'runWithArgs',
             'file', 'args', 'protected', 'isEnabled', 'toReplicate', 'hide',
             'beforeSoftware', 'os', 'timeout', 'returnCodes', 'rerunLimit'],

@@ -24,6 +24,7 @@ use FOG\Router\ProblemCode;
 use FOG\Router\Route;
 use FOG\Router\V2Name;
 use FOG\Router\V2Routes;
+use FOG\Router\V2Service;
 
 FogTestHarness::boot('openapi-v2-names');
 FogTestHarness::fakeDb();
@@ -112,14 +113,60 @@ $t->check(
     'https://fog.example.invalid' === substr((string)$doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['tokenUrl'], 0, 27)
     && \FOG\Router\OpenAPI::tokenUrl() === $doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['tokenUrl']
 );
-// ---- a POST can answer 409 while its Idempotency-Key is in use.
-$bare = [];
+// ---- a POST can answer 409 while its Idempotency-Key is in use. One that
+// answers a secret takes no key.
+$bare = $keys = [];
+$secret = [];
+foreach (V2Routes::all() as $route) {
+    if ($route['secret']) {
+        $secret[] = $route['path'];
+    }
+}
 foreach ($doc['paths'] as $path => $item) {
-    if (isset($item['post']) && !isset($item['post']['responses']['409']['headers']['Retry-After'])) {
+    if (!isset($item['post'])) {
+        continue;
+    }
+    $keyed = in_array(['$ref' => '#/components/parameters/IdempotencyKey'], $item['post']['parameters'] ?? [], true);
+    if ($keyed === in_array($path, $secret, true)) {
+        $keys[] = $path;
+    }
+    if ($keyed && !isset($item['post']['responses']['409']['headers']['Retry-After'])) {
         $bare[] = $path;
     }
 }
 $t->check('every POST names Retry-After on its 409: ' . implode(', ', $bare), [] === $bare);
+$t->check('every POST but the secret ones takes a key: ' . implode(', ', $keys), [] === $keys && 4 === count($secret));
+// ---- every DELETE reads If-Match, and a rotation waits for a lock.
+$bare = [];
+foreach ($doc['paths'] as $path => $item) {
+    if (isset($item['delete'])
+        && (!in_array(['$ref' => '#/components/parameters/IfMatch'], $item['delete']['parameters'], true)
+        || !isset($item['delete']['responses']['412']))
+    ) {
+        $bare[] = $path;
+    }
+}
+$t->check('every DELETE names If-Match and its 412: ' . implode(', ', $bare), [] === $bare);
+$rotate = $doc['paths']['/webhooks/{id}/actions/rotate-secret']['post']['responses'];
+$t->check('a rotation names Retry-After on its 503', isset($rotate['503']['headers']['Retry-After']));
+$t->check('and the 400 of a body that is no object', isset($rotate['400']));
+foreach ($secret as $path) {
+    $post =$doc['paths'][$path]['post'];
+    $code = isset($post['responses']['201']) ? '201' : '200';
+    $answer = $post['responses'][$code];
+    $noun = substr((string)strrchr((string)$answer['content']['application/json']['schema']['$ref'], '/'), 1);
+    $member = V2Service::SECRETS[V2Routes::match('POST', str_replace('{id}', '1', $path))[0]['class']];
+    $t->check("$path says it is not stored by a cache", isset($answer['headers']['Cache-Control']));
+    $t->check("$path names no replay", false === strpos((string)json_encode($post), 'Idempotent-Replayed'));
+    $t->check("$path says a key is refused", false !== strpos((string)$post['responses']['422']['description'], 'idempotency.key_refused'));
+    $t->check("$path answers $noun with its $member", 'Issued' === substr($noun, -6) && in_array($member, $schemas[$noun]['required'], true));
+    $t->check("$noun.$member is shown once", false !== strpos((string)$schemas[$noun]['properties'][$member]['description'], 'shown once'));
+    $t->check("$path says what to do when the answer is lost", 1 === preg_match('/answer is lost|Never send this request again/', (string)$post['description']));
+    $holders = array_keys(array_filter($schemas, static function ($schema) use ($member) {
+        return isset($schema['properties'][$member]);
+    }));
+    $t->check("no other schema has $member: " . implode(',', $holders), [$noun] === $holders);
+}
 $t->check('x-fog-version is the release', FOG_VERSION === ($doc['info']['x-fog-version'] ?? null));
 foreach ($doc['tags'] as $tag) {
     $t->check("the tag $tag[name] has a description", '' !== (string)($tag['description'] ?? ''));
@@ -143,7 +190,8 @@ foreach (V2Routes::all() as $route) {
         }
     }
 }
-$names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem', 'ImageVerificationFailuresItemProblem']);
+$names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem', 'ImageVerificationFailuresItemProblem',
+    'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
@@ -645,13 +693,25 @@ foreach ($hooks as $wire => $item) {
     if ('#/components/schemas/' . $event !== ($item['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
         || $wire !== ($schemas[$event]['properties']['type']['const'] ?? null)
         || '#/components/schemas/' . $event . 'Data' !== ($schemas[$event]['properties']['data']['$ref'] ?? '')
-        || array_keys($v1Data['properties']) !== array_keys($schemas[$event . 'Data']['properties'] ?? [])
+        || array_map([\FOG\Webhook\EventBody::class, 'name'], array_keys($v1Data['properties'])) !== array_keys($schemas[$event . 'Data']['properties'] ?? [])
+        || array_map([\FOG\Webhook\EventBody::class, 'name'], $v1Data['required']) !== ($schemas[$event . 'Data']['required'] ?? null)
+        || 'v2' !== ($schemas[$event]['properties']['apiVersion']['const'] ?? null)
+        || ['id', 'type', 'apiVersion', 'occurredAt', 'data'] !== ($schemas[$event]['required'] ?? null)
+        || ['id', 'type', 'apiVersion', 'occurredAt', 'data'] !== array_keys($schemas[$event]['properties'])
         || false !== strpos($text, '/webhook/')
+        // The names of the v1 body are in no text of the v2 one.
+        || 1 === preg_match('/\w+ID\b|data\.endpoint|version 1 uses/', $text . json_encode($schemas[$event]) . json_encode($schemas[$event . 'Data'] ?? null))
+        || false === strpos((string)($item['post']['description'] ?? ''), '`apiVersion: v1`')
     ) {
         $bad[] = $wire;
     }
 }
 $t->check('each webhook has its body, its data and the v2 paths: ' . implode(', ', $bad), [] === $bad && [] !== $hooks);
+$t->check('the envelope has the version', 'v2' === ($schemas['Event']['properties']['apiVersion']['const'] ?? null) && in_array('apiVersion', $schemas['Event']['required'] ?? [], true));
+$t->check('a webhook names its versions', ['v1', 'v2'] === ($schemas['WebhookApiVersion']['enum'] ?? null) && 'v1' === ($schemas['WebhookPatch']['properties']['apiVersion']['default'] ?? null));
+$t->check('one made here gets v2 bodies', 'v2' === ($schemas['WebhookCreate']['properties']['apiVersion']['default'] ?? null));
+$t->check('and says what they are',false !== strpos((string)($schemas['Webhook']['properties']['apiVersion']['description'] ?? ''), 'version 1 document'));
+$t->check('`fields` says that it can be empty', false !== strpos((string)($schemas['EventHostUpdatedData']['properties']['fields']['description'] ?? ''), 'can be empty'));
 $t->check('the envelope type is WebhookEventType', '#/components/schemas/WebhookEventType' === ($schemas['Event']['properties']['type']['$ref'] ?? ''));
 $t->check('and WebhookEventType is the event names', $wires === ($schemas['WebhookEventType']['enum'] ?? null));
 
@@ -718,8 +778,9 @@ if (class_exists('\Opis\JsonSchema\Validator')) {
     }
     $t->check('the v2 document validates against the OAS 3.1 schema', $result->isValid());
 
-    // ---- the bodies the sender queues, against their schemas. They are the
-    // ones Outbox and testSend() build (tests/webhook-outbox.test.php).
+    // ---- the bodies the sender sends a v2 webhook, against their schemas.
+    // They come from what Outbox and testSend() store
+    // (tests/webhook-outbox.test.php).
     $when = new \DateTime('2026-12-12 10:20:30', new \DateTimeZone('America/Chicago'));
     $uuid = \FOG\Webhook\Outbox::uuid();
     $data = new \ReflectionMethod(\FOG\Webhook\Outbox::class, '_data');
@@ -733,6 +794,7 @@ if (class_exists('\Opis\JsonSchema\Validator')) {
     $root = json_decode((string)json_encode(['$id' => 'https://fog.example.invalid/v2', 'components' => $doc['components']]));
     $validator->resolver()->registerRaw($root);
     foreach ($bodies as $name => $body) {
+        $body = json_decode(\FOG\Webhook\EventBody::of((string)json_encode($body), 'v2'), true);
         foreach ([$name, 'Event'] as $against) {
             $valid = isset($schemas[$against]) && $validator->validate(
                 json_decode((string)json_encode($body)),

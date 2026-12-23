@@ -3145,7 +3145,10 @@ class TaskManagement extends FOGPage
                 $tasks = $tasks['tasks'];
                 // Every id first: one out of scope refuses the request.
                 Authorization::requirePageObjectScopeMass('task', (array)$tasks);
-                (new TaskManager())->cancel($tasks);
+                if (!(new TaskManager())->cancel($tasks)) {
+                    $serverFault = true;
+                    throw new \Exception(_('The cancel did not finish. Try again.'));
+                }
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3156,7 +3159,9 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $code = $serverFault
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [
@@ -3210,8 +3215,12 @@ class TaskManagement extends FOGPage
                     $find,
                     'taskID'
                 );
-                (new TaskManager())->cancel($tasks);
-                (new MulticastSessionManager())->cancel($mtasks);
+                if (!(new TaskManager())->cancel($tasks)
+                    || !(new MulticastSessionManager())->cancel($mtasks)
+                ) {
+                    $serverFault = true;
+                    throw new \Exception(_('The cancel did not finish. Try again.'));
+                }
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3222,7 +3231,9 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $code = $serverFault
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [
@@ -3269,7 +3280,10 @@ class TaskManagement extends FOGPage
                     'host',
                     Route::rowHostIDs('snapintask', (array)$tasks)
                 );
-                (new SnapinTaskManager())->cancel($tasks);
+                if (!(new SnapinTaskManager())->cancel($tasks)) {
+                    $serverFault = true;
+                    throw new \Exception(_('The cancel did not finish. Try again.'));
+                }
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3280,7 +3294,9 @@ class TaskManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
-            $code = HTTPResponseCodes::HTTP_BAD_REQUEST;
+            $code = $serverFault
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_BAD_REQUEST;
             $hook = 'TASK_CANCEL_FAIL';
             $msg = json_encode(
                 [

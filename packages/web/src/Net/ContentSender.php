@@ -66,6 +66,7 @@ class ContentSender
      * True when the web server gave PHP a send path: a known header name
      * and a store root.
      *
+     * @param string|null $poolRoot selected pool root, or null for the legacy root
      * @return bool
      */
     public static function available(?string $poolRoot = null): bool

@@ -48,6 +48,14 @@ route that is not in it.
 | v1 route | v2 |
 |---|---|
 | `GET /webhook`, `/webhook/{id}` | `GET /webhooks`, `/webhooks/{id}` |
+| `POST /webhook` | `POST /webhooks`, which answers the signing secret once. `apiVersion` is `v2` when the body has none (ADR 0051) |
+| `POST /webhook/{id}/rotate` | `POST /webhooks/{id}/actions/rotate-secret` |
+| `POST /image/{id}/pin`, `POST /multicastsession/{id}/pin` | `POST /boot-pins` with one of `imageId` and `multicastSessionId`. v1 has no read of a PIN, so v2 has none |
+| `DELETE /bootpin/{id}` | `DELETE /boot-pins/{id}` |
+| `GET /agent/tokens`, `POST /agent/token`, `DELETE /agent/token/{id}` | `GET`, `POST /agent-tokens`, `DELETE /agent-tokens/{id}` |
+| `GET /agent/enrollments` | `GET /agent-enrollments`: the pending ones |
+| `POST /agent/enrollment/{id}/{action}` | `POST /agent-enrollments/{id}/actions/approve` and `/actions/deny` |
+| `POST /host/{id}/seat/remove` | `POST /hosts/{id}/actions/remove-agent-seat` |
 | `PUT`, `PATCH`, `DELETE /webhook/{id}` | The same on `/webhooks/{id}` |
 | `POST /webhook/{id}/test` | `POST /webhooks/{id}/actions/test` |
 | `GET /webhook/{id}/deliveries` | `/webhook-deliveries?filter[endpointId]=`, `/webhook-attempts?filter[deliveryId]=` and `/webhook-events` |
@@ -83,10 +91,7 @@ route that is not in it.
 | `/agent/v1/*`, `/fos/v1/*` | They carry their own version and their own sign-in |
 | `/imagetransfer`, `/peerversioninformation`, `/imagetransfer/settings`, the agent peer approval | Two servers pair on v1 (ADR 0055) |
 | `/system/metrics` | A scrape format with its own token rule (ADR 0067) |
-| `POST /webhook`, `POST /webhook/{id}/rotate` | They answer the signing secret of a webhook. A second path to a secret is the maintainer's decision, and it is additive later. v2 reads and edits a webhook that v1 made |
 | `/oauth/token` | v2 takes the tokens it issues. A second endpoint is a new way to get a credential |
-| `/multicastsession/{id}/pin`, `/image/{id}/pin`, `/bootpin/{id}` | They issue and revoke a credential. A second path to one is the maintainer's decision, and it is additive later |
-| `/agent/tokens`, `POST /agent/token`, `DELETE /agent/token/{id}`, `/agent/enrollments`, `/agent/enrollment/{id}/{action}`, `/host/{id}/seat/remove` | The same: they admit a machine or remove its identity |
 | `/system/userprefs`, `/system/userpref/{key}`, `/system/savedfilters`, `/system/savedfilter/{id}`, `/system/savedfiltertargets` | The state of the grids of the web interface. Another client has no use for it |
 | `/unisearch` | One search box over many classes. The answer holds translated labels, and plugins shape it for the page. A client filters the resource it wants |
 | `/settings/cache`, `/flush`, `/refresh` | A cache inside this PHP server. The contract is for any server, so it cannot name one |
@@ -98,11 +103,50 @@ route that is not in it.
 | `/system/openapi/ui` | The v1 document in the form its page draws |
 | `/ext/*` routes a plugin registers | The plugin owns their format |
 
+### Routes that give or end a credential
+
+The maintainer approved three groups for v2 on 2026-12-22, with the v1
+permissions: the create and the rotation of a webhook, the boot PINs, and the
+sign-up of agents (tokens, enrollments and the removal of a seat). The page
+that shows a stored PIN again and `/oauth/token` are not in that decision.
+
+- **No new access.** Each operation has the route permission, the token scope
+  and the site scope of its v1 route, and calls the same service. The checks
+  inside the v1 service (the task type of a PIN, the image or session behind
+  it, the host of an enrollment) run there. A test sends each v2 route and its
+  v1 route with the same callers and compares the outcomes.
+- **A secret is in one answer, once.** The schema of that answer is
+  `<Noun>Issued`. The schema of the object never has the secret. The answer has
+  `Cache-Control: no-store`.
+- **No `Idempotency-Key` where the answer is a secret.** `V2Routes` marks the
+  four operations. The router refuses the key with a 422
+  `idempotency.key_refused` before the replay store is read, and the document
+  does not list the header.
+- **An answer that is lost** cannot be asked for again:
+
+  | Operation | What to do |
+  |---|---|
+  | `POST /webhooks` | Find the webhook by its `url`, delete it, make it again |
+  | `POST /agent-tokens` | Find the token by its `name`, delete it, make it again |
+  | `POST /boot-pins` | Revoke the PIN on the web page, or let it end. No list has it |
+  | `rotate-secret` | Do not send it again without a check. A second rotation drops the secret that the receiver holds, and ends the 24 hours in which the old one works |
+
+- **The bodies differ from v1 in three points.** `expires` is `expiresTime`, with a zone in
+  both directions. `uses` of a token is null for no limit, and the -1 of v1 is
+  refused. A field of a body that is wrong is a 422 with its name.
+- **`GET /agent-enrollments` shows less than v1.** A request whose host is
+  outside the sites of the caller is not shown and not counted. A request with
+  no host is shown. `conflictHosts` leaves out a host the caller may not see.
+- An id in a body that the caller may not see is the 422 of an id that is not
+  there. The text is the same.
+
 ### Classes that v1 serves by fixed routes
 
-Webhooks and image generations have a model and a table, but v1 has no generic
-routes for them. v2 gives them the generic list, read and document from the
-same field table as every other class. A **service class** is in
+Webhooks, image generations, boot PINs, agent tokens and agent enrollments have
+a model and a table, but v1 has no generic routes for them. v2 describes them
+from the same field table as every other class, and gives each one only the
+operations it needs: a boot PIN has no list and no read, and an agent token and
+an agent enrollment have a list but no read of one. A **service class** is in
 `V2Routes::SERVICES`, with the v1 route name of each operation, so its
 permission is the v1 permission. Its writes go through the service v1 uses.
 They do not go through the generic edit.
@@ -110,6 +154,8 @@ They do not go through the generic edit.
 - **Who sees a webhook** is the owner rule of `FOG\Webhook\Endpoints`: a holder
   of `*` sees all, another caller sees their own. `V2Scope` applies it to the
   endpoints, the deliveries, the attempts and the events.
+- **A webhook with `apiVersion: v2` gets event bodies with the v2 names**
+  (ADR 0051). The `webhooks` section of the v2 document describes only those.
 - **An image generation, restore or verification** is as visible as its image.
 - **Each service class lists the fields v2 shows.** A column that is not in
   that list is not in the document, so a new or internal column stays inside:
@@ -281,7 +327,7 @@ Each rule breaks a v1 client, so none of them can go into v1.
 | Paths | One path for each operation. Plural nouns in kebab-case (`/storage-groups`). Filter, sort and fields are in the query, never in the path |
 | Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |
 | Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
-| `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it. No v2 route answers a secret yet: the first one adds this rule |
+| `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it |
 | `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too |
 | Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
 | Request id | `FOG-Request-Id` on every answer. An inbound `traceparent` or `X-Request-Id` is echoed as on v1 |

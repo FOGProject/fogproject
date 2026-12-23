@@ -20,6 +20,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\ConstraintViolation;
+use FOG\Db\PDODB;
 use FOG\Items\BootPin;
 use FOG\Items\Bundle;
 use FOG\Items\BundleItem;
@@ -305,6 +306,7 @@ final class RouteEntityDelete extends FOGBase
             // instead of a bare row delete that orphaned every association.
             return self::deletemass($class, $whereItems);
         } catch (\Exception $e) {
+            RouteEntityWrite::_rethrowRestart($e);
             // A 404 answers the class's own not-found body, so a row the
             // caller cannot see reads the same as a row that is missing.
             throw RouteProblem::caughtFor($e, $classname);
@@ -1596,6 +1598,9 @@ final class RouteEntityDelete extends FOGBase
             if (!($e instanceof RouteProblem) || Route::$_rethrowDepth > 0) {
                 RecycleBin::logPrinterDeleteFailed($failedPrinters, $e->getMessage());
             }
+            // #3437: an edit deletes links in its own transaction, which is
+            // gone. retryTransaction() runs that edit again.
+            RouteEntityWrite::_rethrowRestart($e);
             throw RouteProblem::caught($e);
         } finally {
             if ($entered) {

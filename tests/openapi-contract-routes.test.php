@@ -117,6 +117,7 @@ const CONTRACT_V1_ONLY = [
     'GET imagetransferlist' => true,
     'POST imagetransfergrant' => true,
     'GET peerversioninformation' => true,
+    'GET peerfirmwarecache' => true,
     'GET peersharedsettings' => true,
     'POST agentpeerapproval' => true,
     'GET metrics' => true,
