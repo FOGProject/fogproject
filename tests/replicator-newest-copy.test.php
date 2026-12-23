@@ -361,7 +361,7 @@ clearstatcache();
 /**
  * One pass of node 11 with these rows; every other copy is not verified.
  *
- * @param array $rows node id => [state, requested].
+ * @param array $rows node id => [state, requested, last success generation].
  * @param int   $gen  The generation of the image.
  * @param int   $row  The generation of the rows.
  *
@@ -374,11 +374,12 @@ function verifiedPass(array $rows, $gen = 3, $row = 3)
     foreach ($nodes as $id => $group) {
         $ivm::$rows["7|$id"] = $rows[$id][0] ?? 'notverified';
         $ivm::$requested["7|$id"] = $rows[$id][1] ?? 0;
+        $ivm::$lastSuccess["7|$id"] = $rows[$id][2] ?? 0;
     }
     $ivm::$generation = $row;
     \FOGTest\Rep::$gen = $gen;
     list($rep, $ftp) = runPass(11);
-    $ivm::$rows = $ivm::$requested = [];
+    $ivm::$rows = $ivm::$requested = $ivm::$lastSuccess = [];
     $ivm::$generation = 3;
     \FOGTest\Rep::$gen = 3;
     $deleted = [];
@@ -404,7 +405,27 @@ $t->check(
     '3g: a verified source with a check due is not confirmed: 51 is kept',
     !in_array(51, $sent, true) && !isset($gone[51]) && $waits(51)
 );
+// "Verify now" (ImageIntegrity::request()): every copy is Pending and
+// REQUESTED. The source was stale (never verified here) or Failed.
+$asked = \FOG\Util\ImageIntegrity::REQUESTED;
+$wasGood = ['pending', $asked, 3];
 foreach ([
+    'stale' => ['pending', $asked, 2],
+    'Failed, and verified before that' => $wasGood,
+    'checked, and a check is due' => ['verified', $due, 3],
+] as $what => $source) {
+    list($sent, $gone) = verifiedPass([11 => $source, 51 => $wasGood, 12 => $wasGood]);
+    $t->check(
+        "3m: after Verify now the source was $what: the targets that were verified are kept (" . json_encode($sent) . ')',
+        !array_intersect([51, 12], $sent) && !isset($gone[51]) && !isset($gone[12]) && $waits(51) && $waits(12)
+    );
+}
+foreach ([
+    '3n: after Verify now the target reads Failed' => [[11 => $wasGood, 51 => ['failed', 0, 3], 12 => ['failed', 0, 3]]],
+    '3o: after Verify now the source has verified' => [[11 => ['verified', 0, 3], 51 => $wasGood, 12 => $wasGood]],
+    '3p: a new capture after Verify now' => [[11 => ['pending', $asked, 2], 51 => ['pending', $asked, 2], 12 => ['pending', $asked, 2]], 3, 2],
+    '3q: after Verify now a target that was never verified at this generation' => [[11 => $wasGood, 51 => ['pending', $asked, 2], 12 => ['pending', $asked, 2]]],
+    '3r: a Pending target with a check due (a repair that was cut)' => [[11 => $wasGood, 51 => ['pending', $due, 3], 12 => ['pending', $due, 3]]],
     '3h: the source and the target are verified' => [[11 => ['verified'], 51 => ['verified'], 12 => ['verified']]],
     '3i: neither is verified (a new capture)' => [[]],
     '3j: the target is verified and a check is due: a cut transfer goes on' => [[51 => ['verified', $due], 12 => ['verified', $due]]],

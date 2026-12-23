@@ -176,7 +176,9 @@ final class ReplicateItemsHarness
             // 'imageID|nodeID' => the ivRequested of the row.
             . "    public static \$requested = [];\n"
             . "    public static \$generation = 3;\n"
-            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
+            // 'imageID|nodeID' => the ivLastSuccessGeneration of the row.
+            . "    public static \$lastSuccess = [];\n"
+            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'lastSuccessGeneration' => self::\$lastSuccess[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
             // The verified copy of the source and the capture and deploy
             // queries (#2429, phase 4): what each one answers is set by the
@@ -206,6 +208,8 @@ final class ReplicateItemsHarness
             . "class ImageIntegrity {\n"
             . "    const FAILED = '" . \FOG\Util\ImageIntegrity::FAILED . "';\n"
             . "    const VERIFIED = '" . \FOG\Util\ImageIntegrity::VERIFIED . "';\n"
+            . "    const PENDING = '" . \FOG\Util\ImageIntegrity::PENDING . "';\n"
+            . "    const REQUESTED = " . \FOG\Util\ImageIntegrity::REQUESTED . ";\n"
             . "    const DUE = " . \FOG\Util\ImageIntegrity::DUE . ";\n"
             . "    public static \$capturing = [];\n"
             . "    public static \$deploying = [];\n"

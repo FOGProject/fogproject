@@ -1519,7 +1519,7 @@ abstract class FOGService extends FOGBase
             // Verified, so it is sent at once.
             if ('Image' === $objType
                 && (int)$Obj->get('generation') > 0
-                && self::_copyConfirmed($Obj, $StorageNode->id)
+                && self::_copyConfirmed($Obj, $StorageNode->id, true)
                 && !self::_copyConfirmed($Obj, $myStorageNodeID)
             ) {
                 self::outall(
@@ -3040,20 +3040,35 @@ abstract class FOGService extends FOGBase
      * after the check (markDue() keeps the state). Its age does not count: an
      * Expired copy was right at this generation.
      *
+     * An administrator's request sets every copy of the image to Pending
+     * (ImageIntegrity::request()). That says nothing about the files, so a
+     * target that was Verified at this generation stays confirmed until its
+     * new result is written. A source must be Verified now: its last result
+     * may have been Failed, and the request hides that.
+     *
      * @param object $Obj    The image.
      * @param int    $nodeID The storage node of the copy.
+     * @param bool   $target True for the copy that a push would replace.
      *
      * @return bool
      */
-    private static function _copyConfirmed($Obj, $nodeID)
+    private static function _copyConfirmed($Obj, $nodeID, $target = false)
     {
         $row = (new ImageVerificationManager())->currentRow(
             (int)$Obj->get('id'),
             (int)$nodeID
         );
-        return null !== $row
-            && ImageIntegrity::VERIFIED === $row['state']
-            && (int)$Obj->get('generation') === $row['generation']
+        $generation = (int)$Obj->get('generation');
+        if (null === $row || $generation !== $row['generation']) {
+            return false;
+        }
+        if ($target
+            && ImageIntegrity::PENDING === $row['state']
+            && ImageIntegrity::REQUESTED === $row['requested']
+        ) {
+            return $generation === $row['lastSuccessGeneration'];
+        }
+        return ImageIntegrity::VERIFIED === $row['state']
             && ImageIntegrity::DUE !== $row['requested'];
     }
     /**
