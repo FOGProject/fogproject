@@ -247,6 +247,11 @@
                     if (type !== 'display') {
                         return data;
                     }
+                    // The pencil opens a form whose Update is locked for a
+                    // user who may not edit the host.
+                    if ($('#macdesc-send').hasClass('d-none')) {
+                        return $.escapeHtml(data);
+                    }
                     // The tooltip reuses the modal's own title, which PHP
                     // translated, so this script carries no English.
                     return '<button type="button" class="btn btn-link btn-sm p-0 me-1 macdesc-edit"'

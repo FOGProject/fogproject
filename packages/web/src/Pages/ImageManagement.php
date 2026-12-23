@@ -2879,11 +2879,13 @@ class ImageManagement extends FOGPage
             echo '</tr>';
         }
         echo '</tbody></table>';
-        echo self::makeButton(
-            'architectures-send',
-            _('Update'),
-            'btn btn-primary float-end'
-        );
+        if (self::mayPost('image', 'architectures')) {
+            echo self::makeButton(
+                'architectures-send',
+                _('Update'),
+                'btn btn-primary float-end'
+            );
+        }
         echo '</div></div>';
         echo '</form>';
 
@@ -3066,11 +3068,15 @@ class ImageManagement extends FOGPage
             )
             . '" ';
 
-        $buttons = self::makeButton(
-            'session-create',
-            _('Create'),
-            'btn btn-primary float-end'
-        );
+        $buttons = '';
+        // sessionCreate() needs the Multi-Cast task type.
+        if (Authorization::canTaskType(TaskType::MULTICAST)) {
+            $buttons .= self::makeButton(
+                'session-create',
+                _('Create'),
+                'btn btn-primary float-end'
+            );
+        }
 
         $buttons .= self::makeButton(
             'session-cancel',

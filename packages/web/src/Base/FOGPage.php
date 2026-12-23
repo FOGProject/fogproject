@@ -1272,6 +1272,13 @@ abstract class FOGPage extends FOGBase
         $subItems = array_filter(
             self::_buildSubMenuItems($link)
         );
+        // Both add storage nodes, which needs full access
+        // (StorageNode::assertAssignable()). Not in _buildSubMenuItems():
+        // importPost() reads that, and would answer "no import" in place of
+        // the reason.
+        if ('storagenode' === $link && !Authorization::can('*')) {
+            unset($subItems['add'], $subItems['import']);
+        }
         $hasChildren = count($subItems ?: []) > 0;
         // AL4: parents with children get .nav-item (+ .menu-open when active
         // so the treeview JS renders them expanded on load); the link is a
@@ -2692,6 +2699,21 @@ abstract class FOGPage extends FOGBase
         );
     }
     /**
+     * Would the server accept this user's post to a sub? A control that posts
+     * there is drawn only then. The answer is the server check's own.
+     *
+     * @param string $node the node the control posts to
+     * @param string $sub  the sub the control posts to
+     *
+     * @return bool
+     */
+    protected static function mayPost($node, $sub)
+    {
+        return Authorization::can(
+            Authorization::resolvePagePermission($node, $sub, true)
+        );
+    }
+    /**
      * Texts for a page's JS, as escaped data- attributes.
      *
      * The Boot PIN forms render every text their JS shows with _() into
@@ -2913,7 +2935,11 @@ abstract class FOGPage extends FOGBase
                             );
                         }
                     }
-                    if (method_exists($this, 'addModal') && $may('add')) {
+                    // A new storage node also needs full access
+                    // (StorageNode::assertAssignable()).
+                    if (method_exists($this, 'addModal') && $may('add')
+                        && ('storagenode' !== $node || Authorization::can('*'))
+                    ) {
                         $actionbox .= self::makeButton(
                             'createnew',
                             _('Add'),

@@ -1258,16 +1258,19 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'approve',
-            _('Approve selected'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'deny',
-            _('Deny selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if (self::mayPost('host', 'pendingAgents')) {
+            $buttons .= self::makeButton(
+                'approve',
+                _('Approve selected'),
+                'btn btn-primary float-end'
+            );
+            $buttons .= self::makeButton(
+                'deny',
+                _('Deny selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $modalApprovalBtns = self::makeButton(
             'confirmApproveModal',
@@ -1508,16 +1511,21 @@ class HostManagement extends FOGPage
             []
         ];
 
-        $buttons = self::makeButton(
-            'mint',
-            _('Create token'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'revoke',
-            _('Revoke selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if (self::mayPost('host', 'createAgentToken')) {
+            $buttons .= self::makeButton(
+                'mint',
+                _('Create token'),
+                'btn btn-primary float-end'
+            );
+        }
+        if (self::mayPost('host', 'deleteAgentTokens')) {
+            $buttons .= self::makeButton(
+                'revoke',
+                _('Revoke selected'),
+                'btn btn-danger float-start'
+            );
+        }
 
         $labelClass = 'col-sm-3 col-form-label';
         $default = self::toDisplay()->modify('+7 days')->format('Y-m-d\\TH:i');
@@ -4175,10 +4183,13 @@ class HostManagement extends FOGPage
                 . ' proves the key belongs to this machine. It is not sent'
                 . ' the domain join password until you approve it.'
                 . ' Approve only if you know this machine checked in just now.'
-            )) . '</p><button type="button" id="approve-client"'
-                . ' class="btn btn-success" data-client-key="'
-                . \Initiator::e(self::_legacyClientKeyId($this->obj)) . '">'
-                . \Initiator::e(_('Approve FOG Client')) . '</button>';
+            )) . '</p>';
+            if (self::mayPost('host', 'edit')) {
+                $out .= '<button type="button" id="approve-client"'
+                    . ' class="btn btn-success" data-client-key="'
+                    . \Initiator::e(self::_legacyClientKeyId($this->obj)) . '">'
+                    . \Initiator::e(_('Approve FOG Client')) . '</button>';
+            }
         }
         return $out . '</div></details>';
     }
@@ -4454,9 +4465,13 @@ class HostManagement extends FOGPage
         $candidatePanel = '<details class="mb-3"><summary>'
             . \Initiator::e(_('Target computer account')) . '</summary><div class="pt-2">'
             . $confirmedHtml
-            . '<p>' . \Initiator::e(_('Inspect the current directory candidate before confirming it.'))
-            . '</p><button type="button" id="rejoin-inspect" class="btn btn-secondary">'
-            . \Initiator::e(_('Inspect target candidate')) . '</button>'
+            . (
+                self::mayPost('host', 'edit')
+                ? '<p>' . \Initiator::e(_('Inspect the current directory candidate before confirming it.'))
+                . '</p><button type="button" id="rejoin-inspect" class="btn btn-secondary">'
+                . \Initiator::e(_('Inspect target candidate')) . '</button>'
+                : ''
+            )
             . '<div id="rejoin-target-candidate"></div>'
             . '</div></details>';
 

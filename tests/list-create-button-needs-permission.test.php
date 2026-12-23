@@ -92,7 +92,8 @@ foreach (['image', 'snapin', 'printer', 'host', 'group', 'storagenode', 'ipxe'] 
             'view only' => [["$area.view"], $none],
             'view and edit' => [["$area.view", "$area.edit"], $none],
             'create on another page' => [["$area.view", 'module.create'], $none],
-            'create' => [["$area.view", $right], $all],
+            // A new storage node takes full access as well.
+            'create' => [["$area.view", $right], 'storagenode' === $node ? $none : $all],
             'full access' => [['*'], $all]
         ] as $label => list($perms, $want)
     ) {
@@ -100,7 +101,8 @@ foreach (['image', 'snapin', 'printer', 'host', 'group', 'storagenode', 'ipxe'] 
         $t->check("$node, $label", $want === $has($html));
         $t->check(
             "$node, $label: the button agrees with the server",
-            $want[0] === Authorization::can($right)
+            $want[0] === (Authorization::can($right)
+                && ('storagenode' !== $node || Authorization::can('*')))
         );
         $mayDelete = Authorization::can(
             Authorization::resolvePagePermission($node, 'deletemulti', true)

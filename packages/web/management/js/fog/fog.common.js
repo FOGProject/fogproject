@@ -2798,6 +2798,11 @@ $.registerAssociationTab = function(opts) {
     $(tableSel + ' input.associated')
       .off('change', onCheckboxSelect)
       .on('change', onCheckboxSelect);
+    // A cell control saves on change. The server hides Add selected from a user
+    // who may not edit (EDIT_LOCKED_BUTTONS), so the cells lock with it.
+    if (updateBtn.hasClass('d-none')) {
+      $(tableSel + ' tbody :input').prop('disabled', true);
+    }
     onSelect(table.rows({selected: true}));
     if (typeof opts.onDraw === 'function') {
       opts.onDraw(table);
@@ -8515,7 +8520,8 @@ function fogEditConflictSettable(input) {
     return false;
   }
   // The record holds prop('disabled') only. A disabled <fieldset> ancestor is
-  // not considered: FOG markup never disables a fieldset.
+  // not considered: only FOG Settings disables one, for a viewer, who saves
+  // nothing.
   var prior = input.data('fogPriorDisabled');
   return !(prior === undefined ? input.is(':disabled') : prior);
 }

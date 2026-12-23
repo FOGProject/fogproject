@@ -6757,6 +6757,7 @@ class NetworkManagement extends FOGPage
         $out .= $this->_box(_('Set by the installer'), $read);
 
         if ([] !== $keys) {
+            $maySave = self::mayPost('network', 'netsettings');
             $disabled = '' !== $reason;
             $rows = '';
             foreach ($keys as $key) {
@@ -6766,7 +6767,7 @@ class NetworkManagement extends FOGPage
                     isset($errors[$key])
                         ? $this->_netSettingsError($errors[$key])
                         : '',
-                    $disabled
+                    $disabled || !$maySave
                 );
             }
             // The id is what js/fog/network/fog.network.netsettings.js submits.
@@ -6779,9 +6780,12 @@ class NetworkManagement extends FOGPage
                     _('Saving stores a request. The FOGNetworkServices service '
                         . 'checks it again and applies it.')
                 ) . '</p>'
-                . '<button type="submit" class="btn btn-primary float-end"'
-                . ($disabled ? ' disabled' : '') . '>' . $e(_('Save'))
-                . '</button><div class="clearfix"></div></form>';
+                . ($maySave
+                    ? '<button type="submit" class="btn btn-primary float-end"'
+                    . ($disabled ? ' disabled' : '') . '>' . $e(_('Save'))
+                    . '</button>'
+                    : '')
+                . '<div class="clearfix"></div></form>';
             $out .= $this->_box(_('Network Settings'), $form);
         }
 

@@ -135,12 +135,15 @@ class ServiceConfigurationPage extends FOGPage
             )
             . '" ';
 
-        $buttons = self::makeButton(
-            $key . '-update',
-            _('Update'),
-            'btn btn-primary float-end',
-            $props
-        );
+        $buttons = '';
+        if (self::mayPost('service', 'edit')) {
+            $buttons .= self::makeButton(
+                $key . '-update',
+                _('Update'),
+                'btn btn-primary float-end',
+                $props
+            );
+        }
         foreach (self::$_modules as &$module) {
             if ($match === strtolower($module->name)) {
                 $Module = $module;

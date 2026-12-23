@@ -1123,7 +1123,9 @@ $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMA
 \FOG\Base\FOGBase::clearSettingsCache();
 $pdo->exec('DELETE FROM `remoteServers` WHERE `rsID` = 9');
 
-// The page markup: every button follows the repo's colors and sides.
+// The page markup: every button follows the repo's colors and sides. The add
+// card shows only to a user who may add.
+$setPerms(['remoteserver.view', 'remoteserver.create']);
 ob_start();
 efdRequest('remoteserver', '', []);
 $page = new RspPage();
