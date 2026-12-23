@@ -220,6 +220,21 @@ $classes = cfxClassTables();
 
 // ---- isolation: no network, a temp FOG_BASE_DIR and FOG_PKI_DIR.
 $iso = cfwIsolate();
+if ($cfg['versioned']) {
+    $firmwareDir = $iso['base'] . '/firmware';
+    mkdir($firmwareDir, 0700);
+    $metadata = "\x28\xb5\x2f\xfd" . 'sample metadata';
+    $catalog = gzencode((string)json_encode(['Items' => [[
+        'Id' => 'firmware.xml.zst',
+        'Blobs' => [
+            ['Kind' => 1, 'Data' => hash('sha256', $metadata)],
+            ['Kind' => 3, 'Data' => "-----BEGIN PKCS7-----\nsample signature"],
+        ],
+    ]]]));
+    file_put_contents($firmwareDir . '/firmware.xml.zst', $metadata);
+    file_put_contents($firmwareDir . '/firmware.xml.zst.jcat', (string)$catalog);
+    file_put_contents($firmwareDir . '/sample.cab', "sample\x00cab\n");
+}
 echo $iso['isolated'] ? "isolation: unshare -rn (no network)\n" : 'isolation: NONE (' . $iso['why'] . ") - network-capable operations are skipped\n";
 if (!$iso['isolated'] && getenv('CI')) {
     // CI must never walk less than a developer's box does, without a word.
@@ -790,6 +805,14 @@ $fixedJob = static function () use ($walk, $request, $rowIds, $pdo, $find, &$hoo
         $probes['peer versions without Bearer'] = (yield from $walk(
             'GET', '/imagetransfer/versions', '/imagetransfer/versions'
         ))['status'];
+        $firmware = '/imagetransfer/firmware';
+        $export = yield from $walk('GET', $firmware, $firmware, null, $bearer);
+        $probes['firmware export manifest'] = $export['status'];
+        $probes['firmware export without Bearer'] = (yield from $walk('GET', $firmware, $firmware))['status'];
+        $file = yield $request('GET', $firmware . '?file=sample.cab', null, $bearer);
+        $probes['firmware export CAB'] = 200 === $file['status']
+            && 'application/octet-stream' === ($file['headers']['content-type'] ?? '')
+            && "sample\x00cab\n" === $file['body'];
         yield from $walk('GET', '/imagetransfer/settings', '/imagetransfer/settings', null, $bearer);
         $probes['peer settings without Bearer'] = (yield from $walk(
             'GET', '/imagetransfer/settings', '/imagetransfer/settings'
@@ -1301,6 +1324,12 @@ if ($cfg['versioned'] && !count($only)) {
     $t->check(
         'GET /imagetransfer/versions on the legacy token pair answers 401',
         401 === ($probes['peer versions without Bearer'] ?? null)
+    );
+    $t->check(
+        'the firmware export needs a Bearer and serves the manifest and original CAB bytes',
+        401 === ($probes['firmware export without Bearer'] ?? null)
+        && 200 === ($probes['firmware export manifest'] ?? null)
+        && true === ($probes['firmware export CAB'] ?? null)
     );
     $t->check(
         'GET /imagetransfer/settings on the legacy token pair answers 401',
