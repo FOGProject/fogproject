@@ -265,6 +265,7 @@ foreach (['the current image' => null, 'an archived generation' => 0] as $what =
     $out = $checkIn($a, true);
     $t->check("$what: FOS gets the step" . $say($out), '##@GO' === $out && [3, 1, 1, 1] === $task($a));
 }
+$set('before', $closed);
 
 // ----------------------------------------------------- the window and the limit
 
