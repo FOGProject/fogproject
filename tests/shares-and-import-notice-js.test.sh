@@ -65,9 +65,9 @@ if (store && picker) {
         });
         return calls;
     };
-    same('a ticked user, groups and roles hidden', [
+    same('a ticked user joins the shares the filter has', [
         ['GET', 'system/savedfilter/4', ''],
-        ['PUT', 'system/savedfilter/4', JSON.stringify({ shares: { users: [2], groups: [7], roles: [5] } })]
+        ['PUT', 'system/savedfilter/4', JSON.stringify({ shares: { users: [6, 2], groups: [7], roles: [5] } })]
     ], run(s => (/fogshare-(users-)?"/.test(s) ? [{ value: '2' }] : [])));
     same('nothing ticked sends nothing', [], run(s => (s.includes(':checked') ? [] : [{ value: '2' }])));
 }

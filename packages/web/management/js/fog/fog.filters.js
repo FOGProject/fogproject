@@ -229,8 +229,8 @@
 
     /**
      * Shares the filter that was just saved, when a target is ticked. The
-     * save is by name, so the filter can be an old one that has shares: they
-     * are loaded first, for the sections the form does not show.
+     * save is by name, so the filter can be an old one that has shares. The
+     * form shows none of them, so they are loaded first and all kept.
      */
     function saveNewShares(id, form) {
         var url = api('system/savedfilter/' + id);
@@ -241,14 +241,17 @@
             url: url,
             global: false,
             success: function (res) {
+                var loaded = res.shares || {};
+                var shares = {};
+                ['users', 'groups', 'roles'].forEach(function (key) {
+                    shares[key] = (loaded[key] || []).concat(checkedIds(form, key));
+                });
                 $.ajax({
                     url: url,
                     type: 'PUT',
                     contentType: 'application/json',
                     global: false,
-                    data: JSON.stringify({
-                        shares: pickedShares(form, res.shares || {})
-                    })
+                    data: JSON.stringify({ shares: shares })
                 });
             }
         });

@@ -260,6 +260,18 @@ function apiRouteRigHook($db)
 
             return $rows;
         }
+        // The storage nodes of a list, loaded in one statement.
+        if ('nfsGroupMembers' === ($keys[0] ?? '')
+            && false !== strpos($sql, 'FROM `nfsGroupMembers`')
+            && false !== strpos($sql, ':loadmany')
+        ) {
+            $rows = [];
+            foreach ((array)$params as $id) {
+                $rows[] = ['ngmID' => (int)$id] + (array)$over + v1GoldenMarkerRow('nfsGroupMembers');
+            }
+
+            return $rows;
+        }
         if (null !== $keys
             && false !== strpos($sql, 'FROM `' . $keys[0] . '`')
             && false !== strpos($sql, ':id')

@@ -190,7 +190,7 @@ $isAsset = new \ReflectionMethod('FOG\Pages\KernelManagement', 'isFogBootAsset')
 $isAsset->setAccessible(true);
 $menu = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
 preg_match_all("/'((?:refind|grub)[a-z0-9_]*\\.(?:efi|exe))'/", $menu, $named);
-foreach (array_unique(array_merge($named[1], ['refind.conf', 'bg.png', 'bgdark.png', 'wimboot'])) as $name) {
+foreach (array_unique(array_merge($named[1], ['refind.conf', 'bg.png', 'bgdark.png', 'wimboot', 'mt86plus_i586'])) as $name) {
     $t->check("$name is a file of the boot menu", $isAsset->invoke(null, $name));
 }
 foreach (['bzImage', 'init.xz', 'refind.conf.new', 'mybg.png', 'memtest.bin'] as $name) {
