@@ -229,6 +229,9 @@ try {
     // boot time. Canonicalize on write so the stored value compares
     // reliably with what iPXE reports (see SmbiosIdentity::canonicalize).
     $identifierFields = ['sysuuid', 'sysserial', 'mbserial'];
+    // Whether the post reports hardware: any value that is not blank and is
+    // not one of the tags a person gives.
+    $reported = false;
     foreach ($allowedFields as $field) {
         if (!FOGCore::hasRequestParam($field)) {
             continue;
@@ -246,6 +249,9 @@ try {
             }
             $value = $memSerials;
         }
+        $reported = $reported
+            || (!in_array($field, ['primaryUser', 'other1', 'other2'], true)
+            && '' !== trim((string)$value));
         $Inventory->set($field, $value);
     }
     // hdinfo is a compound string that is parsed out into separate columns.
@@ -291,12 +297,17 @@ try {
             ->set('hdmodel', $hdmodel)
             ->set('hdfirmware', $hdfirmware)
             ->set('hdserial', $hdserial);
+        $reported = $reported || '' !== $hdmodel . $hdfirmware . $hdserial;
     }
     if (!$Inventory->save()) {
         Audit::markOutcome(Audit::FAILED, 'inventory save failed');
         throw new \Exception(
             _('Failed to create inventory for this host')
         );
+    }
+    // Also when no value changed: the computer reported its hardware now.
+    if ($reported) {
+        Inventory::recordCollected((int)FOGCore::$Host->get('id'));
     }
     // The model of the host, from the strings now stored (#2651). Only here,
     // after the save succeeded: a post the token gate refused threw above.

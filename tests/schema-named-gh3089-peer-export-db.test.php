@@ -67,7 +67,8 @@ $t->check('the migration does not give a new collection time to an old observati
     null === $pdo->query('SELECT `iObservedAt` FROM `inventory` WHERE `iHostID` = 1')->fetchColumn());
 $pdo->exec("UPDATE `inventory` SET `iObservedAt` = '2026-01-02 03:04:05' WHERE `iHostID` = 2");
 $pdo->exec("UPDATE `inventory` SET `iSysserial` = 'replacement' WHERE `iHostID` = 2");
-$t->check('a later stored observation refreshes its timestamp', '2026-01-02 03:04:05' !==
+// The database cannot tell a hardware report from a tag, so it sets no time.
+$t->check('an update of another column leaves the collection time', '2026-01-02 03:04:05' ===
     $pdo->query('SELECT `iObservedAt` FROM `inventory` WHERE `iHostID` = 2')->fetchColumn());
 $alters = static function () use ($pdo): int {
     return (int)$pdo->query("SHOW SESSION STATUS LIKE 'Com_alter_table'")->fetch(\PDO::FETCH_NUM)[1];

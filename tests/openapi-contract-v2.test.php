@@ -464,8 +464,8 @@ $tasks = static function () use ($send, $note, $pdo, $doc) {
 };
 /** The other actions, and the object that is not a class. */
 $actions = static function () use ($send, $note) {
-    foreach (\FOG\Router\V2PeerExport::COLLECTIONS as $collection) {
-        yield from $send('GET', '/remote-export/v1/' . $collection);
+    foreach (array_keys(\FOG\Router\V2PeerExport::KEYS) as $class) {
+        yield from $send('GET', \FOG\Router\V2PeerExport::pathOf($class));
     }
     $info = yield from $send('GET', '/server-information');
     if (200 !== $info['status'] || !is_string($info['array']['version'] ?? null)) {

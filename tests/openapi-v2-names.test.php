@@ -387,9 +387,7 @@ $wanted = array_map(static function ($path) {
     return false === strpos($path, '{');
 }, ARRAY_FILTER_USE_KEY)), array_merge(
     ['/openapi', '/server-information', '/ext/gadget', '/ext/widget-lists'],
-    array_map(static function ($collection) {
-        return '/remote-export/v1/' . $collection;
-    }, \FOG\Router\V2PeerExport::COLLECTIONS)
+    array_map([\FOG\Router\V2PeerExport::class, 'pathOf'], array_keys(\FOG\Router\V2PeerExport::KEYS))
 )));
 $wanted = array_merge($wanted, [
     'ext_gadget2.not_found', 'ext_widget_list2.not_found', 'route.not_found', 'group_association.not_found', 'user_group_member.not_found',

@@ -20,6 +20,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Auth\Redaction;
 use FOG\Db\ConstraintViolation;
+use FOG\Db\DatabaseManager;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
 use FOG\Exception\DuplicateKey;
@@ -1764,14 +1765,20 @@ abstract class FOGController extends FOGBase
 
             if ($isNew) {
                 $originColumns = ['hosts' => 'hostExportOrigin', 'groups' => 'groupExportOrigin'];
-                if (isset($originColumns[$this->databaseTable])) {
-                    $insertKeys[] = '`' . $originColumns[$this->databaseTable] . '`';
+                $originColumn = $originColumns[$this->databaseTable] ?? '';
+                // New code can run before its schema update (#3089). Naming
+                // a column the table does not have would refuse every new
+                // host and group until then.
+                if ('' !== $originColumn
+                    && in_array(
+                        strtolower($originColumn),
+                        DatabaseManager::tableColumns($this->databaseTable),
+                        true
+                    )
+                ) {
+                    $insertKeys[] = '`' . $originColumn . '`';
                     $insertValKeys[] = ':fog_export_origin';
                     $insertValues[] = $this->importedOrigin ? 'imported' : 'local';
-                } elseif ('inventory' === $this->databaseTable) {
-                    $insertKeys[] = '`iObservedAt`';
-                    $insertValKeys[] = ':fog_observed_at';
-                    $insertValues[] = self::storageNow();
                 }
             }
 

@@ -121,6 +121,18 @@ final class V2OpenAPI extends FOGBase
     const SECRET_TEXT = ' The answer holds a secret that no later answer has. So this operation takes no '
         . 'Idempotency-Key: a request with one is a 422 and changes nothing.';
     /**
+     * What the Remote FOG export says about the records of a class that it
+     * leaves out (ADR 0055, D10).
+     */
+    const PEER_EXPORT_TEXT = [
+        'host' => ' A host that waits for approval is not here.',
+        'macaddressassociation' => ' The addresses of a host that waits for approval are not here. An address that '
+            . 'waits for approval on an approved host is here, with pending set to true.',
+        'inventory' => ' The inventory of a host that waits for approval is not here. The inventory that this server '
+            . 'collects for a host it pulled from another server is not here yet. A later version adds the ID of '
+            . 'the origin server and the ID of the origin host to the row.',
+    ];
+    /**
      * What each secret is, by the class that has it.
      */
     const SECRET_TEXTS = [
@@ -274,7 +286,8 @@ final class V2OpenAPI extends FOGBase
             $operation['description'] = 'Reads records with verified local ownership, in source ID order. '
                 . 'The standard token, user permissions, and site boundary apply to rows and totals. '
                 . 'Use the confirmed Remote FOG pairing to verify the source and stop if serverId changes. '
-                . 'The cursor pages a live collection.';
+                . 'The cursor pages a live collection.'
+                . (self::PEER_EXPORT_TEXT[$class] ?? '');
             self::_peerExportSchemas($class, $name, $schemas);
         }
         if ($route['secret']) {
@@ -1320,15 +1333,17 @@ final class V2OpenAPI extends FOGBase
     private static function _peerExportSchemas(string $class, string $name, array &$schemas): void
     {
         $fields = [];
-        foreach (array_keys(V2PeerExport::FIELDS[$class]) as $field) {
+        foreach (array_keys(V2PeerExport::fields($class)) as $field) {
             if (in_array($field, V2PeerExport::INTEGER_FIELDS, true)) {
                 $fields[$field] = ['type' => 'integer', 'minimum' => 1];
             } elseif (in_array($field, V2PeerExport::BOOLEAN_FIELDS, true)) {
                 $fields[$field] = ['type' => 'boolean'];
-            } elseif ('collectedAt' === $field) {
+            } elseif (V2PeerExport::COLLECTED === $field) {
                 $fields[$field] = [
                     'type' => 'string', 'format' => 'date-time', 'nullable' => true,
-                    'description' => 'When the current inventory observation was stored, in UTC.',
+                    'description' => 'When the computer last reported its hardware to this server, in UTC. '
+                        . 'A change of a tag or of the firmware identity does not move it. '
+                        . 'It is null when this server has no such report.',
                 ];
             } else {
                 $fields[$field] = ['type' => 'string'];

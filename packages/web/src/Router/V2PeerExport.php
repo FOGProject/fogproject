@@ -24,52 +24,83 @@ use FOG\Base\FOGBase;
  */
 final class V2PeerExport extends FOGBase
 {
+    /**
+     * The path in front of the v2 path of each class. It holds no version:
+     * only the major version of the API is in a path (ADR 0050).
+     */
+    const PREFIX = '/remote-export';
+    // The version of the export contract. The body carries it.
     const VERSION = 1;
-    const COLLECTIONS = [
-        'host' => 'hosts',
-        'group' => 'groups',
-        'macaddressassociation' => 'mac-addresses',
-        'inventory' => 'inventories',
-    ];
+    /**
+     * The one export field that is no key of its model: when the hardware of
+     * a host was last reported (Inventory::recordCollected()).
+     */
+    const COLLECTED = 'collectedAt';
 
-    // Wire field => database column. Keep free-form host configuration,
-    // account information, and credential and enrollment fields out of
-    // the query itself. Parent references use the same local ID namespace.
-    const FIELDS = [
-        'host' => [
-            'id' => 'hostID', 'name' => 'hostName',
-        ],
-        'group' => [
-            'id' => 'groupID', 'name' => 'groupName',
-        ],
-        'macaddressassociation' => [
-            'id' => 'hmID', 'hostId' => 'hmHostID', 'mac' => 'hmMAC',
-            'primary' => 'hmPrimary', 'pending' => 'hmPending',
-        ],
+    // The model keys each class sends. fields() gives them their v2 names.
+    // Keep free-form host configuration, account information, and credential
+    // and enrollment fields out of the query itself. Parent references use
+    // the same local ID namespace.
+    const KEYS = [
+        'host' => ['id', 'name'],
+        'group' => ['id', 'name'],
+        'macaddressassociation' => ['id', 'hostID', 'mac', 'primary', 'pending'],
         'inventory' => [
-            'id' => 'iID', 'hostId' => 'iHostID', 'collectedAt' => 'iObservedAt',
-            'other1' => 'iOtherTag', 'other2' => 'iOtherTag1',
-            'sysman' => 'iSysman', 'sysproduct' => 'iSysproduct', 'sysversion' => 'iSysversion',
-            'sysserial' => 'iSysserial', 'sysuuid' => 'iSystemUUID', 'systype' => 'iSystype',
-            'biosversion' => 'iBiosversion', 'biosvendor' => 'iBiosvendor', 'biosdate' => 'iBiosdate',
-            'mbman' => 'iMbman', 'mbproductname' => 'iMbproductname', 'mbversion' => 'iMbversion',
-            'mbserial' => 'iMbserial', 'mbasset' => 'iMbasset', 'cpuman' => 'iCpuman',
-            'cpuversion' => 'iCpuversion', 'cpucurrent' => 'iCpucurrent', 'cpumax' => 'iCpumax',
-            'mem' => 'iMem', 'memserials' => 'iMemSerials', 'hdmodel' => 'iHdmodel',
-            'hdserial' => 'iHdserial', 'hdfirmware' => 'iHdfirmware', 'caseman' => 'iCaseman',
-            'casever' => 'iCasever', 'caseserial' => 'iCaseserial', 'caseasset' => 'iCaseasset',
-            'gpuvendors' => 'iGpuvendors', 'gpuproducts' => 'iGpuproducts',
+            'id', 'hostID', 'other1', 'other2',
+            'sysman', 'sysproduct', 'sysversion', 'sysserial', 'sysuuid', 'systype',
+            'biosversion', 'biosvendor', 'biosdate',
+            'mbman', 'mbproductname', 'mbversion', 'mbserial', 'mbasset',
+            'cpuman', 'cpuversion', 'cpucurrent', 'cpumax', 'mem', 'memserials',
+            'hdmodel', 'hdserial', 'hdfirmware',
+            'caseman', 'casever', 'caseserial', 'caseasset',
+            'gpuvendors', 'gpuproducts',
         ],
     ];
 
     const INTEGER_FIELDS = ['id', 'hostId'];
     const BOOLEAN_FIELDS = ['primary', 'pending'];
+    // A pending host waits for an administrator, so this server does not own
+    // it yet. A pending MAC of an approved host is sent, with its flag.
     const OWNERSHIP = [
-        'host' => "`hosts`.`hostExportOrigin` = 'local'",
+        'host' => "`hosts`.`hostExportOrigin` = 'local' AND `hosts`.`hostPending` = 0",
         'group' => "`groups`.`groupExportOrigin` = 'local'",
-        'macaddressassociation' => "`hostMAC`.`hmHostID` IN (SELECT `hostID` FROM `hosts` WHERE `hostExportOrigin` = 'local')",
-        'inventory' => "`inventory`.`iHostID` IN (SELECT `hostID` FROM `hosts` WHERE `hostExportOrigin` = 'local')",
+        'macaddressassociation' => '`hostMAC`.`hmHostID` IN (' . self::OWNED_HOSTS . ')',
+        'inventory' => '`inventory`.`iHostID` IN (' . self::OWNED_HOSTS . ')',
     ];
+    const OWNED_HOSTS = "SELECT `hostID` FROM `hosts` WHERE `hostExportOrigin` = 'local' AND `hostPending` = 0";
+
+    /**
+     * The export path of a class: the path of its v2 resource, after PREFIX.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return string
+     */
+    public static function pathOf(string $class): string
+    {
+        return self::PREFIX . V2Routes::pathOf($class);
+    }
+
+    /**
+     * The fields of a class: the name the v2 resource gives each one, and its
+     * column.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return array v2 name => column
+     */
+    public static function fields(string $class): array
+    {
+        $columns = RouteRead::_classVars($class)['databaseFields'];
+        $fields = [];
+        foreach (self::KEYS[$class] as $key) {
+            $fields[V2Name::field($key)] = $columns[$key];
+        }
+        if ('inventory' === $class) {
+            $fields[self::COLLECTED] = 'iObservedAt';
+        }
+        return $fields;
+    }
 
     /** @return array Export data, origin, and the native v2 page envelope. */
     public static function read(ReadScope $scope, string $class, int $limit, string $cursor): array
@@ -82,7 +113,7 @@ final class V2PeerExport extends FOGBase
                 throw new \RuntimeException('The Remote FOG export server ID is absent or invalid.');
             }
             $columns = [];
-            foreach (self::FIELDS[$class] as $field => $column) {
+            foreach (self::fields($class) as $field => $column) {
                 $columns[] = ['db' => $column, 'dt' => $field];
             }
             $scope->useV2List([
@@ -120,13 +151,13 @@ final class V2PeerExport extends FOGBase
     public static function project(string $class, array $row): array
     {
         $out = [];
-        foreach (self::FIELDS[$class] as $field => $column) {
+        foreach (array_keys(self::fields($class)) as $field) {
             $value = $row[$field];
             if (in_array($field, self::INTEGER_FIELDS, true)) {
                 $out[$field] = (int)$value;
             } elseif (in_array($field, self::BOOLEAN_FIELDS, true)) {
                 $out[$field] = (bool)$value;
-            } elseif ('collectedAt' === $field) {
+            } elseif (self::COLLECTED === $field) {
                 $out[$field] = V1Shape::dateTimeOut($value, V1Shape::TIMESTAMP, RoutePrefixShim::_v1Context());
             } else {
                 $out[$field] = (string)$value;

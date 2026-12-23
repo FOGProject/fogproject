@@ -90,21 +90,28 @@ class InventoryFacts extends FOGBase
             $Inventory = (new Inventory())->set('hostID', $hostID);
         }
         $changed = [];
+        // Blank values only are no hardware report.
+        $reported = false;
         foreach (self::FIELDS as $field) {
             if (!array_key_exists($field, $block)) {
                 continue;
             }
             $value = substr(trim((string)$block[$field]), 0, self::MAX_VALUE);
+            $reported = $reported || '' !== $value;
             if ((string)$Inventory->get($field) === $value) {
                 continue;
             }
             $changed[] = $field;
             $Inventory->set($field, $value);
         }
+        $saved = empty($changed) || $Inventory->save();
+        // Also when nothing changed: the computer reported its hardware now.
+        if ($reported && $saved) {
+            Inventory::recordCollected($hostID);
+        }
         if (empty($changed)) {
             return;
         }
-        $saved = $Inventory->save();
         // The model of the host, from the strings now stored (#2651). Only
         // after a save that worked. forHost() never throws and never changes
         // a host whose model a person chose.

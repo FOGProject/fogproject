@@ -163,10 +163,10 @@ GET /pxe-menu-options PxeMenuOption_List
 GET /pxe-menu-options/{id} PxeMenuOption_Get
 GET /registration-profiles RegistrationProfile_List
 GET /registration-profiles/{id} RegistrationProfile_Get
-GET /remote-export/v1/groups Group_PeerExport
-GET /remote-export/v1/hosts Host_PeerExport
-GET /remote-export/v1/inventories Inventory_PeerExport
-GET /remote-export/v1/mac-addresses MacAddressAssociation_PeerExport
+GET /remote-export/groups Group_PeerExport
+GET /remote-export/hosts Host_PeerExport
+GET /remote-export/inventories Inventory_PeerExport
+GET /remote-export/mac-address-associations MacAddressAssociation_PeerExport
 GET /role-permissions RolePermission_List
 GET /role-permissions/{id} RolePermission_Get
 GET /roles Role_List

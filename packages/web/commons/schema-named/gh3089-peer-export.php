@@ -2,6 +2,18 @@
 // Existing hosts and groups may have come from Pull group, which did not
 // record provenance. Keep those rows and raw database inserts unknown.
 // The native model records local or imported ownership on its own inserts.
+//
+// The server ID is a new random value, not the FOG_UUID setting:
+//  - an administrator can edit FOG_UUID, and an origin ID must not change;
+//  - FOG_UUID comes from uniqid(), which is made from the clock and is no
+//    random value;
+//  - the storage nodes read FOG_UUID, and it names the archive folders
+//    (.chunks/fog-<ID>), so a cloned server that gets a new value no longer
+//    finds its archive.
+//
+// iObservedAt has no ON UPDATE. A tag, a primary user or a firmware identity
+// from a boot also changes the row, and none of them is a hardware report.
+// Inventory::recordCollected() is the one writer.
 return [
     'id' => 'gh3089-peer-export',
     'run' => function (): array {
@@ -43,9 +55,7 @@ return [
                 return $ensureColumn('groups', 'groupExportOrigin', "varchar(8) NOT NULL DEFAULT 'unknown'");
             },
             static function () use ($ensureColumn) {
-                return $ensureColumn(
-                    'inventory', 'iObservedAt', 'timestamp NULL DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP'
-                );
+                return $ensureColumn('inventory', 'iObservedAt', 'timestamp NULL DEFAULT NULL');
             },
         ];
     },

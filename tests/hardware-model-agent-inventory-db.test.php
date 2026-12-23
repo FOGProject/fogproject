@@ -90,6 +90,26 @@ $t->check('the audit row carries the agent auth source, got ' . $source, Princip
 $report(1, $match);
 $t->check('the same report again: model unchanged, still one audit row', 1 === $model(1) && 1 === $audits(1));
 
+// The time of the last hardware report (#3089). An old time stands in for an
+// earlier report, so no check depends on two reports in one second.
+$old = '2020-01-02 03:04:05';
+$collected = static function () use ($pdo) {
+    return $pdo->query('SELECT `iObservedAt` FROM `inventory` WHERE `iHostID` = 1')->fetchColumn();
+};
+$age = static function () use ($pdo, $old) {
+    $pdo->exec("UPDATE `inventory` SET `iObservedAt` = '$old' WHERE `iHostID` = 1");
+};
+$t->check('collected: the first report sets the time', is_string($collected()));
+$age();
+$report(1, $match);
+$t->check('collected: a report that changes nothing sets a new time', $collected() > $old);
+$age();
+$report(1, $match + ['mem' => '16 GiB']);
+$t->check('collected: a report that changes a value sets a new time', $collected() > $old);
+$age();
+$report(1, ['cpuman' => ' ']);
+$t->check('collected: a report of blank values leaves the time', $old === $collected());
+
 $report(2, $match);
 $t->check('manual host: no model written, no audit row', null === $model(2) && 0 === $audits(2));
 $saved = (string)$pdo->query('SELECT `iSysman` FROM `inventory` WHERE `iHostID` = 2')->fetchColumn();
