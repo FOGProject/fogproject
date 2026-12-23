@@ -323,7 +323,7 @@ $menu = new class extends IpxeBootMenu {
         $this->_kernel = $this->_storage = '';
     }
 
-    protected function _printTasking($kernelArgsArray)
+    protected function _printTasking($kernelArgsArray, array $messages = [])
     {
         $this->boot = BootMenuBase::flattenKernelArgs($kernelArgsArray);
     }
