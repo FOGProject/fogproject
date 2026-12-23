@@ -7629,6 +7629,10 @@ msgid "Group"
 msgstr "Gruppo"
 
 #, php-format
+msgid "Group %d (not visible to you)"
+msgstr ""
+
+#, php-format
 msgid "Group %s holds the newest copy"
 msgstr ""
 
@@ -8640,6 +8644,10 @@ msgstr ""
 
 #, php-format
 msgid "Image %1$s: pulled over HTTPS, %2$d fetched, %3$d kept"
+msgstr ""
+
+#, php-format
+msgid "Image %d (not visible to you)"
 msgstr ""
 
 #, php-format
