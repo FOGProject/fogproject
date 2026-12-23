@@ -116,8 +116,15 @@ function policyMethodBody($src, $name)
     if (false === $at) {
         return '';
     }
-    $next = strpos($src, ' function ', $at + 10);
-    return substr($src, $at, (false === $next ? strlen($src) : $next) - $at);
+    // The next method, not a closure inside this one.
+    $next = preg_match(
+        '/(?:public|protected|private)\s+(?:static\s+)?function /',
+        $src,
+        $m,
+        PREG_OFFSET_CAPTURE,
+        $at
+    ) ? $m[0][1] : strlen($src);
+    return substr($src, $at, $next - $at);
 }
 $um = $strip(file_get_contents(
     dirname(__DIR__) . '/packages/web/src/Pages/UserManagement.php'

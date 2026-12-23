@@ -2463,6 +2463,11 @@ class Route extends FOGBase
                 self::$matches['params']['class'] ?? '',
                 self::$matches['params']['id'] ?? 0
             );
+            self::_assertTargetVisible(
+                self::$matches['target'],
+                self::$matches['params']['class'] ?? '',
+                self::$matches['params']['id'] ?? 0
+            );
             // After the permission and scope gates, so a refused caller is
             // not told about a canonical path (#3216).
             self::_signalDuplicatePath();
@@ -2525,6 +2530,41 @@ class Route extends FOGBase
         self::sendResponse(
             HTTPResponseCodes::HTTP_NOT_IMPLEMENTED
         );
+    }
+    /**
+     * Refuses an update, a delete, a task start or a cancel of a row the
+     * caller may not see, as a GET does (#3427).
+     *
+     * The dispatcher calls it, before the object lock and the If-Match
+     * compare: a wait or a 412 would show that the row exists. Not in edit()
+     * and delete(), which code with no signed-in user calls too. A missing
+     * row passes, and the route answers its 404.
+     *
+     * @param callable $target The target of the matched route.
+     * @param string   $class  The class the path names.
+     * @param int      $id     The id the path names.
+     *
+     * @return void
+     */
+    private static function _assertTargetVisible($target, $class, $id)
+    {
+        $writes = [
+            [__CLASS__, 'edit'],
+            [__CLASS__, 'delete'],
+            [__CLASS__, 'task'],
+            [__CLASS__, 'cancel']
+        ];
+        if (!in_array($target, $writes, true)) {
+            return;
+        }
+        self::_handle(static function () use ($class, $id) {
+            $classname = strtolower($class);
+            RouteQuery::_assertReadRowInScope(
+                RouteRead::_newEntity($classname, $id),
+                $classname,
+                RouteRead::_classVars($classname)
+            );
+        });
     }
     /**
      * Answers 403 for an unmatched path on a class the caller may not view.
@@ -3723,7 +3763,15 @@ class Route extends FOGBase
         });
         // The body of a create is the new object, shaped as a v1 read.
         RoutePrefixShim::_armV1(self::_scope(), 'single', $class);
-        self::indiv(strtolower($class), $id);
+        // The related rows are the ones a GET shows the caller (#3427).
+        $narrow = self::_scope()->beginNarrow(true);
+        try {
+            self::indiv(strtolower($class), $id);
+        } finally {
+            if ($narrow) {
+                self::_scope()->endNarrow();
+            }
+        }
         // v1 only: 201 and where the new object lives. Printed here, which
         // ends the request, because the dispatcher's own print sends 200.
         if (Problem::$strict) {
@@ -4007,6 +4055,36 @@ class Route extends FOGBase
     public static function serverOwnedFields($class)
     {
         return RouteFieldPolicy::serverOwnedFields($class);
+    }
+    /**
+     * Forwards to RouteFieldPolicy::createReferenceFields().
+     * Route keeps this public entry point (ADR 0066).
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return string[] The field names.
+     *
+     * @route-split-forwarder
+     */
+    public static function createReferenceFields($classname, $classVars)
+    {
+        return RouteFieldPolicy::createReferenceFields($classname, $classVars);
+    }
+    /**
+     * Forwards to RouteFieldPolicy::checkedReferenceFields().
+     * Route keeps this public entry point (ADR 0066).
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's field definitions.
+     *
+     * @return array Field names.
+     *
+     * @route-split-forwarder
+     */
+    public static function checkedReferenceFields($classname, $classVars)
+    {
+        return RouteFieldPolicy::checkedReferenceFields($classname, $classVars);
     }
     /**
      * Forwards to RouteFieldPolicy::stripSensitive().

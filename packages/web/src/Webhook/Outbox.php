@@ -14,6 +14,7 @@
 namespace FOG\Webhook;
 
 use FOG\Base\FOGBase;
+use FOG\Db\PDODB;
 use FOG\Items\Task;
 
 /**
@@ -72,7 +73,8 @@ class Outbox extends FOGBase
      * @return bool What $save returned. False too when the server refused
      *              a statement (a \PDOException from $save) or the
      *              transaction was lost. Any other Throwable from $save
-     *              is rethrown. Never throws for the outbox insert.
+     *              is rethrown, and so is a lost transaction the caller
+     *              opened. Never throws for the outbox insert.
      */
     public static function transition(Task $task, $wire, callable $save)
     {
@@ -97,6 +99,11 @@ class Outbox extends FOGBase
                 }
             );
         } catch (\PDOException $e) {
+            // Inside a caller's transaction the caller's work is gone too,
+            // so the error is the caller's (#3437).
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             // $save refused by the server, or a lost transaction. The
             // transaction is rolled back and no event row exists.
             self::logFault(
@@ -169,6 +176,10 @@ class Outbox extends FOGBase
                 }
             );
         } catch (\PDOException $e) {
+            // As in transition().
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             self::logFault(
                 sprintf(
                     '%d tasks were not saved for %s: %s',
@@ -433,8 +444,8 @@ class Outbox extends FOGBase
     }
 
     /**
-     * Whether the server rolled back the whole transaction (a deadlock),
-     * which takes the task save with it.
+     * Whether the server rolled back the whole transaction (a deadlock, or a
+     * row that changed), which takes the task save with it.
      *
      * @param \Throwable $e What the insert threw.
      *
@@ -442,7 +453,8 @@ class Outbox extends FOGBase
      */
     private static function _transactionLost(\Throwable $e)
     {
-        return '40001' === (string)$e->getCode()
+        return PDODB::askedToRestart($e)
+            || '40001' === (string)$e->getCode()
             || false !== stripos($e->getMessage(), 'deadlock');
     }
 }

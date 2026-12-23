@@ -15,12 +15,14 @@ namespace FOG\Client;
 
 use FOG\Agent\Snapins;
 use FOG\Boot\FosTlsPin;
+use FOG\Boot\UbootTftpSync;
 use FOG\Items\Host;
 use FOG\Items\Snapin;
 use FOG\Items\SnapinTask;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Managers\SnapinTaskManager;
+use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 
 /**
@@ -141,8 +143,18 @@ class SnapinClient extends FOGClient
             ]
         );
         if ($STaskCount < 1) {
+            $fileHosts = [];
             if ($Task->isValid()) {
-                $Task->set('stateID', self::getCompleteState())->save();
+                // The row, with its event and log row (#3409). The set() is
+                // for the listeners below. When the write fails the job
+                // stays open, and the next check-in tries again.
+                if (!(new TaskManager())->completeTaskRows(
+                    $Task->get('id'),
+                    $fileHosts
+                )) {
+                    return ['error' => 'ns'];
+                }
+                $Task->set('stateID', self::getCompleteState());
             }
             $SnapinJob->set('stateID', self::getCompleteState())->save();
             self::$EventManager->notify(
@@ -152,6 +164,7 @@ class SnapinClient extends FOGClient
                     'HostName' => &$HostName
                 ]
             );
+            UbootTftpSync::removeMany($fileHosts);
             return ['error' => 'ns'];
         }
         $date = self::niceDate()->format('Y-m-d H:i:s');

@@ -67,6 +67,14 @@ final class RouteTasking extends FOGBase
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
         }
+        // The other tasking classes have a cancel but nothing to image
+        // (#3429). Before this check the call below was a fatal error.
+        if (!method_exists($class, 'createImagePackage')) {
+            throw RouteProblem::message(
+                _('Only a host or a group can start a task'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
         // Group only (#2213): `conflicts` is absent, "exclude" or "replace".
         // Both refusals sit out here with the check above, so no result
         // wrapper (ADR 0011) can turn them into a 500.
@@ -630,6 +638,7 @@ final class RouteTasking extends FOGBase
                 (array)self::getQueuedStates(),
                 (array)self::getProgressState()
             );
+            $done = true;
             switch ($classname) {
                 case 'group':
                     self::_requireFound($class);
@@ -669,7 +678,7 @@ final class RouteTasking extends FOGBase
                             _('No active tasks to cancel for this group')
                         );
                     }
-                    (new TaskManager())->cancel($taskIDs);
+                    $done = (new TaskManager())->cancel($taskIDs);
                     break;
                 case 'host':
                     self::_requireFound($class);
@@ -689,7 +698,7 @@ final class RouteTasking extends FOGBase
                             _('Host has no active task to cancel')
                         );
                     }
-                    $Task->cancel();
+                    $done = $Task->cancel();
                     break;
                 case 'scheduledtask':
                     // Has no stateID at all -- it carries isActive -- so it
@@ -739,7 +748,15 @@ final class RouteTasking extends FOGBase
                             )
                         );
                     }
-                    $class->cancel();
+                    $done = $class->cancel();
+            }
+            // Only false is a failure: the cancel() of a plugin's class can
+            // return nothing.
+            if (false === $done) {
+                throw new \Exception(
+                    _('The cancel did not finish. Try again.'),
+                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                );
             }
         } catch (\Exception $e) {
             // A 404 from the scope check answers the class's own not-found

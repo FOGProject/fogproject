@@ -13884,6 +13884,9 @@ msgstr ""
 msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
+msgid "Only a host or a group can start a task"
+msgstr ""
+
 msgid "Only a sign-in links an account to a directory."
 msgstr ""
 
@@ -20127,6 +20130,9 @@ msgstr "Nessun compito attivo trovato per Host"
 #, fuzzy
 msgid "The cursor parameter cannot be used with start."
 msgstr "Impossibile raggiungere il file o il percorso"
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
 
 #, fuzzy
 msgid "The data format must be v1 or v2."

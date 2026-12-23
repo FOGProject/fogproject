@@ -29,7 +29,8 @@ use FOG\Router\Route;
 class Printer extends FOGController
 {
     /**
-     * The printer types buildPrinterTypeSelector() offers.
+     * The printer types buildPrinterTypeSelector() offers. A row of another
+     * type does not load; the compare ignores case.
      */
     const TYPES = ['Local', 'iPrint', 'Network', 'Cups'];
     /**
@@ -165,22 +166,23 @@ class Printer extends FOGController
         return $this;
     }
     /**
+     * Whether the type is one of TYPES.
+     *
+     * @return bool
+     */
+    public function hasKnownType()
+    {
+        $type = strtolower(trim((string)$this->get('config')));
+        return in_array($type, array_map('strtolower', self::TYPES), true);
+    }
+    /**
      * Returns if the printer is valid
      *
      * @return bool
      */
     public function isValid()
     {
-        $validTypes = [
-            'iprint',
-            'network',
-            'local',
-            'cups'
-        ];
-        $curtype = $this->get('config');
-        $curtype = trim($this->get('config'));
-        $curtype = strtolower($curtype);
-        if (!in_array($curtype, $validTypes)) {
+        if (!$this->hasKnownType()) {
             return false;
         }
         return parent::isValid();

@@ -12,7 +12,7 @@
  * whose schema.php holds four small steps and one named step. Its PDODB
  * kills its own connection just before one of their statements. This checks,
  * for a drop in a positional step, in a positional step that hides the
- * error, and in a named step:
+ * error, in a named step, and in the repairs after the steps:
  *  - the page answers 500 and reports the lost connection;
  *  - the version and the step hashes of the finished steps are stored, those
  *    of the step that met the drop are not, and nothing runs after it;
@@ -263,6 +263,25 @@ foreach ($cases as $where => list($dropAt, $kept)) {
         ['4', '1,2,3,4', 'two,three,four,named'] === $state()
         && 'gh1-named' === $read('SELECT snsID FROM schemaNamedSteps')
     );
+}
+
+// Every step is finished here, so the next run must repeat none of them.
+$cases = [
+    'the information_schema read of the reconcile' => 'FROM `information_schema`.`COLUMNS`',
+    'a repair of the reconcile' => 'CREATE TABLE IF NOT EXISTS `pxeMenu`',
+    'the hash storage' => 'INSERT INTO `schemaSteps`',
+];
+$finished = ['4', '1,2,3,4', 'two,three,four,named'];
+foreach ($cases as $where => $dropAt) {
+    $reset();
+    list($code, $body) = $page($dropAt);
+    $t->check(
+        "$where: the page answers 500 and reports the lost connection",
+        500 === $code && 0 === strpos((string)($body['error'] ?? ''), 'The database connection was lost')
+    );
+    $t->check("$where: every step is kept", $finished === $state());
+    list($code) = $page('');
+    $t->check("$where: the second run answers 200 and repeats nothing", 200 === $code && $finished === $state());
 }
 
 $reset();

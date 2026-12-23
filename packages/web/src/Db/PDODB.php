@@ -51,6 +51,16 @@ class PDODB extends DatabaseManager
     public static $quietDuplicateKey = false;
 
     /**
+     * The last write refused for a row that no parent holds (error 1452), as
+     * ['table', 'column', 'parent'], or null. Kept apart from lastErrorInfo,
+     * which the next query clears: save() writes history before the REST
+     * layer can ask (#3392).
+     *
+     * @var array|null
+     */
+    public static $foreignKeyViolation = null;
+
+    /**
      * Stores last errorcode for query.
      *
      * @var bool|int
@@ -639,6 +649,19 @@ class PDODB extends DatabaseManager
             $this->errorCode = isset($this->lastErrorInfo[1])
                 ? $this->lastErrorInfo[1]
                 : false;
+            if (1452 === (int)$this->errorCode
+                && preg_match(
+                    '/\(`[^`]+`\.`([^`]+)`, CONSTRAINT `[^`]+` FOREIGN KEY \(`([^`]+)`\) REFERENCES `([^`]+)`/',
+                    (string)($this->lastErrorInfo[2] ?? ''),
+                    $match
+                )
+            ) {
+                self::$foreignKeyViolation = [
+                    'table' => $match[1],
+                    'column' => $match[2],
+                    'parent' => $match[3]
+                ];
+            }
             // #2756: a plain INSERT create that hit a unique key is an
             // answer, not a fault, and the server's message, the bound
             // values and the debug dump all hold the entry the caller sent
@@ -956,6 +979,7 @@ class PDODB extends DatabaseManager
 
     /**
      * Work to run once the open transaction() ends, by COMMIT or ROLLBACK.
+     * Each is called with true after a COMMIT, else false.
      *
      * @var callable[]
      */
@@ -967,7 +991,8 @@ class PDODB extends DatabaseManager
      * A lock that guards a write must outlive the write's COMMIT: released
      * earlier, a second request can read the rows before this one commits.
      *
-     * @param callable $work runs after the transaction ends
+     * @param callable $work runs after the transaction ends, and gets true
+     *                       when it committed
      *
      * @return bool false when no transaction is open, so the caller runs it
      */
@@ -984,17 +1009,23 @@ class PDODB extends DatabaseManager
      * Runs, once, the work afterTransaction() held. A failure in one does
      * not stop the rest.
      *
+     * @param bool $committed whether the transaction committed
+     *
      * @return void
      */
-    private static function _runAfterTransaction()
+    private static function _runAfterTransaction($committed)
     {
         $held = self::$_afterTransaction;
         self::$_afterTransaction = [];
         foreach ($held as $work) {
             try {
-                $work();
+                $work($committed);
             } catch (\Throwable $e) {
-                // The held work is cleanup; the outcome is already decided.
+                // The outcome is already decided, so it stands.
+                self::logFault(
+                    'work held for the end of a transaction failed: '
+                    . $e->getMessage()
+                );
             }
         }
     }
@@ -1098,6 +1129,7 @@ class PDODB extends DatabaseManager
             $this->query('START TRANSACTION');
             self::$_txDepth++;
             self::$_txPriorThrow = $throwing;
+            $committed = false;
             try {
                 self::$_link->exec('SAVEPOINT ' . self::TX_SAVEPOINT);
                 self::$_txLink = self::$_link;
@@ -1114,20 +1146,21 @@ class PDODB extends DatabaseManager
                 }
                 self::_closeTransaction();
                 $this->query('COMMIT');
+                $committed = true;
                 self::$_afterRollback = [];
-                self::_runAfterTransaction();
             } catch (\Throwable $e) {
                 self::_closeTransaction();
                 $this->_rollBackOrDrop();
-                self::$_txDepth = 0;
-                self::$throwOnQueryError = $throwing;
                 self::$_afterCommit = [];
-                self::_runAfterRollback();
-                self::_runAfterTransaction();
                 throw $e;
             } finally {
                 // Not --: rollBackOpen() may have set it to 0 already.
                 self::$_txDepth = 0;
+                // Held work runs outside the transaction, with the caller's
+                // own error handling.
+                self::$throwOnQueryError = $throwing;
+                self::_runAfterRollback();
+                self::_runAfterTransaction($committed);
             }
             // Committed, and the depth is back to 0.
             self::$throwOnQueryError = $throwing;
@@ -1135,6 +1168,54 @@ class PDODB extends DatabaseManager
             return $result;
         } finally {
             self::$throwOnQueryError = $throwing;
+        }
+    }
+
+    /**
+     * Whether another request ended the transaction, so that running it again
+     * can work (#3437).
+     *
+     * InnoDB ends one side of a deadlock (1213). MariaDB refuses a row that
+     * changed since the transaction began (1020, on by default from 11.6.2).
+     * Both roll back everything.
+     *
+     * @param \Throwable $e the error
+     *
+     * @return bool
+     */
+    public static function askedToRestart(\Throwable $e): bool
+    {
+        return $e instanceof \PDOException
+            && in_array((int)($e->errorInfo[1] ?? 0), [1213, 1020], true);
+    }
+
+    /**
+     * transaction(), run again when askedToRestart() says so, three times at
+     * the most (#3437).
+     *
+     * $work must be safe to run from its start: it changes nothing outside
+     * the database that a second run would repeat or miss.
+     *
+     * Inside an open transaction the caller's own work is gone too, so the
+     * error goes to the caller.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @throws \Throwable whatever $work, or the server, threw on the last run
+     *
+     * @return mixed
+     */
+    public function retryTransaction(callable $work)
+    {
+        $runs = self::$_txDepth > 0 ? 1 : 3;
+        while (true) {
+            try {
+                return $this->transaction($work);
+            } catch (\PDOException $e) {
+                if (--$runs < 1 || !self::askedToRestart($e)) {
+                    throw $e;
+                }
+            }
         }
     }
 
@@ -1164,7 +1245,7 @@ class PDODB extends DatabaseManager
         self::$throwOnQueryError = self::$_txPriorThrow;
         self::$_afterCommit = [];
         self::_runAfterRollback();
-        self::_runAfterTransaction();
+        self::_runAfterTransaction(false);
         return true;
     }
 

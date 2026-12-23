@@ -109,6 +109,14 @@ msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
 #, php-format
+msgid "%1$s %2$s (%3$s): invalid CAB"
+msgstr ""
+
+#, php-format
+msgid "%1$s %2$s (%3$s): missing CAB"
+msgstr ""
+
+#, php-format
 msgid "%1$s (%2$d hosts)"
 msgstr ""
 
@@ -2903,6 +2911,10 @@ msgstr ""
 msgid "Approved but the signer is unavailable; the agent retries."
 msgstr ""
 
+#, php-format
+msgid "Approved firmware: %1$d fetched, %2$d already cached, %3$d unavailable."
+msgstr ""
+
 msgid "Approved selected agents!"
 msgstr ""
 
@@ -3604,6 +3616,10 @@ msgstr ""
 msgid "CAB"
 msgstr ""
 
+#, php-format
+msgid "CAB files in the local cache: %d."
+msgstr ""
+
 msgid "CPU Cache"
 msgstr ""
 
@@ -3650,6 +3666,9 @@ msgid "Cache Refresh Failed"
 msgstr ""
 
 msgid "Cache Refreshed"
+msgstr ""
+
+msgid "Cache availability only. FOS verifies firmware signatures, compatibility, and applicable policy during a task."
 msgstr ""
 
 msgid "Cache on this server"
@@ -6861,6 +6880,9 @@ msgstr ""
 msgid "Fast (XPRESS)"
 msgstr ""
 
+msgid "Fetch approved firmware"
+msgstr ""
+
 msgid "Field"
 msgstr ""
 
@@ -7002,7 +7024,17 @@ msgstr ""
 msgid "Firmware Releases"
 msgstr ""
 
+#, php-format
+msgid "Firmware cache pulled (%d CAB files from the source)."
+msgstr ""
+
+msgid "Firmware cache transfer requires HTTPS."
+msgstr ""
+
 msgid "Firmware decisions saved."
+msgstr ""
+
+msgid "Firmware offline mode is enabled."
 msgstr ""
 
 msgid "Firmware policy"
@@ -7018,6 +7050,13 @@ msgstr ""
 
 #, php-format
 msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
+msgid "Firmware pull failed"
+msgstr ""
+
+#, php-format
+msgid "Firmware transfer or SHA-256 verification failed for %s."
 msgstr ""
 
 #, php-format
@@ -7534,6 +7573,9 @@ msgid "HTTPS certificate"
 msgstr ""
 
 msgid "HTTPS netboot is one decision, not three."
+msgstr ""
+
+msgid "HTTPS or the pairing permission is required."
 msgstr ""
 
 msgid "HTTPS service (TCP 443)"
@@ -9960,6 +10002,9 @@ msgstr ""
 msgid "Lists"
 msgstr ""
 
+msgid "Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission."
+msgstr ""
+
 msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
@@ -10430,6 +10475,10 @@ msgid "Menu updated!"
 msgstr ""
 
 msgid "Message"
+msgstr ""
+
+#, php-format
+msgid "Metadata cached on %s."
 msgstr ""
 
 msgid "Method Not Allowed"
@@ -12096,6 +12145,12 @@ msgstr ""
 msgid "Offline Hosts"
 msgstr ""
 
+msgid "Offline mode is off."
+msgstr ""
+
+msgid "Offline mode is on."
+msgstr ""
+
 msgid "Old key must be a string"
 msgstr ""
 
@@ -12214,6 +12269,9 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
+msgstr ""
+
+msgid "Only a host or a group can start a task"
 msgstr ""
 
 msgid "Only a sign-in links an account to a directory."
@@ -13409,6 +13467,9 @@ msgstr ""
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull firmware cache"
+msgstr ""
+
 msgid "Pull group"
 msgstr ""
 
@@ -13550,6 +13611,9 @@ msgid "Read the current pin"
 msgstr ""
 
 msgid "Read the documentation"
+msgstr ""
+
+msgid "Read the paired server firmware cache"
 msgstr ""
 
 msgid "Read-only"
@@ -17514,6 +17578,12 @@ msgstr ""
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
+msgid "The cache manifest, or the named file when file is supplied."
+msgstr ""
+
+msgid "The cache or file is unavailable."
+msgstr ""
+
 msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
@@ -17885,6 +17955,15 @@ msgid "The filters visible to the caller."
 msgstr ""
 
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
+msgstr ""
+
+msgid "The firmware cache could not stage a file."
+msgstr ""
+
+msgid "The firmware cache is busy or unavailable."
+msgstr ""
+
+msgid "The firmware cache staging directory could not be created."
 msgstr ""
 
 msgid "The firmware policy must be empty, off, required or none."
@@ -18434,6 +18513,15 @@ msgstr ""
 msgid "The menu item to clone does not exist."
 msgstr ""
 
+msgid "The metadata age is unknown."
+msgstr ""
+
+msgid "The metadata pair is invalid."
+msgstr ""
+
+msgid "The metadata pair is missing."
+msgstr ""
+
 msgid "The metrics."
 msgstr ""
 
@@ -18914,6 +19002,12 @@ msgstr ""
 msgid "The release signature is not readable"
 msgstr ""
 
+msgid "The remote firmware source changed its TLS key."
+msgstr ""
+
+msgid "The remote firmware source does not have a valid HTTPS pairing."
+msgstr ""
+
 msgid "The renewed certificate, leaf then chain."
 msgstr ""
 
@@ -19359,6 +19453,9 @@ msgstr ""
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
+msgid "The source LVFS metadata and signature catalog do not form a complete pair."
+msgstr ""
+
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
@@ -19377,6 +19474,15 @@ msgid "The source does not answer on its address."
 msgstr ""
 
 msgid "The source does not list this image."
+msgstr ""
+
+msgid "The source firmware cache manifest is incomplete."
+msgstr ""
+
+msgid "The source firmware cache manifest is invalid."
+msgstr ""
+
+msgid "The source has no exportable firmware cache."
 msgstr ""
 
 msgid "The source has no group with this name."
@@ -19644,6 +19750,9 @@ msgstr ""
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
+msgid "The verified firmware cache could not be published."
+msgstr ""
+
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""
 
@@ -19772,6 +19881,9 @@ msgid "There is no such query parameter."
 msgstr ""
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
+msgstr ""
+
+msgid "There is not enough space to stage the firmware cache."
 msgstr ""
 
 msgid "There is nothing to replicate"
@@ -20873,6 +20985,10 @@ msgid "Unable to prune the imaging rates"
 msgstr ""
 
 msgid "Unable to read Recently Deleted."
+msgstr ""
+
+#, php-format
+msgid "Unable to read the source firmware cache (HTTP %d)."
 msgstr ""
 
 msgid "Unable to record the host recycle bin operation."

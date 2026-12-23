@@ -13108,6 +13108,9 @@ msgstr ""
 msgid "Only a deploy or a capture task can be forced to start."
 msgstr ""
 
+msgid "Only a host or a group can start a task"
+msgstr ""
+
 msgid "Only a sign-in links an account to a directory."
 msgstr ""
 
@@ -18997,6 +19000,9 @@ msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
 #, fuzzy
 msgid "The cursor parameter cannot be used with start."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
 
 #, fuzzy
 msgid "The data format must be v1 or v2."

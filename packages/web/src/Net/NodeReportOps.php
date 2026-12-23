@@ -45,11 +45,14 @@ use FOG\Util\ImageIntegrity;
  *
  * The target rule, for a row about node T (and the item it is about, when
  * there is one): T is in N, or a node of N is the enabled master of a group
- * that holds T, or T is the enabled master of a group the item belongs to.
+ * that holds T, or T is the enabled master of a group the item belongs to and
+ * a node of N is the enabled master of another group of the item. The last
+ * part is the group pass of the replicator.
  *
- *  - verify{record,due,repairing,scheduled,demote,clearRequested}: an
- *    imageVerifications row of an image and a node T (target rule, the item is
- *    the image). `scheduled` names nodes of N only.
+ *  - verify{due,repairing}: the mark of an image on a node T whose files the
+ *    replicator changes (target rule, the item is the image).
+ *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
+ *    own files, so nodes of N only.
  *  - hashStore(rows), hashForget(node, pathHash): fileHashes rows of a node T
  *    (target rule with no item).
  *  - syncState(kind, item, node, state, message): a syncStates row (target
@@ -810,6 +813,9 @@ class NodeReportOps extends FOGBase
     /**
      * The target rule: may the key write a row about node T?
      *
+     * A replicator reports for a node it copies to: a node of a group it
+     * masters, or the master of another group of the item it copies.
+     *
      * @param int[]       $nodes  N.
      * @param int         $target T.
      * @param string|null $kind   image, syncpath or snapin; null for no item.
@@ -834,10 +840,12 @@ class NodeReportOps extends FOGBase
             return false;
         }
         // A node of N is the enabled master of a group that holds T.
-        if (in_array((int)$row['ngmGroupID'], self::masteredGroups($nodes), true)) {
+        $mastered = self::masteredGroups($nodes);
+        if (in_array((int)$row['ngmGroupID'], $mastered, true)) {
             return true;
         }
-        // T is the enabled master of a group the item belongs to.
+        // T is the enabled master of a group the item belongs to, and N
+        // masters another group of the item.
         if (null === $kind || !isset(self::ITEMS[$kind]) || $item < 1
             || '1' !== (string)$row['ngmIsMasterNode'] || '1' !== (string)$row['ngmIsEnabled']
         ) {
@@ -845,12 +853,13 @@ class NodeReportOps extends FOGBase
         }
         list($table, $itemCol, $groupCol) = self::ITEMS[$kind];
         $st = $db->prepare(
-            'SELECT 1 FROM `' . $table . '` WHERE `' . $itemCol . '` = ? AND `' . $groupCol . '` = ? LIMIT 1'
+            'SELECT `' . $groupCol . '` FROM `' . $table . '` WHERE `' . $itemCol . '` = ?'
         );
-        $st->execute([$item, (int)$row['ngmGroupID']]);
-        $found = $st->fetchColumn();
+        $st->execute([$item]);
+        $groups = array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN));
         $st->closeCursor();
-        return false !== $found;
+        return in_array((int)$row['ngmGroupID'], $groups, true)
+            && [] !== array_intersect($groups, $mastered);
     }
 
     /**
@@ -876,7 +885,13 @@ class NodeReportOps extends FOGBase
         }
         $image = self::int($op['image'] ?? null, 1);
         $node = self::int($op['node'] ?? null, 1);
-        if (null === $image || null === $node || !self::_mayTarget($nodes, $node, 'image', $image)) {
+        // The replicator marks a copy it changes on another node. Every other
+        // kind is what a node read from its own files.
+        if (null === $image || null === $node
+            || !(in_array($kind, ['due', 'repairing'], true)
+                ? self::_mayTarget($nodes, $node, 'image', $image)
+                : in_array($node, $nodes, true))
+        ) {
             return self::no();
         }
         switch ($kind) {
