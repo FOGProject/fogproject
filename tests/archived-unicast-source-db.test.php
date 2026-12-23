@@ -310,6 +310,7 @@ $checkRefusal('hostless boot also waits for its own Preparing source', static fu
     return ArchiveUnicast::forTask($hostless, new StorageNode(3), true);
 }, ArchivePreparing::class);
 $db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_PXE_ARCHIVE_DEPLOY', '1')");
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_NONREG_DEVICE', 'wwn-0x1234')");
 FogTestHarness::setStatic('FOGBase', 'Host', new Host());
 FogTestHarness::setStatic('FOGBase', 'requestMacs', [$hostlessMac]);
 FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
@@ -359,6 +360,7 @@ $checks->check(
     'the Ready hostless task boots from the archived source with its native token',
     false !== strpos($menu->boot, 'img=.chunks/fog-archived-unicast-test/deploy/' . $id)
     && false !== strpos($menu->boot, 'fogtoken=' . $raw)
+    && false !== strpos($menu->boot, 'fdrive=wwn-0x1234')
     && false !== strpos($menu->boot, 'capone=1') && false !== strpos($menu->boot, 'taskinfo=1')
 );
 $checkRefusal('hostless deploy refuses an archive with no capture manifest', static function () use ($issueArchive): string {

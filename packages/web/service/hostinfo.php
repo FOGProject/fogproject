@@ -542,6 +542,11 @@ try {
         }
         // Split at the first = only: the kernel line keeps the full value.
         list($name, $value) = explode('=', $token, 2);
+        if ($archived && $Task->isHostless() && 'fdrive' === $name) {
+            // A hostless PXE deploy has no Host Primary Disk. Its boot line
+            // already carries the target disk selected by the PXE settings.
+            continue;
+        }
         $repFields[$name] = $value;
     }
     // The SSH public keys FOS installs for root on a debug task (#2193).
