@@ -1918,11 +1918,10 @@ abstract class FOGService extends FOGBase
                 $opts = '-R -i';
                 $includeFile = basename($myFile);
                 // lftp reads -i as an unanchored regex, so the bare name
-                // would also send every file whose name contains it. A snapin
-                // gets the whole name, with each regex metacharacter escaped.
-                if ($isSnapin) {
-                    $includeFile = $nameRegex($includeFile) . '$';
-                }
+                // would also send every file whose name contains it, and a
+                // name such as `i+1` would not match itself. So the whole
+                // name, with each regex metacharacter escaped.
+                $includeFile = $nameRegex($includeFile) . '$';
                 if (!$myAddItem) {
                     $myAddItem = dirname($srcAdd);
                 }
@@ -2146,16 +2145,13 @@ abstract class FOGService extends FOGBase
                 return true;
             };
             // Whether an --exclude of the transfer matches a file, or a folder
-            // it is in, or the -i of a single file does not match it. lftp
-            // would not send such a file, so its copy on the target is never
-            // deleted, whatever the compare says.
-            $lftpSkips = function ($filename) use (&$unreadable, &$unsent, $accountUnreadable, $within, $includeFile) {
+            // it is in. lftp would not send such a file, so its copy on the
+            // target is never deleted, whatever the compare says.
+            $lftpSkips = function ($filename) use (&$unreadable, &$unsent, $accountUnreadable, $within) {
                 return $within($filename, $unreadable)
                     || $within($filename, $unsent)
                     || $within($filename, $accountUnreadable ?? [])
-                    || 1 === preg_match('~' . SyncPath::EXCLUDED_REGEX . '~', $filename)
-                    || ('' !== $includeFile
-                        && 1 !== @preg_match('~' . str_replace('~', '\\~', $includeFile) . '~D', $filename));
+                    || 1 === preg_match('~' . SyncPath::EXCLUDED_REGEX . '~', $filename);
             };
             $keepUnsent = function ($filename) use (&$unsent, $lftpSkips, $shownName, $nodename) {
                 if (!$lftpSkips($filename)) {

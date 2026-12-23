@@ -8,7 +8,7 @@
  *    opens the source.
  *  - The names 01, 1, 1e3, 1000 and 0 are five files.
  *  - A single file that the target has under a name with a # is found there,
- *    and one that the include of lftp does not match keeps its copy.
+ *    and lftp sends it by exactly its name, a snapin or an image.
  *  - A value that lftp cannot get is refused before a file is deleted.
  *  - A target folder that cannot be listed deletes nothing and sends nothing.
  *    An empty folder and a folder that is not there yet are no failure.
@@ -440,9 +440,9 @@ $r = runPair(
     ['path' => 'i+1']
 );
 $t->check(
-    'an image that is one file, which its include does not match: its copy on the target stays',
-    '' === $r['error'] && 0 === $r['starts'] && [] === $r['deleted'] && !$r['synced']
-        && 1 === substr_count($r['log'], 'the transfer leaves out i+1;')
+    'an image that is one file, with a regex character in its name, is replaced: ' . json_encode($r),
+    '' === $r['error'] && 1 === $r['starts'] && 1 === count($r['deleted']) && $includes($r['stdin'], 'i+1')
+        && !$includes($r['stdin'], 'xi+1.bak')
 );
 
 // ---------------------------------------------------------------------------
