@@ -112,13 +112,12 @@ class TaskManager extends FOGManagerController
         $notComplete = self::_liveStates();
         // A task that could not be canceled keeps its snapin job and its
         // session, so the next cancel finds all of them (#3409).
-        $fileHosts = [];
-        if (!$this->cancelTaskRows($taskids, $fileHosts)) {
+        // $hostIDs takes the hosts of the tasks this call moved. A hostless
+        // task has none: no host to reset and no PXE file.
+        $hostIDs = [];
+        if (!$this->cancelTaskRows($taskids, $hostIDs)) {
             return false;
         }
-        // The hosts of the tasks this call moved. A hostless task has none:
-        // no host to reset and no PXE file.
-        $hostIDs = $fileHosts;
         // A task an earlier call canceled is taken again here: the end of its
         // session can have failed then (#3409).
         $taskids = $this->_canceledAmong($taskids);
@@ -137,11 +136,24 @@ class TaskManager extends FOGManagerController
         // a host: with none (every canceled task hostless) the update would
         // be `UPDATE hosts SET  WHERE hostID=''`, a statement with no SET.
         if (count($hostIDs) > 0) {
-            (new HostManager())->update(
-                ['id' => $hostIDs],
-                '',
-                $updateFields
+            // The tasks are canceled by now, so a refused reset does not fail
+            // the cancel. The log names the hosts (#3436).
+            $fault = sprintf(
+                'The client token was not reset after a cancel, host %s',
+                implode(', ', $hostIDs)
             );
+            try {
+                if (!(new HostManager())->update(
+                    ['id' => $hostIDs],
+                    '',
+                    $updateFields
+                )) {
+                    self::logFault($fault);
+                }
+            } catch (\PDOException $e) {
+                // update() throws only inside a caller's transaction.
+                Outbox::notSaved($e, $fault);
+            }
         }
         $findWhere = [
             'hostID' => $hostIDs,
@@ -223,7 +235,7 @@ class TaskManager extends FOGManagerController
         if (count($emptied)) {
             $done = (new MulticastSessionManager())->cancel($emptied) && $done;
         }
-        UbootTftpSync::removeMany($fileHosts);
+        UbootTftpSync::removeMany($hostIDs);
         return $done;
     }
     /**
@@ -638,7 +650,8 @@ class TaskManager extends FOGManagerController
 
         // Only the tasks still live move, each with one task.failed event row
         // and one state row: a task that ended after the SELECT keeps its
-        // state and gets no reason (#3436). The U-Boot files stay, as before.
+        // state and gets no reason (#3436). A reap removes no U-Boot file; the
+        // empty array stops _endTaskRows() from doing it.
         $fileHosts = [];
         $moved = [];
         $this->_endTaskRows(

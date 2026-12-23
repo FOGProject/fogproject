@@ -581,7 +581,8 @@ class Task extends TaskType
      */
     private function _whileLive(array $fields, callable $save, $what)
     {
-        $run = function () use ($fields, $save) {
+        $logged = false;
+        $run = function () use ($fields, $save, &$logged) {
             $live = (new TaskManager())->lockLive($this->get('id'));
             // save() compares with what this object last wrote. After a
             // rollback that is not the row, so every run loads it again.
@@ -593,6 +594,9 @@ class Task extends TaskType
                 $this->set($key, $value);
             }
             if (!$save()) {
+                // save() has logged it with the ID of this task, but not for
+                // a task with neither a host nor a token.
+                $logged = $this->_hasHostOrToken();
                 // Thrown, so that nothing of this run is committed.
                 throw new \PDOException('the save was refused');
             }
@@ -601,10 +605,12 @@ class Task extends TaskType
         try {
             return self::$DB->retryTransaction($run);
         } catch (\PDOException $e) {
-            Outbox::notSaved(
-                $e,
-                sprintf('Task %d was not saved for %s', (int)$this->get('id'), $what)
-            );
+            if (!$logged) {
+                Outbox::notSaved(
+                    $e,
+                    sprintf('Task %d was not saved for %s', (int)$this->get('id'), $what)
+                );
+            }
             return null;
         }
     }

@@ -448,18 +448,87 @@ $t->check('a checkout whose host update is refused says so' . $say($answer), 'Fa
 $t->check('and the task is still active, with no event', $before === $rows($id));
 $t->check('and the next checkout ends it', '##' === $checkout($Task) && [4, ['task.completed'], [4]] === $ended($id));
 
-// A refused save is one line in the fault log, not two.
+/**
+ * The lines $work writes to the fault log.
+ *
+ * @param callable $work what to run
+ *
+ * @return string[]
+ */
+$logged = static function (callable $work) {
+    $log = tempnam(sys_get_temp_dir(), 'ends');
+    $was = ini_set('error_log', $log);
+    $work();
+    ini_set('error_log', (string)$was);
+    $lines = file($log);
+    unlink($log);
+    return $lines;
+};
+
+// A refused write beside the save is one line in the fault log, not two.
 $id = $seed();
 $Task = new Task($id);
-$log = tempnam(sys_get_temp_dir(), 'ends');
-$was = ini_set('error_log', $log);
-$Task->endOnce(4, 'task.completed', [], static function () {
-    throw new \PDOException('refused by the test');
+$lines = $logged(static function () use ($Task) {
+    $Task->endOnce(4, 'task.completed', [], static function () {
+        throw new \PDOException('refused by the test');
+    });
 });
-ini_set('error_log', (string)$was);
-$lines = preg_grep('/was not (saved|ended) for/', file($log));
-unlink($log);
-$t->check('a refused save is logged once' . $say(array_values($lines)), 1 === count($lines));
+$lines = array_values(preg_grep('/was not (saved|ended) for/', $lines));
+$t->check('a refused write beside the save is logged once' . $say($lines), 1 === count($lines));
+
+// save() names the task when the server refuses it, so nothing repeats it.
+$id = $seed();
+$Task = new Task($id);
+$lose('UPDATE', 'tasks', 1644, 99);
+$lines = $logged(static function () use ($Task) {
+    $Task->cancel();
+});
+$lose('UPDATE', 'tasks', 1644, 0);
+$lines = array_values(preg_grep("/\\b(Task|ID:) $id\\b/", $lines));
+$t->check(
+    'a refused save names the task once' . $say($lines),
+    1 === count($lines) && false !== strpos($lines[0], 'Database save failed')
+);
+// save() says nothing for a task with neither a host nor a token.
+$id = $seed();
+$other->exec("UPDATE tasks SET taskHostID = NULL WHERE taskID = $id");
+$Task = new Task($id);
+$lines = $logged(static function () use ($Task) {
+    $Task->cancel();
+});
+$lines = array_values(preg_grep("/\\b(Task|ID:) $id\\b/", $lines));
+$t->check(
+    'a task save() refuses in silence is still named once' . $say($lines),
+    1 === count($lines) && false !== strpos($lines[0], 'was not saved for')
+);
+
+// The token reset comes after a bulk cancel: refused, it is logged, and the
+// cancel is still a success. Alone, and inside a caller's transaction.
+foreach (['', " in a caller's transaction"] as $where) {
+    $id = $seed();
+    $done = null;
+    $lose('UPDATE', 'hosts', 1644, 99);
+    $lines = $logged(static function () use ($id, $where, &$done) {
+        $cancel = static function () use ($id) {
+            return (new TaskManager())->cancel([$id]);
+        };
+        $done = '' === $where
+            ? $cancel()
+            : FogTestHarness::getStatic('FOGBase', 'DB')->transaction($cancel);
+    });
+    $lose('UPDATE', 'hosts', 1644, 0);
+    $named = array_values(preg_grep("/token was not reset after a cancel, host $id\\b/", $lines));
+    $t->check("a refused token reset$where is one line with the host" . $say($named), 1 === count($named));
+    $t->check(
+        'with no token in the log',
+        !preg_match('/[0-9a-f]{32}/i', implode('', $lines)) && false === strpos(implode('', $lines), 'secret')
+    );
+    $left = $other->query("SELECT hostSecToken FROM hosts WHERE hostID = $id")->fetchColumn();
+    $t->check(
+        "and the cancel$where is a success" . $say([$done, $ended($id)]),
+        true === $done && 'secret' === $left && [5, ['task.canceled'], [5]] === $ended($id)
+    );
+}
 
 // ------------------------------------------ a bulk cancel and a second process
 

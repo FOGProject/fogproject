@@ -1,8 +1,10 @@
 <?php
 /**
- * A TaskManager that lets a second process in just before its UPDATE.
+ * A TaskManager that lets a second process in just before its locked read, or
+ * just before its UPDATE.
  *
- * For tests/task-end-race-db.test.php (#3409). Its own namespace, because
+ * For tests/task-end-race-db.test.php (#3409) and
+ * tests/task-ends-once-db.test.php (#3436). Its own namespace, because
  * FOGManagerController takes the model from the short class name.
  *
  * Not a test: tests/run-all.sh runs only tests/*.test.*.

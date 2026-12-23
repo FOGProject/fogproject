@@ -2,8 +2,10 @@
 /**
  * A Task that lets a second process in while it ends.
  *
- * For tests/task-end-race-db.test.php (#3436). Its own namespace, because
- * FOGController takes the manager from the short class name.
+ * For tests/task-end-race-db.test.php and tests/task-ends-once-db.test.php
+ * (#3436). The second process runs before the locked read, or before the save
+ * that follows it. Its own namespace, because FOGController takes the manager
+ * from the short class name.
  *
  * Not a test: tests/run-all.sh runs only tests/*.test.*.
  */

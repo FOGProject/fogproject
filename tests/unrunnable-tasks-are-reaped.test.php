@@ -182,11 +182,8 @@ check(
 check(
     'it records the state transition like every other one',
     // _endTaskRows() writes the state row of each task it moved (#3436).
-    1 === preg_match('/\$this->_endTaskRows\(\s*array_keys\(\$reasons\),\s*\$failed,/', $reap)
-    && 1 === preg_match(
-        '/private function _endTaskRows\(.*?TaskLog::recordStates\(.*?\n    \}/s',
-        $man
-    ),
+    // tests/task-ends-once-db.test.php reads that row.
+    1 === preg_match('/\$this->_endTaskRows\(\s*array_keys\(\$reasons\),\s*\$failed,/', $reap),
     $failures,
     $checks
 );
