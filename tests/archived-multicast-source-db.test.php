@@ -3,10 +3,16 @@
  * An effective multicast session owns one verified source on its sender.
  */
 
+use FOG\Base\FOGBase;
+use FOG\Boot\BootMenuBase;
 use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
+use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
+use FOG\Items\TaskType;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Service\MulticastTask;
 
@@ -28,7 +34,7 @@ nodeReportRigNode($db, 1, 1, true);
 nodeReportRigNode($db, 2, 1, false, '10.0.0.2');
 nodeReportRigImage($db, 10, 4, 1);
 $db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_UUID', 'archived-multicast-test')");
-$db->exec("UPDATE images SET imageFormat = 5, imageCompress = 3, imageOSID = 1, imageEngine = 'wim' WHERE imageID = 10");
+$db->exec("UPDATE images SET imageFormat = 5, imageCompress = 3, imageOSID = 1, imageEngine = 'wim', imageWimCompress = 'fast' WHERE imageID = 10");
 $db->exec("INSERT INTO imageArchive (iaID, iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings)"
     . " VALUES (12, 10, 0, 2, 'archived', '{\"engine\":\"partclone\",\"format\":0,\"compress\":-1,\"osID\":null,"
     . "\"imageTypeID\":1,\"imagePartitionTypeID\":1}'), (13, 10, 1, 2, 'archived', NULL)");
@@ -86,6 +92,23 @@ $checks->check('the shared source retains historical settings and a server-deriv
     '.chunks/fog-archived-multicast-test/deploy/' . $source['id'] === $source['path']
     && 0 === $source['settings']['format'] && -1 === $source['settings']['compress']
     && null === $source['settings']['osID']);
+FOGBase::$Host = new Host();
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_PIGZ_COMP', '6')");
+$kernel = BootMenuBase::flattenKernelArgs(BootMenuBase::taskKernelArgs(
+    (new Task())->set('typeID', TaskType::MULTICAST),
+    (new TaskType())->set('id', TaskType::MULTICAST)
+        ->set('name', 'Multi-Cast')->set('icon', 'share-alt')->set('kernelArgs', 'type=down mc=yes'),
+    new Image(10),
+    $site,
+    $first,
+    ''
+));
+$checks->check('the archived FOS handoff sends the archived path, format, compression and empty OS',
+    false !== strpos($kernel, 'img=' . $source['path'])
+    && false !== strpos($kernel, 'imgFormat=0') && false !== strpos($kernel, 'PIGZ_COMP=-6')
+    && 1 === preg_match('/(?:^| )osid=(?: |$)/', $kernel) && false === strpos($kernel, 'osid=0'));
+$checks->check('the archived multicast FOS handoff has no Current WinPE compression argument',
+    false === strpos($kernel, 'wimcompress='));
 $checks->check('an explicit archive session cannot split into an unbound site child',
     null === MulticastSession::childFor($first, $master, new \FOG\Items\StorageGroup(1)));
 

@@ -1048,7 +1048,8 @@ abstract class BootMenuBase extends FOGBase
     ) {
         $imagingTasks = $TaskType->isImagingTask();
         $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode, true) : null;
-        if ($MulticastSession && null !== $MulticastSession->archiveGeneration()) {
+        $archiveMulticast = $MulticastSession && null !== $MulticastSession->archiveGeneration();
+        if ($archiveMulticast) {
             $archive = $MulticastSession->archivedSource($StorageNode ? (int)$StorageNode->get('id') : 0);
         }
         $archiveArgs = [];
@@ -1208,7 +1209,7 @@ abstract class BootMenuBase extends FOGBase
                 }
                 // The DISM /Compress level, for the WinPE script only
                 // (#3384). FOS never gets it: its kernel line is unchanged.
-                if (ImagingEngine::WIM === $Image->get('engine')) {
+                if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
                 }
             } else {

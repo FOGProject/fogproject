@@ -3130,8 +3130,8 @@ class IpxeBootMenu extends BootMenuBase
         $imgPartitionType = $Image->getPartitionType();
         if (null !== $archive) {
             $settings = $archive['settings'];
-            $osid = (int)$settings['osID'];
-            $osfamily = $osid > 0 ? (new \FOG\Items\OS($osid))->get('family') : '';
+            $osid = (int)$settings['osID'] ?: '';
+            $osfamily = $osid ? (new \FOG\Items\OS($osid))->get('family') : '';
             $imgFormat = (int)$settings['format'];
             $imgType = (new \FOG\Items\ImageType((int)$settings['imageTypeID']))->get('type');
             $imgPartitionType = (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type');
