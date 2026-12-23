@@ -1048,8 +1048,8 @@ class HostManagement extends FOGPage
         );
         $approvalModal = self::makeModal(
             'approveModal',
-            _('Approve Pending Hosts'),
-            _('Approving the selected pending hosts.'),
+            _('Approve Pending MACs'),
+            _('Approving the selected pending MACs.'),
             $modalApprovalBtns,
             '',
             'success'
