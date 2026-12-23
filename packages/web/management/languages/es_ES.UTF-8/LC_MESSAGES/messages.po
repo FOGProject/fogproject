@@ -9672,6 +9672,10 @@ msgid "Invalid value for splitByStorageGroup"
 msgstr "Grupo de almacenamiento"
 
 #, fuzzy
+msgid "Invalid value for taskName"
+msgstr "Grupo de almacenamiento"
+
+#, fuzzy
 msgid "Inventoried"
 msgstr "ID de inventario"
 
