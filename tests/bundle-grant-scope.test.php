@@ -136,7 +136,7 @@ function worldWith(array $over = [])
  */
 function installResponder($db, array &$world, array &$calls)
 {
-    // A listing (Route::listem(), getList()) reads through the PDO, which
+    // A listing (getList()) reads through the PDO, which
     // answers rows by the columns it was asked for. Serve the fixture's own
     // rows, in table order, to the table those columns belong to.
     $db->pdo->rowCount = 50;
@@ -174,6 +174,23 @@ function installResponder($db, array &$world, array &$calls)
         $bare = [];
         foreach ($params as $name => $value) {
             $bare[ltrim((string)$name, ':')] = $value;
+        }
+        // A bulk update's row query: the fixture rows with an id it names.
+        // The site clause is not applied, so the per-row refusals are what
+        // these cases test.
+        foreach ($world['t'] as $table => $rows) {
+            $column = isset($rows[0]) ? array_key_first($rows[0]) : '';
+            $asked = fogFakeJoinIds($sql, $params, $table, $column);
+            if (null === $asked) {
+                continue;
+            }
+            $out = [];
+            foreach ($rows as $row) {
+                if (in_array((int)$row[$column], $asked, true)) {
+                    $out[] = [$column => $row[$column]];
+                }
+            }
+            return $out;
         }
         // The scope: SiteScope's own queries.
         if (false !== strpos($sql, 'IS NOT NULL AND `s`.`siteID` IN (')) {
