@@ -159,6 +159,32 @@ $t->check(
     && false !== strpos($namedBody, 'FOG_TFTP_PXE_KERNEL_DIR')
 );
 
+// --- FOG's own scripts (#3545) ---------------------------------------------
+
+$isCode = new \ReflectionMethod('FOG\Pages\KernelManagement', '_isFogCode');
+$isCode->setAccessible(true);
+$got = [];
+foreach (['boot.php', 'BOOT.PHP', ' index.php ', 'bzImage', 'init.xz', 'php', 'bzImage.php.1.8'] as $name) {
+    $got[$name] = $isCode->invoke(null, $name);
+}
+$t->check(
+    'boot.php and index.php are FOG scripts, a kernel and an init are not: ' . json_encode($got),
+    ['boot.php' => true, 'BOOT.PHP' => true, ' index.php ' => true, 'bzImage' => false,
+        'init.xz' => false, 'php' => false, 'bzImage.php.1.8' => false] === $got
+);
+$named = new \ReflectionMethod('FOG\Pages\KernelManagement', '_bootFileNamed');
+$named->setAccessible(true);
+$t->check('no action finds boot.php', null === $named->invoke(null, 'boot.php'));
+foreach ([
+    '_bootFileNamed' => 'no action takes a FOG script',
+    '_bootFileTable' => 'the list leaves FOG scripts out',
+    '_downloadPost' => 'a download cannot replace a FOG script'
+] as $method => $what) {
+    $at = strpos($page, "function $method(");
+    $end = false === $at ? false : strpos($page, "\n    }\n", $at);
+    $t->check($what, false !== $end && false !== strpos(substr($page, $at, $end - $at), 'self::_isFogCode('));
+}
+
 // --- the role to setting map, exercised ---------------------------------
 
 $keysFor = new \ReflectionMethod(

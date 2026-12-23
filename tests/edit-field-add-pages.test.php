@@ -118,8 +118,8 @@ const PINNED = [
     // carry before (#3293).
     'ipxe add' => '930b7e483736d6aec15ca539d2be41568c8688dd:6121:0',
     'ipxe addModal' => 'a37c35004fe5153cc577e7bff8b0a90958ccfc7f:5790:0',
-    'storagenode add' => 'fab88b1cd73c1b9d94628bc0653279c94f1104ca:7905:0',
-    'storagenode addModal' => '0088fce9f0302ec0d186e59e17c74282bfd3b98f:7557:0',
+    'storagenode add' => '087b8f2fd98290a057c36af999e391a237992d05:7876:0',
+    'storagenode addModal' => '5c0656f8c5f0f55f6c49bc3d3fdb78eb9f34ff5f:7528:0',
     // Taken from dev-branch before slice 4a.
     'bundle add' => 'd59f525d59768b715d9f93b84af9b803fee871fd:1080:0',
     'bundle addModal' => '05ce1a7350be9fe2f74f8dc0df991b32f7aa09bd:748:0',

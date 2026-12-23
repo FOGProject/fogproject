@@ -147,7 +147,7 @@ class KernelManagement extends FOGPage
     private static function _bootFileNamed($name)
     {
         $name = basename(trim((string)$name));
-        if ('' === $name || '.' === $name || '..' === $name) {
+        if ('' === $name || '.' === $name || '..' === $name || self::_isFogCode($name)) {
             return null;
         }
         $dir = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
@@ -160,6 +160,19 @@ class KernelManagement extends FOGPage
         }
 
         return self::bootFileInfo($path);
+    }
+    /**
+     * Is this one of FOG's own scripts in the boot directory (#3545)?
+     * boot.php answers every network boot, so the page never lists, deletes
+     * or overwrites one.
+     *
+     * @param string $name file name
+     *
+     * @return bool
+     */
+    private static function _isFogCode($name)
+    {
+        return 'php' === strtolower(pathinfo(trim((string)$name), PATHINFO_EXTENSION));
     }
     /**
      * Marks a boot file as one no pruner may remove, or unmarks it.
@@ -498,7 +511,7 @@ class KernelManagement extends FOGPage
         $pointers = self::_defaultPointers();
         $rows = [];
         foreach ($names as $name) {
-            if ('.' === $name || '..' === $name) {
+            if ('.' === $name || '..' === $name || self::_isFogCode($name)) {
                 continue;
             }
             $path = $dir . DIRECTORY_SEPARATOR . $name;
@@ -944,6 +957,9 @@ class KernelManagement extends FOGPage
         try {
             if (empty($dstName)) {
                 throw new \Exception(_('A filename is required!'));
+            }
+            if (self::_isFogCode($dstName)) {
+                throw new \Exception(_('Choose a file name that does not end in .php.'));
             }
             if (empty($file)) {
                 throw new \Exception(

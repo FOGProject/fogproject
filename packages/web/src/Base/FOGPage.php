@@ -8391,6 +8391,7 @@ abstract class FOGPage extends FOGBase
             return $none(_('the web server may not read this file'));
         }
         if (false !== stripos($err, 'no such attribute')
+            || false !== stripos($err, 'no data available')
             || 0 === $code
         ) {
             return $none(_('not recorded on this file'));
