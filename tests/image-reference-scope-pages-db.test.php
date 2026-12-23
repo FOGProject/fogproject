@@ -414,6 +414,28 @@ foreach ([
     );
 }
 
+// An old generation of the host's own image: refused when the user may not
+// see the image, as on the host list. The current one still deploys.
+$archive = static function ($choice) {
+    return [
+        'node' => 'host', 'method' => 'deployPost', 'id' => 1,
+        'post' => ['scheduleType' => 'instant', 'archiveGeneration' => $choice, 'archiveImageID' => 'IMG'],
+    ];
+};
+foreach ([
+    'an old generation of a hidden image' => [2, 'archive:1', true, ''],
+    'an old generation of an image in scope' => [1, 'archive:1', false, null],
+    'the current generation of a hidden image' => [2, 'current', false, '1'],
+] as $what => list($image, $choice, $refused, $count)) {
+    irpSeed($pdo, $image);
+    $r = $post($archive($choice), $image, $limited);
+    $got = $one('SELECT `taskHostID` FROM `tasks`');
+    $t->check(
+        "host deploy, $what: {$r['status']}, tasks of host '$got' " . substr($r['body'], 0, 300),
+        $refused === (403 === $r['status']) && 0 !== $r['status'] && (null === $count || $count === $got)
+    );
+}
+
 // One selected host has the image, the other does not: new for one.
 irpSeed($pdo, 2);
 $pdo->exec('UPDATE `hosts` SET `hostImage` = 1 WHERE `hostID` = 2');

@@ -11324,6 +11324,11 @@ class HostManagement extends FOGPage
             ) {
                 throw new \Exception(_('The host no longer uses the selected image'));
             }
+            // Picking an old generation names the image, so it is checked as
+            // on the host list and in the API. The current one is not.
+            if (null !== $archiveGeneration) {
+                Authorization::requirePageObjectScope('image', (int)$this->obj->get('imageID'));
+            }
             if ($diskSelect && $scheduleType != 'instant') {
                 throw new \Exception(
                     _('Choosing the target disk at the client needs an instant task')
