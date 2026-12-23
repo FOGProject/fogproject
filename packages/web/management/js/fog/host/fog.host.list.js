@@ -632,6 +632,20 @@
 
     var table = $('#dataTable').registerTable(onSelect, {
         searchCols: searchCols,
+        stateLoadParams: function (settings, state) {
+            // These columns were appended. Keep existing layouts so users
+            // retain the same visible columns after upgrading.
+            var oldCount = columns.length - assetColumns.length;
+            if (!state.columns || state.columns.length !== oldCount) {
+                return;
+            }
+            assetColumns.forEach(function (key, index) {
+                state.columns.push({visible: false});
+                if (state.colReorder) {
+                    state.colReorder.push(oldCount + index);
+                }
+            });
+        },
         // Sort on the host name. Named rather than numbered for the same
         // reason columnDefs is: the position moves when a column is added
         // or gated, and a stale index silently sorts the wrong column.
