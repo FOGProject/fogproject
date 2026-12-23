@@ -3457,22 +3457,27 @@ class ImageManagement extends FOGPage
     {
         header('Content-type: application/json');
 
-        $queued = self::fastmerge(
-            (array)self::getProgressState(),
-            (array)self::getQueuedStates()
-        );
-        $queuedStates = implode(',', $queued);
-
         $join = [
-            'LEFT OUTER JOIN `taskStates` ON '
-            . '`multicastSessions`.`msState` = `taskStates`.`tsID` '
-            . " AND `multicastSessions`.`msState` IN ($queuedStates)",
             'INNER JOIN `images` ON '
             . '`multicastSessions`.`msImage` = `images`.`imageID`'
-            . " AND `multicastSessions`.`msImage` = '"
-            . $this->obj->get('id')
-            . "'"
         ];
+        // The page is for every image, so the list is too (#3527).
+        $where = '`multicastSessions`.`msState` IN ('
+            . implode(',', array_map('intval', MulticastSession::activeStates()))
+            . ')';
+        $imageScope = Authorization::scopedObjectWhere('image', '`images`.`imageID`');
+        if ($imageScope) {
+            $where .= " AND $imageScope";
+        }
+        // A session with a host that the user may not see is left out, as
+        // sessionCancel() refuses it.
+        $hostScope = Authorization::scopedObjectWhere('host', '`tasks`.`taskHostID`');
+        if ($hostScope) {
+            $where .= ' AND NOT EXISTS (SELECT 1 FROM `multicastSessionsAssoc`'
+                . ' INNER JOIN `tasks` ON `tasks`.`taskID` = `multicastSessionsAssoc`.`tID`'
+                . ' WHERE `multicastSessionsAssoc`.`msID` = `multicastSessions`.`msID`'
+                . " AND NOT ($hostScope))";
+        }
 
         // The multicast sessions datatable renders the image link from
         // row.imageid / row.imagename, which come from the joined images
@@ -3493,8 +3498,13 @@ class ImageManagement extends FOGPage
             'multicastsession',
             '',
             $join,
+            $where,
+            $columns,
             '',
-            $columns
+            '',
+            // sprintf() reads this one, so a % of a plugin's scope is doubled.
+            "SELECT COUNT(`%s`) FROM `%s` {$join[0]} WHERE "
+                . str_replace('%', '%%', $where)
         );
     }
     /**

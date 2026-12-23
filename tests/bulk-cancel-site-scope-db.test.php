@@ -752,6 +752,33 @@ foreach ($mixed as $name => $spec) {
     }
 }
 
+// The session list of Image > Multicast (#3527). It was always empty. It holds
+// the active sessions of every image, and leaves out a session with a host
+// that the user may not see. Session 4 has ended; session 5 has a hostless
+// task; session 6 is of a second image.
+foreach (['the unbound caller' => [1, [1, 2, 3, 5, 6]], 'the bound user' => [2, [1, 3, 5, 6]]] as $who => list($user, $want)) {
+    bcsSeed($pdo);
+    $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (2, 'bcs-two', 'bcs2', 1, 1, 1)");
+    $pdo->exec('UPDATE `multicastSessions` SET `msImage` = 1');
+    $pdo->exec('INSERT INTO `multicastSessions` (`msID`, `msState`, `msNFSGroupID`, `msImage`) VALUES (4, 4, 1, 1), (5, 3, 1, 1), (6, 1, 1, 2)');
+    $pdo->exec('INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (5, NULL, 1, 8)');
+    $pdo->exec('INSERT INTO `multicastSessionsAssoc` (`msID`, `tID`) VALUES (5, 5)');
+    $run = bcsRun($database, bcsPage($user, 'image', 'getSessionsList', [], []));
+    // The list ends the process, so the harness adds its own text after it.
+    preg_match('/\{"draw":.*\}/s', $run['out'], $found);
+    $list = json_decode($found[0] ?? '', true);
+    $ids = array_map('intval', array_column((array)($list['data'] ?? []), 'id'));
+    sort($ids);
+    $t->check(
+        "getSessionsList: $who sees the active sessions " . implode(',', $want) . ', got '
+            . implode(',', $ids) . ' [' . trim(substr($run['out'], 0, 300)) . ']',
+        $want === $ids
+            && count($want) === (int)($list['recordsTotal'] ?? -1)
+            && count($want) === (int)($list['recordsFiltered'] ?? -1)
+            && in_array('bcs-two', array_column((array)$list['data'], 'imagename'), true)
+    );
+}
+
 // A plugin can deny a host with no site in use.
 foreach ([1 => true, 2 => false] as $deny => $refused) {
     bcsSeed($pdo);
