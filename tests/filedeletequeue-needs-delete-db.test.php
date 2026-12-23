@@ -192,10 +192,13 @@ $snapin = static function () {
 $reset();
 $as('image.delete');
 $got = $code($image);
-$t->check("an image delete queues its folder for an image.delete holder, got $got", 0 === $got && [['Image', 'imgfolder']] === $rows());
+$t->check(
+    "an image delete queues its folder, and the copy a capture kept beside it (#3494), for an image.delete holder, got $got",
+    0 === $got && [['Image', 'imgfolder'], ['Image', 'imgfolder.movetmp']] === $rows()
+);
 $as('snapin.delete');
 $got = $code($snapin);
-$t->check("a snapin delete queues its file for a snapin.delete holder, got $got", 0 === $got && 2 === count($rows()));
+$t->check("a snapin delete queues its file for a snapin.delete holder, got $got", 0 === $got && 3 === count($rows()));
 
 $odd = static function () {
     (new FileDeleteQueue())->set('path', 'x')->set('pathtype', 'other')->set('storagegroupID', 1)->save();
@@ -233,7 +236,8 @@ try {
 }
 $t->check(
     "a mass delete of images queues their folders for an image.delete holder, got $status",
-    200 === $status && [['Image', 'stored'], ['Image', 'else']] === $rows()
+    200 === $status
+    && [['Image', 'stored'], ['Image', 'stored.movetmp'], ['Image', 'else'], ['Image', 'else.movetmp']] === $rows()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `images` WHERE `imageID` IN (3, 4)')->fetchColumn()
 );
 $reset();

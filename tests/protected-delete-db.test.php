@@ -109,6 +109,20 @@ $left = [
     'Snapin' => 'SELECT `sID` FROM `snapins` ORDER BY `sID`',
 ];
 $queue = 'SELECT `fdqPathName` FROM `fileDeleteQueue` ORDER BY `fdqID`';
+// Whether the queue holds these paths ("p1" or "p1@<group>") and no other.
+// An image queues the copy a capture kept beside it too (#3494).
+$holds = static function ($class, $want, $got) {
+    $want = '' === $want ? [] : explode(',', $want);
+    if ('Image' === $class) {
+        foreach ($want as $path) {
+            $want[] = preg_replace('/^[^@]+/', '$0.movetmp', $path);
+        }
+    }
+    $got = '' === $got ? [] : explode(',', $got);
+    sort($want);
+    sort($got);
+    return $want === $got;
+};
 // The UI answers 400 for a refusal that is not a 403 (FOGPagePost::failureCode()).
 $refused = ['ui-single' => 400, 'ui-mass' => 400, 'rest' => 409];
 foreach ($left as $class => $sql) {
@@ -125,7 +139,7 @@ foreach ($left as $class => $sql) {
         $t->check(
             "$class, $path: items that are not protected are deleted, got $status $text",
             200 === $status && ('ui-mass' === $path ? '2' : '2,3') === $list($sql)
-            && ['ui-single' => 'p1', 'ui-mass' => 'p1,p3', 'rest' => ''][$path] === $list($queue)
+            && $holds($class, ['ui-single' => 'p1', 'ui-mass' => 'p1,p3', 'rest' => ''][$path], $list($queue))
         );
     }
 }
@@ -197,7 +211,7 @@ foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaI
             list($status, $text) = $delete($how, $class, $ids);
             $t->check(
                 "$class, $how: $label, got $status $text, left {$list($left[$class])}, queue {$list($rows)}",
-                $left2 === $list($left[$class]) && trim($want, ',') === $list($rows)
+                $left2 === $list($left[$class]) && $holds($class, trim($want, ','), $list($rows))
                 && ('1,2,3' === $left2 ? 400 : 200) === $status
                 // The refusal names the item: many can be selected.
                 && ('1,2,3' !== $left2 || false !== strpos($text, 'Image' === $class ? 'i1: ' : 's1: '))
@@ -228,13 +242,13 @@ foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaI
         ? 'UPDATE `images` SET `imageOSID` = NULL, `imageTypeID` = 0 WHERE `imageID` = 3'
         : "UPDATE `snapins` SET `sName` = '' WHERE `sID` = 3");
     $delete('ui-mass', $class, [1, 3]);
-    $t->check("$class: an incomplete item queues its file, got {$list($rows)}", 'p1@1,p3@1' === $list($rows));
+    $t->check("$class: an incomplete item queues its file, got {$list($rows)}", $holds($class, 'p1@1,p3@1', $list($rows)));
     // Two items with one path, on two groups: both copies go.
     $seed();
     $pdo->exec("UPDATE `$table` SET `$path` = 'p1' WHERE `$key` = 3");
     $pdo->exec("UPDATE `$assoc` SET `$group` = 2 WHERE `$item` = 3");
     $delete('ui-mass', $class, [1, 3]);
-    $t->check("$class: one path on two groups queues both, got {$list($rows)}", 'p1@1,p1@2' === $list($rows));
+    $t->check("$class: one path on two groups queues both, got {$list($rows)}", $holds($class, 'p1@1,p1@2', $list($rows)));
 }
 
 // Internal paths, with no user.

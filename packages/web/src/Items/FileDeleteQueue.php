@@ -168,8 +168,9 @@ class FileDeleteQueue extends FOGController
 
     /**
      * The rows that delete the files of these images or snapins: one for each
-     * path and storage group, not saved. An item with no group row uses the
-     * lowest group, as Image::loadStoragegroups() does.
+     * path and storage group, not saved, and for an image one more for the
+     * copy a capture kept beside it (Image::ASIDE). An item with no group row
+     * uses the lowest group, as Image::loadStoragegroups() does.
      *
      * Call it before the delete, which removes what it reads, and queueRows()
      * after it. A failed read and a path that cannot be queued both refuse
@@ -216,13 +217,22 @@ class FileDeleteQueue extends FOGController
             } catch (\Exception $e) {
                 throw new \Exception(\Initiator::e($name) . ': ' . $e->getMessage());
             }
-            $rows[$groupID . '/' . $path] = (new self())
-                ->set('path', $path)
-                ->set('pathtype', $class)
-                ->set('createdTime', self::storageNow())
-                ->set('stateID', self::getQueuedState())
-                ->set('createdBy', self::$FOGUser->get('name'))
-                ->set('storagegroupID', $groupID);
+            $paths = [$path];
+            if ('Image' === $class) {
+                // The replaced copy a capture kept beside the image goes
+                // too (#3494). Most images have none: the file deleter then
+                // has nothing to do.
+                $paths[] = rtrim($path, '/') . Image::ASIDE;
+            }
+            foreach ($paths as $path) {
+                $rows[$groupID . '/' . $path] = (new self())
+                    ->set('path', $path)
+                    ->set('pathtype', $class)
+                    ->set('createdTime', self::storageNow())
+                    ->set('stateID', self::getQueuedState())
+                    ->set('createdBy', self::$FOGUser->get('name'))
+                    ->set('storagegroupID', $groupID);
+            }
         }
         return array_values($rows);
     }

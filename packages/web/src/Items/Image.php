@@ -44,6 +44,11 @@ class Image extends FOGController
     const FORMAT_MIN = 0;
     const FORMAT_MAX = 6;
     /**
+     * What a capture adds to the image path to name the replaced copy while
+     * the new one lands. A copy the archive cannot take stays there (#3494).
+     */
+    const ASIDE = '.movetmp';
+    /**
      * The image table
      *
      * @var string
@@ -571,6 +576,8 @@ class Image extends FOGController
      * FOGFileDeleter asks this before it deletes an image folder on a node.
      * StorageNode::itemsAt() says which images count: disabled ones and those
      * of any site do. Letter case does not matter: see plainPath().
+     * The copy a capture kept beside an image (ASIDE) is that image's too: a
+     * new image can have the path of a deleted one (#3494).
      *
      * @param string $folder  the folder the delete would remove
      * @param int    $groupId the node's group
@@ -590,7 +597,9 @@ class Image extends FOGController
     ): ?array {
         $folder = StorageNode::plainPath($folder) . '/';
         foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
-            if (0 === strpos($row['path'] . '/', $folder)) {
+            if (0 === strpos($row['path'] . '/', $folder)
+                || $row['path'] . self::ASIDE . '/' === $folder
+            ) {
                 return ['id' => $row['id'], 'name' => $row['name']];
             }
         }

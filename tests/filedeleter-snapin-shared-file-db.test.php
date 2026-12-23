@@ -16,7 +16,7 @@
  *  - a failed check (the association table is gone) refuses the delete and
  *    logs it;
  *  - an image item asks about images, never about snapins;
- *  - an image item has the same rule: (f) to (h).
+ *  - an image item has the same rule: (f) to (i).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -265,6 +265,16 @@ foreach (['win10', 'win11x', 'office/win11'] as $path) {
     list($deleted, $text) = fdRun($ssh, $log);
     sort($deleted);
     $t->check("(g) $path: both nodes get the delete", $both === $deleted && false === strpos($text, 'Not deleting'));
+}
+
+// (i) the copy a capture kept beside an image (#3494): it goes with a deleted
+// image, and stays when an image on the node has that path (a new one, say).
+foreach (['win11' => ['10.9.0.1 /images/win11.movetmp'], 'win10' => ['10.9.0.1 /images/win11.movetmp', '10.9.0.2 /images/win11.movetmp']] as $path => $want) {
+    fdSeedImage($pdo, $path);
+    $pdo->exec("UPDATE `fileDeleteQueue` SET `fdqPathName` = 'win11.movetmp'");
+    list($deleted, $text) = fdRun($ssh, $log);
+    sort($deleted);
+    $t->check("(i) image 7 at $path: the kept copy of win11 goes where no image uses win11", $want === $deleted);
 }
 
 // (h) a failed check refuses every delete, and logs it.
