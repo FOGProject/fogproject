@@ -6057,6 +6057,30 @@ abstract class FOGPage extends FOGBase
         return true;
     }
     /**
+     * The column names an import reads as a header row, lowercased.
+     *
+     * Every name exportAll() writes must be here. One unknown name makes
+     * header detection reject the row, and the file is then read by position.
+     *
+     * @param string $class  The class the page imports.
+     * @param array  $dbkeys Its field keys, without id.
+     *
+     * @return array
+     */
+    protected static function importHeaderTokens($class, array $dbkeys): array
+    {
+        $tokens = array_map('strtolower', $dbkeys);
+        if ('Host' === $class) {
+            // The tags are inventory values. Import accepts their columns and
+            // does not write them.
+            array_push($tokens, 'primac', 'othertag1', 'othertag2');
+        }
+        if (count(self::getAssociationConfig($class)) > 0) {
+            $tokens[] = 'associations';
+        }
+        return $tokens;
+    }
+    /**
      * Moves an open CSV handle past a leading UTF-8 byte-order mark.
      *
      * exportAll() writes a BOM so spreadsheet apps read accented text
@@ -6572,15 +6596,7 @@ abstract class FOGPage extends FOGBase
             // import) so the file is portable between servers.
             $fkConfig = self::getFkConfig($this->childClass);
 
-            // Recognized header tokens (lowercased) for this class: the field
-            // keys, plus 'primac' for hosts and 'associations' where supported.
-            $headerTokens = array_map('strtolower', $dbkeys);
-            if ($isHost) {
-                $headerTokens[] = 'primac';
-            }
-            if ($hasAssoc) {
-                $headerTokens[] = 'associations';
-            }
+            $headerTokens = self::importHeaderTokens($this->childClass, $dbkeys);
 
             // Optional header row: forced via the form checkbox, otherwise
             // auto-detected. When present, columns are mapped by name (any
@@ -9525,8 +9541,8 @@ abstract class FOGPage extends FOGBase
      * The rows carry the list page's site scope (#2282).
      *
      * The header row uses the friendly column keys, which are exactly the
-     * tokens the CSV importer recognizes, so the file round-trips through
-     * import unchanged.
+     * tokens the CSV importer recognizes (importHeaderTokens()), so the file
+     * imports without editing. A host's Other Tags are not written back.
      *
      * @return void
      */

@@ -281,6 +281,8 @@
                 data: key,
                 visible: false,
                 defaultContent: '',
+                // Plain text: the Filter picker escapes the title by itself.
+                searchBuilderTitle: $(this).text(),
                 render: $.fn.dataTable.render.text()
             });
         } else {
