@@ -15,6 +15,9 @@
  *     Task::cancel() (task.canceled and the TASK_CANCELED event) and
  *     TaskError's failure path (task.failed). The checkout() site is driven in
  *     tests/checkout-retry.test.php, which already runs the real method.
+ *   - every other cancel of a task row goes through
+ *     TaskManager::cancelTaskRows() (#3406): the event, the task log row and
+ *     the U-Boot file, driven through the real callers
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * The database is fog_webhook_outbox_<pid>, one per run (#2532).
@@ -442,6 +445,441 @@ $t->check(
     'and a fault line says the events were not recorded',
     false !== strpos($faults(), 'Webhook event task.canceled for 1 tasks was not recorded')
 );
+
+// ------------------- the other cancels of a task row go the same way (#3406)
+
+/**
+ * Stands in for the SSH wrapper: counts the U-Boot connects and records the
+ * files UbootTftpSync deletes. Every path exists.
+ */
+class OutboxSshSpy
+{
+    /** @var int */
+    private $_connects = 0;
+
+    /** @var string[] */
+    private $_deleted = [];
+
+    /** @var string[] content by file name, until its next removal */
+    private $_written = [];
+
+    public function __set($name, $value)
+    {
+    }
+
+    public function connect()
+    {
+        $this->_connects++;
+        return true;
+    }
+
+    public function exists($path)
+    {
+        return true;
+    }
+
+    public function unlinkFile($path)
+    {
+        $this->_deleted[] = basename($path);
+        unset($this->_written[basename($path)]);
+    }
+
+    public function put($local, $remote)
+    {
+        $this->_written[basename($remote)] = (string)file_get_contents($local);
+        return true;
+    }
+
+    public function sftp_chmod($path, $mode)
+    {
+        return true;
+    }
+
+    public function sftp_stat($path)
+    {
+        return false;
+    }
+
+    /**
+     * @param int $hostID the host
+     *
+     * @return string the boot file written since its last removal
+     */
+    public function written($hostID)
+    {
+        return $this->_written[sprintf('01-02-00-00-00-00-%02x', $hostID)] ?? '';
+    }
+
+    public function disconnect()
+    {
+    }
+
+    /**
+     * A method for the same reason as OutboxRecordingEvents::forget().
+     *
+     * @return void
+     */
+    public function forget()
+    {
+        $this->_connects = 0;
+        $this->_deleted = [];
+        $this->_written = [];
+    }
+
+    /**
+     * @return int connects since forget()
+     */
+    public function connects()
+    {
+        return $this->_connects;
+    }
+
+    /**
+     * @param int $hostID a host given its MAC by $addHost
+     *
+     * @return bool whether its U-Boot file was deleted since forget()
+     */
+    public function deleted($hostID)
+    {
+        return in_array(sprintf('01-02-00-00-00-00-%02x', $hostID), $this->_deleted, true);
+    }
+}
+
+/**
+ * A host whose active task and snapin job are given, not loaded.
+ */
+class OutboxStubHost extends \FOG\Items\Host
+{
+    public $parts = [];
+
+    public function get($key = '')
+    {
+        if (array_key_exists($key, $this->parts)) {
+            return $this->parts[$key];
+        }
+        return parent::get($key);
+    }
+}
+
+class OutboxStubSnapinJob extends \FOG\Items\SnapinJob
+{
+    public function save()
+    {
+        return $this;
+    }
+}
+
+class OutboxStubSnapinTask extends \FOG\Items\SnapinTask
+{
+    public $snapin;
+
+    public function getSnapin()
+    {
+        return $this->snapin;
+    }
+
+    public function save()
+    {
+        return $this;
+    }
+}
+
+$ssh = new OutboxSshSpy();
+FogTestHarness::setStatic('FOGBase', 'FOGSSH', $ssh);
+
+$addTask = function ($id, $hostID, $typeID, $stateID) use ($pdo, $hash) {
+    $pdo->exec(
+        'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskHostID,'
+        . " taskMAC, taskTokenHash) VALUES ($id, 'outbox 3406', $stateID, $typeID,"
+        . " $hostID, 'aa:bb:cc:dd:ee:ff', '$hash')"
+    );
+};
+// [task.canceled event rows, task log rows] of one task.
+$owed = function ($taskID) use ($count, $one) {
+    return [
+        $count($taskID, 'task.canceled'),
+        (int)$one('SELECT COUNT(*) FROM taskLog WHERE taskID = ' . (int)$taskID)
+    ];
+};
+// A host with one MAC, so it has one U-Boot file name.
+$addHost = function ($hostID) use ($pdo) {
+    $pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES ($hostID, 'h$hostID')");
+    $pdo->exec(
+        'INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES'
+        . sprintf(" (%d, '02:00:00:00:00:%02x', '1')", $hostID, $hostID)
+    );
+};
+foreach ([11, 12, 19, 21, 22, 23, 31, 32, 41, 42, 51, 52, 53] as $hostID) {
+    $addHost($hostID);
+}
+
+// Host::cancelQueuedSnapins(). 404 is an imaging task: what a deploy writes.
+$addTask(401, 11, 12, 1);
+$addTask(402, 11, 13, 3);
+$addTask(403, 11, 12, 4);
+$addTask(404, 11, 1, 1);
+$addTask(405, 19, 12, 1);
+$ssh->forget();
+\FOG\Items\Host::cancelQueuedSnapins([11, 19]);
+$t->check(
+    'cancelQueuedSnapins() cancels the live snapin tasks',
+    [5, 5] === [$state(401), $state(402)]
+);
+$t->check(
+    'and writes one event row and one log row for each',
+    [1, 1] === $owed(401) && [1, 1] === $owed(402)
+);
+$t->check(
+    'and nothing for a finished snapin task',
+    4 === $state(403) && [0, 0] === $owed(403)
+);
+$t->check(
+    'and nothing for the imaging task',
+    1 === $state(404) && [0, 0] === $owed(404)
+);
+$t->check(
+    'and removes the U-Boot file of the host with no task left, in one SSH session',
+    $ssh->deleted(19) && 1 === $ssh->connects()
+);
+$t->check(
+    'and writes the file again for the host with a live task',
+    $ssh->deleted(11) && '' !== $ssh->written(11) && '' === $ssh->written(19)
+);
+\FOG\Items\Host::cancelQueuedSnapins([11, 19]);
+$t->check(
+    'a second call has nothing to cancel: no row, no SSH session',
+    [1, 1] === $owed(401) && 1 === $ssh->connects()
+);
+
+// Host::_cancelJobsSnapinsForHost(): every live task but the host's own.
+$forNewTasking = new \ReflectionMethod(\FOG\Items\Host::class, '_cancelJobsSnapinsForHost');
+if (PHP_VERSION_ID < 80100) {
+    $forNewTasking->setAccessible(true);
+}
+$addTask(411, 12, 12, 1);
+$addTask(412, 12, 12, 1);
+$addTask(413, 12, 12, 4);
+$ssh->forget();
+$forNewTasking->invoke(
+    (new \FOG\Items\Host())->set('id', 12)->set('task', new Task(411))
+);
+$t->check(
+    '_cancelJobsSnapinsForHost() writes the event and log rows of the other task',
+    5 === $state(412) && [1, 1] === $owed(412)
+);
+$t->check(
+    'and nothing for the task the host keeps, or a finished one',
+    1 === $state(411) && [0, 0] === $owed(411) && [0, 0] === $owed(413)
+);
+$t->check('and writes the U-Boot file of the kept task', '' !== $ssh->written(12));
+$addTask(421, 13, 12, 1);
+$forNewTasking->invoke(
+    (new \FOG\Items\Host())->set('id', 13)->set('task', new Task(421))
+);
+$t->check(
+    'with no other task it cancels nothing',
+    1 === $state(421) && [0, 0] === $owed(421)
+);
+
+// MulticastSession::cancel() and complete().
+foreach ([1, 2] as $msID) {
+    $pdo->exec(
+        "INSERT INTO multicastSessions (msID, msName, msState) VALUES ($msID, 's$msID', 1)"
+    );
+}
+foreach ([[431, 14, 1, 1], [432, 15, 4, 1], [441, 16, 1, 2], [442, 17, 3, 2]] as $row) {
+    list($id, $hostID, $stateID, $msID) = $row;
+    $addTask($id, $hostID, 8, $stateID);
+    (new \FOG\Items\MulticastSessionAssociation())
+        ->set('msID', $msID)
+        ->set('taskID', $id)
+        ->save();
+}
+(new \FOG\Items\MulticastSession(1))->cancel();
+$t->check(
+    'MulticastSession::cancel() writes the event and log rows of its live task',
+    5 === $state(431) && [1, 1] === $owed(431)
+);
+$t->check(
+    'and leaves a finished task Complete',
+    4 === $state(432) && [0, 0] === $owed(432)
+);
+(new \FOG\Items\MulticastSession(2))->complete();
+$t->check(
+    'MulticastSession::complete() writes them for a host that never started',
+    5 === $state(441) && [1, 1] === $owed(441)
+);
+$t->check(
+    'and completes the received task with no task.canceled row',
+    4 === $state(442) && 0 === $count(442, 'task.canceled')
+);
+
+// Agent\Snapins::close() on a job that aborts on failure.
+$addTask(451, 18, 12, 3);
+$AbortTask = new Task(451);
+$AbortSnapinTask = (new OutboxStubSnapinTask())
+    ->set('id', 7)
+    ->set('jobID', 4)
+    ->set('snapinID', 2)
+    ->set('stateID', 1);
+$AbortSnapinTask->snapin = (new \FOG\Items\Snapin())
+    ->set('id', 2)
+    ->set('name', 'probe')
+    ->set('file', 'probe.exe');
+$AbortHost = (new OutboxStubHost())->set('id', 18)->set('name', 'host18');
+$AbortHost->parts = [
+    'task' => $AbortTask,
+    'snapinjob' => (new OutboxStubSnapinJob())
+        ->set('id', 4)
+        ->set('hostID', 18)
+        ->set('abortOnFail', 1)
+        ->set('stateID', 1)
+];
+\FOG\Agent\Snapins::close($AbortHost, $AbortSnapinTask, 1, 'boom');
+$t->check(
+    'an aborted snapin job writes the event and log rows of its task',
+    5 === $state(451) && [1, 1] === $owed(451)
+);
+$t->check(
+    'and the task object the listeners get reads Canceled',
+    5 === (int)$AbortTask->get('stateID')
+);
+
+// A host's snapin job with one snapin task, or with none.
+$addJob = function ($jobID, $hostID, $snapinTaskID = 0) use ($pdo) {
+    $pdo->exec(
+        "INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES ($jobID, $hostID, 1)"
+    );
+    if ($snapinTaskID > 0) {
+        $pdo->exec(
+            'INSERT INTO snapinTasks (stID, stJobID, stState, stSnapinID)'
+            . " VALUES ($snapinTaskID, $jobID, 1, 2)"
+        );
+    }
+};
+$addSession = function ($msID, array $taskIDs) use ($pdo) {
+    $pdo->exec(
+        "INSERT INTO multicastSessions (msID, msName, msState) VALUES ($msID, 's$msID', 1)"
+    );
+    foreach ($taskIDs as $taskID) {
+        (new \FOG\Items\MulticastSessionAssociation())
+            ->set('msID', $msID)
+            ->set('taskID', $taskID)
+            ->save();
+    }
+};
+
+// MulticastSessionManager::cancel(). Host 23 also has a queued snapin task.
+$addTask(461, 21, 8, 1);
+$addTask(462, 22, 8, 4);
+$addTask(463, 23, 8, 1);
+$addTask(464, 23, 12, 1);
+$addSession(3, [461, 462, 463]);
+$ssh->forget();
+(new \FOG\Managers\MulticastSessionManager())->cancel([3]);
+$t->check(
+    'MulticastSessionManager::cancel() writes the event and log rows of its live tasks',
+    [5, 5] === [$state(461), $state(463)]
+    && [1, 1] === $owed(461) && [1, 1] === $owed(463)
+);
+$t->check(
+    'and leaves a finished task Complete',
+    4 === $state(462) && [0, 0] === $owed(462)
+);
+$t->check(
+    'and writes the U-Boot file again for the host with another live task',
+    $ssh->deleted(21) && '' === $ssh->written(21)
+    && $ssh->deleted(23) && '' !== $ssh->written(23) && 1 === $state(464)
+);
+
+// SnapinTaskManager::cancel(). Host 32 also has a queued inventory.
+$addTask(471, 31, 12, 1);
+$addJob(31, 31, 71);
+$addTask(472, 32, 12, 1);
+$addTask(473, 32, 10, 1);
+$addJob(32, 32, 72);
+$addTask(474, 31, 12, 4);
+$ssh->forget();
+(new \FOG\Managers\SnapinTaskManager())->cancel([71, 72]);
+$t->check(
+    'SnapinTaskManager::cancel() writes the event and log rows of the snapin tasks',
+    [5, 5] === [$state(471), $state(472)]
+    && [1, 1] === $owed(471) && [1, 1] === $owed(472)
+);
+$t->check(
+    'and leaves a finished task Complete',
+    4 === $state(474) && [0, 0] === $owed(474)
+);
+$t->check(
+    'and writes the U-Boot file again for the host with a queued inventory',
+    $ssh->deleted(31) && '' === $ssh->written(31)
+    && $ssh->deleted(32) && '' !== $ssh->written(32) && 1 === $state(473)
+);
+
+// SnapinJobManager::cancel() on jobs whose snapin tasks are gone, the path
+// that cancels the task itself. Host 42 also has a queued inventory.
+$addTask(481, 41, 12, 1);
+$addTask(482, 41, 12, 4);
+$addJob(41, 41);
+$addTask(483, 42, 12, 1);
+$addTask(484, 42, 10, 1);
+$addJob(42, 42);
+$ssh->forget();
+(new \FOG\Managers\SnapinJobManager())->cancel([41, 42]);
+$t->check(
+    'SnapinJobManager::cancel() writes the event and log rows of the snapin tasks',
+    [5, 5] === [$state(481), $state(483)]
+    && [1, 1] === $owed(481) && [1, 1] === $owed(483)
+);
+$t->check(
+    'and leaves a finished task Complete',
+    4 === $state(482) && [0, 0] === $owed(482)
+);
+$t->check(
+    'and writes the U-Boot file again for the host with a queued inventory',
+    $ssh->deleted(41) && '' === $ssh->written(41)
+    && $ssh->deleted(42) && '' !== $ssh->written(42) && 1 === $state(484)
+);
+
+// One user cancel: TaskManager::cancel() runs the three managers after its
+// own transition. 493 is not selected; the snapin job cancel takes it.
+$addTask(491, 51, 12, 1);
+$addJob(51, 51, 75);
+$addTask(492, 52, 8, 1);
+$addSession(4, [492]);
+$addTask(495, 53, 1, 1);
+$addTask(493, 53, 12, 1);
+$addJob(53, 53, 76);
+(new \FOG\Managers\TaskManager())->cancel([491, 492, 495]);
+$t->check(
+    'one user cancel reaches the snapin jobs and the emptied session',
+    0 === (int)$one('SELECT COUNT(*) FROM snapinJobs WHERE sjID IN (51, 53) AND sjStateID <> 5')
+    && 5 === (int)$one('SELECT msState FROM multicastSessions WHERE msID = 4')
+);
+foreach ([491, 492, 493, 495] as $taskID) {
+    $t->check(
+        "and task $taskID gets exactly one event row and one log row",
+        5 === $state($taskID) && [1, 1] === $owed($taskID)
+    );
+}
+
+// Two hosts keep a live task. 61 names a kernel that is not on disk, so its
+// file cannot be rendered. 62 must still get its file.
+$addHost(61);
+$addHost(62);
+$pdo->exec("UPDATE hosts SET hostKernel = 'no-such-kernel' WHERE hostID = 61");
+$addTask(601, 61, 10, 1);
+$addTask(602, 61, 12, 1);
+$addTask(621, 62, 10, 1);
+$addTask(622, 62, 12, 1);
+$ssh->forget();
+(new \FOG\Managers\TaskManager())->cancelTaskRows([602, 622]);
+$t->check(
+    'a host that cannot be rendered is logged, and gets no file',
+    false !== strpos($faults(), 'UbootTftpSync::removeMany: host 61:')
+    && '' === $ssh->written(61)
+);
+$t->check('and the next host still gets its file', '' !== $ssh->written(62));
 
 // ---------------------------------------------- retract, for an undone capture
 
