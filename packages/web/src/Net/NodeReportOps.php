@@ -33,6 +33,8 @@ use FOG\Managers\ImageVerificationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\SyncStateManager;
 use FOG\Router\Route;
+use FOG\Service\FOGService;
+use FOG\Service\ImageVerify;
 use FOG\Service\MulticastSessionWrites;
 use FOG\TaskHandling\BootToken;
 use FOG\Util\ImageIntegrity;
@@ -906,7 +908,28 @@ class NodeReportOps extends FOGBase
                 if (null === $values || (null !== $unless && null === self::_time($unless))) {
                     return self::no();
                 }
-                return self::_wrote($manager->record($image, $node, $values, $unless));
+                $before = $manager->currentRow($image, $node);
+                $wrote = $manager->record($image, $node, $values, $unless);
+                // A result that the repair mark withheld is no event.
+                if (false !== $wrote
+                    && (null === $unless || !$manager->repairedAfter($image, $node, $unless))
+                ) {
+                    // The node cannot write the audit row, so the main server
+                    // writes it (#3443).
+                    list($problems, $items) = ImageIntegrity::decodeFailures($values['failures'] ?? '');
+                    ImageVerify::auditResult(
+                        $before,
+                        $values['state'] ?? '',
+                        $values['generation'] ?? 0,
+                        $problems,
+                        $items[0] ?? null,
+                        $image,
+                        (string)(new Image($image))->get('name'),
+                        $node,
+                        (string)(new StorageNode($node))->get('name')
+                    );
+                }
+                return self::_wrote($wrote);
             case 'due':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
                     return self::no();
@@ -920,7 +943,17 @@ class NodeReportOps extends FOGBase
                 ) {
                     return self::no();
                 }
-                return self::yes(true, ['repair' => (bool)$manager->markRepairing($image, $node, $generation)]);
+                $repair = (bool)$manager->markRepairing($image, $node, $generation);
+                if ($repair) {
+                    // As for a record: the main server writes the row (#3443).
+                    FOGService::auditRepairStarted(
+                        $image,
+                        (string)(new Image($image))->get('name'),
+                        $node,
+                        (string)(new StorageNode($node))->get('name')
+                    );
+                }
+                return self::yes(true, ['repair' => $repair]);
             case 'demote':
                 if (!self::_only($op, ['op', 'kind', 'image', 'node'])) {
                     return self::no();

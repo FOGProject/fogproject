@@ -149,6 +149,11 @@ and fail on a node: see "Known gaps".
     FOS endpoints. FOS takes `web=` from the kernel line, and the line names
     the main server (`FosTlsPin`). No path of `boot.php` builds it.
   - Each operation checks its fields. An unknown field is refused.
+  - A node sends no audit row (#3443). The main server writes the image
+    integrity rows itself when it applies `verify record`, `verify repairing`
+    and `baseline`. The replicator's `image.repair.failed` and
+    `image.repair.nosource` have no operation, so on a node they are in its
+    log only.
 - **D4. A 404 falls back for one release (#2988).** A 404 from the main server
   means it is older than the node and has no `nodereport.php`. The write then
   goes to the database directly. Every other answer is final: a refusal or no

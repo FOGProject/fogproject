@@ -1856,11 +1856,20 @@ abstract class FOGService extends FOGBase
                     // could not be read in full is not in sync, so it is not
                     // handed back either.
                     self::syncLocalFiles($path, '', $incomplete, true);
+                    // The target's listing holds files only, so a folder here
+                    // is a file that the target never has (#3443). An entry
+                    // that cannot be read stays: it must not look deleted.
+                    $localfilescheck = array_filter(
+                        (array)$localfilescheck,
+                        function ($entry) {
+                            return !is_dir($entry);
+                        }
+                    );
                 }
                 // An image folder with no file is no image: there is nothing
                 // to send, and the delete below would take every file of the
-                // target. The listing also holds folders, so only a regular
-                // file counts.
+                // target. An entry that cannot be read is in the listing, so
+                // only a regular file counts.
                 if (!$isSyncItem
                     && [] === array_filter((array)$localfilescheck, 'is_file')
                 ) {
@@ -2856,11 +2865,33 @@ abstract class FOGService extends FOGBase
         }
         // One row for each target and cycle: the guard above lets the first
         // mark through only (#2429, ADR 0021).
+        self::auditRepairStarted(
+            (int)$Obj->get('id'),
+            (string)$Obj->get('name'),
+            $nodeID,
+            $nodeName
+        );
+    }
+    /**
+     * Writes the image.repair.started row of a copy (#2429, ADR 0021).
+     *
+     * Public for NodeReportOps: the main server writes the row when it
+     * applies the repair mark of a storage node (#3443).
+     *
+     * @param int    $imageID   The image.
+     * @param string $imageName The image's name.
+     * @param int    $nodeID    The target storage node.
+     * @param string $nodeName  The target's name.
+     *
+     * @return void
+     */
+    public static function auditRepairStarted($imageID, $imageName, $nodeID, $nodeName)
+    {
         self::_auditImage(
             Audit::IMAGE_REPAIR_STARTED,
             Audit::SOURCE_REPLICATOR,
-            (int)$Obj->get('id'),
-            (string)$Obj->get('name'),
+            $imageID,
+            $imageName,
             sprintf(
                 'Repair started on node %s',
                 self::_nodeLabel($nodeName, $nodeID)
@@ -2901,6 +2932,11 @@ abstract class FOGService extends FOGBase
      * work's failure: the log says it and the daemon goes on. A sink is a
      * test's, and it is called outside the try, so its exception is seen.
      *
+     * A storage node writes nothing (ADR 0062). The main server writes the
+     * row when it applies the node's verify or baseline report (#3443).
+     * IMAGE_REPAIR_FAILED and IMAGE_REPAIR_NOSOURCE have no report, so on a
+     * node they are in the replicator's log only.
+     *
      * @param string $type       An Audit::IMAGE_* constant.
      * @param string $authSource Audit::SOURCE_IMAGE_VERIFY or
      *                           Audit::SOURCE_REPLICATOR.
@@ -2920,6 +2956,9 @@ abstract class FOGService extends FOGBase
         $text,
         $outcome = Audit::ALLOWED
     ) {
+        if (NodeWrites::active()) {
+            return;
+        }
         $row = [
             'type' => $type,
             'subjectType' => 'image',

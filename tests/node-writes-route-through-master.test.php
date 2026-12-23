@@ -223,6 +223,15 @@ foreach ($GLOBALS['sent'] as $ops) {
     }
 }
 $t->check('hashStore carries the rows of the node', null !== $hashOp && 1 === count($hashOp['rows']) && 1 === $hashOp['rows'][0]['node']);
+// The main server writes the audit row when it applies the operation, so the
+// node, whose account cannot write auditLog, does not try (#3443).
+$mark = new \ReflectionMethod(\FOG\Service\FOGService::class, '_markImageRepairing');
+$mark->setAccessible(true);
+$marked = false;
+$GLOBALS['sent'] = [];
+$mark->invokeArgs(null, [new \FOG\Items\Image(10), 1, &$marked, 'node1']);
+$t->check('a node sends the repair mark', 1 === count($GLOBALS['sent']) && 'repairing' === $GLOBALS['sent'][0][0]['kind']);
+$t->check('and writes no audit row of the repair', 0 === rtRows($pdo, 'auditLog'));
 
 // ---- the main server: direct writes, nothing sent -------------------------
 NodeWrites::useForTest(rtClient($keyFile), false);

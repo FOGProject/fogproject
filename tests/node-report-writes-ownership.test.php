@@ -199,6 +199,52 @@ $t->check('verify scheduled of the own node works', true === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'nonsense', 'image' => 10, 'node' => 1]);
 $t->check('verify with an unknown kind is refused', false === $r['ok']);
 
+// ---- the audit rows of verify (#3443) --------------------------------------
+// The node cannot write auditLog, so the main server writes the row when it
+// applies the operation, by the rules of ImageVerify::serveImage().
+$pdo->exec('DELETE FROM `auditLog`');
+$pdo->exec('DELETE FROM `imageVerifications`');
+$audits = static function () use ($pdo) {
+    $rows = $pdo->query('SELECT `alType`, `alSubjectID`, `alSubjectLabel`, `alCreatedBy`, `alAuthSource`, `alOutcome`, `alText` FROM `auditLog` ORDER BY `alID`')->fetchAll(\PDO::FETCH_NUM);
+    $pdo->exec('DELETE FROM `auditLog`');
+    return array_map(
+        static function ($row) {
+            return implode('|', $row);
+        },
+        $rows
+    );
+};
+$failedAt = static function (int $generation, array $failures) {
+    return [
+        'state' => 'failed', 'generation' => $generation,
+        'failures' => \FOG\Util\ImageIntegrity::encodeFailures($failures),
+    ];
+};
+$two = [['path' => 'd1.img', 'problem' => 'checksum'], ['path' => 'd2.img', 'problem' => 'missing']];
+$oneFailed = ['image.verify.failed|10|image10|(system)|image-verify|failed|Verification failed on node node1: 2 problem(s), first: checksum d1.img'];
+$t->check('a verify record that is Verified and ends no repair writes no audit row', true === wrOne('A', $rec(10, 1))['ok'] && [] === $audits());
+$t->check('a verify record that changes to Failed writes one row with the first problem', true === wrOne('A', $rec(10, 1, $failedAt(1, $two)))['ok'] && $oneFailed === $audits());
+$t->check('a repeated Failed at the generation writes none', true === wrOne('A', $rec(10, 1, $failedAt(1, $two)))['ok'] && [] === $audits());
+$t->check('a Failed at a new generation writes one', true === wrOne('A', $rec(10, 1, $failedAt(2, $two)))['ok'] && $oneFailed === $audits());
+$t->check('a refused verify record writes none', false === wrOne('B', $rec(10, 1, $failedAt(3, $two)))['ok'] && [] === $audits());
+// A pull that stops records Failed with no problem: it checked nothing.
+$t->check('a Failed of a pull, with no problem, writes none', true === wrOne('A', $rec(10, 1, $failedAt(3, [])))['ok'] && [] === $audits());
+$repairOp = ['op' => 'verify', 'kind' => 'repairing', 'image' => 10, 'node' => 3, 'generation' => 1];
+$t->check('verify repairing for a new capture writes no audit row', false === wrOne('A', $repairOp)['repair'] && [] === $audits());
+wrOne('C', $rec(10, 3, ['state' => 'verified', 'generation' => 1, 'lastSuccess' => '2026-01-01 00:00:00', 'lastSuccessGeneration' => 1, 'repairAt' => null]));
+$audits();
+$t->check(
+    'verify repairing that is a repair writes one row, naming the target',
+    true === wrOne('A', $repairOp)['repair'] && ['image.repair.started|10|image10|(system)|replicator|allowed|Repair started on node node3'] === $audits()
+);
+$done = $rec(10, 3, ['state' => 'verified', 'generation' => 1, 'repairAt' => null, 'repairAttempts' => 0]);
+$t->check('a Verified record that the repair mark withholds writes none', true === wrOne('C', ['unless' => '2020-01-01 00:00:00'] + $done)['ok'] && [] === $audits());
+$t->check(
+    'a Verified record that ends a repair writes one row',
+    true === wrOne('C', $done)['ok'] && ['image.repair.succeeded|10|image10|(system)|image-verify|allowed|Repair verified on node node3'] === $audits()
+);
+$t->check('and the next Verified record writes none', true === wrOne('C', $done)['ok'] && [] === $audits());
+
 // ---- hashStore, hashForget -------------------------------------------------
 $sha = str_repeat('a', 64);
 $row = static function (int $node, string $path = '/images/x') use ($sha) {
