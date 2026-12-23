@@ -499,7 +499,7 @@ $put('gone', 'the old gone');
 list($b, $waited, $got) = $race(13, 'SET FOREIGN_KEY_CHECKS = 0; DELETE FROM `images` WHERE `imageID` = 13');
 $t->check(
     "with no image row the capture that waited is refused ($got)",
-    $waited && 0 === strpos($got, 'Image Gone was deleted while its capture waited. ')
+    $waited && 0 === strpos($got, 'Image Gone could not be read after its capture waited. It may be deleted. ')
 );
 $t->check(
     'and its upload stays, and no image row came back',

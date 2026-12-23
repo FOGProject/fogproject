@@ -1545,7 +1545,7 @@ class TaskQueue extends TaskingElement
         if (!$image->wasFound()) {
             throw new \Exception(
                 sprintf(
-                    _('Image %s was deleted while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    _('Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder, and nothing was moved or deleted.'),
                     $this->Image->get('name')
                 )
             );

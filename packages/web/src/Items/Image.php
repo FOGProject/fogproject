@@ -738,9 +738,8 @@ class Image extends FOGController
             if (0 !== strpos(StorageNode::plainPath((string)$path), $outer . '/')) {
                 continue;
             }
-            // The parts of the path as plainPath() finds them, but with their
-            // letter case: this one names a folder on the disk.
-            $parts = array_values(array_diff(explode('/', str_replace('\\', '/', trim((string)$path))), ['', '.']));
+            // With its letter case: this one names a folder on the disk.
+            $parts = StorageNode::pathParts((string)$path);
             $inside[(int)$id] = [
                 'name' => (string)$name,
                 'below' => implode('/', array_slice($parts, substr_count($outer, '/') + 1))
