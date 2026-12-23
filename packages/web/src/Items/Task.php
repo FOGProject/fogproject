@@ -487,7 +487,11 @@ class Task extends TaskType
             Route::deletemass('multicastsessionassociation', $find);
             foreach ((array)$msIDs as $msID) {
                 $Session = new MulticastSession($msID);
-                if (!$Session->isValid()) {
+                // A session that completed stays Complete: its sender ended,
+                // and this host failed in its last steps (#3508).
+                if (!$Session->isValid()
+                    || !MulticastSession::isActive($Session->get('stateID'))
+                ) {
                     continue;
                 }
                 if ($Session->removeExpectedClients(1) < 1

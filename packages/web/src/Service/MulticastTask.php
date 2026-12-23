@@ -280,9 +280,10 @@ class MulticastTask extends FOGService
             $fullPath = sprintf('%s/%s', $root, $Task->logpath);
             // A missing path can be a mount that comes back, so the session
             // waits as long as its sender would. After that it goes on to the
-            // manager, which ends it.
+            // manager, which ends it. See mayEndWithoutImage() for which
+            // node may do that.
             if (!file_exists($fullPath)
-                && !(new MulticastSession($Task->id))->waitIsOver()
+                && !(new MulticastSession($Task->id))->mayEndWithoutImage((int)$myStorageNodeID)
             ) {
                 self::outall(
                     sprintf(

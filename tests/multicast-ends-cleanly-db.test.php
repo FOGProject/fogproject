@@ -26,6 +26,7 @@
  * Exit status 0 = pass or skip, 1 = fail.
  */
 
+use FOG\Base\HookManager;
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
 use FOG\Items\Image;
@@ -34,6 +35,7 @@ use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\MulticastSessionManager;
+use FOG\Managers\TaskManager;
 use FOG\Net\NodeIdentity;
 use FOG\Net\NodeReportOps;
 use FOG\Pages\GroupManagement;
@@ -162,6 +164,23 @@ class McEndsManager extends MulticastManager
             return $e->getMessage();
         }
         return '';
+    }
+}
+
+/** Makes the node a master in this process, as the Location plugin does. */
+class McEndsPromotes extends HookManager
+{
+    public function processEvent($event, $arguments = [])
+    {
+        if ('CHECK_NODE_MASTERS' === $event && count($arguments['StorageNodes']) < 1) {
+            $Node = Route::getItem('storagenode', 1);
+            $Node->isMaster = 1;
+            $arguments['StorageNodes'][] = $Node;
+            $arguments['MasterIDs'][] = 1;
+        }
+        if ('CHECK_NODE_MASTER' === $event) {
+            $arguments['StorageNode']->isMaster = 1;
+        }
     }
 }
 
@@ -584,8 +603,8 @@ foreach (['complete(true)' => 4, 'complete()' => 4, 'cancel()' => 5] as $name =>
     $t->check("$name: stores a count of 0 and keeps the flag" . $say($got), $done && [$state, 0, 1] === $got);
 }
 
-/** What mc_checkin.php runs for one task. */
-$checkin = static function ($taskID) {
+/** What mc_checkin.php or Post_Stage2.php runs for one task. */
+$stage = static function ($taskID, $step) {
     $Task = new Task($taskID);
     FogTestHarness::setStatic('FOGBase', 'Host', new Host((int)$Task->get('hostID')));
     $queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
@@ -602,8 +621,11 @@ $checkin = static function ($taskID) {
         $p->setValue($queue, $value);
     }
     ob_start();
-    $queue->checkIn();
+    $queue->$step();
     return (string)ob_get_clean();
+};
+$checkin = static function ($taskID) use ($stage) {
+    return $stage($taskID, 'checkIn');
 };
 $seed();
 $session([1, 1]);
@@ -620,6 +642,50 @@ $Held->complete(true);
 $answer = $checkin(1);
 $got = $row('SELECT msState, msClients FROM multicastSessions');
 $t->check('it gets in when the session has completed' . $say([$answer, $got]), '##@GO' === $answer && [3, 1] === $got);
+
+// Host 2 still has to check out of the first stream. The count is of the
+// second stream, which host 1 joined, so it must not go down (#1744).
+$pdo->exec("UPDATE tasks SET taskCheckIn = '2020-01-01 10:00:00' WHERE taskID = 2");
+$answer = $stage(2, 'checkout');
+$got = $row('SELECT msState, msClients, (SELECT GROUP_CONCAT(tID) FROM multicastSessionsAssoc) FROM multicastSessions');
+$t->check('a host of the first stream checks out, and the second stream keeps its count' . $say([$answer, $got]), '##' === $answer && [3, 1, 1] === $got);
+$answer = $checkin(1);
+$t->check('so the host in the second stream is still refused' . $say($answer), false !== strpos($answer, 'already joined this multicast session'));
+$answer = $stage(1, 'checkout');
+$got = $row('SELECT msState, msClients FROM multicastSessions');
+$t->check('its own check-out takes it off the count' . $say([$answer, $got]), '##' === $answer && [3, 0] === $got);
+
+// ---------------- #3508: the last host fails, or is canceled, after the stream
+
+foreach ([
+    'a failed host' => static function () {
+        (new Task(1))->leaveMulticastSession();
+    },
+    'a bulk cancel' => static function () {
+        (new TaskManager())->cancel([1]);
+    }
+] as $name => $leave) {
+    foreach ([4 => 4, 3 => 5] as $before => $after) {
+        $seed();
+        $session([3], $before);
+        $pdo->exec("UPDATE multicastSessions SET msSessClients = 0, msCompleteDateTime = '2020-01-01 10:00:00'");
+        $leave();
+        $got = $pdo->query('SELECT msState, msCompleteDateTime, (SELECT COUNT(*) FROM multicastSessionsAssoc) FROM multicastSessions')->fetch(\PDO::FETCH_NUM);
+        $t->check(
+            "$name leaves a session in state $before: it goes to $after" . $say($got),
+            $after === (int)$got[0] && 0 === (int)$got[2]
+            && (4 === $after) === ('2020-01-01 10:00:00' === $got[1])
+        );
+    }
+}
+
+foreach (['complete()' => 100, 'cancel()' => 9] as $name => $percent) {
+    $seed();
+    $session([3, 3]);
+    'cancel()' === $name ? (new MulticastSession(1))->cancel() : (new MulticastSession(1))->complete();
+    $got = $row('SELECT msPercent FROM multicastSessions');
+    $t->check("$name: the percent is $percent" . $say($got), [$percent] === $got);
+}
 
 // ------------------------ the end state and the association rows, all or none
 
@@ -917,6 +983,29 @@ foreach (['img' => 1, 'gone' => 5] as $path => $state) {
 }
 $seed();
 FOGBase::clearSettingsCache();
+
+// The Location plugin makes a node a master in its own process. A path that is
+// missing there does not end the session: the stored master can have the image.
+// A session that is pinned to the node is its own to end.
+$hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
+FogTestHarness::setStatic('FOGBase', 'HookManager', new McEndsPromotes());
+foreach (['not pinned' => ['NULL', 1], 'pinned to the node' => ['1', 5]] as $name => list($pin, $state)) {
+    $seed();
+    $session([1, 1], 1);
+    $pdo->exec("UPDATE nfsGroupMembers SET ngmIsMasterNode = '0'");
+    $pdo->exec(
+        "UPDATE multicastSessions SET msLogPath = 'gone', msNodeID = $pin, msStartDateTime = '"
+        . FOGBase::niceDate()->modify('-700 seconds')->format('Y-m-d H:i:s') . "'"
+    );
+    $had = strlen((string)@file_get_contents($log));
+    $why = (new McEndsManager())->passes();
+    $said = (string)substr((string)file_get_contents($log), $had);
+    $t->check("a promoted node, $name: it looked at the session" . $say([$why, $said]), 'enough passes' === $why && false !== strpos($said, "$work/gone"));
+    $got = $row('SELECT msState, msSenderNode FROM multicastSessions');
+    $t->check("a promoted node, $name: the state is $state" . $say($got), $state === $got[0] && (5 === $state || 0 === $got[1]));
+}
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+$seed();
 
 // The path goes while a sender runs, and the max wait is over: the sender
 // goes on, and so do its hosts. It ends by itself after the passes.

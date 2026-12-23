@@ -226,6 +226,10 @@ class TaskManager extends FOGManagerController
         $emptied = [];
         foreach ((array)$MulticastSessionIDs as $msID) {
             $Session = new MulticastSession($msID);
+            // A session that completed stays Complete (#3508).
+            if (!MulticastSession::isActive($Session->get('stateID'))) {
+                continue;
+            }
             if ($Session->removeExpectedClients($removedFrom[$msID]) < 1
                 && count($Session->getAssociatedTaskIDs()) < 1
             ) {

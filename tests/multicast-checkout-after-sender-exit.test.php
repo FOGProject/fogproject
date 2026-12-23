@@ -152,7 +152,7 @@ mcCheck(
     . 'manager already completed',
     false !== strpos(
         $checkout,
-        "\$MulticastSession->get('stateID') == self::getCompleteState() ) { \$MCTask->destroy();"
+        "\$MulticastSession->get('stateID') == self::getCompleteState() || \$MulticastSession->isFromEarlierStream(\$this->Task)) ) { \$MCTask->destroy();"
     ),
     $failures,
     $checks

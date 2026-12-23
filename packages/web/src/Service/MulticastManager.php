@@ -906,7 +906,9 @@ class MulticastManager extends FOGService
                             // starts for it.
                             $imageGone = !file_exists($curTask->getImagePath());
                             // Gone since the list was made: it still waits.
-                            if ($imageGone && !$curTask->getSess()->waitIsOver()) {
+                            if ($imageGone
+                                && !$curTask->getSess()->mayEndWithoutImage((int)$StorageNode->id)
+                            ) {
                                 continue;
                             }
                             $refusal = $this->_deployPolicyRefusal(

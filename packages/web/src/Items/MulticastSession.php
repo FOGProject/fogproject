@@ -804,6 +804,57 @@ class MulticastSession extends FOGController
             && !$this->windowIsOpen();
     }
     /**
+     * May this node end the session because its image path is missing?
+     *
+     * Only the node the session is pinned to, or the stored master of its
+     * group. The Location plugin makes a node a master in its own process
+     * only, so two nodes can list one session. A path that is missing on such
+     * a node can be a replication that has not finished, while the other node
+     * has the image and waits for a verification or for bandwidth.
+     *
+     * @param int $nodeID The node that found no image path.
+     *
+     * @return bool
+     */
+    public function mayEndWithoutImage(int $nodeID): bool
+    {
+        if (!$this->waitIsOver()) {
+            return false;
+        }
+        if ($this->isPinned()) {
+            return $nodeID === (int)$this->get('nodeID');
+        }
+        return count(
+            (array)Route::getIds(
+                'storagenode',
+                [
+                    'id' => $nodeID,
+                    'storagegroupID' => (int)$this->get('storagegroupID'),
+                    'isMaster' => 1
+                ]
+            )
+        ) > 0;
+    }
+    /**
+     * Did this task check in before the session last completed?
+     *
+     * A completed session starts again when a host joins it once more. Its
+     * client count then holds the hosts of the new stream only, and a host of
+     * the earlier stream can still have to check out.
+     *
+     * @param Task $Task The task of a host in this session.
+     *
+     * @return bool
+     */
+    public function isFromEarlierStream(Task $Task): bool
+    {
+        $completed = trim((string)$this->get('completetime'));
+        $checkedIn = trim((string)$Task->get('checkInTime'));
+        return self::validDate($completed)
+            && self::validDate($checkedIn)
+            && self::niceDate($checkedIn) < self::niceDate($completed);
+    }
+    /**
      * The nodes that already hold an active child of a session (#2892).
      *
      * @param int $parentID The parent session.
@@ -1899,6 +1950,9 @@ class MulticastSession extends FOGController
                         Route::deletemass('multicastsessionassociation', $links);
                     }
                 );
+            }
+            if ((int)self::getCompleteState() === (int)$stateID) {
+                $this->set('percent', 100);
             }
             $saved = $this
                 ->set('stateID', $stateID)

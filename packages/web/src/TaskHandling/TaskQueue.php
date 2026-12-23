@@ -1624,10 +1624,14 @@ class TaskQueue extends TaskingElement
                         // exits and leaves this task and its association row
                         // for us (see MulticastSession::complete()). The
                         // session no longer counts clients, so release the
-                        // row instead. A missing session is left alone:
+                        // row instead. The same holds for a session that a
+                        // host joined again: its count is of the new stream,
+                        // and a 0 would let a host rejoin while that stream
+                        // runs (#1744). A missing session is left alone:
                         // save() on it would insert an empty row.
                         if ($MulticastSession->isValid()
-                            && $MulticastSession->get('stateID') == self::getCompleteState()
+                            && ($MulticastSession->get('stateID') == self::getCompleteState()
+                            || $MulticastSession->isFromEarlierStream($this->Task))
                         ) {
                             $MCTask->destroy();
                         } elseif ($MulticastSession->isValid()) {
