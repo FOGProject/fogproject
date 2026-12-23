@@ -2021,9 +2021,20 @@ class IpxeBootMenu extends BootMenuBase
         // so the oldest archived session wins, when no other session of the
         // name sends something else. One with no size counts too: the
         // "create it" prompt below would start the Current image.
-        $named = MulticastSession::liveArchivedByName($sessname)[0] ?? null;
-        $hasArchived = null !== $named;
+        $archived = MulticastSession::liveArchivedByName($sessname);
         $registered = self::$Host->isValid() && !self::$Host->get('pending');
+        $hostID = self::$Host->isValid() ? (int)self::$Host->get('id') : 0;
+        // A pending host can have a site (#3535). A session of another site
+        // is kept only for the refusal, when no session takes the host.
+        $foreign = null;
+        if ($hostID && !$registered) {
+            $foreign = $archived[0] ?? null;
+            $archived = array_values(array_filter($archived, static function ($session) use ($hostID) {
+                return MulticastSession::acceptsHost((int)$session->get('id'), $hostID);
+            }));
+        }
+        $named = $archived[0] ?? null;
+        $hasArchived = null !== $named;
         $refusal = '';
         if ($hasArchived && $registered && !self::$Host->getImage()->isValid()) {
             // A host with no image can still join a Current session, which
@@ -2066,6 +2077,9 @@ class IpxeBootMenu extends BootMenuBase
             // name must send the same thing.
             $sent = [];
             foreach (array_filter((array)$Sessions) as $row) {
+                if ($hostID && !MulticastSession::acceptsHost((int)$row->id, $hostID)) {
+                    continue;
+                }
                 $found = new MulticastSession($row->id);
                 $sent[json_encode([(int)$found->get('image'), $found->archiveGeneration()])] = true;
             }
@@ -2079,7 +2093,6 @@ class IpxeBootMenu extends BootMenuBase
         $ownImage = self::$Host->isValid() && !self::$Host->get('pending')
             ? (int)self::$Host->get('imageID')
             : 0;
-        $hostID = self::$Host->isValid() ? (int)self::$Host->get('id') : 0;
         $best = 16;
         foreach ($Sessions as $Found) {
             // An archived session is only taken as itself, above.
@@ -2113,6 +2126,9 @@ class IpxeBootMenu extends BootMenuBase
             }
         }
         $MulticastSession = $named ?: $MulticastSession;
+        if ($foreign && !$MulticastSession->isValid()) {
+            $MulticastSession = $foreign;
+        }
         if ('' !== $refusal && !$MulticastSession->isValid()) {
             $this->_sessFail($refusal);
             return;
