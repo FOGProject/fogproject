@@ -15,7 +15,7 @@ log=/var/log/fogcustom/fogsnapinhash.log dev=/dev/tty6 zzz=1800
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Finding any snapins associated with this group as its primary group
-  [getIds snapingroupassociation field=snapinID find={"primary":1,"storagegroupID":3}]
+  [primarySnapinIDs 3]
   [getIds snapin field=- find={"id":[],"isEnabled":1}]
    * No snapins associated with this group as master.
    * Completed.
@@ -27,7 +27,7 @@ log=/var/log/fogcustom/fogsnapinhash.log dev=/dev/tty6 zzz=1800
    * We are group ID: 3. We are group name: GroupOne
    * We are node ID: 7. We are node name: NodeSeven
    * Finding any snapins associated with this group as its primary group
-  [getIds snapingroupassociation field=snapinID find={"primary":1,"storagegroupID":3}]
+  [primarySnapinIDs 3]
   [getIds snapin field=- find={"id":[11,22],"isEnabled":1}]
    * Found 2 snapins to update hash values as needed.
   [getList snapin]

@@ -6372,7 +6372,8 @@ abstract class FOGPage extends FOGBase
     }
     /**
      * The storage group names of an image or a snapin for its export cell,
-     * the primary group first. importStorageGroups() reads that order.
+     * the primary group first (the lowest when none has the flag).
+     * importStorageGroups() reads that order.
      *
      * @param object $Item the item
      *
@@ -6386,7 +6387,7 @@ abstract class FOGPage extends FOGBase
             $assoc,
             [$key => $Item->get('id'), 'primary' => 1],
             'storagegroupID'
-        );
+        ) ?: [self::minId($ids)];
         return self::associationIdsToNames(
             'StorageGroup',
             'name',

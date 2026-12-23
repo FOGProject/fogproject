@@ -13,7 +13,12 @@
  *  - no statement but a read is sent;
  *  - the real SyncReplicator pass of the lowest group's master copies the item
  *    to the other group, and the pass of the other group's master does not.
- * The transfer (replicateItems()) is replaced by a recorder. On the main
+ *  - the real snapin hash and image size scanners take the items whose copy
+ *    comes from the group of the node, with one read of the association table
+ *    for each pass;
+ *  - the Storage Sync overview names the same target nodes.
+ * The transfer (replicateItems()) and the scanners' writes are replaced by
+ * recorders. On the main
  * server the same call writes the flag.
  *
  * Needs FOG_TEST_DSN, and an account that may create databases, users and
@@ -39,6 +44,7 @@ use FOG\Db\NodeReadSchema;
 use FOG\Db\PDODB;
 use FOG\Items\Image;
 use FOG\Items\Snapin;
+use FOG\Pages\SyncPathManagement;
 use FOG\Service\NodeWrites;
 use FOG\Service\SyncReplicator;
 
@@ -62,6 +68,25 @@ class PrimaryRoPdo extends \PDO
      * @var array
      */
     private static $_writes = [];
+    /**
+     * The statements that read an association table.
+     *
+     * @var int
+     */
+    private static $_assocReads = 0;
+
+    /**
+     * Returns the number of those statements so far and starts at zero.
+     *
+     * @return int
+     */
+    public static function takeAssocReads()
+    {
+        $reads = self::$_assocReads;
+        self::$_assocReads = 0;
+
+        return $reads;
+    }
 
     /**
      * Returns the statements listed so far and starts a new list.
@@ -87,6 +112,9 @@ class PrimaryRoPdo extends \PDO
     {
         if (1 !== preg_match('/^\s*(SELECT|SHOW|SET)\b/i', (string)$statement)) {
             self::$_writes[] = (string)$statement;
+        }
+        if (1 === preg_match('/(image|snapin)GroupAssoc/', (string)$statement)) {
+            ++self::$_assocReads;
         }
 
         return parent::prepare($statement, $options);
@@ -169,6 +197,89 @@ class PrimaryRoReplicator extends SyncReplicator
     }
 }
 PrimaryRoReplicator::$log = $logFile;
+
+/**
+ * A real scanner that records the items it takes instead of writing them.
+ */
+trait PrimaryRoScan
+{
+    /**
+     * The item ids.
+     *
+     * @var array
+     */
+    public $taken = [];
+
+    /**
+     * No daemon set up: the test runs one pass.
+     */
+    public function __construct()
+    {
+    }
+
+    /**
+     * Records an item whose file is there.
+     *
+     * @param object $item     The item row.
+     * @param string $filepath The file.
+     *
+     * @return void
+     */
+    protected function updateItem($item, $filepath)
+    {
+        $this->taken[] = (int)$item->id;
+    }
+
+    /**
+     * Records an item whose file is not there.
+     *
+     * @param object $item The item row.
+     *
+     * @return void
+     */
+    protected function clearItem($item)
+    {
+        $this->taken[] = (int)$item->id;
+    }
+
+    /**
+     * Runs one pass of one group.
+     *
+     * @param object $Node The master node of the group.
+     *
+     * @return array The item ids, lowest first.
+     */
+    public function pass($Node)
+    {
+        $this->taken = [];
+        $run = new \ReflectionMethod(\FOG\Service\FOGItemScanner::class, '_scanGroup');
+        if (PHP_VERSION_ID < 80100) {
+            $run->setAccessible(true);
+        }
+        $run->invoke($this, $Node);
+        sort($this->taken);
+
+        return $this->taken;
+    }
+}
+
+/**
+ * The real snapin hash scanner.
+ */
+class PrimaryRoSnapinHash extends \FOG\Service\SnapinHash
+{
+    use PrimaryRoScan;
+}
+
+/**
+ * The real image size scanner.
+ */
+class PrimaryRoImageSize extends \FOG\Service\ImageSize
+{
+    use PrimaryRoScan;
+}
+PrimaryRoSnapinHash::$log = $logFile;
+PrimaryRoImageSize::$log = $logFile;
 
 $mainDb = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
 $nodeDb = NodeReadSchema::nodeDb($mainDb);
@@ -289,6 +400,47 @@ foreach ($passes as $class => $pass) {
     );
 }
 $t->check('nothing changed in the association rows', $before === $flags());
+
+// The scanners. Item 7 is in no group, so no group scans it. Images 8 and 9
+// have the newest copy in group 2: 8 with group 1 as primary, 9 with none.
+foreach ([8, 9] as $item) {
+    nodeReportRigImage($pdo, $item);
+}
+$pdo->exec(
+    'INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`, `igaNewest`)'
+    . ' VALUES (8, 1, 1, 0), (8, 2, 0, 1), (9, 1, 0, 0), (9, 2, 0, 2)'
+);
+$scans = [
+    'snapin' => [new PrimaryRoSnapinHash(), [1 => [5], 2 => [6]]],
+    'image' => [new PrimaryRoImageSize(), [1 => [5], 2 => [6, 8, 9]]],
+];
+foreach ($scans as $name => list($scanner, $want)) {
+    foreach ($nodes as $group => $Node) {
+        $Node->path = $Node->snapinpath = '/nonexistent';
+        PrimaryRoPdo::takeAssocReads();
+        $got = $scanner->pass($Node);
+        $reads = PrimaryRoPdo::takeAssocReads();
+        $t->check("the $name scan of group $group takes " . json_encode($got), $want[$group] === $got);
+        $t->check("the $name scan of group $group reads the associations once, got $reads", 1 === $reads);
+    }
+}
+$writes = PrimaryRoPdo::takeWrites();
+$t->check('the scans: only reads are sent, got ' . implode(' ## ', $writes), count($writes) < 1);
+
+// The Storage Sync overview names the nodes the snapin pass copies to.
+$assoc = new \ReflectionMethod(SyncPathManagement::class, '_overviewAssoc');
+if (PHP_VERSION_ID < 80100) {
+    $assoc->setAccessible(true);
+}
+$assoc = $assoc->invoke(null, 'snapin');
+foreach ([5 => [2, 3, 4], 6 => [1, 2, 4]] as $item => $want) {
+    $got = array_column(
+        SyncPathManagement::overviewTargets(SyncPathManagement::overviewNodes(), $assoc[$item], false),
+        'id'
+    );
+    sort($got);
+    $t->check("the overview targets of snapin $item: " . json_encode($got), $want === $got);
+}
 
 // 2. The main server sets the flag, as before.
 NodeWrites::useForTest(null, false);

@@ -399,6 +399,33 @@ class Snapin extends FOGController
         );
     }
     /**
+     * The snapins whose primary group is a group.
+     *
+     * The rule of getPrimaryGroup(), for every snapin of the group in one
+     * query: the lowest group with the primary flag, else the lowest one.
+     *
+     * @param int $groupID The storage group.
+     *
+     * @return int[] Snapin ids, lowest first.
+     */
+    public static function primarySnapinIDs(int $groupID): array
+    {
+        $rows = self::$DB->query(
+            'SELECT `a`.`sgaSnapinID` AS `sid` FROM `snapinGroupAssoc` `a` '
+            . 'WHERE `a`.`sgaStorageGroupID` = :group '
+            . 'AND `a`.`sgaStorageGroupID` = ('
+            . 'SELECT `b`.`sgaStorageGroupID` FROM `snapinGroupAssoc` `b` '
+            . 'WHERE `b`.`sgaSnapinID` = `a`.`sgaSnapinID` '
+            . 'ORDER BY (`b`.`sgaPrimary` = 1) DESC, '
+            . '`b`.`sgaStorageGroupID` ASC LIMIT 1) '
+            . 'ORDER BY `a`.`sgaSnapinID` ASC',
+            [],
+            [':group' => $groupID]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        return is_array($rows) ? array_map('intval', array_column($rows, 'sid')) : [];
+    }
+    /**
      * Sets the primary group for the snapin.
      *
      * @param int $groupID  the id to set as primary

@@ -262,6 +262,11 @@ foreach (ISG_CLASS as $kind => $class) {
     $item = isgNew($kind, 'isgnoprimary' . $kind)->addGroup([9, 5]);
     $item->save();
     $oid = (int)$item->get('id');
+    $cell = FOGPage::buildAssociationString(ucfirst($kind), $oid);
+    $t->check(
+        "$kind in groups with no primary: the lowest of them is first in the export, got $cell",
+        false !== strpos($cell, 'storagegroups:Second|Aaa')
+    );
     $source = [$class::getPrimaryGroup(9, $oid), $class::getPrimaryGroup(5, $oid)];
     $t->check(
         "$kind in groups with no primary: the lowest of them becomes it, got " . isgGroups($pdo, $kind, $oid),
