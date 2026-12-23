@@ -958,6 +958,10 @@ msgstr ""
 msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first request with a key for your user runs; a repeat with the same method, path and body gets the stored answer with `Idempotent-Replayed: true`. The same key with another request answers 422 `idempotency.key_reused`; a repeat while the first still runs answers 409 `idempotency.in_progress`. A 5xx is not stored, so that request may be retried. A stored answer is kept 24 hours. The store fails closed: if it cannot be used, a request that sends this header answers 503 `server.unavailable` and does not run."
 msgstr ""
 
+#, fuzzy
+msgid "A create must send this field."
+msgstr "Un port doit être spécifié"
+
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
 
@@ -2274,6 +2278,13 @@ msgstr "Vous utilisez déjà le compte d'un autre utilisateur ; terminez d'abord
 #, fuzzy
 msgid "Already reserved"
 msgstr "Déjà créé"
+
+#, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr ""
+
+msgid "Also answered when one of these names no object: hosts."
+msgstr ""
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
@@ -22151,6 +22162,10 @@ msgstr "client"
 msgid "clients"
 msgstr "clients"
 
+#, fuzzy, php-format
+msgid "config must be one of: %s"
+msgstr "%1$s (au %2$s)"
+
 msgid "confirm"
 msgstr "confirmer"
 
@@ -22453,6 +22468,9 @@ msgstr "L'image n'existe plus."
 
 msgid "image replication"
 msgstr "réplication d'image"
+
+msgid "imageID (with hosts)"
+msgstr ""
 
 msgid "images"
 msgstr "images"
