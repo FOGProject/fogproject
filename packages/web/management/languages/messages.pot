@@ -2392,6 +2392,9 @@ msgstr ""
 msgid "An issuer URL is required"
 msgstr ""
 
+msgid "An item in this request was not found. Nothing was changed."
+msgstr ""
+
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr ""
 
@@ -4820,6 +4823,9 @@ msgstr ""
 msgid "Delete Generation Failed"
 msgstr ""
 
+msgid "Delete Host Fail"
+msgstr ""
+
 msgid "Delete MAC Fail"
 msgstr ""
 
@@ -5589,9 +5595,6 @@ msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
-msgstr ""
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
@@ -16394,6 +16397,9 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr ""
 
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr ""
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -17291,6 +17297,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr ""
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 msgid "The pin does not match the key the node presents. Nothing was saved."
