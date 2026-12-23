@@ -76,6 +76,12 @@ gitUpdateToBranch() {
     st=$?
     errorStat $st
     [[ $st -ne 0 ]] && return 1
+    # write-version-file.sh reads the version of a --branch checkout from the
+    # release branches. Patterns, because a pattern may match nothing. The
+    # update itself does not need them, so a failure here does not stop it.
+    repoGit "${FOG_git_path}" fetch origin '+refs/heads/dev-*:refs/remotes/origin/dev-*' \
+        '+refs/heads/stable*:refs/remotes/origin/stable*' \
+        '+refs/heads/working-*:refs/remotes/origin/working-*' >>$error_log 2>&1
     # WHY THERE IS A LADDER HERE AND NOT JUST A RESET
     #
     # `git reset --hard` stays, and stays as the last rung, because the tree

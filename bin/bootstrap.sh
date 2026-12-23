@@ -464,8 +464,8 @@ fi
 # Clone, or leave an existing checkout alone.
 #
 # Idempotent by refusing to be clever: if there is already a .git here, this
-# script's job is done and it has no business resetting, pulling, or deleting
-# somebody's working tree. bin/updatefog.sh is the thing that moves an existing
+# script's job is done and it has no business resetting or deleting somebody's
+# working tree. It only fast-forwards the branch. bin/updatefog.sh is the thing that moves an existing
 # checkout between channels, and it knows how to do it safely.
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
@@ -587,9 +587,10 @@ fi || fail "Could not check out ${branch}." \
 # The fetch above does not move a local branch that is behind origin.
 if git -C "$gitpath" show-ref --verify --quiet "refs/remotes/origin/${branch}" \
     && ! git -C "$gitpath" merge --ff-only "origin/${branch}" >/dev/null 2>&1; then
-    echo " * Could not bring ${branch} up to date with origin (local commits or"
-    echo " | changes). Continuing with what is in the checkout, which can be an"
-    echo " | old version."
+    echo " * Could not bring ${branch} up to date with origin: the checkout has"
+    echo " | local commits or changes, or the branch was rewritten. Continuing"
+    echo " | with what is in the checkout, which can be an old version."
+    echo " | updatefog.sh can reset the checkout to origin."
 fi
 
 # ---------------------------------------------------------------------------

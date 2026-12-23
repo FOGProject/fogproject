@@ -144,6 +144,7 @@ switch_case() {
         *) git clone -q -b dev-branch "file://$up" "$co" ;;
     esac
     git -C "$up" tag 1.9.0
+    git -C "$up" branch working-1.8
     [[ $kind == dirty ]] && printf 'local edit\n' > "$co/file.txt"
     [[ $kind == gone ]] && git -C "$up" branch -q -D dev-branch
     git -C "$co" config --get-all remote.origin.fetch > "$dir/fetch-before"
@@ -154,6 +155,8 @@ switch_case() {
     is "$(git -C "$co" tag -l 1.9.0)" "1.9.0" "$kind: the release tag came with it"
     is "$(git -C "$co" config --get-all remote.origin.fetch)" "$(cat "$dir/fetch-before")" \
         "$kind: the fetch settings are unchanged"
+    is "$(git -C "$co" rev-parse -q --verify refs/remotes/origin/working-1.8 >/dev/null && echo yes)" "yes" \
+        "$kind: the other release branches are known, for the version file"
     printf 'beta two\n' > "$up/file.txt"
     git -C "$up" commit -q -am "beta two"
     # git itself refuses every fetch in a clone whose only branch is gone.
