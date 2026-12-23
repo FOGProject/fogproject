@@ -535,9 +535,8 @@ class MulticastSession extends FOGController
         // The exact id of every task row, not range(first, first + rows - 1):
         // that is wrong across insert chunks and when
         // auto_increment_increment is above 1.
-        $ids = ServerFault::wrap(function () use ($batchFields, $batchTask) {
-            return (new TaskManager())->insertBatch($batchFields, $batchTask)['ids'];
-        });
+        $ids = (new TaskManager())
+            ->insertBatch($batchFields, $batchTask)['ids'];
         if (count($ids) !== count($batchTask)) {
             throw new ServerFault(_('Failed to create multicast task'));
         }
@@ -548,10 +547,14 @@ class MulticastSession extends FOGController
                 $ids[$index],
             ];
         }
-        ServerFault::wrap(function () use ($multicastsessionassocs) {
-            return (new MulticastSessionAssociationManager())
-                ->insertBatch(['msID', 'taskID'], $multicastsessionassocs);
-        });
+        (new MulticastSessionAssociationManager())
+            ->insertBatch(
+                [
+                    'msID',
+                    'taskID',
+                ],
+                $multicastsessionassocs
+            );
         return [
             'sessionID' => $sessionID,
             'taskIDs' => $ids

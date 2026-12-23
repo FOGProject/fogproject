@@ -2,10 +2,9 @@
 /**
  * A task the database refuses is a server fault on the task forms (#3459).
  *
- * The group task form and the host list's bulk task form answered 400 with
- * the raw database error, and Retry incomplete hosts did the same. Each now
- * answers 500 with a plain message, and the reason goes to the fault log. A
- * refusal of what was asked keeps its text and its 400.
+ * The group task form, the host list's bulk task form and Retry incomplete
+ * hosts answer 500 with a plain message, and the fault log gets the reason. A
+ * refusal of what was asked keeps its text and its status.
  *
  * Each case reseeds, may put a trigger on one table that refuses the write,
  * and posts to the real page method.
@@ -207,6 +206,21 @@ foreach ($faults as $name => list($form, $type, $post, $before, $message, $logge
         "$name: the fault log names the reason",
         1 === preg_match('/Task not created: .*' . preg_quote($logged, '/') . '/', $log)
     );
+}
+
+// Every shape a failure has when it reaches a caller.
+$sql = "Assignment resolution failed: SQLSTATE[42S02]: INSERT INTO `x`";
+foreach ([
+    'a plain exception with the driver text' => [new \Exception($sql), true, $plain],
+    'the assignment read' => [new \RuntimeException($sql), true, $plain],
+    'a PDOException' => [new \PDOException('server has gone away'), true, $plain],
+    'a coded server fault' => [new \RuntimeException('No free port', 500), true, 'No free port'],
+    'a refusal' => [new \Exception('No snapins associated'), false, 'No snapins associated'],
+    'a busy lock' => [new \Exception('Try again', 503), false, 'Try again'],
+] as $name => list($thrown, $fault, $text)) {
+    $serverFault = false;
+    $got = \FOG\Base\FOGBase::taskFailureText($thrown, $serverFault);
+    $t->check("$name: fault " . json_encode($fault) . ", '$text' (got $got)", $fault === $serverFault && $text === $got);
 }
 
 $disabled = ["UPDATE images SET imageEnabled = '0'"];

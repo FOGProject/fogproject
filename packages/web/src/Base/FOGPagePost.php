@@ -76,31 +76,6 @@ trait FOGPagePost
     }
 
     /**
-     * The error text for a task that was not created (#3459).
-     *
-     * A refusal keeps its own text. A server fault sets $serverFault and goes
-     * to the fault log; a database write's text is the driver's, with the
-     * SQL, so a plain phrase answers for it.
-     *
-     * @param \Exception $e           What stopped the task.
-     * @param bool       $serverFault Set true when the server is at fault.
-     *
-     * @return string
-     */
-    protected static function taskFailureText(\Exception $e, &$serverFault): string
-    {
-        if (!$e instanceof ServerFault && !$e instanceof \PDOException) {
-            return $e->getMessage();
-        }
-        $serverFault = true;
-        self::logFault('Task not created: ' . $e->getMessage());
-
-        return $e instanceof ServerFault && !$e->getPrevious()
-            ? $e->getMessage()
-            : _('Failed to create task');
-    }
-
-    /**
      * A warning an edit handler wants shown with its success (see
      * handleEditPost()). Empty means none.
      *

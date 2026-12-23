@@ -30,25 +30,4 @@ namespace FOG\Exception;
  */
 class ServerFault extends \Exception
 {
-    /**
-     * Runs a database write; a failure inside it is the server's fault.
-     *
-     * The message stays the failure's own, for the callers that log it. The
-     * failure is kept as the previous exception, which tells a page that
-     * the text is the driver's and not a phrase to show.
-     *
-     * @param callable $write The write.
-     *
-     * @throws self When the write throws.
-     *
-     * @return mixed What the write returned.
-     */
-    public static function wrap(callable $write)
-    {
-        try {
-            return $write();
-        } catch (\Exception $e) {
-            throw new self($e->getMessage(), 0, $e);
-        }
-    }
 }

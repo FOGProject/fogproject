@@ -1486,7 +1486,7 @@ class Host extends FOGController
                         ->format('Y-m-d H:i:s')
                     );
                 if (!$SnapinJob->save()) {
-                    throw new \Exception(_('Failed to create Snapin Job'));
+                    throw new ServerFault(_('Failed to create Snapin Job'));
                 }
             } elseif ((int)$SnapinJob->get('abortOnFail')
                 !== (int)(bool)$abortOnFailure
@@ -1516,7 +1516,7 @@ class Host extends FOGController
             // behind. See the matching guard in Group::createImagePackage().
             $snapinJobID = (int)$SnapinJob->get('id');
             if ($snapinJobID < 1) {
-                throw new \Exception(_('Failed to create Snapin Job'));
+                throw new ServerFault(_('Failed to create Snapin Job'));
             }
             $nextSequence = 1;
             // listem order is ASC by the requested field, so the last row has max sequence.
@@ -1540,18 +1540,16 @@ class Host extends FOGController
                 unset($snapinID);
             }
             if (count($insert_values) > 0) {
-                ServerFault::wrap(function () use ($insert_fields, $insert_values) {
-                    return (new SnapinTaskManager())
-                        ->insertBatch($insert_fields, $insert_values);
-                });
+                (new SnapinTaskManager())
+                    ->insertBatch(
+                        $insert_fields,
+                        $insert_values
+                    );
             }
         } catch (\Exception $e) {
             if ($error) {
                 $Task->cancel();
-                if ($e instanceof ServerFault) {
-                    throw $e;
-                }
-                throw new \Exception($e->getMessage());
+                throw $e;
             }
         }
         return $this;
@@ -2380,14 +2378,8 @@ class Host extends FOGController
                 $newSession->destroy();
             }
             $errcode = HTTPResponseCodes::HTTP_BAD_REQUEST;
-            $message = $e->getMessage();
+            $message = self::taskFailureText($e, $serverFault);
             $title = _('Create Task Fail');
-            if ($e instanceof ServerFault && $e->getPrevious()) {
-                // The text is the driver's, with the SQL (#3459).
-                $serverFault = true;
-                self::logFault('Task not created: ' . $message);
-                $message = _('Failed to create task');
-            }
             if ($serverFault) {
                 $errcode = HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR;
             }

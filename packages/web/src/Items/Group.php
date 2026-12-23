@@ -2206,9 +2206,11 @@ class Group extends FOGController
                     ];
                 }
                 if (count($batchTask ?: []) > 0) {
-                    $stat = ServerFault::wrap(function () use ($batchFields, $batchTask) {
-                        return (new TaskManager())->insertBatch($batchFields, $batchTask);
-                    });
+                    $stat = (new TaskManager())
+                        ->insertBatch(
+                            $batchFields,
+                            $batchTask
+                        );
                 }
                 unset(
                     $hostCount,
@@ -2260,9 +2262,8 @@ class Group extends FOGController
                 ];
             }
             if (count($batchTask ?: []) > 0) {
-                $stat = ServerFault::wrap(function () use ($batchFields, $batchTask) {
-                    return (new TaskManager())->insertBatch($batchFields, $batchTask);
-                });
+                $stat = (new TaskManager())
+                    ->insertBatch($batchFields, $batchTask);
             }
         } else {
             if ($TaskType->id != TaskType::WAKE_UP) {
@@ -2348,9 +2349,8 @@ class Group extends FOGController
                     ];
                 }
                 // One row for each host, and $hostIDs holds at least one.
-                $stat = ServerFault::wrap(function () use ($batchFields, $batchTask) {
-                    return (new TaskManager())->insertBatch($batchFields, $batchTask);
-                });
+                $stat = (new TaskManager())
+                    ->insertBatch($batchFields, $batchTask);
             }
         }
         if ($wol) {
@@ -2557,10 +2557,16 @@ class Group extends FOGController
             // The exact id of every job, from the batch insert. Not
             // range(first, first + rows - 1): that is wrong across insert
             // chunks and when auto_increment_increment is above 1.
-            $ids = ServerFault::wrap(function () use ($snapinJobs) {
-                return (new SnapinJobManager())
-                    ->insertBatch(['hostID', 'stateID', 'abortOnFail', 'createdTime'], $snapinJobs)['ids'];
-            });
+            $ids = (new SnapinJobManager())
+                ->insertBatch(
+                    [
+                        'hostID',
+                        'stateID',
+                        'abortOnFail',
+                        'createdTime',
+                    ],
+                    $snapinJobs
+                )['ids'];
             $snapinTasks = [];
             foreach (array_keys($snapins) as $i => $hostID) {
                 // Only insert against a job id we actually got back.
@@ -2599,10 +2605,16 @@ class Group extends FOGController
                 }
             }
             if (count($snapinTasks ?: []) > 0) {
-                ServerFault::wrap(function () use ($snapinTasks) {
-                    return (new SnapinTaskManager())
-                        ->insertBatch(['jobID', 'stateID', 'snapinID', 'sequence'], $snapinTasks);
-                });
+                (new SnapinTaskManager())
+                    ->insertBatch(
+                        [
+                            'jobID',
+                            'stateID',
+                            'snapinID',
+                            'sequence',
+                        ],
+                        $snapinTasks
+                    );
             }
         }
 

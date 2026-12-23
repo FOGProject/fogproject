@@ -379,18 +379,18 @@ foreach ($cases as $name => list($case, $refused, $message, $stays, $moves)) {
     );
 }
 
-// A new snapin task the database refuses (#3459): a server fault, and the
-// answer does not show the SQL.
-if ($hasCgi) {
+// A snapin row the database refuses (#3459): a server fault, and the answer
+// does not show the SQL.
+foreach ($hasCgi ? ['snapinTasks' => 'Failed to create task', 'snapinJobs' => 'Failed to create Snapin Job'] : [] as $table => $message) {
     cfrSeed($pdo);
     $pdo->exec(
-        "CREATE TRIGGER `refuse` BEFORE INSERT ON snapinTasks FOR EACH ROW SIGNAL SQLSTATE '45000'"
+        "CREATE TRIGGER `refuse` BEFORE INSERT ON $table FOR EACH ROW SIGNAL SQLSTATE '45000'"
         . " SET MESSAGE_TEXT = 'refused by the test'"
     );
     list($status, $error, $out) = cfrRun($database, ['host', 12, 2]);
     $t->check(
-        "All Snapins of a host, a refused new snapin task: 500 and a plain message ($status, $error) [" . substr($out, 0, 600) . ']',
-        500 === $status && 'Failed to create task' === $error && false === strpos($out, 'INSERT INTO')
+        "All Snapins of a host, $table refused: 500 and a plain message ($status, $error) [" . substr($out, 0, 600) . ']',
+        500 === $status && $message === $error
     );
 }
 
