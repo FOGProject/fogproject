@@ -38,6 +38,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Managers\TaskManager;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
@@ -724,6 +725,53 @@ final class RouteEntityWrite extends FOGBase
         if ('filedeletequeue' === $classname) {
             $class->assertObjectDeletable();
         }
+        if ('task' === $classname) {
+            self::_settleFirmwareFlag($class, isset($vars->firmwareFirst));
+        }
+    }
+    /**
+     * Judges an edit of a task whose firmware first flag the setting
+     * FOG_FIRMWARE_WITH_DEPLOY added (#3147). Nobody asked for that flag, so:
+     *
+     *  - an edit that leaves it alone needs no extra permission;
+     *  - a 1 from a user with the Firmware Update permission makes it that
+     *    person's request, which waits for the window. From another user, who
+     *    may only send back what a read gave, it changes nothing;
+     *  - an edit to a type or an image that cannot have it takes it away;
+     *  - turning it off needs the Firmware Update permission, as every
+     *    change of the flag by a person does.
+     *
+     * @param object $Task the task, with the body applied
+     * @param bool   $sent whether the body names firmwareFirst
+     *
+     * @throws \Exception 403 without the Firmware Update permission
+     *
+     * @return void
+     */
+    private static function _settleFirmwareFlag($Task, bool $sent)
+    {
+        if (1 !== (int)$Task->get('firmwareBySetting')) {
+            return;
+        }
+        $may = FirmwareApproval::settingMayFlag(
+            (int)$Task->get('typeID'),
+            (int)$Task->get('imageID')
+        );
+        $on = 1 === (int)$Task->get('firmwareFirst');
+        if ($may && $on) {
+            if ($sent && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)) {
+                $Task->set('firmwareBySetting', 0);
+            }
+            return;
+        }
+        if ($may) {
+            self::_assertFirmwareFirstFor(
+                $Task->get('typeID'),
+                'task',
+                (int)$Task->get('id')
+            );
+        }
+        $Task->set('firmwareFirst', 0)->set('firmwareBySetting', 0);
     }
     /**
      * Applies the association changes an edit's body asks for.
@@ -1618,6 +1666,8 @@ final class RouteEntityWrite extends FOGBase
      * A task row that sets firmwareFirst to '1' (#2457) also needs the
      * Firmware Update permission, tasktype.30, and must be a Deploy: the
      * flag on any other type is refused with 400, as a bad field value is.
+     * A flag that FOG_FIRMWARE_WITH_DEPLOY set needs neither (#3147);
+     * _settleFirmwareFlag() judges an edit of it.
      *
      * @param object $class     the entity being written
      * @param string $classname the lowercased class name
@@ -1639,6 +1689,7 @@ final class RouteEntityWrite extends FOGBase
         );
         if ('task' === $classname
             && 1 === (int)$class->get('firmwareFirst')
+            && 1 !== (int)$class->get('firmwareBySetting')
         ) {
             self::_assertFirmwareFirstFor(
                 $class->get('typeID'),

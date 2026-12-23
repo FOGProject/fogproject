@@ -112,7 +112,10 @@ class Task extends TaskType
         'bootIP' => 'taskBootIP',
         'bootTime' => 'taskBootTime',
         'secretsServed' => 'taskSecretsServed',
-        'archiveGeneration' => 'taskArchiveGeneration'
+        'archiveGeneration' => 'taskArchiveGeneration',
+        // '1' when FOG_FIRMWARE_WITH_DEPLOY, and no person, set
+        // firmwareFirst (#3147). Never '1' without that flag. Server-owned.
+        'firmwareBySetting' => 'taskFirmwareBySetting'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -473,9 +476,21 @@ class Task extends TaskType
         }
 
         // One read of the hold for the list; none with no firmware task.
-        return array_values(
-            array_diff_key($inFront, FirmwareHold::holdReasons($firmware))
-        );
+        $held = FirmwareHold::holdReasons($firmware);
+        if ($held) {
+            // A deploy that only the setting flagged does not wait for the
+            // hold (#3147), so it keeps its place.
+            $held = array_diff_key(
+                $held,
+                array_flip(
+                    (array)Route::getIds(
+                        'task',
+                        ['id' => array_keys($held), 'firmwareBySetting' => 1]
+                    )
+                )
+            );
+        }
+        return array_values(array_diff_key($inFront, $held));
     }
     /**
      * Removes this task from its multicast session(s).
