@@ -46,6 +46,7 @@ $pdo->exec('INSERT INTO `siteGroupMembers` (`sgmSiteID`, `sgmGroupID`) VALUES (9
 $pdo->exec("INSERT INTO `inventory` (`iID`, `iHostID`, `iPrimaryUser`) VALUES (901, 901, 'canary-in'), (902, 902, 'canary-off')");
 // 912 is on the caller's host, in a group of another site.
 $pdo->exec('INSERT INTO `groupMembers` (`gmID`, `gmHostID`, `gmGroupID`) VALUES (911, 901, 901), (912, 901, 902)');
+$pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`) VALUES (1, 'Deploy')");
 // 921 and 924 are of the caller's host. 922 is of a group of another site that
 // has the caller's host in it.
 $pdo->exec(
@@ -105,7 +106,8 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     foreach (
         [
             ['/groupassociation/join', ['ids' => [912], 'hostID' => 903]],
-            ['/inventory/join', ['ids' => [902], 'other1' => 'x']]
+            ['/inventory/join', ['ids' => [902], 'other1' => 'x']],
+            ['/scheduledtask/join', ['ids' => [922], 'name' => 'x']]
         ] as list($path, $body)
     ) {
         $r = $call('PUT', $path, $body, $scoped);
@@ -117,6 +119,8 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
     $r = $call('PUT', '/inventory/join', ['ids' => [901, 902], 'other2' => 'b' . $prefix], $scoped);
     $t->check("$prefix a bulk update writes the row of the site only: " . $r['status'], ['b' . $prefix, ''] === $pdo->query('SELECT `iOtherTag1` FROM `inventory` ORDER BY `iID`')->fetchAll(\PDO::FETCH_COLUMN));
     $own = '/fog' === $prefix ? 921 : 924;
+    $r = $call('PUT', '/scheduledtask/join', ['ids' => [$own, 922], 'name' => 'both'], $scoped);
+    $t->check("$prefix ... and so for a scheduled task: " . $r['status'], ['both', 'off'] === $pdo->query("SELECT `stName` FROM `scheduledTasks` WHERE `stID` IN ($own, 922) ORDER BY `stID` = 922")->fetchAll(\PDO::FETCH_COLUMN));
     $r = $call('DELETE', "/scheduledtask/$own/cancel", null, $scoped);
     $t->check("$prefix a site user can cancel a task of the site: " . $r['status'] . ' ' . $r['body'], $r['status'] < 300 && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `scheduledTasks` WHERE `stID` = $own")->fetchColumn());
 

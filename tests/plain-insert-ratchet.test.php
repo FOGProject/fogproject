@@ -58,9 +58,8 @@ function ratchetFunctions($file)
 
 // Route.php. Each save that is not a create has its reason.
 $routeExempt = [
-    'edit' => 'saves the object it loaded: an UPDATE, never a create',
+    '_saveEdited' => 'saves the object edit() or _joiningUpdate() loaded: an UPDATE, never a create',
     'pluginInstall' => 'saves the plugin row it loaded, to set state and installed',
-    '_joiningUpdate' => 'adds hosts to groups it loaded: an UPDATE',
 ];
 // Every router file (ADR 0066). Api classes come first, so the real body
 // wins over the Route forwarder of the same name.

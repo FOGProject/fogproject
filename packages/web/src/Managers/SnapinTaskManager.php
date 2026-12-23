@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Boot\UbootTftpSync;
 use FOG\Items\SnapinJob;
 use FOG\Items\TaskType;
 use FOG\Router\Route;
@@ -106,20 +107,29 @@ class SnapinTaskManager extends FOGManagerController
             unset($jobID, $jobCount);
         }
         /**
+         * Cancel tasks if they are snapin only tasks. First, so that a job
+         * stays open while its task could not be canceled (#3409).
+         */
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows(
+            $hostTasksToCancel,
+            $fileHosts
+        )) {
+            return false;
+        }
+        /**
          * Only remove snapin jobs if we have any to remove
          */
+        $saved = true;
         if (count($snapinJobIDs ?: []) > 0) {
-            (new SnapinJobManager())
+            $saved = (new SnapinJobManager())
                 ->update(
                     ['id' => (array)$snapinJobIDs],
                     '',
                     ['stateID' => $canceled]
                 );
         }
-        /**
-         * Cancel tasks if they are snapin only tasks
-         */
-        (new TaskManager())->cancelTaskRows($hostTasksToCancel);
-        return true;
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
 }

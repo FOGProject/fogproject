@@ -15,12 +15,12 @@
  *      null element and a nested array.
  *   2. A refusal reads and writes nothing: no SELECT on `users` and no write.
  *   3. Every input that worked before still works. Absent, [], "" and null
- *      match nothing (`1=0`, no write). [0] and [-1] bind 0 and -1. [1, "2"],
- *      ["007"], 5, "5" and [7.0] are accepted and write.
+ *      name no row (no SELECT on `users`, no write). [0] and [-1] bind 0 and
+ *      -1. [1, "2"], ["007"], 5, "5" and [7.0] are accepted and write.
  *   4. Group::addImage() refuses "%" and clears the image for false.
  *   5. POST /group/join looks a name up with IN, never LIKE.
  *
- * DB-free. FogTestHarness::fakeDb() logs every prepared statement.
+ * DB-free. FogTestHarness::fakeDb() logs every statement.
  *
  * Usage: php tests/join-ids-must-be-integers.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -40,24 +40,6 @@ $t = new FogChecks();
 $userVars = FOGCore::getClass('User', '', true);
 $cols = $userVars['databaseFields'];
 
-// listem() reads through the PDO layer. Name the id so the row survives.
-$db->pdo->rowCount = 1;
-$db->pdo->countValue = 0;
-$db->pdo->rowFactory = function ($columns, $n) use ($cols, $db) {
-    // prepare() logs the statement before it builds the rows. A statement
-    // that matches nothing (`WHERE 1=0`) answers no row, as a real server.
-    if (false !== strpos((string)end($db->pdo->log), '1=0')) {
-        return null;
-    }
-    $row = [];
-    foreach ($columns as $col) {
-        $row[$col] = '';
-    }
-    $row[$cols['id']] = 1;
-    $row[$cols['name']] = 'probe';
-    return $row;
-};
-
 // The load by id, through query(). Every column, so nothing reads as unset.
 $userRow = [];
 foreach ($cols as $column) {
@@ -68,7 +50,22 @@ $userRow[$cols['name']] = 'probe';
 
 // Every write to `users`.
 $writes = new \ArrayObject();
-$db->responder = function ($sql, $params) use ($userRow, $writes) {
+// The ids each row query of the join bound.
+/** @var \ArrayObject<int, int[]> $asked */
+$asked = new \ArrayObject();
+$db->responder = function ($sql, $params) use ($userRow, $cols, $writes, $asked) {
+    // The join's row query: a user for every id above 0.
+    $ids = fogFakeJoinIds($sql, $params, 'users', $cols['id']);
+    if (null !== $ids) {
+        $asked[] = $ids;
+        $rows = [];
+        foreach ($ids as $id) {
+            if ($id > 0) {
+                $rows[] = [$cols['id'] => $id];
+            }
+        }
+        return $rows;
+    }
     if (preg_match('/^\s*(INSERT|UPDATE|REPLACE)\b[^(]*`users`/i', $sql)) {
         $writes[] = $params;
     }
@@ -89,11 +86,14 @@ FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 $classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['User']);
 
 /**
- * Run one join body. Returns [message, code, number of users SELECTs, writes].
+ * Run one join body. Returns [message, code, number of users SELECTs, writes,
+ * the ids of each row query].
  */
-$join = function ($body) use ($classVars, $db, $writes) {
+$join = function ($body) use ($classVars, $db, $writes, $asked) {
     $writes->exchangeArray([]);
-    $from = count($db->pdo->log);
+    $asked->exchangeArray([]);
+    $from = count($db->log);
+    $fromPdo = count($db->pdo->log);
     $msg = '';
     $code = -1;
     try {
@@ -112,23 +112,16 @@ $join = function ($body) use ($classVars, $db, $writes) {
         $code = (int)$e->getCode();
     }
     $reads = 0;
-    $noMatch = 0;
-    foreach (array_slice($db->pdo->log, $from) as $sql) {
-        if (false !== strpos($sql, '`users`')) {
+    $ran = array_merge(
+        array_slice($db->log, $from),
+        array_slice($db->pdo->log, $fromPdo)
+    );
+    foreach ($ran as $sql) {
+        if (preg_match('/^\s*SELECT\b.*`users`/is', $sql)) {
             $reads++;
         }
-        if (false !== strpos($sql, '1=0')) {
-            $noMatch++;
-        }
     }
-    return [
-        $msg,
-        $code,
-        $reads,
-        count($writes),
-        $noMatch,
-        implode("\n", array_slice($db->pdo->log, $from))
-    ];
+    return [$msg, $code, $reads, count($writes), $asked->getArrayCopy()];
 };
 
 // A value that is not a whole number is refused before any read or write.
@@ -154,17 +147,17 @@ foreach ($refused as $label => $body) {
     $t->check("$label writes nothing (writes $nWrites)", 0 === $nWrites);
 }
 
-// Absent, empty, '' and null keep the old answer: no error, nothing matches
-// (the empty IN compiles to `1=0`), nothing is written.
+// Absent, empty, '' and null keep the old answer: no error, no row is read,
+// nothing is written.
 foreach ([
     'ids absent' => ['display' => 'x'],
     'ids []' => ['ids' => [], 'display' => 'x'],
     'ids ""' => ['ids' => '', 'display' => 'x'],
     'ids null' => ['ids' => null, 'display' => 'x'],
 ] as $label => $body) {
-    list($msg, $code, , $nWrites, $noMatch) = $join($body);
+    list($msg, $code, $reads, $nWrites) = $join($body);
     $t->check("$label is not refused (code $code, '$msg')", 0 === $code);
-    $t->check("$label matches nothing (1=0 in $noMatch statements)", $noMatch > 0);
+    $t->check("$label reads no user row (reads $reads)", 0 === $reads);
     $t->check("$label writes nothing (writes $nWrites)", 0 === $nWrites);
 }
 
@@ -173,11 +166,11 @@ foreach ([
     'ids [0]' => [0, 0],
     'ids [-1]' => [-1, -1],
 ] as $label => $pair) {
-    list($msg, $code, , , , $sqlText) = $join(['ids' => [$pair[0]], 'display' => 'x']);
+    list($msg, $code, , , $bound) = $join(['ids' => [$pair[0]], 'display' => 'x']);
     $t->check("$label is not refused (code $code, '$msg')", 0 === $code);
     $t->check(
-        "$label reads with IN ('{$pair[1]}')",
-        false !== strpos($sqlText, "IN ('{$pair[1]}')")
+        "$label reads with IN bound to {$pair[1]}",
+        [[$pair[1]]] === $bound
     );
 }
 
@@ -191,7 +184,8 @@ foreach ([
     'ids [7.0]' => [7.0],
     'ids 7.0' => 7.0,
 ] as $label => $ids) {
-    list($msg, $code, $reads, $nWrites) = $join(['ids' => $ids, 'display' => 'Whole']);
+    list($msg, $code, , $nWrites, $bound) = $join(['ids' => $ids, 'display' => 'Whole']);
+    $reads = count($bound);
     $t->check("$label is accepted (code $code, '$msg')", 0 === $code && '' === $msg);
     $t->check("$label reads the users (reads $reads)", $reads > 0);
     $t->check("$label writes (writes $nWrites)", 0 < $nWrites);
