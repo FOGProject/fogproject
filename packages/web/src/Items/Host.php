@@ -2151,13 +2151,23 @@ class Host extends FOGController
                         $MCSessions
                     )
                 );
-                // Two sessions can have one name: every group deploy uses the
-                // same one. A caller that knows its session gets that one.
+                // Two sessions can have one name. A caller that knows its
+                // session gets that one.
                 // When the host is served from another group, the name finds
                 // that group's session, as before.
                 if ($sessionjoin instanceof MulticastSession) {
                     foreach ($MultiSessJoin as $found) {
                         if ((int)$found->id === (int)$sessionjoin->get('id')) {
+                            $MultiSessJoin = [$found];
+                            break;
+                        }
+                    }
+                }
+                // Several sessions can match a name: take the first open one. The
+                // refusal below is for when none is open (#3431).
+                if ($sessionjoin && count($MultiSessJoin) > 1) {
+                    foreach ($MultiSessJoin as $found) {
+                        if ((new MulticastSession($found->id))->isJoinable()) {
                             $MultiSessJoin = [$found];
                             break;
                         }

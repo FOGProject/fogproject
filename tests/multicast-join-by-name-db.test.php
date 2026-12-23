@@ -179,6 +179,16 @@ $cases = [
     'the case of the name does not matter, as before' => [
         [920 => ['Lab', 950]], 'lab', [], 200, 920
     ],
+    'the first session has started, the second is open: the open one' => [
+        [920 => ['dup', 950, 960, true], 921 => ['dup', 950]], 'dup', [], 200, 921
+    ],
+    // The scope check of a site user judges the started ones too.
+    'scope: the started session is off-site, the open one is not' => [
+        [920 => ['dup', 950, 960, true, 902], 921 => ['dup', 950, 960, false, 912]], 'dup', $scoped, 404, 'none'
+    ],
+    'scope: the open session is off-site, the started one is not' => [
+        [920 => ['dup', 950, 960, true, 912], 921 => ['dup', 950, 960, false, 902]], 'dup', $scoped, 404, 'none'
+    ],
     // The scope check of a site user.
     'scope: the session of the host image is off-site' => [
         [920 => ['dup', 950, 960, false, 902]], 'dup', $scoped, 404, 'none'
@@ -260,6 +270,13 @@ $cases = [
     ],
     'the chosen session is in another group, no namesake with its image: a new session' => [
         [919 => ['dup', 950], 920 => ['dup', 951, 962]], 'multijoin', 920, 'new dup 951 other 2'
+    ],
+    'the chosen session is in another group, its first namesake has started: the open one' => [
+        [919 => ['dup', 951, 960, true], 920 => ['dup', 951, 962], 921 => ['dup', 951]], 'multijoin', 920, 921
+    ],
+    'the chosen session has started: refused, never its open namesake' => [
+        [920 => ['dup', 951, 960, true], 921 => ['dup', 951]], 'multijoin', 920, 'none',
+        'already started'
     ],
     'a typed name' => [[920 => ['lab', 951]], 'sesscheck', 'lab', 920],
     'a typed % names no session' => [[920 => ['lab', 951]], 'sesscheck', '%', 'none'],
