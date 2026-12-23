@@ -2400,7 +2400,7 @@ trait FOGPageRender
                 false,
                 'id',
                 '',
-                count((array)$mine) > 1 ? 'required' : ''
+                count((array)$mine) > 1 ? ' required' : ''
             )
         ];
     }

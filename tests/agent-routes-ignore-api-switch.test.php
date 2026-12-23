@@ -232,7 +232,7 @@ foreach ([
     ['/fog/management/index.php', '/fog/management/index.php/ext/oidc/start', false],
     ['/fog/service/index.php', '/fog/ext/oidc/start', false],
 ] as list($script, $path, $want)) {
-    $t->check("the boot redirect lets it through: $script $path", $want === FOG\Db\DatabaseManager::isPluginRoute($script, $path));
+    $t->check("the boot redirect lets it through: $script $path", $want === FOG\Db\DatabaseManager::isPluginRoute([$script, '/fog/commons/base.inc.php'], $path));
 }
 // Apache with php-fpm gives the path before the rewrite as SCRIPT_NAME.
 $webroot = (string)tempnam(sys_get_temp_dir(), 'fog-entry-');
@@ -243,32 +243,36 @@ file_put_contents(
     "<?php\nrequire " . var_export(__DIR__ . '/lib/fog-test-harness.php', true) . ";\n"
     . "FogTestHarness::boot('entry-script');\n"
     . "echo 'name=', \$_SERVER['SCRIPT_NAME'], ' route=', (int)FOG\\Db\\DatabaseManager::isPluginRoute("
-    . "FOG\\Db\\DatabaseManager::entryScript(), \$_SERVER['SCRIPT_NAME']);\nFogTestHarness::verdict(0);\n"
+    . "get_included_files(), \$_SERVER['SCRIPT_NAME']);\nFogTestHarness::verdict(0);\n"
 );
-$proc = proc_open(
-    ['php-cgi', '-q'],
-    [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
-    $pipes,
-    null,
-    [
-        'PATH' => (string)getenv('PATH'), 'REDIRECT_STATUS' => '200', 'REQUEST_METHOD' => 'GET',
-        'SCRIPT_FILENAME' => $webroot . '/api/index.php', 'SCRIPT_NAME' => '/fog/ext/oidc/start',
-        'REQUEST_URI' => '/fog/ext/oidc/start?provider=1',
-    ]
-);
-$said = (string)stream_get_contents($pipes[1]);
-proc_close($proc);
+file_put_contents($webroot . '/first.php', '<?php');
+foreach (['' => 'no other file', $webroot . '/first.php' => 'auto_prepend_file'] as $first => $what) {
+    $proc = proc_open(
+        ['php-cgi', '-q', '-d', 'auto_prepend_file=' . $first],
+        [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes,
+        null,
+        [
+            'PATH' => (string)getenv('PATH'), 'REDIRECT_STATUS' => '200', 'REQUEST_METHOD' => 'GET',
+            'SCRIPT_FILENAME' => $webroot . '/api/index.php', 'SCRIPT_NAME' => '/fog/ext/oidc/start',
+            'REQUEST_URI' => '/fog/ext/oidc/start?provider=1',
+        ]
+    );
+    $said = (string)stream_get_contents($pipes[1]);
+    proc_close($proc);
+    $t->check(
+        "the router is known by its file when SCRIPT_NAME is the plugin path, $what [" . substr($said, -200) . ']',
+        false !== strpos($said, 'name=/fog/ext/oidc/start route=1')
+    );
+}
 unlink($webroot . '/api/index.php');
+unlink($webroot . '/first.php');
 rmdir($webroot . '/api');
 rmdir($webroot);
-$t->check(
-    'the router is known by its file when SCRIPT_NAME is the plugin path [' . substr($said, -200) . ']',
-    false !== strpos($said, 'name=/fog/ext/oidc/start route=1')
-);
 $source = (string)file_get_contents(__DIR__ . '/../packages/web/src/Db/DatabaseManager.php');
 $t->check(
     'and the redirect asks that rule, only with a database that answers',
-    1 === preg_match('/\$isPluginRoute = self::isPluginRoute\(self::entryScript\(\), .*\)\s+&& self::\$mySchema > 0;/', $source)
+    1 === preg_match('/\$isPluginRoute = self::isPluginRoute\(get_included_files\(\), .*\)\s+&& self::\$mySchema > 0;/', $source)
         && 1 === preg_match('/&& !\$isPluginRoute\s+\) \{/', $source)
 );
 

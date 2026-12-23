@@ -473,9 +473,15 @@ foreach ($creates as $node => list($class, $fields, $sites, $count, $newID, $mem
     $html = $ask(2, $class, 'add', ['open' => [$node, 'add', null, null]])['body'];
     $t->check("member: the $node form selects their only site", 1 === preg_match('/<option[^>]*value="10"[^>]*selected/', $html));
     $t->check('... and offers no other', false === strpos($html, 'value="11"'));
+    $must = '/<select[^>]*name="site"[^>]*\srequired/';
+    $t->check('... and it is not required', 0 === preg_match($must, $html));
     $html = $ask(1, $class, 'add', ['open' => [$node, 'add', null, null]])['body'];
     $t->check("admin: the $node form offers every site", false !== strpos($html, 'value="10"') && false !== strpos($html, 'value="11"'));
     $t->check('... and selects none', 0 === preg_match('/<option[^>]*value="1[01]"[^>]*selected/', $html));
+    $t->check('... and does not require one', 0 === preg_match($must, $html));
+    $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (11, 2)');
+    $html = $ask(2, $class, 'add', ['open' => [$node, 'add', null, null]])['body'];
+    $t->check("a person of two sites: the $node form requires a site", 1 === preg_match($must, $html));
 }
 // The host list makes a group by a typed name.
 list(, , $groupSites, $groupCount) = $creates['group'];

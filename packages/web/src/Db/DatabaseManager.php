@@ -236,7 +236,7 @@ class DatabaseManager extends FOGCore
          * loaded yet, so this lets every plugin route through to the router.
          * Route then answers 503 for one that is not declared public.
          */
-        $isPluginRoute = self::isPluginRoute(self::entryScript(), (string)$requripath)
+        $isPluginRoute = self::isPluginRoute(get_included_files(), (string)$requripath)
             && self::$mySchema > 0;
         if (!in_array($filename, $okayFiles)
             && !$isLoginPost
@@ -283,31 +283,22 @@ class DatabaseManager extends FOGCore
         return new self;
     }
     /**
-     * The file that PHP runs for this request.
-     *
-     * Not SCRIPT_NAME: Apache with php-fpm puts the path before the rewrite
-     * there (/fog/ext/oidc/start), so it does not name the router (#3547).
-     *
-     * @return string
-     */
-    public static function entryScript(): string
-    {
-        return (string)(get_included_files()[0] ?? '');
-    }
-    /**
      * Is this a request to the API router for a plugin's route?
      *
      * Only through api/index.php: another script runs none of the router's
-     * tests, whatever its path holds.
+     * tests, whatever its path holds. No file includes that one, so it is in
+     * the list only when it serves the request. SCRIPT_NAME does not say:
+     * Apache with php-fpm puts the path before the rewrite there. The first
+     * file does not either: auto_prepend_file comes before it.
      *
-     * @param string $script the file that serves the request
-     * @param string $path   the request path, without the query
+     * @param string[] $files the files that PHP runs, get_included_files()
+     * @param string   $path  the request path, without the query
      *
      * @return bool
      */
-    public static function isPluginRoute(string $script, string $path): bool
+    public static function isPluginRoute(array $files, string $path): bool
     {
-        return '/api/index.php' === substr($script, -14)
+        return count(preg_grep('#/api/index\.php$#D', $files)) > 0
             && false !== strpos($path, \FOG\Router\Route::PLUGIN_ROUTE_PREFIX);
     }
     /**
