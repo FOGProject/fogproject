@@ -47,7 +47,8 @@ class Token extends FOGBase
      *
      * @param string $name    what the admin calls it (a rollout, a site)
      * @param int    $uses    how many enrollments it approves; -1 unlimited
-     * @param string $expires 'Y-m-d H:i:s', must be in the future
+     * @param string $expires 'Y-m-d H:i:s' in the storage time zone, must be
+     *                        in the future
      * @param string $by      the minting user's name
      *
      * @throws \RuntimeException 400 on a bad field
@@ -65,10 +66,10 @@ class Token extends FOGBase
             throw new \RuntimeException('uses must be at least 1, or -1 for unlimited', 400);
         }
         $expires = trim((string)$expires);
-        if (!self::validDate($expires) || strtotime($expires) <= time()) {
+        if (!self::validDate($expires) || self::niceDate($expires) <= self::niceDate()) {
             throw new \RuntimeException('expires must be a date and time in the future', 400);
         }
-        $expires = date('Y-m-d H:i:s', strtotime($expires));
+        $expires = self::niceDate($expires)->format('Y-m-d H:i:s');
         // 24 random bytes as hex: 48 characters that survive every shell,
         // every clipboard and every unattended-install file unquoted.
         $secret = bin2hex(random_bytes(24));
@@ -136,7 +137,7 @@ class Token extends FOGBase
      */
     public static function rows()
     {
-        $now = time();
+        $now = self::niceDate();
         $rows = [];
         foreach ((array)Route::getList('agentenrolltoken', [], 'AND', 'id') as $row) {
             $row = (array)$row;
@@ -149,10 +150,11 @@ class Token extends FOGBase
                 'expires' => $expires,
                 'createdBy' => (string)($row['createdBy'] ?? ''),
                 'created' => (string)($row['created'] ?? ''),
+                // getList() answers dates in the viewer's time zone.
                 // What the list shows at a glance: a token that can no
                 // longer approve anything, and why.
                 'state' => 0 === $uses ? 'spent'
-                    : (self::validDate($expires) && strtotime($expires) < $now ? 'expired' : 'active')
+                    : (self::validDate($expires) && self::viewerDate($expires) < $now ? 'expired' : 'active')
             ];
         }
         return $rows;

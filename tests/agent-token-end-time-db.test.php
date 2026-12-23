@@ -1,0 +1,101 @@
+<?php
+/**
+ * An agent enrollment token ends at the time that was asked for (#3410).
+ *
+ * THE BUG. strtotime() read the stored end in PHP's own time zone, and the
+ * web form stored the typed time as it was. So a token of a server in Chicago
+ * ended hours too early, and one of a server east of UTC hours too late.
+ *
+ * Needs FOG_TEST_DSN. A run without it prints SKIP.
+ *
+ * Usage: php tests/agent-token-end-time-db.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+use FOG\Agent\Enrollment;
+use FOG\Agent\Token;
+use FOG\Pages\HostManagement;
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP agent token end time: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+// The page method under test ends the request, so it runs in a child.
+$child = 'list' === ($argv[1] ?? '');
+require_once __DIR__ . '/lib/edit-field-db.php';
+$pdo = efdBoot('tokenend');
+$t = new FogChecks();
+$pdo->exec("SET sql_mode = ''");
+
+// Storage is UTC, and the pages show this zone.
+$zones = static function ($display) {
+    FogTestHarness::setStatic('FOGBase', 'TimeZone', $display);
+    FogTestHarness::setStatic('FOGBase', '_displayTimeZone', null);
+    FogTestHarness::setStatic('StorageEpoch', '_row', ['seBoundary' => '2020-01-01 00:00:00', 'seZone' => $display, 'seDbZone' => 'UTC', 'seSchema' => 1]);
+};
+if ($child) {
+    $zones('America/Chicago');
+    $pdo->exec("INSERT INTO `agentEnrollToken` (`atName`, `atHash`, `atUses`, `atExpires`, `atCreated`) VALUES "
+        . "('t', 'h', 1, '2027-01-10 23:00:00', '2026-12-01 23:00:00')");
+    (new \ReflectionClass(HostManagement::class))->newInstanceWithoutConstructor()->getAgentTokenList();
+}
+
+$consume = new \ReflectionMethod(Enrollment::class, '_consumeToken');
+$consume->setAccessible(true);
+$at = static function ($change, $zone = 'UTC') {
+    return (new \DateTime('now', new \DateTimeZone($zone)))->modify($change)->format('Y-m-d H:i:s');
+};
+$mint = static function ($expires) {
+    try {
+        return Token::mint('t', 1, $expires, 'admin')['token'];
+    } catch (\RuntimeException $e) {
+        return $e->getMessage();
+    }
+};
+$state = static function () {
+    $rows = Token::rows();
+
+    return end($rows)['state'];
+};
+
+// One zone on each side of the storage zone.
+foreach (['America/Chicago', 'Asia/Tokyo'] as $zone) {
+    date_default_timezone_set($zone);
+    $zones($zone);
+    $t->check("$zone: an end one hour ago is refused", 0 === strpos($mint($at('-1 hour')), 'expires must be'));
+
+    $wanted = $at('+1 hour');
+    $token = $mint($wanted);
+    $t->check("$zone: an end in one hour is taken", 48 === strlen($token));
+    $stored = $pdo->query('SELECT `atExpires` FROM `agentEnrollToken` ORDER BY `atID` DESC LIMIT 1')->fetchColumn();
+    $t->check("$zone: and stored unchanged, got $stored", $wanted === $stored);
+    $t->check("$zone: the list calls it active", 'active' === $state());
+    $t->check("$zone: and it works", true === (bool)$consume->invoke(null, $token));
+
+    $token = $mint($at('+1 hour'));
+    $pdo->exec("UPDATE `agentEnrollToken` SET `atExpires` = '" . $at('-1 hour') . "' ORDER BY `atID` DESC LIMIT 1");
+    $t->check("$zone: the list calls an ended token expired", 'expired' === $state());
+    $t->check("$zone: and it does not work", false === (bool)$consume->invoke(null, $token));
+}
+
+// 23:00 UTC is 17:00 in Chicago.
+$list = (string)shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__FILE__) . ' list 2>/dev/null');
+$t->check(
+    "the page shows both times in the viewer's zone, got " . substr($list, 0, 300),
+    false !== strpos($list, '"expires":"2027-01-10 17:00:00"') && false !== strpos($list, '"created":"2026-12-01 17:00:00"')
+);
+$page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/HostManagement.php');
+$from = strpos($page, 'function createAgentTokenAjax(');
+$create = substr($page, $from, strpos($page, '::mint(', $from) - $from);
+$t->check('the page converts the typed time before it makes the token', false !== strpos($create, 'self::displayToStorage($expires)'));
+
+$t->finish();
