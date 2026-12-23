@@ -3764,9 +3764,14 @@ class Route extends FOGBase
         // The body of a create is the new object, shaped as a v1 read.
         RoutePrefixShim::_armV1(self::_scope(), 'single', $class);
         // The related rows are the ones a GET shows the caller (#3427).
-        self::_scope()->beginNarrow(true);
-        self::indiv(strtolower($class), $id);
-        self::_scope()->endNarrow();
+        $narrow = self::_scope()->beginNarrow(true);
+        try {
+            self::indiv(strtolower($class), $id);
+        } finally {
+            if ($narrow) {
+                self::_scope()->endNarrow();
+            }
+        }
         // v1 only: 201 and where the new object lives. Printed here, which
         // ends the request, because the dispatcher's own print sends 200.
         if (Problem::$strict) {
