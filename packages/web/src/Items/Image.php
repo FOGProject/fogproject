@@ -850,11 +850,11 @@ class Image extends FOGController
      * @param int $groupID the id to set as primary
      * @param int $imageID the id to use with primary group
      *
-     * @return array
+     * @return bool whether every row was written
      */
     public static function setPrimaryGroup($groupID, $imageID)
     {
-        self::_setPrimaryGroup(
+        return self::_setPrimaryGroup(
             $groupID,
             $imageID,
             'imageID',

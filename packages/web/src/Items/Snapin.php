@@ -361,11 +361,11 @@ class Snapin extends FOGController
      * @param int $groupID  the id to set as primary
      * @param int $snapinID the id to use with primary group
      *
-     * @return array
+     * @return bool whether every row was written
      */
     public static function setPrimaryGroup($groupID, $snapinID)
     {
-        self::_setPrimaryGroup(
+        return self::_setPrimaryGroup(
             $groupID,
             $snapinID,
             'snapinID',

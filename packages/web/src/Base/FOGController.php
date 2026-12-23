@@ -2855,7 +2855,7 @@ abstract class FOGController extends FOGBase
      * @param string $assocRoute the association route to query
      * @param string $assocClass the association class name
      *
-     * @return void
+     * @return bool whether every row was written
      */
     protected static function _setPrimaryGroup(
         $groupID,
@@ -2873,21 +2873,22 @@ abstract class FOGController extends FOGBase
             $find,
             'storagegroupID'
         );
+        $made = true;
         if (count($exists) < 1) {
-            self::getClass($assocClass)
+            $made = (bool)self::getClass($assocClass)
                 ->set($field, $entityID)
                 ->set('storagegroupID', $groupID)
                 ->save();
         }
         $manager = $assocClass . 'Manager';
         // Unset all current groups to non-primary
-        self::getClass($manager)->update(
+        $cleared = self::getClass($manager)->update(
             [$field => $entityID],
             '',
             ['primary' => 0]
         );
         // Set the passed group as primary
-        self::getClass($manager)->update(
+        $marked = self::getClass($manager)->update(
             [
                 $field => $entityID,
                 'storagegroupID' => $groupID
@@ -2895,6 +2896,8 @@ abstract class FOGController extends FOGBase
             '',
             ['primary' => 1]
         );
+
+        return $made && $cleared && $marked;
     }
     /**
      * Is a storage group the primary one of an image or a snapin?

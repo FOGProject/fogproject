@@ -470,24 +470,34 @@ final class V2Handler extends FOGBase
         $lists = V2Members::take($class, $edit);
         V2Members::keepHidden($class, $id, $edit);
         RouteRequest::useBody($edit);
-        if (count($lists)) {
-            V2Members::authorize($class, $id, $lists);
-            self::_transaction(static function () use ($scope, $class, $id, $edit, $lists) {
-                // As in _create().
-                RouteRequest::useBody($edit);
-                RouteEntityWrite::edit($scope, $class, $id);
-                V2Members::write($class, $id, $lists);
-            });
+        // The edit service adds the old primary MAC back as an extra one,
+        // whatever the list says. The v2 list is the whole set.
+        $dropsPrimary = '' !== $oldPrimary && !in_array(strtolower($oldPrimary), $body->macs, true);
+        $setsFlag = V2Members::setsOneFlag($class, $body);
+        if (!count($lists) && !$dropsPrimary && !$setsFlag) {
+            RouteEntityWrite::edit($scope, $class, $id);
 
             return;
         }
-        RouteEntityWrite::edit($scope, $class, $id);
-        V2Members::keepOneFlag($class, $before, $body);
-        // The edit service adds the old primary MAC back as an extra one,
-        // whatever the list says. The v2 list is the whole set.
-        if ('' !== $oldPrimary && !in_array(strtolower($oldPrimary), $body->macs, true)) {
-            (new Host($id))->removeMAC([$oldPrimary]);
+        if (count($lists)) {
+            V2Members::authorize($class, $id, $lists);
         }
+        self::_transaction(
+            static function () use ($scope, $class, $id, $before, $edit, $lists, $oldPrimary, $dropsPrimary, $setsFlag) {
+                // As in _create().
+                RouteRequest::useBody($edit);
+                RouteEntityWrite::edit($scope, $class, $id);
+                if (count($lists)) {
+                    V2Members::write($class, $id, $lists);
+                }
+                if ($setsFlag) {
+                    V2Members::keepOneFlag($class, $before);
+                }
+                if ($dropsPrimary) {
+                    (new Host($id))->removeMAC([$oldPrimary]);
+                }
+            }
+        );
     }
     /**
      * Starts a task on a host or a group.
