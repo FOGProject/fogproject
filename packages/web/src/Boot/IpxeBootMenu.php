@@ -3121,10 +3121,11 @@ class IpxeBootMenu extends BootMenuBase
             )
         );
         $mcastrdv = self::mcastRdvForNode($mcastrdv, $storageip);
-        if (null !== $archive) {
+        // As taskKernelArgs() and the sender decide it.
+        if (null !== $archive && $mc->skipsRendezvous()) {
             $mcastrdv = '';
         }
-        $img = escapeshellcmd($archive['path'] ?? $Image->get('path'));
+        $img =escapeshellcmd($archive['path'] ?? $Image->get('path'));
         $imgFormat = (int)$Image->get('format');
         $imgType = $Image->getImageType()->get('type');
         $imgPartitionType = $Image->getPartitionType();
@@ -3271,7 +3272,7 @@ class IpxeBootMenu extends BootMenuBase
                 "ftp=$ftp", "storage=$storage", "storageip=$storageip",
                 "img=$img", "imgType=$imgType", "imgPartitionType=$imgPartitionType",
                 "imgid=$imgid", "imgFormat=$imgFormat", "osid=$osid", "osfamily=$osfamily",
-                "port=$port", "mcastrdv=", "PIGZ_COMP=-$compress"
+                "port=$port", "mcastrdv=$mcastrdv", "PIGZ_COMP=-$compress"
             ]);
         }
         $this->_printTasking($kernelArgsArray);

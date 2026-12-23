@@ -374,8 +374,29 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
+     * Whether the owner's source could not be prepared. Nothing tries a
+     * failed source again, so its owner can never start.
+     *
+     * @phpstan-impure
+     */
+    public function deploymentFailed(string $ownerType, int $ownerID): bool
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT 1 FROM `imageDeploySources` WHERE `idsOwnerType` = ? AND `idsOwnerID` = ? AND `idsState` = 'failed'"
+        );
+        $query->execute([$ownerType, $ownerID]);
+        return false !== $query->fetchColumn();
+    }
+
+    /**
      * End sources whose owner disappeared or left the native active states.
      * Run on the main server. This releases the archive hold before disk cleanup.
+     *
+     * A session also owns its source while one of its tasks is queued or in
+     * progress. udp-sender's exit completes the session, but its clients still
+     * read the folder until each one checks out. The link is
+     * taskMulticastSessionID: a cancel or a complete deletes association rows,
+     * and MulticastSession::moveTask() moves the link with a site child.
      *
      * @phpstan-impure
      *
@@ -391,9 +412,11 @@ class ImageArchiveManager extends FOGManagerController
             . " (s.`idsOwnerType` = 'task' AND NOT EXISTS (SELECT 1 FROM `tasks` t"
             . ' WHERE t.`taskID` = s.`idsOwnerID` AND t.`taskStateID` IN (' . $marks . ')))'
             . " OR (s.`idsOwnerType` = 'session' AND NOT EXISTS (SELECT 1 FROM `multicastSessions` m"
-            . ' WHERE m.`msID` = s.`idsOwnerID` AND m.`msState` IN (' . $marks . '))))'
+            . ' WHERE m.`msID` = s.`idsOwnerID` AND m.`msState` IN (' . $marks . '))'
+            . ' AND NOT EXISTS (SELECT 1 FROM `tasks` t'
+            . ' WHERE t.`taskMulticastSessionID` = s.`idsOwnerID` AND t.`taskStateID` IN (' . $marks . '))))'
         );
-        $update->execute(array_merge($states, $states));
+        $update->execute(array_merge($states, $states, $states));
         return $update->rowCount();
     }
 

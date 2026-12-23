@@ -11288,7 +11288,7 @@ class HostManagement extends FOGPage
 
             // Actually create tasking
             if ($scheduleType == 'instant') {
-                $arguments = [
+                $createTask = fn () => $this->obj->createImagePackage(
                     $TaskType,
                     $taskName,
                     $enableShutdown,
@@ -11310,19 +11310,17 @@ class HostManagement extends FOGPage
                     $diskSelect,
                     $firmwareFirst,
                     $archiveGeneration
-                ];
+                );
                 if (null !== $archiveGeneration && $TaskType->isMulticast) {
-                    MulticastSession::withPortLock(function () use ($arguments): void {
-                        self::$DB->transaction(function () use ($arguments): void {
-                            $this->obj->createImagePackage(...$arguments);
-                        });
-                    });
+                    MulticastSession::withPortLock(
+                        static fn () => self::$DB->transaction($createTask)
+                    );
                     UbootTftpSync::materialize($this->obj);
                     if ($wol) {
                         $this->obj->wakeOnLAN();
                     }
                 } else {
-                    $this->obj->createImagePackage(...$arguments);
+                    $createTask();
                 }
             } else {
                 $ScheduledTask = (new ScheduledTask())

@@ -1050,7 +1050,12 @@ abstract class BootMenuBase extends FOGBase
         $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode, true) : null;
         $archiveMulticast = $MulticastSession && null !== $MulticastSession->archiveGeneration();
         if ($archiveMulticast) {
-            $archive = $MulticastSession->archivedSource($StorageNode ? (int)$StorageNode->get('id') : 0);
+            // The task, so hostinfo.php still answers a client that finishes
+            // after the session completed. getTasking() has its own check.
+            $archive = $MulticastSession->archivedSource(
+                $StorageNode ? (int)$StorageNode->get('id') : 0,
+                (int)$Task->get('id')
+            );
         }
         $archiveArgs = [];
         if (null !== $archive) {
@@ -1146,7 +1151,7 @@ abstract class BootMenuBase extends FOGBase
                 // (#2892).
                 if ($MulticastSession
                     && $MulticastSession->isValid()
-                    && $MulticastSession->isPinned()
+                    && $MulticastSession->skipsRendezvous()
                 ) {
                     $mcastrdv = '';
                 }

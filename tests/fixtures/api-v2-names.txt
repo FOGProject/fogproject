@@ -117,6 +117,7 @@ multicastsession.family family
 multicastsession.predictedSecs predictedSecs
 multicastsession.nodeID nodeId
 multicastsession.parentID parentId
+multicastsession.archiveGeneration archiveGeneration
 filedeletequeue.id id
 filedeletequeue.path path
 filedeletequeue.storagegroupID storageGroupId

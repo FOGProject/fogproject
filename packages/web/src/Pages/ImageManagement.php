@@ -29,6 +29,7 @@ use FOG\Managers\ArchitectureManager;
 use FOG\Managers\ImageAssociationManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImagePartitionTypeManager;
 use FOG\Managers\ImageTypeManager;
 use FOG\Managers\MulticastSessionManager;
@@ -2593,15 +2594,19 @@ class ImageManagement extends FOGPage
     {
         $catalog = [];
         $archives = new ImageArchiveManager();
+        $offered = [];
         foreach (Route::getList('image', ['isEnabled' => 1]) as $image) {
             $id = (int)$image->id;
             if (!Authorization::objectInScope('image', $id)) {
                 continue;
             }
             $choices = $archives->deploymentChoices($id);
-            if (!$choices) {
-                continue;
+            if ($choices) {
+                $offered[$id] = $choices;
             }
+        }
+        $sizes = (new ImageManifestFileManager())->generationSizes(array_keys($offered));
+        foreach ($offered as $id => $choices) {
             foreach ($archives->forImage($id) as $archive) {
                 $generation = $archive['generation'];
                 if (!array_key_exists($generation, $choices)) {
@@ -2610,11 +2615,18 @@ class ImageManagement extends FOGPage
                 $label = $choices[$generation]
                     ? sprintf(_('Archived generation %d'), $generation)
                     : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
+                // The size of the files a client gets, from the manifest.
+                // iaBytes is only what the archive added to the chunk store.
+                // The status is the Generations tab's "Checked against".
+                $size = $sizes[$id][$generation] ?? null;
                 $catalog[$id]['archive:' . $generation] = implode(' · ', array_filter([
                     $label,
                     $archive['created'],
-                    sprintf(_('%s bytes'), number_format($archive['bytes'])),
+                    null === $size ? '' : self::formatByteSize($size),
                     $archive['label'],
+                    null === $size
+                        ? _('Checked against: no capture manifest')
+                        : _('Checked against: capture manifest'),
                 ]));
             }
         }

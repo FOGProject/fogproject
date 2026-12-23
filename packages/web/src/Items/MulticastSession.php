@@ -971,16 +971,39 @@ class MulticastSession extends FOGController
         );
     }
     /**
-     * Is this session pinned to a site node (#2892)?
+     * Is this session pinned to one sending node (#2892)?
      *
-     * The one copy of the rule "a pinned session has no rendezvous": the
-     * address is the group master's, and a site node's sender drops it.
+     * A site child is pinned to its site node. An archived session is pinned
+     * to the node that holds its generation, which can be the group's master.
      *
      * @return bool
      */
     public function isPinned(): bool
     {
         return (int)$this->get('nodeID') > 0;
+    }
+    /**
+     * Does this session run without the rendezvous address?
+     *
+     * The one copy of the rule for the sender and both boot paths, so they
+     * agree. FOG_MULTICAST_RENDEZVOUS is the group master's address (#2892):
+     * a site child drops it, and so does an archived session that another
+     * node sends. The node's own master flag decides, not
+     * getMasterStorageNode(), which probes the node and can answer another.
+     *
+     * @return bool
+     */
+    public function skipsRendezvous(): bool
+    {
+        if (!$this->isPinned()) {
+            return false;
+        }
+        if ((int)$this->get('parentID') > 0) {
+            return true;
+        }
+        $Node = new StorageNode((int)$this->get('nodeID'));
+        return 1 !== (int)$Node->get('isMaster')
+            || (int)$Node->get('storagegroupID') !== (int)$this->get('storagegroupID');
     }
     /**
      * Resolve the site sender a scheduled client would reach through the
@@ -1031,6 +1054,9 @@ class MulticastSession extends FOGController
         }
         try {
             $root = StoragePaths::resolve($image, $node)['path'];
+        } catch (\PDOException $error) {
+            // A database fault, not a refusal: it stays a 500.
+            throw $error;
         } catch (\RuntimeException $error) {
             throw new DeployRefused(_('Archived deployment storage is unavailable'), 0, $error);
         }
@@ -1067,17 +1093,22 @@ class MulticastSession extends FOGController
     /**
      * Resolve the Ready source against the session's current storage placement.
      *
+     * The session must be active. The one exception is a client that is still
+     * finishing after udp-sender's exit completed the session: hostinfo.php
+     * names its task. No sender starts and no host checks in that way.
+     *
      * @param int|null $senderID If supplied, the node starting udp-sender.
+     * @param int      $taskID   The task that asks, or 0 for a session read.
      * @return array The verified folder and its captured settings.
      */
-    public function archivedSource(?int $senderID = null): array
+    public function archivedSource(?int $senderID = null, int $taskID = 0): array
     {
         try {
             $generation = $this->archiveGeneration();
             $node = $this->siteNode();
             if (null === $generation || null === $node
                 || (null !== $senderID && $senderID !== (int)$node->get('id'))
-                || !self::isActive($this->get('stateID'))
+                || (!self::isActive($this->get('stateID')) && !$this->_taskIsFinishing($taskID))
             ) {
                 throw new DeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
             }
@@ -1109,6 +1140,26 @@ class MulticastSession extends FOGController
             throw new DeployRefused(_('Archived deployment source is unavailable'), 0, $error);
         }
         throw new DeployRefused(_('Archived deployment source is unavailable'));
+    }
+
+    /**
+     * Did this completed session leave the task for its own checkout?
+     *
+     * The tasks complete(true) leaves: linked to this session, and checked in
+     * or in progress.
+     */
+    private function _taskIsFinishing(int $taskID): bool
+    {
+        if ($taskID < 1 || (int)$this->get('stateID') !== (int)self::getCompleteState()) {
+            return false;
+        }
+        $Task = new Task($taskID);
+        return (int)$Task->get('multicastSessionID') === (int)$this->get('id')
+            && in_array(
+                (int)$Task->get('stateID'),
+                [(int)self::getCheckedInState(), (int)self::getProgressState()],
+                true
+            );
     }
 
     /**

@@ -13,12 +13,14 @@
 
 namespace FOG\Service;
 
+use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
 use FOG\Items\StorageGroup;
 use FOG\Items\Task;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Router\Route;
 use FOG\Util\ImagingEngine;
 
@@ -247,7 +249,25 @@ class MulticastTask extends FOGService
                 try {
                     $archive = $session->archivedSource((int)$myStorageNodeID);
                     $fullPath = self::_archiveDirectory($archive);
+                } catch (ArchivePreparing $error) {
+                    // A normal wait: the next pass looks again.
+                    continue;
                 } catch (DeployRefused $error) {
+                    $subject = sprintf(_('Session %d (%s)'), (int)$Task->id, $Task->name);
+                    if (!(new ImageArchiveManager())->deploymentFailed('session', (int)$Task->id)) {
+                        self::_noteOnce($subject, $error->getMessage());
+                        continue;
+                    }
+                    // Nothing prepares a failed source again, so the session
+                    // can never start. End it as a failed sender's session
+                    // ends: its hosts, its port and its slot are released.
+                    self::_noteOnce(
+                        $subject,
+                        _('The archived generation could not be prepared; canceling the session')
+                    );
+                    if (!MulticastSessionWrites::cancel($session)) {
+                        self::_noteOnce($subject, _('could not be canceled'));
+                    }
                     continue;
                 }
                 $osID = (int)$archive['settings']['osID'];
@@ -1041,7 +1061,7 @@ class MulticastTask extends FOGService
         $multicastrdv = self::_dropOtherFamily($multicastrdv, $sessionIsV6);
         // A session pinned to a site node sends on that node's network: the
         // rendezvous address belongs to the group master's (#2892).
-        if ($this->_MultiSess && $this->_MultiSess->isPinned()) {
+        if ($this->_MultiSess && $this->_MultiSess->skipsRendezvous()) {
             $multicastrdv = '';
         }
         if ($address) {

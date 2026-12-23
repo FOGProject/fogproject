@@ -274,7 +274,7 @@ function childMethodSource($file, $method)
 }
 $realFile = dirname(__DIR__) . '/packages/web/src/Items/MulticastSession.php';
 $harnessFile = __DIR__ . '/lib/bootmenu-harness.php';
-foreach (['siteNode', 'isPinned'] as $method) {
+foreach (['siteNode', 'isPinned', 'skipsRendezvous'] as $method) {
     $real = childMethodSource($realFile, $method);
     $t->check(
         "the harness $method() is the real body",

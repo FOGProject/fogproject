@@ -1362,7 +1362,14 @@ class TaskQueue extends TaskingElement
             // task only for FOS (#3029), as at check-in.
             if ($this->imagingTask) {
                 $runner = ImagingEngine::runnerFromRequest();
-                if (ArchiveUnicast::selected($this->Task)) {
+                // An archived multicast is judged by its own rule too: the
+                // image can have another engine now. The lasting link names
+                // the session after udp-sender's exit completed it.
+                $msID = $this->Task->isMulticast()
+                    ? (int)$this->Task->get('multicastSessionID') : 0;
+                if (ArchiveUnicast::selected($this->Task)
+                    || ($msID > 0 && null !== (new MulticastSession($msID))->archiveGeneration())
+                ) {
                     ArchiveUnicast::assertRunner($runner);
                 } else {
                     ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);

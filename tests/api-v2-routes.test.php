@@ -257,6 +257,7 @@ $t->check(
     $lines === $pinned
 );
 $t->check('the archived task binding is internal', !isset(V2Entity::fields('task')['archiveGeneration']));
+$t->check('the archived session binding is internal', !isset(V2Entity::fields('multicastsession')['archiveGeneration']));
 
 // ---- the readers of the v1 flag.
 $readers = [];

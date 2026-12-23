@@ -930,6 +930,23 @@ class MulticastSession extends StubModel
         return (int)$this->get('nodeID') > 0;
     }
     /**
+     * Does the session run without the rendezvous address? The real rule.
+     *
+     * @return bool
+     */
+    public function skipsRendezvous(): bool
+    {
+        if (!$this->isPinned()) {
+            return false;
+        }
+        if ((int)$this->get('parentID') > 0) {
+            return true;
+        }
+        $Node = new StorageNode((int)$this->get('nodeID'));
+        return 1 !== (int)$Node->get('isMaster')
+            || (int)$Node->get('storagegroupID') !== (int)$this->get('storagegroupID');
+    }
+    /**
      * The nodes that hold a child (#2892).
      *
      * @param int $parentID the parent

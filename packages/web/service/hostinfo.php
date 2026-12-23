@@ -148,7 +148,9 @@ try {
             $archiveMulticast = null !== $MulticastSession->archiveGeneration();
             if ($archiveMulticast) {
                 ArchiveUnicast::assertRunner($runner);
-                $archive = $MulticastSession->archivedSource();
+                // With the task, a client that is finishing after the session
+                // completed is still answered.
+                $archive = $MulticastSession->archivedSource(null, (int)$Task->get('id'));
             } else {
                 ImagingEngine::assertAllowed($Image, true, $runner);
             }
