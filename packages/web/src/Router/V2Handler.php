@@ -447,6 +447,17 @@ final class V2Handler extends FOGBase
         $before = self::_load($class, $id);
         $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
+        // body() drops an unchanged value. A flag that the setting
+        // FOG_FIRMWARE_WITH_DEPLOY added reads as true, but a true from a
+        // PATCH is a person's request for it (#3147). A PUT sends every field
+        // back, so there it says nothing.
+        if (!$replace
+            && 'task' === $class
+            && true === ($given->firmwareFirst ?? null)
+            && 1 === (int)$before->get('firmwareBySetting')
+        ) {
+            $body->firmwareFirst = 1;
+        }
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
         // the lock (the web interface) can have changed another field since
