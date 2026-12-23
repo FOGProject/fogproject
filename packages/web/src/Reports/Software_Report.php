@@ -17,6 +17,7 @@ namespace FOG\Reports;
 use FOG\Assign\Resolver;
 use FOG\Audit\ReportWindow;
 use FOG\Pages\ReportManagement;
+use FOG\Router\Route;
 
 /**
  * Software status across hosts: what's desired, what's installed, and
@@ -181,7 +182,8 @@ class Software_Report extends ReportManagement
                          ON `software`.`swID` = `softwareStatus`.`sstSoftwareID`
                   LEFT OUTER JOIN `hosts`
                          ON `hosts`.`hostID` = `softwareStatus`.`sstHostID`
-                 WHERE `softwareStatus`.`sstChecked` BETWEEN :start AND :end
+                 WHERE `softwareStatus`.`sstChecked` BETWEEN :start AND :end"
+            . Route::visibleSql('softwarestatus') . "
                  ORDER BY `softwareStatus`.`sstChecked` DESC,
                           `softwareStatus`.`sstID` DESC
                  LIMIT " . (self::MAX_ROWS + 1);

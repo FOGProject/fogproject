@@ -1134,26 +1134,31 @@ foreach (
     $t->check("draw ($what): the grant post agrees [$status]", $shown === (202 === $status));
 }
 
-// The host create form has no Site field. A user who is not in the catch-all
-// cannot see a host in no site, so the add after Create New Host is refused.
+// The host create form puts the host of a restricted user in a site of theirs
+// (#3414), so the add after Create New Host works for them too. A host in no
+// site, which they cannot see, is still refused.
 foreach (
     [
         'full access' => [['*'], true, true],
         'restricted, in the catch-all' => [SMG_RESTRICTED, false, true],
         'restricted' => [SMG_RESTRICTED, true, false]
-    ] as $what => list($perms, $ownOnly, $shown)
+    ] as $what => list($perms, $ownOnly, $unsited)
 ) {
     smgSeed($pdo, $ownOnly);
     $pdo->exec('DELETE FROM `hosts`');
     $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (60, 'efunsited')");
     smgAs(array_merge($perms, $smgCreate));
     $html = smgDraw(2);
-    $t->check("Create New Host ($what)", $shown === smgShows($html, 'site-host-create'));
+    $t->check("Create New Host ($what)", smgShows($html, 'site-host-create'));
     foreach (['site-host-send', 'site-user-create', 'site-group-create', 'site-usergroup-create', 'site-grantrole-create'] as $id) {
         $t->check("Create New Host ($what): $id stays", smgShows($html, $id));
     }
     list($status) = smgPost(SmgSite::class, 'site', 'site-host', 2, [], ['confirmadd' => '1', 'additems' => [60]]);
-    $t->check("Create New Host ($what): the add after it agrees [$status]", $shown ? 202 === $status : 403 === $status);
+    $t->check("Create New Host ($what): the add of a host in no site [$status]", $unsited ? 202 === $status : 403 === $status);
+    $pdo->exec('DELETE FROM `siteHostMembers`');
+    $pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (2, 60)');
+    list($status) = smgPost(SmgSite::class, 'site', 'site-host', 2, [], ['confirmadd' => '1', 'additems' => [60]]);
+    $t->check("Create New Host ($what): the add of the new host [$status]", 202 === $status);
 }
 $pdo->exec('DELETE FROM `hosts`');
 

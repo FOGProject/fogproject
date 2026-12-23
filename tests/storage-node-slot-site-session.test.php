@@ -83,8 +83,8 @@ $taskIDs = function ($sql, array $binds) use ($tasks) {
     } elseif (1 === preg_match('/`taskStateID` = (:\w+|\'[^\']*\')/', $sql, $m)) {
         $states[] = ':' === $m[1][0] ? (int)$binds[substr($m[1], 1)] : (int)trim($m[1], "'");
     }
-    if (1 === preg_match('/`taskTypeID` = (:\w+|\'[^\']*\')/', $sql, $m)) {
-        $types[] = ':' === $m[1][0] ? (int)$binds[substr($m[1], 1)] : (int)trim($m[1], "'");
+    if (1 === preg_match('/`taskTypeID` IN \(([\d,]+)\)/', $sql, $m)) {
+        $types = array_map('intval', explode(',', $m[1]));
     }
     $out = [];
     foreach ($tasks as $id => $row) {
@@ -96,7 +96,7 @@ $taskIDs = function ($sql, array $binds) use ($tasks) {
 };
 
 $db->responder = function ($sql, $binds) use ($taskIDs, $assoc, $sessions) {
-    if (false !== strpos($sql, 'SELECT `taskID` FROM `tasks`')) {
+    if (1 === preg_match('/^SELECT `taskID`.* FROM `tasks`/', $sql)) {
         $out = [];
         foreach ($taskIDs($sql, $binds) as $id) {
             $out[] = ['taskID' => (string)$id];

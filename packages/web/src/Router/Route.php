@@ -343,6 +343,11 @@ class Route extends FOGBase
         'multicastsessionassociation' => ['taskID', 'Task'],
     ];
     /**
+     * The classes whose row is about a subject, in subjectType and subjectID
+     * (RouteQuery::_subjectScopeWhere()).
+     */
+    const SUBJECT_ROW_CLASSES = ['auditlog', 'auditchange', 'history'];
+    /**
      * The fields that put a task in a multicast session: class => field. A
      * session belongs to the hosts of its tasks (_sessionHostIDs()), so a
      * write of one follows the site rule of the session.
@@ -1001,6 +1006,13 @@ class Route extends FOGBase
     public static $sensitiveSettingsExempt = [
         'FOG_ENABLE_SHOW_PASSWORDS',
     ];
+    /**
+     * The classes whose create takes an optional siteID (#3414): the objects
+     * that belong to a site through a membership table.
+     *
+     * @var array
+     */
+    const SITE_CREATE_CLASSES = ['host', 'group', 'user', 'usergroup'];
     /**
      * The classes that have GET /{class}/export and POST /{class}/import
      * (#2279): the classes whose management page offers Import and Export.
@@ -2600,6 +2612,20 @@ class Route extends FOGBase
     public static function visibleWhere($class, $table = null, $write = false)
     {
         return RouteQuery::visibleWhere(self::_scope(), $class, $table, $write);
+    }
+    /**
+     * visibleWhere() as text to append to a statement, or '' for no limit, so
+     * a statement with no limit keeps its text (#3414).
+     *
+     * @param string $class The class to read. The fragment names its table.
+     * @param string $join  AND, or WHERE for a statement that has none.
+     *
+     * @return string
+     */
+    public static function visibleSql($class, $join = 'AND')
+    {
+        $where = self::visibleWhere($class);
+        return null === $where ? '' : " $join ($where)";
     }
     /**
      * Ends the request with a 404 unless the caller may see and change every

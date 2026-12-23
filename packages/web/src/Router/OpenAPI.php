@@ -2870,6 +2870,9 @@ class OpenAPI extends FOGBase
                 . 'none. A limited user never makes a session of all sites.'
             );
         }
+        if (in_array($class, Route::SITE_CREATE_CLASSES, true)) {
+            $properties['siteID'] = self::_newObjectSiteSchema();
+        }
         $properties += self::_listOnlyColumns($fields);
         // #3392: a create also requires each NOT NULL reference. v1 lists
         // it. The unversioned document is frozen and takes no new `required`
@@ -5560,8 +5563,32 @@ class OpenAPI extends FOGBase
                     'items' => ['type' => 'string'],
                     'description' => _('Names to resolve. Each is created '
                         . 'if no object already has it.')
-                ]
+                ],
+                'siteID' => self::_newObjectSiteSchema()
             ]
+        ];
+    }
+
+    /**
+     * The site a create puts its new object in (#3414). It is no field of
+     * the class, so no response has it.
+     *
+     * @return array
+     */
+    private static function _newObjectSiteSchema()
+    {
+        return [
+            'type' => 'integer',
+            'writeOnly' => true,
+            'x-fog-references' => ['class' => 'site', 'field' => 'id'],
+            'description' => _(
+                'Optional. The site of the new object. Only a create reads '
+                . 'it: an edit ignores it, and no response has it. A user who '
+                . 'is limited to sites may name one of their own. Without it, '
+                . 'the server uses the site of a limited user who has just '
+                . 'one. Otherwise the object is in no site, and a limited '
+                . 'user cannot see it.'
+            )
         ];
     }
 
@@ -8457,11 +8484,16 @@ class OpenAPI extends FOGBase
                         . 'EMPTY: a body with no "shares" key leaves the '
                         . 'share list alone, while one carrying empty lists '
                         . 'means "shared with nobody" and clears it. The '
-                        . 'whole list is replaced rather than added to. '
-                        . 'Sharing needs no permission -- it can only add one '
-                        . 'named entry to the picker of somebody you could '
-                        . 'already name -- but editing a GLOBAL filter '
-                        . 'requires savedfilter.edit.'),
+                        . 'whole list is replaced rather than added to: '
+                        . 'inside "shares", a missing users, groups or roles '
+                        . 'clears that list, so send back the ids that the '
+                        . 'GET gave to keep them. A share with a user or '
+                        . 'group outside your sites always stays, and you cannot '
+                        . 'add one. Sharing needs no permission -- it can '
+                        . 'only add one named entry to the picker of somebody '
+                        . 'you could already name -- but editing a GLOBAL '
+                        . 'filter requires '
+                        . 'savedfilter.edit.'),
                     $json(
                         [
                             'type' => 'object',

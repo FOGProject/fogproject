@@ -24,6 +24,7 @@ use FOG\Assign\Resolver;
 use FOG\Assign\SoftwareGrid;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Boot\SecureBootState;
@@ -45,6 +46,7 @@ use FOG\Items\MulticastSession;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
+use FOG\Items\Site;
 use FOG\Items\Software;
 use FOG\Items\Task;
 use FOG\Items\TaskType;
@@ -1975,6 +1977,7 @@ class HostManagement extends FOGPage
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
         ] + $this->_createInventoryFields();
+        $fields = self::fastmerge($fields, self::_hostSiteField($labelClass));
 
         $buttons = self::makeButton(
             'send',
@@ -2094,7 +2097,7 @@ class HostManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        return [
+        $fields = [
             self::makeLabel(
                 $labelClass,
                 'host',
@@ -2225,6 +2228,21 @@ class HostManagement extends FOGPage
                 _('Host EFI Exit Type')
             ) => $this->exitEfi
         ] + $this->_createInventoryFields();
+
+        return self::fastmerge($fields, self::_hostSiteField($labelClass));
+    }
+    /**
+     * The Site field of the two create forms (#3414). Nothing on a server
+     * with no sites: siteAddField() selects the catch-all there, and a new
+     * host was in no site.
+     *
+     * @param string $labelClass the form's label class
+     *
+     * @return array fields fragment to merge onto the create form
+     */
+    private static function _hostSiteField($labelClass)
+    {
+        return SiteScope::sitesInUse() ? self::siteAddField($labelClass) : [];
     }
     /**
      * Handles the forum submission process.
@@ -2313,6 +2331,8 @@ class HostManagement extends FOGPage
                         )
                     );
                 }
+                // Before the insert, so a refused post creates nothing.
+                $this->assertPostedSiteAllowed('host');
                 // The hardware model and Other Tags of the form (#3205).
                 // A model chosen here is a manual choice. Nothing is set when
                 // the fields are empty or Automatic.
@@ -2342,10 +2362,7 @@ class HostManagement extends FOGPage
                         true,
                         $productKey
                     );
-                if (!self::savePlainInsert(self::$Host, _('Add host failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add host failed!'));
-                }
+                $this->saveNewWithSite('host', self::$Host, _('Add host failed!'));
                 $this->_saveCreateTags(self::$Host, $other1, $other2);
                 return self::$Host;
             }
@@ -9458,6 +9475,10 @@ class HostManagement extends FOGPage
                     )
                 );
             }
+            // The site of the groups made here (#3414). This window has no
+            // Site field, so a user with several sites cannot choose: the
+            // group is in no site, and the answer below says so.
+            $siteID = count($groups_new) ? Site::onlySite() : 0;
             $touched = [];
             foreach ($groups as $group) {
                 $Group = new Group($group);
@@ -9493,9 +9514,7 @@ class HostManagement extends FOGPage
                 // have dropped its other members. The refusal starts with
                 // this text and answers 400 below.
                 $failText = sprintf(_('Could not create the group "%s"'), $group);
-                if (!self::savePlainInsert($New, $failText)) {
-                    throw new \Exception($failText);
-                }
+                $this->saveNewWithSite('group', $New, $failText, $siteID);
                 $touched[] = $group;
             }
             // Membership is the label, and ADR 0038 makes this the surface it
@@ -9526,7 +9545,9 @@ class HostManagement extends FOGPage
                             _('Added %1$d host(s) to %2$d group(s).'),
                             count($hosts),
                             count($touched)
-                        ),
+                        ) . (count($groups_new) && '' !== Site::unsitedNote(true)
+                            ? ' ' . _('The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in.')
+                            : ''),
                     'title' => $remove
                         ? _('Remove Hosts from Groups Success')
                         : _('Add Hosts to Groups Success')
