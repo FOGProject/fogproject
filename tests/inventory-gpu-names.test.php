@@ -3,8 +3,9 @@
  * One graphics card with a comma in the vendor name is one card (#3539).
  *
  * The Inventory tab of a host cut "Red Hat, Inc." in two, so it showed a
- * second card with no product. The strings are the ones FOS and the FOG
- * Agent store: names joined with a comma and no space.
+ * second card with no product. The FOG Agent stores whole names, joined with a
+ * comma and no space. FOS cut the vendor at its first comma, and put the rest
+ * in front of the product.
  *
  * Usage: php tests/inventory-gpu-names.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -35,6 +36,28 @@ $cases = [
             ['Advanced Micro Devices, Inc. [AMD/ATI]', 'Cezanne'],
             ['NVIDIA Corporation', 'TU117M']
         ]
+    ],
+    'FOS, one card with a cut vendor' => [
+        'Red Hat', ' Inc.,Virtio 1.0 GPU',
+        [['Red Hat, Inc.', 'Virtio 1.0 GPU']]
+    ],
+    'FOS, the first vendor is cut' => [
+        'Advanced Micro Devices,NVIDIA Corporation', ' Inc. [AMD/ATI],Cezanne,TU117M',
+        [
+            ['Advanced Micro Devices, Inc. [AMD/ATI]', 'Cezanne'],
+            ['NVIDIA Corporation', 'TU117M']
+        ]
+    ],
+    'FOS, the second vendor is cut' => [
+        'NVIDIA Corporation,Advanced Micro Devices', 'TU117M, Inc. [AMD/ATI],Cezanne',
+        [
+            ['NVIDIA Corporation', 'TU117M'],
+            ['Advanced Micro Devices, Inc. [AMD/ATI]', 'Cezanne']
+        ]
+    ],
+    'a product with a comma stays whole' => [
+        'Intel Corporation', 'HD Graphics, rev 2',
+        [['Intel Corporation', 'HD Graphics, rev 2']]
     ],
     'more vendors than products' => ['A,B', 'x', [['A', 'x'], ['B', '']]],
     'more products than vendors' => ['A', 'x,y', [['A', 'x'], ['', 'y']]],

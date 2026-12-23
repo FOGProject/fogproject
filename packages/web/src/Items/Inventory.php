@@ -187,9 +187,13 @@ class Inventory extends FOGController
     /**
      * The graphics cards of a host, one entry per card.
      *
-     * FOS and the FOG Agent join the names of the cards with a comma and no
-     * space. A comma with a space after it is part of a name: "Red Hat,
-     * Inc." is one vendor (#3539).
+     * The names of the cards are joined with a comma and no space. A comma
+     * with a space after it is part of a name: "Red Hat, Inc." is one vendor
+     * (#3539). The FOG Agent stores whole names.
+     *
+     * FOS cut a vendor at its first comma and put the rest in front of the
+     * product: vendor "Red Hat", product " Inc.,Virtio 1.0 GPU". Those rows
+     * stay until the next inventory, so the rest is moved back here.
      *
      * @param mixed $vendors  The raw `gpuvendors` field.
      * @param mixed $products The raw `gpuproducts` field.
@@ -200,7 +204,26 @@ class Inventory extends FOGController
     public static function getGpus($vendors, $products)
     {
         $vendors = preg_split('/,(?! )/', (string)$vendors);
+        $cut = [];
+        // A vendor with a comma is not from the FOS that cut them.
+        if (false === strpos(implode('', $vendors), ',')) {
+            $products = preg_replace_callback(
+                '/(^|,)( (?:Inc|Ltd|LLC|Corp|Co)\b[^,]*),(?! )/',
+                static function ($match) use (&$cut) {
+                    $cut[] = $match[2];
+                    // Marks the product that follows as the one of this vendor.
+                    return $match[1] . "\0";
+                },
+                (string)$products
+            );
+        }
         $products = preg_split('/,(?! )/', (string)$products);
+        foreach ($products as $i => $product) {
+            if (0 === strpos($product, "\0")) {
+                $products[$i] = substr($product, 1);
+                $vendors[$i] = ($vendors[$i] ?? '') . ',' . array_shift($cut);
+            }
+        }
         $count = max(count($vendors), count($products));
         return array_map(
             null,
