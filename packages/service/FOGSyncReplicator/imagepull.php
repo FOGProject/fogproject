@@ -14,9 +14,14 @@
  * The two talk over stdin and stdout, one JSON line per message:
  *
  *  - daemon -> child, once: {"job": {"image", "root", "folder", "manifest",
- *    "cached", "sources": [{"folder"}], "class"}} or {"sweep": {"root",
- *    "keep"}}. "sources" are the image folders chunks may come from, this
- *    image first. "class" is the installed ImageChunker.php;
+ *    "nested": [folders], "foreign": [patterns], "cached",
+ *    "sources": [{"folder"}], "class"}} or {"sweep": {"root", "keep"}}.
+ *    "sources" are the image folders chunks may come from, this image first.
+ *    "class" is the installed ImageChunker.php. "nested" are the folders of
+ *    other images in this image's folder, relative to it and in lower case.
+ *    "foreign" are the patterns of those folders and of the copies that a
+ *    capture kept (Image::foreignPatterns()). Nothing that matches is deleted
+ *    or counted. The daemon leaves such files out of "manifest";
  *  - child -> daemon, for each manifest file: {"have": path, "size",
  *    "mtime", "ctime", "sha256"} (live and right), {"staged": path} (checked
  *    in the temporary folder, not live) or {"need": path}, with {"hashing":
@@ -258,6 +263,20 @@ class ImagePullChild
      */
     private $_jobFolder = '';
     /**
+     * The folders of other images in the image folder, relative to it and in
+     * lower case (#3549).
+     *
+     * @var string[]
+     */
+    private $_nested = [];
+    /**
+     * The patterns of what is in the image folder and is not this job's to
+     * delete: those folders, and the copies that a capture kept (#3549).
+     *
+     * @var string[]
+     */
+    private $_foreign = [];
+    /**
      * The folders chunks may come from, in order; empty when this process
      * cannot read an index (no class file).
      *
@@ -414,7 +433,7 @@ class ImagePullChild
     /**
      * Runs one image.
      *
-     * @param array $job image, root, folder, manifest, cached.
+     * @param array $job image, root, folder, manifest, nested, cached.
      *
      * @return int The exit status.
      */
@@ -435,6 +454,8 @@ class ImagePullChild
             ];
         }
         $cached = (array)($job['cached'] ?? []);
+        $this->_nested = array_map('strval', (array)($job['nested'] ?? []));
+        $this->_foreign = array_map('strval', (array)($job['foreign'] ?? []));
         $realRoot = realpath($root);
         if ($imageID < 1 || false === $realRoot || !is_dir($realRoot)
             || '' === $folder || false !== strpos($folder, "\0")
@@ -450,6 +471,16 @@ class ImagePullChild
             && 0 !== strpos($before, rtrim($realRoot, '/') . '/')
         ) {
             return $this->_fail('', 'The image folder resolves outside the storage path');
+        }
+        $link = $this->_linkToNested(rtrim($realRoot, '/'), $folder, $manifest);
+        if (null !== $link) {
+            return $this->_fail(
+                '',
+                sprintf(
+                    '%s is a symlink, and the folder of another image is behind it. Nothing was changed. Replace the symlink with a folder, or give that image a path outside this one',
+                    addcslashes($link, "\0..\37\177")
+                )
+            );
         }
         $folderAbs = $this->_ensureDirs($realRoot, $folder);
         clearstatcache();
@@ -878,6 +909,62 @@ class ImagePullChild
             }
         }
         return $path;
+    }
+    /**
+     * Finds a symlink that this job would delete although the folder of
+     * another image is behind it (#3549). _ensureDirs() and _lookup() delete
+     * each symlink on the way to the image folder and to a manifest file.
+     *
+     * @param string $realRoot The real ftppath, with no slash at the end.
+     * @param string $folder   The image folder, relative to it.
+     * @param array  $manifest path => size, sha256.
+     *
+     * @return string|null The symlink; null when there is none
+     */
+    private function _linkToNested(string $realRoot, string $folder, array $manifest): ?string
+    {
+        if ([] === $this->_nested) {
+            return null;
+        }
+        clearstatcache();
+        $full = $realRoot;
+        foreach (explode('/', $folder) as $part) {
+            $full .= '/' . $part;
+            if (is_link($full)) {
+                return $full;
+            }
+        }
+        foreach (array_keys($manifest) as $path) {
+            $rel = '';
+            foreach (explode('/', (string)$path) as $part) {
+                $rel .= $part;
+                if (!$this->_isAboveNested($rel)) {
+                    break;
+                }
+                if (is_link($full . '/' . $rel)) {
+                    return $full . '/' . $rel;
+                }
+                $rel .= '/';
+            }
+        }
+        return null;
+    }
+    /**
+     * Whether the folder of another image is below a path. Without letter
+     * case, as FOG compares two image paths: the node's disk can ignore it.
+     *
+     * @param string $rel A path, relative to the image folder.
+     *
+     * @return bool
+     */
+    private function _isAboveNested(string $rel): bool
+    {
+        foreach ($this->_nested as $nested) {
+            if (0 === strpos($nested, mb_strtolower($rel, 'UTF-8') . '/')) {
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * Looks a path up below a folder without following a symlink. A symlink
@@ -1776,6 +1863,10 @@ class ImagePullChild
      * every folder that holds no manifest path, once it is empty. A symlink
      * is deleted, never followed.
      *
+     * The folder of another image is not entered, and nor is a copy that a
+     * capture kept (#3549). A folder that holds one is not empty, so it stays
+     * too. A symlink on the way to the folder of another image also stays.
+     *
      * @param string $folder   The real image folder.
      * @param string $rel      The folder below it now, '' for the top.
      * @param array  $manifest path => size, sha256.
@@ -1796,6 +1887,16 @@ class ImagePullChild
             $full = $folder . '/' . $child;
             $st = @lstat($full);
             if (false === $st) {
+                continue;
+            }
+            // Without letter case, see _isAboveNested().
+            $plain = mb_strtolower($child, 'UTF-8');
+            foreach ($this->_foreign as $pattern) {
+                if (1 === preg_match('/^' . $pattern . '$/Di', $plain)) {
+                    continue 2;
+                }
+            }
+            if (0120000 === ($st['mode'] & 0170000) && $this->_isAboveNested($child)) {
                 continue;
             }
             if (0040000 !== ($st['mode'] & 0170000)) {

@@ -1073,6 +1073,11 @@ class HostReplace extends FOGBase
         if (!$Inventory->save()) {
             throw new \RuntimeException('inventory save failed');
         }
+        // The report belongs to the old machine. The new one has sent only
+        // its firmware identity.
+        if (!Inventory::recordCollected($hostID, false)) {
+            throw new \RuntimeException('inventory time reset failed');
+        }
         // #3216: the raw UPDATE above skips Host::save(), so it announces
         // the user-visible change itself, for the fields whose value the
         // UPDATE changed (read into $hostRow above). The rest of that row

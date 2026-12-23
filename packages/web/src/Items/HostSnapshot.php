@@ -27,7 +27,10 @@ class HostSnapshot extends FOGBase
         'hostSoftwareLevel', 'hostKernelArgs', 'hostKernel', 'hostDevice',
         'hostInit', 'hostPending', 'hostExitBios', 'hostExitEfi', 'hostEnforce',
         'hostArchID', 'hostHardwareModelID', 'hostHardwareModelManual',
-        'hostSiteScopeID'
+        'hostSiteScopeID',
+        // Without it a restored host has no origin and leaves the Remote FOG
+        // export (#3089).
+        'hostExportOrigin'
     ];
 
     // Host FK first, then the optional other parent and its scope node.

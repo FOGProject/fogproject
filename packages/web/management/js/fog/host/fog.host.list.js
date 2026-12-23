@@ -707,6 +707,7 @@
         }
     }
 
+    $.registerPeerOriginConfirmation(table);
     createnewModal.registerModal(Common.createModalShow, Common.createModalHide);
     createnewBtn.on('click', function(e) {
         e.preventDefault();

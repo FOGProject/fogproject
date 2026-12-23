@@ -1516,8 +1516,7 @@ class IpxeBootMenu extends BootMenuBase
                 'params',
                 'param mac0 ${net0/mac}',
                 'param arch ${arch}',
-                'param platform ${platform}',
-                'param buildarch ${buildarch}',
+                ...self::_platformParams(),
                 'param product ${product}',
                 'param manufacturer ${manufacturer}',
                 'param ipxever ${version}',
@@ -1525,11 +1524,7 @@ class IpxeBootMenu extends BootMenuBase
             ],
             $params,
             [
-                'param sysuuid ${uuid}',
-                'param sysserial ${serial}',
-                'param mbserial ${board-serial}',
-                'param caseasset ${asset}',
-                ...self::_memserialParams(),
+                ...self::_smbiosParams(),
                 'isset ${netX/mac} && param macboot ${netX/mac} ||',
                 'isset ${net1/mac} && param mac1 ${net1/mac} || goto bootme',
                 'isset ${net2/mac} && param mac2 ${net2/mac} || goto bootme',
@@ -5148,14 +5143,18 @@ class IpxeBootMenu extends BootMenuBase
                     );
                 }
             }
-            // The passwords go in right after `params`, with the rest.
+            // The passwords and the platform and SMBIOS fields go in right
+            // after `params`. The script jumps to :bootme at the first
+            // absent NIC, so a line after its NIC lines is not sent (#3553).
+            $lines = array_values($params);
             $withPass = [];
-            foreach ($params as $line) {
+            foreach ($lines as $i => $line) {
                 $withPass[] = $line;
                 if ('params' === $line) {
                     $withPass = array_merge(
                         $withPass,
-                        self::_passLines($this->_carry)
+                        self::_passLines($this->_carry),
+                        self::_missingParams(array_slice($lines, $i + 1))
                     );
                 }
             }
@@ -5183,13 +5182,12 @@ class IpxeBootMenu extends BootMenuBase
             // sysuuid VALUE. That is why the UUID regex on the write side
             // never matched a menu-item request and only the first request
             // of a boot (default.ipxe) ever recorded anything (#198).
-            $params .= "\n"
-                . 'param sysuuid ${uuid}' . "\n"
-                . 'param sysserial ${serial}' . "\n"
-                . 'param mbserial ${board-serial}' . "\n"
-                . 'param caseasset ${asset}' . "\n"
-                . implode("\n", self::_memserialParams()) . "\n"
-                . ($toMain ? 'goto bootlogin' : 'goto bootme');
+            // A script with no plain `params` line has no place for the
+            // fields above, so its SMBIOS lines stay here at the end.
+            if (!in_array('params', $withPass, true)) {
+                $params .= "\n" . implode("\n", self::_smbiosParams());
+            }
+            $params .= "\n" . ($toMain ? 'goto bootlogin' : 'goto bootme');
             $Send = self::fastmerge($Send, [$params]);
         }
         // Keyed on pxeName, NOT pxeID.
@@ -7440,6 +7438,72 @@ class IpxeBootMenu extends BootMenuBase
             }
         }
         return 'memory serials [' . implode(', ', $list) . ']';
+    }
+    /**
+     * The iPXE param lines that send the firmware platform and the
+     * architecture of the iPXE binary.
+     *
+     * @return string[]
+     */
+    private static function _platformParams()
+    {
+        return [
+            'param platform ${platform}',
+            'param buildarch ${buildarch}',
+        ];
+    }
+    /**
+     * The iPXE param lines that send the SMBIOS identity of the computer.
+     *
+     * @return string[]
+     */
+    private static function _smbiosParams()
+    {
+        return array_merge(
+            [
+                'param sysuuid ${uuid}',
+                'param sysserial ${serial}',
+                'param mbserial ${board-serial}',
+                'param caseasset ${asset}',
+            ],
+            self::_memserialParams()
+        );
+    }
+    /**
+     * The platform and SMBIOS lines that a menu item script does not have.
+     *
+     * iPXE sends a repeated param twice and PHP keeps the last one, so a
+     * field the script sends itself is left to the script.
+     *
+     * @param string[] $lines the script lines after a `params` line
+     *
+     * @return string[]
+     */
+    private static function _missingParams(array $lines)
+    {
+        // The next `params` line starts a new, empty list.
+        $next = array_search('params', $lines, true);
+        if (false !== $next) {
+            $lines = array_slice($lines, 0, $next);
+        }
+        // A line after a jump is not sent by a computer that jumps there. One
+        // that goes on sends both lines, and PHP keeps the script's own.
+        $jump = array_key_first(preg_grep('/^[^#]*\bgoto\b/', $lines));
+        if (null !== $jump) {
+            $lines = array_slice($lines, 0, $jump);
+        }
+        return array_values(
+            array_filter(
+                array_merge(self::_platformParams(), self::_smbiosParams()),
+                function ($param) use ($lines) {
+                    $name = explode(' ', $param)[1];
+                    return !preg_grep(
+                        '/^[^#]*\bparam\s+' . $name . '(\s|$)/',
+                        $lines
+                    );
+                }
+            )
+        );
     }
     /**
      * The iPXE param lines that send the memory-module serials (#2329).

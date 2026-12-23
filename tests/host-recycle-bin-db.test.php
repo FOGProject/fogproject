@@ -159,6 +159,8 @@ $pdo->exec('ALTER TABLE hostFactState ADD CONSTRAINT fk_hostFactState_hfsHostID'
 $pdo->exec("INSERT INTO hostFactState (hfsHostID,hfsKind,hfsHash) VALUES (101,'hardware','synthetic')");
 $pdo->exec("INSERT INTO scheduledTasks (stType,stTaskTypeID,stGroupHostID,stIsGroup)"
     . " VALUES ('C',1,101,'0'),('C',1,101,'1')");
+$pdo->exec("UPDATE hosts SET hostExportOrigin='local' WHERE hostID=101");
+$pdo->exec("UPDATE inventory SET iObservedAt='2020-01-02 03:04:05' WHERE iHostID=101");
 $status('single UI delete', 200, $page('single', '', ['BIN_HOST' => '101']));
 $id = $bin(101);
 $t->check('one archive and no live host', $id > 0 && !$count('SELECT COUNT(*) FROM hosts WHERE hostID=101'));
@@ -200,6 +202,11 @@ $t->check('original host ID, inventory and MAC are restored without credentials 
     && 0 === $count('SELECT COUNT(*) FROM groupMembers WHERE gmHostID=101')
     && 0 === $count("SELECT COUNT(*) FROM scheduledTasks WHERE stGroupHostID=101 AND stIsGroup='0'")
     && $bin(101) === 0);
+
+// #3089: a restore is no create and no report.
+$t->check('the restored host keeps its origin and the time of its last hardware report',
+    'local' === $scalar('SELECT hostExportOrigin FROM hosts WHERE hostID=101')
+    && '2020-01-02 03:04:05' === $scalar('SELECT iObservedAt FROM inventory WHERE iHostID=101'));
 
 $status('model delete', 200, $page('model', '', ['BIN_HOST' => '102']));
 $t->check('model delete moves host to the bin', $bin(102) > 0);

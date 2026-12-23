@@ -39,6 +39,7 @@ use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\PeerExportOrigin;
 
 /**
  * Presents many defaults for the pages and is
@@ -3029,6 +3030,14 @@ abstract class FOGPage extends FOGBase
                         $hwm = $this->hardwareModelActions();
                         $actionbox .= $hwm['button'];
                         $modals .= $hwm['modal'];
+                    }
+                    if (PeerExportOrigin::canConfirm((string)$node)) {
+                        $actionbox .= self::makeButton(
+                            'confirmExportOrigin',
+                            _('These belong to this server'),
+                            'btn btn-secondary float-start ms-2',
+                            'disabled'
+                        );
                     }
                     $actionbox .= '<div class="btn-group float-end">';
                     // Picked up the same way addModal() is, so the toolbar
@@ -6777,11 +6786,12 @@ abstract class FOGPage extends FOGBase
      *
      * @param string $text   The file contents.
      * @param bool   $isJson True for a JSON document, false for a CSV.
+     * @param bool   $remote True when the caller pulled the document from a peer.
      *
      * @return array [int $httpStatus, array $body], the body holding
      *               msg|warning|error and title.
      */
-    public function importText(string $text, bool $isJson): array
+    public function importText(string $text, bool $isJson, bool $remote = false): array
     {
         $fh = self::importStream($text);
         try {
@@ -7324,6 +7334,9 @@ abstract class FOGPage extends FOGBase
                         // owned primary does; addMAC() would move it.
                         $Item->assertMacsFree((array)$macs, 'macs');
                     }
+                    if ($isHost || $isGroup) {
+                        $Item->markImportedOrigin($remote);
+                    }
                     // The site the row names, else the importer's only one.
                     $namedSite = isset($assocConfig['site']) ?
                         self::importRowSite($assocConfig['site'], $rowVals['associations'] ?? '') :
@@ -7495,6 +7508,9 @@ abstract class FOGPage extends FOGBase
                 $numAlreadExist,
                 $numFailed
             ) . "\n";
+            if ($numSuccess > 0 && !$remote && ($isHost || $isGroup)) {
+                $summary .= _("Imported records are not shared until you confirm that they belong to this server.") . "\n";
+            }
             $onlySiteNotes = '' === trim($failLines . $existLines . $uploadErrors);
             $sections = [
                 _('Failed rows') => $failLines,
@@ -7535,6 +7551,37 @@ abstract class FOGPage extends FOGBase
         }
         return [$code, $body];
     }
+    /**
+     * Confirm the selected host or group rows for Remote FOG export.
+     *
+     * @return void
+     */
+    protected function confirmPeerExportOrigin()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $title = _('Export origin');
+        $type = strtolower($this->childClass);
+        $ids = filter_input(INPUT_POST, 'ids', FILTER_DEFAULT, FILTER_REQUIRE_ARRAY);
+        try {
+            $count = PeerExportOrigin::confirm($type, (array)$ids);
+        } catch (\Exception $e) {
+            $status = (int)$e->getCode();
+            $known = in_array($status, [400, 403, 409], true);
+            self::jsonSend(
+                $known ? $status : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+                (string)json_encode([
+                    'error' => $known ? $e->getMessage() : _('Unable to confirm export ownership.'),
+                    'title' => $title,
+                ])
+            );
+        }
+        self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode([
+            'msg' => sprintf(_('Confirmed %d records for export.'), $count),
+            'title' => $title,
+        ]));
+    }
+
     /**
      * Raw attribute text that names the model column an edit input writes.
      *
