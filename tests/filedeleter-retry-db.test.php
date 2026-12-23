@@ -17,7 +17,10 @@
  *  - (g) a row removed or canceled during its own delete does not go back to
  *    the queue;
  *  - (h) a dropped session keeps the row queued;
- *  - (i) the copies that captures kept beside the image go with it (#3494).
+ *  - (i) the copies that captures kept beside the image go with it (#3494);
+ *  - (j) an image folder that holds the folder of another image stays (#3531);
+ *  - (k) so does one that holds a kept copy of an image that still exists, at
+ *    any depth, and one that cannot be read is retried.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -54,8 +57,13 @@ class FdrSsh
         return !in_array($this->host, $this->failConnect, true);
     }
     public $absent = [];
+    /** @var array what a folder holds, by path, null when it cannot be listed */
+    public $folders = [];
     public function sftp_lstat($path)
     {
+        if (array_key_exists($path, $this->folders)) {
+            return ['mode' => 0040775];
+        }
         // A host in $absent no longer holds the file ("Nothing to do").
         return in_array($this->host, array_merge($this->absent, $this->dropped), true) ? false : ['size' => 1];
     }
@@ -66,6 +74,9 @@ class FdrSsh
     public $noList = [];
     public function listDir($path)
     {
+        if (array_key_exists($path, $this->folders)) {
+            return $this->folders[$path];
+        }
         return in_array($this->host, array_merge($this->noList, $this->dropped), true) ? null : $this->names[$this->host] ?? [];
     }
     public function isGone($path)
@@ -282,7 +293,10 @@ $ssh->dropped = ['10.9.0.1'];
 $text = fdrRun($ssh, $log);
 $t->check('(h) a dropped session keeps the row queued', '1' === fdrState($pdo));
 $t->check('(h) the node keeps its hash rows', [1] === fdrNodes($pdo));
-$t->check('(h) the log says it cannot tell, with the path', false !== strpos($text, 'Cannot tell whether the path is gone: /images/img1'));
+$t->check(
+    '(h) the log says it cannot tell, with the path',
+    false !== strpos($text, 'could not check whether another image uses it: The folder /images/img1 cannot be read.')
+);
 $t->check('(h) the log does not say there is nothing to do', false === strpos($text, 'Nothing to do'));
 $ssh->dropped = [];
 
@@ -349,5 +363,40 @@ $t->check(
 );
 $ssh->noList = [];
 $ssh->names = [];
+
+// (j) another image has its folder inside the deleted one (#3531).
+fdrSeed($pdo);
+$pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`) VALUES (10, 'inner', '/Img1//win11/')");
+$pdo->exec('INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (10, 1, 1)');
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(j) the folder of an image that holds another image stays, and the log names that one',
+    [] === $ssh->deleted && false !== strpos($text, 'Not deleting image folder img1 on n1: image inner (id 10) still uses it.')
+);
+
+// (k) a kept copy in the deleted folder. Image 10 is not in that folder now.
+$pdo->exec("UPDATE `images` SET `imagePath` = 'elsewhere' WHERE `imageID` = 10");
+$ssh->names = [];
+$copy = '/images/img1/sub/old.movetmp.img10.gen2';
+$ssh->folders = ['/images/img1' => ['d1p1.img', 'sub'], '/images/img1/sub' => [basename($copy)], $copy => []];
+fdrSeed($pdo);
+$text = fdrRun($ssh, $log);
+$t->check(
+    "(k) a folder with a kept copy of another image stays, and the log says why ($text)",
+    [] === $ssh->deleted
+        && false !== strpos($text, "Not deleting image folder img1 on n1: $copy in it is a kept copy of image inner (id 10).")
+);
+$t->check('(k) and the row is complete', '4' === fdrState($pdo));
+fdrSeed($pdo);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` = 10');
+fdrRun($ssh, $log);
+$t->check('(k) with that image gone, the folder goes', in_array('10.9.0.1 /images/img1', $ssh->deleted, true));
+$ssh->folders['/images/img1/sub'] = null;
+fdrSeed($pdo);
+$text = fdrRun($ssh, $log);
+$t->check(
+    '(k) a folder that cannot be read stays, and is retried',
+    [] === $ssh->deleted && '1' === fdrState($pdo) && false !== strpos($text, 'The folder /images/img1/sub cannot be read.')
+);
 
 $t->finish();

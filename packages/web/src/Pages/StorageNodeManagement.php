@@ -327,8 +327,7 @@ class StorageNodeManagement extends FOGPage
                 . _('On Dashboard')
                 . ')'
             ) => self::makeInput(
-                'jscolor {required:false} {refine: false} '
-                    . 'form-control storagenodecolor-input',
+                'fog-jscolor form-control storagenodecolor-input',
                 'graphcolor',
                 'FFFFFF',
                 'text',
@@ -1344,8 +1343,7 @@ class StorageNodeManagement extends FOGPage
                 . _('On Dashboard')
                 . ')'
             ) => self::makeInput(
-                'jscolor {required:false} {refine: false} '
-                    . 'form-control storagenodecolor-input',
+                'fog-jscolor form-control storagenodecolor-input',
                 'graphcolor',
                 'FFFFFF',
                 'text',

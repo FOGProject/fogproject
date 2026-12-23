@@ -1,9 +1,9 @@
 (function($) {
-    var jscolors = $('.jscolor');
+    var jscolors = $('.fog-jscolor');
     if ($(jscolors).length !== 0) {
         $(jscolors).each((index, element) => {
-            let color = $('#graphcolor').val();
-            new jscolor(element, {'value': color});
+            // The picker reads the field. An empty color stays empty (#3544).
+            new jscolor(element, {'required': false});
         });
     }
 

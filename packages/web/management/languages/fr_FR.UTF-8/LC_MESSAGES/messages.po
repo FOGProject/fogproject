@@ -1179,6 +1179,9 @@ msgstr ""
 msgid "A database read failed"
 msgstr "Échec du chargement de la base de données"
 
+msgid "A database update is pending. Try again when it is done."
+msgstr ""
+
 #, fuzzy
 msgid "A database write failed"
 msgstr "Échec de l'enregistrement de la base de données"
@@ -4400,6 +4403,10 @@ msgstr ""
 
 msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
+
+#, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "L'autorité de certification racine importée a été supprimée."
 
 #, fuzzy
 msgid "Choose a group"

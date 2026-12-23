@@ -246,6 +246,9 @@ function apiRouteChild()
     $uri = (string)($_SERVER['REQUEST_URI'] ?? '/');
     foreach (
         [
+            // The tables of a test are current: no update is pending.
+            'mySchema' => FOG_SCHEMA,
+            '_schemaCurrent' => true,
             '_initialized' => true,
             'requesturi' => $uri,
             'reqmethod' => (string)($_SERVER['REQUEST_METHOD'] ?? 'GET'),
