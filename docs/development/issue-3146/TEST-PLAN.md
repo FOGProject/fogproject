@@ -34,7 +34,7 @@ Extend `ipxe-firmware-menu-entries.test.php`, `bootmenu-firmware-task-reboot.tes
 ### T10 and T11 recovery
 
 - Boot the granted attempt again on the same MAC and on another MAC. Repeat the boot and try both earlier proofs. Check that the current proof can only report versions, even when new temporary updates are off. Try missing evidence, an identical replay, and a conflicting result.
-- Cancel a task after a grant and keep the MAC reserved until readback or its deadline. Exercise the seven-day timeout twice and force the terminal audit write to fail on its first attempt. Verify rollback, retry, an outcome-unknown event, and durable audit after removing the temporary host.
+- After a grant, let a checked-in device stay offline past the ordinary idle cutoff. Also end a granted task after an empty device report and sweep it past the ordinary ended-task cutoff. Both keep the original MAC and task for verification until the seven-day deadline. Test a canceled attempt's PXE continuation and automatic release of an expired active attempt without operator cancellation. Run the sweep twice and force its first terminal audit to fail. Check rollback, retry, a single outcome-unknown event, and durable audit after removal.
 - Boot the FOS verification mode with a firmware-tool double. Confirm one read-only scan and an authenticated report, including refusal of a failed report. Check that it does not fetch metadata or a CAB, install firmware, or use ordinary task checkout.
 
 ## T07 lifecycle coverage
@@ -58,14 +58,25 @@ The following existing Core fixture suites ran on `6f56bc707156b3314ae14141ba908
 
 These are native Core regression results. The FOS SHA identifies the audited source. The hardware evidence below identifies the FOS build actually booted for the earlier run.
 
+## T12 comprehensive regression qualification
+
+| Area | Evidence to collect |
+| --- | --- |
+| R01–R06 and R12 | Run the native maintenance host and boot database suites, iPXE menu and site-scope suites, and host site-scope API fixtures. Include parallel MAC reservations, native registration conflicts, permitted and denied task types, and unchanged registered assignments. |
+| R07–R10, R15 and R16 | Run approval, model policy, holds, cache, pulls, node offers, and the real firmware and cache CGI endpoints. Run the four FOS firmware suites on the companion commit. Exercise an older FOS request without a device identifier, new FOS without the server recovery capability, and repeated readback with a rotated proof. |
+| R11, R13 and R14 | Run lifecycle and retention fixtures and the named migration guard. Verify clean install, upgrade, and the PHP compatibility floor in the PR's CI matrix. Check that the normal audit retention policy applies after the host and task are removed. |
+
+Record the exact Core and FOS commits and list passed and skipped CI jobs separately in Draft PR #3182. Carry the physical cases forward to T13.
+
 ## Hardware qualification after approval
 
 The published #3262 hardware baseline covers native read-only inventory and a registered offline Secure Boot dbx update using a pulled cache. Temporary-host creation, scoped content access, ordinary firmware update and capsule continuation, audit, and cleanup remain part of #3146 qualification. [Published inventory result](https://github.com/FOGProject/fogproject/pull/3262#issuecomment-7963081945) · [Published offline dbx result](https://github.com/FOGProject/fogproject/pull/3262#issuecomment-7974530913)
 
-1. After maintainer acceptance and implementation, coordinate the hardware window in the existing test environment. Verify the approved device, firmware SKU/version pair, boot path, power, disk and ESP state, and recovery method. Use only explicitly designated expendable media. Confirm there are no unrelated jobs or shared-resource conflicts. Obtain explicit operator approval for the specific physical firmware write.
-2. Run read-only registered and unregistered inventory and availability on physical PXE. Correlate menu, login, task and audit records. Check a denied cross-site or disabled action using synthetic identities. Exercise the duplicate-SMBIOS case with controlled credentials and NICs only after checking no existing record can receive a write.
-3. With update enabled under a protected path, exercise an unapproved offer, then one explicitly approved supported release on the designated hardware. Capture compatibility, power, window, concurrency, and content decisions. For a qualified capsule use a known supported ESP/capsule path and verify device versions, secure boot continuity where applicable, task continuity through PXE, exactly one staging, and no deployment task. If the device or release cannot exercise a capsule, record capsule hardware qualification as pending.
-4. Use synthetic fault injection or a dry run for interruption and reboot-loss cases. Do not cut power during an actual flash. Check abandoned read-only cleanup, staged recovery/verification under the approved plan, durable outcome after removal, and an unchanged registered-host smoke test. Verify isolation between authorized and denied paths through the real serving endpoints.
-5. For each run log the actual Core SHA, schema state, FOS source SHA/build ID and boot artifact checksums, site role, authorized operation, case ID, outcome, timestamps, and evidence location. Keep identifiable measurements and logs private. Publish only verified, reduced results. A case may be passed, failed, blocked, or not run. Record the reason and any limits in model or architecture coverage. Keep the PR in Draft until all applicable regression and hardware cases are complete.
+1. Use the existing FOG-LAB PXE path. Stage the tested Core revision, apply its named migrations, and build or select the FOS kernel and init matching the tested companion revision. Record the artifact checksums and verify the lab's protected iPXE handoff before enabling any temporary operation. Record the original service settings and boot artifacts for restoration.
+2. Verify the designated device and firmware SKU and versions, stable power, disk and ESP state, and the recovery method. Confirm the scheduled hardware window and that no unrelated jobs use the device. Run the firmware write using the native local release approval for the exact package.
+3. Run read-only registered and unregistered inventory and availability on physical PXE. Correlate menu, login, task and audit records. Check a denied cross-site or disabled action using synthetic identities. Exercise duplicate SMBIOS with controlled credentials and NICs on the read-only paths.
+4. With update enabled on the protected path, exercise an unapproved offer, then the approved supported release on the designated device. Capture compatibility, power, window, concurrency, and content decisions. For a supported capsule, verify pre- and post-reboot versions, Secure Boot continuity where applicable, the same temporary host and task on the next PXE boot, and exactly one staging. Record the absence of a second write and of any deployment task. A device or release without a supported capsule leaves that hardware case pending.
+5. Use synthetic faults or a dry run for interruption and reboot-loss cases. Check abandoned read-only cleanup, durable outcomes after removal, and a registered-host smoke test. Restore the original boot artifacts and settings after the run. Keep retained audit evidence.
+6. For each run log the actual Core SHA, schema state, FOS source SHA and build ID, boot artifact checksums, site role, authorized operation, case ID, outcome, timestamps, and evidence location. Publish reduced results without lab identifiers. Use passed, failed, blocked, or not run, and include the reason and any limits in model or architecture coverage.
 
 Feature qualification is planned after maintainer approval. [Architecture](ARCHITECTURE.md) · [Implementation plan](IMPLEMENTATION-PLAN.md)

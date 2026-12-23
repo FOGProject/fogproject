@@ -812,9 +812,9 @@ $t->check('readback completes once and rejects contradictory evidence' . $show($
     && 1 === $count('auditLog', "alType = 'firmware.maintenance.verified'"));
 $setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
 
-// A canceled task with a granted write must still reserve its MAC until
-// it can be verified or the seven day deadline has passed.
-$secondTask = $pdo->query("SELECT taskID, taskHostID FROM tasks WHERE taskMAC = '$secondMac'")->fetch(\PDO::FETCH_ASSOC);
+// A powered-off device and an ended task with no devices in its last
+// report must both keep the original grant until readback or its deadline.
+$secondTask = $pdo->query("SELECT taskID, taskHostID, taskStateID FROM tasks WHERE taskMAC = '$secondMac'")->fetch(\PDO::FETCH_ASSOC);
 $send('service/firmware.php', $second + [
     'firmware' => base64_encode((string)$report), 'maintenance_status' => 'metadata-verified'
 ], $tls);
@@ -822,7 +822,30 @@ $r = $cache($second + $file + ['action' => 'grant', 'device' => str_repeat('a', 
 $t->check('the interrupted fixture owns a genuine grant' . $show($r), $r['status'] === 204);
 $recoveryID = (int)($secondTask['taskID'] ?? 0);
 $recoveryHost = (int)($secondTask['taskHostID'] ?? 0);
-$pdo->exec("UPDATE tasks SET taskStateID = 5, taskStateChangedTime = '2000-01-01' WHERE taskID = $recoveryID");
+$activeState = (int)($secondTask['taskStateID'] ?? 0);
+$t->check('the grant starts its seven-day recovery deadline',
+    1 === $count('tasks', "taskID = $recoveryID AND taskMaintenanceDeadline IS NOT NULL"
+        . ' AND TIMESTAMPDIFF(HOUR, taskCheckIn, taskMaintenanceDeadline) BETWEEN 167 AND 169'));
+$pdo->exec("UPDATE tasks SET taskCheckIn = '2000-01-01' WHERE taskID = $recoveryID");
+$send('maintenance-reap', []);
+$t->check('a powered-off device keeps its active task and MAC past the idle cutoff',
+    1 === $count('hostMAC', "hmMAC = '$secondMac'") && 1 === $count('tasks', "taskID = $recoveryID"
+        . " AND taskStateID = $activeState AND taskMaintenanceResult IS NULL"));
+$empty = $send('service/firmware.php', $second + [
+    'firmware' => base64_encode('{"Devices":[]}'), 'maintenance_status' => 'metadata-verified'
+], $tls);
+$t->check('the ended fixture has an accepted but empty last device report',
+    $empty['status'] === 200 && 0 === $count('hostFirmware', "hfHostID = $recoveryHost"));
+$pdo->exec("UPDATE tasks SET taskStateID = 5, taskStateChangedTime = taskMaintenanceDeadline - INTERVAL 7 DAY"
+    . " WHERE taskID = $recoveryID");
+$send('maintenance-reap', []);
+$t->check('an empty last device report does not release a just-ended granted task',
+    1 === $count('hostMAC', "hmMAC = '$secondMac'") && 1 === $count('tasks', "taskID = $recoveryID"));
+$pdo->exec("UPDATE tasks SET taskStateChangedTime = '2000-01-01' WHERE taskID = $recoveryID");
+$send('maintenance-reap', []);
+$t->check('an ended task with no devices keeps its original grant past the ordinary cutoff',
+    1 === $count('hostMAC', "hmMAC = '$secondMac'") && 1 === $count('tasks', "taskID = $recoveryID"
+        . ' AND taskMaintenanceGrants IS NOT NULL AND taskMaintenanceResult IS NULL'));
 $r = $bootReadback($secondMac);
 $t->check('a canceled, unresolved write can still boot for verification' . $show($r),
     false !== strpos($r['body'], 'mode=fwmaintenanceverify'));
@@ -841,9 +864,10 @@ $t->check('a failed terminal audit keeps the reservation for scheduler retry',
     false !== strpos($r['body'], 'sweep deferred') && 1 === $count('hosts', "hostID = $recoveryHost")
     && 1 === $count('hostMAC', "hmMAC = '$secondMac'"));
 $pdo->exec('DROP TRIGGER noRecoveryAudit');
+$pdo->exec("UPDATE tasks SET taskStateID = $activeState WHERE taskID = $recoveryID");
 $send('maintenance-reap', []);
 $send('maintenance-reap', []);
-$t->check('after seven days the scheduler records unknown once and releases the MAC',
+$t->check('after seven days the scheduler records unknown once and releases the MAC without operator cancellation',
     0 === $count('hosts', "hostID = $recoveryHost") && 0 === $count('hostMAC', "hmMAC = '$secondMac'")
     && 1 === $count('auditLog', "alType = 'firmware.maintenance.outcome-unknown'"));
 
