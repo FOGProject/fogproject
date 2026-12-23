@@ -233,10 +233,11 @@ foreach (['FOG_STORAGENODE_MYSQLPASS', 'FOG_NODE_API_KEY', 'FOG_AGENT_CONTENT_SE
 }
 // A condition of the caller can run on a row before the WHERE of the view
 // drops it. So a hidden row holds NULL in every column. First, a condition
-// that collects each value it is given.
+// that collects each value it is given. IFNULL keeps the list when it meets a
+// NULL.
 $collect = static function (string $column) use ($node): string {
     $node->exec("SET @seen = ''");
-    $node->query("SELECT COUNT(*) FROM `globalSettings` WHERE (@seen := CONCAT(@seen, ',', `$column`)) = 'zz'")->fetchAll();
+    $node->query("SELECT COUNT(*) FROM `globalSettings` WHERE (@seen := CONCAT(@seen, ',', IFNULL(`$column`, ''))) IS NULL")->fetchAll();
     return ',' . $node->query('SELECT @seen')->fetchAll(\PDO::FETCH_COLUMN)[0] . ',';
 };
 // Then a question: the subquery gives error 1242 only when the condition
@@ -252,6 +253,7 @@ $holds = static function (string $condition) use ($node): bool {
         return true;
     }
 };
+$t->check('the condition collects a listed setting', false !== strpos($collect('settingValue'), ',10.0.0.9,'));
 $t->check('the question finds a listed setting', $holds("`settingValue` = '10.0.0.9'"));
 $hidden = array_filter(
     $pdo->query('SELECT * FROM `globalSettings`')->fetchAll(\PDO::FETCH_ASSOC),
@@ -292,7 +294,7 @@ $add = $pdo->prepare(
     . " VALUES (?, 'about ü', ?, 'added-by-test')"
 );
 foreach (NodeReadSchema::SETTINGS as $n => $k) {
-    // One value is longer than a text column holds, one is empty.
+    // One value is longer than a text column holds, some are empty.
     $add->execute([$k, 0 === $n % 7 ? '' : (1 === $n ? str_repeat('ü', 70000) : "line $n\nü 'q' \"q\"")]);
 }
 $listed = array_values(array_filter(
