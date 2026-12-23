@@ -14,7 +14,6 @@
 namespace FOG\Items;
 
 use FOG\Boot\UbootTftpSync;
-use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
@@ -351,7 +350,7 @@ class Task extends TaskType
      * updates checkin time with when it expired.
      *
      * @throws Exception
-     * @return bool
+     * @return bool False too when the task has ended (#3436).
      */
     public function expireTaskCheckin()
     {
@@ -362,14 +361,18 @@ class Task extends TaskType
             return false;
         }
         $curtime = self::niceDate();
-        $this->set('stateID', self::getQueuedState())
-             ->set('checkInTime', $curtime->format('Y-m-d H:i:s'))
-             // GH-1245: requeuing clears the scheduled start; NULL says so.
-             ->set('scheduledStartTime', null);
-        if (!$this->save()) {
+        $saved = $this->saveLive(
+            [
+                'stateID' => self::getQueuedState(),
+                'checkInTime' => $curtime->format('Y-m-d H:i:s'),
+                // GH-1245: requeuing clears the scheduled start; NULL says so.
+                'scheduledStartTime' => null
+            ]
+        );
+        if (null === $saved) {
             throw new \Exception(_('Failed to update task'));
         }
-        return true;
+        return $saved;
     }
     /**
      * Returns the in front of number.
@@ -510,6 +513,9 @@ class Task extends TaskType
      * The transaction can run more than once (PDODB::retryTransaction()), so
      * $also may only write to the database.
      *
+     * Inside a transaction the caller opened, nothing is rolled back here: a
+     * caller that gets null must roll back.
+     *
      * @param int           $stateID The end state.
      * @param string        $wire    The Outbox wire name of that move.
      * @param array         $fields  Other fields to save with the state.
@@ -522,7 +528,60 @@ class Task extends TaskType
      */
     public function endOnce($stateID, $wire, array $fields = [], ?callable $also = null)
     {
-        $end = function () use ($stateID, $wire, $fields, $also) {
+        return $this->_whileLive(
+            ['stateID' => $stateID] + $fields,
+            function () use ($wire, $also) {
+                return Outbox::announce(
+                    $this,
+                    $wire,
+                    function () use ($also) {
+                        if (!$this->save()) {
+                            return false;
+                        }
+                        if (null !== $also) {
+                            $also();
+                        }
+                        return true;
+                    }
+                );
+            },
+            $wire
+        );
+    }
+    /**
+     * Saves fields of this task, unless it has ended (#3436).
+     *
+     * For a write that moves the task between live states, such as a
+     * check-in: it must not bring a canceled task back. The lock, the second
+     * load and the caller's transaction are as in endOnce().
+     *
+     * @param array $fields The fields to save, the state among them.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return bool|null True when the task was saved, false when it had
+     *                   already ended, null when the write failed.
+     */
+    public function saveLive(array $fields)
+    {
+        return $this->_whileLive($fields, [$this, 'save'], 'a check-in or a requeue');
+    }
+    /**
+     * Sets fields and runs $save while this task is locked and live, for
+     * endOnce() and saveLive().
+     *
+     * @param array    $fields The fields to set before $save runs.
+     * @param callable $save   Does the save; returns true when it worked.
+     * @param string   $what   What the save is for, for the log.
+     *
+     * @throws \PDOException when a transaction the caller opened was lost
+     *
+     * @return bool|null True when $save worked, false when the task had
+     *                   already ended, null when the write failed.
+     */
+    private function _whileLive(array $fields, callable $save, $what)
+    {
+        $run = function () use ($fields, $save) {
             $live = (new TaskManager())->lockLive($this->get('id'));
             // save() compares with what this object last wrote. After a
             // rollback that is not the row, so every run loads it again.
@@ -533,41 +592,18 @@ class Task extends TaskType
             foreach ($fields as $key => $value) {
                 $this->set($key, $value);
             }
-            $this->set('stateID', $stateID);
-            $saved = Outbox::transition(
-                $this,
-                $wire,
-                function () use ($also) {
-                    if (!$this->save()) {
-                        return false;
-                    }
-                    if (null !== $also) {
-                        $also();
-                    }
-                    return true;
-                }
-            );
-            if (!$saved) {
+            if (!$save()) {
                 // Thrown, so that nothing of this run is committed.
                 throw new \PDOException('the save was refused');
             }
             return true;
         };
         try {
-            return self::$DB->retryTransaction($end);
+            return self::$DB->retryTransaction($run);
         } catch (\PDOException $e) {
-            // Inside a caller's transaction the caller's work is gone too,
-            // so the error is the caller's (#3437).
-            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
-                throw $e;
-            }
-            self::logFault(
-                sprintf(
-                    'Task %d was not ended for %s: %s',
-                    (int)$this->get('id'),
-                    $wire,
-                    $e->getMessage()
-                )
+            Outbox::notSaved(
+                $e,
+                sprintf('Task %d was not saved for %s', (int)$this->get('id'), $what)
             );
             return null;
         }
@@ -703,7 +739,9 @@ class Task extends TaskType
     /**
      * Updates the task checkin time, state, and scheduled start time as needed
      *
-     * @return void
+     * A poll that changes nothing reads and locks nothing.
+     *
+     * @return bool False when the task had already ended (#3436).
      * @throws Exception
      */
     public function taskCheckIn()
@@ -717,23 +755,23 @@ class Task extends TaskType
         $almost = $this->isAlmostExpired($checkInTime); // expiring in 30 seconds or less
         $expire = $this->isExpired($checkInTime); // checkin time expired
 
-        $store_update = false;
+        $fields = [];
         $checkInState = self::getCheckedInState();
 
         if ($curState != $checkInState || $expire) {
-            $this
-                ->set('stateID', $checkInState)
-                ->set('checkInTime', $curTime->format('Y-m-d H:i:s'))
-                ->set('scheduledStartTime', $curTime->format('Y-m-d H:i:s'));
-            $store_update = true;
+            $fields = [
+                'stateID' => $checkInState,
+                'checkInTime' => $curTime->format('Y-m-d H:i:s'),
+                'scheduledStartTime' => $curTime->format('Y-m-d H:i:s')
+            ];
         } elseif ($almost && in_array($curState, self::getQueuedStates())) {
-            $this
-                ->set('checkInTime', $curTime->format('Y-m-d H:i:s'));
-            $store_update = true;
+            $fields = ['checkInTime' => $curTime->format('Y-m-d H:i:s')];
         }
-        if ($store_update && !$this->save()) {
+        $saved = $fields ? $this->saveLive($fields) : true;
+        if (null === $saved) {
             throw new \Exception(_('Failed to update task'));
         }
+        return $saved;
     }
     /**
      * Returns true when the task has no host row (taskHostID NULL).

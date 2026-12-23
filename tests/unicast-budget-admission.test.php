@@ -150,6 +150,7 @@ namespace {
         public function taskCheckIn()
         {
             $this->fields['stateID'] = 2;
+            return true;
         }
         public function isCapture($nums = false)
         {
@@ -175,6 +176,12 @@ namespace {
         {
             $this->saved = true;
             return true;
+        }
+        // No row to lock (#3436).
+        public function saveLive(array $fields)
+        {
+            $this->fields = $fields + $this->fields;
+            return $this->save();
         }
         public function getImage()
         {

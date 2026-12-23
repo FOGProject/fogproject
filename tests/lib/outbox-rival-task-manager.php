@@ -18,6 +18,19 @@ class TaskManager extends \FOG\Managers\TaskManager
     /** @var int how many times the UPDATE was tried */
     public $tries = 0;
 
+    /** @var callable|null what the second process does before the locked read, once */
+    public $beforeLock;
+
+    public function lockLive($taskIDs)
+    {
+        $rival = $this->beforeLock;
+        $this->beforeLock = null;
+        if (null !== $rival) {
+            $rival();
+        }
+        return parent::lockLive($taskIDs);
+    }
+
     public function update($findWhere = [], $whereOperator = 'AND', $insertData = [])
     {
         $this->tries++;

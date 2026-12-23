@@ -10,7 +10,9 @@
  *
  *   - the later request changes no row, sends no event and writes no log row;
  *   - a late cancel is a success, and its task holds the stored state;
- *   - a late checkout answers '##', the answer FOS had before;
+ *   - a late checkout answers '##', the answer FOS had before. After a cancel
+ *     it still clears the client keys of the host: the disk is written;
+ *   - a late check-in does not bring the task back, and FOS does not get '##@GO';
  *   - a deadlock (1213) or a changed row (1020) runs the transaction again,
  *     and what comes after the commit still runs once;
  *   - a request that failed leaves the task active, and the next one ends it.
@@ -35,11 +37,15 @@ require __DIR__ . '/lib/no-rand-wait.php';
 
 use FOG\Base\EventManager;
 use FOG\Items\Host;
+use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Managers\TaskManager;
 use FOG\TaskHandling\TaskError;
 
 FogTestHarness::boot('task-ends-once');
 FogTestHarness::fakeDb();
+require __DIR__ . '/lib/outbox-rival-task-manager.php';
+require __DIR__ . '/lib/rival-task.php';
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_WARNING);
 
 /**
@@ -132,6 +138,10 @@ $seed = static function () use ($other, $events) {
     $id++;
     $other->exec("INSERT INTO hosts (hostID, hostName, hostSecToken) VALUES ($id, 'once$id', 'secret')");
     $other->exec(
+        "INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES ($id, '"
+        . sprintf('02:00:00:00:%02x:%02x', $id >> 8, $id & 255) . "', '1')"
+    );
+    $other->exec(
         'INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskPCT)'
         . " VALUES ($id, 'once $id', $id, 3, 8, 40)"
     );
@@ -146,14 +156,18 @@ $seed = static function () use ($other, $events) {
     return $id;
 };
 
-// Every row of one task, as text, for "changes nothing".
-$rows = static function ($id) use ($other) {
+// Every row of one task, as text, for "changes nothing". Without the host row
+// when $host is false.
+$rows = static function ($id, $host = true) use ($other) {
     $all = [];
     foreach ([
         'tasks WHERE taskID', 'webhookEvents WHERE wevTaskID', 'taskLog WHERE taskID',
         'hosts WHERE hostID', 'multicastSessions WHERE msID', 'multicastSessionsAssoc WHERE msID',
         'snapinJobs WHERE sjID', 'snapinTasks WHERE stJobID'
     ] as $from) {
+        if (!$host && 'hosts WHERE hostID' === $from) {
+            continue;
+        }
         $all[$from] = $other->query("SELECT * FROM $from = $id")->fetchAll(\PDO::FETCH_ASSOC);
     }
     return json_encode($all);
@@ -176,24 +190,55 @@ $session = static function ($id) use ($other) {
 };
 
 /**
- * What Post_Stage3.php runs for one loaded task.
+ * The TaskQueue of one loaded task, without its constructor.
  *
- * @param Task $Task the task
+ * @param Task $Task    the task
+ * @param bool $imaging whether it is an imaging task
  *
- * @return string the answer to FOS
+ * @return \FOG\TaskHandling\TaskQueue
  */
-$checkout = static function (Task $Task) {
+$queueFor = static function (Task $Task, $imaging) {
     FogTestHarness::setStatic('FOGBase', 'Host', new Host((int)$Task->get('hostID')));
     $queue = (new \ReflectionClass('FOG\TaskHandling\TaskQueue'))->newInstanceWithoutConstructor();
-    foreach (['Task' => $Task, 'imagingTask' => true, 'Image' => $Task->getImage()] as $name => $value) {
+    foreach ([
+        'Task' => $Task,
+        'imagingTask' => $imaging,
+        'Image' => $Task->getImage(),
+        'StorageNode' => (new StorageNode())->set('id', 9)
+    ] as $name => $value) {
         $p = new \ReflectionProperty('FOG\TaskHandling\TaskingElement', $name);
         if (PHP_VERSION_ID < 80100) {
             $p->setAccessible(true);
         }
         $p->setValue($queue, $value);
     }
+    return $queue;
+};
+/**
+ * What Post_Stage3.php runs for one loaded task.
+ *
+ * @param Task $Task the task
+ *
+ * @return string the answer to FOS
+ */
+$checkout = static function (Task $Task) use ($queueFor) {
+    $queue = $queueFor($Task, true);
     ob_start();
     $queue->checkout();
+    return (string)ob_get_clean();
+};
+/**
+ * What Pre_Stage1.php and mc_checkin.php run for one loaded task.
+ *
+ * @param Task $Task    the task
+ * @param bool $imaging whether it is an imaging task
+ *
+ * @return string the answer to FOS
+ */
+$checkin = static function (Task $Task, $imaging = false) use ($queueFor) {
+    $queue = $queueFor($Task, $imaging);
+    ob_start();
+    $queue->checkIn();
     return (string)ob_get_clean();
 };
 
@@ -235,13 +280,22 @@ $first = [
     'an error report' => static function (Task $Task) use ($markFailed) {
         $markFailed->invoke(null, $Task);
         return true;
+    },
+    'a bulk cancel' => static function (Task $Task) {
+        return (new TaskManager())->cancel([$Task->get('id')]);
     }
 ];
 $result = [
     'a checkout' => [4, ['task.completed'], [4]],
     'a cancel' => [5, ['task.canceled'], [5]],
-    'an error report' => [6, ['task.failed'], [6]]
+    'an error report' => [6, ['task.failed'], [6]],
+    'a bulk cancel' => [5, ['task.canceled'], [5]]
 ];
+// A checkout after a cancel writes the host row, and only that (#3436).
+$keysOf = static function ($id) use ($other) {
+    return $other->query("SELECT hostSecToken, hostPubKey FROM hosts WHERE hostID = $id")
+        ->fetch(\PDO::FETCH_NUM);
+};
 foreach ($first as $one => $end) {
     foreach ($first as $two => $endLate) {
         $id = $seed();
@@ -249,13 +303,25 @@ foreach ($first as $one => $end) {
         $late = new Task($id);
         $late->getHost()->get('snapinjob');
         $t->check("$one ends the task", $end($early) && $result[$one] === $ended($id));
-        $before = $rows($id);
+        $clears = 'a checkout' === $two && 5 === $result[$one][0];
+        $before = $rows($id, !$clears);
         $events->take();
         $t->check("$two after $one is a success", $endLate($late));
         $got = $ended($id);
-        $t->check("$two after $one changes no row" . $say($got), $before === $rows($id));
+        $t->check(
+            "$two after $one changes no row" . ($clears ? ' but the host' : '') . $say($got),
+            $before === $rows($id, !$clears)
+        );
+        if ($clears) {
+            $got = $keysOf($id);
+            $t->check("$two after $one clears the client keys" . $say($got), ['', ''] === $got);
+        }
         $heard = $events->take();
         $t->check("$two after $one announces nothing" . $say($heard), [] === $heard);
+        if ('a bulk cancel' === $two) {
+            // It works on the ids, not on this object.
+            continue;
+        }
         $t->check(
             "$two after $one: the late task holds the stored state",
             $result[$one][0] === (int)$late->get('stateID')
@@ -274,7 +340,11 @@ $t->check('and changes nothing', $before === $rows($id) && [] === $events->take(
 
 $once = [
     'a cancel' => ['TASK_CANCELED', [2, 1]],
-    'a checkout' => ['HOST_IMAGE_COMPLETE', [1, 2]]
+    'a checkout' => ['HOST_IMAGE_COMPLETE', [1, 2]],
+    // These two announce nothing here, and _markFailed() leaves the session
+    // to its caller.
+    'a bulk cancel' => ['', [2, 1]],
+    'an error report' => ['', [2, 2]]
 ];
 foreach ($once as $one => list($name, $left)) {
     foreach ([1213, 1020] as $errno) {
@@ -291,7 +361,10 @@ foreach ($once as $one => list($name, $left)) {
             $got = $ended($id);
             $t->check("$case ends the task once" . $say($got), $result[$one] === $got);
             $heard = array_count_values($events->take());
-            $t->check("$case announces it once" . $say($heard), 1 === ($heard[$name] ?? 0));
+            $t->check(
+                "$case announces it once" . $say($heard),
+                '' === $name ? [] === $heard : 1 === ($heard[$name] ?? 0)
+            );
             $got = $session($id);
             $t->check("$case leaves the session once" . $say($got), $left === $got);
         }
@@ -374,5 +447,201 @@ $lose('UPDATE', 'hosts', 1644, 0);
 $t->check('a checkout whose host update is refused says so' . $say($answer), 'Failed to update host' === $answer);
 $t->check('and the task is still active, with no event', $before === $rows($id));
 $t->check('and the next checkout ends it', '##' === $checkout($Task) && [4, ['task.completed'], [4]] === $ended($id));
+
+// A refused save is one line in the fault log, not two.
+$id = $seed();
+$Task = new Task($id);
+$log = tempnam(sys_get_temp_dir(), 'ends');
+$was = ini_set('error_log', $log);
+$Task->endOnce(4, 'task.completed', [], static function () {
+    throw new \PDOException('refused by the test');
+});
+ini_set('error_log', (string)$was);
+$lines = preg_grep('/was not (saved|ended) for/', file($log));
+unlink($log);
+$t->check('a refused save is logged once' . $say(array_values($lines)), 1 === count($lines));
+
+// ------------------------------------------ a bulk cancel and a second process
+
+// The checkout ends the task after the bulk cancel starts and before it reads
+// the task under the lock.
+$id = $seed();
+$live = $seed();
+$Task = new Task($id);
+$rival = new \OutboxRival\TaskManager();
+$before = '';
+$rival->beforeLock = static function () use ($other, $id, $rows, &$before) {
+    $other->exec("UPDATE tasks SET taskStateID = 4 WHERE taskID = $id");
+    $before = $rows($id);
+};
+$t->check('a bulk cancel that loses to a checkout is a success', $rival->cancel([$id, $live]));
+$t->check(
+    'and leaves the token, the snapin job and the session of that task alone' . $say($ended($id)),
+    '' !== $before && $before === $rows($id)
+);
+$t->check('and cancels the other task' . $say($ended($live)), [5, ['task.canceled'], [5]] === $ended($live));
+$left = array_map('intval', $other->query(
+    "SELECT (SELECT sjStateID FROM snapinJobs WHERE sjID = $live), (SELECT stState FROM snapinTasks WHERE stJobID = $live),"
+    . " (SELECT COUNT(*) FROM multicastSessionsAssoc WHERE msID = $live), (SELECT hostInfoKey <> '' FROM hosts WHERE hostID = $live)"
+)->fetch(\PDO::FETCH_NUM));
+$t->check(
+    'with its snapin job, its place in the session and its host token' . $say($left),
+    [5, 5, 0, 1] === $left && [2, 1] === $session($live)
+);
+
+// A cancel that ended the task and not its session (#3409): the next one does
+// the session, and nothing of the host.
+$id = $seed();
+$other->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $id");
+$t->check('a bulk cancel of a canceled task is a success', (new TaskManager())->cancel([$id]));
+$left = array_map('intval', $other->query(
+    "SELECT (SELECT COUNT(*) FROM multicastSessionsAssoc WHERE msID = $id), (SELECT sjStateID FROM snapinJobs WHERE sjID = $id),"
+    . " (SELECT hostInfoKey <> '' FROM hosts WHERE hostID = $id)"
+)->fetch(\PDO::FETCH_NUM));
+$t->check(
+    'it takes the task out of its session, and leaves the snapin job and the host' . $say($left),
+    [0, 1, 0] === $left && [2, 1] === $session($id)
+);
+
+// The reaper: a task canceled after its SELECT stays canceled.
+$id = $seed();
+$live = $seed();
+$other->exec("UPDATE tasks SET taskTypeID = 999 WHERE taskID IN ($id, $live)");
+$rival = new \OutboxRival\TaskManager();
+$rival->beforeLock = static function () use ($other, $id) {
+    $other->exec("UPDATE tasks SET taskStateID = 5 WHERE taskID = $id");
+};
+$reaped = $rival->reapUnrunnable();
+// The other seeds have no image row either, so only these two are read.
+$t->check(
+    'the reaper leaves a task that was canceled in the meantime' . $say($ended($id)),
+    [5, [], []] === $ended($id) && !isset($reaped[$id])
+);
+$got = $ended($live);
+sort($got[2]);
+$t->check(
+    'and ends the live one once, with a state row and a reason' . $say($got),
+    [6, ['task.failed'], [6, 6]] === $got && isset($reaped[$live])
+);
+
+// ---------------------------------------------------------------- the check-in
+
+$gone = static function ($answer) {
+    return 0 === strpos($answer,'No Active Task found for Host: ');
+};
+$queued = static function ($type = 18) use ($seed, $other) {
+    $id = $seed();
+    $other->exec("UPDATE tasks SET taskStateID = 1, taskTypeID = $type WHERE taskID = $id");
+    return $id;
+};
+
+$id = $queued();
+$answer = $checkin(new Task($id));
+$t->check('a check-in starts the task' . $say($answer), '##@GO' === $answer && [3, [], [3]] === $ended($id));
+$heard = $events->take();
+$t->check('and announces it' . $say($heard), ['HOST_CHECKIN'] === $heard);
+
+// The cancel lands before the first write of the check-in, then between the
+// first and the last. Before the first, a multicast host does not join its
+// session either.
+foreach ([[1, 'the first', 18], [2, 'the last', 18], [1, 'the first multicast', 8]] as list($nth, $write, $type)) {
+    $id = $queued($type);
+    $Task = new \OutboxRival\Task($id);
+    $before = '';
+    $writes = 0;
+    $Task->beforeLive = static function () use ($nth, $id, $rows, $events, &$before, &$writes) {
+        if (++$writes === $nth) {
+            (new Task($id))->cancel();
+            $before = $rows($id);
+            $events->take();
+        }
+    };
+    $answer = $checkin($Task, 8 === $type);
+    $t->check("a check-in canceled before $write write says so" . $say($answer), $gone($answer));
+    $t->check(
+        'the task stays canceled, and no row changes' . $say($ended($id)),
+        [5, ['task.canceled'], [5]] === $ended($id) && $before === $rows($id)
+    );
+    $heard = $events->take();
+    $t->check('and no check-in is announced' . $say($heard), [] === $heard);
+}
+
+// The host row is not there for a hostless task: the MAC of the task names it.
+$other->exec(
+    'INSERT INTO tasks (taskID, taskName, taskStateID, taskTypeID, taskTokenHash, taskMAC)'
+    . " VALUES (900, 'hostless', 1, 18, '" . str_repeat('a', 64) . "', 'aa:bb:cc:dd:ee:ff')"
+);
+$Task = new Task(900);
+$other->exec('UPDATE tasks SET taskStateID = 5 WHERE taskID = 900');
+$answer = $checkin($Task);
+$t->check(
+    'a canceled hostless task is named by its MAC' . $say($answer),
+    $gone($answer) && false !== strpos($answer, 'aa:bb:cc:dd:ee:ff')
+);
+
+// The node picked during the check-in is saved with the start.
+$id = $queued(8);
+$answer = $checkin(new Task($id), true);
+$node = (int)$other->query("SELECT taskNFSMemberID FROM tasks WHERE taskID = $id")->fetchColumn();
+$t->check(
+    'an imaging check-in saves its storage node' . $say([$answer, $node]),
+    '##@GO' === $answer && 9 === $node && [3, [], [3]] === $ended($id)
+);
+$events->take();
+
+foreach ([1213, 1020] as $errno) {
+    $id = $queued();
+    $Task = new Task($id);
+    $lose('UPDATE', 'tasks', $errno, 1);
+    $answer = $checkin($Task);
+    $tries = $runs();
+    $lose('UPDATE', 'tasks', $errno, 0);
+    $t->check(
+        "a check-in that loses with $errno is run again" . $say([$answer, $tries]),
+        '##@GO' === $answer && 3 === $tries && [3, [], [3]] === $ended($id)
+    );
+}
+$id = $queued();
+$Task = new Task($id);
+$before = $rows($id);
+$lose('UPDATE', 'tasks', 1644, 99);
+$answer = $checkin($Task);
+$lose('UPDATE', 'tasks', 1644, 0);
+$t->check(
+    'a check-in that is refused says so, and changes nothing' . $say($answer),
+    'Failed to update task' === $answer && $before === $rows($id)
+);
+
+// A host that waits in line polls this every few seconds.
+$id = $queued();
+(new Task($id))->taskCheckIn();
+$Task = new \OutboxRival\Task($id);
+$writes = 0;
+$Task->beforeLive = static function () use (&$writes) {
+    $writes++;
+};
+$t->check('a poll that changes nothing takes no lock', true === $Task->taskCheckIn() && 0 === $writes);
+
+// The scheduler puts a task whose check-in expired back in the queue.
+$expired = static function () use ($queued, $other) {
+    $id = $queued();
+    $other->exec(
+        "UPDATE tasks SET taskStateID = 2, taskCheckIn = '2020-01-01 00:00:00',"
+        . " taskScheduledStartTime = '2020-01-01 00:00:00' WHERE taskID = $id"
+    );
+    return $id;
+};
+$id = $expired();
+$t->check('an expired check-in goes back in the queue', true === (new Task($id))->expireTaskCheckin());
+$got = $other->query("SELECT taskStateID, taskScheduledStartTime FROM tasks WHERE taskID = $id")->fetch(\PDO::FETCH_NUM);
+$t->check('with no start time' . $say($got), 1 === (int)$got[0] && null === $got[1]);
+$id = $expired();
+$Task = new Task($id);
+(new Task($id))->cancel();
+$before = $rows($id);
+$t->check(
+    'an expired check-in of a canceled task stays canceled',
+    false === $Task->expireTaskCheckin() && $before === $rows($id)
+);
 
 $t->finish();

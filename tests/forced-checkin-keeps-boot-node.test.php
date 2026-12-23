@@ -134,6 +134,7 @@ namespace {
         }
         public function taskCheckIn()
         {
+            return true;
         }
         public function isCapture($nums = false)
         {
@@ -156,6 +157,12 @@ namespace {
         {
             $this->saved = true;
             return true;
+        }
+        // No row to lock (#3436).
+        public function saveLive(array $fields)
+        {
+            $this->fields = $fields + $this->fields;
+            return $this->save();
         }
         // The queue position an unforced task reports while it waits.
         public function getInFrontOfHostCount()

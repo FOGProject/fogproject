@@ -316,6 +316,19 @@ class Task
     }
 
     /**
+     * Persists the row while the task is active; there is no row to lock.
+     *
+     * @param array $fields The fields.
+     *
+     * @return bool
+     */
+    public function saveLive(array $fields)
+    {
+        $this->data = $fields + $this->data;
+        return $this->save();
+    }
+
+    /**
      * Persists the row.
      *
      * @return bool

@@ -138,6 +138,15 @@ class SessionTables
                 explode(',', $m[1])
             );
         }
+        // TaskManager::cancel(): and every one of them is canceled then.
+        if (preg_match('/^SELECT `taskID` FROM `tasks` WHERE `taskID` IN \(([0-9,]+)\) AND `taskStateID` = 5$/', $sql, $m)) {
+            return array_map(
+                static function ($id) {
+                    return ['taskID' => $id];
+                },
+                explode(',', $m[1])
+            );
+        }
         if (!preg_match(
             '/^\s*(SELECT|DELETE|UPDATE|INSERT)\b.*?`(multicastSessionsAssoc|multicastSessions|tasks)`/s',
             $sql,

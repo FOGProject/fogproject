@@ -187,6 +187,21 @@ class TaskQueue extends TaskingElement
         header('X-FOG-Shutdown: ' . ($flag ? '1' : '0'));
     }
     /**
+     * The answer for a check-in whose task ended while the request ran, by a
+     * cancel for example (#3436). FOS waits on it, as it does when it checks
+     * in after the cancel.
+     *
+     * @return \Exception
+     */
+    private function _taskEnded()
+    {
+        $hostless = $this->Task->isHostless();
+        return self::noActiveTask(
+            $hostless ? '' : self::$Host->get('name'),
+            $hostless ? $this->Task->get('mac') : self::$Host->get('mac')
+        );
+    }
+    /**
      * Handles task checkin
      *
      * @throws Exception
@@ -236,7 +251,9 @@ class TaskQueue extends TaskingElement
                     );
                 }
             }
-            $this->Task->taskCheckIn();
+            if (false === $this->Task->taskCheckIn()) {
+                throw $this->_taskEnded();
+            }
             // The firmware hold (#2457). After taskCheckIn(), so a held task
             // stays checked in, as a queued imaging task does. A task that
             // was already in progress (a host that rebooted mid-flash) is
@@ -246,6 +263,7 @@ class TaskQueue extends TaskingElement
             ) {
                 FirmwareHold::assertMayStart($this->Task);
             }
+            $fields = [];
             if ($this->imagingTask) {
                 if ($this->Task->isCapture()) {
                     $this->Task->getImage()->set('size', '')->save();
@@ -411,8 +429,8 @@ class TaskQueue extends TaskingElement
                     // hold the deploy (#2506).
                     $this->_holdForBudget($MyLineTime);
                 }
-                $this->Task
-                    ->set('storagenodeID', $this->StorageNode->get('id'));
+                $fields['storagenodeID'] = $this->StorageNode->get('id');
+                $this->Task->set('storagenodeID', $fields['storagenodeID']);
                 // The Warn line (#2429). Here, where the task starts, so a
                 // host that waits in the queue does not write one on every
                 // poll. Every unicast deploy, a boot-token deploy included,
@@ -438,12 +456,19 @@ class TaskQueue extends TaskingElement
                 'subjectLabel' => BootToken::label($this->Task, self::$Host),
                 'renderable' => 1
             ]);
-            $this->Task
-                ->set('stateID', self::getProgressState())
-                ->set('checkInTime', self::niceDate()->format('Y-m-d H:i:s'));
-            if (!$this->Task->save()) {
+            $fields['stateID'] = self::getProgressState();
+            $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
+            $saved = $this->Task->saveLive($fields);
+            if (null === $saved) {
                 Audit::markOutcome(Audit::FAILED, 'task save failed');
                 throw new \Exception(_('Failed to update Task'));
+            }
+            if (!$saved) {
+                Audit::markOutcome(
+                    Audit::FAILED,
+                    'The task had already ended; it was not started'
+                );
+                throw $this->_taskEnded();
             }
             if (!$this->taskLog()) {
                 throw new \Exception(_('Failed to update/create task log'));
@@ -490,8 +515,9 @@ class TaskQueue extends TaskingElement
             if ($this->imagingTask
                 && !$this->Task->isMulticast()
                 && !$this->Task->isCapture()
+                && false === $this->Task->saveLive(['stateID' => self::getQueuedState()])
             ) {
-                $this->Task->set('stateID', self::getQueuedState())->save();
+                $e = $this->_taskEnded();
             }
             echo \Initiator::e($e->getMessage());
         } catch (\Exception $e) {
@@ -1427,7 +1453,11 @@ class TaskQueue extends TaskingElement
                 if (null === $ended) {
                     throw new \Exception(_('Failed to update Task'));
                 }
-                if ($ended && !$hostless) {
+                // Also for a task that was canceled first: the disk is
+                // written, so the client on it needs new keys (#3436).
+                $canceled = !$ended
+                    && (int)$this->Task->get('stateID') === (int)self::getCancelledState();
+                if (($ended || $canceled) && !$hostless) {
                     try {
                         $updatedHost = (new HostManager())->update(
                             ['id' => self::$Host->get('id')],
@@ -1459,14 +1489,14 @@ class TaskQueue extends TaskingElement
                 throw new \Exception(_('Failed to update Task'));
             }
             // Another request ended the task after this one loaded it: a
-            // cancel, or an earlier try of FOS whose answer was lost. Nothing
-            // was changed. FOS gets the answer it got before (#3436).
+            // cancel, or an earlier try of FOS whose answer was lost. The task
+            // is not changed. FOS gets the answer it got before (#3436).
             if (!$ended) {
                 Audit::markOutcome(
                     Audit::FAILED,
                     // Untranslated: an audit row stays in one language (ADR
                     // 0021).
-                    'The task had already ended; this completion changed nothing'
+                    'The task had already ended; this completion did not change it'
                 );
                 self::_sendShutdownHeader($this->Task);
                 echo '##';
