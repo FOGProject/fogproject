@@ -193,12 +193,32 @@ $reset();
 $as('image.delete');
 $got = $code($image);
 $t->check(
-    "an image delete queues its folder, and the copy a capture kept beside it (#3494), for an image.delete holder, got $got",
-    0 === $got && [['Image', 'imgfolder'], ['Image', 'imgfolder.movetmp']] === $rows()
+    "an image delete queues its folder, and the copies a capture kept beside it (#3494), for an image.delete holder, got $got",
+    0 === $got && [['Image', 'imgfolder'], ['Image', 'imgfolder.movetmp'], ['Image', 'imgfolder.movetmp.old']] === $rows()
 );
+// The column holds 255 characters. A longer name would be cut, and could name
+// another folder, so it is not queued: 247 + 8 fits, 247 + 12 does not (#3494).
+$pdo->exec("SET SESSION sql_mode = ''");
+foreach ([247 => 2, 248 => 1, 243 => 3] as $length => $want) {
+    $reset();
+    $long = str_repeat('é', $length);
+    $pdo->prepare('UPDATE `images` SET `imagePath` = ? WHERE `imageID` = 1')->execute([$long]);
+    $got = $code($image);
+    $t->check(
+        "an image path of $length characters: $want rows, each whole, got " . count($rows()),
+        0 === $got && array_slice(
+            [['Image', $long], ['Image', $long . '.movetmp'], ['Image', $long . '.movetmp.old']],
+            0,
+            $want
+        ) === $rows()
+    );
+}
+$pdo->exec("UPDATE `images` SET `imagePath` = 'imgfolder' WHERE `imageID` = 1");
+$reset();
+$code($image);
 $as('snapin.delete');
 $got = $code($snapin);
-$t->check("a snapin delete queues its file for a snapin.delete holder, got $got", 0 === $got && 3 === count($rows()));
+$t->check("a snapin delete queues its file for a snapin.delete holder, got $got", 0 === $got && 4 === count($rows()));
 
 $odd = static function () {
     (new FileDeleteQueue())->set('path', 'x')->set('pathtype', 'other')->set('storagegroupID', 1)->save();
@@ -237,7 +257,10 @@ try {
 $t->check(
     "a mass delete of images queues their folders for an image.delete holder, got $status",
     200 === $status
-    && [['Image', 'stored'], ['Image', 'stored.movetmp'], ['Image', 'else'], ['Image', 'else.movetmp']] === $rows()
+    && [
+        ['Image', 'stored'], ['Image', 'stored.movetmp'], ['Image', 'stored.movetmp.old'],
+        ['Image', 'else'], ['Image', 'else.movetmp'], ['Image', 'else.movetmp.old'],
+    ] === $rows()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `images` WHERE `imageID` IN (3, 4)')->fetchColumn()
 );
 $reset();

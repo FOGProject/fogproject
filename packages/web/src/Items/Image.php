@@ -49,6 +49,11 @@ class Image extends FOGController
      */
     const ASIDE = '.movetmp';
     /**
+     * The name a copy that is already at ASIDE gets while the next capture
+     * lands. It is deleted only after that (#3494).
+     */
+    const ASIDE_OLD = self::ASIDE . '.old';
+    /**
      * The image table
      *
      * @var string
@@ -576,8 +581,8 @@ class Image extends FOGController
      * FOGFileDeleter asks this before it deletes an image folder on a node.
      * StorageNode::itemsAt() says which images count: disabled ones and those
      * of any site do. Letter case does not matter: see plainPath().
-     * The copy a capture kept beside an image (ASIDE) is that image's too: a
-     * new image can have the path of a deleted one (#3494).
+     * The copies a capture kept beside an image (ASIDE, ASIDE_OLD) are that
+     * image's too: a new image can have the path of a deleted one (#3494).
      *
      * @param string $folder  the folder the delete would remove
      * @param int    $groupId the node's group
@@ -599,6 +604,7 @@ class Image extends FOGController
         foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
             if (0 === strpos($row['path'] . '/', $folder)
                 || $row['path'] . self::ASIDE . '/' === $folder
+                || $row['path'] . self::ASIDE_OLD . '/' === $folder
             ) {
                 return ['id' => $row['id'], 'name' => $row['name']];
             }

@@ -65,6 +65,13 @@ class FileDeleteQueue extends FOGController
      * @var string[]
      */
     const PATH_TYPES = ['image', 'snapin'];
+    /**
+     * The characters that fdqPathName holds. MySQL cuts a longer path without
+     * an error, and the row would then name another folder (#3494).
+     *
+     * @var int
+     */
+    const PATH_LENGTH = 255;
     private function normalizeQueuePath($path)
     {
         $path = str_replace('\\', '/', trim((string)$path));
@@ -168,9 +175,10 @@ class FileDeleteQueue extends FOGController
 
     /**
      * The rows that delete the files of these images or snapins: one for each
-     * path and storage group, not saved, and for an image one more for the
-     * copy a capture kept beside it (Image::ASIDE). An item with no group row
-     * uses the lowest group, as Image::loadStoragegroups() does.
+     * path and storage group, not saved, and for an image two more for the
+     * copies a capture kept beside it (Image::ASIDE, Image::ASIDE_OLD). An
+     * item with no group row uses the lowest group, as
+     * Image::loadStoragegroups() does.
      *
      * Call it before the delete, which removes what it reads, and queueRows()
      * after it. A failed read and a path that cannot be queued both refuse
@@ -219,10 +227,18 @@ class FileDeleteQueue extends FOGController
             }
             $paths = [$path];
             if ('Image' === $class) {
-                // The replaced copy a capture kept beside the image goes
-                // too (#3494). Most images have none: the file deleter then
-                // has nothing to do.
-                $paths[] = rtrim($path, '/') . Image::ASIDE;
+                // The replaced copies a capture kept beside the image go too
+                // (#3494). Most images have none: the file deleter then has
+                // nothing to do. A name the column would cut is not queued:
+                // that copy stays on the node, and the log names it.
+                foreach ([Image::ASIDE, Image::ASIDE_OLD] as $aside) {
+                    $kept = rtrim($path, '/') . $aside;
+                    if (mb_strlen($kept, 'UTF-8') > self::PATH_LENGTH) {
+                        error_log('FOG file delete queue: path too long, not queued: ' . $kept);
+                        continue;
+                    }
+                    $paths[] = $kept;
+                }
             }
             foreach ($paths as $path) {
                 $rows[$groupID . '/' . $path] = (new self())
