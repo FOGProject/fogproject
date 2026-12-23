@@ -41,6 +41,7 @@ use FOG\Items\HostPerfTest;
 use FOG\Items\Image;
 use FOG\Items\Inventory;
 use FOG\Items\MACAddress;
+use FOG\Items\MulticastSession;
 use FOG\Items\PowerManagement;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
@@ -53,6 +54,7 @@ use FOG\Managers\HostDiskHealthManager;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\NetworkScopeManager;
 use FOG\Managers\PowerManagementManager;
@@ -11125,6 +11127,9 @@ class HostManagement extends FOGPage
             // A write createImagePackage() could not make is a 500 (#3459).
             $error = self::taskFailureText($e, $serverFault);
             $code = self::failureCode($e, $serverFault);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
@@ -11215,10 +11220,14 @@ class HostManagement extends FOGPage
             // #2419: a single-host unicast Deploy can let the person at the
             // client choose the target disk. Not wrapped in hideFromDebug: a
             // debug Deploy reads the disk through the same FOS path.
-            if ($TaskType->isDeploy && !$TaskType->isMulticast) {
+            if ($TaskType->isDeploy) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true)
+                    = ($TaskType->isMulticast
+                        ? self::multicastArchiveSelect((int)$image->get('id'))
+                        : self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true))
                     . '<input type="hidden" name="archiveImageID" value="' . (int)$image->get('id') . '">';
+            }
+            if ($TaskType->isDeploy && !$TaskType->isMulticast) {
                 $fields = self::fastmerge(
                     $fields,
                     [
@@ -11293,16 +11302,43 @@ class HostManagement extends FOGPage
         }
         $this->jsonSend($code, $msg);
     }
-    /** @return array<string, string> Available Web generation selections. */
+    /**
+     * The generations a host form offers.
+     *
+     * @param int $imageID The host's image.
+     *
+     * @return array<string, string> Available Web generation selections.
+     */
     private static function archiveChoices(int $imageID): array
     {
         $choices = ['current' => _('Current')];
         foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
-            $choices['archive:' . $generation] = $recorded
-                ? sprintf(_('Archived generation %d'), $generation)
-                : sprintf(_('Archived generation %d (settings not recorded)'), $generation);
+            $choices['archive:' . $generation] = ImageArchiveManager::generationLabel($generation, $recorded);
         }
         return $choices;
+    }
+
+    /**
+     * The generation select of a host's Multi-Cast form.
+     *
+     * @param int $imageID The host's image.
+     *
+     * @return string
+     */
+    private static function multicastArchiveSelect(int $imageID): string
+    {
+        $choices = ['current' => _('Current')];
+        $sizes = (new ImageManifestFileManager())->generationSizes([$imageID])[$imageID] ?? [];
+        $disabled = [];
+        foreach ((new ImageArchiveManager())->deploymentChoices($imageID) as $generation => $recorded) {
+            $value = 'archive:' . $generation;
+            $option = ImageArchiveManager::multicastOption($generation, $recorded, $sizes[$generation] ?? null);
+            $choices[$value] = $option['label'];
+            if ($option['disabled']) {
+                $disabled['value="' . $value . '"'] = 'value="' . $value . '" disabled';
+            }
+        }
+        return strtr(self::selectForm('archiveGeneration', $choices, 'current', true), $disabled);
     }
 
     /**
@@ -11310,20 +11346,23 @@ class HostManagement extends FOGPage
      *
      * @param mixed $choice Submitted form value.
      * @param bool $instantUnicast Whether this task can select an archive.
+     * @param bool $instantMulticast Whether it is a multicast that can.
      * @return int|null The generation, or null for Current.
      */
-    public static function archiveGenerationFor($choice, bool $instantUnicast): ?int
+    public static function archiveGenerationFor($choice, bool $instantUnicast, bool $instantMulticast = false): ?int
     {
         if ('' === $choice || 'current' === $choice) {
             return null;
         }
-        if ($instantUnicast && is_string($choice) && preg_match('/^archive:(0|[1-9][0-9]{0,9})$/D', $choice, $match)) {
+        if (($instantUnicast || $instantMulticast) && is_string($choice) && preg_match('/^archive:(0|[1-9][0-9]{0,9})$/D', $choice, $match)) {
             $generation = filter_var($match[1], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]);
             if (false !== $generation) {
                 return $generation;
             }
         }
-        throw new \Exception(_('Select a valid archive generation for an instant unicast deploy'));
+        throw new \Exception($instantMulticast
+            ? _('Select a valid archived generation for multicast')
+            : _('Select a valid archive generation for an instant unicast deploy'));
     }
 
     /**
@@ -11444,7 +11483,8 @@ class HostManagement extends FOGPage
             ] = $this->validateScheduleType();
             $archiveGeneration = self::archiveGenerationFor(
                 self::requestParam('archiveGeneration', 'current'),
-                $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType
+                $TaskType->isDeploy && !$TaskType->isMulticast && 'instant' === $scheduleType,
+                $TaskType->isMulticast && 'instant' === $scheduleType
             );
             // The generation belongs to the image the form showed. The host
             // can have another image by now.
@@ -11494,7 +11534,7 @@ class HostManagement extends FOGPage
 
             // Actually create tasking
             if ($scheduleType == 'instant') {
-                $this->obj->createImagePackage(
+                $createTask = fn () => $this->obj->createImagePackage(
                     $TaskType,
                     $taskName,
                     $enableShutdown,
@@ -11517,6 +11557,11 @@ class HostManagement extends FOGPage
                     $firmwareFirst,
                     $archiveGeneration
                 );
+                if (null !== $archiveGeneration && $TaskType->isMulticast) {
+                    $this->obj->createArchivedMulticast($createTask, (bool)$wol);
+                } else {
+                    $createTask();
+                }
             } else {
                 $ScheduledTask = (new ScheduledTask())
                     ->set('taskTypeID', $TaskType->id)
@@ -11560,19 +11605,17 @@ class HostManagement extends FOGPage
                 ]
             );
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             // 403 for a task type the role may not start.
-            $code = (
-                HTTPResponseCodes::HTTP_FORBIDDEN === $e->getCode() ?
-                HTTPResponseCodes::HTTP_FORBIDDEN : (
-                    $serverFault || $e instanceof \PDOException || HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR === $e->getCode() ?
-                    HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR :
-                    HTTPResponseCodes::HTTP_BAD_REQUEST
-                )
-            );
+            $code = self::failureCode($e, $serverFault);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'HOST_DEPLOY_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => _('Create Task Fail')
                 ]
             );

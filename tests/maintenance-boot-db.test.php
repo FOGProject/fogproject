@@ -739,4 +739,23 @@ $r = $cache($grant);
 $t->check('an approved active attempt receives one grant' . $show($r),
     $r['status'] === 204 && $cache($grant)['status'] === 404);
 
+// The lock of the shared limit covers the start of a task only. A host that
+// the limit holds is answered while another host has the lock.
+$secondMac = '02:00:00:00:24:03';
+$r = $menu($secondMac, 'update', 'updater', $tls);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $match);
+$second = ['mac' => $secondMac, 'fogtoken' => $match[1] ?? ''];
+$lockName = "CONCAT('fog_fw_admission.', LEFT(SHA2(DATABASE(), 256), 40))";
+$lock = $pdo->query("SELECT GET_LOCK($lockName, 0)")->fetchColumn();
+$r = $send('service/Pre_Stage1.php', $second, $tls);
+$t->check('the limit answers without the admission lock' . $show($r),
+    1 === (int)$lock && false !== strpos($r['body'], 'the limit is 1'));
+$setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '2']);
+$r = $send('service/Pre_Stage1.php', $second, $tls);
+$t->check('a start waits while another host has the admission lock' . $show($r),
+    false !== strpos($r['body'], '##@WAIT Firmware admission is busy'));
+$pdo->query("SELECT RELEASE_LOCK($lockName)")->fetchColumn();
+$r = $send('service/Pre_Stage1.php', $second, $tls);
+$t->check('the start goes on when the lock is free' . $show($r), false !== strpos($r['body'], '##@GO'));
+
 $t->finish();
