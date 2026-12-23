@@ -4298,6 +4298,11 @@ class IpxeBootMenu extends BootMenuBase
                 break;
             default:
                 if (!$params) {
+                    if (preg_match('/(?:^|\s)mode=(?:manreg|autoreg)(?:\s|$)/', $type)
+                        && '1' === self::getSetting('FOG_REGISTRATION_SB_CONFIRM_REBOOT')
+                    ) {
+                        $type .= ' sbregconfirmreboot=1';
+                    }
                     $Send = self::fastmerge(
                         $Send,
                         array_merge(

@@ -191,6 +191,7 @@ FOGBase::$settings = array_merge(
         'FOG_PXE_MENU_HIDDEN' => '0',
         'FOG_PXE_MENU_TIMEOUT' => '3',
         'FOG_REGISTRATION_ENABLED' => '1',
+        'FOG_REGISTRATION_SB_CONFIRM_REBOOT' => '0',
         'FOG_TFTP_HOST' => '10.0.0.1',
         'FOG_TFTP_PXE_KERNEL' => 'bzImage',
         'FOG_TFTP_PXE_KERNEL_32' => 'bzImage32',
