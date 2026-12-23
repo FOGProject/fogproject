@@ -286,7 +286,7 @@ foreach ($joinHosts as $kind => $hostSc) {
     );
     $calls = $scopeCalls($out);
     $check(
-        false !== strpos($out, $sessRefusal)
+        false !== strpos($out, "$sessRefusal\nsleep 15\n")
         && [[2, 1]] === ($calls['image'] ?? null)
         && [] === scopeTasks($out) && false === strpos($out, 'fogtoken='),
         "sessionJoin: a session image out of scope is refused ($kind host), no task, no join",

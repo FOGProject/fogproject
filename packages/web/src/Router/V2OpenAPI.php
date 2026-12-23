@@ -934,9 +934,10 @@ final class V2OpenAPI extends FOGBase
             'sessionjoin' => 'group' === $class
                 ? 'Multicast only. A group never joins a session: it always starts one. The task is refused when '
                 . '`taskName` names an unfinished archived session of an image the group deploys.'
-                : 'Multicast only: join the queued session that `taskName` names, instead of starting one. '
-                . 'A session of the Current image counts only when it sends the image of the host. '
-                . 'When no session matches, a new one starts.',
+                : 'Multicast only: join the session that `taskName` names. An archived session must send the '
+                . 'image of the host, and so must a Current one. When no session matches, a new one starts. '
+                . 'The task is refused when no Current session matches and the name is on an archived session '
+                . 'of another image.',
             'generation' => ('group' === $class ? 'Multicast only. ' : 'Deploy only, unicast or multicast. ')
                 . 'Select an archived generation of the image the task deploys. '
                 . ('group' === $class ? '`imageId` must name that image. ' : '')

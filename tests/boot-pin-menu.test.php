@@ -433,6 +433,10 @@ $world = new MenuPinWorld();
 $db->responder = function ($sql, $p) use ($world) {
     $p = (array)$p;
     if (false !== strpos($sql, 'INSERT INTO `auditLog`')) {
+        // With an id it is an update of the row just written.
+        if (isset($p[':alID_insert'])) {
+            array_pop($world->audit);
+        }
         $world->audit[] = $p;
         return [];
     }
@@ -738,6 +742,7 @@ postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0.7');
 $t->check(
     'a refused join writes no second row (its outcome: archived-multicast-form-post-db)',
     1 === count($menu->joins) && 0 === count(auditRows('bootpin.rejected'))
+    && 1 === count(auditRows('bootpin.used'))
 );
 $world->setField('audit', []);
 $menu = newMenu();

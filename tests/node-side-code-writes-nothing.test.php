@@ -293,8 +293,9 @@ $methodAt = static function (string $code, int $offset): string {
 };
 // main server only: login-gated, redirected.
 $mainOnly = [
-    'sesscreate' => ['sesscheck'],
-    'multijoin' => ['sesscheck', 'bootPin'],
+    '_sessFind' => ['sesscheck'],
+    'sesscreate' => ['_sessFind'],
+    'multijoin' => ['_sessFind', 'bootPin'],
     'deployImagePin' => ['bootPinImage'],
     '_firmwareTasking' => ['verifyCreds'],
     'setTasking' => ['verifyCreds'],

@@ -259,6 +259,14 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_carry = [];
     /**
+     * The audit row of the session boot PIN whose join runs now, with the
+     * PIN id and the MAC that its text names. Null when no such join runs,
+     * and as soon as _endPinRow() has written the result.
+     *
+     * @var array|null
+     */
+    private $_pinRow = null;
+    /**
      * Everything that varies with the booting machine's architecture.
      *
      * iPXE tells us what it is: default.ipxe posts "param arch ${arch}",
@@ -1786,6 +1794,8 @@ class IpxeBootMenu extends BootMenuBase
      */
     protected function _printDeployRefused($reason)
     {
+        // First: with FOG_NO_MENU on, printDefault() ends the request.
+        $this->_endPinRow(Audit::DENIED, $reason);
         $this->_say(
             'deployrefused',
             ['echo ' . self::_setSafe($reason)],
@@ -1975,6 +1985,21 @@ class IpxeBootMenu extends BootMenuBase
      */
     public function sesscheck($userID = null)
     {
+        try {
+            $this->_sessFind($userID);
+        } catch (\Throwable $e) {
+            $this->_sessError($e);
+        }
+    }
+    /**
+     * The work of sesscheck(), which shows what this throws.
+     *
+     * @param int|null $userID see sesscheck()
+     *
+     * @return void
+     */
+    private function _sessFind($userID)
+    {
         // The operator has already been told the name does not exist and
         // answered the size and wait prompts, so this is a create, not a
         // lookup.
@@ -2014,7 +2039,7 @@ class IpxeBootMenu extends BootMenuBase
             try {
                 $named = self::$Host->sessionsByName($tasktype, $sessname)[0] ?? null;
             } catch (\Exception $e) {
-                $this->_sessFail(self::_failText($e));
+                $this->_sessError($e);
                 return;
             }
             // It ended since the read above. The list below would pick a
@@ -2107,7 +2132,7 @@ class IpxeBootMenu extends BootMenuBase
                 [
                     'echo That session has already started and can no '
                     . 'longer be joined.',
-                    'sleep 3',
+                    'sleep 15',
                 ]
             );
             return;
@@ -2117,13 +2142,62 @@ class IpxeBootMenu extends BootMenuBase
     /**
      * Shows why a multicast task was refused, then returns to the menu.
      *
-     * @param string $reason the reason
+     * @param string $reason  the reason
+     * @param string $outcome how a boot PIN join ended: refused, or
+     *                        Audit::FAILED for an error
      *
      * @return void
      */
-    private function _sessFail($reason)
+    private function _sessFail($reason, $outcome = Audit::DENIED)
     {
+        $this->_endPinRow($outcome, $reason);
         $this->_say('sessfail', ['echo ' . self::_setSafe($reason)], 15);
+    }
+    /**
+     * Shows why a task was not made, then returns to the menu.
+     *
+     * @param \Throwable $error what the task threw
+     *
+     * @return void
+     */
+    private function _sessError(\Throwable $error)
+    {
+        $this->_sessFail(
+            self::_failText($error),
+            DeployRefused::isRefusal($error) ? Audit::DENIED : Audit::FAILED
+        );
+    }
+    /**
+     * Writes how the join of a session boot PIN ended to its audit row.
+     *
+     * Does nothing when no boot PIN join runs. The first result counts: a
+     * later one is about the screen, not about the join.
+     *
+     * @param string $outcome one of the Audit outcomes
+     * @param string $detail  why it was refused, or for Audit::ALLOWED the
+     *                        words between the PIN and the MAC
+     *
+     * @return void
+     */
+    private function _endPinRow($outcome, $detail)
+    {
+        if (null === $this->_pinRow) {
+            return;
+        }
+        list($header, $pinID, $mac) = $this->_pinRow;
+        $this->_pinRow = null;
+        if (Audit::DENIED === $outcome) {
+            $detail = "matched but the join was refused: $detail;";
+        } elseif (Audit::FAILED === $outcome) {
+            $detail = 'matched but the join failed;';
+        }
+        // The text is set here and not given to markOutcome(), because
+        // markOutcome() never replaces a text that is there. It saves the row.
+        if ($header) {
+            $header->set('text', sprintf('pin=%d %s mac=%s', $pinID, $detail, $mac));
+        }
+        Audit::restoreCurrent($header);
+        Audit::markOutcome($outcome);
     }
     /**
      * What the screen says about a task that was not made.
@@ -2328,7 +2402,7 @@ class IpxeBootMenu extends BootMenuBase
             );
             $this->_chainBoot(false, true);
         } catch (\Exception $e) {
-            $this->_sessFail(self::_failText($e));
+            $this->_sessError($e);
         }
     }
     /**
@@ -2367,7 +2441,8 @@ class IpxeBootMenu extends BootMenuBase
             if ($imageID >= 1 && !BootPin::imageInScope($imageID, $userID)) {
                 $this->_say(
                     'sessimageoutofscope',
-                    ['echo That session\'s image is not in a site this account manages.']
+                    ['echo That session\'s image is not in a site this account manages.'],
+                    15
                 );
                 return true;
             }
@@ -2523,23 +2598,21 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         // Before the join: the change log rows of the task and of the join
-        // attach to this row.
+        // attach to this row. _endPinRow() writes how the join ended.
         BootPin::audit(
             Audit::BOOTPIN_USED,
             BootPin::SCOPE_SESSION,
             (int)$row['targetID'],
-            sprintf('pin=%d joined by host mac=%s', $row['id'], $mac),
+            sprintf('pin=%d matched, join requested by host mac=%s', $row['id'], $mac),
             [
                 'createdBy' => (string)$requester->get('name'),
                 'authSource' => 'boot-pin'
             ]
         );
-        $header = Audit::current();
+        $this->_pinRow = [Audit::current(), $row['id'], $mac];
         // The PIN has done its job; do not leave it in the iPXE variables
         // for the rest of the boot.
         $this->_parseMe(['clearpin' => ['clear bootpin']]);
-        $outcome = Audit::DENIED;
-        $text = 'the join was refused';
         try {
             // The session's image must be in the requester's scope, as for a
             // join at the menu (#2641): the PIN carries that account's rights.
@@ -2549,25 +2622,20 @@ class IpxeBootMenu extends BootMenuBase
                 (int)$requester->get('id')
             );
         } catch (\Throwable $e) {
-            $joined = false;
-            $outcome = Audit::FAILED;
-            $text = 'the join failed';
-            $this->_sessFail(self::_failText($e));
-        }
-        if ($joined) {
+            $this->_sessError($e);
             return;
         }
-        if (null === $joined) {
-            $outcome = Audit::ALLOWED;
-            $text = 'the host has not joined yet: the archived generation is being prepared';
+        if ($joined) {
+            $this->_endPinRow(Audit::ALLOWED, 'joined by host');
+        } elseif (null === $joined) {
+            $this->_endPinRow(
+                Audit::ALLOWED,
+                'matched but the host has not joined yet: the archived generation is being prepared;'
+            );
+        } else {
+            // multijoin() wrote the reason, except when the session is gone.
+            $this->_endPinRow(Audit::DENIED, 'the session cannot be read');
         }
-        // The row says that the host joined. markOutcome() keeps a text that
-        // is there, so the row gets the right one first.
-        if ($header) {
-            $header->set('text', sprintf('pin=%d matched but %s; mac=%s', $row['id'], $text, $mac));
-        }
-        Audit::restoreCurrent($header);
-        Audit::markOutcome($outcome);
     }
     /**
      * Loads the two records a matched PIN stands for.
@@ -2957,7 +3025,12 @@ class IpxeBootMenu extends BootMenuBase
     public function deployImagePin(Image $Image, $username, $askDisk = true)
     {
         if (!self::$Host->isValid() || self::$Host->get('pending')) {
-            $this->falseTasking('', $Image, $username, $askDisk);
+            try {
+                $this->falseTasking('', $Image, $username, $askDisk);
+            } catch (\Throwable $e) {
+                // For example a storage group with no node.
+                $this->_sessError($e);
+            }
             return;
         }
         $shutdown = self::_wantsShutdown(self::_extraArgs());
@@ -3256,7 +3329,8 @@ class IpxeBootMenu extends BootMenuBase
         } catch (\Exception $e) {
             // The message can name a node or session; strip iPXE syntax so
             // it stays one echo line, as the deploy error paths do.
-            $this->_say('mcfamilyfail', ['echo ' . self::_setSafe($e->getMessage())]);
+            $this->_endPinRow(Audit::DENIED, $e->getMessage());
+            $this->_say('mcfamilyfail', ['echo ' . self::_setSafe($e->getMessage())], 15);
             return false;
         }
         // The host is bracketed after escapeshellcmd(), which would put a
@@ -3583,6 +3657,7 @@ class IpxeBootMenu extends BootMenuBase
         // group joins by name, so every session with this name is checked,
         // not only this one.
         if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID)) {
+            $this->_endPinRow(Audit::DENIED, 'the image is outside the requester site scope');
             return false;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
@@ -3609,6 +3684,7 @@ class IpxeBootMenu extends BootMenuBase
         if (self::$Host->isValid() && !self::$Host->get('pending')) {
             $tasktype = Route::getItem('tasktype', TaskType::MULTICAST);
             if (!$tasktype) {
+                $this->_endPinRow(Audit::FAILED, '');
                 $this->_noTaskType(TaskType::MULTICAST);
                 return false;
             }
@@ -3628,7 +3704,7 @@ class IpxeBootMenu extends BootMenuBase
                     true
                 );
             } catch (\Exception $e) {
-                $this->_sessFail(self::_failText($e));
+                $this->_sessError($e);
                 return false;
             }
             $this->_chainBoot(false, true);
@@ -3650,7 +3726,7 @@ class IpxeBootMenu extends BootMenuBase
             return $this->falseTasking($MultiSess, false, $username);
         } catch (\Exception $e) {
             // For example a storage group with no node.
-            $this->_sessFail(self::_failText($e));
+            $this->_sessError($e);
             return false;
         }
     }
@@ -4209,7 +4285,12 @@ class IpxeBootMenu extends BootMenuBase
         // A pending host is imaged as an unregistered one: a normal task
         // for it can never check in.
         if (!self::$Host->isValid() || self::$Host->get('pending')) {
-            $this->falseTasking('', new Image($imgID));
+            try {
+                $this->falseTasking('', new Image($imgID));
+            } catch (\Throwable $e) {
+                // For example a storage group with no node.
+                $this->_sessError($e);
+            }
             return;
         }
         if (self::$Host->getImage()->get('id') != $imgID) {

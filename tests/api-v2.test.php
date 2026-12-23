@@ -1151,7 +1151,7 @@ $pdo->exec("DELETE FROM multicastSessions WHERE msID = $ownSession");
 $texts = $call('GET', '/openapi')['json'];
 $joinText = [];
 array_walk_recursive($texts, static function ($text) use (&$joinText): void {
-    if (is_string($text) && 1 === preg_match('/^Multicast only(\. A group never joins a|: join the queued) session/', $text)) {
+    if (is_string($text) && 1 === preg_match('/^Multicast only(\. A group never joins a|: join the) session/', $text)) {
         $joinText[] = substr($text, 0, 24);
     }
 });

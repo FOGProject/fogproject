@@ -13,6 +13,7 @@ use FOG\Boot\IpxeBootMenu;
 use FOG\Boot\IpxeForm;
 use FOG\Items\BootPin;
 use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\MulticastSession;
 use FOG\Items\StorageNode;
 use FOG\Items\User;
@@ -759,8 +760,13 @@ $broken = static function (string $message): Host {
     $host = new class (102) extends Host {
         /** @var string */
         public $fault = '';
+        /** @var \Closure|null */
+        public $spy;
         public function createImagePackage($TaskType, $taskName = '', $shutdown = false, $debug = false, $deploySnapins = false, $isGroupTask = false, $username = '', $passreset = '', $sessionjoin = false, $wol = false, $bypassbitlocker = false, $snapinAbortOnFailure = false, $sessExpected = 0, $sessMaxwait = 0, $cancelSnapins = false, $family = 0, $imageID = 0, $taskImageID = 0, $diskSelect = false, $firmwareFirst = false, ?int $archiveGeneration = null, ?int $multicastGeneration = null)
         {
+            if ($this->spy) {
+                echo ($this->spy)();
+            }
             throw new \Exception($this->fault);
         }
         public function sessionsByName($TaskType, string $name): array
@@ -771,7 +777,7 @@ $broken = static function (string $message): Host {
     $host->fault = $message;
     return $host;
 };
-$deployImage = static function (Host $host) use ($db): string {
+$deployImage = static function (Host $host, bool $pinned = false) use ($db): string {
     $db->exec("INSERT INTO taskTypes (ttID, ttName, ttIcon, ttKernelArgs) VALUES (1, 'Deploy', 'download', 'type=down')");
     FOGBase::$Host = $host;
     $menu = new class extends IpxeBootMenu {
@@ -780,7 +786,11 @@ $deployImage = static function (Host $host) use ($db): string {
         }
     };
     ob_start();
-    $menu->setTasking(10);
+    try {
+        $pinned ? $menu->deployImagePin(new Image(10), 'fixture', false) : $menu->setTasking(10);
+    } catch (\Throwable $error) {
+        echo '[thrown] ' . $error->getMessage();
+    }
     $db->exec('DELETE FROM taskTypes WHERE ttID = 1');
     FOGBase::$Host = new Host();
     return (string)ob_get_clean();
@@ -819,18 +829,57 @@ foreach (["SQLSTATE[42S22]: Unknown column 'fixture'" => false, 'The fixture ref
 }
 $clear();
 
+// A read of a typed name fails where nothing expects it: before the choice of
+// the session, and in the join itself.
+foreach (['the choice' => $nearArchive, 'the join' => $sessionRow] as $where => $make) {
+    $sized($make('lab', 'the choice' === $where ? 5 : null));
+    $said = $menu(['sessname' => 'lab'], 0, new class (102) extends Host {
+        public function getImage()
+        {
+            throw new \RuntimeException("SQLSTATE[42S22]: Unknown column 'fixture'");
+        }
+    });
+    $checks->check("menu: an error in $where of a typed name is shown without the database text; got $said",
+        0 === $tasks() && false === strpos($said, '[thrown]') && false === strpos($said, 'SQLSTATE')
+        && false !== strpos($said, 'echo The server could not create the task. The reason is in the server log.')
+        && false !== strpos($said, "\nsleep 15\n") && false !== strpos($said, 'param menuAccess 1'));
+    $clear();
+}
+// Deploy Image and an image PIN, on a machine with no record.
+$db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (3, 'no nodes')");
+$db->exec('UPDATE imageGroupAssoc SET igaStorageGroupID = 3 WHERE igaImageID = 10 AND igaStorageGroupID = 1');
+foreach (['Deploy Image' => false, 'an image PIN' => true] as $what => $pinned) {
+    $said = $deployImage(new Host(), $pinned);
+    $checks->check("menu: $what for an image with no storage node shows the reason and returns; got $said",
+        0 === $tasks() && false === strpos($said, '[thrown]') && false !== strpos($said, "echo No nodes available\nsleep 15\n")
+        && false !== strpos($said, 'param menuAccess 1'));
+}
+$db->exec('UPDATE imageGroupAssoc SET igaStorageGroupID = 1 WHERE igaImageID = 10 AND igaStorageGroupID = 3');
+$db->exec('DELETE FROM nfsGroups WHERE ngID = 3');
+$clear();
+$id = $sized($sessionRow('lab', null));
+$db->exec("UPDATE multicastSessions SET msSenderPID = 4242, msTransferStart = NOW() WHERE msID = $id");
+$said = $menu(['sessname' => 'lab']);
+$checks->check("menu: a session that has started says so for 15 seconds; got $said",
+    0 === $tasks() && false !== strpos($said, "echo That session has already started and can no longer be joined.\nsleep 15\n"));
+$clear();
+
 // A session boot PIN, from the post to the audit log. The row of the PIN is
 // the one that the change log rows of the join attach to.
 $db->exec('DELETE FROM pxeMenu WHERE pxeName = \'fog.multijoinpin\'');
 $db->exec("INSERT INTO pxeMenu (pxeName, pxeDesc, pxeParams, pxeRegOnly) VALUES ('fog.multijoinpin', 'pin', '', 2)");
 $permCache = FogTestHarness::getStatic('Authorization', '_permCache');
-$pinJoin = static function (int $sessionID, ?Host $host) use ($db): array {
+$pinRow = static function () use ($db): string {
+    return '[row ' . implode(' ', (array)$db->query("SELECT alOutcome, alText FROM auditLog WHERE alType = 'bootpin.used'")
+        ->fetch(\PDO::FETCH_NUM)) . ']';
+};
+$pinJoin = static function (int $sessionID, ?Host $host, array $permissions = ['*']) use ($db, $pinRow): array {
     foreach (['auditChange', 'auditLog', 'bootPins'] as $table) {
         $db->exec("DELETE FROM $table");
     }
     $db->prepare("INSERT INTO bootPins (bpHash, bpScope, bpTargetID, bpCreatedBy, bpExpires, bpRevoked)
         VALUES (?, 'session', ?, 1, '2037-01-01 00:00:00', 0)")->execute([BootPin::hashPin('424242'), $sessionID]);
-    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $permissions]);
     FogTestHarness::setStatic('FOGBase', 'requestMacs', ['02:00:00:00:09:09']);
     FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
     Audit::restoreCurrent(null);
@@ -842,6 +891,14 @@ $pinJoin = static function (int $sessionID, ?Host $host) use ($db): array {
         public function __construct()
         {
             $this->_kernel = $this->_storage = '';
+        }
+        /** @var \Closure */
+        public $pinRow;
+        // The real one ends the request: only what is saved by now stays.
+        public function noMenu()
+        {
+            echo '[ends] ' . ($this->pinRow)();
+            throw new \LogicException('the request has ended');
         }
         protected function _pinParties(array $row)
         {
@@ -865,6 +922,7 @@ $pinJoin = static function (int $sessionID, ?Host $host) use ($db): array {
             }, new MulticastSession($row['targetID'])];
         }
     };
+    $menu->pinRow = $pinRow;
     ob_start();
     try {
         $menu->bootPin();
@@ -895,7 +953,7 @@ $checks->check("boot PIN: a storage group with no node is shown and audited; got
     0 === $tasks() && false === strpos($said, '[thrown]') && false !== strpos($said, "echo No master nodes available\nsleep 15\n")
     && false !== strpos($said, 'param menuAccess 1')
     && 1 === count($rows) && ['bootpin.used', 'denied'] === array_slice($rows[0], 0, 2)
-    && false !== strpos($rows[0][2], 'the join was refused') && false === strpos($rows[0][2], 'joined by'));
+    && false !== strpos($rows[0][2], 'the join was refused: No master nodes available;') && false === strpos($rows[0][2], 'joined by'));
 $clear();
 $db->exec('DELETE FROM nfsGroups WHERE ngID = 3');
 $chosen('11');
@@ -922,6 +980,68 @@ $checks->check("boot PIN: an error of the join is audited as failed, and the men
     false === strpos($said, '[thrown]') && false === strpos($said, 'SQLSTATE') && false !== strpos($said, 'param menuAccess 1')
     && 1 === count($rows) && ['bootpin.used', 'failed'] === array_slice($rows[0], 0, 2)
     && false !== strpos($rows[0][2], 'the join failed') && false === strpos($rows[0][2], 'SQLSTATE'));
+$clear();
+// The errors that the join itself shows. A refusal and an error of the
+// server are two outcomes, and no text says "joined" before the join.
+$ends = ["SQLSTATE[42S22]: Unknown column 'fixture'" => ['failed', 'the join failed;'],
+    'The fixture refuses' => ['denied', 'the join was refused: The fixture refuses;']];
+foreach ($ends as $message => list($outcome, $text)) {
+    $host = $broken($message);
+    $host->spy = $pinRow;
+    list($said, $rows, $told) = $pinJoin($sized($sessionRow('pin', null)), $host);
+    $checks->check("boot PIN: a task that is not made is audited as $outcome; got $told $said",
+        1 === count($rows) && ['bootpin.used', $outcome] === array_slice($rows[0], 0, 2)
+        && false !== strpos($rows[0][2], $text) && false === strpos($rows[0][2], 'SQLSTATE'));
+    $checks->check("boot PIN: the row does not say joined while the join runs; got $said",
+        false !== strpos($said, '[row allowed pin=') && false !== strpos($said, 'matched, join requested by host mac=')
+        && false === strpos($said, 'joined by'));
+    $clear();
+}
+// The task type row is missing: a fault of the server.
+$db->exec('UPDATE taskTypes SET ttID = 208 WHERE ttID = 8');
+list($said, $rows, $told) = $pinJoin($sized($sessionRow('pin', null)), new Host(102));
+$db->exec('UPDATE taskTypes SET ttID = 8 WHERE ttID = 208');
+$checks->check("boot PIN: a missing task type is audited as failed; got $told $said",
+    false !== strpos($said, 'echo Task type 8 is missing') && 1 === count($rows) && 'failed' === $rows[0][1]);
+$clear();
+// A session in an address family that the storage node does not have. No
+// machine gets this screen without a technician.
+$noAddress = 'The storage node has no IPv6 address for this multicast session';
+$id = $sized($sessionRow('pin', null));
+$db->exec("UPDATE multicastSessions SET msFamily = 6 WHERE msID = $id");
+list($said, $rows, $told) = $pinJoin($id, null);
+$checks->check("boot PIN: a node with no address of the family is a refusal; got $told $said",
+    false !== strpos($said, "echo $noAddress\nsleep 15\n") && 1 === count($rows) && 'denied' === $rows[0][1]
+    && false !== strpos($rows[0][2], "the join was refused: $noAddress;"));
+$clear();
+// The image of the session is not in the scope of the account of the PIN.
+FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
+    'OBJECT_SCOPE_CHECK',
+    static function ($arguments): void {
+        if (1 === $arguments['userID'] && 'image' === $arguments['node']) {
+            $arguments['allowed'] = false;
+        }
+    }
+);
+list($said, $rows, $told) = $pinJoin($sized($sessionRow('pin', null)), null, ['task.task', 'tasktype.8']);
+$checks->check("boot PIN: a session image out of scope is audited with that reason; got $told $said",
+    0 === $tasks() && false !== strpos($said, "is not in a site this account manages.\nsleep 15\n")
+    && 1 === count($rows) && 'denied' === $rows[0][1] && false !== strpos($rows[0][2], 'refused: the image is outside the requester site scope;'));
+$clear();
+// With the menu off, a refused archived join ends the request inside the join.
+$db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_NO_MENU', '1')");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+$id = $sessionRow('pin', 31);
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '0' WHERE ngmID = 5");
+$pending = new Host(102);
+$pending->set('pending', 1);
+list($said, $rows, $told) = $pinJoin($id, $pending);
+$db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = 5");
+$db->exec("DELETE FROM globalSettings WHERE settingKey = 'FOG_NO_MENU'");
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
+$checks->check("boot PIN: a refused join is in the log before the request ends; got $told $said",
+    false !== strpos($said, '[ends] [row denied pin=') && false === strpos($said, 'joined by')
+    && 1 === count($rows) && 'denied' === $rows[0][1]);
 $clear();
 FogTestHarness::setStatic('Authorization', '_permCache', $permCache);
 
