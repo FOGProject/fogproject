@@ -1563,6 +1563,31 @@ class Host extends FOGController
         return $filter;
     }
     /**
+     * The filter for the session a host joins by name.
+     *
+     * One definition, so the join and the scope check of the API
+     * (Route::_assertNamedSessionInScope()) judge the same sessions. Two
+     * sessions of different images can have one name, so the image counts too
+     * (#3431). The name is in a list because a '%' in a plain value is a
+     * wildcard.
+     *
+     * @param string $name    the session name
+     * @param int    $imageID the image the host receives
+     * @param array  $states  the states a joinable session can be in
+     * @param int    $groupID the storage group the host is served from
+     *
+     * @return array
+     */
+    public static function namedSessionFilter($name, $imageID, $states, $groupID)
+    {
+        return [
+            'name' => [(string)$name],
+            'image' => $imageID,
+            'stateID' => $states,
+            'storagegroupID' => $groupID
+        ];
+    }
+    /**
      * The storage group and node an imaging task for this host is sent to.
      *
      * One rule for a single-host task and for each host of a group multicast
@@ -2096,18 +2121,14 @@ class Host extends FOGController
                 // port, own local sender.
                 $mcGroupID = $StorageNode->get('storagegroupID');
                 if ($sessionjoin) {
-                    // Two sessions of different images can have one name, so
-                    // the image counts too (#3431). The name is in a list
-                    // because a '%' in a plain value is a wildcard.
-                    // Route::_assertNamedSessionInScope() reads the same.
                     $MCSessions = Route::getList(
                         'multicastsession',
-                        [
-                            'name' => [(string)$taskName],
-                            'image' => $Image->get('id'),
-                            'stateID' => $showStates,
-                            'storagegroupID' => $mcGroupID
-                        ]
+                        self::namedSessionFilter(
+                            $taskName,
+                            $Image->get('id'),
+                            $showStates,
+                            $mcGroupID
+                        )
                     );
                     $assoc = true;
                 } else {

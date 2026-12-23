@@ -1903,7 +1903,8 @@ class IpxeBootMenu extends BootMenuBase
             return;
         }
         $findWhere = [
-            'name' => $sessname,
+            // In a list: a '%' in a plain value is a wildcard (#3431).
+            'name' => [$sessname],
             'stateID' => self::fastmerge(
                 self::getQueuedStates(),
                 (array)self::getProgressState()
@@ -1915,19 +1916,20 @@ class IpxeBootMenu extends BootMenuBase
         );
         $MulticastSessionID = 0;
         foreach ($Sessions as &$MulticastSession) {
-            // A '%' in the name made the read a wildcard search, so only the
-            // session with that name counts (#3431).
-            if ($MulticastSession->sessclients < 1
-                || (false !== strpos($sessname, '%')
-                && 0 !== strcasecmp((string)$MulticastSession->name, $sessname))
-            ) {
-                $MulticastSessionID = 0;
+            if ($MulticastSession->sessclients < 1) {
                 unset($MulticastSession);
                 continue;
             }
-            $MulticastSessionID = $MulticastSession->id;
+            // Two sessions can have this name. Take the first open one; a
+            // started one is kept only for the refusal below (#3431).
+            $open = (new MulticastSession($MulticastSession->id))->isJoinable();
+            if ($open || $MulticastSessionID < 1) {
+                $MulticastSessionID = $MulticastSession->id;
+            }
             unset($MulticastSession);
-            break;
+            if ($open) {
+                break;
+            }
         }
         $MulticastSession = new MulticastSession($MulticastSessionID);
         if (!$MulticastSession->isValid()) {

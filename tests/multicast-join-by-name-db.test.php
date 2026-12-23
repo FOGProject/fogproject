@@ -1,12 +1,12 @@
 <?php
 /**
- * A multicast join by name takes only a session with exactly that name and
- * with the image of the host (#3431).
+ * A multicast join by name takes only a session with this whole name, in any
+ * case, and with the image of the host (#3431).
  *
- * Every group deploy uses one session name, so two running sessions of
- * different images can share a name in one storage group. The join compared
- * the name, the state and the group only, so a host could receive the image
- * of the other session. A `%` in the name was a wildcard.
+ * Two running sessions of different images can share a name in one storage
+ * group. The join compared the name, the state and the group only, so a host
+ * could receive the image of the other session. A `%` in the name was a
+ * wildcard. Accents and trailing spaces do not matter, as before.
  *
  * Two entry points, both on a real database:
  *
@@ -84,10 +84,10 @@ foreach ([
     "INSERT INTO `sites` (`siteID`, `siteName`) VALUES (901, 'one')",
     'INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (901, 1)',
     'INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (901, 911), (901, 912)',
-    "INSERT IGNORE INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'Single', 'n')",
+    "INSERT IGNORE INTO `imageTypes` (`imageTypeID`, `imageTypeName`, `imageTypeValue`) VALUES (1, 'Single', 'n'), (2, 'Multiple', 'mps')",
     "INSERT IGNORE INTO `imagePartitionTypes` (`imagePartitionTypeID`, `imagePartitionTypeName`, `imagePartitionTypeValue`) VALUES (1, 'All', 'all')",
     'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`) VALUES '
-        . "(950, 'mine', 'mine', 1, 1, 1, '1'), (951, 'other', 'other', 1, 1, 1, '1')",
+        . "(950, 'mine', 'mine', 1, 1, 1, '1'), (951, 'other', 'other', 1, 2, 1, '1')",
     "INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (960, 'g'), (962, 'h')",
     'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmHostname`, `ngmIsEnabled`, `ngmMaxClients`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmInterface`) '
         . "VALUES (961, 'n', '1', 960, '127.0.0.1', '1', 10, '/images', '/images', 'fog', 'x', 'lo')",
@@ -132,8 +132,8 @@ function joinSessions(\PDO $pdo, array $sessions)
 }
 
 /**
- * What host 911 joined: the session id, 'new <name> <image>' for a session
- * the join made, or 'none'.
+ * What host 911 joined: the session id, 'new <name> <image> <image path>
+ * <image type>' for a session the join made, or 'none'.
  *
  * @param \PDO $pdo the connection
  *
@@ -142,14 +142,14 @@ function joinSessions(\PDO $pdo, array $sessions)
 function joinedSession(\PDO $pdo)
 {
     $row = $pdo->query(
-        'SELECT `msID`, `msName`, `msImage` FROM `tasks`'
+        'SELECT `msID`, `msName`, `msImage`, `msLogPath`, `msIsDD` FROM `tasks`'
         . ' JOIN `multicastSessions` ON `msID` = `taskMulticastSessionID` WHERE `taskHostID` = 911'
     )->fetch(\PDO::FETCH_NUM);
     if (!$row) {
         return 'none';
     }
 
-    return (int)$row[0] > 930 ? "new $row[1] $row[2]" : (int)$row[0];
+    return (int)$row[0] > 930 ? "new $row[1] $row[2] $row[3] $row[4]" : (int)$row[0];
 }
 
 // ------------------------------------------------------------ the REST route
@@ -162,20 +162,20 @@ $cases = [
         [920 => ['dup', 951], 921 => ['dup', 950]], 'dup', [], 200, 921
     ],
     'a namesake of another image alone: a new session' => [
-        [920 => ['dup', 951]], 'dup', [], 200, 'new dup 950'
+        [920 => ['dup', 951]], 'dup', [], 200, 'new dup 950 mine 1'
     ],
     'a started namesake of another image: a new session' => [
-        [920 => ['dup', 951, 960, true]], 'dup', [], 200, 'new dup 950'
+        [920 => ['dup', 951, 960, true]], 'dup', [], 200, 'new dup 950 mine 1'
     ],
     'a session of another storage group: a new session' => [
-        [920 => ['dup', 950, 962]], 'dup', [], 200, 'new dup 950'
+        [920 => ['dup', 950, 962]], 'dup', [], 200, 'new dup 950 mine 1'
     ],
-    '% is no wildcard' => [[920 => ['lab', 950]], '%', [], 200, 'new % 950'],
+    '% is no wildcard' => [[920 => ['lab', 950]], '%', [], 200, 'new % 950 mine 1'],
     'a name with % takes its own session' => [
         [920 => ['lab 50', 950], 921 => ['lab 5%', 950]], 'lab 5%', [], 200, 921
     ],
-    '_ is no wildcard' => [[920 => ['lab', 950]], 'l_b%', [], 200, 'new l_b% 950'],
-    '* is no wildcard' => [[920 => ['lab', 950]], '*', [], 200, 'new * 950'],
+    '_ is no wildcard' => [[920 => ['lab', 950]], 'l_b%', [], 200, 'new l_b% 950 mine 1'],
+    '* is no wildcard' => [[920 => ['lab', 950]], '*', [], 200, 'new * 950 mine 1'],
     'the case of the name does not matter, as before' => [
         [920 => ['Lab', 950]], 'lab', [], 200, 920
     ],
@@ -187,7 +187,7 @@ $cases = [
         [920 => ['dup', 951, 960, false, 902], 921 => ['dup', 950, 960, false, 912]], 'dup', $scoped, 200, 921
     ],
     'scope: % does not name an off-site session' => [
-        [920 => ['lab', 950, 960, false, 902]], '%', $scoped, 200, 'new % 950'
+        [920 => ['lab', 950, 960, false, 902]], '%', $scoped, 200, 'new % 950 mine 1'
     ],
     'scope: a name with % is judged by its own session' => [
         [920 => ['lab 5%', 950, 960, false, 902]], 'lab 5%', $scoped, 404, 'none'
@@ -211,6 +211,19 @@ $t->check(
     "REST, a started session of the host image still refuses the join: {$r['status']}",
     $r['status'] >= 400 && 'none' === joinedSession($pdo)
 );
+// A name that is no text is refused before a task is written.
+foreach (['/fog', '/fog/api/v1'] as $prefix) {
+    foreach ([['dup'], ['like' => 'd%'], []] as $name) {
+        joinSessions($pdo, [920 => ['dup', 950]] + $over);
+        $body = ['taskTypeID' => 8, 'wol' => 0, 'taskName' => $name, 'sessionjoin' => true];
+        $r = wsafeRequest(__FILE__, $db, 'POST', "$prefix/host/911/task", (string)json_encode($body));
+        $t->check(
+            "REST, $prefix, a join with the name " . json_encode($name) . " is a 400: {$r['status']} " . substr($r['body'], 0, 300),
+            400 === $r['status'] && false !== strpos($r['body'], 'Invalid value for taskName')
+            && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `tasks`')->fetchColumn()
+        );
+    }
+}
 
 // ------------------------------------------------------------- the boot menu
 $menu = static function ($method, $argument) use ($db, $pdo) {
@@ -246,21 +259,37 @@ $cases = [
         [919 => ['dup', 950], 920 => ['dup', 951, 962], 921 => ['dup', 951]], 'multijoin', 920, 921
     ],
     'the chosen session is in another group, no namesake with its image: a new session' => [
-        [919 => ['dup', 950], 920 => ['dup', 951, 962]], 'multijoin', 920, 'new dup 951'
+        [919 => ['dup', 950], 920 => ['dup', 951, 962]], 'multijoin', 920, 'new dup 951 other 2'
     ],
     'a typed name' => [[920 => ['lab', 951]], 'sesscheck', 'lab', 920],
     'a typed % names no session' => [[920 => ['lab', 951]], 'sesscheck', '%', 'none'],
     'a typed name with % finds its own session' => [
         [920 => ['lab 50', 950], 921 => ['lab 5%', 951]], 'sesscheck', 'LAB 5%', 921
     ],
+    'a stored name with % and a trailing space' => [[920 => ['lab 5% ', 951]], 'sesscheck', 'lab 5%', 920],
+    'a typed name with % and an accent, in another case' => [
+        [920 => ['LÉB 5%', 951]], 'sesscheck', 'léb 5%', 920
+    ],
+    'a typed name, the first session has started: the open one' => [
+        [920 => ['dup', 951, 960, true], 921 => ['dup', 951]], 'sesscheck', 'dup', 921
+    ],
+    'a typed name, the second session has started: the open one' => [
+        [920 => ['dup', 951], 921 => ['dup', 951, 960, true]], 'sesscheck', 'dup', 920
+    ],
+    'a typed name, every session has started: refused' => [
+        [920 => ['dup', 951, 960, true], 921 => ['dup', 951, 960, true]], 'sesscheck', 'dup', 'none',
+        'That session has already started'
+    ],
 ];
-foreach ($cases as $what => list($sessions, $method, $argument, $joins)) {
+foreach ($cases as $what => $case) {
+    list($sessions, $method, $argument, $joins) = $case;
+    $says = $case[4] ?? 'No session found with that name';
     joinSessions($pdo, $sessions + $over);
     $pdo->exec('UPDATE `multicastSessions` SET `msState` = 5 WHERE `msID` = 930');
     list($got, $out) = $menu($method, $argument);
     $t->check(
         "menu, $what: " . json_encode($got) . ' [' . substr($out, -500) . ']',
-        $joins === $got && ('none' !== $joins || false !== strpos($out, 'No session found with that name'))
+        $joins === $got && ('none' !== $joins || false !== strpos($out, $says))
     );
 }
 
