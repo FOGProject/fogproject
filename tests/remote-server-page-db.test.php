@@ -474,6 +474,21 @@ $t->check('no history or audit row holds the cipher (the ORM save writes the aud
 list($status) = $call('editserverPost', ['id' => 1, 'name' => 'source one', 'enabled' => 1]);
 $s = $server();
 $t->check('edit: a new name saves and keeps the pin and the token', 202 === $status && 'source one' === $s['rsName'] && RSP_PIN_A === $s['rsPin'] && $cipher === $s['rsTokenCipher']);
+list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => '2048']);
+$t->check('edit: a positive receive bandwidth is saved', 202 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+list($status, $body) = $call('getRemoteServerList');
+$t->check('the list returns the receive bandwidth', 200 === $status && 2048 === ($body['data'][0]['receiveBandwidth'] ?? null));
+list($status) = $call('editserverPost', ['id' => 1]);
+$t->check('edit: omitting receive bandwidth preserves the setting', 202 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+foreach (['-1', '1.5', '1e3', '2147483648', ['1']] as $invalidBandwidth) {
+    list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => $invalidBandwidth]);
+    $t->check('edit: invalid receive bandwidth leaves the stored limit alone', 400 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+}
+foreach (['', '0'] as $unlimitedBandwidth) {
+    $call('editserverPost', ['id' => 1, 'receivebandwidth' => '2048']);
+    list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => $unlimitedBandwidth]);
+    $t->check('edit: empty or zero saves the unlimited default', 202 === $status && 0 === (int)$server()['rsReceiveBandwidth']);
+}
 list($status) = $call('editserverPost', ['id' => 1, 'groupid' => 2]);
 $t->check('edit: a group with no local master is refused', 409 === $status && 1 === (int)$server()['rsStorageGroupID']);
 

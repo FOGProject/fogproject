@@ -840,13 +840,15 @@ class RemotePull extends FOGBase
             self::set('remoteServers', 'rsID', $serverID, ['rsLastError' => 'url_not_allowed']);
             return;
         }
+        $bandwidth = (int)($row['rsReceiveBandwidth'] ?? 0);
         $srv = [
             'id' => $serverID,
             'name' => (string)$row['rsName'],
             'url' => $url,
             'pin' => (string)$row['rsPin'],
             'token' => $token,
-            'checked' => $checked
+            'checked' => $checked,
+            'rateLimit' => $bandwidth > 0 ? new ImagePullRateLimit($bandwidth) : null
         ];
         $listed = $this->_list($srv);
         if (null === $listed) {
