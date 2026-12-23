@@ -211,20 +211,24 @@ $t->check(
  */
 $db = FogTestHarness::fakeDb();
 
-// deletemass() catches its own exception and hands it to _sendCaught(),
+// deletemass() catches its own exception and hands it to RouteProblem::caught(),
 // which normally sets the status and exits -- so the throw cannot be
 // observed from outside without the router's own escape hatch. ADR 0011 put
 // one there for the CLI daemons: with _rethrowDepth raised, sendResponse()
 // raises a RuntimeException carrying the status code and message instead of
 // ending the process. Driving through that rather than around it means the
 // code asserted below is the code an HTTP caller would have received,
-// including _sendCaught()'s 4xx passthrough.
+// including RouteProblem::caught()'s 4xx passthrough.
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 
 $call = static function () {
     $r = new \ReflectionMethod('FOG\Router\Route', 'deletemass');
     $r->setAccessible(true);
-    return $r->invoke(null, 'storagegroup', [1]);
+    // archiveTopLevel false: the arm that reads ->error. A storage group
+    // delete goes to Recently Deleted (#3158, unit 3), whose arm runs in a
+    // transaction; tests/recycle-bin-unit3-db.test.php drives that refusal
+    // against a real server.
+    return $r->invoke(null, 'storagegroup', [1], 'AND', 'name', false);
 };
 
 // Asserted on the throw alone, not also on the returned value: the method

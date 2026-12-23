@@ -17,6 +17,7 @@ use FOG\Base\FOGPage;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\WebLogo;
 
 /**
  * Processes the current login.
@@ -184,6 +185,14 @@ class ProcessLogin extends FOGPage
     {
         echo '<div class="login-box">';
         echo '<div class="login-logo">';
+        $webLogo = WebLogo::url();
+        if ($webLogo !== '') {
+            printf(
+                '<img class="fog-web-logo fog-web-logo-login" src="%s" alt="%s">',
+                \Initiator::e($webLogo),
+                \Initiator::e(_('Organization logo'))
+            );
+        }
         echo '<a href="./index.php"><b>FOG</b> Project</a>';
         echo '</div>';
         echo '<div class="card">';

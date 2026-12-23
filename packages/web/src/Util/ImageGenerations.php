@@ -26,6 +26,7 @@ use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\ImagingEngine;
 
 /**
  * The request side of the archive tier (#2331, S3).
@@ -164,7 +165,9 @@ class ImageGenerations extends FOGBase
      * The generations and the restore requests of one image.
      *
      * `checked` on a generation is `manifest` when it has imageManifestFiles
-     * rows, else `ingest` (a database read only). `restoreSize` is the free
+     * rows, else `ingest` (a database read only). On the main server the node
+     * service writes the missing rows from the archive (#3525), so `ingest`
+     * stays only where it cannot. `restoreSize` is the free
      * space a restore needs on the storage node (S6): the manifest's sizes
      * plus the margin the rebuild checks (ImageArchiveStore::withMargin()),
      * formatted; '' when there is no manifest, so no size is known here.
@@ -414,6 +417,8 @@ class ImageGenerations extends FOGBase
             ->set('osID', $Image->get('osID'))
             ->set('path', $path)
             ->set('imageTypeID', $Image->get('imageTypeID'))
+            ->set('engine', $Image->get('engine') ?: ImagingEngine::PARTCLONE)
+            ->set('wimCompress', $Image->get('wimCompress') ?: ImagingEngine::WIM_COMPRESS_DEFAULT)
             ->set('imagePartitionTypeID', $Image->get('imagePartitionTypeID'))
             ->set('compress', $Image->get('compress'))
             ->set('format', $Image->get('format'))

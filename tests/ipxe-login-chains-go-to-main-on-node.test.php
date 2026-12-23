@@ -256,8 +256,8 @@ $ret = $mo->invoke(newNodeMenu(), $row11, '', []);
 ob_end_clean();
 $c11 = implode("\n", (array)$ret);
 $t->check('node: menu item 11 without a password stays on the node', false !== strpos($c11, LOCAL_ADV));
-// A boot PIN is posted to the main server: every chain with `param bootpin`.
-$t->check('every `param bootpin` chain ends in _bootChain(true)', 2 === substr_count($src0 = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'), "'param bootpin \${bootpin}',"));
+// The archive generation form is also checked with the real menu in boot-pin-menu.test.php.
+$t->check('the join, deploy and archive confirmation forms carry the boot PIN', 3 === substr_count((string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'), "'param bootpin \${bootpin}',"));
 
 // ---- the main server --------------------------------------------------------
 NodeWrites::useForTest(null, false);

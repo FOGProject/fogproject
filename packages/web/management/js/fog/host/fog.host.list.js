@@ -2,6 +2,8 @@
     var addToGroup = $('#addSelectedToGroup'),
         deleteSelected = $('#deleteSelected'),
         massEdit = $('#massEditSelected'),
+        setModel = $('#setHardwareModel'),
+        setModelModal = $('#setHardwareModelModal'),
         queueTask = $('#queueTask'),
         queueTaskModal = $('#queueTaskModal'),
         groupModal = $('#addToGroupModal'),
@@ -20,6 +22,7 @@
         addToGroup.prop('disabled', disable);
         deleteSelected.prop('disabled', disable);
         massEdit.prop('disabled', disable);
+        setModel.prop('disabled', disable);
         queueTask.prop('disabled', disable);
     }
     disableButtons(true);
@@ -257,6 +260,7 @@
     // colIndex maps a key to its position, because columnDefs addresses
     // columns by index and those indexes move whenever a column is added or
     // gated. That was the other half of the same bug.
+    var assetColumns = ['hardwareModel', 'otherTag1', 'otherTag2'];
     var columns = [],
         colIndex = {};
     $('#dataTable thead th').each(function() {
@@ -272,7 +276,18 @@
             return;
         }
         colIndex[key] = columns.length;
-        columns.push({data: key});
+        if (assetColumns.indexOf(key) !== -1) {
+            columns.push({
+                data: key,
+                visible: false,
+                defaultContent: '',
+                // Plain text: the Filter picker escapes the title by itself.
+                searchBuilderTitle: $(this).text(),
+                render: $.fn.dataTable.render.text()
+            });
+        } else {
+            columns.push({data: key});
+        }
     });
 
     var columnDefs = [];
@@ -489,11 +504,11 @@
     // somebody open a modal, pick the type and then confirm a form with
     // nothing on it is three clicks spent on a decision already made.
     //
-    // They sit in the grid's own button bar, under the search box, rather
-    // than in the toolbar with Delete/Queue Task/Add. That bar is where the
-    // controls that act on the SELECTION already live (Select All, Deselect
-    // All), and it is the strip a person's eye is on while they are ticking
-    // rows.
+    // They sit below the rows with the other actions on the selection (rule
+    // R2: grid actions are below the rows, not in a header above them). The
+    // server builds the buttons, disabled, in the actionbox beside Queue Task
+    // (HostManagement::_quickTaskItems()), and only for a user who holds
+    // host.task and may start that task type.
     //
     // Which ones are usable is decided by how many rows are ticked, using
     // the ttIsAccess value the SERVER put on each entry rather than a rule
@@ -505,17 +520,13 @@
     // not have made anyway. Multi-Cast is the exception to "one click": it
     // opens the Queue Task form to ask which image to deploy (see
     // runQuickTask()).
-    var quickTasks = $('#quick-task-data .quicktaskitem').map(function() {
+    var quickTasks = $('.btn-actionbox .quicktask').map(function() {
         var el = $(this);
         return {
             type: el.attr('data-type'),
             access: el.attr('data-access'),
-            icon: el.attr('data-icon'),
             name: el.attr('data-name'),
-            // The handle enable()/disable() addresses the button by. Class
-            // rather than index because the shared button set sits in front
-            // of these and an index would move the day one is added there.
-            cls: 'quicktask-' + el.attr('data-type')
+            el: el
         };
     }).get();
 
@@ -538,12 +549,8 @@
     // three fixed buttons in a fixed order, and a button that disappears and
     // comes back as you tick rows is harder to aim at than one that grays.
     function applyQuickAvailability(count) {
-        if (!quickTasks.length) {
-            return;
-        }
         $.each(quickTasks, function(i, task) {
-            table.buttons('.' + task.cls)
-                .enable(quickTaskUsable(task.access, count));
+            task.el.prop('disabled', !quickTaskUsable(task.access, count));
         });
     }
 
@@ -594,20 +601,13 @@
         );
     }
 
-    var quickButtons = $.map(quickTasks, function(task) {
-        return {
-            // Escaped: both values are shown as markup here, and a task type
-            // name is admin-editable text from the taskTypes table.
-            text: '<i class="fas fa-' + $.escapeHtml(task.icon) + '"></i> '
-                + $.escapeHtml(task.name),
-            className: task.cls,
-            // Nothing is ticked on first draw, so every one of them starts
-            // grayed rather than enabled-then-corrected on the first select.
-            enabled: false,
-            action: function(e, dt) {
-                runQuickTask(task, dt);
-            }
-        };
+    // The server escaped the label and the data attributes, and every button
+    // starts disabled: nothing is ticked on first draw.
+    $.each(quickTasks, function(i, task) {
+        task.el.on('click', function(e) {
+            e.preventDefault();
+            runQuickTask(task, table);
+        });
     });
 
     // Deep links from the Hosts Overview's Agent Versions card:
@@ -631,8 +631,21 @@
     });
 
     var table = $('#dataTable').registerTable(onSelect, {
-        extraButtons: quickButtons,
         searchCols: searchCols,
+        stateLoadParams: function (settings, state) {
+            // These columns were appended. Keep existing layouts so users
+            // retain the same visible columns after upgrading.
+            var oldCount = columns.length - assetColumns.length;
+            if (!state.columns || state.columns.length !== oldCount) {
+                return;
+            }
+            assetColumns.forEach(function (key, index) {
+                state.columns.push({visible: false});
+                if (state.colReorder) {
+                    state.colReorder.push(oldCount + index);
+                }
+            });
+        },
         // Sort on the host name. Named rather than numbered for the same
         // reason columnDefs is: the position moves when a column is added
         // or gated, and a stale index silently sorts the wrong column.
@@ -648,7 +661,22 @@
         serverSide: true,
         ajax: {
             url: '../management/index.php?node=host&sub=list',
-            type: 'POST'
+            type: 'POST',
+            data: function (request, settings) {
+                var api = new $.fn.dataTable.Api(settings);
+                request.columns.forEach(function (column, index) {
+                    if (assetColumns.indexOf(column.data) !== -1) {
+                        // Hidden asset columns keep the existing global search.
+                        // Explicit column filters and Filter rules still apply.
+                        column.globalSearch = api.column(index).visible();
+                    }
+                });
+            }
+        }
+    });
+    table.on('column-visibility.dt', function(e, settings, index) {
+        if (assetColumns.indexOf(table.column(index).dataSrc()) !== -1 && table.search()) {
+            table.draw();
         }
     });
 
@@ -768,6 +796,39 @@
         groupModal.modal('show');
     });
 
+    // Set hardware model (#3205): one model on every ticked host, as a
+    // manual choice. The server checks host.edit and every host's site
+    // scope, and one refused id refuses the whole request.
+    setModel.on('click', function() {
+        $('#setHardwareModelChoice').val('');
+        setModelModal.find('.hwm-host-count').text(
+            ' (' + $.getSelectedIds(table).length + ')'
+        );
+        setModelModal.modal('show');
+    });
+    $('#setHardwareModelSend').on('click', function(e) {
+        e.preventDefault();
+        var choice = $('#setHardwareModelChoice').val(),
+            send = $(this);
+        if (!choice) {
+            // The first option is the placeholder, which names what is missing.
+            $.notify('Error', $('#setHardwareModelChoice option:first').text(), 'error');
+            return;
+        }
+        send.prop('disabled', true);
+        $.apiCall('post', '../management/index.php?node=host&sub=setHardwareModel', {
+            hosts: $.getSelectedIds(table),
+            hardwaremodel: choice
+        }, function(err) {
+            send.prop('disabled', false);
+            if (err) {
+                return;
+            }
+            $.hideModal(setModelModal);
+            table.ajax.reload(null, false);
+        });
+    });
+
     // ---------------------------------------------------------------
     // QUEUE TASK
     //
@@ -867,12 +928,14 @@
     // The form is a GET, so the ids ride in the request line, and Apache
     // refuses a line over 8190 bytes with a 414 (a few hundred ids). Above
     // this many hosts none are sent: nothing is preselected and the admin
-    // picks the image. Other task types never need the ids.
+    // picks the image. The unicast form uses a bounded sample to offer the
+    // archive choices. The submit validates the whole selection again.
     var PRESELECT_ID_CAP = 200;
 
     function loadQueueTask(type, taskName, access) {
         var hosts = $.getSelectedIds(table),
-            sendIds = access === 'group' && hosts.length <= PRESELECT_ID_CAP;
+            previewIds = access === 'group' && hosts.length > PRESELECT_ID_CAP
+                ? [] : hosts.slice(0, PRESELECT_ID_CAP);
 
         if (hosts.length < 1) {
             return;
@@ -890,7 +953,7 @@
                 url: '../management/index.php?node=host&sub=deployMulti'
                     + '&type=' + encodeURIComponent(type)
                     + '&count=' + encodeURIComponent(hosts.length),
-                data: sendIds ? {hosts: hosts} : {},
+                data: previewIds.length ? {hosts: previewIds} : {},
                 dataType: 'json',
                 success: function(data) {
                     $('#queueTaskModal .modal-dialog').setLoading(false);

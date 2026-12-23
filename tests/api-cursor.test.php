@@ -304,11 +304,11 @@ FogTestHarness::fakeDb();
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 $tooLong = null;
 try {
-    FogTestHarness::callStatic('Route', '_cursorEncode', ['id', [str_repeat('x', 3500), 1], 'n']);
+    FogTestHarness::callStatic('RouteQuery', '_cursorEncode', ['id', [str_repeat('x', 3500), 1], 'n']);
 } catch (\RuntimeException $e) {
     $tooLong = json_decode($e->getMessage(), true);
 }
-$short = FogTestHarness::callStatic('Route', '_cursorEncode', ['id', [str_repeat('x', 300), 1], 'n']);
+$short = FogTestHarness::callStatic('RouteQuery', '_cursorEncode', ['id', [str_repeat('x', 300), 1], 'n']);
 FogTestHarness::setStatic('Route', '_rethrowDepth', 0);
 $t->check('an encoded cursor over the cap is refused with validation.invalid', 'validation.invalid' === ($tooLong['code'] ?? null));
 $t->check('a 300 byte key still makes a cursor', is_string($short) && strlen($short) <= 4096);

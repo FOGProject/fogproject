@@ -19,6 +19,9 @@
  *  - each task of the network boot menu: the creator, and from it the mail
  *    address and the account in the task list.
  *
+ * Replace Existing Host records that account too. A registration counts each
+ * refused login toward the lockout of the address, once.
+ *
  * Nobody signs in: a quick registration still deploys, and the creator is the
  * server.
  *
@@ -63,7 +66,8 @@ function signInHost()
             $imageID = 0,
             $taskImageID = 0,
             $diskSelect = false,
-            $firmwareFirst = false
+            $firmwareFirst = false,
+            ?int $archiveGeneration = null
         ) {
             echo 'CREATOR=' . $username . "\n";
             return 'created';
@@ -131,6 +135,19 @@ function apiRouteRigHook()
         signInMenu($path);
         exit(0);
     }
+    if ('replace' === $path) {
+        $class = new \ReflectionClass(\FOG\Boot\HostReplace::class);
+        $replace = $class->newInstanceWithoutConstructor();
+        $sign = $class->getMethod('_authenticate');
+        $sign->setAccessible(true);
+        $sign->invoke($replace);
+        foreach (['_uid', '_username'] as $name) {
+            $property = $class->getProperty($name);
+            $property->setAccessible(true);
+            echo $name . '=' . $property->getValue($replace) . "\n";
+        }
+        exit(0);
+    }
     if ('list' === $path) {
         (new \ReflectionClass(\FOG\Pages\TaskManagement::class))->newInstanceWithoutConstructor()->getActiveTasks();
         exit(0);
@@ -154,8 +171,10 @@ function apiRouteRigHook()
         $run->setAccessible(true);
         return $run->invoke(null, ...$arguments);
     };
-    if ('join' === $path) {
+    if ('join' === $path || 'join-deploy' === $path) {
         echo 'JOIN=' . var_export($call('_registrantMayJoinDomain'), true) . "\n";
+    }
+    if ('join' === $path) {
         exit(0);
     }
     FogTestHarness::setStatic('FOGBase', 'Host', signInHost());
@@ -217,14 +236,22 @@ $audit = static function () use ($pdo) {
         ? $row['alType'] . ' ' . $row['alOutcome'] . ' ' . $row['alSubjectLabel'] . ' by ' . $row['alCreatedBy']
         : '';
 };
-$post = static function ($path, array $fields, array $env = []) use ($db) {
+// The children keep their files here. One is the lockout of the address, which
+// is the same for every test, so it must not be in the shared directory.
+$work = sys_get_temp_dir() . '/' . $db;
+mkdir($work, 0700);
+register_shutdown_function(static function () use ($work) {
+    array_map('unlink', (array)glob("$work/*"));
+    @rmdir($work);
+});
+$post = static function ($path, array $fields, array $env = []) use ($db, $work) {
     return wsafeRequest(
         __FILE__,
         $db,
         'POST',
         '/fog/',
         http_build_query($fields),
-        $env + ['SIGNIN_PATH' => $path, 'CONTENT_TYPE' => 'application/x-www-form-urlencoded'],
+        $env + ['TMPDIR' => $work, 'SIGNIN_PATH' => $path, 'CONTENT_TYPE' => 'application/x-www-form-urlencoded'],
         false
     );
 };
@@ -316,6 +343,37 @@ foreach (['a refused login' => ['username' => base64_encode('Local.Person'), 'pa
     $is("quick registration, $how: the creator is the server", 'CREATOR=' . \FOG\Audit\Audit::MACHINE_ACTOR . "\n", $r);
 }
 
+// The lockout of the address.
+$lockout = static function () use ($work) {
+    return (array)glob("$work/fog_auth_ratelimit_*");
+};
+$attempts = static function () use ($lockout) {
+    $files = $lockout();
+    return $files ? (int)json_decode((string)file_get_contents($files[0]), true)['attempts'] : 0;
+};
+array_map('unlink', $lockout());
+$post('quick', []);
+$t->check('lockout: no login counts nothing', 0 === $attempts());
+$wrong = ['username' => base64_encode('Local.Person'), 'password' => base64_encode('wrong')];
+$post('join-deploy', $wrong);
+$t->check('lockout: a refused login counts once, for a join and a deploy (got: ' . $attempts() . ')', 1 === $attempts());
+$register('deploy');
+$t->check('lockout: a sign-in clears the count', 0 === $attempts());
+for ($i = 0; $i < 5; $i++) {
+    $post('join', $wrong);
+}
+$is('lockout: then the right login is refused too', 'Invalid Login', $register('deploy'));
+$is('lockout: and joins no domain', 'JOIN=false', $register('join'));
+$r = $register('quick');
+$is('lockout: a quick registration still deploys', 'ANSWER=Done, with imaging', $r);
+$is('lockout: and the creator is the server', 'CREATOR=' . \FOG\Audit\Audit::MACHINE_ACTOR . "\n", $r);
+array_map('unlink', $lockout());
+
+// ---- Replace Existing Host ---------------------------------------------------
+$r = $register('replace');
+$is('replace: the account that signed in', '_uid=10', $r);
+$is('replace: and its name', '_username=robert', $r);
+
 // ---- the network boot menu ---------------------------------------------------
 $rights(true);
 // IGNORE: the columns with no default that are not named here stay empty.
@@ -352,8 +410,6 @@ $t->check(
     'the task list gives the account that signed in (got: ' . substr($r['body'], 0, 300) . substr($r['log'], -900) . ')',
     1 === count($rows) && 10 === (int)$rows[0]['userid'] && 'robert' === $rows[0]['username']
 );
-$work = sys_get_temp_dir() . '/' . $db;
-mkdir($work, 0700);
 file_put_contents("$work/send", "#!/bin/sh\ncat > '$work/mail'\n");
 chmod("$work/send", 0700);
 file_put_contents("$work/mail.ini", "sendmail_path = $work/send\n");
@@ -366,8 +422,6 @@ $t->check(
     'the mail goes to the account that signed in (got: ' . $mail . $r['body'] . substr($r['log'], -900) . ')',
     1 === preg_match('/^To: robert@example\.com\r?$/m', $mail)
 );
-array_map('unlink', (array)glob("$work/*"));
-rmdir($work);
 
 // ---- what a directory plugin reads ------------------------------------------
 $t->check(

@@ -24,7 +24,7 @@ use FOG\Net\FirmwareCache;
  * file from the LVFS when its cache does not hold it, so the client needs
  * no internet access.
  *
- * Thin on purpose: FirmwareCache::resolve() decides everything, so a test
+ * Thin on purpose: FirmwareCache decides everything, so a test
  * drives the rules without a web server. The answer is the file, or a 404
  * with an empty body. Unlike firmware.php, this never prints `##`: the
  * body is the file and nothing else.
@@ -41,10 +41,10 @@ use FOG\Net\FirmwareCache;
  */
 define('FOG_MACHINE_REQUEST', true);
 
-$path = null;
+$fh = null;
 try {
     require '../commons/base.inc.php';
-    $path = (new FirmwareCache(FirmwareCache::storeDir()))->resolve(
+    $fh = (new FirmwareCache(FirmwareCache::storeDir()))->openResolved(
         (string)filter_input(INPUT_GET, 'mac'),
         (string)filter_input(INPUT_GET, 'file'),
         (string)filter_input(INPUT_GET, 'sha256')
@@ -67,8 +67,7 @@ while (ob_get_level() > 0) {
 // One open file for the length and the body: a refresh that renames a new
 // file into place between a filesize() and a readfile() would send the old
 // length with the new bytes.
-$fh = null === $path ? false : @fopen($path, 'rb');
-if (false === $fh) {
+if (null === $fh) {
     http_response_code(404);
     exit;
 }

@@ -219,7 +219,9 @@ if (null === $assertLocal) {
     // statement. Inside it the only throw sits behind the unreadable-column
     // flag (#2659), and the block ends in return.
     if (!preg_match(
-        '/^\{if\(!self::localAdminExists\(\)\)\{'
+        // #3158 U5a: the probe counts disabled administrators, so it stays
+        // the question it was (see adminExistsGiven() 'countDisabled').
+        '/^\{if\(!self::localAdminExists\(\[\'countDisabled\'=>true\]\)\)\{'
         . 'if\(self::\$_adminColumnUnreadable\)\{[^{}]*thrownew[^{}]*\}'
         . 'return;\}/',
         $assertLocal

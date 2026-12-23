@@ -127,6 +127,8 @@ const RATCHET_OPTOUTS = [
         'password' => ['a secret, never declared; the post writes only the password column', 'columns: password'],
         'password_name' => ['the password confirm box, never read', 'none'],
         'authsource' => ['a read-only display, never read', 'none'],
+        // #3158 U5a: shown as Enabled, stored as users.uDisabled.
+        'enabled' => ['the Enabled box is inverted into the disabled column', 'columns: disabled'],
         'site' => ['the site tab writes the site association (another model)', 'tables: siteUserMembers']
     ],
     'Image' => [

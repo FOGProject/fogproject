@@ -114,6 +114,12 @@ class FakeDB
         return 1;
     }
 
+    /** No live link: DatabaseManager::tableColumns() then answers []. */
+    public function link()
+    {
+        return false;
+    }
+
     /** A new row was written: save() reads this after an upsert (#2844). */
     public function affectedRows()
     {
@@ -204,6 +210,14 @@ $cases = [
     '_apiOnlyUsers() answers null (column unreadable)' => [
         function () {
             return callPrivate('_apiOnlyUsers');
+        },
+        null,
+    ],
+    // #3158 U5a: no column list either, so it cannot be a database that
+    // has not run the step. Closed, not open.
+    '_disabledUsers() answers null (column unreadable)' => [
+        function () {
+            return callPrivate('_disabledUsers');
         },
         null,
     ],

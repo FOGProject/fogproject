@@ -27,6 +27,7 @@ use FOG\Items\MulticastSessionAssociation;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
@@ -36,11 +37,15 @@ use FOG\Net\UploadToken;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareAfterDeploy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Webhook\Outbox;
+use FOG\Util\ImagingEngine;
 
 /**
  * The queue handling system for FOG's checkin/checkout processes.
@@ -181,11 +186,33 @@ class TaskQueue extends TaskingElement
      */
     private static function _sendShutdownHeader($Task)
     {
-        $flag = trim((string)$Task->get('shutdown'));
-        if ('' === $flag || headers_sent()) {
+        if (headers_sent()) {
             return;
         }
-        header('X-FOG-Shutdown: ' . ($flag ? '1' : '0'));
+        foreach (self::_finalActionHeaders($Task) as $name => $value) {
+            header($name . ': ' . $value);
+        }
+    }
+    /**
+     * The headers that tell FOS how a completed task ends.
+     *
+     * A firmware update queued behind a deploy (#3147) carries the shutdown
+     * flag now. The deploy answers 0, so the host does not power off with
+     * that task still open, and X-FOG-Next tells FOS to run it in this boot.
+     * An older FOS ignores that header and reboots into the task.
+     *
+     * @param Task $Task the task that completed
+     *
+     * @return array header name => value
+     */
+    private static function _finalActionHeaders($Task): array
+    {
+        if (FirmwareAfterDeploy::isQueued($Task, self::$Host)) {
+            return ['X-FOG-Shutdown' => '0']
+                + (FirmwareAfterDeploy::sameBoot() ? ['X-FOG-Next' => 'firmware'] : []);
+        }
+        $flag = trim((string)$Task->get('shutdown'));
+        return '' === $flag ? [] : ['X-FOG-Shutdown' => $flag ? '1' : '0'];
     }
     /**
      * The answer for a check-in whose task ended while the request ran, by a
@@ -203,6 +230,116 @@ class TaskQueue extends TaskingElement
         );
     }
     /**
+     * Takes the firmware step off a deploy that FOG_FIRMWARE_WITH_DEPLOY
+     * flagged (#3147). The reason goes to the task log with the save, so it
+     * is logged once.
+     *
+     * @param string $reason Why the deploy goes on without firmware updates.
+     *
+     * @return bool|null As Task::saveLive().
+     */
+    private function _dropFirmware(string $reason)
+    {
+        return $this->Task->saveLive(
+            ['firmwareFirst' => 0, 'firmwareBySetting' => 0],
+            function () use ($reason) {
+                TaskError::_logRow(
+                    $this->Task,
+                    TaskLog::TYPE_WARNING,
+                    sprintf(
+                        _('This deploy skips the firmware updates: %s'),
+                        $reason
+                    )
+                );
+            }
+        );
+    }
+    /**
+     * The session of a multicast task.
+     *
+     * @throws \Exception when it has none
+     *
+     * @return MulticastSession
+     */
+    private function _multicastSession(): MulticastSession
+    {
+        $Session = new MulticastSession(
+            self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'))
+        );
+        if (!$Session->isValid()) {
+            throw new \Exception(_('Invalid Multicast Session'));
+        }
+        return $Session;
+    }
+    /**
+     * The check-in for the firmware step of a multicast deploy (#3147).
+     *
+     * The host does not join its session here: it can take long, and it can
+     * reboot for a capsule. Session and join are untouched until the host
+     * checks in again without `fwstage`. The task goes in progress, because
+     * FirmwareCache and HostFirmware serve only such a task. The step never
+     * waits for the firmware window or limit: the session would not wait
+     * with it.
+     *
+     * @throws \Exception when the task ended or could not be saved
+     *
+     * @return string the answer for FOS
+     */
+    private function _firmwareStage(): string
+    {
+        $stage = (int)$this->Task->get('firmwareStage');
+        if (!FirmwareApproval::isFirmwareFirst($this->Task)
+            || FirmwareApproval::STAGE_JOINED === $stage
+        ) {
+            return '##@GO nofirmware';
+        }
+        $answer = '##@GO';
+        $saved = null;
+        $Session = $this->_multicastSession();
+        if (FirmwareApproval::STAGE_RUNNING !== $stage
+            && !$Session->takesHosts()
+        ) {
+            // The host is too late already, so it updates nothing. The stage
+            // makes the check-in that follows fail the task with the reason.
+            // Without the flag, a lost answer is given again.
+            $answer = '##@GO nofirmware';
+            $saved = $this->Task->saveLive([
+                'stateID' => self::getProgressState(),
+                'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
+                'firmwareFirst' => 0,
+                'firmwareBySetting' => 0,
+                'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+            ]);
+        } elseif (FirmwareApproval::STAGE_RUNNING !== $stage) {
+            // A host back from a capsule reboot is never held.
+            try {
+                FirmwareHold::assertMayStart($this->Task);
+            } catch (\Exception $e) {
+                if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)) {
+                    throw $e;
+                }
+                $answer = '##@GO nofirmware';
+                $saved = $this->_dropFirmware(
+                    substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
+                );
+            }
+        }
+        if ('##@GO' === $answer) {
+            $saved = $this->Task->saveLive([
+                'stateID' => self::getProgressState(),
+                'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
+                'firmwareStage' => FirmwareApproval::STAGE_RUNNING
+            ]);
+        }
+        if (false === $saved) {
+            throw $this->_taskEnded();
+        }
+        if (!$saved) {
+            throw new \Exception(_('Failed to update Task'));
+        }
+        return $answer;
+    }
+    /**
      * Handles task checkin
      *
      * @throws Exception
@@ -211,6 +348,30 @@ class TaskQueue extends TaskingElement
     public function checkIn()
     {
         try {
+            // FOS or the FOG WinPE script (#3029): a WIM task checks in only
+            // for the WinPE runner, a Partclone task only for FOS.
+            $runner = ImagingEngine::RUNNER_FOS;
+            if ($this->imagingTask) {
+                $runner = ImagingEngine::runnerFromRequest();
+                if (ArchiveUnicast::selected($this->Task)) {
+                    ArchiveUnicast::assertRunner($runner);
+                    $this->StorageNode = $this->Task->getStorageNode();
+                    ArchiveUnicast::forTask($this->Task, $this->StorageNode);
+                } elseif ($this->Task->isMulticast()
+                    && null !== $this->_multicastSession()->archiveGeneration()
+                ) {
+                    ArchiveUnicast::assertRunner($runner);
+                } else {
+                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                }
+            }
+            // A multicast host updates its firmware before it joins (#3147).
+            if ('1' === (string)self::requestParam('fwstage')
+                && $this->Task->isMulticast()
+            ) {
+                echo $this->_firmwareStage();
+                return;
+            }
             /*
              * Read before taskCheckIn() moves it. A multicast task whose
              * state has already left the literal queued state has been
@@ -221,12 +382,26 @@ class TaskQueue extends TaskingElement
              * question being asked here.
              */
             $priorState = (int)$this->Task->get('stateID');
+            // The firmware step moved the state too, and the host has not
+            // joined (#3147).
+            $fromFirmware = FirmwareApproval::STAGE_RUNNING === (int)$this->Task->get('firmwareStage');
             $MulticastSession = null;
             if ($this->imagingTask && $this->Task->isMulticast()) {
-                $msID = self::minId(Route::getIds('multicastsessionassociation', ['taskID' => $this->Task->get('id')], 'msID'));
-                $MulticastSession = new MulticastSession($msID);
-                if (!$MulticastSession->isValid()) {
-                    throw new \Exception(_('Invalid Multicast Session'));
+                $MulticastSession = $this->_multicastSession();
+                $sessionImage = $MulticastSession->getImage();
+                $archiveMulticast = null !== $MulticastSession->archiveGeneration();
+                if ($archiveMulticast) {
+                    $MulticastSession->archivedSource();
+                } else {
+                    ImagingEngine::assertAllowed($sessionImage, true, $runner);
+                }
+                // The session went on without this host. FOS stops on this
+                // answer before it writes the disk, and reports it, so the
+                // task fails with the reason (#3147).
+                if ($fromFirmware && !$MulticastSession->takesHosts()) {
+                    throw new \Exception(
+                        '##@FAIL ' . _('The multicast session started before this computer joined it. The disk is not changed. Start a new deploy for this computer.')
+                    );
                 }
                 // A session a site node sends (#2892): that node serves the
                 // task, so it is the node the task records and the policy
@@ -243,10 +418,9 @@ class TaskQueue extends TaskingElement
                 // rejoin rule below reads that state, and would otherwise
                 // lock the host out once the master is verified and another
                 // host gets in first.
-                // Off loads nothing: the image is read only when asked.
-                if (DeployPolicy::isRequired()) {
+                if (!$archiveMulticast && DeployPolicy::isRequired()) {
                     DeployPolicy::assertNodeVerified(
-                        $MulticastSession->getImage(),
+                        $sessionImage,
                         $this->StorageNode,
                         true
                     );
@@ -279,12 +453,16 @@ class TaskQueue extends TaskingElement
                  * A host of a stream that has ended is not a rejoin of the
                  * stream that another host has asked for since. It gets in
                  * until that one transfers.
+                 *
+                 * A host that comes from its firmware step has not joined
+                 * yet (#3147).
                  */
                 $begun = [
                     (int)self::getCheckedInState(),
                     (int)self::getProgressState()
                 ];
-                if (in_array($priorState, $begun, true)
+                if (!$fromFirmware
+                    && in_array($priorState, $begun, true)
                     && (int)$MulticastSession->get('clients') > 0
                     && !($MulticastSession->isFromEarlierStream($this->Task)
                     && !$MulticastSession->isTransferring())
@@ -300,11 +478,35 @@ class TaskQueue extends TaskingElement
             // The firmware hold (#2457). After taskCheckIn(), so a held task
             // stays checked in, as a queued imaging task does. A task that
             // was already in progress (a host that rebooted mid-flash) is
-            // never held. The hold delays a start; it stops nothing.
-            if (FirmwareHold::appliesTo($this->Task)
+            // never held. The hold delays a start; it stops nothing. A
+            // multicast task asked in _firmwareStage().
+            if (null === $MulticastSession
+                && FirmwareHold::appliesTo($this->Task)
                 && $priorState !== (int)self::getProgressState()
             ) {
-                FirmwareHold::assertMayStart($this->Task);
+                try {
+                    FirmwareHold::assertMayStart($this->Task);
+                } catch (\Exception $e) {
+                    // #3147: a deploy that only the setting flagged never
+                    // waits for the hold. It goes on without the firmware
+                    // step: FirmwareCache refuses an unflagged task, so
+                    // nothing is flashed.
+                    if (0 !== strpos($e->getMessage(), FirmwareHold::PREFIX)
+                        || 1 !== (int)$this->Task->get('firmwareBySetting')
+                    ) {
+                        throw $e;
+                    }
+                    $dropped = $this->_dropFirmware(
+                        substr($e->getMessage(), strlen(FirmwareHold::PREFIX))
+                    );
+                    if (false === $dropped) {
+                        throw $this->_taskEnded();
+                    }
+                    // A task that keeps its flag must wait.
+                    if (!$dropped) {
+                        throw $e;
+                    }
+                }
             }
             $fields = [];
             if ($this->imagingTask) {
@@ -435,7 +637,7 @@ class TaskQueue extends TaskingElement
                 // host that waits in the queue does not write one on every
                 // poll. Every unicast deploy, a boot-token deploy included,
                 // starts through this method, and only Warn writes.
-                if (!$this->Task->isCapture() && !$this->Task->isMulticast()) {
+                if (!$this->Task->isCapture() && !$this->Task->isMulticast() && !ArchiveUnicast::selected($this->Task)) {
                     DeployPolicy::warnIfUnverified(
                         $this->Image,
                         $this->StorageNode,
@@ -456,6 +658,18 @@ class TaskQueue extends TaskingElement
                 'subjectLabel' => BootToken::label($this->Task, self::$Host),
                 'renderable' => 1
             ]);
+            if ($fromFirmware) {
+                $fields['firmwareStage'] = FirmwareApproval::STAGE_JOINED;
+            } elseif ($MulticastSession
+                && FirmwareApproval::isFirmwareFirst($this->Task)
+                && FirmwareApproval::STAGE_JOINED !== (int)$this->Task->get('firmwareStage')
+            ) {
+                // An older FOS does not know the step. A newer one gives up
+                // after ten tries.
+                $this->_dropFirmware(
+                    _('this computer did not start them before it joined the session. Its FOS version is too old for this, or its firmware check-in failed')
+                );
+            }
             $fields['stateID'] = self::getProgressState();
             $fields['checkInTime'] = self::niceDate()->format('Y-m-d H:i:s');
             // In the transaction of the task, whose row a cancel must take
@@ -528,7 +742,16 @@ class TaskQueue extends TaskingElement
                     ['Host' => &self::$Host]
                 );
             }
-            echo '##@GO';
+            // FOS read fwfirst=1 at boot and says so here. When the task does
+            // not have the flag any more, the answer tells FOS to leave the
+            // step out (#3147). An older FOS sends no fwfirst.
+            if ('1' === (string)self::requestParam('fwfirst')
+                && !FirmwareApproval::isFirmwareFirst($this->Task)
+            ) {
+                echo '##@GO nofirmware';
+            } else {
+                echo '##@GO';
+            }
         } catch (DeployRefused $e) {
             // A refused unicast deploy has not started, whatever state it
             // came in with, and whichever check refused it: the hand-off or
@@ -588,6 +811,10 @@ class TaskQueue extends TaskingElement
      */
     private function _requireVerified(): void
     {
+        if (ArchiveUnicast::selected($this->Task)) {
+            ArchiveUnicast::forTask($this->Task, $this->StorageNode);
+            return;
+        }
         if ($this->Task->isCapture() || !DeployPolicy::isRequired()) {
             return;
         }
@@ -1256,17 +1483,50 @@ class TaskQueue extends TaskingElement
             // an upsert would turn the entry of the archived copy back to
             // pending (#3494).
             try {
-                $archived = '' === $error && false !== (new ImageArchive())
+                $archive = (new ImageArchive())
                     ->plainInsert()
                     ->set('imageID', (int)$this->Image->get('id'))
                     ->set('generation', $generation)
                     ->set('nodeID', (int)$this->StorageNode->get('id'))
                     ->set('state', 'pending')
                     ->set('pendingPath', $pendingRel)
-                    ->set('created', self::niceDate()->format('Y-m-d H:i:s'))
-                    ->save();
+                    ->set('created', self::niceDate()->format('Y-m-d H:i:s'));
+                // The snapshot is optional: NULL is a legacy archive. A failed
+                // read must not cost the archive, so it falls back to NULL.
+                try {
+                    $settings = (new ImageArchiveManager())->capturedSettings(
+                        (int)$this->Image->get('id'),
+                        $generation
+                    );
+                } catch (\Throwable $e) {
+                    $settings = null;
+                    // Not an Audit outcome: the capture itself worked.
+                    // The line makes a NULL snapshot traceable.
+                    self::logFault(
+                        sprintf(
+                            'The settings of image %d generation %d could not be read: %s. The archive was kept without a settings snapshot.',
+                            (int)$this->Image->get('id'),
+                            $generation,
+                            $e->getMessage()
+                        )
+                    );
+                }
+                // Also when it is null: a column that is never set is stored
+                // as '', and a deploy cannot read '' as settings (#3494).
+                $archive->set('captureSettings', $settings);
+                $archived = '' === $error && false !== $archive->save();
                 if (!$archived && '' === $error) {
                     $error = 'the archive row was not saved';
+                }
+                if ($archived && null === $settings && $generation < (int)$this->Image->get('generation')) {
+                    // Only the settings of the last capture are on record.
+                    self::logFault(
+                        sprintf(
+                            'Image %d generation %d was archived late, without its capture settings. A deploy of it uses the settings that the image has at that time.',
+                            (int)$this->Image->get('id'),
+                            $generation
+                        )
+                    );
                 }
             } catch (\FOG\Exception\DuplicateKey $e) {
                 $error = 'the history already has this generation';
@@ -1933,6 +2193,16 @@ class TaskQueue extends TaskingElement
                 )
             );
         }
+        if ($generationSaved) {
+            try {
+                (new ImageArchiveManager())->recordCaptureSettings($this->Image);
+            } catch (\Throwable $e) {
+                Audit::markOutcome(
+                    Audit::PARTIAL,
+                    sprintf('Image captured; its generation settings were not recorded: %s', $e->getMessage())
+                );
+            }
+        }
         // Deliberately NOT fatal, for the reason of the previous copy above:
         // the capture has landed. A failure here is marked PARTIAL.
         try {
@@ -1995,6 +2265,23 @@ class TaskQueue extends TaskingElement
         }
         $endLanding = null;
         try {
+            // A WIM task completes only for the WinPE runner, a Partclone
+            // task only for FOS (#3029), as at check-in.
+            if ($this->imagingTask) {
+                $runner = ImagingEngine::runnerFromRequest();
+                // An archived multicast is judged by its own rule too: the
+                // image can have another engine now. The lasting link names
+                // the session after udp-sender's exit completed it.
+                $msID = $this->Task->isMulticast()
+                    ? (int)$this->Task->get('multicastSessionID') : 0;
+                if (ArchiveUnicast::selected($this->Task)
+                    || ($msID > 0 && null !== (new MulticastSession($msID))->archiveGeneration())
+                ) {
+                    ArchiveUnicast::assertRunner($runner);
+                } else {
+                    ImagingEngine::assertAllowed($this->Image, $this->Task->isMulticast(), $runner);
+                }
+            }
             Audit::record([
                 'type' => 'task.complete',
                 'authSource' => Audit::SOURCE_ANONYMOUS,
@@ -2433,6 +2720,15 @@ class TaskQueue extends TaskingElement
                     $this->_notifyImagingOutcome();
                 }
             );
+            // Last, because it can end the request (see follow()).
+            if ($isDeploy && !$hostless) {
+                $this->_afterCommit(
+                    _('Task completed; the firmware update after it was not queued'),
+                    function () {
+                        FirmwareAfterDeploy::follow($this->Task, self::$Host);
+                    }
+                );
+            }
             self::_sendShutdownHeader($this->Task);
             echo '##';
         } catch (\Exception $e) {

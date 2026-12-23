@@ -47,7 +47,10 @@
  *     than its column: kept as in 3, and the row there is not changed (#3494).
  * 13. The session drops: an owner file that cannot be looked up counts as
  *     another machine's (#3494).
- * 14. The copies kept beside the image (#3494): the next capture archives them
+ * 14. Setting 2, and the settings snapshot cannot be read: the archive is
+ *     kept with no snapshot, no Audit outcome is recorded, and one log line
+ *     names the image, the generation and the error.
+ * 15. The copies kept beside the image (#3494): the next capture archives them
  *     with their own generation, the oldest first; those the archive still
  *     refuses count with the waiting ones, and only the oldest beyond the keep
  *     number go, after the capture landed. History off leaves them alone. The
@@ -92,6 +95,30 @@ eval(
     . 'class ImageManifestFileManager {'
     . '  public function purgeOlder($imageID, $generation) { }'
     . '}'
+    . 'class ImageArchiveManager {'
+    . '  public static $captured = [];'
+    . '  public static $throwSettings = false;'
+    . '  public function capturedSettings(int $imageID, int $generation): ?string {'
+    . '    if (self::$throwSettings) { throw new \\RuntimeException("settings read failed"); }'
+    . '    return 7 === $imageID && 2 === $generation ? "{\"format\":4}" : null;'
+    . '  }'
+    . '  public function recordCaptureSettings($image): void {'
+    . '    self::$captured[] = [$image->get("generation"), $image->get("format")];'
+    . '  }'
+    // The bound's query: $old is what it answers, $asked each call, $dropped
+    // each row deleted and $back each row put back to pending. A row marked
+    // broken goes in the Ssh log, so a check can see that it came before the
+    // delete. The real SQL runs in tests/image-archive-ingest.test.php.
+    . '  public static $old = []; public static $asked = []; public static $dropped = [];'
+    . '  public static $back = []; public static $onBroken = null; public static $has = [];'
+    . '  public function waitingCopies($imageID, $nodeID) {'
+    . '    self::$asked[] = [$imageID, $nodeID]; return self::$old;'
+    . '  }'
+    . '  public function hasGeneration($imageID, $gen) { return in_array($gen, self::$has, true); }'
+    . '  public function putBack($id) { self::$back[] = $id; return true; }'
+    . '  public function markBroken($id) { Ssh::$log[] = "broken $id"; if (self::$onBroken) { (self::$onBroken)($id); } }'
+    . '  public function dropBroken($id) { self::$dropped[] = $id; }'
+    . '}'
     // The newest-copy flag turns landed after the move (#2961); its SQL runs
     // in tests/image-source-db.test.php.
     . 'class ImageSource {'
@@ -113,21 +140,6 @@ eval(
     . '    if (self::$taken && $this->plain) { throw new \FOG\Exception\DuplicateKey("imageArchive", "x"); }'
     . '    self::$rows[] = $this->d; return $this;'
     . '  }'
-    . '}'
-    // The bound's query: $old is what it answers, $asked each call, $dropped
-    // each row deleted and $back each row put back to pending. A row marked
-    // broken goes in the Ssh log, so a check can see that it came before the
-    // delete. The real SQL runs in tests/image-archive-ingest.test.php.
-    . 'class ImageArchiveManager {'
-    . '  public static $old = []; public static $asked = []; public static $dropped = [];'
-    . '  public static $back = []; public static $onBroken = null; public static $has = [];'
-    . '  public function waitingCopies($imageID, $nodeID) {'
-    . '    self::$asked[] = [$imageID, $nodeID]; return self::$old;'
-    . '  }'
-    . '  public function hasGeneration($imageID, $gen) { return in_array($gen, self::$has, true); }'
-    . '  public function putBack($id) { self::$back[] = $id; return true; }'
-    . '  public function markBroken($id) { Ssh::$log[] = "broken $id"; if (self::$onBroken) { (self::$onBroken)($id); } }'
-    . '  public function dropBroken($id) { self::$dropped[] = $id; }'
     . '}'
     // Only a capture over HTTPS uses it: $staged in runArchive().
     . 'class UploadToken {'
@@ -239,7 +251,8 @@ eval(
     . '  public function disconnect() { }'
     . '}'
     . 'class Q {'
-    . '  public static $settings = [];'
+    . '  public static $settings = []; public static $faults = [];'
+    . '  public static function logFault($message) { self::$faults[] = $message; }'
     . '  public static $FOGSSH; public static $Host;'
     . '  public $Task; public $Image; public $StorageNode;'
     . '  public static function getSetting($k) { return self::$settings[$k] ?? ""; }'
@@ -393,6 +406,40 @@ $pending = '/images/.chunks/fog-test-uuid/pending/img7.img7.gen2';
 $pending1 = '/images/.chunks/fog-test-uuid/pending/img7.img7.gen1';
 $t = new FogChecks();
 
+// 14. The settings snapshot of the replaced generation.
+\FOGTest\ImageArchiveManager::$captured = [];
+$t->check('capture with archival succeeds', '' === runArchive(2));
+$t->check(
+    'the archive takes the previous settings and capture records the new generation',
+    '{"format":4}' === (\FOGTest\ImageArchive::$rows[0]['captureSettings'] ?? null)
+    && [[3, 0]] === \FOGTest\ImageArchiveManager::$captured
+);
+// A failed settings read keeps the archive. The row has no snapshot,
+// which is a legacy archive, and the previous copy is not deleted.
+\FOGTest\ImageArchiveManager::$throwSettings = true;
+\FOGTest\Q::$faults = [];
+$t->check(
+    'a failed settings read still archives the previous copy, with no snapshot',
+    '' === runArchive(2)
+        && isset(\FOGTest\Ssh::$paths[$pending])
+        && 1 === count(\FOGTest\ImageArchive::$rows)
+        // Set to null, not left out: save() stores a column that was never
+        // set as '', and a deploy of the generation cannot read '' (#3494).
+        && array_key_exists('captureSettings', \FOGTest\ImageArchive::$rows[0])
+        && null === \FOGTest\ImageArchive::$rows[0]['captureSettings']
+        && [] === \FOGTest\Audit::$outcomes
+);
+// ... and the failure is logged once, with the image, the generation and
+// the error, but is not an Audit outcome.
+$t->check(
+    'a failed settings read writes one log line naming the image, the generation and the error',
+    1 === count(\FOGTest\Q::$faults)
+        && false !== strpos(\FOGTest\Q::$faults[0], 'image 7 generation 2')
+        && false !== strpos(\FOGTest\Q::$faults[0], 'settings read failed')
+        && false !== strpos(\FOGTest\Q::$faults[0], 'without a settings snapshot')
+);
+\FOGTest\ImageArchiveManager::$throwSettings = false;
+
 // 1. Setting absent, and 0: today's behavior.
 foreach ([null, 0] as $setting) {
     $label = null === $setting ? 'absent' : (string)$setting;
@@ -431,6 +478,7 @@ $t->check(
             'state' => 'pending',
             'pendingPath' => '.chunks/fog-test-uuid/pending/img7.img7.gen2',
             'created' => '2030-01-01 10:00:00',
+            'captureSettings' => '{"format":4}',
         ] === \FOGTest\ImageArchive::$rows[0]
 );
 
@@ -871,7 +919,7 @@ $t->check(
 );
 \FOGTest\ImageArchiveManager::$old = [];
 
-// 14. The copies kept beside the image. $kept(1, 0) is the tree of a capture
+// 15. The copies kept beside the image. $kept(1, 0) is the tree of a capture
 // with those generations kept.
 $kept = function (...$gens) use ($dest, $src, $backup) {
     $tree = [$dest => 'the previous copy', $src => 'the new capture'];
@@ -908,12 +956,26 @@ $start = $kept(1, 0);
 runArchive(1, [], ['rename'], null, 'test-uuid', null, 'img7', $start);
 \FOGTest\Ssh::$failMoves = [];
 $t->check('keep 1, the capture does not land: no kept copy is deleted', $start == \FOGTest\Ssh::$paths);
+\FOGTest\Q::$faults = [];
 $error = runArchive(5, [], [], null, 'test-uuid', null, 'img7', $kept(1, 0));
 $t->check(
     'the archive works again: the kept copies go in with their own generation, the oldest first',
     '' === $error && [] === $beside() && [] === \FOGTest\Audit::$outcomes
         && [0, 1, 2] === array_column(\FOGTest\ImageArchive::$rows, 'generation')
         && 'copy 1' === (\FOGTest\Ssh::$paths[$pending1] ?? '')
+);
+$t->check(
+    '...and the log names each copy that went in without its capture settings: the two older ones',
+    2 === count(\FOGTest\Q::$faults)
+        && 0 === strpos(\FOGTest\Q::$faults[0], 'Image 7 generation 0 was archived late, without its capture settings.')
+        && 0 === strpos(\FOGTest\Q::$faults[1], 'Image 7 generation 1 was archived late')
+);
+\FOGTest\Q::$faults = [];
+$error = runArchive(5, [], ['save'], null, 'test-uuid', null, 'img7', $kept(1, 0));
+$t->check(
+    '...and names none when the row was not saved',
+    '' === $error && ['.img7.gen0' => 'copy 0', '.img7.gen1' => 'copy 1', '.img7.gen2' => 'the previous copy'] === $beside()
+        && [] === \FOGTest\Q::$faults
 );
 \FOGTest\ImageArchiveManager::$old = [
     ['id' => 61, 'generation' => 1, 'broken' => false, 'pendingPath' => '.chunks/fog-test-uuid/pending/img7.img7.gen1']

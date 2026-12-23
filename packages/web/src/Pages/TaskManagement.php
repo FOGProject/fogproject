@@ -302,9 +302,9 @@ class TaskManagement extends FOGPage
             echo $this->_bootPinModal();
         }
         if (Authorization::can('task.task')) {
-            // What the Active Tasks Force start column needs from the
-            // server: which types and states it applies to, and its
-            // translated text, so the JS carries no English and no ids.
+            // What the Force start selected button needs from the server:
+            // which types and states it applies to, and its translated
+            // text, so the JS carries no English and no ids.
             echo '<input type="hidden" id="force-start-config"'
                 . ' data-types="' . implode(
                     ',',
@@ -320,8 +320,7 @@ class TaskManagement extends FOGPage
                 . ' data-confirm="' . \Initiator::e(
                     _('Start this task now, even if its storage node has no free slot?')
                 ) . '"'
-                . ' data-forced="' . \Initiator::e(_('Forced')) . '"'
-                . ' data-label="' . \Initiator::e(_('Force start')) . '"/>';
+                . ' data-forced="' . \Initiator::e(_('Forced')) . '"/>';
         }
         echo '<input type="hidden" id="task-initial-tab" value="'
             . $initialTab
@@ -361,6 +360,18 @@ class TaskManagement extends FOGPage
             'reload-toggle-' . $suffix,
             'btn btn-primary float-end'
         );
+        // Force start (restored from 1.5) for the selected tasks that wait
+        // for a slot. A supporting button, so secondary. The JS keeps it off
+        // until a selected task can be forced. forcestartPost() checks the
+        // type of each task, so one type it takes is enough to show it.
+        if ('active' === $sub && self::_mayTaskAny(self::FORCEABLE_TYPES)) {
+            $buttons .= self::makeButton(
+                'force-start-selected-' . $suffix,
+                _('Force start selected'),
+                'btn btn-secondary force-start-selected float-end',
+                ' type="button" disabled="disabled"'
+            );
+        }
         // Shutdown after deploy for the selected unicast tasks (#2286). Two
         // supporting buttons, so both are secondary: the reload toggle
         // stays the one primary. In this block container the first float-end
@@ -384,6 +395,17 @@ class TaskManagement extends FOGPage
                 _('Shutdown After Deploy'),
                 'btn btn-secondary shutdown-selected float-end',
                 $shutdownProps . 'data-shutdown="1"'
+            );
+        }
+        // Request PIN (#2213) for the one selected multicast session. A PIN
+        // is a multicast join without a password, so the button, like its
+        // modal, exists only for a user who may start one.
+        if ('activemulticast' === $sub && self::_mayTaskMulticast()) {
+            $buttons .= self::makeButton(
+                'request-pin-' . $suffix,
+                _('Request PIN'),
+                'btn btn-secondary request-pin float-end',
+                ' type="button" disabled="disabled"'
             );
         }
         return $buttons;
@@ -417,14 +439,6 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
-        // Force start (restored from 1.5): one more column, only for a user
-        // who may task. The JS adds the matching column when it finds the
-        // force-start-config marker, which _tabbed() emits under the same
-        // test.
-        if (Authorization::can('task.task')) {
-            $this->headerData[] = _('Force Start');
-            $this->attributes[] = [];
-        }
         echo '<!-- Active Tasks -->';
         $this->render(
             12,
@@ -451,14 +465,6 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
-        // Request PIN (#2213): a PIN is a multicast join without a password,
-        // so the column and its modal exist only for a user who may start
-        // one. The JS adds the matching column when it finds the modal, which
-        // _tabbed() emits under the same test.
-        if (self::_mayTaskMulticast()) {
-            $this->headerData[] = _('Boot PIN');
-            $this->attributes[] = [];
-        }
         echo '<!-- Active Multi-cast Tasks -->';
         $this->render(
             12,
@@ -1663,11 +1669,9 @@ class TaskManagement extends FOGPage
             _('Task Type'),
             _('Started By'),
             _('State'),
-            _('Completed'),
-            ''
+            _('Completed')
         ];
         $this->attributes = [
-            [],
             [],
             [],
             [],
@@ -1728,7 +1732,7 @@ class TaskManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         // The types this user may run again. The post takes host.task and
-        // the type of the row, so the JS draws the link only for these.
+        // the type of the row, so the button is on only for these.
         echo '<input type="hidden" id="recent-run-config" data-types="'
             . (
                 Authorization::can('host.task')
@@ -1742,7 +1746,20 @@ class TaskManagement extends FOGPage
                 : ''
             )
             . '"/>';
-        $this->render(12, 'recent-tasks-table');
+        // Run this task again (R2: no button in a row). The old per-row link
+        // opened ?node=host&sub=deploy, which resolves to host.task, so the
+        // button shows for the same permission and nothing else. The JS keeps
+        // it off until exactly one row that has a host and a type is selected.
+        $buttons = '';
+        if (Authorization::can('host.task')) {
+            $buttons = self::makeButton(
+                'recent-run-again',
+                _('Run this task again'),
+                'btn btn-primary float-end',
+                ' type="button" disabled="disabled"'
+            );
+        }
+        $this->render(12, 'recent-tasks-table', $buttons);
     }
     /**
      * Renders the task log pane.
@@ -2795,11 +2812,17 @@ class TaskManagement extends FOGPage
             }
         }
         $failReports = self::_failureReports($failedTaskIDs);
+        // A host that updates its firmware first is in progress, but the
+        // session still waits for it (#3147). Count and show it that way.
+        $updating = array_flip(MulticastSession::updatingTaskIDs($taskIDs));
         $clients = [];
         $taskStateIDs = [];
         $progressRows = [];
         foreach ($tasks as $task) {
-            $stateID = (int)$task->stateID;
+            $isUpdating = isset($updating[(int)$task->id]);
+            $stateID = $isUpdating
+                ? (int)TaskState::getCheckedInState()
+                : (int)$task->stateID;
             $taskStateIDs[] = $stateID;
             $progressRows[] = [
                 'stateID' => $stateID,
@@ -2812,8 +2835,12 @@ class TaskManagement extends FOGPage
                 'hostid' => $hostID,
                 // A task with no host row shows the MAC it booted with.
                 'hostname' => $hostNames[$hostID] ?? (string)($task->mac ?? ''),
-                'state' => (string)($states[$stateID]->name ?? ''),
-                'stateicon' => (string)($states[$stateID]->icon ?? ''),
+                'state' => $isUpdating
+                    ? _('Updating firmware')
+                    : (string)($states[$stateID]->name ?? ''),
+                'stateicon' => $isUpdating
+                    ? 'microchip'
+                    : (string)($states[$stateID]->icon ?? ''),
                 // The state cell links to the failure report when true.
                 'failed' => $stateID === $failedState,
                 'failTime' => $failReports[(int)$task->id]['failTime'] ?? '',

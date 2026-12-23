@@ -137,8 +137,9 @@ class HardwareManufacturer extends FOGController
      *
      * A rule names its manufacturer with a RESTRICT key. The answer here is
      * a 409 that names the count, where the database would answer with a
-     * foreign key error. Route::deletemass() and destroy() both call this, so
-     * the REST delete and the model delete hold the same rule.
+     * foreign key error. Route::deletemass() calls this, and the REST delete
+     * and the model destroy() both reach it (#3158), so both hold the same
+     * rule.
      *
      * @param int[] $ids the manufacturers being deleted
      *
@@ -173,23 +174,6 @@ class HardwareManufacturer extends FOGController
         }
     }
     /**
-     * Removes the manufacturer. Its aliases go with it.
-     *
-     * @param string $key the key to match on
-     *
-     * @return object|bool
-     */
-    public function destroy($key = 'id')
-    {
-        self::assertNoRulesLeft([(int)$this->get('id')]);
-        $result = parent::destroy($key);
-        // FOGController::destroy() answers false for a delete that failed.
-        if (false !== $result) {
-            self::dropOrphanAliases();
-        }
-        return $result;
-    }
-    /**
      * Removes the aliases whose manufacturer is gone.
      *
      * The hwaManufacturerID foreign key (ON DELETE CASCADE) removes them in
@@ -197,14 +181,28 @@ class HardwareManufacturer extends FOGController
      * could not add that key keeps them; this sweep removes them once the
      * delete has landed. With the key it finds nothing.
      *
+     * @param array $manufacturerIDs the manufacturers the delete removed
+     *
      * @return void
      */
-    public static function dropOrphanAliases()
+    public static function dropOrphanAliases(array $manufacturerIDs)
     {
-        self::$DB->link()->exec(
+        // Only the deleted manufacturers' aliases, by the indexed column: an
+        // unbounded sweep locks every alias row inside the delete
+        // transaction, and a change to another manufacturer's alias then
+        // fails the delete with 1020 on MariaDB 11.8 (#3327).
+        $manufacturerIDs = HardwareModelMatcher::positiveIDs($manufacturerIDs);
+        if (!count($manufacturerIDs)) {
+            return;
+        }
+        $q = self::$DB->link()->prepare(
             'DELETE `a` FROM `hardwareManufacturerAliases` `a` '
             . 'LEFT JOIN `hardwareManufacturers` `f` ON `f`.`hwfID` = `a`.`hwaManufacturerID` '
-            . 'WHERE `f`.`hwfID` IS NULL'
+            . 'WHERE `a`.`hwaManufacturerID` IN ('
+            . implode(',', array_fill(0, count($manufacturerIDs), '?'))
+            . ') AND `f`.`hwfID` IS NULL'
         );
+        $q->execute($manufacturerIDs);
+        $q->closeCursor();
     }
 }
