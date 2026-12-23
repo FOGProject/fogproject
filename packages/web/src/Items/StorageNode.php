@@ -16,6 +16,7 @@ namespace FOG\Items;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Db\DatabaseManager;
+use FOG\Db\PDODB;
 use FOG\Net\ContentToken;
 use FOG\Net\FOGURLRequests;
 use FOG\Router\HTTPResponseCodes;
@@ -297,6 +298,11 @@ class StorageNode extends FOGController
             });
         } catch (\Throwable $e) {
             [$this->data, $this->original, $this->dirty, $this->editWritten] = $state;
+            // Inside a caller's transaction the caller's work is gone too, so
+            // the error is the caller's, which runs it again (#3437).
+            if (PDODB::askedToRestart($e) && self::$DB->hasActiveTransaction()) {
+                throw $e;
+            }
             if ($e instanceof \PDOException) {
                 self::logFault($e->getMessage());
                 return false;

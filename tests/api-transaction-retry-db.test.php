@@ -54,7 +54,7 @@ $lose = static function ($what, $table, $errno, $losses) use ($pdo) {
 };
 $seed = static function () use ($pdo) {
     $pdo->exec('DROP TRIGGER IF EXISTS `lose`');
-    foreach (['webhookEvents', 'tasks', 'hostMAC', 'groupMembers', 'groups', 'hosts', 'history'] as $table) {
+    foreach (['storageNodePaths', 'nfsGroupMembers', 'nfsGroups', 'webhookEvents', 'tasks', 'hostMAC', 'groupMembers', 'groups', 'hosts', 'history'] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
     $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`) VALUES (1, 'one'), (2, 'two')");
@@ -113,6 +113,19 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
                 2 === intdiv($r['status'], 100)
                 && 4 === (int)$one('SELECT `taskStateID` FROM `tasks`')
                 && 1 === (int)$one('SELECT COUNT(*) FROM `webhookEvents`')
+            );
+        }
+
+        // A path change has a transaction of its own, for the node's pool row.
+        foreach (['/storagenode/1', '/storagenode/join'] as $path) {
+            $seed();
+            $pdo->exec("INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (1, 'g')");
+            $pdo->exec("INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmRootPath`, `ngmFTPPath`, `ngmHostname`, `ngmUser`, `ngmPass`, `ngmIsEnabled`) VALUES (1, 'n', 1, '/images', '/images', 'h', 'u', 'p', 1)");
+            $lose('UPDATE', 'nfsGroupMembers', $errno, 1);
+            $r = $send('PUT', $path, ['path' => '/images2'] + ('/storagenode/join' === $path ? ['ids' => [1]] : []));
+            $t->check(
+                "$what PUT $path changes the path (got {$r['status']} {$r['body']})",
+                2 === intdiv($r['status'], 100) && '/images2' === $one('SELECT `ngmRootPath` FROM `nfsGroupMembers`')
             );
         }
 
