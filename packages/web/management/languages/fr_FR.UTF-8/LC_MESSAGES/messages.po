@@ -8908,6 +8908,10 @@ msgstr "Téléversement invalide."
 msgid "Invalid value for splitByStorageGroup"
 msgstr "Groupe de stockage non valide"
 
+#, fuzzy
+msgid "Invalid value for taskName"
+msgstr "Groupe de stockage non valide"
+
 msgid "Inventoried"
 msgstr "Inventorié"
 

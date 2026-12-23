@@ -8397,6 +8397,9 @@ msgstr ""
 msgid "Invalid value for splitByStorageGroup"
 msgstr ""
 
+msgid "Invalid value for taskName"
+msgstr ""
+
 msgid "Inventoried"
 msgstr ""
 

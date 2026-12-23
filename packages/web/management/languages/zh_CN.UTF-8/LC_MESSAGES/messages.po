@@ -9623,6 +9623,10 @@ msgid "Invalid value for splitByStorageGroup"
 msgstr "无效的存储组"
 
 #, fuzzy
+msgid "Invalid value for taskName"
+msgstr "无效的存储组"
+
+#, fuzzy
 msgid "Inventoried"
 msgstr "库存"
 
