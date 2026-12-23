@@ -3118,7 +3118,8 @@ class FOGConfigurationPage extends FOGPage
             case 'FOG_FIRMWARE_WITH_DEPLOY':
                 $vals = [
                     _('Off') => 'off',
-                    _('Before every deploy') => 'before'
+                    _('Before every deploy') => 'before',
+                    _('After every deploy') => 'after'
                 ];
                 $input = self::_selectInput(
                     $row['settingID'],
@@ -3805,7 +3806,7 @@ class FOGConfigurationPage extends FOGPage
                         // $set is unset when the key came as a file upload.
                         if (!in_array($set ?? '', \FOG\Util\FirmwareApproval::DEPLOY_MODES, true)) {
                             throw new \Exception(
-                                $name . ' ' . _('must be off or before')
+                                $name . ' ' . _('must be off, before or after')
                             );
                         }
                         break;

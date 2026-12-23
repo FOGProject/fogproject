@@ -19,6 +19,7 @@ use FOG\Boot\UbootTftpSync;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
+use FOG\Util\FirmwareAfterDeploy;
 use FOG\Webhook\Outbox;
 
 /**
@@ -288,6 +289,21 @@ class TaskError extends FOGBase
                     )
                 ]
             );
+            // A failed deploy gets its firmware update too (#3147). Last,
+            // because it can end the request (see follow()).
+            if (!$Task->isHostless()) {
+                try {
+                    FirmwareAfterDeploy::follow($Task, self::$Host);
+                } catch (\Throwable $e) {
+                    self::_record(
+                        sprintf(
+                            'FOG: the firmware update after task %d was not queued: %s',
+                            (int)$Task->get('id'),
+                            $e->getMessage()
+                        )
+                    );
+                }
+            }
         } catch (\Throwable $e) {
             // Throwable, not Exception: the exit in the finally below would
             // swallow an \Error (a TypeError, say) with no trace at all.

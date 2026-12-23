@@ -39,6 +39,7 @@ use FOG\Service\MulticastManager;
 use FOG\Service\NodeWrites;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
@@ -185,11 +186,33 @@ class TaskQueue extends TaskingElement
      */
     private static function _sendShutdownHeader($Task)
     {
-        $flag = trim((string)$Task->get('shutdown'));
-        if ('' === $flag || headers_sent()) {
+        if (headers_sent()) {
             return;
         }
-        header('X-FOG-Shutdown: ' . ($flag ? '1' : '0'));
+        foreach (self::_finalActionHeaders($Task) as $name => $value) {
+            header($name . ': ' . $value);
+        }
+    }
+    /**
+     * The headers that tell FOS how a completed task ends.
+     *
+     * A firmware update queued behind a deploy (#3147) carries the shutdown
+     * flag now. The deploy answers 0, so the host does not power off with
+     * that task still open, and X-FOG-Next tells FOS to run it in this boot.
+     * An older FOS ignores that header and reboots into the task.
+     *
+     * @param Task $Task the task that completed
+     *
+     * @return array header name => value
+     */
+    private static function _finalActionHeaders($Task): array
+    {
+        if (FirmwareAfterDeploy::isQueued($Task, self::$Host)) {
+            return ['X-FOG-Shutdown' => '0']
+                + (FirmwareAfterDeploy::sameBoot() ? ['X-FOG-Next' => 'firmware'] : []);
+        }
+        $flag = trim((string)$Task->get('shutdown'));
+        return '' === $flag ? [] : ['X-FOG-Shutdown' => $flag ? '1' : '0'];
     }
     /**
      * The answer for a check-in whose task ended while the request ran, by a
@@ -1855,6 +1878,15 @@ class TaskQueue extends TaskingElement
                     $this->_notifyImagingOutcome();
                 }
             );
+            // Last, because it can end the request (see follow()).
+            if ($isDeploy && !$hostless) {
+                $this->_afterCommit(
+                    _('Task completed; the firmware update after it was not queued'),
+                    function () {
+                        FirmwareAfterDeploy::follow($this->Task, self::$Host);
+                    }
+                );
+            }
             self::_sendShutdownHeader($this->Task);
             echo '##';
         } catch (\Exception $e) {

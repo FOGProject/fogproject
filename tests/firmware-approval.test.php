@@ -592,7 +592,7 @@ foreach (['off', 'required', '  required  '] as $good) {
     );
 }
 // FOG_FIRMWARE_WITH_DEPLOY (#3147) has the same guard.
-foreach (['off' => true, 'before' => true, 'after' => false, '' => false, 'Before' => false] as $value => $ok) {
+foreach (['off' => true, 'before' => true, 'after' => true, '' => false, 'Before' => false] as $value => $ok) {
     $refused = false;
     try {
         (new Setting())->set('name', 'FOG_FIRMWARE_WITH_DEPLOY')->set('value', $value)->save();

@@ -167,7 +167,7 @@ class Setting extends FOGController
                 && !in_array($value, FirmwareApproval::DEPLOY_MODES, true)
             ) {
                 throw new \InvalidArgumentException(
-                    FirmwareApproval::DEPLOY_SETTING . ' ' . _('must be off or before'),
+                    FirmwareApproval::DEPLOY_SETTING . ' ' . _('must be off, before or after'),
                     400
                 );
             }
