@@ -2459,11 +2459,11 @@ class IpxeBootMenu extends BootMenuBase
         if (null === $userID) {
             return false;
         }
+        // In a list: a '%' in a plain value is a wildcard (#3431).
         $Sessions = Route::getList(
             'multicastsession',
             [
-                // In a list: a '%' in a plain value is a wildcard (#3431).
-                'name' => [(string)$name],
+                'name' => [$name],
                 'stateID' => self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
