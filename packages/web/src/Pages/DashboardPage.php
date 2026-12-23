@@ -167,7 +167,7 @@ class DashboardPage extends FOGPage
             ['pending' => 1]
         );
         if (DatabaseManager::getColumns('hostMAC', 'hmMAC')) {
-            $pendingMACs = Route::getCount(
+            $pendingMACs = Route::getVisibleCount(
                 'macaddressassociation',
                 ['pending' => 1]
             );
@@ -208,7 +208,7 @@ class DashboardPage extends FOGPage
         // table arrives with schema step 416; before it, there is nothing
         // to count.
         if (DatabaseManager::getColumns('agentEnrollment', 'aeState')) {
-            $pendingAgents = Route::getCount(
+            $pendingAgents = Route::getVisibleCount(
                 'agentenrollment',
                 ['state' => 'pending']
             );
