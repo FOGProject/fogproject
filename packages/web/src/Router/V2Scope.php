@@ -15,6 +15,8 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Items\AgentEnrollment;
+use FOG\Managers\BootPinManager;
 use FOG\Webhook\Endpoints;
 
 /**
@@ -24,7 +26,8 @@ use FOG\Webhook\Endpoints;
  * That method reads the owner of a row from its columns. `site`,
  * `multicastsession` and `history` have no such column, so v1 lists every row.
  * A webhook belongs to a user and an image row to an image, which v1 checks in
- * the fixed routes of each. One SQL fragment decides for a list, its total, a
+ * the fixed routes of each. An agent enrollment names a host that v1 does not
+ * check in its list. One SQL fragment decides for a list, its total, a
  * single read and a write, so they cannot disagree (ADR 0050).
  *
  * @category V2Scope
@@ -95,6 +98,13 @@ class V2Scope extends FOGBase
                 return Authorization::scopedObjectWhere('image', '`imageRestore`.`irSourceImageID`');
             case 'imageverification':
                 return Authorization::scopedObjectWhere('image', '`imageVerifications`.`ivImageID`');
+            case 'agentenrollment':
+                // Pending is all v2 shows. A request that names no host is
+                // about no site, and only an approval can give it one.
+                $host = Authorization::scopedObjectWhere('host', '`agentEnrollment`.`aeHostID`');
+
+                return "`agentEnrollment`.`aeState` = '" . AgentEnrollment::STATE_PENDING . "'"
+                    . (null === $host ? '' : " AND (COALESCE(`agentEnrollment`.`aeHostID`, 0) = 0 OR $host)");
         }
 
         return null;
@@ -154,6 +164,10 @@ class V2Scope extends FOGBase
      */
     public static function visible($class, $id)
     {
+        // The target of a PIN is an image or a session, by its row.
+        if ('bootpin' === $class) {
+            return (new BootPinManager())->canSee($id);
+        }
         $where = self::where($class);
         if (null === $where) {
             return true;

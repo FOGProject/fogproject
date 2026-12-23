@@ -118,13 +118,13 @@ class System
         // given FOG release ships a known iPXE -- the installer uses this both
         // to pick the download and to check out the matching source when an
         // HTTPS install has to rebuild with its own CA.
-        define('FOG_IPXE_VERSION', 'v2.0.0-fog.12');
+        define('FOG_IPXE_VERSION', 'v2.0.0-fog.14');
         // ADR 0009: the bundled plugins live in FOGProject/fog-plugins and are
         // no longer committed here. Same shape as the iPXE pin above -- the
         // installer reads this to pick which release to download, so a given
         // FOG release ships a known set of plugins rather than whatever the
         // default branch held on the day someone installed.
-        define('FOG_PLUGINS_VERSION', 'v1.6.43');
+        define('FOG_PLUGINS_VERSION', 'v1.6.44');
         // The udpcast source lives in FOGProject/udpcast. The installer
         // builds udp-sender from this release (configureUDPCast).
         define('FOG_UDPCAST_VERSION', 'v20250223-fog.1');

@@ -264,6 +264,10 @@ msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
+msgstr ""
+
+#, php-format
 msgid "%1$s: repair stopped after %2$d attempts"
 msgstr ""
 
@@ -272,7 +276,23 @@ msgid "%1$s: the capture into group %2$s never confirmed landing (since %3$s). %
 msgstr ""
 
 #, php-format
+msgid "%1$s: the copy on %2$s is verified and the copy on %3$s is not; nothing is sent to %2$s until Image Verify has checked the copy on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the copy on %2$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the files on %2$s stay as they are"
+msgstr ""
+
+#, php-format
 msgid "%1$s: the newest copy goes to the primary group first; not copying to %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters"
 msgstr ""
 
 #, php-format
@@ -2661,6 +2681,9 @@ msgstr "带宽应该是数字和大于0"
 msgid "All rights reserved."
 msgstr ""
 
+msgid "All selected hosts must be registered and still share the selected image"
+msgstr ""
+
 #, fuzzy
 msgid "All statuses"
 msgstr "所有主机"
@@ -2853,6 +2876,9 @@ msgid "An alias is another spelling of the name that the inventory can report. A
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
 msgid "An assigned group reaches hosts outside your sites."
@@ -3393,9 +3419,33 @@ msgstr "没有文件被上传"
 msgid "Archived deployment source %d"
 msgstr "图片更新"
 
+#, fuzzy
+msgid "Archived deployment source has no client slots"
+msgstr "图片更新"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable"
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable for this task"
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable on this node"
+msgstr "有此服务器上没有组。"
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archived generation %d"
+msgstr "没有文件被上传"
+
+#, fuzzy, php-format
+msgid "Archived generation %d (settings not recorded)"
+msgstr "任务类型无效"
 
 msgid "Area"
 msgstr ""
@@ -5709,6 +5759,10 @@ msgid "Currency"
 msgstr "当前记录"
 
 #, fuzzy
+msgid "Current"
+msgstr "当前记录"
+
+#, fuzzy
 msgid "Current Local Generation"
 msgstr "主机注册"
 
@@ -6863,6 +6917,10 @@ msgid "Equivalent to storing an empty value."
 msgstr ""
 
 msgid "Error"
+msgstr "错误"
+
+#, fuzzy, php-format
+msgid "Error %d"
 msgstr "错误"
 
 msgid "Error Code"
@@ -9053,6 +9111,9 @@ msgstr "主机名"
 msgid "Host token is currently in use"
 msgstr ""
 
+msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
+msgstr ""
+
 #, fuzzy
 msgid "Host update failed!"
 msgstr "用户更新失败"
@@ -9645,8 +9706,8 @@ msgstr "图片说明"
 msgid "Image is invalid"
 msgstr "图片无效"
 
-#, fuzzy
-msgid "Image is not compatible with this host"
+#, fuzzy, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "找不到存储节点是否有什么这个存储组中启用"
 
 msgid "Image is not enabled"
@@ -12619,6 +12680,10 @@ msgid "No eligible storage node for the WinPE task."
 msgstr "图像已经存在具有此名称！"
 
 #, fuzzy
+msgid "No eligible storage node has the archived generation"
+msgstr "图像已经存在具有此名称！"
+
+#, fuzzy
 msgid "No enabled storage node record is on this machine"
 msgstr "图像已经存在具有此名称！"
 
@@ -13922,7 +13987,7 @@ msgstr ""
 msgid "On the source, give the token's user %s."
 msgstr ""
 
-msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on."
+msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server."
 msgstr ""
 
 msgid "On the source, tick Allow remote pull on each image to share."
@@ -14004,6 +14069,9 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
+msgstr ""
+
+msgid "Only a host or a group can start a task"
 msgstr ""
 
 msgid "Only a sign-in links an account to a directory."
@@ -15059,6 +15127,10 @@ msgstr ""
 
 msgid "Prefix only"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Preparing archived generation %d"
+msgstr "主机注册"
 
 msgid "Present"
 msgstr ""
@@ -17247,11 +17319,21 @@ msgstr "选择一个有效的图像"
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr "选择一个有效的图像"
 
+msgid "Select a valid archive generation for a host unicast deploy"
+msgstr ""
+
+msgid "Select a valid archive generation for an instant unicast deploy"
+msgstr ""
+
 msgid "Select a valid image"
 msgstr "选择一个有效的图像"
 
 msgid "Select a version to compare it with the editor."
 msgstr ""
+
+#, fuzzy
+msgid "Select an archived generation only for a unicast deploy"
+msgstr "主机注册"
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -19932,6 +20014,9 @@ msgstr "方法不存在"
 msgid "The WinPE media is not valid."
 msgstr "图片未启用"
 
+msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
+msgstr ""
+
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
@@ -20055,6 +20140,9 @@ msgstr "任务类型无效"
 #, fuzzy
 msgid "The archived deployment storage is unavailable"
 msgstr "有此服务器上没有组。"
+
+msgid "The archived generation does not support native unicast deployment"
+msgstr ""
 
 #, fuzzy
 msgid "The archived generation is gone"
@@ -20317,6 +20405,9 @@ msgstr "|文件或无法达成通道"
 #, fuzzy
 msgid "The data format must be v1 or v2."
 msgstr "未能保存"
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
 
 #, fuzzy
 msgid "The database could not be read"
@@ -20587,6 +20678,9 @@ msgstr ""
 msgid "The fog-export document."
 msgstr ""
 
+msgid "The fog.ini values service/winpe/config.php serves, without ip."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
 msgstr "|文件或无法达成通道"
@@ -20662,6 +20756,10 @@ msgstr ""
 #, fuzzy
 msgid "The host is outside your sites."
 msgstr "没有找到主机定义图片"
+
+#, fuzzy
+msgid "The host no longer uses the selected image"
+msgstr "不复存在"
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -20921,6 +21019,9 @@ msgid "The images."
 msgstr "图片"
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
 msgstr ""
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
@@ -22012,6 +22113,10 @@ msgid "The selected site no longer exists"
 msgstr "不复存在"
 
 #, fuzzy
+msgid "The selected storage node does not have the archived generation"
+msgstr "存储组更新"
+
+#, fuzzy
 msgid "The selected storage pool could not be found"
 msgstr "无法读取临时文件"
 
@@ -22247,6 +22352,10 @@ msgid "The source does not list this image."
 msgstr "方法不存在"
 
 #, fuzzy
+msgid "The source folder holds no file"
+msgstr "方法不存在"
+
+#, fuzzy
 msgid "The source has no group with this name."
 msgstr "|这不是主节点"
 
@@ -22348,6 +22457,9 @@ msgstr ""
 msgid "The storage node has no default pool to preserve"
 msgstr ""
 
+msgid "The storage node with the archived generation is disabled or has no client slots"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The storage path %s cannot be entered."
 msgstr "|文件或无法达成通道"
@@ -22386,6 +22498,10 @@ msgstr ""
 #, fuzzy
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "图片未启用"
+
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "不复存在"
 
 msgid "The task type ids that need an init image."
 msgstr ""
@@ -22596,6 +22712,9 @@ msgstr "有此服务器上没有组。"
 msgid "The webhook signing key is not available on this server."
 msgstr "有此服务器上没有组。"
 
+msgid "The wim, sdi and bcd files, and the FOG script and winpeshl.ini that PXE injects. Each path is relative to the FOG web root."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -22710,6 +22829,10 @@ msgstr ""
 msgid "These identities can sign in to this FOG account."
 msgstr ""
 
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -22725,6 +22848,9 @@ msgid "This DNS record does not exist."
 msgstr "方法不存在"
 
 msgid "This Idempotency-Key was used for a different request."
+msgstr ""
+
+msgid "This MAC is set to be ignored for imaging."
 msgstr ""
 
 #, fuzzy
@@ -24442,6 +24568,10 @@ msgid "Use for WIM imaging"
 msgstr "客户"
 
 #, fuzzy
+msgid "Use generation to select an archived image"
+msgstr "任务类型无效"
+
+#, fuzzy
 msgid "Use primary copy"
 msgstr "更新主要组"
 
@@ -26140,10 +26270,6 @@ msgid "host \"%s\""
 msgstr "主办"
 
 #, fuzzy
-msgid "host is"
-msgstr "主办"
-
-#, fuzzy
 msgid "host no longer exists"
 msgstr "不复存在"
 
@@ -26218,10 +26344,6 @@ msgstr "打印机已经存在"
 
 msgid "image file found, file"
 msgstr ""
-
-#, fuzzy
-msgid "image is"
-msgstr "图片"
 
 #, fuzzy
 msgid "image no longer exists"
@@ -28337,6 +28459,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "未能被销毁"
 
 #, fuzzy
+#~ msgid "host is"
+#~ msgstr "主办"
+
+#, fuzzy
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "管理单元更新失败"
 
@@ -28354,6 +28480,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "iPXE config successfully stored!"
 #~ msgstr "已成功更新"
+
+#, fuzzy
+#~ msgid "image is"
+#~ msgstr "图片"
 
 #, fuzzy
 #~ msgid "min (all)"

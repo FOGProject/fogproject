@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Exception\WebhookProblem;
 use FOG\Items\WebhookEndpoint;
+use FOG\Router\ETag;
 
 /**
  * The webhook endpoint service: what the REST routes and the page both do.
@@ -717,10 +718,34 @@ class Endpoints extends FOGBase
      * @param int $id The endpoint id.
      *
      * @throws WebhookProblem 404, or 503 when the key is missing.
+     * @throws \FOG\Router\RouteProblem 503 when the lock stays busy.
      *
      * @return array [WebhookEndpoint, the new plaintext secret].
      */
     public static function rotate($id)
+    {
+        // Before the lock: a wait would show that a hidden webhook exists.
+        self::findOrFail($id);
+        // Two rotations at once would both keep the same old secret, and the
+        // new secret of one of them would be stored nowhere.
+        $lock = ETag::lock('webhookEndpoints', (int)$id);
+        try {
+            return self::_rotate($id);
+        } finally {
+            ETag::unlock($lock);
+        }
+    }
+
+    /**
+     * The rotation, under the lock of the endpoint.
+     *
+     * @param int $id The endpoint id.
+     *
+     * @throws WebhookProblem 404, or 503 when the key is missing.
+     *
+     * @return array [WebhookEndpoint, the new plaintext secret].
+     */
+    private static function _rotate($id)
     {
         $endpoint = self::findOrFail($id);
         $secret = self::_newSecret();

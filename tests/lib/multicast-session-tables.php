@@ -90,6 +90,10 @@ class MulticastSessionTables
      */
     public static function param($params, $name)
     {
+        // Plain SQL (TaskManager::cancelTaskRows()) writes the ids in place.
+        if (ctype_digit($name)) {
+            return (int)$name;
+        }
         $bare = ltrim($name, ':');
         return $params[$bare] ?? $params[':' . $bare] ?? null;
     }

@@ -43,6 +43,11 @@ final class V2Handler extends FOGBase
         'get' => ['fields'],
     ];
     /**
+     * The operations that take a body. Any other one refuses a body that is
+     * more than an empty object, so a new action does too.
+     */
+    const WITH_BODY = ['create', 'replace', 'patch', 'startTask', 'removeAgentSeat', 'uploadSnapinFiles'];
+    /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
      * are for a group only.
      */
@@ -90,7 +95,14 @@ final class V2Handler extends FOGBase
     public static function handle(ReadScope $scope, array $route, $id)
     {
         $query = self::_query($route['op']);
+        // A GET has no use for a body, so it ignores one, as HTTP says.
+        if ('GET' !== $route['method'] && !in_array($route['op'], self::WITH_BODY, true)) {
+            self::_refuseBody();
+        }
         $class = $route['class'];
+        if ('delete' === $route['op'] && !V2Routes::hasTag($class)) {
+            self::_refuseMatch();
+        }
         switch ($route['op']) {
             case 'openapi':
                 return [HTTPResponseCodes::HTTP_SUCCESS, V2OpenAPI::document(), []];
@@ -98,7 +110,13 @@ final class V2Handler extends FOGBase
                 return self::_list($scope, $class, $query);
             case 'get':
                 return self::_get($scope, $class, $id, $query);
+            case 'approve':
+            case 'deny':
+                return V2Service::decide($id, $route['op']);
             case 'create':
+                if ($route['secret']) {
+                    return V2Service::issue($class, RouteRequest::_requestObject());
+                }
                 $body = V2Entity::body($class, RouteRequest::_requestObject());
                 $newId = isset(V2Routes::SERVICES[$class])
                     ? V2Service::create($class, $body)
@@ -116,7 +134,8 @@ final class V2Handler extends FOGBase
                 if (isset(V2Routes::SERVICES[$class])) {
                     return self::_deleteService($class, $id);
                 }
-                V2Scope::assertVisible($class, $id);
+                // Before the lock and the If-Match compare of delete().
+                self::_assertVisible($class, RouteRead::_newEntity($class, $id), $id);
                 RouteEntityDelete::delete($class, $id);
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
@@ -134,6 +153,50 @@ final class V2Handler extends FOGBase
         return V2Service::action($route['op'], self::_load($class, $id));
     }
     /**
+     * Refuses an If-Match on an object that v2 gives no tag of.
+     *
+     * No caller can have the tag, so there is no condition to check. A delete
+     * that ignored the header would look as if it was checked, and a 412
+     * would ask for a read that does not exist.
+     *
+     * @throws RouteProblem 422.
+     *
+     * @return void
+     */
+    private static function _refuseMatch()
+    {
+        if (null !== RouteRequest::requestHeader('HTTP_IF_MATCH')) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                'request.if_match_refused',
+                _('No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it.')
+            );
+        }
+    }
+    /**
+     * Refuses the body of an operation that takes none: 400 when it is not an
+     * object, 422 for each field. No body and an empty object are the same.
+     *
+     * @throws RouteProblem 400 or 422.
+     *
+     * @return void
+     */
+    private static function _refuseBody()
+    {
+        // PHP gives php://input no bytes of a multipart form. That form is no
+        // object, and _requestObject() refuses the empty text.
+        if ('' === trim(RouteRequest::_rawRequestBody()) && empty($_POST) && empty($_FILES)) {
+            return;
+        }
+        $errors = [];
+        foreach (get_object_vars(RouteRequest::_requestObject()) as $name => $value) {
+            $errors[] = V2Entity::typeError($name, $value, []);
+        }
+        if (count($errors)) {
+            throw V2Entity::refuse($errors);
+        }
+    }
+    /**
      * Deletes an object of a service class, under its lock.
      *
      * @param string $class The lowercased class.
@@ -143,7 +206,7 @@ final class V2Handler extends FOGBase
      */
     private static function _deleteService($class, $id)
     {
-        $lock = ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
+        $lock = self::_lock($class, $id);
         try {
             $entity = self::_load($class, $id);
             self::_requireMatch($class, $entity);
@@ -152,6 +215,22 @@ final class V2Handler extends FOGBase
         } finally {
             ETag::unlock($lock);
         }
+    }
+    /**
+     * Takes the lock of an object that the caller may see. The check comes
+     * first: a wait for the lock would show that a hidden object exists. The
+     * caller loads the object again under the lock.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return string The lock name, for ETag::unlock().
+     */
+    private static function _lock($class, $id)
+    {
+        self::_load($class, $id);
+
+        return ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
     }
     /**
      * Refuses with 412 when If-Match names another version. The generic
@@ -204,12 +283,34 @@ final class V2Handler extends FOGBase
         }
         V2Members::authorize($class, 0, $lists);
 
-        return self::$DB->transaction(static function () use ($class, $lists) {
+        return self::_transaction(static function () use ($class, $body, $lists) {
+            // First: V2Members::write() replaces the body, and a second run
+            // would create from an empty one (#3437).
+            RouteRequest::useBody($body);
             $id = RouteEntityWrite::create($class);
             V2Members::write($class, $id, $lists);
 
             return $id;
         });
+    }
+    /**
+     * The transaction of a write and its member lists, run again when another
+     * request ended it (#3437). The services inside let that error through,
+     * so the answer for a last run that lost is made here.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @throws RouteProblem 500 when the database refused the last run
+     *
+     * @return mixed
+     */
+    private static function _transaction(callable $work)
+    {
+        try {
+            return self::$DB->retryTransaction($work);
+        } catch (\PDOException $e) {
+            throw RouteProblem::caughtWrite($e);
+        }
     }
     /**
      * Loads an object the caller may see, or refuses with 404.
@@ -323,7 +424,7 @@ final class V2Handler extends FOGBase
         // Two writes of one object run one after the other: the body check,
         // the write and the answer are one step. The edit service takes the
         // same lock again for If-Match, which the database counts.
-        $lock = ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
+        $lock = self::_lock($class, $id);
         try {
             return self::_updateLocked($scope, $class, $id, $replace);
         } finally {
@@ -393,22 +494,34 @@ final class V2Handler extends FOGBase
         $lists = V2Members::take($class, $edit);
         V2Members::keepHidden($class, $id, $edit);
         RouteRequest::useBody($edit);
-        if (count($lists)) {
-            V2Members::authorize($class, $id, $lists);
-            self::$DB->transaction(static function () use ($scope, $class, $id, $lists) {
-                RouteEntityWrite::edit($scope, $class, $id);
-                V2Members::write($class, $id, $lists);
-            });
+        // The edit service adds the old primary MAC back as an extra one,
+        // whatever the list says. The v2 list is the whole set.
+        $dropsPrimary = '' !== $oldPrimary && !in_array(strtolower($oldPrimary), $body->macs, true);
+        $setsFlag = V2Members::setsOneFlag($class, $body);
+        if (!count($lists) && !$dropsPrimary && !$setsFlag) {
+            RouteEntityWrite::edit($scope, $class, $id);
 
             return;
         }
-        RouteEntityWrite::edit($scope, $class, $id);
-        V2Members::keepOneFlag($class, $before, $body);
-        // The edit service adds the old primary MAC back as an extra one,
-        // whatever the list says. The v2 list is the whole set.
-        if ('' !== $oldPrimary && !in_array(strtolower($oldPrimary), $body->macs, true)) {
-            (new Host($id))->removeMAC([$oldPrimary]);
+        if (count($lists)) {
+            V2Members::authorize($class, $id, $lists);
         }
+        self::_transaction(
+            static function () use ($scope, $class, $id, $before, $edit, $lists, $oldPrimary, $dropsPrimary, $setsFlag) {
+                // As in _create().
+                RouteRequest::useBody($edit);
+                RouteEntityWrite::edit($scope, $class, $id);
+                if (count($lists)) {
+                    V2Members::write($class, $id, $lists);
+                }
+                if ($setsFlag) {
+                    V2Members::keepOneFlag($class, $before);
+                }
+                if ($dropsPrimary) {
+                    (new Host($id))->removeMAC([$oldPrimary]);
+                }
+            }
+        );
     }
     /**
      * Starts a task on a host or a group.
@@ -455,18 +568,9 @@ final class V2Handler extends FOGBase
         $vars = new \stdClass();
         $errors = [];
         foreach (get_object_vars($body) as $name => $value) {
-            if (!isset($keys[$name])) {
-                $errors[] = V2Entity::fieldError((string)$name, 'validation.unknown_field', _('There is no such field.'));
-                continue;
-            }
-            $types = self::TASK_FIELDS[$keys[$name]];
-            // gettype() has the JSON names for these three.
-            if (!in_array(gettype($value), $types, true)) {
-                $errors[] = V2Entity::fieldError(
-                    $name,
-                    'validation.invalid',
-                    sprintf(_('This field takes one of these types: %s.'), implode(', ', $types))
-                );
+            $error = V2Entity::typeError($name, $value, isset($keys[$name]) ? self::TASK_FIELDS[$keys[$name]] : []);
+            if (null !== $error) {
+                $errors[] = $error;
                 continue;
             }
             $reference = self::TASK_REFERENCES[$keys[$name]] ?? null;

@@ -68,6 +68,8 @@ function v2fSeed(\PDO $pdo)
             'userTracking' => "`utAction` = '1'",
             'history' => "`hType` = 'update'",
             'webhookEvents' => "`wevWireName` = 'task.completed'",
+            // Plugin::getPlugins() stores the icon as HTML.
+            'plugins' => "`pIcon` = '<i class=\"fas fa-flask fa-fw fa-2x\" width=\"66\" height=\"66\"></i>'",
         ] as $table => $set
     ) {
         $pdo->exec("UPDATE `$table` SET $set");

@@ -41,6 +41,11 @@ class ProblemCode extends FOGBase
      */
     const EXTRA_ENTITIES = ['bootpin', 'webhook', 'imagetransfer'];
     /**
+     * The service classes that only v2 names in a 404. v1 answers one of its
+     * own codes there, and keeps it.
+     */
+    const V2_ENTITIES = ['agentenrolltoken', 'agentenrollment'];
+    /**
      * The core codes, built once: code => [default status, translated title].
      *
      * Every title is a literal _() call so xgettext can find it.
@@ -82,8 +87,14 @@ class ProblemCode extends FOGBase
                 // rate limits. The server.busy code is a 503 that carries
                 // Retry-After: the object lock was not free in time.
                 'request.precondition_failed' => [412, _('The object changed since you read it')],
+                // The object has no ETag to compare (ADR 0050). Only v2
+                // answers it.
+                'request.if_match_refused' => [422, _('This operation takes no If-Match')],
                 'idempotency.key_invalid' => [400, _('The Idempotency-Key header is not valid')],
                 'idempotency.key_reused' => [422, _('The Idempotency-Key was used for a different request')],
+                // The answer of the operation holds a secret (ADR 0050). Only
+                // v2 answers it.
+                'idempotency.key_refused' => [422, _('This operation takes no Idempotency-Key')],
                 'idempotency.in_progress' => [409, _('A request with this Idempotency-Key is still running')],
                 'rate_limit.exceeded' => [429, _('Too many requests')],
                 'rate_limit.auth_failures' => [429, _('Too many failed sign-in attempts')],
@@ -137,10 +148,12 @@ class ProblemCode extends FOGBase
      */
     public static function isEntity($class)
     {
-        return '' !== $class && in_array($class, self::entities(), true);
+        return '' !== $class
+            && (in_array($class, self::entities(), true)
+            || (ApiVersion::isV2() && in_array($class, self::V2_ENTITIES, true)));
     }
     /**
-     * Every class that has a `<class>.not_found` code.
+     * Every class that has a `<class>.not_found` code on v1.
      *
      * @return array
      */
@@ -149,7 +162,7 @@ class ProblemCode extends FOGBase
         return array_merge(
             (array)Route::$validClasses,
             self::EXTRA_ENTITIES,
-            array_keys(V2Routes::SERVICES)
+            array_diff(array_keys(V2Routes::SERVICES), self::V2_ENTITIES)
         );
     }
     /**

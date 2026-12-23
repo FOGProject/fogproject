@@ -1049,7 +1049,7 @@ class APIToken extends FOGController
         // sql_mode stores it as 0000-00-00, which would make "never used"
         // indistinguishable from "used at the epoch" -- the fact this column
         // exists to record.
-        if ('' !== $last && strtotime($last) > (time() - self::LAST_USED_TTL)) {
+        if ('' !== $last && self::niceDate($last)->getTimestamp() > time() - self::LAST_USED_TTL) {
             return;
         }
         $this

@@ -2894,6 +2894,18 @@ abstract class FOGPage extends FOGBase
                                 'btn btn-secondary'
                             );
                         }
+                    }
+                    // The permission that a post of the form needs, from the
+                    // resolver that the server check uses.
+                    if (method_exists($this, 'addModal')
+                        && Authorization::can(
+                            Authorization::resolvePagePermission(
+                                $node,
+                                'add',
+                                true
+                            )
+                        )
+                    ) {
                         $actionbox .= self::makeButton(
                             'createnew',
                             _('Add'),
@@ -5347,8 +5359,8 @@ abstract class FOGPage extends FOGBase
                     'storagegroups' => [
                         'class' => 'StorageGroup',
                         'namefield' => 'name',
-                        'get' => 'storagegroups',
-                        'apply' => 'addGroup',
+                        'get' => [self::class, 'exportStorageGroupNames'],
+                        'apply' => [self::class, 'importStorageGroups'],
                     ],
                 ];
                 break;
@@ -6406,6 +6418,63 @@ abstract class FOGPage extends FOGBase
         return $fh;
     }
     /**
+     * The association that holds the storage groups of an image or a snapin.
+     *
+     * @param object $Item the item
+     *
+     * @return array [route class, item id field]; '' twice for another class
+     */
+    private static function _storageGroupAssoc($Item): array
+    {
+        if ($Item instanceof Image) {
+            return ['imageassociation', 'imageID'];
+        }
+        if ($Item instanceof Snapin) {
+            return ['snapingroupassociation', 'snapinID'];
+        }
+        return ['', ''];
+    }
+    /**
+     * The storage group names of an image or a snapin for its export cell,
+     * the primary group first (the lowest when none has the flag).
+     * importStorageGroups() reads that order.
+     *
+     * @param object $Item the item
+     *
+     * @return array
+     */
+    public static function exportStorageGroupNames($Item): array
+    {
+        list($assoc, $key) = self::_storageGroupAssoc($Item);
+        $ids = (array)$Item->get('storagegroups');
+        $primary = Route::getIds(
+            $assoc,
+            [$key => $Item->get('id'), 'primary' => 1],
+            'storagegroupID'
+        ) ?: [self::minId($ids)];
+        return self::associationIdsToNames(
+            'StorageGroup',
+            'name',
+            array_unique(array_merge(array_intersect($primary, $ids), $ids))
+        );
+    }
+    /**
+     * Puts an imported image or snapin in the storage groups its row names.
+     *
+     * The first group becomes the primary, the group that replication copies
+     * from. The caller saves the item, which adds the others.
+     *
+     * @param object $Item the saved, imported item
+     * @param array  $ids  the group ids, in the order of the row
+     *
+     * @return void
+     */
+    public static function importStorageGroups($Item, array $ids)
+    {
+        $Item::setPrimaryGroup($ids[0], $Item->get('id'));
+        $Item->addGroup($ids);
+    }
+    /**
      * Gives an imported image or snapin with no storage group this server's
      * default group, as its primary.
      *
@@ -6424,13 +6493,8 @@ abstract class FOGPage extends FOGBase
      */
     protected static function importDefaultStorageGroup($Item): string
     {
-        if ($Item instanceof Image) {
-            $assoc = 'imageassociation';
-            $key = 'imageID';
-        } elseif ($Item instanceof Snapin) {
-            $assoc = 'snapingroupassociation';
-            $key = 'snapinID';
-        } else {
+        list($assoc, $key) = self::_storageGroupAssoc($Item);
+        if ('' === $assoc) {
             return '';
         }
         $id = $Item->get('id');

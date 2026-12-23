@@ -542,9 +542,9 @@ $t->check(
 $t->check(
     'reconcile() renders in TFTP mode and stages the boot files before writing',
     (bool)preg_match(
-        '#\$Host = new Host\(\$hostID\);.{0,300}?'
+        '#\$Host = new Host\(\$hostID\);.{0,700}?'
         . '\$built = UbootBootMenu::buildForHost\(\$Host, true, true\);'
-        . '\s*self::_stageBootFiles\(dirname\(\$dir\), \$built\[.files.\]\);#s',
+        . '\s*try \{\s*self::_stageBootFiles\(dirname\(\$dir\), \$built\[.files.\]\);#s',
         $syncSource
     )
 );
@@ -623,16 +623,30 @@ $callSites = [
     'packages/web/src/Items/Task.php' => [
         'cancel() removes the file once the cancel is saved' =>
             // The save runs inside Outbox::transition() since ADR 0051
-            // section 6; its truth is still the condition of the removal.
+            // section 6. A failed one returns first, and the removal is the
+            // last step (#3409). It waits for the COMMIT of a caller's
+            // transaction (#3402).
             '#stateID., self::getCancelledState\(\)\);\s*'
-            . 'if \(Outbox::transition\(\s*\$this,\s*Outbox::TASK_CANCELED,'
+            . 'if \(!Outbox::transition\(\s*\$this,\s*Outbox::TASK_CANCELED,'
             . '\s*function \(\) \{\s*return \$this->save\(\);\s*\}\s*\)\)\s*\{'
-            . '.{0,800}?UbootTftpSync::remove\(\$this->getHost\(\)\);#s',
+            . '\s*return false;\s*\}'
+            . '.{0,2500}?UbootTftpSync::remove\(\$this->getHost\(\)\);'
+            . '.{0,200}?PDODB::afterCommit\(\$work\).{0,100}?return \$this;#s',
     ],
     'packages/web/src/Managers/TaskManager.php' => [
+        'cancel() hands its tasks to cancelTaskRows()' =>
+            '#\$this->cancelTaskRows\(\$taskids, \$fileHosts\)'
+            . '.{0,4000}?self::_removeFiles\(\$fileHosts\);#s',
         'cancel() removes the files for every task the bulk update touched' =>
-            '#if \(\$updated\)\s*\{.{0,800}?'
-            . 'UbootTftpSync::removeMany\(\$hostIDs\);#s',
+            // In _endTaskRows() since #3409; a failed update returns first.
+            // The hosts come from the rows of every canceled task.
+            '#if \(!\$updated\)\s*\{.{0,400}?return !self::\$DB->error[^;]*;\s*\}'
+            . '.{0,400}?\$hostIDs = self::positiveIntIds\(\s*'
+            . 'array_column\(\$rows, .taskHostID.\)\s*\);'
+            . '.{0,1600}?self::_removeFiles\(\$hostIDs\);#s',
+        '_removeFiles() removes them after the COMMIT of a caller\'s transaction' =>
+            '#function _removeFiles\(array \$hostIDs\).{0,200}?'
+            . 'UbootTftpSync::removeMany\(\$hostIDs\);.{0,100}?PDODB::afterCommit\(#s',
     ],
     'packages/web/src/TaskHandling/TaskQueue.php' => [
         'checkout() removes the file once tasking completes' =>

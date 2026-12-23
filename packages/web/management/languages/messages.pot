@@ -109,6 +109,14 @@ msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
 #, php-format
+msgid "%1$s %2$s (%3$s): invalid CAB"
+msgstr ""
+
+#, php-format
+msgid "%1$s %2$s (%3$s): missing CAB"
+msgstr ""
+
+#, php-format
 msgid "%1$s (%2$d hosts)"
 msgstr ""
 
@@ -258,6 +266,10 @@ msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
+msgstr ""
+
+#, php-format
 msgid "%1$s: repair stopped after %2$d attempts"
 msgstr ""
 
@@ -266,7 +278,23 @@ msgid "%1$s: the capture into group %2$s never confirmed landing (since %3$s). %
 msgstr ""
 
 #, php-format
+msgid "%1$s: the copy on %2$s is verified and the copy on %3$s is not; nothing is sent to %2$s until Image Verify has checked the copy on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the copy on %2$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the files on %2$s stay as they are"
+msgstr ""
+
+#, php-format
 msgid "%1$s: the newest copy goes to the primary group first; not copying to %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters"
 msgstr ""
 
 #, php-format
@@ -1119,6 +1147,9 @@ msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first reque
 msgstr ""
 
 msgid "A completed download is already staged."
+msgstr ""
+
+msgid "A create must send this field."
 msgstr ""
 
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
@@ -2424,6 +2455,9 @@ msgstr ""
 msgid "All rights reserved."
 msgstr ""
 
+msgid "All selected hosts must be registered and still share the selected image"
+msgstr ""
+
 msgid "All statuses"
 msgstr ""
 
@@ -2473,6 +2507,13 @@ msgid "Already impersonating; end the current session first."
 msgstr ""
 
 msgid "Already reserved"
+msgstr ""
+
+#, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr ""
+
+msgid "Also answered when one of these names no object: hosts."
 msgstr ""
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
@@ -2599,6 +2640,9 @@ msgid "An alias is another spelling of the name that the inventory can report. A
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
 msgid "An assigned group reaches hosts outside your sites."
@@ -2897,6 +2941,10 @@ msgstr ""
 msgid "Approved but the signer is unavailable; the agent retries."
 msgstr ""
 
+#, php-format
+msgid "Approved firmware: %1$d fetched, %2$d already cached, %3$d unavailable."
+msgstr ""
+
 msgid "Approved selected agents!"
 msgstr ""
 
@@ -3084,8 +3132,28 @@ msgstr ""
 msgid "Archived deployment source %d"
 msgstr ""
 
+msgid "Archived deployment source has no client slots"
+msgstr ""
+
+msgid "Archived deployment source is unavailable"
+msgstr ""
+
+msgid "Archived deployment source is unavailable for this task"
+msgstr ""
+
+msgid "Archived deployment source is unavailable on this node"
+msgstr ""
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
+msgstr ""
+
+#, php-format
+msgid "Archived generation %d"
+msgstr ""
+
+#, php-format
+msgid "Archived generation %d (settings not recorded)"
 msgstr ""
 
 msgid "Area"
@@ -3578,6 +3646,10 @@ msgstr ""
 msgid "CAB"
 msgstr ""
 
+#, php-format
+msgid "CAB files in the local cache: %d."
+msgstr ""
+
 msgid "CPU Cache"
 msgstr ""
 
@@ -3624,6 +3696,9 @@ msgid "Cache Refresh Failed"
 msgstr ""
 
 msgid "Cache Refreshed"
+msgstr ""
+
+msgid "Cache availability only. FOS verifies firmware signatures, compatibility, and applicable policy during a task."
 msgstr ""
 
 msgid "Cache on this server"
@@ -5061,6 +5136,9 @@ msgstr ""
 msgid "Currency"
 msgstr ""
 
+msgid "Current"
+msgstr ""
+
 msgid "Current Local Generation"
 msgstr ""
 
@@ -6061,6 +6139,10 @@ msgstr ""
 msgid "Error"
 msgstr ""
 
+#, php-format
+msgid "Error %d"
+msgstr ""
+
 msgid "Error Code"
 msgstr ""
 
@@ -6828,6 +6910,9 @@ msgstr ""
 msgid "Fast (XPRESS)"
 msgstr ""
 
+msgid "Fetch approved firmware"
+msgstr ""
+
 msgid "Field"
 msgstr ""
 
@@ -6969,7 +7054,17 @@ msgstr ""
 msgid "Firmware Releases"
 msgstr ""
 
+#, php-format
+msgid "Firmware cache pulled (%d CAB files from the source)."
+msgstr ""
+
+msgid "Firmware cache transfer requires HTTPS."
+msgstr ""
+
 msgid "Firmware decisions saved."
+msgstr ""
+
+msgid "Firmware offline mode is enabled."
 msgstr ""
 
 msgid "Firmware policy"
@@ -6985,6 +7080,13 @@ msgstr ""
 
 #, php-format
 msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
+msgid "Firmware pull failed"
+msgstr ""
+
+#, php-format
+msgid "Firmware transfer or SHA-256 verification failed for %s."
 msgstr ""
 
 #, php-format
@@ -7503,6 +7605,9 @@ msgstr ""
 msgid "HTTPS netboot is one decision, not three."
 msgstr ""
 
+msgid "HTTPS or the pairing permission is required."
+msgstr ""
+
 msgid "HTTPS service (TCP 443)"
 msgstr ""
 
@@ -7927,6 +8032,9 @@ msgid "Host name"
 msgstr ""
 
 msgid "Host token is currently in use"
+msgstr ""
+
+msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
 msgstr ""
 
 msgid "Host update failed!"
@@ -8449,7 +8557,8 @@ msgstr ""
 msgid "Image is invalid"
 msgstr ""
 
-msgid "Image is not compatible with this host"
+#, php-format
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr ""
 
 msgid "Image is not enabled"
@@ -9923,6 +10032,9 @@ msgstr ""
 msgid "Lists"
 msgstr ""
 
+msgid "Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission."
+msgstr ""
+
 msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
@@ -10393,6 +10505,10 @@ msgid "Menu updated!"
 msgstr ""
 
 msgid "Message"
+msgstr ""
+
+#, php-format
+msgid "Metadata cached on %s."
 msgstr ""
 
 msgid "Method Not Allowed"
@@ -10972,6 +11088,9 @@ msgid "No eligible software package is available."
 msgstr ""
 
 msgid "No eligible storage node for the WinPE task."
+msgstr ""
+
+msgid "No eligible storage node has the archived generation"
 msgstr ""
 
 msgid "No enabled storage node record is on this machine"
@@ -12056,6 +12175,12 @@ msgstr ""
 msgid "Offline Hosts"
 msgstr ""
 
+msgid "Offline mode is off."
+msgstr ""
+
+msgid "Offline mode is on."
+msgstr ""
+
 msgid "Old key must be a string"
 msgstr ""
 
@@ -12097,7 +12222,7 @@ msgstr ""
 msgid "On the source, give the token's user %s."
 msgstr ""
 
-msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on."
+msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server."
 msgstr ""
 
 msgid "On the source, tick Allow remote pull on each image to share."
@@ -12174,6 +12299,9 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
+msgstr ""
+
+msgid "Only a host or a group can start a task"
 msgstr ""
 
 msgid "Only a sign-in links an account to a directory."
@@ -13097,6 +13225,10 @@ msgstr ""
 msgid "Prefix only"
 msgstr ""
 
+#, php-format
+msgid "Preparing archived generation %d"
+msgstr ""
+
 msgid "Present"
 msgstr ""
 
@@ -13365,6 +13497,9 @@ msgstr ""
 msgid "Pull again when the source has a new generation"
 msgstr ""
 
+msgid "Pull firmware cache"
+msgstr ""
+
 msgid "Pull group"
 msgstr ""
 
@@ -13506,6 +13641,9 @@ msgid "Read the current pin"
 msgstr ""
 
 msgid "Read the documentation"
+msgstr ""
+
+msgid "Read the paired server firmware cache"
 msgstr ""
 
 msgid "Read-only"
@@ -14975,10 +15113,19 @@ msgstr ""
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr ""
 
+msgid "Select a valid archive generation for a host unicast deploy"
+msgstr ""
+
+msgid "Select a valid archive generation for an instant unicast deploy"
+msgstr ""
+
 msgid "Select a valid image"
 msgstr ""
 
 msgid "Select a version to compare it with the editor."
+msgstr ""
+
+msgid "Select an archived generation only for a unicast deploy"
 msgstr ""
 
 msgid "Select an image to deploy"
@@ -17253,6 +17400,9 @@ msgstr ""
 msgid "The WinPE media is not valid."
 msgstr ""
 
+msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
+msgstr ""
+
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
@@ -17364,6 +17514,9 @@ msgstr ""
 msgid "The archived deployment storage is unavailable"
 msgstr ""
 
+msgid "The archived generation does not support native unicast deployment"
+msgstr ""
+
 msgid "The archived generation is gone"
 msgstr ""
 
@@ -17458,6 +17611,12 @@ msgstr ""
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
+msgid "The cache manifest, or the named file when file is supplied."
+msgstr ""
+
+msgid "The cache or file is unavailable."
+msgstr ""
+
 msgid "The cached manifest is missing on the FOG server"
 msgstr ""
 
@@ -17474,6 +17633,9 @@ msgid "The caller's own trace id, when the request sent a valid W3C traceparent 
 msgstr ""
 
 msgid "The calling user's preferences."
+msgstr ""
+
+msgid "The cancel did not finish. Try again."
 msgstr ""
 
 #, php-format
@@ -17591,6 +17753,9 @@ msgid "The cursor parameter cannot be used with start."
 msgstr ""
 
 msgid "The data format must be v1 or v2."
+msgstr ""
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
 msgstr ""
 
 msgid "The database could not be read"
@@ -17828,6 +17993,15 @@ msgstr ""
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
 
+msgid "The firmware cache could not stage a file."
+msgstr ""
+
+msgid "The firmware cache is busy or unavailable."
+msgstr ""
+
+msgid "The firmware cache staging directory could not be created."
+msgstr ""
+
 msgid "The firmware policy must be empty, off, required or none."
 msgstr ""
 
@@ -17838,6 +18012,9 @@ msgid "The first 1 KiB of the last answer. Only for a caller that holds webhook.
 msgstr ""
 
 msgid "The fog-export document."
+msgstr ""
+
+msgid "The fog.ini values service/winpe/config.php serves, without ip."
 msgstr ""
 
 #, php-format
@@ -17902,6 +18079,9 @@ msgid "The history was not deleted, because the audit record could not be writte
 msgstr ""
 
 msgid "The host is outside your sites."
+msgstr ""
+
+msgid "The host no longer uses the selected image"
 msgstr ""
 
 msgid "The host record could not be updated. Nothing was removed."
@@ -18126,6 +18306,9 @@ msgid "The images."
 msgstr ""
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
 msgstr ""
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
@@ -18370,6 +18553,15 @@ msgid "The master node serves images over HTTPS."
 msgstr ""
 
 msgid "The menu item to clone does not exist."
+msgstr ""
+
+msgid "The metadata age is unknown."
+msgstr ""
+
+msgid "The metadata pair is invalid."
+msgstr ""
+
+msgid "The metadata pair is missing."
 msgstr ""
 
 msgid "The metrics."
@@ -18852,6 +19044,12 @@ msgstr ""
 msgid "The release signature is not readable"
 msgstr ""
 
+msgid "The remote firmware source changed its TLS key."
+msgstr ""
+
+msgid "The remote firmware source does not have a valid HTTPS pairing."
+msgstr ""
+
 msgid "The renewed certificate, leaf then chain."
 msgstr ""
 
@@ -19100,6 +19298,9 @@ msgstr ""
 msgid "The selected site no longer exists"
 msgstr ""
 
+msgid "The selected storage node does not have the archived generation"
+msgstr ""
+
 msgid "The selected storage pool could not be found"
 msgstr ""
 
@@ -19294,6 +19495,9 @@ msgstr ""
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
+msgid "The source LVFS metadata and signature catalog do not form a complete pair."
+msgstr ""
+
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
@@ -19312,6 +19516,18 @@ msgid "The source does not answer on its address."
 msgstr ""
 
 msgid "The source does not list this image."
+msgstr ""
+
+msgid "The source firmware cache manifest is incomplete."
+msgstr ""
+
+msgid "The source firmware cache manifest is invalid."
+msgstr ""
+
+msgid "The source folder holds no file"
+msgstr ""
+
+msgid "The source has no exportable firmware cache."
 msgstr ""
 
 msgid "The source has no group with this name."
@@ -19401,6 +19617,9 @@ msgstr ""
 msgid "The storage node has no default pool to preserve"
 msgstr ""
 
+msgid "The storage node with the archived generation is disabled or has no client slots"
+msgstr ""
+
 #, php-format
 msgid "The storage path %s cannot be entered."
 msgstr ""
@@ -19434,6 +19653,9 @@ msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
 msgid "The task is not an imaging task, or its image is not valid."
+msgstr ""
+
+msgid "The task this machine started is no longer active."
 msgstr ""
 
 msgid "The task type ids that need an init image."
@@ -19576,6 +19798,9 @@ msgstr ""
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
+msgid "The verified firmware cache could not be published."
+msgstr ""
+
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""
 
@@ -19627,6 +19852,9 @@ msgid "The webhook signing key is not available"
 msgstr ""
 
 msgid "The webhook signing key is not available on this server."
+msgstr ""
+
+msgid "The wim, sdi and bcd files, and the FOG script and winpeshl.ini that PXE injects. Each path is relative to the FOG web root."
 msgstr ""
 
 msgid "The winget source has no version"
@@ -19706,6 +19934,9 @@ msgstr ""
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
 msgstr ""
 
+msgid "There is not enough space to stage the firmware cache."
+msgstr ""
+
 msgid "There is nothing to replicate"
 msgstr ""
 
@@ -19727,6 +19958,10 @@ msgstr ""
 msgid "These identities can sign in to this FOG account."
 msgstr ""
 
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -19741,6 +19976,9 @@ msgid "This DNS record does not exist."
 msgstr ""
 
 msgid "This Idempotency-Key was used for a different request."
+msgstr ""
+
+msgid "This MAC is set to be ignored for imaging."
 msgstr ""
 
 msgid "This VLAN does not exist."
@@ -20758,6 +20996,12 @@ msgstr ""
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr ""
 
+msgid "Unable to list the MAC addresses of a host"
+msgstr ""
+
+msgid "Unable to list the active tasks"
+msgstr ""
+
 msgid "Unable to load background operations."
 msgstr ""
 
@@ -20801,6 +21045,10 @@ msgid "Unable to prune the imaging rates"
 msgstr ""
 
 msgid "Unable to read Recently Deleted."
+msgstr ""
+
+#, php-format
+msgid "Unable to read the source firmware cache (HTTP %d)."
 msgstr ""
 
 msgid "Unable to record the host recycle bin operation."
@@ -21261,6 +21509,9 @@ msgid "Use a valid file name with a PNG, JPG, or JPEG extension."
 msgstr ""
 
 msgid "Use for WIM imaging"
+msgstr ""
+
+msgid "Use generation to select an archived image"
 msgstr ""
 
 msgid "Use primary copy"
@@ -22535,6 +22786,10 @@ msgstr ""
 msgid "clients"
 msgstr ""
 
+#, php-format
+msgid "config must be one of: %s"
+msgstr ""
+
 msgid "confirm"
 msgstr ""
 
@@ -22762,9 +23017,6 @@ msgstr ""
 msgid "host \"%s\""
 msgstr ""
 
-msgid "host is"
-msgstr ""
-
 msgid "host no longer exists"
 msgstr ""
 
@@ -22828,13 +23080,13 @@ msgstr ""
 msgid "image file found, file"
 msgstr ""
 
-msgid "image is"
-msgstr ""
-
 msgid "image no longer exists"
 msgstr ""
 
 msgid "image replication"
+msgstr ""
+
+msgid "imageID (with hosts)"
 msgstr ""
 
 msgid "images"

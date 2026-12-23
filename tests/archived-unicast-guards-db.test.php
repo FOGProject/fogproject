@@ -443,6 +443,8 @@ class ArchiveBootMenu extends BootMenuBase
 {
     /** @var string|null the refusal shown */
     public $refused = null;
+    /** @var string|null the reason on the waiting screen */
+    public $preparing = null;
     /** @var array|null the kernel arguments of the tasking */
     public $tasking = null;
     public function __construct()
@@ -461,6 +463,10 @@ class ArchiveBootMenu extends BootMenuBase
     protected function _printDeployRefused($reason)
     {
         $this->refused = (string)$reason;
+    }
+    protected function _printArchivePreparing($reason)
+    {
+        $this->preparing = (string)$reason;
     }
     protected function _printTasking($kernelArgsArray)
     {
@@ -521,6 +527,11 @@ $checks->check('boot: a pinned node with maxClients 0 is refused, not swapped fo
     . var_export($menu->refused, true) . ')',
     null !== $menu->refused && null === $menu->tasking);
 $db->exec("UPDATE nfsGroupMembers SET ngmMaxClients = 10 WHERE ngmID = 1");
+$ready('preparing');
+$menu = $boot(2);
+$checks->check('boot: a Preparing source shows the waiting screen, not a refusal (got: '
+    . var_export($menu->preparing, true) . ')',
+    'Preparing archived generation 0' === $menu->preparing && null === $menu->refused && null === $menu->tasking);
 $ready('done');
 $menu = $boot(2);
 $checks->check('boot: a pinned source that is not Ready is refused, not swapped for the listener node (got: '

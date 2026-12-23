@@ -262,6 +262,10 @@ msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
+msgstr ""
+
+#, php-format
 msgid "%1$s: repair stopped after %2$d attempts"
 msgstr ""
 
@@ -270,7 +274,23 @@ msgid "%1$s: the capture into group %2$s never confirmed landing (since %3$s). %
 msgstr ""
 
 #, php-format
+msgid "%1$s: the copy on %2$s is verified and the copy on %3$s is not; nothing is sent to %2$s until Image Verify has checked the copy on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the copy on %2$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the files on %2$s stay as they are"
+msgstr ""
+
+#, php-format
 msgid "%1$s: the newest copy goes to the primary group first; not copying to %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters"
 msgstr ""
 
 #, php-format
@@ -2534,6 +2554,9 @@ msgstr "Tous les ports doivent être numériques, supérieurs à 0 et inférieur
 msgid "All rights reserved."
 msgstr "Tous droits réservés."
 
+msgid "All selected hosts must be registered and still share the selected image"
+msgstr ""
+
 #, fuzzy
 msgid "All statuses"
 msgstr "Tous les hôtes"
@@ -2721,6 +2744,9 @@ msgid "An alias is another spelling of the name that the inventory can report. A
 msgstr ""
 
 msgid "An alias points at a host record of this page, or at the name of the FOG server."
+msgstr ""
+
+msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
 #, fuzzy
@@ -3249,9 +3275,33 @@ msgstr "L'archive contient un lien."
 msgid "Archived deployment source %d"
 msgstr "L'importation a échoué !"
 
+#, fuzzy
+msgid "Archived deployment source has no client slots"
+msgstr "L'importation a échoué !"
+
+#, fuzzy
+msgid "Archived deployment source is unavailable"
+msgstr "La ressource n'est pas annulable."
+
+#, fuzzy
+msgid "Archived deployment source is unavailable for this task"
+msgstr "La ressource n'est pas annulable."
+
+#, fuzzy
+msgid "Archived deployment source is unavailable on this node"
+msgstr "La ressource n'est pas annulable."
+
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Archived generation %d"
+msgstr "L'archive contient un lien."
+
+#, fuzzy, php-format
+msgid "Archived generation %d (settings not recorded)"
+msgstr "L'utilisateur actuel n'est pas valide."
 
 msgid "Area"
 msgstr "Zone"
@@ -5402,6 +5452,10 @@ msgid "Currency"
 msgstr "Devise"
 
 #, fuzzy
+msgid "Current"
+msgstr "Devise"
+
+#, fuzzy
 msgid "Current Local Generation"
 msgstr "Enregistrement de l'hôte"
 
@@ -6473,6 +6527,10 @@ msgstr "Équivalent à stocker une valeur vide."
 
 msgid "Error"
 msgstr "Erreur"
+
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "Erreurs"
 
 msgid "Error Code"
 msgstr "Code d'erreur"
@@ -8474,6 +8532,9 @@ msgstr "Nom d'hôte"
 msgid "Host token is currently in use"
 msgstr "Le jeton d'hôte est actuellement utilisé"
 
+msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
+msgstr ""
+
 msgid "Host update failed!"
 msgstr "La mise à jour de l'hôte a échoué !"
 
@@ -9022,12 +9083,8 @@ msgstr "Description de l'image"
 msgid "Image is invalid"
 msgstr "L'image est invalide."
 
-msgid "Image is not compatible with this host"
-msgstr "L'image n'est pas compatible avec cet hôte."
-
 #, php-format
-msgid ""
-"Image is not compatible with this host: image is %1$s, host is %2$s"
+msgid "Image is not compatible with this host: image is %1$s, host is %2$s"
 msgstr "L'image n'est pas compatible avec cet hôte : l'image est %1$s, l'hôte est %2$s"
 
 msgid "Image is not enabled"
@@ -11744,6 +11801,10 @@ msgid "No eligible storage node for the WinPE task."
 msgstr "Aucun groupe de stockage n'est associé à cette image."
 
 #, fuzzy
+msgid "No eligible storage node has the archived generation"
+msgstr "Aucun groupe de stockage n'est associé à cette image."
+
+#, fuzzy
 msgid "No enabled storage node record is on this machine"
 msgstr "Aucun groupe de stockage n'est associé à cette image."
 
@@ -12985,7 +13046,7 @@ msgstr ""
 msgid "On the source, give the token's user %s."
 msgstr "Le fournisseur d'identité a refusé la connexion (%s)"
 
-msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on."
+msgid "On the source, the token's user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server."
 msgstr ""
 
 msgid "On the source, tick Allow remote pull on each image to share."
@@ -13065,6 +13126,9 @@ msgid "Only a confirmed VLAN can be removed."
 msgstr ""
 
 msgid "Only a deploy or a capture task can be forced to start."
+msgstr ""
+
+msgid "Only a host or a group can start a task"
 msgstr ""
 
 msgid "Only a sign-in links an account to a directory."
@@ -14039,6 +14103,10 @@ msgstr ""
 #, fuzzy
 msgid "Prefix only"
 msgstr "lecture seule"
+
+#, fuzzy, php-format
+msgid "Preparing archived generation %d"
+msgstr "Enregistrement de l'hôte"
 
 msgid "Present"
 msgstr "Présent"
@@ -16111,11 +16179,21 @@ msgstr "Sélectionnez une image valide"
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr "Sélectionnez une image valide"
 
+msgid "Select a valid archive generation for a host unicast deploy"
+msgstr ""
+
+msgid "Select a valid archive generation for an instant unicast deploy"
+msgstr ""
+
 msgid "Select a valid image"
 msgstr "Sélectionnez une image valide"
 
 msgid "Select a version to compare it with the editor."
 msgstr ""
+
+#, fuzzy
+msgid "Select an archived generation only for a unicast deploy"
+msgstr "Le nœud est le distributeur des images"
 
 #, fuzzy
 msgid "Select an image to deploy"
@@ -18560,6 +18638,9 @@ msgstr "Le fichier n'existe pas."
 msgid "The WinPE media is not valid."
 msgstr "L'image n'est pas activée."
 
+msgid "The WinPE media the agent may stage for a WIM imaging task on a Windows seat, when a storage node can serve the task over HTTPS. Absent in every other case; the agent then uses PXE."
+msgstr ""
+
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
@@ -18682,6 +18763,9 @@ msgstr "Le manifeste de publication est vide ou trop volumineux."
 #, fuzzy
 msgid "The archived deployment storage is unavailable"
 msgstr "La ressource n'est pas annulable."
+
+msgid "The archived generation does not support native unicast deployment"
+msgstr ""
 
 #, fuzzy
 msgid "The archived generation is gone"
@@ -18943,6 +19027,9 @@ msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
 #, fuzzy
 msgid "The data format must be v1 or v2."
 msgstr "Ce fichier est trop volumineux pour être un certificat."
+
+msgid "The database connection was lost during the update. The update stopped there. Run it again to finish it."
+msgstr ""
 
 #, fuzzy
 msgid "The database could not be read"
@@ -19213,6 +19300,9 @@ msgstr ""
 msgid "The fog-export document."
 msgstr ""
 
+msgid "The fog.ini values service/winpe/config.php serves, without ip."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The folder %s cannot be listed."
 msgstr "Le fichier est illisible."
@@ -19287,6 +19377,10 @@ msgstr ""
 #, fuzzy
 msgid "The host is outside your sites."
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
+
+#, fuzzy
+msgid "The host no longer uses the selected image"
+msgstr "L'hôte n'existe plus."
 
 #, fuzzy
 msgid "The host record could not be updated. Nothing was removed."
@@ -19546,6 +19640,9 @@ msgid "The images."
 msgstr "images"
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
 msgstr ""
 
 msgid "The import checks each object like the page of that object does. You need network.vlan for the VLANs and ipxe.edit for the menu limits."
@@ -20640,6 +20737,10 @@ msgid "The selected site no longer exists"
 msgstr "Le site sélectionné n'existe plus."
 
 #, fuzzy
+msgid "The selected storage node does not have the archived generation"
+msgstr "Le groupe ne possède aucun nœud maître activé."
+
+#, fuzzy
 msgid "The selected storage pool could not be found"
 msgstr "Impossible de joindre le fournisseur d'identité"
 
@@ -20878,6 +20979,10 @@ msgid "The source does not list this image."
 msgstr "Le fichier n'existe pas."
 
 #, fuzzy
+msgid "The source folder holds no file"
+msgstr "Le fichier n'existe pas."
+
+#, fuzzy
 msgid "The source has no group with this name."
 msgstr " | Cela ne veut pas le nœud maître"
 
@@ -20979,6 +21084,9 @@ msgstr ""
 msgid "The storage node has no default pool to preserve"
 msgstr ""
 
+msgid "The storage node with the archived generation is disabled or has no client slots"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The storage path %s cannot be entered."
 msgstr "Impossible d'accéder au fichier ou au chemin d'accès"
@@ -21017,6 +21125,10 @@ msgstr "La tâche se termine sur le client sans que personne ne soit au clavier.
 #, fuzzy
 msgid "The task is not an imaging task, or its image is not valid."
 msgstr "L'image n'est pas activée."
+
+#, fuzzy
+msgid "The task this machine started is no longer active."
+msgstr "Le transfert a commencé, il n'est plus possible de rejoindre la session."
 
 msgid "The task type ids that need an init image."
 msgstr "Les identifiants de type de tâche qui nécessitent une image d'initialisation."
@@ -21225,6 +21337,9 @@ msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
 msgid "The webhook signing key is not available on this server."
 msgstr "L'assistant de signature n'est pas disponible sur ce serveur."
 
+msgid "The wim, sdi and bcd files, and the FOG script and winpeshl.ini that PXE injects. Each path is relative to the FOG web root."
+msgstr ""
+
 msgid "The winget source has no version"
 msgstr ""
 
@@ -21333,6 +21448,10 @@ msgstr ""
 msgid "These identities can sign in to this FOG account."
 msgstr "Cette identité est liée à plusieurs comptes FOG"
 
+#, php-format
+msgid "These names are parts of a DN and match no group: %s. Map the name of the group, or its full DN."
+msgstr ""
+
 msgid "These objects were not written. Preview the file again to see why."
 msgstr ""
 
@@ -21348,6 +21467,9 @@ msgid "This DNS record does not exist."
 msgstr "Le fichier n'existe pas."
 
 msgid "This Idempotency-Key was used for a different request."
+msgstr ""
+
+msgid "This MAC is set to be ignored for imaging."
 msgstr ""
 
 #, fuzzy
@@ -23009,6 +23131,10 @@ msgid "Use for WIM imaging"
 msgstr "Ignorer l'imagerie"
 
 #, fuzzy
+msgid "Use generation to select an archived image"
+msgstr "L'utilisateur actuel n'est pas valide."
+
+#, fuzzy
 msgid "Use primary copy"
 msgstr "Retirer le statut principal"
 
@@ -24602,9 +24728,6 @@ msgstr "hôte"
 msgid "host \"%s\""
 msgstr "hôte \"%s\""
 
-msgid "host is"
-msgstr "l'hôte est"
-
 msgid "host no longer exists"
 msgstr "L'hôte n'existe plus."
 
@@ -24670,9 +24793,6 @@ msgstr "%1$s : %2$s sur %3$s"
 
 msgid "image file found, file"
 msgstr "fichier image trouvé, fichier"
-
-msgid "image is"
-msgstr "l'image est"
 
 msgid "image no longer exists"
 msgstr "L'image n'existe plus."
@@ -26127,6 +26247,9 @@ msgstr[1] "Problème"
 #~ msgid "Image captured; previous copy needs manual removal"
 #~ msgstr "Image capturée ; la copie précédente doit être supprimée manuellement."
 
+#~ msgid "Image is not compatible with this host"
+#~ msgstr "L'image n'est pas compatible avec cet hôte."
+
 #, fuzzy
 #~ msgid "Imaging History"
 #~ msgstr "Hôte Histoire Imaging"
@@ -26851,6 +26974,9 @@ msgstr[1] "Problème"
 #~ msgid "has failed to destroy"
 #~ msgstr "n'a pas réussi à détruire"
 
+#~ msgid "host is"
+#~ msgstr "l'hôte est"
+
 #~ msgid "iPXE Config Update Fail"
 #~ msgstr "Échec de la mise à jour de la configuration iPXE"
 
@@ -26868,6 +26994,9 @@ msgstr[1] "Problème"
 
 #~ msgid "if used incorrectly could potentially"
 #~ msgstr "Utilisée incorrectement, elle pourrait potentiellement"
+
+#~ msgid "image is"
+#~ msgstr "l'image est"
 
 #~ msgid "in the TFTP root instead (arm64: arm64-efi/snponly.efi). The rebuilt iPXE carries your CA and is signed with this server's key, so a Secure Boot client needs this server's MOK enrolled before it can netboot"
 #~ msgstr "Dans le répertoire racine TFTP (arm64 : arm64-efi/snponly.efi). L’image iPXE reconstruite contient votre autorité de certification et est signée avec la clé de ce serveur. Par conséquent, un client Secure Boot a besoin de la clé MOK de ce serveur pour pouvoir démarrer sur le réseau."

@@ -657,11 +657,7 @@ class Image extends FOGController
             $find,
             'storagegroupID'
         );
-        if (count($groups) < 1) {
-            $groups = Route::getIds('storagegroup', false);
-            $groups = [self::minId($groups)];
-        }
-        $this->set('storagegroups', $groups);
+        $this->_holdStorageGroups((array)$groups);
     }
     /**
      * Adds groups to this object
@@ -672,11 +668,7 @@ class Image extends FOGController
      */
     public function addGroup($addArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array)$addArray,
-            'merge'
-        );
+        return $this->_addStorageGroups((array)$addArray);
     }
     /**
      * Removes groups from this object
@@ -687,11 +679,7 @@ class Image extends FOGController
      */
     public function removeGroup($removeArray)
     {
-        return $this->addRemItem(
-            'storagegroups',
-            (array)$removeArray,
-            'diff'
-        );
+        return $this->_removeStorageGroups((array)$removeArray);
     }
     /**
      * Gets the storage group
@@ -796,53 +784,21 @@ class Image extends FOGController
         if (!$imageID) {
             return true;
         }
-        $primaryCount = Route::getCount(
+        return self::_isPrimaryGroup(
+            $groupID,
+            $imageID,
+            'imageID',
             'imageassociation',
-            [
-                'imageID' => $imageID,
-                'primary' => 1
-            ]
+            'ImageAssociation'
         );
-        if ($primaryCount < 1) {
-            // The image has no primary group. Promote the lowest group that is
-            // already associated to primary; if none are associated at all,
-            // fall back to the lowest storage group. Mirrors
-            // Snapin::getPrimaryGroup(). The previous Route::indiv('image', ...)
-            // re-serialized this same image, which re-entered
-            // getStorageGroup()/getPrimaryGroup() and recursed until memory was
-            // exhausted for any image lacking a primary association.
-            $groupids = Route::getIds(
-                'imageassociation',
-                ['imageID' => $imageID],
-                'storagegroupID'
-            );
-            if (count($groupids) < 1) {
-                $groupids = Route::getIds('storagegroup', false);
-            }
-            $groupid = self::minId($groupids);
-            if ($groupid > 0) {
-                self::setPrimaryGroup($groupid, $imageID);
-            }
-        }
-        $find = [
-            'storagegroupID' => $groupID,
-            'imageID' => $imageID
-        ];
-        $assocID = Route::getIds(
-            'imageassociation',
-            $find
-        );
-        $assocID = self::minId($assocID);
-
-        return (new ImageAssociation($assocID))->isPrimary();
     }
     /**
      * Is a group the one replication copies this image from? (#2961)
      *
      * The group that holds the newest copy, else the primary group. The
      * replicator asks this where it used to ask getPrimaryGroup(). It runs
-     * getPrimaryGroup() first, which repairs an image with no primary group,
-     * as the replicator always did.
+     * getPrimaryGroup() first, which sets the flag of an image with no primary
+     * group (on the main server only), as the replicator always did.
      *
      * @param int $groupID the group id to check
      * @param int $imageID the image id to check
@@ -894,11 +850,11 @@ class Image extends FOGController
      * @param int $groupID the id to set as primary
      * @param int $imageID the id to use with primary group
      *
-     * @return array
+     * @return bool whether every row was written
      */
     public static function setPrimaryGroup($groupID, $imageID)
     {
-        self::_setPrimaryGroup(
+        return self::_setPrimaryGroup(
             $groupID,
             $imageID,
             'imageID',

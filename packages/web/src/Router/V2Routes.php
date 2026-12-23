@@ -181,6 +181,8 @@ final class V2Routes extends FOGBase
     /**
      * The action sub-resources: v2 path => class, v1 route, operation and the
      * reason no resource fits. Every other operation is a resource.
+     *
+     * `secret` marks an action whose answer holds a secret.
      */
     const ACTIONS = [
         '/tasks/{id}/actions/cancel' => [
@@ -215,6 +217,10 @@ final class V2Routes extends FOGBase
             'class' => 'webhookendpoint', 'route' => 'webhooktest', 'op' => 'test',
             'why' => 'It sends a test event to this webhook only. The server makes the event and the delivery, so a client has no fields to give. The answer is the delivery.',
         ],
+        '/webhooks/{id}/actions/rotate-secret' => [
+            'class' => 'webhookendpoint', 'route' => 'webhookrotate', 'op' => 'rotateSecret', 'secret' => true,
+            'why' => 'The server makes a new signing secret, so a client has no fields to give. It is shown in this answer only. The old secret signs too for 24 hours. Never send this request again without a check: a second rotation drops the secret the receiver holds and ends those 24 hours.',
+        ],
         '/webhook-deliveries/{id}/actions/redeliver' => [
             'class' => 'webhookdelivery', 'route' => 'webhookredeliver', 'op' => 'redeliver',
             'why' => 'It puts a finished delivery back in the queue and starts the retries again. The answer is a 409 when the delivery is still pending.',
@@ -227,20 +233,37 @@ final class V2Routes extends FOGBase
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',
             'why' => 'It runs the schema steps of the plugin. A write of the installed field would not.',
         ],
+        '/agent-enrollments/{id}/actions/approve' => [
+            'class' => 'agentenrollment', 'route' => 'agentenrollmentdecide', 'op' => 'approve',
+            'why' => 'It signs the request of the agent and binds its key to the host. The answer is a 409 when the request is not pending or names no host.',
+        ],
+        '/agent-enrollments/{id}/actions/deny' => [
+            'class' => 'agentenrollment', 'route' => 'agentenrollmentdecide', 'op' => 'deny',
+            'why' => 'It refuses the key of the agent, and every later request with that key. The answer is a 409 when the request is not pending.',
+        ],
+        '/hosts/{id}/actions/remove-agent-seat' => [
+            'class' => 'host', 'route' => 'agentseatremove', 'op' => 'removeAgentSeat',
+            'why' => 'The certificate of that agent stops at once, and the agent has to enroll again. A seat has no id: the host and the operating system name it.',
+        ],
     ];
     /**
      * The classes v1 serves by fixed routes: class => its group, its path and
      * the v1 route of each operation, which gives the permission. V2Service
      * holds their fields and their writes.
+     *
+     * `secret` names the operations whose answer holds a secret, as the key of
+     * the same name does in ACTIONS. Such an operation refuses an
+     * Idempotency-Key, because the store of that key keeps the answer.
      */
     const SERVICES = [
         'webhookendpoint' => [
             'group' => 'webhooks',
             'path' => 'webhooks',
             'routes' => [
-                'list' => 'webhooklist', 'get' => 'webhookget',
+                'list' => 'webhooklist', 'get' => 'webhookget', 'create' => 'webhookcreate',
                 'replace' => 'webhookupdate', 'patch' => 'webhookupdate', 'delete' => 'webhookdelete',
             ],
+            'secret' => ['create'],
         ],
         'webhookdelivery' => [
             'group' => 'webhooks',
@@ -278,12 +301,32 @@ final class V2Routes extends FOGBase
             'path' => 'image-verifications',
             'routes' => ['list' => 'imageintegrity', 'get' => 'imageintegrity'],
         ],
+        'bootpin' => [
+            // Only the web page lists the PINs, so v2 has no read. The create
+            // serves multicastsessionpin too, which has the same permission.
+            'group' => 'boot',
+            'path' => 'boot-pins',
+            'routes' => ['create' => 'imagepin', 'delete' => 'bootpinrevoke'],
+            'secret' => ['create'],
+        ],
+        'agentenrolltoken' => [
+            'group' => 'agents',
+            'path' => 'agent-tokens',
+            'routes' => ['list' => 'agenttokens', 'create' => 'agenttokenmint', 'delete' => 'agenttokenrevoke'],
+            'secret' => ['create'],
+        ],
+        'agentenrollment' => [
+            // The pending ones only (V2Scope::where()).
+            'group' => 'agents',
+            'path' => 'agent-enrollments',
+            'routes' => ['list' => 'agentenrollments'],
+        ],
     ];
     /**
      * What the document adds to a noun to name the schemas of a class. ''
-     * is the object itself.
+     * is the object itself. Issued is the one answer that holds its secret.
      */
-    const NOUN_SUFFIXES = ['', 'List', 'Create', 'Replace', 'Patch', 'TaskStart', 'Field', 'SortField'];
+    const NOUN_SUFFIXES = ['', 'List', 'Create', 'Replace', 'Patch', 'TaskStart', 'Field', 'SortField', 'Issued'];
     /**
      * The kinds of value a filter takes, and the operators of each besides the
      * equal test. The document has a <Kind>Filter and a <Kind>FilterOperators
@@ -327,7 +370,7 @@ final class V2Routes extends FOGBase
     /**
      * The table of all(), or null until it is built.
      *
-     * @var array<int, array{method: string, path: string, route: string, class: string, op: string, group: string}>|null
+     * @var array<int, array{method: string, path: string, route: string, class: string, op: string, group: string, secret: bool}>|null
      */
     private static $_all = null;
     /**
@@ -356,9 +399,10 @@ final class V2Routes extends FOGBase
     private static $_schemaNames = [];
     /**
      * Every operation: a list of method, path, v1 route name, class,
-     * operation and group. Built once for a request.
+     * operation, group and whether the answer holds a secret. Built once for a
+     * request.
      *
-     * @return array<int, array{method: string, path: string, route: string, class: string, op: string, group: string}>
+     * @return array<int, array{method: string, path: string, route: string, class: string, op: string, group: string, secret: bool}>
      */
     public static function all()
     {
@@ -390,7 +434,7 @@ final class V2Routes extends FOGBase
     /**
      * Builds the table of all().
      *
-     * @return array<int, array{method: string, path: string, route: string, class: string, op: string, group: string}>
+     * @return array<int, array{method: string, path: string, route: string, class: string, op: string, group: string, secret: bool}>
      */
     private static function _build()
     {
@@ -428,7 +472,8 @@ final class V2Routes extends FOGBase
             foreach ($service['routes'] as $op => $route) {
                 list($method, $hasId) = self::OPERATIONS[$op];
                 $path = '/' . $service['path'] . ($hasId ? '/{id}' : '');
-                $routes[] = self::_entry($method, $path, $route, $class, $op, $service['group']);
+                $secret = in_array($op, $service['secret'] ?? [], true);
+                $routes[] = self::_entry($method, $path, $route, $class, $op, $service['group'], $secret);
             }
             $routes = array_merge($routes, self::_actions($class, $service['group']));
         }
@@ -448,7 +493,7 @@ final class V2Routes extends FOGBase
         $routes = [];
         foreach (self::ACTIONS as $path => $action) {
             if ($action['class'] === $class) {
-                $routes[] = self::_entry('POST', $path, $action['route'], $class, $action['op'], $group);
+                $routes[] = self::_entry('POST', $path, $action['route'], $class, $action['op'], $group, isset($action['secret']));
             }
         }
 
@@ -471,6 +516,18 @@ final class V2Routes extends FOGBase
         }
 
         return $ops;
+    }
+    /**
+     * Whether a caller can get the ETag of an object of a class. Only a read
+     * of one object gives it first.
+     *
+     * @param string $class The lowercased class.
+     *
+     * @return bool
+     */
+    public static function hasTag($class)
+    {
+        return in_array('get', self::operations($class), true);
     }
     /**
      * The routed classes by group, plugin classes included: group => class
@@ -778,11 +835,12 @@ final class V2Routes extends FOGBase
      * @param string $class  The class, or ''.
      * @param string $op     The operation.
      * @param string $group  The resource group.
+     * @param bool   $secret Whether the answer holds a secret.
      *
      * @return array
      */
-    private static function _entry($method, $path, $route, $class, $op, $group)
+    private static function _entry($method, $path, $route, $class, $op, $group, $secret = false)
     {
-        return compact('method', 'path', 'route', 'class', 'op', 'group');
+        return compact('method', 'path', 'route', 'class', 'op', 'group', 'secret');
     }
 }

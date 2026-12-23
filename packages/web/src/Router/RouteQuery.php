@@ -211,8 +211,8 @@ final class RouteQuery extends FOGBase
         return sprintf('(%s) AND (%s)', $first, $second);
     }
     /**
-     * Answers a single-row read of a row whose stored owner is outside the
-     * caller's scope with 404 (#2719).
+     * Answers a single-row read or write of a row whose stored owner is
+     * outside the caller's scope with 404 (#2719).
      *
      * The single-row form of _ownerScopeWhere(): the same fields, the same
      * hop, the same group scheduled task rule. The same body
