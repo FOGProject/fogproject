@@ -15,25 +15,37 @@ if (!getenv('FOG_TEST_DSN')) {
     exit(0);
 }
 require __DIR__ . '/lib/api-write-safety-db.php';
+require_once __DIR__ . '/lib/named-schema-db.php';
 require dirname(__DIR__) . '/bin/fog-initialize-clone.php';
 
 $t = new FogChecks();
 $database = wsafeSetup();
 $pdo = wsafePdo($database);
-// The clone command is reviewed separately from the export migration in #3541.
-// In its absence, reproduce that migration's storage contract in this scratch DB.
-if (!$pdo->query("SHOW TABLES LIKE 'peerExportIdentity'")->fetchColumn()) {
-    $pdo->exec('CREATE TABLE peerExportIdentity (peiSlot TINYINT NOT NULL PRIMARY KEY,'
-        . ' peiServerID CHAR(32) NOT NULL) ENGINE=InnoDB');
-    $pdo->exec("ALTER TABLE hosts ADD hostExportOrigin VARCHAR(8) NOT NULL DEFAULT 'unknown'");
-    $pdo->exec("ALTER TABLE `groups` ADD groupExportOrigin VARCHAR(8) NOT NULL DEFAULT 'unknown'");
+FogTestHarness::boot('initialize-clone-db');
+apiRouteBindRealDb($database);
+
+try {
+    fogInitializeClone($pdo, str_repeat('a', 32));
+    $t->check('the command requires a recorded export schema', false);
+} catch (\LogicException $e) {
+    $t->check('the command requires a recorded export schema',
+        'Apply the Remote FOG export schema before initializing the clone.' === $e->getMessage());
 }
-$oldId = str_repeat('a', 32);
-$pdo->prepare('INSERT INTO peerExportIdentity VALUES (1, ?)')->execute([$oldId]);
-$pdo->exec(
-    "INSERT INTO schemaNamedSteps (snsID, snsFogVersion) VALUES"
-    . " ('gh3089-peer-export', 'test'), ('gh3089-peer-export-origins', 'test')"
-);
+// The manifest already provides the other tables. Run the actual export steps
+// so the clone operates on an identity and ledger produced by the updater.
+$exportSteps = ['gh3089-peer-export', 'gh3089-peer-export-origins'];
+$ledger = $pdo->prepare("INSERT INTO schemaNamedSteps (snsID, snsFogVersion) VALUES (?, 'test')");
+foreach (array_diff(\FOG\Items\Schema::namedIds(), $exportSteps) as $step) {
+    $ledger->execute([$step]);
+}
+$sink = new NamedErrorSink();
+$migration = \FOG\Items\Schema::runNamedSteps(namedExecutor($sink));
+$oldId = (string)$pdo->query('SELECT peiServerID FROM peerExportIdentity WHERE peiSlot = 1')->fetchColumn();
+if (!$t->check('the merged export migrations provide the identity and ledger used by the command',
+    $exportSteps === $migration['ran'] && null === $migration['error'] && null === $migration['failed']
+    && 1 === preg_match('/^[0-9a-f]{32}$/D', $oldId))) {
+    $t->finish();
+}
 $pdo->exec("INSERT INTO hosts (hostName, hostExportOrigin) VALUES ('source-host', 'local'), ('imported-host', 'imported')");
 $pdo->exec("INSERT INTO `groups` (groupName, groupExportOrigin) VALUES ('source-group', 'local')");
 $pdo->exec(
