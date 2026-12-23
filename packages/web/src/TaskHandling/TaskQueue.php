@@ -350,20 +350,21 @@ class TaskQueue extends TaskingElement
      * network, and would hold every other firmware check-in.
      *
      * @param array $fields the fields that start the task
+     * @param callable|null $also a database write in the same start transaction
      *
      * @throws \Exception the hold message when the task must wait
      *
      * @return bool|null as Task::saveLive()
      */
-    private function _startFirmware(array $fields)
+    private function _startFirmware(array $fields, ?callable $also = null)
     {
         if (!MaintenanceInventory::enabled(MaintenanceInventory::UPDATE)) {
-            return $this->Task->saveLive($fields);
+            return $this->Task->saveLive($fields, $also);
         }
         $saved = null;
-        if (!FirmwareHold::withMaintenanceAdmission(function () use ($fields, &$saved): void {
+        if (!FirmwareHold::withMaintenanceAdmission(function () use ($fields, $also, &$saved): void {
             FirmwareHold::assertMayStart($this->Task);
-            $saved = $this->Task->saveLive($fields);
+            $saved = $this->Task->saveLive($fields, $also);
         })) {
             throw new \Exception(FirmwareHold::PREFIX . _('Firmware admission is busy; retry in a moment.'));
         }
@@ -740,24 +741,29 @@ class TaskQueue extends TaskingElement
                     }
                 }
             }
+            // Only a committed admission can supply the generation to checkout.
+            $recordDeployment = null === $deployment ? null : function () use ($deployment): void {
+                if (!TaskLog::recordState($this->Task, '', $deployment)) {
+                    throw new \PDOException('the deployment handoff was not logged');
+                }
+            };
             if (null === $MulticastSession
                 && FirmwareHold::appliesTo($this->Task)
                 && $priorState !== (int)self::getProgressState()
             ) {
                 try {
-                    $saved = $this->_startFirmware($fields);
+                    $saved = $this->_startFirmware($fields, $recordDeployment);
                 } catch (\Exception $e) {
                     Audit::markOutcome(Audit::FAILED, 'the firmware start was held or failed; it was not started');
                     throw $e;
                 }
             } else {
-                // Only a committed admission can supply the generation to checkout.
-                $saved = $this->Task->saveLive($fields, function () use ($join, $deployment) {
+                $saved = $this->Task->saveLive($fields, function () use ($join, $recordDeployment) {
                     if (null !== $join) {
                         $join();
                     }
-                    if (null !== $deployment && !TaskLog::recordState($this->Task, '', $deployment)) {
-                        throw new \PDOException('the deployment handoff was not logged');
+                    if (null !== $recordDeployment) {
+                        $recordDeployment();
                     }
                 });
             }
