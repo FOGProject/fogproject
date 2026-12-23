@@ -267,9 +267,10 @@ $seed();
 $r = wsafeRequest(__FILE__, $db, 'POST', '/fog/management/index.php', '', ['RACE_ACTION' => 'outertx', 'RACE_SITE' => '2']);
 $after = $sites();
 // MariaDB 11.6+ answers error 1020 for the row changed after the outer
-// snapshot: a refusal too.
+// snapshot: a refusal too. The delete passes it on unchanged, because the
+// code that opened the transaction must see it to run again (#3437).
 $refused = (403 === $r['status'] && false !== strpos($r['body'], 'unrestricted user can delete the catch-all'))
-    || false !== strpos($r['body'], 'server.database');
+    || false !== strpos($r['body'], 'General error: 1020 ');
 $t->check('outer transaction: the delete is refused (' . trim($r['body']) . ')', $refused);
 $t->check('outer transaction: site 2 is not deleted and is the catch-all (' . json_encode($after) . ')', [1 => 0, 2 => 1] === $after);
 

@@ -16,6 +16,7 @@ namespace FOG\Managers;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Items\MulticastSession;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
@@ -235,8 +236,25 @@ class TaskManager extends FOGManagerController
         if (count($emptied)) {
             $done = (new MulticastSessionManager())->cancel($emptied) && $done;
         }
-        UbootTftpSync::removeMany($hostIDs);
+        self::_removeFiles($hostIDs);
         return $done;
+    }
+    /**
+     * Refreshes the U-Boot files of hosts. An image delete cancels inside its
+     * transaction, so the files wait for the COMMIT (#3402).
+     *
+     * @param array $hostIDs The hosts.
+     *
+     * @return void
+     */
+    private static function _removeFiles(array $hostIDs): void
+    {
+        $removeFiles = static function () use ($hostIDs): void {
+            UbootTftpSync::removeMany($hostIDs);
+        };
+        if (!PDODB::afterCommit($removeFiles)) {
+            $removeFiles();
+        }
     }
     /**
      * Cancels the task rows themselves, with what a canceled task owes.
@@ -451,10 +469,8 @@ class TaskManager extends FOGManagerController
             $fileHosts = self::fastmerge($fileHosts, $hostIDs);
             return true;
         }
-        // Batched for the same reason as Group::createImagePackage()'s
-        // materializeMany() call: one call can span many hosts, and this
-        // should open one SSH session, not one per host.
-        UbootTftpSync::removeMany($hostIDs);
+        // One SSH session for the batch, not one per host.
+        self::_removeFiles($hostIDs);
         return true;
     }
     /**

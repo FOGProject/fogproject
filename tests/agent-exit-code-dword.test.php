@@ -14,7 +14,7 @@
  *   SoftwareSet::report()       -> a refused write throws, code 500
  *   Snapins::close()            -> a refused task write throws, code 500
  *   Snapins::close()            -> a refused retry or reboot_rerun requeue throws, code 500
- *   Route::_agentErrorCode()    -> 500 stays 500 on the wire
+ *   RouteAgent::_agentErrorCode()    -> 500 stays 500 on the wire
  *
  * It runs against a fake database that answers the few reads report() makes
  * and records every write's bound values.
@@ -282,14 +282,14 @@ $eq('close() on a reboot_rerun whose save fails answers 500', 500, $rerunThrown 
  */
 $e500 = new \RuntimeException('the result could not be stored', 500);
 $eq(
-    'Route::_agentErrorCode() keeps 500',
+    'RouteAgent::_agentErrorCode() keeps 500',
     500,
-    FogTestHarness::callStatic('Route', '_agentErrorCode', [$e500])
+    FogTestHarness::callStatic('RouteAgent', '_agentErrorCode', [$e500])
 );
 $eq(
-    'Route::_agentErrorCode() still answers 400 for a code it does not name',
+    'RouteAgent::_agentErrorCode() still answers 400 for a code it does not name',
     400,
-    FogTestHarness::callStatic('Route', '_agentErrorCode', [new \RuntimeException('x', 418)])
+    FogTestHarness::callStatic('RouteAgent', '_agentErrorCode', [new \RuntimeException('x', 418)])
 );
 
 $t->finish();

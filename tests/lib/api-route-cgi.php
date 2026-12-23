@@ -80,7 +80,16 @@ class ApiRouteSlowPdo extends \PDO
                 $raced = true;
                 if ('1' === (string)getenv('SNAP_RACE_OWN_CONN')) {
                     $rival = new \PDO(...$this->_connArgs);
-                    $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                    $rival->exec('SET SESSION innodb_lock_wait_timeout = 2');
+                    try {
+                        $rival->exec((string)getenv('SNAP_RACE_SQL'));
+                    } catch (\PDOException $e) {
+                        // The request holds the row in a transaction, so the
+                        // rival cannot write between: it comes after.
+                        if (1205 !== (int)($e->errorInfo[1] ?? 0)) {
+                            throw $e;
+                        }
+                    }
                 } else {
                     $this->exec((string)getenv('SNAP_RACE_SQL'));
                 }
@@ -156,7 +165,7 @@ function apiRouteChild()
     $userRow['uId'] = 1;
     $userRow['uName'] = 'snapshot';
     $userRow['uAllowAPI'] = 1;
-    $userRow['uAPIToken'] = 'usertoken';
+    $userRow['uAPIToken'] = 'sha256:' . hash('sha256', 'usertoken');
     // SNAP_ROLE_ROW=1: a role 1, a user 1 and a user group 1 exist, for the
     // role edit cases.
     $roleVars = \FOG\Base\FOGCore::getClass('Role', '', true);
@@ -195,7 +204,7 @@ function apiRouteChild()
         if (false !== strpos($sql, 'globalSettings')) {
             return [
                 ['settingKey' => 'FOG_API_ENABLED', 'settingValue' => $apiEnabled],
-                ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'servertoken'],
+                ['settingKey' => 'FOG_API_TOKEN', 'settingValue' => 'sha256:' . hash('sha256', 'servertoken')],
                 ['settingKey' => 'FOG_WEB_ROOT', 'settingValue' => $webroot],
             ];
         }

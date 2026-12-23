@@ -230,7 +230,7 @@ class FogFakePdo
 }
 
 /**
- * The ids a bulk update asks its rows for (Route::_joinRows()), or null when
+ * The ids a bulk update asks its rows for (RouteJoining::_joinRows()), or null when
  * the statement is not that query. A responder answers one [column => id] row
  * for each id its fixture holds. It must test this before any other branch:
  * the query's site clause names the site tables too.

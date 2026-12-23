@@ -31,6 +31,7 @@
 use FOG\Exception\MulticastSpeedSplitSuggested;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('multicast-speed-split-confirm');
 $db = FogTestHarness::fakeDb();
@@ -43,7 +44,7 @@ $read = function ($file) use ($root) {
 $group = $read('src/Pages/GroupManagement.php');
 $host = $read('src/Pages/HostManagement.php');
 $render = $read('src/Base/FOGPageRender.php');
-$route = $read('src/Router/Route.php');
+$route = fogRouteSource();
 $sched = $read('src/Service/TaskScheduler.php');
 $common = $read('management/js/fog/fog.common.js');
 $list = $read('management/js/fog/host/fog.host.list.js');

@@ -19,6 +19,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('multicast-port-lock-busy');
 FogTestHarness::fakeDb();
@@ -28,14 +29,14 @@ $root = dirname(__DIR__) . '/packages/web/src';
 
 // Route::task(): the busy branch sits inside the generic catch, before the
 // 500.
-$route = (string)file_get_contents($root . '/Router/Route.php');
+$route = fogRouteSource();
 $task = (string)substr($route, (int)strpos($route, 'public static function task('));
 $task = (string)substr($task, 0, (int)strpos($task, 'public static function createdTaskIDs') ?: 12000);
 $t->check(
     'Route::task() refuses a busy port lock with 503 server.busy and Retry-After',
     1 === preg_match(
         '/catch \(\\\\Exception \$e\) \{.*?MulticastSession::PORT_LOCK_BUSY === \$e->getCode\(\).*?'
-        . 'self::refuse\(\s*HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,\s*\'server\.busy\','
+        . 'throw RouteProblem::coded\(\s*HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,\s*\'server\.busy\','
         . '.*?\[\'Retry-After: 1\'\]\s*\);\s*\}.*?HTTP_INTERNAL_SERVER_ERROR/s',
         $task
     )

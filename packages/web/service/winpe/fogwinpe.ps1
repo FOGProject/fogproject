@@ -1,0 +1,1954 @@
+# fogwinpe.ps1 - the FOG WinPE script for WIM capture and deploy (#3029 phase 2).
+#
+# What starts it: a WIM task boots WinPE through wimboot. iPXE injects three
+# files into X:\Windows\System32: this script, winpeshl.ini (which runs
+# wpeinit, then this script), and fog.ini from service/winpe/config.php:
+#
+#     [fog]
+#     web=https://<server>/fog/      the FOG web address, as FOS gets web=
+#     pin=<base64 SHA-256 SPKI>      the server's TLS pin, as FOS gets fogpin=
+#     protocol=1                     the script protocol of the server
+#     ip=<address>                   the address iPXE fetched fog.ini from
+#
+# The second way it starts: the FOG agent stages the same media and files on
+# the local disk and boots WinPE with no PXE (#3388). Its fog.ini holds the
+# same keys and boot=local. No boot menu ran, so the script does not send
+# taskinfo=1 to hostinfo.php, which then chooses the storage node itself.
+# A failure before the check-in restarts the machine (the task can be gone);
+# every other failure leaves a command prompt open.
+#
+# What it does: what FOS does for a unicast task, with the same endpoints and
+# the same tokens. status/hostgetkey.php, then service/hostinfo.php (the
+# report token, and the read token or the upload token), then the
+# service/Pre_Stage1.php check-in. A deploy reads image.json and image.wim
+# from the node over HTTPS, checks every hash, partitions with diskpart,
+# applies with dism and writes boot files with bcdboot. A capture checks
+# for BitLocker and hibernation, captures the Windows volume with dism and
+# uploads image.wim and image.json. Then the Post_Stage3.php (deploy) or
+# Post_Stage2.php (capture) checkout, and a reboot or a shutdown.
+#
+# Trust: every request is HTTPS and is pinned by SPKI SHA-256, the master by
+# fog.ini's pin and the node by the pin hostinfo.php sends. The script holds
+# no credential of its own. Tokens travel in POST bodies or the
+# Authorization header, never in a URL, and are never logged or written
+# outside X: (RAM).
+#
+# Windows PowerShell 5.1 inside WinPE (the media needs WinPE-WMI, -NetFX,
+# -Scripting, -PowerShell and -StorageWMI). WinPE has no curl.exe, so HTTP
+# is .NET HttpWebRequest. The pure functions (no Windows call) are tested on
+# pwsh by tests/winpe/fogwinpe.Tests.ps1, which dot-sources this file: when
+# dot-sourced, the script defines its functions and runs nothing.
+#
+# Keep this file ASCII: Windows PowerShell 5.1 reads a file with no BOM as
+# the ANSI code page.
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+
+# The script protocol this file speaks. fog.ini names the server's.
+$script:FogProtocol = '1'
+# ContentEndpoint::NAME_PATTERN: the names an image folder may hold.
+$script:FogNamePattern = '\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\z'
+# FosTlsPin::PIN_PATTERN: the base64 of a SHA-256.
+$script:FogPinPattern = '\A[A-Za-z0-9+/]{43}=\z'
+# ContentEndpoint::MAX_PIECE: the most bytes one upload put carries.
+$script:FogPiece = 33554432
+$script:MiB = [long]1048576
+$script:GiB = [long]1073741824
+# Microsoft's recommended layouts, without a recovery partition, in MiB.
+$script:FogEspMiB = 260
+$script:FogMsrMiB = 16
+$script:FogBiosSystemMiB = 100
+
+# ---------------------------------------------------------------- pure parts
+
+<#
+.SYNOPSIS
+The [fog] section of fog.ini as a hashtable of lowercase keys.
+#>
+function ConvertFrom-FogIni {
+    param([string]$Text)
+    $out = @{}
+    $section = ''
+    foreach ($raw in ([string]$Text -split "`r?`n")) {
+        $line = $raw.Trim()
+        if ('' -eq $line -or $line.StartsWith(';') -or $line.StartsWith('#')) {
+            continue
+        }
+        if ($line -match '^\[(.+)\]$') {
+            $section = $Matches[1].Trim().ToLowerInvariant()
+            continue
+        }
+        if ('fog' -ne $section) {
+            continue
+        }
+        if ($line -match '^([A-Za-z]+)\s*=\s*(.*)$') {
+            $out[$Matches[1].ToLowerInvariant()] = $Matches[2].Trim()
+        }
+    }
+    return $out
+}
+
+<#
+.SYNOPSIS
+Why fog.ini cannot be used, or '' when it can.
+.DESCRIPTION
+The TLS pin guard. WIM has no NFS fallback and this script wipes a disk, so
+it talks to the server only over https with a pin: an https address with an
+empty or malformed pin stops the script before its first request.
+#>
+function Get-FogConfigRefusal {
+    param([hashtable]$Ini)
+    if ($null -eq $Ini -or $Ini.Count -lt 1) {
+        return 'fog.ini is missing or has no [fog] section.'
+    }
+    $proto = [string]$Ini['protocol']
+    if ($script:FogProtocol -ne $proto) {
+        return "fog.ini names protocol '$proto'; this script speaks protocol $script:FogProtocol."
+    }
+    $web = [string]$Ini['web']
+    if ($web -notmatch '\Ahttps://[^/\s]+/') {
+        return "fog.ini has no https web address ('$web'); WIM imaging needs https."
+    }
+    if ([string]$Ini['pin'] -notmatch $script:FogPinPattern) {
+        return "fog.ini has no TLS pin for $web; the script does not talk to the server without one."
+    }
+    return ''
+}
+
+<#
+.SYNOPSIS
+The base URL to connect to for fog.ini's web address, and the Host header.
+.DESCRIPTION
+WinPE cannot resolve a name that iPXE could (a single-label name such as
+"fogserver" is never sent to DNS by Windows without a suffix). The script
+then connects to the address iPXE fetched fog.ini from (fog.ini ip=) and
+sends the name as the Host header. The pin, not the name, authenticates
+the server, so the address changes nothing in the trust.
+CanResolve is a scriptblock: param([string]$name) -> bool.
+Returns @{ Base; HostHeader; Error }.
+#>
+function Get-FogWebTarget {
+    param([string]$Web, [string]$Ip, [scriptblock]$CanResolve)
+    $u = [Uri]$Web
+    $name = $u.DnsSafeHost
+    $parsed = $null
+    if ([Net.IPAddress]::TryParse($name, [ref]$parsed)) {
+        return @{ Base = $Web; HostHeader = ''; Error = '' }
+    }
+    if (& $CanResolve $name) {
+        return @{ Base = $Web; HostHeader = ''; Error = '' }
+    }
+    $addr = $null
+    if (-not $Ip -or -not [Net.IPAddress]::TryParse($Ip, [ref]$addr)) {
+        return @{
+            Base = ''
+            HostHeader = ''
+            Error = "WinPE cannot resolve $name, and fog.ini gives no address for it."
+        }
+    }
+    $hostPart = $addr.ToString()
+    if ($addr.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6) {
+        $hostPart = "[$hostPart]"
+    }
+    $port = ''
+    if (-not $u.IsDefaultPort) {
+        $port = ':' + $u.Port
+    }
+    return @{
+        Base = $u.Scheme + '://' + $hostPart + $port + $u.PathAndQuery
+        HostHeader = $u.Authority
+        Error = ''
+    }
+}
+
+<#
+.SYNOPSIS
+The values of a service/hostinfo.php reply.
+.DESCRIPTION
+hostinfo.php prints one statement per value:
+    [[ -z $name ]] && export name='value'
+with the value as escapeshellarg() writes it: single quotes, a ' inside
+written as '\'', and a newline kept inside the quotes. This reads the same
+statements FOS's hostInfoStatements() accepts: the two names must match,
+the value must be one quoted token, and the statement must end the line. A
+line inside another value's quotes is part of that value. A statement that
+does not finish (a cut reply) ends the parse; nothing after it is read.
+Shell semantics: the first non-empty value of a name wins.
+#>
+function ConvertFrom-FogHostInfo {
+    param([string]$Text)
+    # Case-sensitive, as shell names are.
+    $out = New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)
+    $t = [string]$Text
+    $n = $t.Length
+    $re = [regex]'\G\[\[ -z \$([A-Za-z_][A-Za-z0-9_]*) \]\] && export ([A-Za-z_][A-Za-z0-9_]*)='
+    $i = 0
+    while ($i -lt $n) {
+        $m = $re.Match($t, $i)
+        $eol = $t.IndexOf("`n", $i)
+        if (-not $m.Success -or $m.Groups[1].Value -cne $m.Groups[2].Value) {
+            if ($eol -lt 0) { break }
+            $i = $eol + 1
+            continue
+        }
+        $name = $m.Groups[1].Value
+        $p = $m.Index + $m.Length
+        if ($p -ge $n -or "'" -ne $t[$p]) {
+            if ($eol -lt 0) { break }
+            $i = $eol + 1
+            continue
+        }
+        $sb = New-Object System.Text.StringBuilder
+        $done = $false
+        $broken = $false
+        while (-not $done) {
+            $j = $t.IndexOf("'", $p + 1)
+            if ($j -lt 0) {
+                $broken = $true
+                break
+            }
+            [void]$sb.Append($t.Substring($p + 1, $j - $p - 1))
+            $q = $j + 1
+            if ($q + 2 -lt $n -and '\' -eq $t[$q] -and "'" -eq $t[$q + 1] -and "'" -eq $t[$q + 2]) {
+                [void]$sb.Append("'")
+                $p = $q + 2
+                continue
+            }
+            $done = $true
+            $p = $q
+        }
+        if ($broken) {
+            break
+        }
+        # The statement must end here: a newline (CRLF too) or the end.
+        $rest = $p
+        if ($rest -lt $n -and "`r" -eq $t[$rest]) { $rest++ }
+        if ($rest -lt $n -and "`n" -ne $t[$rest]) {
+            $eol = $t.IndexOf("`n", $p)
+            if ($eol -lt 0) { break }
+            $i = $eol + 1
+            continue
+        }
+        $value = $sb.ToString()
+        if (-not $out.ContainsKey($name) -or '' -eq $out[$name]) {
+            $out[$name] = $value
+        }
+        $i = $rest + 1
+    }
+    return $out
+}
+
+<#
+.SYNOPSIS
+Reads one DER element header: @(tag, content start, content length).
+#>
+function Read-FogDerHeader {
+    param([byte[]]$Bytes, [int]$At)
+    if ($At + 2 -gt $Bytes.Length) {
+        throw 'The certificate ends inside a DER header.'
+    }
+    $tag = [int]$Bytes[$At]
+    $len = [long]$Bytes[$At + 1]
+    $p = $At + 2
+    if ($len -band 0x80) {
+        $count = [int]($len -band 0x7f)
+        if ($count -lt 1 -or $count -gt 4 -or $p + $count -gt $Bytes.Length) {
+            throw 'The certificate has a DER length the script does not read.'
+        }
+        $len = 0
+        for ($k = 0; $k -lt $count; $k++) {
+            $len = ($len * 256) + [long]$Bytes[$p + $k]
+        }
+        $p += $count
+    }
+    if ($p + $len -gt $Bytes.Length) {
+        throw 'The certificate ends inside a DER element.'
+    }
+    return @($tag, $p, [int]$len)
+}
+
+<#
+.SYNOPSIS
+The FOG TLS pin of a DER certificate: the base64 SHA-256 of its
+SubjectPublicKeyInfo, the value FosTlsPin computes and curl --pinnedpubkey
+takes.
+.DESCRIPTION
+.NET Framework 4.8 has no ExportSubjectPublicKeyInfo, so this walks the
+DER: Certificate -> TBSCertificate -> [0] version (when present), serial,
+signature algorithm, issuer, validity, subject -> SubjectPublicKeyInfo.
+#>
+function Get-FogSpkiPin {
+    param([byte[]]$Certificate)
+    if ($null -eq $Certificate -or $Certificate.Length -lt 16) {
+        throw 'No certificate to pin.'
+    }
+    $cert = Read-FogDerHeader $Certificate 0
+    if (0x30 -ne $cert[0]) { throw 'The certificate is not a DER SEQUENCE.' }
+    $tbs = Read-FogDerHeader $Certificate $cert[1]
+    if (0x30 -ne $tbs[0]) { throw 'The certificate has no TBSCertificate.' }
+    $i = $tbs[1]
+    $first = Read-FogDerHeader $Certificate $i
+    $skip = 5
+    if (0xA0 -eq $first[0]) { $skip = 6 }
+    for ($k = 0; $k -lt $skip; $k++) {
+        $h = Read-FogDerHeader $Certificate $i
+        $i = $h[1] + $h[2]
+    }
+    $spki = Read-FogDerHeader $Certificate $i
+    if (0x30 -ne $spki[0]) { throw 'The certificate has no SubjectPublicKeyInfo.' }
+    $len = $spki[1] + $spki[2] - $i
+    $der = New-Object byte[] $len
+    [Array]::Copy($Certificate, $i, $der, 0, $len)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        return [Convert]::ToBase64String($sha.ComputeHash($der))
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+<#
+.SYNOPSIS
+Whether a served certificate has the expected pin. An empty or malformed
+expected pin never matches.
+#>
+function Test-FogPin {
+    param([string]$Expected, [byte[]]$Certificate)
+    if ($Expected -notmatch $script:FogPinPattern) {
+        return $false
+    }
+    try {
+        return $Expected -ceq (Get-FogSpkiPin $Certificate)
+    } catch {
+        return $false
+    }
+}
+
+<#
+.SYNOPSIS
+A disk serial or WWN, lowercased and trimmed, without a 0x, naa. or eui.
+prefix, so Windows' UniqueId and FOS's lsblk WWN compare equal.
+#>
+function ConvertTo-FogDiskSpec {
+    param([string]$Value)
+    $v = ([string]$Value).Trim().ToLowerInvariant()
+    foreach ($prefix in '0x', 'naa.', 'eui.', 'wwn-') {
+        if ($v.StartsWith($prefix)) {
+            $v = $v.Substring($prefix.Length)
+        }
+    }
+    return $v
+}
+
+<#
+.SYNOPSIS
+Whether a disk is removable: BusType decides, because IsRemovable is not
+reliable in WinPE.
+#>
+function Test-FogRemovableDisk {
+    param($Disk)
+    return @('USB', 'SD', 'MMC') -contains [string]$Disk.BusType
+}
+
+<#
+.SYNOPSIS
+The disk a deploy writes, or why there is none (FOS getHardDisk(), mapped
+to Get-Disk). Returns @{ Disk; Error }.
+.DESCRIPTION
+The pool: disks with a size, not read-only, not the WinPE boot disk.
+Host Primary Disk (fdrive) names a serial or a WWN, matched against
+SerialNumber and UniqueId; a Linux device path cannot be mapped to a
+Windows disk, so it stops, as does a spec that matches no disk or more
+than one. With no fdrive: the first internal disk by Number, then the
+first removable disk only when there is no internal one (FOS parity, #778).
+#>
+function Select-FogDisk {
+    param([object[]]$Disks, [string]$Fdrive)
+    $none = @{ Disk = $null; Error = '' }
+    $pool = @($Disks | Where-Object {
+            $null -ne $_ -and [long]$_.Size -gt 0 -and -not $_.IsReadOnly -and -not $_.IsBoot
+        } | Sort-Object { [int]$_.Number })
+    $spec = ([string]$Fdrive).Trim()
+    if ('' -ne $spec) {
+        if ($spec -match '(^|,)\s*/dev/') {
+            $none.Error = "Host Primary Disk names a Linux device ($spec); set a serial or WWN for a WIM deploy."
+            return $none
+        }
+        $specs = @($spec -split ',' | ForEach-Object { $_.Trim() } | Where-Object { '' -ne $_ })
+        if ($specs.Count -ne 1) {
+            $none.Error = "Host Primary Disk names more than one disk ($spec); a WIM deploy writes one disk."
+            return $none
+        }
+        $want = ConvertTo-FogDiskSpec $specs[0]
+        $hits = @($pool | Where-Object {
+                $want -eq (ConvertTo-FogDiskSpec $_.SerialNumber) -or $want -eq (ConvertTo-FogDiskSpec $_.UniqueId)
+            })
+        if ($hits.Count -lt 1) {
+            $none.Error = "Host Primary Disk $spec matches no disk in this machine."
+            return $none
+        }
+        if ($hits.Count -gt 1) {
+            $none.Error = "Host Primary Disk $spec matches $($hits.Count) disks; the script does not guess."
+            return $none
+        }
+        return @{ Disk = $hits[0]; Error = '' }
+    }
+    $internal = @($pool | Where-Object { -not (Test-FogRemovableDisk $_) })
+    if ($internal.Count -gt 0) {
+        return @{ Disk = $internal[0]; Error = '' }
+    }
+    $removable = @($pool | Where-Object { Test-FogRemovableDisk $_ })
+    if ($removable.Count -gt 0) {
+        return @{ Disk = $removable[0]; Error = '' }
+    }
+    $none.Error = 'No disk to image was found (no disk with a size that is not read-only).'
+    return $none
+}
+
+<#
+.SYNOPSIS
+Whether the disk read again just before diskpart clean is the disk that
+was chosen: the same number, size, UniqueId and serial.
+#>
+function Test-FogSameDisk {
+    param($Before, $After)
+    if ($null -eq $Before -or $null -eq $After) {
+        return $false
+    }
+    foreach ($p in 'Number', 'Size', 'UniqueId', 'SerialNumber') {
+        if ([string]$Before.$p -cne [string]$After.$p) {
+            return $false
+        }
+    }
+    return $true
+}
+
+<#
+.SYNOPSIS
+A whole JSON number as [long], or $null.
+#>
+function ConvertTo-FogWhole {
+    param($Value)
+    if ($null -eq $Value -or $Value -is [bool] -or $Value -is [string]) {
+        return $null
+    }
+    try {
+        $d = [decimal]$Value
+    } catch {
+        return $null
+    }
+    if ($d -ne [decimal]::Truncate($d) -or $d -lt 0 -or $d -gt [decimal][long]::MaxValue) {
+        return $null
+    }
+    return [long]$d
+}
+
+<#
+.SYNOPSIS
+The image.json of a WIM image, checked. Returns @{ Image; Error }.
+.DESCRIPTION
+format 1: wim_bytes (the size of image.wim) and applied_bytes (the size
+dism /Get-WimInfo gives for index 1), both whole and above 0. A missing,
+unreadable or incomplete file stops a deploy before the disk is touched.
+#>
+function ConvertFrom-FogImageJson {
+    param([string]$Text)
+    $bad = @{ Image = $null; Error = 'image.json is missing or unreadable; the disk was not changed.' }
+    try {
+        $o = $Text | ConvertFrom-Json
+    } catch {
+        return $bad
+    }
+    if ($null -eq $o -or $o -isnot [psobject]) {
+        return $bad
+    }
+    $names = @($o.PSObject.Properties | ForEach-Object { $_.Name })
+    foreach ($key in 'format', 'wim_bytes', 'applied_bytes') {
+        if ($names -notcontains $key) {
+            return $bad
+        }
+    }
+    $format = ConvertTo-FogWhole $o.format
+    $wim = ConvertTo-FogWhole $o.wim_bytes
+    $applied = ConvertTo-FogWhole $o.applied_bytes
+    if (1 -ne $format) {
+        $bad.Error = "image.json format '$($o.format)' is not one this script reads; the disk was not changed."
+        return $bad
+    }
+    if ($null -eq $wim -or $wim -lt 1 -or $null -eq $applied -or $applied -lt 1) {
+        $bad.Error = 'image.json has no usable wim_bytes or applied_bytes; the disk was not changed.'
+        return $bad
+    }
+    return @{ Image = @{ WimBytes = $wim; AppliedBytes = $applied }; Error = '' }
+}
+
+<#
+.SYNOPSIS
+The image.json text of a capture.
+#>
+function New-FogImageJson {
+    param(
+        [long]$WimBytes,
+        [long]$AppliedBytes,
+        [long]$UsedBytes,
+        [string]$Firmware,
+        [string]$Edition,
+        [string]$Version
+    )
+    $o = [ordered]@{
+        format = 1
+        wim_bytes = $WimBytes
+        applied_bytes = $AppliedBytes
+        used_bytes = $UsedBytes
+        source_firmware = $Firmware
+        edition = $Edition
+        version = $Version
+        script_protocol = [int]$script:FogProtocol
+    }
+    return ($o | ConvertTo-Json -Compress)
+}
+
+<#
+.SYNOPSIS
+The partition sizes of a deploy, or why the image does not fit. Returns
+@{ StagingMiB; NeedBytes; Error }.
+.DESCRIPTION
+The size check, made before diskpart clean. The disk must hold the system
+partitions (ESP and MSR on UEFI, the system partition on BIOS), the
+applied image, a staging partition of the WIM size plus 1 GiB, and 1 GiB
+for alignment and the GPT backup. A disk of exactly that size fits.
+#>
+function Get-FogDeployPlan {
+    param([string]$Firmware, [long]$DiskBytes, [hashtable]$Image)
+    $fail = @{ StagingMiB = 0; NeedBytes = 0; Error = '' }
+    if ($null -eq $Image -or [long]$Image.WimBytes -lt 1 -or [long]$Image.AppliedBytes -lt 1) {
+        $fail.Error = 'image.json has no usable sizes; the disk was not changed.'
+        return $fail
+    }
+    switch ($Firmware) {
+        'UEFI' { $system = [long]($script:FogEspMiB + $script:FogMsrMiB) * $script:MiB }
+        'BIOS' { $system = [long]$script:FogBiosSystemMiB * $script:MiB }
+        default {
+            $fail.Error = "Unknown firmware '$Firmware'; the disk was not changed."
+            return $fail
+        }
+    }
+    $stagingMiB = [long][math]::Ceiling(([double]$Image.WimBytes + $script:GiB) / $script:MiB)
+    $need = $system + [long]$Image.AppliedBytes + ($stagingMiB * $script:MiB) + $script:GiB
+    if ($DiskBytes -lt $need) {
+        $fail.NeedBytes = $need
+        $fail.Error = "The disk is too small for this image: it has $DiskBytes bytes and the image needs $need. The disk was not changed."
+        return $fail
+    }
+    return @{ StagingMiB = $stagingMiB; NeedBytes = $need; Error = '' }
+}
+
+<#
+.SYNOPSIS
+The diskpart script that lays out a deploy disk: GPT for UEFI, MBR for
+BIOS, letters S (system), W (Windows) and T (staging, at the end).
+#>
+function New-FogDiskpartScript {
+    param([int]$DiskNumber, [string]$Firmware, [long]$StagingMiB)
+    if ($DiskNumber -lt 0 -or $StagingMiB -lt 1) {
+        throw 'New-FogDiskpartScript needs a disk number and a staging size.'
+    }
+    $lines = @("select disk $DiskNumber", 'clean')
+    switch ($Firmware) {
+        'UEFI' {
+            $lines += @(
+                'convert gpt'
+                "create partition efi size=$script:FogEspMiB"
+                'format quick fs=fat32 label="System"'
+                'assign letter=S'
+                "create partition msr size=$script:FogMsrMiB"
+            )
+        }
+        'BIOS' {
+            $lines += @(
+                'convert mbr'
+                "create partition primary size=$script:FogBiosSystemMiB"
+                'format quick fs=ntfs label="System"'
+                'assign letter=S'
+                'active'
+            )
+        }
+        default { throw "Unknown firmware '$Firmware'." }
+    }
+    $lines += @(
+        'create partition primary'
+        "shrink minimum=$StagingMiB"
+        'format quick fs=ntfs label="Windows"'
+        'assign letter=W'
+        'create partition primary'
+        'format quick fs=ntfs label="FOG staging"'
+        'assign letter=T'
+        'exit'
+    )
+    return ($lines -join "`r`n") + "`r`n"
+}
+
+<#
+.SYNOPSIS
+The diskpart script that removes the staging partition and gives its space
+to the Windows partition.
+#>
+function New-FogDiskpartFinish {
+    return (@('select volume=T', 'delete volume', 'select volume=W', 'extend', 'exit') -join "`r`n") + "`r`n"
+}
+
+<#
+.SYNOPSIS
+The percent of a DISM progress line ("[==== 45.0% ====]"), or $null.
+#>
+function ConvertFrom-FogDismProgress {
+    param([string]$Line)
+    if ([string]$Line -match '\[[=\s]*(\d{1,3}(?:[.,]\d+)?)%[=\s]*\]') {
+        $v = [double]::Parse($Matches[1].Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture)
+        if ($v -ge 0 -and $v -le 100) {
+            return $v
+        }
+    }
+    return $null
+}
+
+<#
+.SYNOPSIS
+The size, edition and version of a dism /Get-WimInfo /Index:1 output.
+Returns @{ Bytes; Edition; Version } with Bytes 0 when there is no size.
+#>
+function ConvertFrom-FogWimInfo {
+    param([string[]]$Lines)
+    $out = @{ Bytes = [long]0; Edition = ''; Version = '' }
+    foreach ($l in $Lines) {
+        if ($l -match '^\s*Size\s*:\s*([0-9][0-9.,\s\u00a0]*)\s*bytes') {
+            $digits = $Matches[1] -replace '[^0-9]', ''
+            if ('' -ne $digits -and $digits.Length -le 18) {
+                $out.Bytes = [long]$digits
+            }
+        } elseif ($l -match '^\s*Edition\s*:\s*(.+?)\s*$') {
+            $out.Edition = $Matches[1]
+        } elseif ($l -match '^\s*Version\s*:\s*(.+?)\s*$') {
+            $out.Version = $Matches[1]
+        }
+    }
+    return $out
+}
+
+<#
+.SYNOPSIS
+Whether the first bytes of hiberfil.sys hold a hibernation image: hibr,
+HIBR, wake or WAKE (a hibernation or a Fast Startup shutdown).
+#>
+function Test-FogHibernated {
+    param([byte[]]$Head)
+    if ($null -eq $Head -or $Head.Length -lt 4) {
+        return $false
+    }
+    $sig = [Text.Encoding]::ASCII.GetString($Head, 0, 4)
+    return @('hibr', 'HIBR', 'wake', 'WAKE') -ccontains $sig
+}
+
+<#
+.SYNOPSIS
+Whether a first sector carries the BitLocker signature -FVE-FS- (FOS
+isBitlockedPartition() greps the first 512 bytes, any case).
+#>
+function Test-FogBitLocker {
+    param([byte[]]$Sector)
+    if ($null -eq $Sector -or $Sector.Length -lt 8) {
+        return $false
+    }
+    $text = [Text.Encoding]::ASCII.GetString($Sector, 0, [math]::Min(512, $Sector.Length))
+    return $text.IndexOf('-FVE-FS-', [StringComparison]::OrdinalIgnoreCase) -ge 0
+}
+
+<#
+.SYNOPSIS
+Why a capture must not run, or '' (the capture safety guard). Returns
+@{ Error; DeleteHiberfil }.
+.DESCRIPTION
+Volumes: every partition of the source disk, @{ Name; Head }, Head the
+first sector or $null when it could not be read. Hiber: @{ Exists; Head }
+for <windows>:\hiberfil.sys. Fails closed: a sector or a hiberfil.sys that
+exists and cannot be read stops the capture. bitlockerbypass=1 skips the
+BitLocker test, as for FOS. ignorepg=1 deletes a hibernation file instead
+of refusing (FOS FOG_CAPTUREIGNOREPAGEHIBER).
+#>
+function Get-FogCaptureRefusal {
+    param([object[]]$Volumes, [hashtable]$Hiber, [bool]$BypassBitLocker, [bool]$IgnorePg)
+    $out = @{ Error = ''; DeleteHiberfil = $false }
+    if (-not $BypassBitLocker) {
+        foreach ($v in @($Volumes)) {
+            if ($null -eq $v.Head) {
+                $out.Error = "Could not read the first sector of $($v.Name); the capture stops."
+                return $out
+            }
+            if (Test-FogBitLocker $v.Head) {
+                $out.Error = "Found a BitLocker signature on $($v.Name). Disable BitLocker before capturing an image."
+                return $out
+            }
+        }
+    }
+    if ($null -eq $Hiber) {
+        $out.Error = 'Could not check hiberfil.sys; the capture stops.'
+        return $out
+    }
+    if ($Hiber.Exists) {
+        if ($null -eq $Hiber.Head) {
+            $out.Error = 'hiberfil.sys exists but could not be read; the capture stops.'
+            return $out
+        }
+        if (Test-FogHibernated $Hiber.Head) {
+            if ($IgnorePg) {
+                $out.DeleteHiberfil = $true
+                return $out
+            }
+            $out.Error = 'Windows is hibernated or shut down with Fast Startup; shut it down with "shutdown /s /t 0" and capture again.'
+            return $out
+        }
+    }
+    return $out
+}
+
+<#
+.SYNOPSIS
+Why files that are only in the cloud stop the capture, or ''. Paths is
+the output of `dir /s /b /a:o`: files with the Offline attribute, such
+as OneDrive Files On-Demand placeholders. DISM captures them, but
+/Apply-Image fails on them (0x80070001) after the target disk is wiped.
+#>
+function Get-FogOfflineRefusal {
+    param([string[]]$Paths)
+    $files = @($Paths | Where-Object { $_ -match '\A[A-Za-z]:\\' })
+    if (0 -eq $files.Count) {
+        return ''
+    }
+    return "$($files.Count) files on the Windows volume are only in the cloud (OneDrive Files On-Demand or another offline store), such as $($files[0]). DISM captures them, but a deploy cannot apply them. In Windows, make them local (Always keep on this device) or remove them, and capture again."
+}
+
+<#
+.SYNOPSIS
+Why the Windows volume has no room for the capture, or ''. The WIM is
+written on that volume, so it needs free space of 70 % of the used bytes.
+#>
+function Get-FogCaptureSpaceRefusal {
+    param([long]$FreeBytes, [long]$UsedBytes)
+    $need = [long][math]::Ceiling([double]$UsedBytes * 0.7)
+    if ($FreeBytes -lt $need) {
+        return "The Windows volume has $FreeBytes bytes free; the capture needs $need (70 % of the $UsedBytes used bytes)."
+    }
+    return ''
+}
+
+<#
+.SYNOPSIS
+The DISM /Compress level of the capture: none, fast or max. Value is the
+hostinfo wimcompress. A missing value (an older server) or any other text
+is max, the level every capture used before the setting (#3384).
+#>
+function Get-FogWimCompress {
+    param([string]$Value)
+    if (@('none', 'fast', 'max') -ccontains $Value) {
+        return $Value
+    }
+    return 'max'
+}
+
+<#
+.SYNOPSIS
+The DISM /ConfigFile text that leaves the capture's own folders out, and
+the folder where the FOG agent stages WinPE (#3388).
+#>
+function New-FogDismExclusion {
+    return "[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n"
+}
+
+<#
+.SYNOPSIS
+Bytes as lowercase hex.
+#>
+function ConvertTo-FogHex {
+    param([byte[]]$Bytes)
+    return (($Bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
+<#
+.SYNOPSIS
+The SHA-256 of bytes, as lowercase hex.
+#>
+function Get-FogSha256Hex {
+    param([byte[]]$Bytes)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        return ConvertTo-FogHex $sha.ComputeHash($Bytes)
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+<#
+.SYNOPSIS
+The content manifest, checked (the integrity guard). Returns
+@{ Files; Error } with Files a hashtable of name -> @{ Size; Sha256 }.
+.DESCRIPTION
+The SHA-256 of the body must equal fogcontentmanifest from hostinfo.php,
+so a node cannot serve other files or hashes. Every name must be one the
+upload endpoint accepts (ContentEndpoint::NAME_PATTERN, not .part), every
+size whole and every hash 64 hex. A WIM image holds image.wim and
+image.json. Any miss stops the deploy before the disk is touched.
+#>
+function Test-FogManifest {
+    param([byte[]]$Body, [string]$ExpectedSha256)
+    $fail = @{ Files = $null; Error = '' }
+    if ([string]$ExpectedSha256 -notmatch '\A[0-9a-fA-F]{64}\z') {
+        $fail.Error = 'The server gave no manifest hash; the disk was not changed.'
+        return $fail
+    }
+    if ($null -eq $Body -or (Get-FogSha256Hex $Body) -ne $ExpectedSha256.ToLowerInvariant()) {
+        $fail.Error = 'The image manifest does not match the hash the server gave; the disk was not changed.'
+        return $fail
+    }
+    try {
+        $o = [Text.Encoding]::UTF8.GetString($Body) | ConvertFrom-Json
+    } catch {
+        $fail.Error = 'The image manifest is not JSON; the disk was not changed.'
+        return $fail
+    }
+    $files = @{}
+    foreach ($f in @($o.files)) {
+        $name = [string]$f.path
+        $size = ConvertTo-FogWhole $f.size
+        $sha = [string]$f.sha256
+        if ($name -notmatch $script:FogNamePattern -or $name.EndsWith('.part') -or $null -eq $size -or $sha -cnotmatch '\A[0-9a-f]{64}\z') {
+            $fail.Error = "The image manifest names a file the script does not read ('$name'); the disk was not changed."
+            return $fail
+        }
+        if ($files.ContainsKey($name)) {
+            $fail.Error = "The image manifest names $name twice; the disk was not changed."
+            return $fail
+        }
+        $files[$name] = @{ Size = $size; Sha256 = $sha }
+    }
+    foreach ($need in 'image.wim', 'image.json') {
+        if (-not $files.ContainsKey($need)) {
+            $fail.Error = "The image has no $need; it is not a WIM image. The disk was not changed."
+            return $fail
+        }
+    }
+    return @{ Files = $files; Error = '' }
+}
+
+<#
+.SYNOPSIS
+Why a downloaded file may not be used, or ''. Its size and SHA-256 must
+be the manifest's; the deploy checks this before dism touches the file.
+#>
+function Get-FogFileRefusal {
+    param([string]$Name, [hashtable]$Want, [long]$Bytes, [string]$Sha256)
+    if ($null -eq $Want -or $Bytes -ne [long]$Want.Size) {
+        return "$Name has $Bytes bytes, not the manifest's size; the image is not used."
+    }
+    if ($Sha256 -cne [string]$Want.Sha256) {
+        return "$Name does not match the manifest hash; the image is not used."
+    }
+    return ''
+}
+
+<#
+.SYNOPSIS
+What a commit that timed out did, from two zero-length puts (probes).
+.DESCRIPTION
+A commit hashes the whole file; a large WIM can pass the web server's
+proxy timeout (504) while PHP finishes the commit. A retried commit then
+answers 409 whether the commit is still hashing or is done, so the script
+asks the upload endpoint with two zero-length puts:
+  - at the full size: 200 means the .part is there, whole and unlocked,
+    so no commit ran: commit again ('recommit');
+  - at 0, only after a 409 at the full size: 200 means the .part is gone
+    ('gone'). The commit either renamed it or found a size or SHA-256
+    mismatch and deleted it; the endpoint answers both the same way, so
+    the caller uploads the file again. 409 means the .part is still there
+    and locked, so the commit is still hashing ('wait').
+Anything else is 'unknown', and the task fails.
+#>
+function Get-FogCommitVerdict {
+    param([int]$AtSize, [int]$AtZero)
+    if (200 -eq $AtSize) { return 'recommit' }
+    if (409 -ne $AtSize) { return 'unknown' }
+    if (200 -eq $AtZero) { return 'gone' }
+    if (409 -eq $AtZero) { return 'wait' }
+    return 'unknown'
+}
+
+<#
+.SYNOPSIS
+The JSON body of POST /fos/v1/task/progress (FosProgress::parse()).
+#>
+function New-FogProgressBody {
+    param(
+        [string]$Mac,
+        [string]$Token,
+        [long]$Done,
+        [long]$Total,
+        [long]$ElapsedSeconds,
+        [long]$PartitionBytes = 0
+    )
+    if ($Total -lt 0) { $Total = 0 }
+    if ($Done -lt 0) { $Done = 0 }
+    if ($Done -gt $Total) { $Done = $Total }
+    if ($ElapsedSeconds -lt 0) { $ElapsedSeconds = 0 }
+    if ($ElapsedSeconds -gt 2592000) { $ElapsedSeconds = 2592000 }
+    $rate = [long]0
+    if ($ElapsedSeconds -gt 0) {
+        $rate = [long][math]::Floor([double]$Done / $ElapsedSeconds)
+    }
+    $remaining = [long]0
+    if ($rate -gt 0) {
+        $remaining = [long][math]::Min(2592000, [math]::Ceiling([double]($Total - $Done) / $rate))
+    }
+    $percent = [double]0
+    if ($Total -gt 0) {
+        $percent = [math]::Round(100.0 * $Done / $Total, 2)
+    }
+    $o = [ordered]@{
+        mac = $Mac
+        fogreporttoken = $Token
+        bytes_done = $Done
+        bytes_total = $Total
+        rate_bps = $rate
+        elapsed_s = $ElapsedSeconds
+        remaining_s = $remaining
+        percent = $percent
+    }
+    if ($PartitionBytes -gt 0) {
+        $o.partition_bytes = $PartitionBytes
+    }
+    return ($o | ConvertTo-Json -Compress)
+}
+
+<#
+.SYNOPSIS
+reboot or shutdown: the X-FOG-Shutdown header of the checkout when the
+server sent one (0 or 1), else the task's shutdown=1.
+#>
+function Get-FogEndAction {
+    param([string]$Header, [string]$TaskShutdown)
+    if ('1' -eq $Header) { return 'shutdown' }
+    if ('0' -eq $Header) { return 'reboot' }
+    if ('1' -eq $TaskShutdown) { return 'shutdown' }
+    return 'reboot'
+}
+
+<#
+.SYNOPSIS
+A form body: each value URL-encoded.
+#>
+function ConvertTo-FogForm {
+    param([System.Collections.IDictionary]$Fields)
+    $parts = foreach ($k in $Fields.Keys) {
+        [Uri]::EscapeDataString([string]$k) + '=' + [Uri]::EscapeDataString([string]$Fields[$k])
+    }
+    return ($parts -join '&')
+}
+
+<#
+.SYNOPSIS
+The form fields of the hostinfo.php request.
+.DESCRIPTION
+taskinfo=1 tells hostinfo.php that the boot menu already chose the storage
+node. A locally staged WinPE (fog.ini boot=local, that exact value) never
+passed the boot menu, so it leaves the field out and hostinfo.php chooses.
+content=1 and contentup=1 both: the server mints the read token only for a
+deploy and the upload token only for a capture.
+#>
+function New-FogTaskInfoFields {
+    param([string]$Macs, [string]$HostKey, [string]$Boot)
+    $fields = [ordered]@{
+        mac = $Macs
+        hosttoken = $HostKey
+    }
+    if ('local' -cne $Boot) {
+        $fields['taskinfo'] = '1'
+    }
+    $fields['report'] = '1'
+    $fields['content'] = '1'
+    $fields['contentup'] = '1'
+    $fields['engine'] = 'wim'
+    $fields['winpever'] = $script:FogProtocol
+    return $fields
+}
+
+<#
+.SYNOPSIS
+What a failed task does with the machine: 'reboot' or 'stay'.
+.DESCRIPTION
+A locally staged WinPE (fog.ini boot=local) can start with no task any more,
+for example after a cancel. Before the check-in nothing was written to a
+disk, so it reboots: the Boot Manager entry is one-time, the machine returns
+to Windows, and the agent then tries PXE. After the check-in, and for every
+PXE boot, the machine stays at a command prompt for the technician.
+#>
+function Get-FogFailAction {
+    param([string]$Boot, [bool]$CheckedIn)
+    if ('local' -ceq $Boot -and -not $CheckedIn) {
+        return 'reboot'
+    }
+    return 'stay'
+}
+
+<#
+.SYNOPSIS
+Why hostinfo.php's reply offers no HTTPS transfer for this task, or ''.
+Asked before the check-in, so a refused transport starts nothing.
+#>
+function Get-FogOfferRefusal {
+    param([string]$Type, [System.Collections.IDictionary]$Info)
+    $keys = 'fogcontenturl', 'fogcontentpin', 'fogcontenttoken', 'fogcontentmanifest', 'imgid'
+    $why = 'The server offered no HTTPS content for this task; the disk was not changed.'
+    if ('up' -eq $Type) {
+        $keys = 'fogcontentupurl', 'fogcontentuppin', 'fogcontentuptoken'
+        $why = 'The server offered no HTTPS upload for this capture; nothing was captured.'
+    }
+    foreach ($k in $keys) {
+        if ('' -eq [string]$Info[$k]) {
+            return $why
+        }
+    }
+    return ''
+}
+
+# ------------------------------------------------------------ Windows parts
+
+$script:FogLog = 'X:\fogwinpe.log'
+$script:FogWeb = $null
+$script:FogPin = ''
+$script:FogBoot = ''
+$script:FogCheckedIn = $false
+$script:FogInfo = @{}
+$script:FogExpectedPin = ''
+$script:FogPinSeen = ''
+$script:FogRewrite = $null
+$script:FogMacs = ''
+$script:FogDiskChanged = $false
+$script:FogStarted = [DateTime]::UtcNow
+$script:FogLastProgress = [DateTime]::MinValue
+
+function Write-FogLog {
+    param([string]$Text)
+    $line = (Get-Date -Format 'HH:mm:ss') + ' ' + $Text
+    Write-Host $line
+    try { Add-Content -LiteralPath $script:FogLog -Value $line } catch { }
+}
+
+# The pin check. Runs inside the TLS handshake of each request. One request
+# at a time, and KeepAlive is off, so $script:FogExpectedPin is the pin of
+# the request being made, and every connection is checked.
+$script:FogPinCallback = [Net.Security.RemoteCertificateValidationCallback] {
+    param($source, $certificate, $chain, $errors)
+    if ($null -eq $certificate) {
+        return $false
+    }
+    $raw = $certificate.GetRawCertData()
+    try { $script:FogPinSeen = Get-FogSpkiPin $raw } catch { $script:FogPinSeen = '(unreadable)' }
+    return (Test-FogPin $script:FogExpectedPin $raw)
+}
+
+<#
+.SYNOPSIS
+A pinned HttpWebRequest. A URL on the master's address is sent to fog.ini's
+ip= when WinPE cannot resolve the name (Get-FogWebTarget).
+#>
+function New-FogRequest {
+    param([string]$Url, [string]$Method, [string]$Pin, [int]$TimeoutSec)
+    if ($Pin -notmatch $script:FogPinPattern) {
+        throw "No TLS pin for $Url; the script does not send an unpinned request."
+    }
+    $hostHeader = ''
+    if ($null -ne $script:FogRewrite -and $Url.StartsWith($script:FogRewrite.From)) {
+        $Url = $script:FogRewrite.To + $Url.Substring($script:FogRewrite.From.Length)
+        $hostHeader = $script:FogRewrite.HostHeader
+    }
+    if ($Url -notmatch '\Ahttps://') {
+        throw "Refusing a request that is not https: $Url"
+    }
+    $req = [Net.HttpWebRequest][Net.WebRequest]::Create($Url)
+    $req.Method = $Method
+    $req.KeepAlive = $false
+    $req.AllowAutoRedirect = $false
+    $req.UserAgent = 'FOG-WinPE/' + $script:FogProtocol
+    $req.Timeout = $TimeoutSec * 1000
+    $req.ReadWriteTimeout = $TimeoutSec * 1000
+    $req.ServerCertificateValidationCallback = $script:FogPinCallback
+    if ('' -ne $hostHeader) {
+        $req.Host = $hostHeader
+    }
+    $script:FogExpectedPin = $Pin
+    $script:FogPinSeen = ''
+    return $req
+}
+
+<#
+.SYNOPSIS
+Throws the pin message when the last handshake served another key.
+#>
+function Assert-FogPinSeen {
+    param([Net.HttpWebRequest]$Request)
+    if ('' -ne $script:FogPinSeen -and $script:FogPinSeen -cne $script:FogExpectedPin) {
+        throw "The TLS key of $($Request.RequestUri.Host) does not match the pin (served $script:FogPinSeen)."
+    }
+}
+
+<#
+.SYNOPSIS
+Sends a request and reads the answer: @{ Status; Body; Shutdown; Task }. An HTTP
+error status is an answer, not an exception. A transport failure throws,
+naming a pin mismatch when that was the cause.
+#>
+function Get-FogAnswer {
+    param([Net.HttpWebRequest]$Request, [byte[]]$Body = $null, [int]$Count = -1)
+    try {
+        if ($null -ne $Body) {
+            if ($Count -lt 0) { $Count = $Body.Length }
+            $Request.ContentLength = $Count
+            $s = $Request.GetRequestStream()
+            try {
+                if ($Count -gt 0) { $s.Write($Body, 0, $Count) }
+            } finally {
+                $s.Close()
+            }
+        }
+        $resp = $Request.GetResponse()
+    } catch [Net.WebException] {
+        $resp = $_.Exception.Response
+        if ($null -eq $resp) {
+            Assert-FogPinSeen $Request
+            throw "Could not reach $($Request.RequestUri.Host): $($_.Exception.Message)"
+        }
+    }
+    try {
+        $reader = New-Object IO.StreamReader($resp.GetResponseStream(), [Text.Encoding]::UTF8)
+        $text = $reader.ReadToEnd()
+        $reader.Close()
+        return @{
+            Status = [int]$resp.StatusCode
+            Body = $text
+            Shutdown = [string]$resp.Headers['X-FOG-Shutdown']
+            Task = [string]$resp.Headers['X-FOG-Task']
+        }
+    } finally {
+        $resp.Close()
+    }
+}
+
+<#
+.SYNOPSIS
+Runs a request up to $Tries times (three by default), with a backoff, while it throws (a
+transport failure). An HTTP answer is returned as it is.
+#>
+function Invoke-FogRetry {
+    param([scriptblock]$Do, [string]$What, [int]$Tries = 3)
+    for ($try = 1; ; $try++) {
+        try {
+            return (& $Do)
+        } catch {
+            if ($try -ge $Tries) { throw }
+            Write-FogLog "  $What failed ($($_.Exception.Message)); retrying"
+            Start-Sleep -Seconds (5 * [math]::Pow(2, $try - 1))
+        }
+    }
+}
+
+<#
+.SYNOPSIS
+POSTs a form to the master and returns the answer. Retries a transport
+failure up to three times with a backoff; an HTTP answer is returned.
+#>
+function Invoke-FogForm {
+    param([string]$Path, [System.Collections.IDictionary]$Fields, [int]$TimeoutSec = 60, [int]$Tries = 3)
+    $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-FogForm $Fields))
+    return Invoke-FogRetry {
+        $req = New-FogRequest ($script:FogWeb + $Path) 'POST' $script:FogPin $TimeoutSec
+        $req.ContentType = 'application/x-www-form-urlencoded'
+        Get-FogAnswer $req $body
+    } $Path $Tries
+}
+
+<#
+.SYNOPSIS
+Reports a failure to the server (taskerror.php), shows it, and opens
+cmd.exe for the technician. A locally staged WinPE that has not checked in
+reboots after 30 seconds instead (Get-FogFailAction). Never returns.
+#>
+function Stop-FogTask {
+    param([string]$Message)
+    $text = $Message
+    if ($script:FogDiskChanged) {
+        $text += ' The disk was changed; its old content is gone.'
+    }
+    Write-FogLog ''
+    Write-FogLog "FAILED: $text"
+    $action = Get-FogFailAction $script:FogBoot $script:FogCheckedIn
+    if ('' -ne $script:FogMacs -and $null -ne $script:FogWeb) {
+        try {
+            # An error ends the host's active task. Before a reboot the task
+            # must stay, for the PXE attempt, so it is only a warning.
+            $type = 'error'
+            if ('reboot' -eq $action) { $type = 'warning' }
+            $f = [ordered]@{ mac = $script:FogMacs; type = $type; script = 'fogwinpe'; text = $text }
+            [void](Invoke-FogForm 'service/taskerror.php' $f 30 2)
+        } catch {
+            Write-FogLog "  Could not report the failure to the server: $($_.Exception.Message)"
+        }
+    }
+    Write-Host ''
+    if ('reboot' -eq $action) {
+        Write-FogLog 'Nothing was written to a disk; restarting in 30 seconds.'
+        Start-Sleep -Seconds 30
+        & wpeutil.exe reboot
+        exit 1
+    }
+    Write-Host 'The task failed. A command prompt is open; X:\fogwinpe.log has the full log.'
+    Write-Host 'Close it to restart the machine.'
+    Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
+    exit 1
+}
+
+<#
+.SYNOPSIS
+Posts progress as JSON, at most every 3 seconds unless forced. A refused
+or failed post is logged, never fatal.
+#>
+function Send-FogProgress {
+    param([long]$Done, [long]$Total, [long]$PartitionBytes = 0, [switch]$Force)
+    $now = [DateTime]::UtcNow
+    if (-not $Force -and ($now - $script:FogLastProgress).TotalSeconds -lt 3) {
+        return
+    }
+    $script:FogLastProgress = $now
+    $token = [string]$script:FogInfo['fogreporttoken']
+    if ('' -eq $token) {
+        return
+    }
+    $elapsed = [long]($now - $script:FogStarted).TotalSeconds
+    $mac = ($script:FogMacs -split '\|')[0]
+    $json = New-FogProgressBody $mac $token $Done $Total $elapsed $PartitionBytes
+    try {
+        $req = New-FogRequest ($script:FogWeb + 'fos/v1/task/progress') 'POST' $script:FogPin 20
+        $req.ContentType = 'application/json'
+        $a = Get-FogAnswer $req ([Text.Encoding]::UTF8.GetBytes($json))
+        if (200 -ne $a.Status) {
+            Write-FogLog "  progress refused: HTTP $($a.Status)"
+        }
+    } catch {
+        Write-FogLog "  progress not sent: $($_.Exception.Message)"
+    }
+}
+
+function Get-FogMacList {
+    $macs = @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=TRUE' |
+            Where-Object { $_.MACAddress } |
+            ForEach-Object { $_.MACAddress.ToLowerInvariant().Replace('-', ':') })
+    return (($macs | Select-Object -Unique) -join '|')
+}
+
+function Wait-FogNetwork {
+    for ($i = 0; $i -lt 60; $i++) {
+        $up = @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=TRUE' |
+                Where-Object { @($_.IPAddress | Where-Object { $_ -and $_ -notmatch '^(169\.254\.|fe80:)' }).Count -gt 0 })
+        if ($up.Count -gt 0) {
+            return
+        }
+        Start-Sleep -Seconds 2
+    }
+    Stop-FogTask 'WinPE got no network address. Add the network driver of this machine to the WinPE media.'
+}
+
+<#
+.SYNOPSIS
+hostgetkey.php, then hostinfo.php: the task's values and its tokens.
+#>
+function Get-FogTaskInfo {
+    for ($try = 1; $try -le 3; $try++) {
+        $key = Invoke-FogForm 'status/hostgetkey.php' ([ordered]@{ mac = $script:FogMacs })
+        $hostKey = ([string]$key.Body).Trim()
+        if ($hostKey -notmatch '\A[0-9a-f]{128}\z') {
+            Write-FogLog "  hostgetkey.php: $hostKey"
+            if ($try -lt 3) {
+                Start-Sleep -Seconds (20 * $try)
+                continue
+            }
+            Stop-FogTask "The server gave no host key: $hostKey"
+        }
+        $fields = New-FogTaskInfoFields $script:FogMacs $hostKey $script:FogBoot
+        $a = Invoke-FogForm 'service/hostinfo.php' $fields 120 1
+        $info = ConvertFrom-FogHostInfo $a.Body
+        if ($info.Count -gt 0 -and $info.ContainsKey('type')) {
+            return $info
+        }
+        $why = ([string]$a.Body).Trim()
+        if ($why.Length -gt 300) { $why = $why.Substring(0, 300) }
+        Stop-FogTask "The server refused this task: $why"
+    }
+}
+
+function Invoke-FogCheckIn {
+    param([string]$Type)
+    $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
+    # The task this script has the tokens for. The server refuses another one.
+    if ('local' -ceq $script:FogBoot) { $f['taskid'] = [string]$script:FogInfo['fogtaskid'] }
+    $last = ''
+    $gone = 0
+    while ($true) {
+        # It waits through a transport failure, as the checkout does.
+        try {
+            $a = Invoke-FogForm 'service/Pre_Stage1.php' $f 60 3
+            $body = ([string]$a.Body).Trim()
+            if ('##@GO' -eq $body) {
+                Write-FogLog 'Checked in.'
+                return
+            }
+            if ($body -ne $last) {
+                Write-FogLog "Check-in: $body"
+                $last = $body
+            }
+            # A locally staged WinPE whose task is gone restarts to
+            # Windows. Two answers in a row, because one failed query on the
+            # server also looks like no task. A PXE boot keeps waiting.
+            if ('none' -ceq $a.Task) { $gone++ } else { $gone = 0 }
+            if ('local' -ceq $script:FogBoot -and $gone -ge 2) {
+                Stop-FogTask 'The task this WinPE started with is no longer active; nothing was written to a disk.'
+            }
+        } catch {
+            Write-FogLog "Check-in: $($_.Exception.Message)"
+        }
+        Start-Sleep -Seconds 10
+    }
+}
+
+function Invoke-FogCheckOut {
+    param([string]$Type)
+    $path = 'service/Post_Stage3.php'
+    if ('up' -eq $Type) { $path = 'service/Post_Stage2.php' }
+    $f = [ordered]@{ mac = $script:FogMacs; type = $Type; engine = 'wim'; winpever = $script:FogProtocol }
+    $last = ''
+    while ($true) {
+        try {
+            $a = Invoke-FogForm $path $f 300 3
+            $body = ([string]$a.Body).Trim()
+            if ('##' -eq $body) {
+                Write-FogLog 'Task complete.'
+                return $a.Shutdown
+            }
+            if ($body -ne $last) {
+                Write-FogLog "Checkout: $body"
+                $last = $body
+            }
+        } catch {
+            Write-FogLog "Checkout: $($_.Exception.Message)"
+        }
+        Start-Sleep -Seconds 10
+    }
+}
+
+function Wait-FogDebug {
+    if ('yes' -eq [string]$script:FogInfo['isdebug']) {
+        Write-Host ''
+        Write-Host 'Debug task: a command prompt is open before the first disk write.'
+        Write-Host 'Close it to continue the task.'
+        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
+    }
+}
+
+function Get-FogFirmware {
+    & wpeutil.exe UpdateBootInfo | Out-Null
+    $t = (Get-ItemProperty HKLM:\System\CurrentControlSet\Control -Name PEFirmwareType).PEFirmwareType
+    if (2 -eq $t) { return 'UEFI' }
+    if (1 -eq $t) { return 'BIOS' }
+    Stop-FogTask "WinPE reports an unknown firmware type ($t)."
+}
+
+<#
+.SYNOPSIS
+Reads one sector of a disk at a byte offset, or $null.
+#>
+function Read-FogSector {
+    param([int]$DiskNumber, [long]$Offset, [int]$Length)
+    $fs = $null
+    try {
+        $fs = New-Object IO.FileStream("\\.\PhysicalDrive$DiskNumber", [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        [void]$fs.Seek($Offset, [IO.SeekOrigin]::Begin)
+        $buf = New-Object byte[] $Length
+        $got = 0
+        while ($got -lt $Length) {
+            $r = $fs.Read($buf, $got, $Length - $got)
+            if ($r -le 0) { return $null }
+            $got += $r
+        }
+        return , $buf
+    } catch {
+        return $null
+    } finally {
+        if ($null -ne $fs) { $fs.Dispose() }
+    }
+}
+
+function Read-FogFileHead {
+    param([string]$Path, [int]$Length)
+    $fs = $null
+    try {
+        $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        $buf = New-Object byte[] $Length
+        $got = $fs.Read($buf, 0, $Length)
+        if ($got -lt $Length) {
+            $short = New-Object byte[] $got
+            [Array]::Copy($buf, $short, $got)
+            return , $short
+        }
+        return , $buf
+    } catch {
+        return $null
+    } finally {
+        if ($null -ne $fs) { $fs.Dispose() }
+    }
+}
+
+<#
+.SYNOPSIS
+Runs a native program and returns its output lines, stderr included.
+PowerShell 5.1 turns a native stderr line into a terminating error under
+Stop, so the call runs under Continue; the caller reads $LASTEXITCODE.
+#>
+function Invoke-FogNative {
+    param([string]$Exe, [string[]]$Arguments)
+    $ErrorActionPreference = 'Continue'
+    return @(& $Exe @Arguments 2>&1 | ForEach-Object { [string]$_ })
+}
+
+<#
+.SYNOPSIS
+Runs diskpart with a script; stops the task on a non-zero exit.
+#>
+function Invoke-FogDiskpart {
+    param([string]$Script, [string]$What)
+    # PowerShell 5.1 turns a native stderr line into a terminating error
+    # under Stop; Continue keeps it a line, and the exit code decides.
+    $ErrorActionPreference = 'Continue'
+    $file = 'X:\fog-diskpart.txt'
+    [IO.File]::WriteAllText($file, $Script, [Text.Encoding]::ASCII)
+    $out = @(& diskpart.exe /s $file 2>&1 | ForEach-Object { [string]$_ })
+    $rc = $LASTEXITCODE
+    $out | ForEach-Object { Add-Content -LiteralPath $script:FogLog -Value "  diskpart: $_" }
+    if (0 -ne $rc) {
+        $tail = (@($out) | Select-Object -Last 5) -join ' / '
+        Stop-FogTask "diskpart failed to $What (exit $rc): $tail"
+    }
+}
+
+<#
+.SYNOPSIS
+Runs dism.exe, posting progress from its percent lines. Stops the task on
+a non-zero exit with the last lines of dism.log.
+#>
+function Invoke-FogDism {
+    param([string[]]$Arguments, [long]$Total, [long]$PartitionBytes = 0, [string]$What)
+    # As in Invoke-FogDiskpart: a stderr line must not end the task.
+    $ErrorActionPreference = 'Continue'
+    Write-FogLog "  dism $($Arguments -join ' ')"
+    & dism.exe @Arguments 2>&1 | ForEach-Object {
+        $line = [string]$_
+        $pct = ConvertFrom-FogDismProgress $line
+        if ($null -ne $pct) {
+            Send-FogProgress ([long]($Total * $pct / 100)) $Total $PartitionBytes
+        } elseif ($line -match '\S') {
+            Add-Content -LiteralPath $script:FogLog -Value "  dism: $line"
+        }
+    }
+    $rc = $LASTEXITCODE
+    if (0 -ne $rc) {
+        $log = 'X:\Windows\Logs\DISM\dism.log'
+        $tail = ''
+        if (Test-Path -LiteralPath $log) {
+            $tail = (Get-Content -LiteralPath $log -Tail 20) -join "`n"
+        }
+        Stop-FogTask "dism failed to $What (exit $rc). $log ends with:`n$tail"
+    }
+}
+
+<#
+.SYNOPSIS
+GETs one file from the node into Path, checking its size and SHA-256
+against the manifest as it arrives. Resumes with Range after a failure
+when the server sends Accept-Ranges: bytes, else starts the file again.
+#>
+function Save-FogContentFile {
+    param([string]$Name, [hashtable]$Want, [string]$Path, [switch]$Progress)
+    $url = $script:FogInfo['fogcontenturl'] + '?op=file&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid']) + '&path=' + [Uri]::EscapeDataString($Name)
+    $pin = [string]$script:FogInfo['fogcontentpin']
+    $size = [long]$Want.Size
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $out = New-Object IO.FileStream($Path, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    $done = [long]0
+    $ranges = $false
+    $buf = New-Object byte[] 1048576
+    try {
+        for ($try = 1; ; $try++) {
+            if ($try -gt 4) {
+                Stop-FogTask "Could not download $Name from the storage node."
+            }
+            try {
+                $req = New-FogRequest $url 'GET' $pin 300
+                $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontenttoken']
+                if ($done -gt 0 -and $ranges) {
+                    $req.AddRange($done)
+                } elseif ($done -gt 0) {
+                    $sha.Dispose()
+                    $sha = [Security.Cryptography.SHA256]::Create()
+                    $out.SetLength(0)
+                    $done = 0
+                }
+                try {
+                    $resp = $req.GetResponse()
+                } catch [Net.WebException] {
+                    $r = $_.Exception.Response
+                    if ($null -ne $r) {
+                        $code = [int]$r.StatusCode
+                        $r.Close()
+                        Stop-FogTask "The storage node refused $Name (HTTP $code)."
+                    }
+                    Assert-FogPinSeen $req
+                    throw
+                }
+                try {
+                    $code = [int]$resp.StatusCode
+                    if ($done -gt 0 -and 206 -ne $code) {
+                        # The node ignored the range: start the file again.
+                        $sha.Dispose()
+                        $sha = [Security.Cryptography.SHA256]::Create()
+                        $out.SetLength(0)
+                        $done = 0
+                    }
+                    $ranges = 'bytes' -eq [string]$resp.Headers['Accept-Ranges']
+                    $in = $resp.GetResponseStream()
+                    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+                        if ($done + $n -gt $size) {
+                            Stop-FogTask "$Name is larger than the manifest says; the image is not used."
+                        }
+                        $out.Write($buf, 0, $n)
+                        [void]$sha.TransformBlock($buf, 0, $n, $null, 0)
+                        $done += $n
+                        if ($Progress) { Send-FogProgress $done $size }
+                    }
+                } finally {
+                    $resp.Close()
+                }
+                if ($done -eq $size) { break }
+                Write-FogLog "  $Name ended at $done of $size bytes; retrying"
+            } catch {
+                if ($_.Exception.Message -like '*does not match the pin*') {
+                    Stop-FogTask $_.Exception.Message
+                }
+                Write-FogLog "  $Name download failed at $done bytes ($($_.Exception.Message)); retrying"
+                Start-Sleep -Seconds (5 * $try)
+            }
+        }
+        [void]$sha.TransformFinalBlock($buf, 0, 0)
+        $why = Get-FogFileRefusal $Name $Want $done (ConvertTo-FogHex $sha.Hash)
+        if ('' -ne $why) { Stop-FogTask $why }
+    } finally {
+        $out.Dispose()
+        $sha.Dispose()
+    }
+}
+
+function Get-FogManifestFiles {
+    $url = $script:FogInfo['fogcontenturl'] + '?op=manifest&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid'])
+    # The raw bytes, not Get-FogAnswer's text: their SHA-256 is checked.
+    for ($try = 1; ; $try++) {
+        $req = New-FogRequest $url 'GET' $script:FogInfo['fogcontentpin'] 60
+        $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontenttoken']
+        try {
+            $resp = $req.GetResponse()
+            break
+        } catch [Net.WebException] {
+            $r = $_.Exception.Response
+            if ($null -ne $r) {
+                $code = [int]$r.StatusCode
+                $r.Close()
+                Stop-FogTask "The storage node refused the image manifest (HTTP $code); the disk was not changed."
+            }
+            try { Assert-FogPinSeen $req } catch { Stop-FogTask "$($_.Exception.Message) The disk was not changed." }
+            if ($try -ge 3) {
+                Stop-FogTask "Could not read the image manifest: $($_.Exception.Message) The disk was not changed."
+            }
+            Write-FogLog "  manifest failed ($($_.Exception.Message)); retrying"
+            Start-Sleep -Seconds (5 * [math]::Pow(2, $try - 1))
+        }
+    }
+    try {
+        $ms = New-Object IO.MemoryStream
+        $resp.GetResponseStream().CopyTo($ms)
+        $body = $ms.ToArray()
+    } finally {
+        $resp.Close()
+    }
+    $m = Test-FogManifest $body ([string]$script:FogInfo['fogcontentmanifest'])
+    if ('' -ne $m.Error) { Stop-FogTask $m.Error }
+    return $m.Files
+}
+
+# ----------------------------------------------------------------- deploy
+
+function Invoke-FogDeploy {
+    $files = Get-FogManifestFiles
+    Save-FogContentFile 'image.json' $files['image.json'] 'X:\fog-image.json'
+    $parsed = ConvertFrom-FogImageJson ([IO.File]::ReadAllText('X:\fog-image.json'))
+    if ('' -ne $parsed.Error) { Stop-FogTask $parsed.Error }
+    if ([long]$files['image.wim'].Size -ne $parsed.Image.WimBytes) {
+        Stop-FogTask 'image.json and the manifest disagree on the size of image.wim; the disk was not changed.'
+    }
+    $firmware = Get-FogFirmware
+    $pick = Select-FogDisk @(Get-Disk) ([string]$script:FogInfo['fdrive'])
+    if ('' -ne $pick.Error) { Stop-FogTask $pick.Error }
+    $disk = $pick.Disk
+    Write-FogLog "Target: disk $($disk.Number) $($disk.FriendlyName), $($disk.Size) bytes, $($disk.BusType), $firmware"
+    $plan = Get-FogDeployPlan $firmware ([long]$disk.Size) $parsed.Image
+    if ('' -ne $plan.Error) { Stop-FogTask $plan.Error }
+    foreach ($letter in 'S', 'T', 'W') {
+        if (Test-Path -LiteralPath "${letter}:\") {
+            Stop-FogTask "Drive letter ${letter}: is in use in WinPE; the deploy needs S:, T: and W:. The disk was not changed."
+        }
+    }
+    Wait-FogDebug
+    # Re-read the disk just before clean: a disk that appeared or changed
+    # since the choice stops the deploy.
+    $again = $null
+    try { $again = Get-Disk -Number $disk.Number } catch { $again = $null }
+    if (-not (Test-FogSameDisk $disk $again)) {
+        Stop-FogTask "Disk $($disk.Number) changed after it was chosen; the disk was not changed."
+    }
+    $script:FogDiskChanged = $true
+    Write-FogLog "Partitioning disk $($disk.Number) ($firmware)."
+    Invoke-FogDiskpart (New-FogDiskpartScript ([int]$disk.Number) $firmware $plan.StagingMiB) 'partition the disk'
+    Write-FogLog 'Downloading image.wim.'
+    Save-FogContentFile 'image.wim' $files['image.wim'] 'T:\image.wim' -Progress
+    Send-FogProgress $parsed.Image.WimBytes $parsed.Image.WimBytes -Force
+    Write-FogLog 'Applying image.wim.'
+    $script:FogStarted = [DateTime]::UtcNow
+    Invoke-FogDism @('/Apply-Image', '/ImageFile:T:\image.wim', '/Index:1', '/ApplyDir:W:\') $parsed.Image.AppliedBytes 0 'apply the image'
+    Send-FogProgress $parsed.Image.AppliedBytes $parsed.Image.AppliedBytes -Force
+    Write-FogLog 'Writing the boot files.'
+    $out = Invoke-FogNative bcdboot.exe @('W:\Windows', '/s', 'S:', '/f', $firmware)
+    if (0 -ne $LASTEXITCODE) {
+        Stop-FogTask "bcdboot failed (exit $LASTEXITCODE): $($out -join ' ')"
+    }
+    Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
+}
+
+# ---------------------------------------------------------------- capture
+
+function Send-FogPut {
+    param([string]$Name, [long]$Offset, [byte[]]$Buffer, [int]$Count)
+    $url = $script:FogInfo['fogcontentupurl'] + '?op=put&path=' + [Uri]::EscapeDataString($Name) + "&offset=$Offset"
+    $req = New-FogRequest $url 'PUT' $script:FogInfo['fogcontentuppin'] 300
+    $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontentuptoken']
+    $req.ContentType = 'application/octet-stream'
+    return (Get-FogAnswer $req $Buffer $Count).Status
+}
+
+function Send-FogUploadOp {
+    param([string]$Query, [int]$TimeoutSec)
+    $req = New-FogRequest ($script:FogInfo['fogcontentupurl'] + '?' + $Query) 'POST' $script:FogInfo['fogcontentuppin'] $TimeoutSec
+    $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontentuptoken']
+    return (Get-FogAnswer $req ([byte[]]@()))
+}
+
+<#
+.SYNOPSIS
+Puts one file in pieces of 32 MiB at their offsets, and returns its size
+and SHA-256. A put that fails is retried; a zero-length put at the next
+offset tells whether the failed one landed.
+#>
+function Send-FogUploadParts {
+    param([string]$Path, [string]$Name, [long]$PartitionBytes)
+    $size = (Get-Item -LiteralPath $Path).Length
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $in = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    $buf = New-Object byte[] $script:FogPiece
+    $offset = [long]0
+    try {
+        while ($offset -lt $size) {
+            $count = 0
+            while ($count -lt $buf.Length) {
+                $r = $in.Read($buf, $count, $buf.Length - $count)
+                if ($r -le 0) { break }
+                $count += $r
+            }
+            for ($try = 1; ; $try++) {
+                $code = 0
+                try { $code = Send-FogPut $Name $offset $buf $count } catch { Write-FogLog "  put at $offset failed: $($_.Exception.Message)" }
+                if (200 -eq $code) { break }
+                $landed = 0
+                try { $landed = Send-FogPut $Name ($offset + $count) $buf 0 } catch { $landed = 0 }
+                if (200 -eq $landed) { break }
+                if ($try -ge 4) {
+                    Stop-FogTask "Upload of $Name failed at byte $offset (HTTP $code)."
+                }
+                Start-Sleep -Seconds (5 * $try)
+            }
+            [void]$sha.TransformBlock($buf, 0, $count, $null, 0)
+            $offset += $count
+            Send-FogProgress $offset $size $PartitionBytes
+        }
+        [void]$sha.TransformFinalBlock($buf, 0, 0)
+        return @{ Size = $size; Hex = (ConvertTo-FogHex $sha.Hash) }
+    } finally {
+        $in.Dispose()
+        $sha.Dispose()
+    }
+}
+
+<#
+.SYNOPSIS
+Uploads one file and commits it with its size and SHA-256. A commit that
+times out is verified, not failed (Get-FogCommitVerdict). When the .part
+is gone and the node cannot say whether the commit renamed it, the file is
+uploaded and committed again: a second rename of the same bytes is
+harmless, and a capture never checks out without its file.
+#>
+function Send-FogUploadFile {
+    param([string]$Path, [string]$Name, [long]$PartitionBytes)
+    for ($pass = 1; $pass -le 2; $pass++) {
+        if ('gone' -eq (Send-FogUploadPass $Path $Name $PartitionBytes)) {
+            Write-FogLog "  the node cannot say whether the commit of $Name finished; uploading it again"
+            continue
+        }
+        return
+    }
+    Stop-FogTask "Could not confirm the commit of $Name."
+}
+
+<#
+.SYNOPSIS
+One upload of a file and its commit. Returns 'done' or 'gone'; any other
+outcome stops the task.
+#>
+function Send-FogUploadPass {
+    param([string]$Path, [string]$Name, [long]$PartitionBytes)
+    $sent = Send-FogUploadParts $Path $Name $PartitionBytes
+    $size = $sent.Size
+    $buf = New-Object byte[] 1
+    $commit = 'op=commit&path=' + [Uri]::EscapeDataString($Name) + "&size=$size&sha256=$($sent.Hex)"
+    for ($round = 1; $round -le 3; $round++) {
+        $a = $null
+        try { $a = Send-FogUploadOp $commit 900 } catch { Write-FogLog "  commit of ${Name}: $($_.Exception.Message)" }
+        if ($null -ne $a -and 200 -eq $a.Status) {
+            return 'done'
+        }
+        if ($null -ne $a -and 409 -eq $a.Status -and $a.Body -like '*mismatch*') {
+            Stop-FogTask "The storage node found $Name damaged after the upload (size or SHA-256 mismatch)."
+        }
+        if ($null -ne $a -and @(409, 502, 504) -notcontains $a.Status) {
+            Stop-FogTask "The storage node refused the commit of $Name (HTTP $($a.Status))."
+        }
+        # The commit timed out or met a lock: verify, do not fail.
+        Write-FogLog "  commit of $Name did not answer; checking whether it finished"
+        $verdict = 'wait'
+        for ($i = 0; $i -lt 160 -and 'wait' -eq $verdict; $i++) {
+            Start-Sleep -Seconds 15
+            $atSize = 0
+            $atZero = 0
+            try { $atSize = Send-FogPut $Name $size $buf 0 } catch { $atSize = 0 }
+            if (409 -eq $atSize) {
+                try { $atZero = Send-FogPut $Name 0 $buf 0 } catch { $atZero = 0 }
+            }
+            $verdict = Get-FogCommitVerdict $atSize $atZero
+        }
+        if ('gone' -eq $verdict) {
+            return 'gone'
+        }
+        if ('recommit' -ne $verdict) {
+            Stop-FogTask "Could not tell whether the commit of $Name finished ($verdict)."
+        }
+    }
+    Stop-FogTask "The commit of $Name did not finish."
+}
+
+function Invoke-FogCapture {
+    $firmware = Get-FogFirmware
+    $pick = Select-FogDisk @(Get-Disk) ([string]$script:FogInfo['fdrive'])
+    if ('' -ne $pick.Error) { Stop-FogTask $pick.Error }
+    $disk = $pick.Disk
+    $parts = @(Get-Partition -DiskNumber $disk.Number)
+    $windows = @($parts | Where-Object {
+            $_.DriveLetter -and (Test-Path -LiteralPath "$($_.DriveLetter):\Windows\System32\config\SYSTEM")
+        })
+    if ($windows.Count -ne 1) {
+        Stop-FogTask "Found $($windows.Count) Windows volumes on disk $($disk.Number); a capture needs exactly one."
+    }
+    $letter = [string]$windows[0].DriveLetter
+    Write-FogLog "Source: disk $($disk.Number) $($disk.FriendlyName), Windows on ${letter}:"
+    # The capture safety guard: every partition's first sector, and the
+    # hibernation file.
+    $sector = [int]$disk.LogicalSectorSize
+    if ($sector -lt 512) { $sector = 512 }
+    $volumes = foreach ($p in $parts) {
+        @{ Name = "disk $($disk.Number) partition $($p.PartitionNumber)"; Head = (Read-FogSector ([int]$disk.Number) ([long]$p.Offset) $sector) }
+    }
+    $hiberPath = "${letter}:\hiberfil.sys"
+    $hiber = @{ Exists = (Test-Path -LiteralPath $hiberPath); Head = $null }
+    if ($hiber.Exists) { $hiber.Head = Read-FogFileHead $hiberPath 4 }
+    $safety = Get-FogCaptureRefusal @($volumes) $hiber ('1' -eq [string]$script:FogInfo['bitlockerbypass']) ('1' -eq [string]$script:FogInfo['ignorepg'])
+    if ('' -ne $safety.Error) { Stop-FogTask $safety.Error }
+    Test-FogFastStartup $letter
+    Write-FogLog "Looking for files that are only in the cloud on ${letter}:."
+    $offline = Get-FogOfflineRefusal (Invoke-FogNative cmd.exe @('/c', "dir /s /b /a:o ${letter}:\ 2>nul"))
+    if ('' -ne $offline) { Stop-FogTask $offline }
+    # A capture that failed leaves its WIM here while cmd.exe waits for the
+    # technician. These folders are the script's own; remove them before the
+    # space check, so a second run neither counts nor collides with them.
+    $cap = "${letter}:\fog-capture"
+    $scratch = "${letter}:\fog-scratch"
+    Remove-Item -LiteralPath $cap, $scratch -Recurse -Force -ErrorAction SilentlyContinue
+    $vol = Get-Volume -DriveLetter $letter
+    $used = [long]$vol.Size - [long]$vol.SizeRemaining
+    $space = Get-FogCaptureSpaceRefusal ([long]$vol.SizeRemaining) $used
+    if ('' -ne $space) { Stop-FogTask $space }
+    Wait-FogDebug
+    if ($safety.DeleteHiberfil) {
+        Write-FogLog 'Deleting hiberfil.sys (FOG_CAPTUREIGNOREPAGEHIBER).'
+        Remove-Item -LiteralPath $hiberPath -Force
+    }
+    try {
+        New-Item -ItemType Directory -Force -Path $cap, $scratch | Out-Null
+        [IO.File]::WriteAllText('X:\fog-excl.ini', (New-FogDismExclusion), [Text.Encoding]::Unicode)
+        $name = ([string]$script:FogInfo['imagename']) -replace '[^A-Za-z0-9 ._-]', '_'
+        if ('' -eq $name.Trim()) { $name = 'FOG image' }
+        Send-FogProgress 0 $used $used -Force
+        Write-FogLog "Capturing ${letter}: ($used bytes used)."
+        Invoke-FogDism @('/Capture-Image', "/ImageFile:$cap\image.wim", "/CaptureDir:${letter}:\", "/Name:$name", "/Compress:$(Get-FogWimCompress $script:FogInfo['wimcompress'])", '/CheckIntegrity', '/ConfigFile:X:\fog-excl.ini', "/ScratchDir:$scratch") $used $used 'capture the image'
+        $info = ConvertFrom-FogWimInfo (Invoke-FogNative dism.exe @('/Get-WimInfo', "/WimFile:$cap\image.wim", '/Index:1'))
+        if ($info.Bytes -lt 1) {
+            Stop-FogTask 'dism /Get-WimInfo gave no size for the captured image.'
+        }
+        $wimBytes = (Get-Item -LiteralPath "$cap\image.wim").Length
+        $json = New-FogImageJson $wimBytes $info.Bytes $used $firmware $info.Edition $info.Version
+        [IO.File]::WriteAllText("$cap\image.json", $json, (New-Object Text.UTF8Encoding($false)))
+        $script:FogStarted = [DateTime]::UtcNow
+        $a = Invoke-FogRetry { Send-FogUploadOp 'op=reset' 120 } 'op=reset'
+        if (200 -ne $a.Status) {
+            Stop-FogTask "The storage node refused to empty the capture folder (HTTP $($a.Status))."
+        }
+        Write-FogLog "Uploading image.wim ($wimBytes bytes)."
+        Send-FogUploadFile "$cap\image.wim" 'image.wim' $used
+        Send-FogUploadFile "$cap\image.json" 'image.json' $used
+        Send-FogProgress $wimBytes $wimBytes $used -Force
+    } finally {
+        Remove-Item -LiteralPath $cap, $scratch -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+<#
+.SYNOPSIS
+Warns when the source has Fast Startup on, so the deployed copy does not
+carry it unknowingly. Never stops the capture.
+#>
+function Test-FogFastStartup {
+    param([string]$Letter)
+    $hive = "${Letter}:\Windows\System32\config\SYSTEM"
+    try {
+        $null = Invoke-FogNative reg.exe @('load', 'HKLM\FOGSRC', $hive)
+        if (0 -ne $LASTEXITCODE) { return }
+        try {
+            $set = (Get-ItemProperty HKLM:\FOGSRC\Select -Name Current).Current
+            $key = 'HKLM:\FOGSRC\ControlSet{0:d3}\Control\Session Manager\Power' -f [int]$set
+            $v = (Get-ItemProperty $key -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
+            if (1 -eq $v) {
+                Write-FogLog 'Warning: Fast Startup (HiberbootEnabled) is on in this Windows; the deployed copies carry it.'
+            }
+        } finally {
+            [GC]::Collect()
+            $null = Invoke-FogNative reg.exe @('unload', 'HKLM\FOGSRC')
+        }
+    } catch {
+        Write-FogLog "  Could not read the Fast Startup setting: $($_.Exception.Message)"
+    }
+}
+
+# ------------------------------------------------------------------- main
+
+function Invoke-FogMain {
+    $null = New-Item -ItemType File -Force -Path $script:FogLog
+    Write-FogLog "FOG WinPE script, protocol $script:FogProtocol, PowerShell $($PSVersionTable.PSVersion)"
+    $iniPath = "$env:SystemRoot\System32\fog.ini"
+    $ini = @{}
+    if (Test-Path -LiteralPath $iniPath) {
+        $ini = ConvertFrom-FogIni ([IO.File]::ReadAllText($iniPath))
+    }
+    # Before any check that can stop the script: Stop-FogTask reads it.
+    $script:FogBoot = [string]$ini['boot']
+    if ($null -eq (Get-Command Get-Disk -ErrorAction SilentlyContinue)) {
+        Stop-FogTask 'This WinPE media has no PowerShell storage cmdlets; add WinPE-StorageWMI.'
+    }
+    $why = Get-FogConfigRefusal $ini
+    if ('' -ne $why) {
+        Stop-FogTask $why
+    }
+    $script:FogPin = [string]$ini['pin']
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Wait-FogNetwork
+    $script:FogMacs = Get-FogMacList
+    $resolve = {
+        param([string]$name)
+        try { return @([Net.Dns]::GetHostAddresses($name)).Count -gt 0 } catch { return $false }
+    }
+    $target = Get-FogWebTarget ([string]$ini['web']) ([string]$ini['ip']) $resolve
+    if ('' -ne $target.Error) {
+        Stop-FogTask $target.Error
+    }
+    $script:FogWeb = [string]$ini['web']
+    if ('' -ne $target.HostHeader) {
+        $script:FogRewrite = @{ From = $script:FogWeb; To = $target.Base; HostHeader = $target.HostHeader }
+        Write-FogLog "  $($target.HostHeader) does not resolve in WinPE; using $($target.Base)"
+    }
+    Write-FogLog "Server: $script:FogWeb  MACs: $script:FogMacs"
+    try {
+        $v = Invoke-FogRetry { Get-FogAnswer (New-FogRequest ($script:FogWeb + 'service/getversion.php') 'GET' $script:FogPin 30) } 'getversion.php'
+        Write-FogLog "FOG version: $(([string]$v.Body).Trim())"
+    } catch {
+        Stop-FogTask "Could not reach the FOG server: $($_.Exception.Message)"
+    }
+    $script:FogInfo = Get-FogTaskInfo
+    $type = [string]$script:FogInfo['type']
+    if (@('down', 'up') -notcontains $type) {
+        Stop-FogTask "This script runs WIM deploy and capture tasks only (type '$type')."
+    }
+    Write-FogLog "Task: $(@{down = 'deploy'; up = 'capture'}[$type]) of image $($script:FogInfo['imagename']) for host $($script:FogInfo['hostname'])"
+    $why = Get-FogOfferRefusal $type $script:FogInfo
+    if ('' -ne $why) {
+        Stop-FogTask $why
+    }
+    Invoke-FogCheckIn $type
+    $script:FogCheckedIn = $true
+    $script:FogStarted = [DateTime]::UtcNow
+    if ('down' -eq $type) {
+        Invoke-FogDeploy
+    } else {
+        Invoke-FogCapture
+    }
+    $header = Invoke-FogCheckOut $type
+    $action = Get-FogEndAction $header ([string]$script:FogInfo['shutdown'])
+    Write-FogLog "Done; $action."
+    Start-Sleep -Seconds 5
+    & wpeutil.exe $action
+}
+
+# Dot-sourced (the tests): define the functions and run nothing.
+if ('.' -ne $MyInvocation.InvocationName) {
+    try {
+        Invoke-FogMain
+    } catch {
+        Stop-FogTask "Unexpected error: $($_.Exception.Message)"
+    }
+}

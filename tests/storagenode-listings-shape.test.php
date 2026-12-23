@@ -156,7 +156,9 @@ if (!preg_match('#return array_values\(\s*preg_grep\((.*?)\)\s*\);#s', $node, $r
 }
 // The real expression, with the real filter, against a listing whose second
 // entry is one the filter drops -- which is exactly what produces the gap.
-$response = [0 => json_encode(['/p/a', '/p/ssl', '/p/b'])];
+// The expression now lives in StorageNode::filterListing($paths), shared by
+// the HTTP and the SFTP listing, so give it the $paths it reads.
+$paths = ['/p/a', '/p/ssl', '/p/b'];
 $filtered = eval('return array_values(preg_grep(' . $rm[1] . '));');
 $encoded = json_encode($filtered);
 

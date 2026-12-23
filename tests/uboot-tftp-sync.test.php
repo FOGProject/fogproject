@@ -624,22 +624,27 @@ $callSites = [
         'cancel() removes the file once the cancel is saved' =>
             // The save runs inside endOnce() since #3436. A failed one, and
             // a task that had already ended, return first, and the removal
-            // is the last step (#3409).
+            // is the last step (#3409). It waits for the COMMIT of a
+            // caller's transaction (#3402).
             '#\$ended = \$this->endOnce\(self::getCancelledState\(\), Outbox::TASK_CANCELED\);'
             . '\s*if \(true !== \$ended\) \{\s*return [^;]*;\s*\}'
-            . '.{0,2500}?UbootTftpSync::remove\(\$this->getHost\(\)\);\s*return \$this;#s',
+            . '.{0,2500}?UbootTftpSync::remove\(\$this->getHost\(\)\);'
+            . '.{0,200}?PDODB::afterCommit\(\$work\).{0,100}?return \$this;#s',
     ],
     'packages/web/src/Managers/TaskManager.php' => [
         'cancel() hands its tasks to cancelTaskRows()' =>
             '#\$this->cancelTaskRows\(\$taskids, \$hostIDs\)'
-            . '.{0,4500}?UbootTftpSync::removeMany\(\$hostIDs\);\s*return \$done;#s',
+            . '.{0,4500}?self::_removeFiles\(\$hostIDs\);#s',
         'cancel() removes the files for every task the bulk update touched' =>
             // In _endTaskRows() since #3409; a failed update returns first.
             // The hosts come from the rows of every canceled task.
             '#if \(!\$updated\)\s*\{.{0,400}?return !self::\$DB->error[^;]*;\s*\}'
             . '.{0,400}?\$hostIDs = self::positiveIntIds\(\s*'
             . 'array_column\(\$rows, .taskHostID.\)\s*\);'
-            . '.{0,1600}?UbootTftpSync::removeMany\(\$hostIDs\);#s',
+            . '.{0,1600}?self::_removeFiles\(\$hostIDs\);#s',
+        '_removeFiles() removes them after the COMMIT of a caller\'s transaction' =>
+            '#function _removeFiles\(array \$hostIDs\).{0,200}?'
+            . 'UbootTftpSync::removeMany\(\$hostIDs\);.{0,100}?PDODB::afterCommit\(#s',
     ],
     'packages/web/src/TaskHandling/TaskQueue.php' => [
         'checkout() removes the file once tasking completes' =>

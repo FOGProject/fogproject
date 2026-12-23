@@ -67,11 +67,14 @@ class NodeReadSchema
         'networkScopeNodes' => 'The nodes of a site scope',
         'images' => 'Image folders and generations: replication, verify, content.php',
         'imageGroupAssoc' => 'The groups an image belongs to',
+        'storageNodePaths' => 'Node-local storage pools and configured defaults',
+        'imageOnNode' => 'Per-node placement of images and active moves',
         'imageManifestFiles' => 'The manifest content.php serves and verify checks',
         'imageVerifications' => 'The verify rows of an image on a node',
         'imageArchive' => 'The archive generations a node holds',
         'imageArchiveStats' => 'The archive sizes the verify pass reads',
         'imageRestore' => 'The restores of an archive',
+        'imageDeploySources' => 'Archived deployment preparation and teardown in the node worker',
         'imageTypes' => 'The image type of an image (multicast, replication)',
         'imagePartitionTypes' => 'The partition type of an image',
         'os' => 'The operating system of an image',
@@ -205,15 +208,21 @@ class NodeReadSchema
         'FOG_PXE_ADVANCED', 'FOG_PXE_MENU_HIDDEN', 'FOG_PXE_MENU_TIMEOUT', 'FOG_PXE_HIDDENMENU_TIMEOUT',
         'FOG_BOOT_EXIT_TYPE', 'FOG_EFI_BOOT_EXIT_TYPE', 'FOG_NO_MENU', 'FOG_IMAGE_LIST_MENU',
         'FOG_ADVANCED_MENU_LOGIN', 'FOG_REGISTRATION_ENABLED', 'FOG_HOST_IDENTIFY_SMBIOS',
+        'FOG_REGISTRATION_SB_SETUP',
         'FOG_QUICKREG_AUTOPOP', 'FOG_QUICKREG_PROD_KEY_BIOS', 'FOG_QUICKREG_PENDING_MAC_FILTER',
         'FOG_IPXE_BG_FILE', 'FOG_IPXE_HOST_CPAIRS', 'FOG_IPXE_INVALID_HOST_COLOURS',
         'FOG_IPXE_MAIN_COLOURS', 'FOG_IPXE_MAIN_CPAIRS', 'FOG_IPXE_MAIN_FALLBACK_CPAIRS',
         'FOG_IPXE_VALID_HOST_COLOURS',
-        'FOG_CAPTUREIGNOREPAGEHIBER', 'FOG_CAPTURERESIZEPCT', 'FOG_CHANGE_HOSTNAME_EARLY',
+        'FOG_CAPTUREIGNOREPAGEHIBER', 'FOG_CAPTURE_AUTO_REPAIR', 'FOG_CAPTURERESIZEPCT', 'FOG_CHANGE_HOSTNAME_EARLY',
         'FOG_DISABLE_CHKDSK', 'FOG_DISK_HEALTH_CHECK', 'FOG_DISKSELECT_CONSOLE', 'FOG_PIGZ_COMP',
         'FOG_NONREG_DEVICE',
         'FOG_WIPE_TIMEOUT', 'FOG_UNICAST_BUDGET_ADMISSION', 'IMAGEVERIFYDEPLOYPOLICY',
         'FOG_URL_AVAILABLE_TIMEOUT', 'FOG_URL_BASE_CONNECT_TIMEOUT', 'FOG_URL_BASE_TIMEOUT',
+        // Named by shared code that node code can load: the software and
+        // firmware caches, the recycle bin and the display settings.
+        'FOG_FIRMWARECACHE_OFFLINE', 'FOG_RECYCLEBIN_RETENTION_DAYS', 'FOG_OTHER_TAG_1_LABEL',
+        'FOG_OTHER_TAG_2_LABEL', 'FOG_WEB_BRAND_TEXT', 'FOG_WEB_LOGO', 'FOG_TABLE_SCROLL_MODE',
+        'FOG_DATA_RETURNED', 'FOG_USE_ANIMATION_EFFECTS',
     ];
     /**
      * Settings a node must not have, though node code names them, and why.
@@ -234,6 +243,9 @@ class NodeReadSchema
         'FOG_TFTP_FTP_USERNAME' => 'As FOG_TFTP_FTP_PASSWORD',
         'FOG_TFTP_ROOT_DIR' => 'As FOG_TFTP_FTP_PASSWORD',
         'FOG_FIRMWARE_APPROVAL' => 'A node reads no model policy, so the setting alone could loosen it. Absent means required',
+        'FOG_NFS_FTP_PASSWORD' => 'A stored login. StoredSecret names it to seal it, on the main server',
+        'FOG_AD_DEFAULT_PASSWORD' => 'As FOG_NFS_FTP_PASSWORD',
+        'FOG_DIRECTORY_BIND_PASSWORD' => 'As FOG_NFS_FTP_PASSWORD',
     ];
 
     /**

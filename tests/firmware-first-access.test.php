@@ -11,7 +11,7 @@
  * WHAT THIS DRIVES, with a user that holds tasktype.1 and not tasktype.30:
  *
  *  - REST, the real Route::create('task'), Route::edit('task', id) and
- *    Route::_joiningUpdate('task'), each in its own php-cgi child because the
+ *    RouteJoining::_joiningUpdate('task'), each in its own php-cgi child because the
  *    body comes from php://input. `firmwareFirst: "1"` is refused with the
  *    tasktype.30 message and no task row is written. The same body from a user
  *    that holds tasktype.30 is allowed, so the refusal is the gate and not
@@ -145,9 +145,9 @@ function ffaRestChild($case)
                     Route::edit('task', 7);
                 } else {
                     $body = json_decode((string)file_get_contents('php://input'));
-                    $vars = FogTestHarness::callStatic('Route', '_classVars', ['Task']);
+                    $vars = FogTestHarness::callStatic('RouteRead', '_classVars', ['Task']);
                     FogTestHarness::callStatic(
-                        'Route',
+                        'RouteJoining',
                         '_joiningUpdate',
                         ['task', $vars, $body]
                     );

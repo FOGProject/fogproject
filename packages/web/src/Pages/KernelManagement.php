@@ -17,6 +17,7 @@ use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\UpdateInformation;
 
 /**
  * Kernels and Inits.
@@ -706,12 +707,9 @@ class KernelManagement extends FOGPage
             _('Version'),
             _('Architecture'),
             _('Type'),
-            _('Date'),
-            // Per-row Download (#2340). The button under the table sits below
-            // the fold at 25 rows, so each release carries its own.
-            _('Action')
+            _('Date')
         ];
-        $this->attributes = [[], [], [], [], [], []];
+        $this->attributes = [[], [], [], [], []];
 
         $buttons = self::makeButton(
             'download-send',
@@ -764,10 +762,8 @@ class KernelManagement extends FOGPage
             );
         }
 
-        // The other half of the pair (#2344). A FOS kernel and initrd are
-        // normally taken from the same release, so the window offers the
-        // matching file too, on by default. The JS fills in the name and
-        // hides the option when the release has no matching file.
+        // The other half of the pair (#2344) comes from the same catalog.
+        // The JS shows the option when the tag and architecture match.
         $companion = $isKernel ? 'initrd' : 'kernel';
         $companionLabel = $isKernel
             ? _('Also download the matching initrd from this release')
@@ -778,11 +774,6 @@ class KernelManagement extends FOGPage
         $companionNone = $isKernel
             ? _('This release has no matching initrd.')
             : _('This release has no matching kernel.');
-        // A lookup that fails (GitHub down or rate-limited) says so, rather
-        // than claiming the release has no match.
-        $companionError = $isKernel
-            ? _('The initrd list could not be loaded. Only the kernel will download.')
-            : _('The kernel list could not be loaded. Only the initrd will download.');
         $companionBlock = '<div id="companion-block" class="mt-3">'
             . '<div class="form-check">'
             . '<input type="checkbox" class="form-check-input" '
@@ -806,9 +797,6 @@ class KernelManagement extends FOGPage
             . '</div>'
             . '<p id="companion-none" class="form-text mt-3 d-none">'
             . $companionNone
-            . '</p>'
-            . '<p id="companion-error" class="form-text mt-3 d-none">'
-            . $companionError
             . '</p>';
 
         $downloadModal = self::makeModal(
@@ -832,6 +820,7 @@ class KernelManagement extends FOGPage
                 true
             )
             . '</div>'
+            . '<p id="download-fos-build" class="form-text mt-2"></p>'
             . $companionBlock,
             $confirmDownloadBtn . $cancelDownloadBtn,
             '',
@@ -856,6 +845,7 @@ class KernelManagement extends FOGPage
                 'name' => _('Available downloads'),
                 'id' => $type . '-releases',
                 'generator' => function () use ($buttons) {
+                    echo $this->_fosChannelSelector();
                     echo $this->process(
                         12,
                         'dataTable',
@@ -883,6 +873,36 @@ class KernelManagement extends FOGPage
             ]
         );
     }
+    /**
+     * Select a native FOS channel or browse the existing release history.
+     *
+     * @return string
+     */
+    private function _fosChannelSelector()
+    {
+        $default = UpdateInformation::defaultFosChannel(FOG_VERSION);
+        $options = ['release' => _('FOS Release'), 'latest' => _('Latest'), 'all' => _('Release history')];
+        $messages = [
+            'loading' => _('Loading FOS versions…'),
+            'unavailable' => _('FOS release information could not be loaded.'),
+            'missing' => _('No FOS release is published for this selection.'),
+            'empty' => _('No downloads are available for this selection.'),
+            'resolved' => _('Release tag'),
+        ];
+        $html = '<div class="d-flex flex-wrap align-items-center gap-2 mb-3">'
+            . '<label for="fos-update-channel" class="form-label mb-0">' . _('FOS channel') . '</label>'
+            . '<select id="fos-update-channel" class="form-select w-auto">';
+        foreach ($options as $value => $label) {
+            $html .= '<option value="' . $value . '"' . ($default === $value ? ' selected' : '')
+                . '>' . \Initiator::e($label) . '</option>';
+        }
+        $html .= '</select><span id="fos-update-status" class="text-body-secondary" role="status"';
+        foreach ($messages as $state => $message) {
+            $html .= ' data-' . $state . '="' . \Initiator::e($message) . '"';
+        }
+        return $html . '></span></div>';
+    }
+
     /**
      * Process a kernel/initrd download request.
      *

@@ -16,7 +16,7 @@
  *   tabs (Site::save() is their one choke point, so REST PUT/PATCH
  *   /site/{id} is covered with them);
  * - REST PUT /site/join (the route has no PATCH), a bulk rename or description change:
- *   Route::_joiningUpdate() checks every resolved id once, so a refusal
+ *   RouteJoining::_joiningUpdate() checks every resolved id once, so a refusal
  *   writes nothing;
  * - the Site tab of the user and user group pages, through the shared
  *   FOGPagePost::siteTabPost();

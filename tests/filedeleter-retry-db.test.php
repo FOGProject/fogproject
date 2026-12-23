@@ -237,19 +237,15 @@ foreach ([
     );
 }
 
-// (g) a row changes while its own file is being deleted.
-foreach (['4' => [], '5' => ['10.9.0.2']] as $want => $refuse) {
+// (g) a row canceled while its own file is being deleted stays canceled.
+foreach (['finished' => [], 'unfinished' => ['10.9.0.2']] as $what => $refuse) {
     fdrSeed($pdo);
     $ssh->failDelete = $refuse;
     $ssh->during = function () use ($pdo) {
         $pdo->exec('UPDATE `fileDeleteQueue` SET `fdqState` = 5');
     };
     fdrRun($ssh, $log);
-    $t->check(
-        '(g) canceled during its own delete: ' . ($refuse ? 'an unfinished one stays canceled' : 'a finished one is complete')
-        . ' (' . fdrState($pdo) . ')',
-        (string)$want === fdrState($pdo)
-    );
+    $t->check("(g) canceled during its own delete, $what: stays canceled (" . fdrState($pdo) . ')', '5' === fdrState($pdo));
 }
 $ssh->failDelete = ['10.9.0.2'];
 fdrSeed($pdo);

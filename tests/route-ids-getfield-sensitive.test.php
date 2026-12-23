@@ -378,7 +378,7 @@ check(
  *    Proven by clearing the memo and asking again from scratch. A regression
  *    exhausts memory rather than failing, which is loud enough.
  */
-$mapProp = new \ReflectionProperty(\FOG\Router\Route::class, '_sensitiveMap');
+$mapProp = new \ReflectionProperty('FOG\Router\RouteFieldPolicy', '_sensitiveMap');
 $mapProp->setAccessible(true);
 $mapProp->setValue(null, null);
 $knownProp = new \ReflectionProperty(\FOG\Base\HookManager::class, 'knownEvents');

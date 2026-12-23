@@ -99,6 +99,9 @@ if ($sqlite) {
         . ' `iasChunks` bigint NOT NULL DEFAULT 0, `iasBytes` bigint NOT NULL DEFAULT 0,'
         . ' `iasLogical` bigint NOT NULL DEFAULT 0, `iasAt` bigint NOT NULL DEFAULT 0)'
     );
+    $pdo->exec(
+        'CREATE TABLE `imageDeploySources` (`idsArchiveID` int NOT NULL, `idsState` varchar(16) NOT NULL)'
+    );
 } else {
     if (!extension_loaded('pdo_mysql')) {
         fwrite(STDERR, "FAIL: FOG_TEST_DSN is set but the pdo_mysql driver is missing.\n");
@@ -147,12 +150,21 @@ if ($sqlite) {
     foreach ($alters[1] as $sql) {
         $pdo->exec($sql);
     }
+    $manifest = require $repo . '/packages/web/commons/schema-expected.php';
+    $pdo->exec(portableCreate($pdo, $manifest['tables']['imageDeploySources']['create']));
 }
 // The node rows, as far as nodeIDsWithPath() reads them: the id and the
 // ftppath. Portable SQL, on both drivers.
 $pdo->exec(
     'CREATE TABLE `nfsGroupMembers` (`ngmID` int NOT NULL, `ngmFTPPath` varchar(255) NOT NULL,'
     . ' `ngmIsEnabled` int NOT NULL DEFAULT 1, PRIMARY KEY (`ngmID`))'
+);
+
+// Recently Deleted, as far as binnedKeep() reads it (#3158): the type and the
+// saved copy. Portable SQL, on both drivers.
+$pdo->exec(
+    'CREATE TABLE `deletedObjects` (`doID` int NOT NULL, `doType` varchar(40) NOT NULL,'
+    . ' `doSnapshot` text NOT NULL, PRIMARY KEY (`doID`))'
 );
 
 // The image rows, as far as anyImageKeeps() reads them (#2857): the id and
@@ -245,6 +257,7 @@ eval(
     . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
     . "    protected static function _chunkIndexScript() { return self::\$script; }\n"
     . "    protected function _myNodes() { return self::\$nodes; }\n"
+    . "    private function _checkDeployments(array \$nodes) {}\n"
     // _verifyNode()'s chunk-index hook, as far as the sweep: with
     // IMAGECHUNKINDEX 1 every node has every index current, so each is due
     // a chunk-index sweep at the end of the pass.
@@ -1201,7 +1214,22 @@ putFiles($root . '/.chunks/fog-aivA/pending/img16.gen1', $gen16);
 aivRun($script, [$classFile, $root, 'archive-ingest', 'fog-aivA', 'aivA','.chunks/fog-aivA/pending/img16.gen1', '16', '1']);
 addRow($pdo, 16, 1, 5, 'archived', '', 1);
 $only12 = array_diff(chunkShas($gen12['d1p1.img']), chunkShas($gen4['d1p1.img']));
+// #3158 (D5): image 12 goes to Recently Deleted first. Its rows go with it
+// and are in its saved copy, so the sweep keeps its archive.
+$st = $pdo->prepare('SELECT * FROM `imageArchive` WHERE `iaImageID` = 12');
+$st->execute();
+$saved12 = $st->fetchAll(\PDO::FETCH_ASSOC);
 $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
+$pdo->prepare('INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`) VALUES (1, ?, ?)')
+    ->execute(['image', json_encode(['tables' => ['imageArchive' => $saved12]])]);
+aivCycle($svc);
+$t->check(
+    'an image in Recently Deleted keeps its archive through the sweep (#3158)',
+    count($saved12) > 0 && file_exists($root . '/.chunks/fog-aivA/archive/12')
+        && everyListedChunkStored($root)
+);
+// Purged: the entry goes, and the next sweep treats the rows as gone.
+$pdo->prepare('DELETE FROM `deletedObjects`')->execute();
 aivCycle($svc);
 $t->check(
     'after a cascade, the next sweep deletes the recipe folder with no row and the chunks only it needed',

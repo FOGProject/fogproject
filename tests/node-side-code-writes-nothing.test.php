@@ -77,6 +77,7 @@ const WIDENED = [
     'web/service/inventory.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/service/perftest.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/progress.php' => [2, false, 'FOS report endpoint, main server (web=)'],
+    'web/src/TaskHandling/FosProgress.php' => [2, false, 'FOS progress route (/fos/v1/task/progress), main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
     'web/src/TaskHandling/TaskQueue.php' => [15, false, 'FOS check-in and check-out, main server (web=)'],
@@ -94,6 +95,8 @@ const WIDENED = [
     'web/src/Util/DeployPolicy.php' => [1, false, 'warnIfUnverified(): the task log line of a FOS check-in, main server; the multicast daemon passes no task'],
     'web/src/Util/ImageIntegrity.php' => [2, false, 'request(): the web UI and the REST API, main server'],
     'web/src/Util/ImageGenerations.php' => [4, false, 'restore(): the web UI and the REST API, main server'],
+    'web/src/Util/StoragePaths.php' => [3, false, 'a schema step, noderegister.php and the node maintenance script, main server'],
+    'web/src/Util/StoredSecret.php' => [2, false, 'the sweep: the schema updater, plugin installs and the REST API, main server'],
     'web/src/Util/HardwareModelAssignment.php' => [1, false, 'the inventory reports of FOS and the agent API, main server'],
     // The fog-client agent API: its server address is the main server.
     'web/src/Agent/DirectoryFacts.php' => [1, false, 'the agent API, main server'],
@@ -119,6 +122,8 @@ const WIDENED = [
     // Registration runs only in service/auto.register.php and service/man.hostexists.php:
     // FOS endpoints, and FOS names the main server (web=). No boot.php path builds it.
     'web/src/Boot/Registration.php' => [15, false, 'FOS endpoints auto.register.php and man.hostexists.php, main server (web=); boot.php never builds it'],
+    // HostReplace runs only in service/replacehost.php, a FOS endpoint (#3049).
+    'web/src/Boot/HostReplace.php' => [4, false, 'FOS endpoint replacehost.php, main server (web=); boot.php never builds it'],
 ];
 
 $files = [];

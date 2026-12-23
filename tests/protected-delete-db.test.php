@@ -6,8 +6,8 @@
  * delete (FOGPage::delete()), the UI mass delete (FOGPage::deletemulti()),
  * both with "and file", and REST DELETE /{class}/{id} (Route::delete()). A
  * mass delete with one protected item is refused whole. A refusal deletes
- * nothing and queues no file. The model and Route::deletemass() are internal
- * paths (a rollback, a cascade, a service), and are not refused.
+ * nothing and queues no file. The model and Route::deletemass() are refused
+ * too (#3158).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * It makes its own scratch database, fog_editfield_protdel_<pid>.
@@ -131,28 +131,14 @@ foreach ($left as $class => $sql) {
 }
 
 // A protected flag that cannot be read refuses.
-$real = FogTestHarness::getStatic('FOGBase', 'DB');
-$failing = new class extends \FOG\Db\PDODB {
-    public function query($sql, $data = [], $paramvals = [])
-    {
-        if (preg_match('/^SELECT.*`imageProtect`.*FROM/s', (string)$sql)) {
-            $sql = 'SELECT `nosuch` FROM `images`';
-        }
-        return parent::query($sql, $data, $paramvals);
-    }
-};
 $seed();
-FogTestHarness::setStatic('FOGBase', 'DB', $failing);
-$got = 0;
-try {
-    Route::assertNoneProtected('image', ['id' => [1]]);
-} catch (\Exception $e) {
-    $got = (int)$e->getCode();
-}
-FogTestHarness::setStatic('FOGBase', 'DB', $real);
-$t->check("a flag that cannot be read refuses, got $got", 409 === $got);
+$pdo->exec('ALTER TABLE `images` CHANGE `imageProtect` `gone` MEDIUMINT NOT NULL DEFAULT 0');
+list($got) = $delete('rest', 'Image', [1]);
+$pdo->exec('ALTER TABLE `images` CHANGE `gone` `imageProtect` MEDIUMINT NOT NULL DEFAULT 0');
+$t->check("a flag that cannot be read refuses, got $got", 406 === $got && '1,2,3' === $list($left['Image']));
 
 // A delete that fails queues no file: the item still needs it.
+$real = FogTestHarness::getStatic('FOGBase', 'DB');
 $stuck = new class extends \FOG\Db\PDODB {
     public function query($sql, $data = [], $paramvals = [])
     {
@@ -212,14 +198,14 @@ foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaI
             "$class, $how: a failed read deletes nothing, got $status, left {$list($left[$class])}",
             200 !== $status && '1,2,3' === $list($left[$class]) && '' === $list($rows)
         );
-        // A queue that cannot be written: the item is gone, and the answer says so.
+        // A queue that cannot be written: the delete rolls back (#3158).
         $seed();
         $pdo->exec('RENAME TABLE `fileDeleteQueue` TO `fdqAway`');
         list($status, $text) = $delete($how, $class, $ids);
         $pdo->exec('RENAME TABLE `fdqAway` TO `fileDeleteQueue`');
         $t->check(
-            "$class, $how: a queue that fails is reported, got $status $text",
-            500 === $status && false !== strpos($text, 'The item is deleted, but FOG could not queue') && $gone === $list($left[$class])
+            "$class, $how: a queue that fails refuses the delete, got $status $text",
+            200 !== $status && '1,2,3' === $list($left[$class])
         );
     }
     // An item that isValid() refuses is deleted, so its file goes too.
@@ -237,13 +223,13 @@ foreach (['Image' => ['images', 'imagePath', 'imageID', 'imageGroupAssoc', 'igaI
     $t->check("$class: one path on two groups queues both, got {$list($rows)}", 'p1@1,p1@2' === $list($rows));
 }
 
-// Internal paths, with no user.
+// Internal paths, with no user. Every delete runs the check (#3158).
 FogTestHarness::setStatic('FOGBase', 'FOGUser', new User(0));
 foreach ($left as $class => $sql) {
     foreach (['model', 'deletemass'] as $path) {
         $seed();
         list($status, $text) = $delete($path, $class, [2]);
-        $t->check("$class, $path: an internal delete of a protected item works, got $status $text", 200 === $status && '1,3' === $list($sql));
+        $t->check("$class, $path: an internal delete of a protected item is refused, got $status $text", 409 === $status && '1,2,3' === $list($sql));
     }
 }
 

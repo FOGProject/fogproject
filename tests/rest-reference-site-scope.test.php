@@ -75,7 +75,7 @@ function asUser(array $perms, $method, array $args)
     FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
     SiteScope::forgetCaches();
     try {
-        return FogTestHarness::callStatic('Route', $method, $args);
+        return FogTestHarness::callStatic('RouteEntityWrite', $method, $args);
     } catch (\Exception $e) {
         return $e;
     }
@@ -128,7 +128,7 @@ $t->check(
 );
 
 // The create path, through the real field loop.
-$classVars = FogTestHarness::callStatic('Route', '_classVars', ['GroupAssociation']);
+$classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['GroupAssociation']);
 $t->check(
     'POST groupassociation with another site\'s hostID is refused',
     refRefused(asUser($scoped, '_applyCreateFields', [
@@ -183,7 +183,7 @@ $t->check(
 
 // A scheduled task: flipping isGroupTask turns the stored hostID into a
 // host reference without sending hostID. Stored: group task on id 9.
-$stClassVars = FogTestHarness::callStatic('Route', '_classVars', ['ScheduledTask']);
+$stClassVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['ScheduledTask']);
 $stored = (new ScheduledTask())->set('id', 6)->set('isGroupTask', 1)->set('hostID', 9);
 $t->check(
     'flipping isGroupTask onto another site\'s host is refused',

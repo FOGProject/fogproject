@@ -16,6 +16,7 @@ namespace FOG\Net;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
 use FOG\Items\Image;
+use FOG\Items\ImageRestore;
 use FOG\Items\StorageNode;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Service\ArchiveWrites;
@@ -184,6 +185,8 @@ class NodeReportEndpoint extends FOGBase
                 return self::_stats($op, $nodes, $writes);
             case 'restoreMove':
                 return self::_restoreMove($op, $nodes, $writes);
+            case 'deployPrepared':
+                return self::_deployPrepared($op, $nodes, $writes);
             case 'restoreFail':
                 return self::_restoreFail($op, $nodes, $writes);
             case 'finishPlace':
@@ -463,6 +466,30 @@ class NodeReportEndpoint extends FOGBase
     }
 
     /**
+     * Apply a result under the same signed node membership as Restore.
+     *
+     * @param array         $op     The operation.
+     * @param int[]         $nodes  The authenticated acting set.
+     * @param ArchiveWrites $writes The writer.
+     *
+     * @return array
+     */
+    private static function _deployPrepared(array $op, array $nodes, ArchiveWrites $writes)
+    {
+        $sourceID = NodeReportOps::int($op['id'] ?? null, 1);
+        $nodeID = NodeReportOps::int($op['nodeID'] ?? null, 1);
+        $state = $op['state'] ?? null;
+        if (null === $sourceID || null === $nodeID || !self::_owns($nodeID, $nodes)
+            || !in_array($state, ['ready', 'failed'], true)
+        ) {
+            return NodeReportOps::no('refused');
+        }
+        return $writes->deploymentPrepared($sourceID, $nodeID, $state)
+            ? NodeReportOps::yes(true)
+            : NodeReportOps::no('refused');
+    }
+
+    /**
      * Operation restoreFail.
      *
      * @param array         $op     The operation.
@@ -532,7 +559,7 @@ class NodeReportEndpoint extends FOGBase
         $files = self::_files($op['files'] ?? null);
         $row = null === $id ? null : self::_restoreRow($id);
         if (null === $row || !self::_owns($row['iaNodeID'], $nodes) || null === $files
-            || count($files) < 1 || !in_array($checked, ['manifest', 'ingest'], true)
+            || count($files) < 1 || !in_array($checked, ImageRestore::CHECKED, true)
         ) {
             return NodeReportOps::no('refused');
         }

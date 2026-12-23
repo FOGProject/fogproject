@@ -2291,6 +2291,10 @@ class GroupManagement extends FOGPage
             return;
         }
         // Loop and print the inventory data broken out by host names.
+        [$otherLabel1, $otherLabel2] = array_map(
+            [\Initiator::class, 'e'],
+            self::otherTagLabels()
+        );
         foreach ($inventories as $i => &$inventory) {
             if (!isset($hostnames[$i])) {
                 continue;
@@ -2359,7 +2363,7 @@ class GroupManagement extends FOGPage
                 self::makeLabel(
                     $labelClass,
                     'other1-' . $i,
-                    _('Other Tag #1')
+                    $otherLabel1
                 ) => self::makeInput(
                     'form-control',
                     'other1-' . $i,
@@ -2377,7 +2381,7 @@ class GroupManagement extends FOGPage
                 self::makeLabel(
                     $labelClass,
                     'other2-' . $i,
-                    _('Other Tag #2')
+                    $otherLabel2
                 ) => self::makeInput(
                     'form-control',
                     'other2-' . $i,

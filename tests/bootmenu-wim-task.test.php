@@ -1,0 +1,407 @@
+<?php
+/**
+ * A WIM task boots WinPE, or says why it cannot (#3029 phase 2, U2).
+ *
+ * THE RISK. The WinPE script that a WIM task boots wipes a disk. So the boot
+ * must refuse early, with the reason on screen, when anything the script
+ * needs later is missing, and it must never fall back to a FOS boot. The
+ * checks render the real IpxeBootMenu (and UbootBootMenu) in the boot-menu
+ * harness (tests/lib/bootmenu-render.php, one process for each scenario):
+ *
+ *  - a WIM deploy and a WIM capture render wimboot, the three media lines
+ *    and the three injected files, each as `initrd -n <name> <url> <name>`
+ *    (the trailing name is the BIOS CPIO name)
+ *    (the U0 finding: on UEFI the trailing name does not rename a file, and
+ *    WinPE then stops with 0xc000000f), and no FOS kernel line;
+ *  - the boot records the node and arms the task once, like a FOS boot;
+ *  - who asks: ARM, 32-bit UEFI and the U-Boot menu refuse; a WIM task with
+ *    no flagged media, or only incomplete flagged media, refuses; another
+ *    host, a pending host, a hostless task, a firmware-first task, a debug
+ *    task, a disabled image and an unknown engine refuse; a multicast WIM
+ *    task refuses;
+ *  - the transport guard, one refusal for each precondition: an http web
+ *    address with no pin, a node without "Serve images over HTTPS", a capture
+ *    node without "Accept captures over HTTPS", an FTP path that is not the
+ *    root path, a deploy with no verified copy on the node;
+ *  - Require Verified (#3323): an open verification request on the selected
+ *    node, or on a node of the group when the group pick refuses, shows the
+ *    wait screen; no open request, or a Partclone deploy, keeps the refusal;
+ *  - two at once: two failing preconditions give the first; two flagged
+ *    media give the lowest complete one;
+ *  - fails open: a verified-copy read that fails refuses, and a node save
+ *    that fails refuses; neither arms the task;
+ *  - edge input: an FTP path with a trailing slash is the root path; a
+ *    Partclone task with flagged media present still boots FOS.
+ *
+ * Usage: php tests/bootmenu-wim-task.test.php
+ * Exit status 0 = pass, 1 = fail.
+ *
+ * PHP version 7.4+
+ *
+ * @category Tests
+ * @package  FOGProject
+ * @author   Tom Elliott <tommygunsster@gmail.com>
+ * @license  http://opensource.org/licenses/gpl-3.0 GPLv3
+ * @link     https://fogproject.org
+ */
+
+$root = dirname(__DIR__);
+$renderer = __DIR__ . '/lib/bootmenu-render.php';
+$ipxe = $root . '/packages/web/src/Boot/IpxeBootMenu.php';
+$uboot = $root . '/packages/web/src/Boot/UbootBootMenu.php';
+
+$fails = [];
+$checks = 0;
+$check = function (string $what, bool $ok) use (&$fails, &$checks) {
+    $checks++;
+    if (!$ok) {
+        $fails[] = $what;
+    }
+};
+
+/**
+ * Renders one scenario in a child process and returns its output.
+ *
+ * @param array  $scenario  the scenario
+ * @param string $classFile the menu class under test
+ *
+ * @return string
+ */
+$render = function (array $scenario, string $classFile) use ($renderer) {
+    $proc = proc_open(
+        [PHP_BINARY, $renderer, json_encode($scenario), $classFile],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes
+    );
+    $out = '';
+    if (is_resource($proc)) {
+        $out = (string)stream_get_contents($pipes[1])
+            . (string)stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($proc);
+    }
+    return $out;
+};
+
+// A TEST-NET address: never an address of the machine that runs the test,
+// so FosTlsPin::kernelWeb() reads the node's stored pin for it, as it does
+// for a storage node that renders the menu for the main server (#2906).
+$web = '192.0.2.7';
+$pin = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
+$node = [
+    'tlsPin' => $pin,
+    'serveHttps' => 1,
+    'acceptUpload' => 1,
+    'ftppath' => '/images',
+    'webroot' => 'fog',
+];
+$deploy = [
+    'request' => ['arch' => 'x86_64', 'platform' => 'efi'],
+    // A WIM task boots only from a pinned https origin (#3280).
+    'httpproto' => 'https',
+    'settings' => ['FOG_WEB_HOST' => $web],
+    'storageNodeIp' => $web,
+    'storageNodeFields' => $node,
+    'verifiedNodes' => [1],
+    'winpeMedia' => [5 => ['pe-wim', true, true], 6 => ['pe-plain', true]],
+    'printTaskNode' => true,
+    'printTaskWrites' => true,
+    'host' => [
+        'id' => 1,
+        'name' => 'testhost',
+        'task' => [
+            'id' => 1,
+            'hostID' => 1,
+            'typeID' => 1,
+            'tasktype' => [
+                'id' => 1,
+                'imaging' => true,
+                'initneeded' => true,
+                'kernelArgs' => 'type=down',
+            ],
+            'image' => [
+                'id' => 1,
+                'path' => 'wimimage',
+                'engine' => 'wim',
+                'isEnabled' => 1,
+            ],
+        ],
+    ],
+];
+$capture = $deploy;
+unset($capture['verifiedNodes']);
+$capture['host']['task']['typeID'] = 2;
+$capture['host']['task']['tasktype'] = [
+    'id' => 2,
+    'imaging' => true,
+    'initneeded' => true,
+    'capture' => true,
+    'kernelArgs' => 'type=up',
+];
+
+// Every line comes from the pinned https boot origin: the injected files
+// carry the pin and the script (T2).
+$svc = "https://$web/fog/service";
+$tls = $svc;
+$block = function (int $media) use ($svc, $tls) {
+    $fail = ' || goto winpetaskfailed';
+    return "kernel $svc/ipxe/wimboot$fail\n"
+        . "initrd $svc/ipxe/winpe/$media/bcd BCD$fail\n"
+        . "initrd $svc/ipxe/winpe/$media/boot.sdi boot.sdi$fail\n"
+        . "initrd $svc/ipxe/winpe/$media/boot.wim boot.wim$fail\n"
+        . "initrd -n fogwinpe.ps1 $tls/winpe/fogwinpe.ps1 fogwinpe.ps1$fail\n"
+        . "initrd -n winpeshl.ini $tls/winpe/winpeshl.ini winpeshl.ini$fail\n"
+        . "initrd -n fog.ini $tls/winpe/config.php fog.ini$fail\n"
+        . "boot$fail\n"
+        . ":winpetaskfailed\n"
+        . "echo Could not boot the WinPE task media.\n"
+        . "sleep 15\n"
+        . "exit\n";
+};
+$noFos = ['kernel bzImage', 'type=down', 'type=up', 'storage=', 'img=wimimage'];
+// A refusal shows the default menu, whose Client System Information entry
+// has its own `kernel bzImage ... mode=sysinfo` line, so a refusal is checked
+// for the task's FOS arguments instead.
+$taskFos = ['type=down', 'type=up', 'storage=', 'img=wimimage'];
+$refused = function (string $out, string $reason) use ($taskFos) {
+    if (false === strpos($out, $reason)
+        || false !== strpos($out, '/ipxe/wimboot')
+        || false === strpos($out, "#harness-task-saves 0\n")
+        || false === strpos($out, "#harness-arms 0\n")
+    ) {
+        return false;
+    }
+    foreach ($taskFos as $line) {
+        if (false !== strpos($out, $line)) {
+            return false;
+        }
+    }
+    return true;
+};
+
+// ----- the boot ------------------------------------------------------------
+
+$out = $render($deploy, $ipxe);
+$check('deploy: the exact WinPE task lines, injected files with initrd -n', false !== strpos($out, $block(5)));
+foreach ($noFos as $line) {
+    $check("deploy: no FOS line ($line)", false === strpos($out, $line));
+}
+$check('deploy: no injected file uses the trailing-name form', !preg_match('#^initrd http\S+/winpe/\S+ (fog\.ini|winpeshl\.ini|fogwinpe\.ps1)#m', $out));
+$check('deploy: no injected file is fetched over plain http', !preg_match('#^initrd -n \S+ http://#m', $out));
+$check('deploy: the task records its node once and is armed once', false !== strpos($out, "#harness-task-node 1\n#harness-task-group 1\n") && false !== strpos($out, "#harness-task-saves 1\n") && false !== strpos($out, "#harness-arms 1\n"));
+
+$out = $render($capture, $ipxe);
+$check('capture: the exact WinPE task lines', false !== strpos($out, $block(5)));
+$check('capture: no FOS line', false === strpos($out, 'kernel bzImage') && false === strpos($out, 'type=up'));
+$check('capture: armed once', false !== strpos($out, "#harness-arms 1\n"));
+
+$bios = $deploy;
+$bios['request']['platform'] = 'bios';
+$check('BIOS x86_64 boots WinPE too', false !== strpos($render($bios, $ipxe), $block(5)));
+
+// Two flagged media: the lowest id that is complete.
+$two = $deploy;
+$two['winpeMedia'] = [3 => ['pe-partial', false, true], 8 => ['pe-b', true, true], 9 => ['pe-c', true, true]];
+$check('two at once: two flagged media boot the lowest complete one', false !== strpos($render($two, $ipxe), $block(8)));
+
+$trailing = $capture;
+$trailing['storageNodeFields']['ftppath'] = '/images/';
+$check('edge: an FTP path with a trailing slash is the root path', false !== strpos($render($trailing, $ipxe), $block(5)));
+
+// ----- who asks ------------------------------------------------------------
+
+$x86 = 'WIM imaging needs an x86_64 client';
+$arm = $deploy;
+$arm['request'] = ['arch' => 'arm64', 'platform' => 'efi'];
+$check('ARM refuses before any node or arm', $refused($render($arm, $ipxe), $x86));
+$efi32 = $deploy;
+$efi32['request'] = ['arch' => 'x86_64', 'platform' => 'efi', 'buildarch' => 'i386'];
+$check('32-bit UEFI refuses', $refused($render($efi32, $ipxe), $x86));
+
+$out = $render($deploy, $uboot);
+$check('the U-Boot menu refuses a WIM task and boots no FOS', false !== strpos($out, $x86) && false !== strpos($out, 'localboot 0') && false === strpos($out, 'type=down') && false !== strpos($out, "#harness-arms 0\n"));
+$out = $render($deploy + ['renderOnly' => true], $uboot);
+$check('a U-Boot TFTP render of a WIM task refuses, saves nothing and arms nothing', false !== strpos($out, $x86) && false === strpos($out, 'type=down') && false !== strpos($out, "#harness-task-saves 0\n") && false !== strpos($out, "#harness-arms 0\n"));
+
+$noFlag = $deploy;
+$noFlag['winpeMedia'] = [5 => ['pe-plain', true]];
+$check('no flagged media refuses', $refused($render($noFlag, $ipxe), 'No complete WinPE media is set to "Use for WIM imaging".'));
+$partial = $deploy;
+$partial['winpeMedia'] = [5 => ['pe-partial', false, true]];
+$check('flagged but incomplete media refuses', $refused($render($partial, $ipxe), 'No complete WinPE media is set to "Use for WIM imaging".'));
+
+$host = 'A WIM task needs a registered host.';
+$other = $deploy;
+$other['host']['task']['hostID'] = 2;
+$check('a task of another host refuses', $refused($render($other, $ipxe), $host));
+$pending = $deploy;
+$pending['host']['pending'] = true;
+$check('a pending host refuses', $refused($render($pending, $ipxe), $host));
+$token = $deploy;
+$token['host']['task']['tokenHash'] = str_repeat('a', 64);
+$check('a boot PIN (token) task refuses', $refused($render($token, $ipxe), $host));
+$ff = $deploy;
+$ff['host']['task']['firmwareFirst'] = 1;
+$check('a firmware-first task refuses', $refused($render($ff, $ipxe), 'WIM tasks do not support firmware-first deploys.'));
+// The creation rule refuses it (#3029 U5); a task stored another way is
+// refused at boot with the same text.
+$ds = $deploy;
+$ds['host']['task']['diskselect'] = 1;
+$check('a target-disk menu task refuses', $refused($render($ds, $ipxe), 'WIM tasks do not support choosing the target disk at the client; set the Host Primary Disk to a serial or WWN.'));
+$debug = $deploy;
+$debug['host']['task']['typeID'] = 15;
+$debug['host']['task']['tasktype']['id'] = 15;
+$debug['host']['task']['tasktype']['debug'] = true;
+$check('a debug deploy refuses', $refused($render($debug, $ipxe), 'WIM images support only deploy and capture tasks.'));
+$disabled = $deploy;
+$disabled['host']['task']['image']['isEnabled'] = 0;
+$check('a disabled image refuses', $refused($render($disabled, $ipxe), 'Image is not enabled'));
+$unknown = $deploy;
+$unknown['host']['task']['image']['engine'] = 'other';
+$check('an unknown engine refuses and never boots FOS', $refused($render($unknown, $ipxe), 'Unknown imaging engine.'));
+$mcast = $deploy;
+$mcast['host']['task']['typeID'] = 8;
+$mcast['host']['task']['tasktype'] = ['id' => 8, 'imaging' => true, 'initneeded' => true, 'multicast' => true, 'kernelArgs' => 'type=down'];
+$check('a multicast WIM task refuses', $refused($render($mcast, $ipxe), 'WIM images do not support multicast.'));
+$ignored = $deploy;
+$ignored['host']['imageignored'] = true;
+$out = $render($ignored, $ipxe);
+$check('an image-ignored MAC boots neither WinPE nor FOS', false !== strpos($out, 'set to be ignored') && false === strpos($out, 'wimboot') && false === strpos($out, 'type=down') && false !== strpos($out, "#harness-arms 0\n"));
+
+// ----- the transport guard -------------------------------------------------
+
+$httpsBoot = 'WIM imaging needs an https boot address with a TLS pin for the FOG server.';
+$noPin = $deploy;
+unset($noPin['storageNodeFields']['tlsPin']);
+$check('an https boot with no pin refuses', $refused($render($noPin, $ipxe), $httpsBoot));
+$httpBoot = $deploy;
+$httpBoot['httpproto'] = 'http';
+$check('an http boot with a pin refuses', $refused($render($httpBoot, $ipxe), $httpsBoot));
+$noServe = $deploy;
+$noServe['storageNodeFields']['serveHttps'] = 0;
+$check('deploy: a node without Serve images over HTTPS refuses', $refused($render($noServe, $ipxe), 'WIM imaging needs "Serve images over HTTPS" on the storage node DefaultMember.'));
+$noServeCap = $capture;
+$noServeCap['storageNodeFields']['serveHttps'] = 0;
+$check('capture: a node without Serve images over HTTPS refuses', $refused($render($noServeCap, $ipxe), 'WIM imaging needs "Serve images over HTTPS" on the storage node DefaultMember.'));
+$noAccept = $capture;
+$noAccept['storageNodeFields']['acceptUpload'] = 0;
+$check('capture: a node without Accept captures over HTTPS refuses', $refused($render($noAccept, $ipxe), 'WIM capture needs "Accept captures over HTTPS" on the storage node DefaultMember.'));
+$ftp = $capture;
+$ftp['storageNodeFields']['ftppath'] = '/images/dev';
+$check('capture: an FTP path that is not the root path refuses', $refused($render($ftp, $ipxe), 'WIM capture needs the FTP path of the storage node DefaultMember to be its image path.'));
+$unverified = $deploy;
+unset($unverified['verifiedNodes']);
+$check('deploy: no verified copy of the current generation refuses', $refused($render($unverified, $ipxe), 'WIM deploy needs a verified copy of the image on the storage node DefaultMember.'));
+$waiting = $unverified;
+$waiting['host']['task']['image']['generation'] = 1;
+$waiting['host']['task']['storagenodeID'] = 2;
+$waiting['host']['task']['storagegroupID'] = 2;
+$waiting['openVerifyNodes'] = [1];
+$out = $render($waiting, $ipxe);
+$check('an open verification request renders a manual retry on the live boot endpoint',
+    false !== strpos($out, 'menu Waiting for WIM image verification')
+        && false !== strpos($out, 'choose --default wimverifyretry --timeout 15000 wimverifychoice || goto wimverifyexit')
+        && false !== strpos($out, 'param mac0 ${net0/mac}')
+        && false !== strpos($out, 'param platform ${platform}')
+        && false !== strpos($out, "chain -ar https://$web/fog/service/ipxe/boot.php##params || goto wimverifyerror")
+        && false === strpos($out, ':MENU')
+        && false === strpos($out, 'wimboot')
+        && false === strpos($out, 'type=down'));
+$check('waiting preserves the task assignment and does not save or arm',
+    false !== strpos($out, "#harness-task-node 2\n")
+        && false !== strpos($out, "#harness-task-group 2\n")
+        && false !== strpos($out, "#harness-task-saves 0\n")
+        && false !== strpos($out, "#harness-arms 0\n"));
+$verifiedAfterWait = $waiting;
+$verifiedAfterWait['settings']['IMAGEVERIFYDEPLOYPOLICY'] = 'off';
+$verifiedAfterWait['verifiedNodes'] = [1];
+$out = $render($verifiedAfterWait, $ipxe);
+$check('a fresh boot of the same task after verification boots native WinPE',
+    false !== strpos($out, '/ipxe/wimboot')
+        && false !== strpos($out, "#harness-task-node 1\n")
+        && false !== strpos($out, "#harness-task-saves 1\n")
+        && false !== strpos($out, "#harness-arms 1\n")
+        && false === strpos($out, 'wimverifyretry'));
+$otherNode = $waiting;
+$otherNode['openVerifyNodes'] = [2];
+$check('a verification request for another node still refuses',
+    $refused($render($otherNode, $ipxe), 'WIM deploy needs a verified copy'));
+$waitingDisabled = $waiting;
+$waitingDisabled['settings']['IMAGEVERIFYGLOBALENABLED'] = '0';
+$check('a request with verification disabled still refuses',
+    $refused($render($waitingDisabled, $ipxe), 'WIM deploy needs a verified copy'));
+$waitingNoHttps = $waiting;
+$waitingNoHttps['storageNodeFields']['serveHttps'] = 0;
+$check('a request with bad transport configuration still refuses',
+    $refused($render($waitingNoHttps, $ipxe), 'WIM imaging needs "Serve images over HTTPS"'));
+// Require Verified refuses before the WIM guard runs (#3323). A refusal
+// that is only an open verification request for the current generation
+// shows the same wait; any other refusal keeps its text.
+$waitScreen = function (string $out): bool {
+    return false !== strpos($out, 'menu Waiting for WIM image verification')
+        && false !== strpos($out, 'choose --default wimverifyretry --timeout 15000 wimverifychoice || goto wimverifyexit')
+        && false === strpos($out, 'policy Require Verified')
+        && false === strpos($out, 'wimboot')
+        && false !== strpos($out, "#harness-task-saves 0\n")
+        && false !== strpos($out, "#harness-arms 0\n");
+};
+$required = $waiting;
+$required['verifiedNodes'] = [];
+$check('Require Verified: an open request on the selected node shows the wait screen',
+    $waitScreen($render($required, $ipxe)));
+$requiredNoRequest = $required;
+$requiredNoRequest['openVerifyNodes'] = [];
+$check('Require Verified: no verified copy and no open request keeps the refusal',
+    $refused($render($requiredNoRequest, $ipxe), 'is not verified (Not Verified); the deploy is refused (policy Require Verified)'));
+$requiredOtherNode = $required;
+$requiredOtherNode['openVerifyNodes'] = [2];
+$check('Require Verified: an open request on another node keeps the hand-off refusal',
+    $refused($render($requiredOtherNode, $ipxe), 'the deploy is refused (policy Require Verified)'));
+$groupMessage = 'Image wimimage has no verified copy on any node in storage group G (policy Require Verified)';
+$requiredGroup = $required;
+$requiredGroup['groupRefusal'] = $groupMessage;
+$requiredGroup['groupDeployNodes'] = [1, 3];
+$requiredGroup['openVerifyNodes'] = [3];
+$check('Require Verified: an open request on a node of the group shows the wait screen',
+    $waitScreen($render($requiredGroup, $ipxe)));
+$requiredGroupNoRequest = $requiredGroup;
+$requiredGroupNoRequest['openVerifyNodes'] = [];
+$check('Require Verified: no node of the group with an open request keeps the group refusal',
+    $refused($render($requiredGroupNoRequest, $ipxe), $groupMessage));
+$requiredGroupOutside = $requiredGroup;
+$requiredGroupOutside['openVerifyNodes'] = [4];
+$check('Require Verified: an open request on a node outside the group keeps the group refusal',
+    $refused($render($requiredGroupOutside, $ipxe), $groupMessage));
+$requiredPartclone = $required;
+$requiredPartclone['host']['task']['image']['engine'] = 'partclone';
+$out = $render($requiredPartclone, $ipxe);
+$check('Require Verified: a Partclone deploy with an open request keeps the refusal',
+    false !== strpos($out, 'the deploy is refused (policy Require Verified)')
+        && false === strpos($out, 'wimverifyretry'));
+$both = $noServe;
+unset($both['storageNodeFields']['tlsPin']);
+$check('two at once: no pin and no HTTPS node give the first, the boot address', $refused($render($both, $ipxe), $httpsBoot));
+
+// ----- fails open ----------------------------------------------------------
+
+$readFails = $deploy;
+unset($readFails['verifiedNodes']);
+$readFails['verifyReadThrows'] = true;
+$check('a verified-copy read that fails refuses', $refused($render($readFails, $ipxe), 'WIM imaging could not read the storage node settings.'));
+$out = $render($deploy + ['taskSaveFails' => true], $ipxe);
+$check('a node save that fails refuses and arms nothing', false !== strpos($out, 'Could not bind the WinPE task to its storage node.') && false === strpos($out, 'wimboot') && false !== strpos($out, "#harness-arms 0\n"));
+
+// ----- a Partclone task is unchanged ---------------------------------------
+
+$partclone = $deploy;
+$partclone['host']['task']['image']['engine'] = 'partclone';
+$out = $render($partclone, $ipxe);
+$check('a Partclone task with flagged media present boots FOS', false !== strpos($out, 'type=down') && false === strpos($out, 'wimboot'));
+
+if ($fails) {
+    echo "FAIL (" . count($fails) . " of $checks):\n  - " . implode("\n  - ", $fails) . "\n";
+    exit(1);
+}
+echo "ok  bootmenu-wim-task: $checks checks passed\n";
+exit(0);

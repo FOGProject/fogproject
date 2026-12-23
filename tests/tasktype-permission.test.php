@@ -25,6 +25,7 @@ use FOG\Auth\Authorization;
 use FOG\Items\TaskType;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('tasktype-permission');
 FogTestHarness::fakeDb();
@@ -99,6 +100,10 @@ $mustCheck = [
 foreach ($mustCheck as $file => $methods) {
     $src = (string)file_get_contents($webroot . '/' . $file);
     foreach ($methods as $method) {
+        if ('src/Router/Route.php' === $file) {
+            // ADR 0066: the body may live in a Route<Concern> class.
+            $src = (string)file_get_contents(fogRouteFileOf($method));
+        }
         // The method body: from its signature to the next method signature.
         $re = '/function\s+' . preg_quote($method, '/') . '\s*\((.*?)'
             . '(?=\n\s*(?:public|protected|private)\s+(?:static\s+)?function\s)/s';
@@ -149,6 +154,10 @@ foreach ($it as $f) {
         continue;
     }
     $rel = substr($f->getPathname(), strlen($webroot) + 1);
+    // ADR 0066: a Route<Concern> class is the router, split by concern.
+    if (preg_match('#^src/Router/Route\w+\.php$#', $rel)) {
+        $rel = 'src/Router/Route.php';
+    }
     $check(
         in_array($rel, $known, true),
         "$rel calls createImagePackage() and is not a known, checked caller"

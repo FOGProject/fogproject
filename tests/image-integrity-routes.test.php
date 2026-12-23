@@ -35,6 +35,7 @@ use FOG\Auth\Authorization;
 use FOG\Util\ImageIntegrity;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('image-integrity-routes');
 $db = FogTestHarness::fakeDb();
@@ -352,7 +353,7 @@ eval(
     . '  public static $sent = [];'
     . '  public static function sendResponse($code, $body) { self::$sent[] = [$code, $body]; throw new \RuntimeException("sent"); }'
     . '  public static function printer($data, $code) { self::$sent[] = [$code, $data]; }'
-    . FogTestHarness::liftMethod($web . '/src/Router/Route.php', 'imageVerify')
+    . FogTestHarness::liftMethod(fogRouteFileOf('imageVerify'), 'imageVerify')
     . '}'
 );
 \FOG\IntegrityStub\RouteStub::imageVerify(5);

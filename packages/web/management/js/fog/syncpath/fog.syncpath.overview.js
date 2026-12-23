@@ -178,4 +178,125 @@
     fitNodes();
     // setInterval, not a setTimeout chain: doPageLoad() clears intervals.
     setInterval(loadSyncOverview, PANE_POLL_MS);
+
+    var operations = $('#syncpath-operations-pane');
+    if (!operations.length) {
+        return;
+    }
+
+    var snapshot = null,
+        pending = false,
+        i18n = operations.data('i18n'),
+        feedback = operations.find('[role="status"]'),
+        body = operations.find('tbody'),
+        search = $('#syncpath-operations-search'),
+        operationType = $('#syncpath-operations-type'),
+        statusFilter = $('#syncpath-operations-status');
+
+    function renderOperations() {
+        if (!snapshot) {
+            return;
+        }
+        var term = search.val().trim().toLocaleLowerCase(),
+            operation = operationType.val(),
+            status = statusFilter.val(),
+            fragment = document.createDocumentFragment();
+        snapshot.rows.forEach(function(row) {
+            var metadata = i18n.operations[row.operation],
+                matches = [row.source, row.destination, row.group, row.image].some(function(value) {
+                    return String(value || '').toLocaleLowerCase().indexOf(term) !== -1;
+                });
+            if (!metadata || !matches || (operation && row.operation !== operation)
+                || (status && row.operation + ':' + row.status !== status)) {
+                return;
+            }
+            var tr = document.createElement('tr'),
+                source = [row.source].filter(Boolean),
+                destination = [row.destination].filter(Boolean),
+                // Raw stored text, set through textContent below, never as HTML.
+                details = [row.sourceError, row.message].filter(Boolean).join(' ');
+            if (row.group && row.group !== row.destination) {
+                destination.push(row.group);
+            }
+            if (row.enabled === false) {
+                (source.length ? source : destination).push(i18n.disabled);
+            }
+            if (row.unreachableSince) {
+                source.push(i18n.unreachable.replace('%s', function() {
+                    return row.unreachableSince;
+                }));
+            }
+            var values = [
+                metadata.label, source.join(' · '), destination.join(' · '), row.image,
+                row.sourceGeneration, row.targetGeneration, metadata.states[row.status],
+                row.requested, row.automatic, row.lastAttempt, row.lastSuccess, details
+            ];
+            values.forEach(function(value) {
+                if (typeof value === 'boolean') {
+                    value = value ? i18n.yes : i18n.no;
+                }
+                tr.insertCell().textContent = value == null || value === '' ? '—' : value;
+            });
+            fragment.appendChild(tr);
+        });
+        var message = !snapshot.rows.length ? i18n.empty
+            : (fragment.childNodes.length ? '' : i18n.noMatches);
+        feedback.text([message, snapshot.truncated ? i18n.truncated : ''].filter(Boolean).join(' '));
+        body.empty().append(fragment);
+    }
+
+    function updateStatusOptions() {
+        var selected = operationType.val(),
+            previous = statusFilter.val();
+        statusFilter.find('option').slice(1).remove();
+        Object.keys(i18n.operations).forEach(function(operation) {
+            if (selected && operation !== selected) {
+                return;
+            }
+            var metadata = i18n.operations[operation];
+            Object.keys(metadata.states).forEach(function(status) {
+                var label = metadata.states[status];
+                statusFilter.append(new Option(selected ? label : metadata.label + ' · ' + label,
+                    operation + ':' + status));
+            });
+        });
+        statusFilter.val(previous);
+        if (statusFilter.val() === null) {
+            statusFilter.val('');
+        }
+    }
+
+    function loadOperations() {
+        if (pending || !document.contains(operations[0]) || !operations.hasClass('active')) {
+            return;
+        }
+        pending = true;
+        if (!snapshot) {
+            feedback.text(i18n.loading);
+        }
+        $.ajax({
+            url: '../management/index.php?node=syncpath&sub=getOverviewBackgroundOperations',
+            dataType: 'json',
+            timeout: 15000
+        }).done(function(data) {
+            snapshot = data;
+            renderOperations();
+        }).fail(function() {
+            snapshot = null;
+            body.empty();
+            feedback.text(i18n.loadFail);
+        }).always(function() {
+            pending = false;
+        });
+    }
+
+    updateStatusOptions();
+    search.on('input', renderOperations);
+    statusFilter.on('change', renderOperations);
+    operationType.on('change', function() {
+        updateStatusOptions();
+        renderOperations();
+    });
+    $('#syncpath-operations-tab').on('shown.bs.tab', loadOperations);
+    setInterval(loadOperations, 60000);
 })(jQuery);

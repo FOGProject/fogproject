@@ -26,6 +26,7 @@ use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\ImagingEngine;
 
 /**
  * The request side of the archive tier (#2331, S3).
@@ -414,6 +415,8 @@ class ImageGenerations extends FOGBase
             ->set('osID', $Image->get('osID'))
             ->set('path', $path)
             ->set('imageTypeID', $Image->get('imageTypeID'))
+            ->set('engine', $Image->get('engine') ?: ImagingEngine::PARTCLONE)
+            ->set('wimCompress', $Image->get('wimCompress') ?: ImagingEngine::WIM_COMPRESS_DEFAULT)
             ->set('imagePartitionTypeID', $Image->get('imagePartitionTypeID'))
             ->set('compress', $Image->get('compress'))
             ->set('format', $Image->get('format'))

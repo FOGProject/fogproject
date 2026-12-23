@@ -2030,7 +2030,7 @@ parameters:
 		-
 			message: '#^Instanceof between null and FOG\\Items\\StorageNode will always evaluate to false\.$#'
 			identifier: instanceof.alwaysFalse
-			count: 2
+			count: 3
 			path: packages/web/src/Items/Host.php
 
 		-
@@ -2096,7 +2096,7 @@ parameters:
 		-
 			message: '#^Result of \|\| is always true\.$#'
 			identifier: booleanOr.alwaysTrue
-			count: 1
+			count: 3
 			path: packages/web/src/Items/Host.php
 
 		-
@@ -2454,18 +2454,6 @@ parameters:
 			path: packages/web/src/Items/StorageNode.php
 
 		-
-			message: '#^Method FOG\\Items\\StorageNode\:\:_getData\(\) with return type void returns array but should not return anything\.$#'
-			identifier: return.void
-			count: 1
-			path: packages/web/src/Items/StorageNode.php
-
-		-
-			message: '#^Method FOG\\Items\\StorageNode\:\:_getData\(\) with return type void returns mixed but should not return anything\.$#'
-			identifier: return.void
-			count: 1
-			path: packages/web/src/Items/StorageNode.php
-
-		-
 			message: '#^Method FOG\\Items\\StorageNode\:\:get\(\) should return object but returns string\.$#'
 			identifier: return.type
 			count: 1
@@ -2535,12 +2523,6 @@ parameters:
 			message: '#^Parameter \#4 \.\.\.\$values of function sprintf expects bool\|float\|int\|string\|null, object given\.$#'
 			identifier: argument.type
 			count: 1
-			path: packages/web/src/Items/StorageNode.php
-
-		-
-			message: '#^Result of method FOG\\Items\\StorageNode\:\:_getData\(\) \(void\) is used\.$#'
-			identifier: method.void
-			count: 3
 			path: packages/web/src/Items/StorageNode.php
 
 		-
@@ -3236,7 +3218,7 @@ parameters:
 		-
 			message: '#^Variable \$set might not be defined\.$#'
 			identifier: variable.undefined
-			count: 11
+			count: 12
 			path: packages/web/src/Pages/FOGConfigurationPage.php
 
 		-
@@ -4137,19 +4119,19 @@ parameters:
 			message: '#^Anonymous function has an unused use \$classname\.$#'
 			identifier: closure.unusedUse
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteRead.php
 
 		-
 			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 2
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteRead.php
 
 		-
-			message: '#^Default value of the parameter \#2 \$whereItems \(array\) of method FOG\\Router\\Route\:\:names\(\) is incompatible with type string\.$#'
+			message: '#^Default value of the parameter \#3 \$whereItems \(array\) of method FOG\\Router\\RouteRead\:\:names\(\) is incompatible with type string\.$#'
 			identifier: parameter.defaultValue
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteRead.php
 
 		-
 			message: '#^Empty array passed to foreach\.$#'
@@ -4164,58 +4146,64 @@ parameters:
 			path: packages/web/src/Router/Route.php
 
 		-
-			message: '#^Method FOG\\Router\\Route\:\:_buildSql\(\) should return array but return statement is missing\.$#'
+			message: '#^Method FOG\\Router\\RouteQuery\:\:_buildSql\(\) should return array but return statement is missing\.$#'
 			identifier: return.missing
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteQuery.php
 
 		-
-			message: '#^Method FOG\\Router\\Route\:\:_buildSql\(\) should return array but returns string\.$#'
+			message: '#^Method FOG\\Router\\RouteQuery\:\:_buildSql\(\) should return array but returns string\.$#'
 			identifier: return.type
 			count: 2
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteQuery.php
 
 		-
-			message: '#^Method FOG\\Router\\Route\:\:_testBearer\(\) should return bool but return statement is missing\.$#'
+			message: '#^Method FOG\\Router\\RouteAuth\:\:_testBearer\(\) should return bool but return statement is missing\.$#'
 			identifier: return.missing
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteAuth.php
 
 		-
-			message: '#^Method FOG\\Router\\Route\:\:getsearchbody\(\) should return array but return statement is missing\.$#'
+			message: '#^Method FOG\\Router\\RouteListing\:\:getsearchbody\(\) should return array but return statement is missing\.$#'
 			identifier: return.missing
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteListing.php
 
 		-
 			message: '#^Negated boolean expression is always false\.$#'
 			identifier: booleanNot.alwaysFalse
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteEntityWrite.php
 
 		-
 			message: '#^Offset \(int\|string\) on non\-empty\-array\<non\-empty\-array\|string\> in isset\(\) always exists and is not nullable\.$#'
 			identifier: isset.offset
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteListing.php
 
 		-
 			message: '#^Parameter \#1 \$array \(list\<mixed\>\) of array_values is already a list, call has no effect\.$#'
 			identifier: arrayValues.list
-			count: 2
-			path: packages/web/src/Router/Route.php
+			count: 1
+			path: packages/web/src/Router/RouteRead.php
 
 		-
-			message: '#^Parameter \#1 \$class of static method FOG\\Router\\Route\:\:_refuseServerOwned\(\) expects object, null given\.$#'
+			message: '#^Parameter \#1 \$array \(list\<mixed\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: packages/web/src/Router/RouteQuery.php
+
+		-
+			message: '#^Parameter \#1 \$class of static method FOG\\Router\\RouteFieldPolicy\:\:_refuseServerOwned\(\) expects object, null given\.$#'
 			identifier: argument.type
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteEntityWrite.php
 
 		-
 			message: '#^Parameter \#1 \$str of function trim expects string, bool\|int given\.$#'
 			identifier: argument.type
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteListing.php
 
 		-
 			message: '#^Parameter \#2 \$whereItems of static method FOG\\Router\\Route\:\:getIds\(\) expects array, false given\.$#'
@@ -4239,7 +4227,7 @@ parameters:
 			message: '#^Strict comparison using \!\=\= between null and object will always evaluate to true\.$#'
 			identifier: notIdentical.alwaysTrue
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteFieldPolicy.php
 
 		-
 			message: '#^Strict comparison using \=\=\= between string and false will always evaluate to false\.$#'
@@ -4257,13 +4245,13 @@ parameters:
 			message: '#^Variable \$id might not be defined\.$#'
 			identifier: variable.undefined
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteEntityWrite.php
 
 		-
 			message: '#^Variable \$pluginItems in empty\(\) always exists and is always falsy\.$#'
 			identifier: empty.variable
 			count: 1
-			path: packages/web/src/Router/Route.php
+			path: packages/web/src/Router/RouteRead.php
 
 		# StorageGroup::getMasterStorageNode() THROWS when it cannot produce a
 		# valid node, so `!$StorageNode` at the call site can never be true and
@@ -4802,9 +4790,3 @@ parameters:
 			identifier: variable.undefined
 			count: 1
 			path: packages/web/status/logtoview.php
-
-		-
-			message: '#^Variable \$FOGURLRequests might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: packages/web/status/mainversion.php

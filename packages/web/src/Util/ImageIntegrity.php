@@ -50,6 +50,10 @@ class ImageIntegrity extends FOGBase
      */
     const MAX_FAILURES = 200;
     /**
+     * What ImageVerify finds wrong with one file.
+     */
+    const PROBLEMS = ['missing', 'size', 'checksum', 'extra'];
+    /**
      * The state of a node that has no row, and of a row the service has not
      * judged yet.
      *
@@ -345,7 +349,7 @@ class ImageIntegrity extends FOGBase
             '`imageGroupAssoc`.`igaImageID` = :image',
             [':image' => (int)$imageID],
             '`imageGroupAssoc`.`igaPrimary` DESC, '
-        );
+        ) ?? [];
         $out = [];
         // Once for the whole list: one setting read, one clock read.
         $cutoff = self::validCutoff();
@@ -385,7 +389,7 @@ class ImageIntegrity extends FOGBase
             '`images`.`imageName` ASC, `images`.`imageID` ASC, '
             . '`imageGroupAssoc`.`igaPrimary` DESC, ',
             (int)$limit + 1
-        );
+        ) ?? [];
         $out = [];
         $cutoff = self::validCutoff();
         foreach (array_slice($rows, 0, (int)$limit) as $row) {
@@ -402,6 +406,61 @@ class ImageIntegrity extends FOGBase
             'truncated' => count($rows) > (int)$limit
         ];
     }
+
+    /**
+     * Read a bounded verification overview within all three object scopes.
+     * File-level failures stay on the existing Image Integrity page.
+     *
+     * @param int $limit Maximum rows to return.
+     *
+     * @return array|null Rows and a truncation flag, or null on query failure.
+     */
+    public static function overviewRows(int $limit): ?array
+    {
+        $objects = [
+            'image' => '`images`.`imageID`',
+            'storagegroup' => '`nfsGroups`.`ngID`',
+            'storagenode' => '`nfsGroupMembers`.`ngmID`',
+        ];
+        $where = ['1=1'];
+        foreach ($objects as $node => $id) {
+            $scope = Authorization::scopedObjectWhere($node, $id);
+            if (null !== $scope) {
+                $where[] = '(' . $scope . ')';
+            }
+        }
+        $rows = self::_select(
+            implode(' AND ', $where),
+            [],
+            '`images`.`imageName` ASC, `images`.`imageID` ASC, ',
+            $limit + 1,
+            false
+        );
+        if (null === $rows) {
+            return null;
+        }
+        $cutoff = self::validCutoff();
+        $out = [];
+        foreach (array_slice($rows, 0, $limit) as $row) {
+            $hasRecord = null !== $row['ivid'];
+            $out[] = [
+                'destination' => (string)$row['nname'],
+                'group' => (string)$row['gname'],
+                'image' => (string)$row['iname'],
+                'sourceGeneration' => $hasRecord ? (int)$row['gen'] : null,
+                'targetGeneration' => (int)$row['imggen'],
+                'status' => self::deriveRow($hasRecord ? $row : null, (int)$row['imggen'], $cutoff),
+                // Only an admin's request (REQUESTED) is a request. DUE and
+                // SCHEDULED rows are automatic, as in _shape().
+                'requested' => $hasRecord ? self::REQUESTED === (int)$row['requested'] : null,
+                'enabled' => 1 === (int)$row['enabled'],
+                'lastAttempt' => $hasRecord ? self::_timeDisplay($row['attempt']) : null,
+                'lastSuccess' => $hasRecord ? self::_timeDisplay($row['success']) : null,
+            ];
+        }
+        return ['rows' => $out, 'truncated' => count($rows) > $limit];
+    }
+
     /**
      * The verification of each storage node of each matching image.
      *
@@ -413,11 +472,12 @@ class ImageIntegrity extends FOGBase
      * @param array    $params The bound values of $where.
      * @param string   $order  The leading ORDER BY terms, each followed by
      *                         a comma.
-     * @param int|null $limit  The most rows; null for all.
+     * @param int|null $limit   The most rows; null for all.
+     * @param bool     $details Include file-level failure details.
      *
-     * @return array The raw rows.
+     * @return array|null The raw rows, or null on query failure.
      */
-    private static function _select($where, array $params, $order, $limit = null)
+    private static function _select($where, array $params, $order, $limit = null, $details = true)
     {
         $rows = self::$DB->query(
             'SELECT `nfsGroups`.`ngID` AS `gid`, `nfsGroups`.`ngName` AS `gname`, '
@@ -438,9 +498,11 @@ class ImageIntegrity extends FOGBase
             . '`imageVerifications`.`ivLastSuccess` AS `success`, '
             . '`imageVerifications`.`ivLastSuccessGeneration` AS `successgen`, '
             . '`imageVerifications`.`ivReadAt` AS `readat`, '
-            . '`imageVerifications`.`ivDuration` AS `duration`, '
-            . '`imageVerifications`.`ivFailures` AS `failures`, '
-            . '`imageVerifications`.`ivMessage` AS `message` '
+            . '`imageVerifications`.`ivDuration` AS `duration` '
+            . ($details
+                ? ', `imageVerifications`.`ivFailures` AS `failures`, '
+                    . '`imageVerifications`.`ivMessage` AS `message` '
+                : '')
             . 'FROM `imageGroupAssoc` '
             . 'JOIN `images` ON `images`.`imageID` = '
             . '`imageGroupAssoc`.`igaImageID` '
@@ -460,6 +522,9 @@ class ImageIntegrity extends FOGBase
             [],
             $params
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (self::$DB->error) {
+            return null;
+        }
         // PDODB answers no rows with false.
         return is_array($rows) ? $rows : [];
     }

@@ -23,6 +23,7 @@
  */
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $root = dirname(__DIR__);
 $renderer = __DIR__ . '/lib/bootmenu-render.php';
@@ -426,7 +427,7 @@ $t->check('the hash column is named only by the store, the schema step, the '
         // back on restore (#2445). Never returned to a caller or a page.
         'src/Items/RecycleBin.php',
     ] === $sources);
-$route = (string)file_get_contents($root . '/packages/web/src/Router/Route.php');
+$route = fogRouteSource();
 $t->check('PxeMenuPassword is not a REST class',
     false === stripos($route, 'pxemenupassword'));
 $model = new \FOG\Items\PXEMenuOptions();

@@ -187,6 +187,55 @@ trait FOGPageRender
     }
 
     /**
+     * Raw attribute text that says when a form field applies (#3385).
+     *
+     * js/fog/fog.conditional.fields.js reads it: it hides the field's row
+     * while $showWhen does not hold, and makes the field required while
+     * $requireWhen holds. A hidden field keeps its value and still posts it.
+     * Pass the text in a helper's raw attribute argument, as fogField().
+     *
+     *     self::fieldWhen(['engine' => ['wim']])
+     *
+     * Each key is the id of a controller, each value the list of the values
+     * that match. All the keys must match. A checkbox is 'checked' or
+     * 'unchecked'. A controller that is not a form control states its value
+     * in data-value.
+     *
+     * The browser rule is a convenience: a direct POST and the API skip it.
+     * The model enforces its own with $databaseFieldsRequiredWhen.
+     *
+     * Public and static so a plugin hook, which is not a FOGPage, uses the
+     * same helper, as with renderAssocCreate().
+     *
+     * @param array $showWhen    controller id => values that show the field;
+     *                           [] always shows it
+     * @param array $requireWhen controller id => values that require it
+     *
+     * @return string
+     */
+    public static function fieldWhen(array $showWhen, array $requireWhen = [])
+    {
+        $extra = '';
+        foreach (['show' => $showWhen, 'require' => $requireWhen] as $kind => $rules) {
+            if (count($rules) < 1) {
+                continue;
+            }
+            foreach ($rules as $controller => $values) {
+                $rules[$controller] = array_map('strval', array_values((array)$values));
+            }
+            // The JSON_HEX flags leave no quote, & or < in a value, so the
+            // single-quoted attribute needs no other escaping.
+            $extra .= ' data-' . $kind . "-when='"
+                . json_encode(
+                    $rules,
+                    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                )
+                . "'";
+        }
+        return $extra;
+    }
+
+    /**
      * Gives an association tab a "Create New X" button plus the modal it opens,
      * so the thing being associated can be made without leaving the page.
      *
@@ -308,9 +357,11 @@ trait FOGPageRender
      * presentation only: the POST is gated on the server as before. Create
      * also needs software.create, which renderAssocCreate() checks.
      *
-     * The header buttons are one right cluster inside .card-tools. That is a
-     * block container, so float-end siblings land first-emitted rightmost:
-     * Link (primary) is emitted first and Create (secondary) after it.
+     * Every button sits below the rows, in the card footer (rule R3 of the
+     * grid consistency plan), and no row carries a button (R2). The footer is
+     * a block container, so float-end siblings land first-emitted rightmost:
+     * Save (primary) is emitted first, then Link and Create (both secondary).
+     * Remove selected is the destructive action, so it floats left.
      *
      * @param string $tabSlug   the tab slug: 'host-software' or 'group-software'
      * @param string $node      the node being edited: 'host' or 'group'
@@ -351,10 +402,12 @@ trait FOGPageRender
         $buttons = '';
         $modals = '';
         if ($canEdit) {
+            // Secondary: Save is the one primary of the footer's right
+            // cluster, and Create lands to the left of Link.
             $buttons = self::makeButton(
                 "$tabSlug-link",
                 _('Link software'),
-                'btn btn-primary float-end',
+                'btn btn-secondary float-end',
                 $locked
                     ? ' type="button" disabled="disabled" '
                     : ' type="button" '
@@ -389,8 +442,7 @@ trait FOGPageRender
                 '',
                 'primary'
             );
-            // The forced choice for Remove, for one row or for every row
-            // checked. Cancel is dismiss (left); the two answers follow in
+            // The forced choice for Remove, for every row checked. Cancel is dismiss (left); the two answers follow in
             // emission order, the destructive one rightmost.
             $modals .= self::makeModal(
                 "$tabSlug-removeModal",
@@ -455,8 +507,6 @@ trait FOGPageRender
             'loadFailed' => _('The effective software could not be loaded.'),
             'disabled' => _('disabled'),
             'superseded' => _('superseded'),
-            'remove' => _('Remove'),
-            'removeLink' => _('Remove link'),
             'undo' => _('Undo'),
             'willUnlink' => _('Will stop managing'),
             'willLink' => _('Will link on save'),
@@ -474,11 +524,6 @@ trait FOGPageRender
         echo '<h4 class="card-title">';
         echo _('Software');
         echo '</h4>';
-        if ('' !== $buttons) {
-            echo '<div class="card-tools float-end">';
-            echo $buttons;
-            echo '</div>';
-        }
         if ('' !== $helpBlock) {
             echo '<p class="form-text">';
             echo $e($helpBlock);
@@ -511,7 +556,6 @@ trait FOGPageRender
         if ($isHost) {
             $heads[] = _('Last result');
         }
-        $heads[] = '';
         foreach ($heads as $head) {
             echo '<th>' . $e($head) . '</th>';
         }
@@ -525,8 +569,10 @@ trait FOGPageRender
                 'btn btn-primary float-end',
                 $locked ? $props . ' disabled="disabled" ' : $props
             );
-            // Destructive, so left. Opens the same forced choice as a row's
-            // Remove, for every checked row.
+            // Link and Create, secondary, to the left of Save.
+            echo $buttons;
+            // Destructive, so left. Opens the forced choice (uninstall or
+            // stop managing) for every checked row.
             echo self::makeButton(
                 "$tabSlug-remove-selected",
                 _('Remove selected'),

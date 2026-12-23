@@ -77,6 +77,26 @@ $db->responder = function ($sql, $params) use ($dir) {
 
 $page = 'FOG\Base\FOGPage';
 
+// The version overview can inspect FOS without writing a cache record or
+// reading attributes through the shell, even when the cache is empty.
+$inventory = array_column(\FOG\Util\UpdateInformation::installedFos($dir), null, 'name');
+$t->check(
+    'read-only FOS inventory uses the kernel header and reports an unknown init version',
+    array_keys($inventory) === ['arm_Image', 'bzImage', 'init.xz']
+    && $inventory['bzImage']['kernelVersion'] === $banner
+    && $inventory['init.xz']['role'] === 'init'
+    && $inventory['init.xz']['kernelVersion'] === ''
+    && $inventory['init.xz']['releaseTag'] === ''
+);
+$t->check(
+    'read-only inventory does not write the file cache',
+    !preg_grep('/^\s*(INSERT|UPDATE)\b.*`bootFile`/i', $db->log)
+);
+$t->check(
+    'a missing boot directory produces an empty inventory',
+    \FOG\Util\UpdateInformation::installedFos($dir . '/missing') === []
+);
+
 // --- the xattr reader's contract -----------------------------------------
 
 /**
@@ -261,6 +281,20 @@ $t->check(
 $t->check(
     'a fresh record is not rewritten on read',
     $writesBefore === $writesAfter
+);
+$cachedInventory = array_column(\FOG\Util\UpdateInformation::installedFos($dir), null, 'name');
+$t->check(
+    'the overview reuses release metadata from a fresh file record',
+    $cachedInventory['bzImage']['releaseTag'] === 'cached-tag'
+);
+file_put_contents($dir . '/bzImage', $kernel . "\0");
+clearstatcache(true, $dir . '/bzImage');
+$changedInventory = array_column(\FOG\Util\UpdateInformation::installedFos($dir), null, 'name');
+$t->check(
+    'the overview discards stale release metadata after file replacement',
+    $changedInventory['bzImage']['releaseTag'] === ''
+    && $changedInventory['bzImage']['kernelVersion'] === $banner
+    && count(preg_grep('/^\s*(INSERT|UPDATE)\b.*`bootFile`/i', $db->log)) === $writesAfter
 );
 
 /**

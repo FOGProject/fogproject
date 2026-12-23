@@ -15,6 +15,7 @@ use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Base\FOGCore;
 use FOG\Base\SmbiosIdentity;
+use FOG\Boot\HostReplace;
 use FOG\Boot\SecureBootState;
 use FOG\Items\Host;
 use FOG\Items\Inventory;
@@ -86,11 +87,24 @@ try {
         ) as $taskID) {
             $taskTimes[] = (string)(new Task((int)$taskID))->get('createdTime');
         }
+        $now = FOGCore::niceDate()->getTimestamp();
         $inWindow = ReportToken::registrationWindow(
             (string)FOGCore::$Host->get('createdTime'),
             $taskTimes,
-            FOGCore::niceDate()->getTimestamp()
+            $now
         );
+        // A host whose hardware was just replaced from PXE (#3049) is old,
+        // and its new machine has only a MAC to post with. The window opens
+        // again from the time of the replace, on the same terms. The time is
+        // read by HostReplace::replacedAt(): '' for a host never replaced or
+        // on a read error, which refuses.
+        if (!$inWindow) {
+            $inWindow = ReportToken::registrationWindow(
+                HostReplace::replacedAt((int)FOGCore::$Host->get('id')),
+                $taskTimes,
+                $now
+            );
+        }
     }
     if (!$inWindow) {
         $reason = ReportToken::refusalForPost(FOGCore::$Host);
