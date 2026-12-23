@@ -24,6 +24,7 @@ use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Group;
 use FOG\Items\GroupPowerManagement;
 use FOG\Items\HostDiskHealth;
+use FOG\Items\MulticastSession;
 use FOG\Items\ScheduledTask;
 use FOG\Items\Setting;
 use FOG\Items\TaskLog;
@@ -3812,6 +3813,11 @@ class GroupManagement extends FOGPage
                 );
             }
 
+            if ($TaskType->isMulticast()) {
+                $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
+                    = ImageManagement::multicastGenerationSelect();
+            }
+
             // $buttons is echoed below, after the rendered fields. It was
             // passed here by reference while being neither initialized nor
             // rendered, so the argument this hook advertises did nothing and
@@ -3969,6 +3975,16 @@ class GroupManagement extends FOGPage
                 if ($imaged < 1) {
                     throw new \Exception(_('No hosts are assigned an image'));
                 }
+            }
+
+            $generationChoice = self::requestParam('archiveGeneration', 'current');
+            if ('current' !== $generationChoice && '' !== $generationChoice
+                && 'instant' !== self::requestParam('scheduleType', 'instant')
+            ) {
+                throw new \Exception(_('Archived multicast requires an immediate task'));
+            }
+            if ($TaskType->isMulticast() && 'current' !== $generationChoice && '' !== $generationChoice) {
+                Authorization::requirePageObjectScope('image', $imageID);
             }
 
             // Password reset setup
@@ -4155,6 +4171,11 @@ class GroupManagement extends FOGPage
                 /** @var array<int> $leftOutIDs */
                 $leftOutIDs = [];
                 // Kept for the automatic split's message below (#2466).
+                $archiveGeneration = HostManagement::archiveGenerationFor(
+                    self::requestParam('archiveGeneration', 'current'),
+                    false,
+                    $TaskType->isMulticast()
+                );
                 $made = $this->obj->createImagePackage(
                     $tasktype,
                     $taskName,
@@ -4186,7 +4207,8 @@ class GroupManagement extends FOGPage
                     // storage group confirmation above.
                     $speedSplit,
                     $slowHostIDs,
-                    $firmwareFirst
+                    $firmwareFirst,
+                    $archiveGeneration
                 );
                 // Hosts whose task checked in before the cancel ran were
                 // left out too.
@@ -4295,6 +4317,9 @@ class GroupManagement extends FOGPage
             $error = self::taskFailureText($e, $serverFault);
             // 403 for a task type the role may not start.
             $code = self::failureCode($e, $serverFault);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'GROUP_DEPLOY_FAIL';
             $msg = json_encode(
                 [

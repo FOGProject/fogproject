@@ -15,6 +15,7 @@ namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
 use FOG\Exception\DeployRefused;
+use FOG\Items\Architecture;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
@@ -108,6 +109,74 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
+     * The architecture name of an archived generation; empty is unknown.
+     *
+     * The rule of a unicast deploy (#3402): a recorded null is unknown, and a
+     * snapshot without the key uses the current image.
+     *
+     * @param Image $image      The image.
+     * @param int   $generation The archived generation.
+     * @param int   $nodeID     The node that holds the archive.
+     *
+     * @throws DeployRefused When the node holds no such archive.
+     *
+     * @return string
+     */
+    public function generationArchName(Image $image, int $generation, int $nodeID): string
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `iaCaptureSettings` FROM `imageArchive`'
+            . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
+        );
+        $query->execute([(int)$image->get('id'), $generation, $nodeID]);
+        $recorded = $query->fetch(\PDO::FETCH_NUM);
+        // Unbuffered: an open cursor fails the architecture read below.
+        $query->closeCursor();
+        if (false === $recorded) {
+            throw new DeployRefused(_('The archive generation is unavailable on the serving node'));
+        }
+        $settings = null === $recorded[0]
+            ? []
+            : json_decode((string)$recorded[0], true, 512, JSON_THROW_ON_ERROR);
+        if (!is_array($settings)) {
+            throw new DeployRefused(_('The archived generation is unavailable for native multicast'));
+        }
+        return self::settingsArchName($image, $settings);
+    }
+
+    /**
+     * The architecture name some capture settings record; empty is unknown.
+     *
+     * A recorded null or 0 is unknown. Settings without the key use the
+     * current image. A recorded ID whose row cannot be read is refused:
+     * an empty name would let every host through.
+     *
+     * @param Image $image    The image.
+     * @param array $settings The capture settings of the generation.
+     *
+     * @throws DeployRefused When the recorded architecture cannot be read.
+     *
+     * @return string
+     */
+    public static function settingsArchName(Image $image, array $settings): string
+    {
+        if (!array_key_exists('archID', $settings)) {
+            return (string)$image->get('arch')->get('name');
+        }
+        $archID = (int)$settings['archID'];
+        if ($archID < 1) {
+            return '';
+        }
+        $name = (string)(new Architecture($archID))->get('name');
+        if ('' === $name) {
+            throw new DeployRefused(
+                sprintf(_('The architecture recorded with this generation (ID %d) cannot be read'), $archID)
+            );
+        }
+        return $name;
+    }
+
+    /**
      * Record the settings after a successful capture generation save.
      *
      * @param Image $image The captured image.
@@ -186,6 +255,14 @@ class ImageArchiveManager extends FOGManagerController
         }
         $row = $this->lockDeploymentArchive($imageID, $generation, $nodeID);
         $settings = $row['iaCaptureSettings'] ?? json_encode($legacySettings, JSON_THROW_ON_ERROR);
+        // A host can join a session later. Pin the architecture it was
+        // created with, so a change of the image does not decide that join.
+        if ('session' === $ownerType && array_key_exists('archID', $legacySettings)) {
+            $settings = json_encode(
+                json_decode((string)$settings, true, 512, JSON_THROW_ON_ERROR) + ['archID' => $legacySettings['archID']],
+                JSON_THROW_ON_ERROR
+            );
+        }
         $source = $db->prepare(
             'INSERT INTO `imageDeploySources` (`idsArchiveID`, `idsOwnerType`, `idsOwnerID`, `idsRoot`, `idsSettings`)'
             . ' VALUES (?, ?, ?, ?, ?)'
@@ -348,6 +425,47 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
+     * The text of an archived generation in a form.
+     *
+     * @param int  $generation The generation.
+     * @param bool $recorded   Whether its capture settings are recorded, as
+     *                         deploymentChoices() returns it.
+     *
+     * @return string
+     */
+    public static function generationLabel(int $generation, bool $recorded): string
+    {
+        return sprintf(
+            $recorded
+                ? _('Archived generation %d')
+                : _('Archived generation %d (settings not recorded)'),
+            $generation
+        );
+    }
+
+    /**
+     * An archived generation as an option of a multicast form.
+     *
+     * Multicast needs the capture manifest, so a generation without one is
+     * disabled and says why.
+     *
+     * @param int      $generation The generation.
+     * @param bool     $recorded   Whether its capture settings are recorded.
+     * @param int|null $size       The bytes in its manifest, null for none.
+     * @param string[] $details    More text, between the label and the reason.
+     *
+     * @return array{label: string, disabled: bool}
+     */
+    public static function multicastOption(int $generation, bool $recorded, ?int $size, array $details = []): array
+    {
+        $parts = array_merge([self::generationLabel($generation, $recorded)], $details);
+        if (null === $size) {
+            $parts[] = _('Unavailable: multicast needs a capture manifest');
+        }
+        return ['label' => implode(' · ', array_filter($parts)), 'disabled' => null === $size];
+    }
+
+    /**
      * Nodes that have the requested generation available for preparation.
      *
      * @return int[]
@@ -363,22 +481,78 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
-     * Whether the task's exact pinned source is still being prepared.
+     * The capture settings pinned for an owner, in any source state.
+     *
+     * @param string $ownerType task or session.
+     * @param int    $ownerID   The owner.
+     *
+     * @return array|null Null when the owner has no readable source.
      */
-    public function deploymentPreparing(int $taskID, int $imageID, int $nodeID, int $generation, string $root): bool
+    public function deploymentSettings(string $ownerType, int $ownerID): ?array
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `idsSettings` FROM `imageDeploySources` WHERE `idsOwnerType` = ? AND `idsOwnerID` = ?'
+            . ' ORDER BY `idsID` DESC LIMIT 1'
+        );
+        $query->execute([$ownerType, $ownerID]);
+        $settings = json_decode((string)$query->fetchColumn(), true);
+        // Unbuffered: an open cursor fails the caller's next read.
+        $query->closeCursor();
+        return is_array($settings) ? self::decodeDeploymentSettings($settings) : null;
+    }
+
+    /**
+     * Whether the owner's exact pinned source is still being prepared.
+     *
+     * @param int    $ownerID    The owner.
+     * @param int    $imageID    The image.
+     * @param int    $nodeID     The node that holds the generation.
+     * @param int    $generation The archived generation.
+     * @param string $root       The storage root of the image on that node.
+     * @param string $ownerType  task or session.
+     *
+     * @return bool
+     */
+    public function deploymentPreparing(int $ownerID, int $imageID, int $nodeID, int $generation, string $root, string $ownerType = 'task'): bool
     {
         $query = self::$DB->link()->prepare(
             'SELECT s.`idsRoot` FROM `imageDeploySources` s JOIN `imageArchive` a ON a.`iaID` = s.`idsArchiveID`'
-            . " WHERE s.`idsOwnerType` = 'task' AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
+            . " WHERE s.`idsOwnerType` = ? AND s.`idsOwnerID` = ? AND s.`idsState` = 'preparing'"
             . " AND a.`iaImageID` = ? AND a.`iaNodeID` = ? AND a.`iaGeneration` = ? AND a.`iaState` = 'archived'"
         );
-        $query->execute([$taskID, $imageID, $nodeID, $generation]);
+        $query->execute([$ownerType, $ownerID, $imageID, $nodeID, $generation]);
         return $root === $query->fetchColumn();
+    }
+
+    /**
+     * Whether the owner's source could not be prepared. Nothing tries a
+     * failed source again, so its owner can never start.
+     *
+     * @param string $ownerType task or session.
+     * @param int    $ownerID   The owner.
+     *
+     * @return bool
+     *
+     * @phpstan-impure
+     */
+    public function deploymentFailed(string $ownerType, int $ownerID): bool
+    {
+        $query = self::$DB->link()->prepare(
+            "SELECT 1 FROM `imageDeploySources` WHERE `idsOwnerType` = ? AND `idsOwnerID` = ? AND `idsState` = 'failed'"
+        );
+        $query->execute([$ownerType, $ownerID]);
+        return false !== $query->fetchColumn();
     }
 
     /**
      * End sources whose owner disappeared or left the native active states.
      * Run on the main server. This releases the archive hold before disk cleanup.
+     *
+     * A session also owns its source while one of its tasks is queued or in
+     * progress. udp-sender's exit completes the session, but its clients still
+     * read the folder until each one checks out. The link is
+     * taskMulticastSessionID: a cancel or a complete deletes association rows,
+     * and MulticastSession::moveTask() moves the link with a site child.
      *
      * @phpstan-impure
      *
@@ -394,9 +568,11 @@ class ImageArchiveManager extends FOGManagerController
             . " (s.`idsOwnerType` = 'task' AND NOT EXISTS (SELECT 1 FROM `tasks` t"
             . ' WHERE t.`taskID` = s.`idsOwnerID` AND t.`taskStateID` IN (' . $marks . ')))'
             . " OR (s.`idsOwnerType` = 'session' AND NOT EXISTS (SELECT 1 FROM `multicastSessions` m"
-            . ' WHERE m.`msID` = s.`idsOwnerID` AND m.`msState` IN (' . $marks . '))))'
+            . ' WHERE m.`msID` = s.`idsOwnerID` AND m.`msState` IN (' . $marks . '))'
+            . ' AND NOT EXISTS (SELECT 1 FROM `tasks` t'
+            . ' WHERE t.`taskMulticastSessionID` = s.`idsOwnerID` AND t.`taskStateID` IN (' . $marks . '))))'
         );
-        $update->execute(array_merge($states, $states));
+        $update->execute(array_merge($states, $states, $states));
         return $update->rowCount();
     }
 

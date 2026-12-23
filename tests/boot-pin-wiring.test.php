@@ -351,8 +351,10 @@ foreach ([
     $t->check("the confirm script has $needle", false !== strpos($confirm, $needle));
 }
 $t->check(
-    'names go through _nameSafe()',
-    2 === substr_count($confirm, '_nameSafe(')
+    'names go through _nameSafe(), the image name in the text it shares',
+    1 === substr_count($confirm, '_nameSafe(')
+    && 1 === substr_count($confirm, '_sessionImageText($session)')
+    && 1 === substr_count(methodBody($menuSrc, '_sessionImageText'), '_nameSafe(')
 );
 
 // ---------------------------------------------------------------------------

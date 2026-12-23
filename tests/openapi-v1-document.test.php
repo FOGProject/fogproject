@@ -144,9 +144,12 @@ foreach (['TaskRequest' => $old, 'HostTaskRequest' => $v1] as $hostSchema => $do
         && 2147483647 === ($generation['maximum'] ?? null)
         && !in_array('generation', $schemas[$hostSchema]['required'] ?? [], true));
 }
-$t->check('the v1 group task request keeps the schema without a generation',
+$t->check('the v1 group task request documents the generation of a multicast, in the schema it always named',
     '#/components/schemas/TaskRequest' === ($v1['paths']['/group/{id}/task']['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
-    && !isset($v1['components']['schemas']['TaskRequest']['properties']['generation']));
+    && ($v1['components']['schemas']['HostTaskRequest']['properties']['generation'] ?? null)
+        === ($v1['components']['schemas']['TaskRequest']['properties']['generation'] ?? false)
+    && false !== strpos($v1['components']['schemas']['TaskRequest']['properties']['generation']['description'] ?? '', 'Multi-Cast task of a host or a group')
+    && false !== strpos($v1['components']['schemas']['TaskRequest']['properties']['generation']['description'], 'A group must name that image in `imageID`'));
 
 // Request body and filter.
 $vbody = $v1['paths']['/host']['post']['requestBody']['description'] ?? '';
