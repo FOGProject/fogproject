@@ -189,6 +189,12 @@ if grep -qF -- 'create_update_node.php newNode' "$tmp/calls" \
 else
     bad "newNode arguments are wrong -- got: $(cat "$tmp/calls")"
 fi
+# 0 is no replication limit. 1 was 1 Kbps (#3443).
+if grep -qE -- '--bandwidth=0( |$)' "$tmp/calls"; then
+    ok "newNode registers the node with no replication limit"
+else
+    bad "newNode sets a replication limit -- got: $(cat "$tmp/calls")"
+fi
 if grep -qxF -- 'STDIN=hunter 2"x' "$tmp/stdin"; then
     ok "newNode hands the password to the script on stdin, intact"
 else

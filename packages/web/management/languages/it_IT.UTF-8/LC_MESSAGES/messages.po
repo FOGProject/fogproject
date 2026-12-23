@@ -115,6 +115,14 @@ msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%1$s %2$s (%3$s): invalid CAB"
+msgstr "Questo host esiste già"
+
+#, fuzzy, php-format
+msgid "%1$s %2$s (%3$s): missing CAB"
+msgstr "Questo host esiste già"
+
+#, fuzzy, php-format
 msgid "%1$s (%2$d hosts)"
 msgstr "Questo host esiste già"
 
@@ -253,6 +261,10 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
 msgstr ""
 
 #, php-format
@@ -1156,6 +1168,10 @@ msgstr ""
 
 msgid "A completed download is already staged."
 msgstr ""
+
+#, fuzzy
+msgid "A create must send this field."
+msgstr "deve essere specificato"
 
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
@@ -2719,6 +2735,13 @@ msgstr ""
 msgid "Already reserved"
 msgstr "Già creato"
 
+#, fuzzy, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr "fallito il salvataggio"
+
+msgid "Also answered when one of these names no object: hosts."
+msgstr ""
+
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
 
@@ -3185,6 +3208,10 @@ msgid "Approved %d matching macs!"
 msgstr "Approvare MAC selezionati"
 
 msgid "Approved but the signer is unavailable; the agent retries."
+msgstr ""
+
+#, php-format
+msgid "Approved firmware: %1$d fetched, %2$d already cached, %3$d unavailable."
 msgstr ""
 
 #, fuzzy
@@ -3989,6 +4016,10 @@ msgstr "Percorso"
 msgid "CAB"
 msgstr ""
 
+#, php-format
+msgid "CAB files in the local cache: %d."
+msgstr ""
+
 msgid "CPU Cache"
 msgstr "cache della CPU"
 
@@ -4040,6 +4071,9 @@ msgstr "Predefinito: frequenza aggiornamento"
 #, fuzzy
 msgid "Cache Refreshed"
 msgstr "Predefinito: frequenza aggiornamento"
+
+msgid "Cache availability only. FOS verifies firmware signatures, compatibility, and applicable policy during a task."
+msgstr ""
 
 #, fuzzy
 msgid "Cache on this server"
@@ -7742,6 +7776,9 @@ msgstr ""
 msgid "Fast (XPRESS)"
 msgstr ""
 
+msgid "Fetch approved firmware"
+msgstr ""
+
 msgid "Field"
 msgstr ""
 
@@ -7904,7 +7941,17 @@ msgstr ""
 msgid "Firmware Releases"
 msgstr ""
 
+#, php-format
+msgid "Firmware cache pulled (%d CAB files from the source)."
+msgstr ""
+
+msgid "Firmware cache transfer requires HTTPS."
+msgstr ""
+
 msgid "Firmware decisions saved."
+msgstr ""
+
+msgid "Firmware offline mode is enabled."
 msgstr ""
 
 msgid "Firmware policy"
@@ -7920,6 +7967,14 @@ msgstr ""
 
 #, php-format
 msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
+#, fuzzy
+msgid "Firmware pull failed"
+msgstr "Aggiornamento della stampante non è riuscito!"
+
+#, php-format
+msgid "Firmware transfer or SHA-256 verification failed for %s."
 msgstr ""
 
 #, php-format
@@ -8507,6 +8562,10 @@ msgstr "Crea nuova posizione"
 
 msgid "HTTPS netboot is one decision, not three."
 msgstr ""
+
+#, fuzzy
+msgid "HTTPS or the pairing permission is required."
+msgstr "È richiesto un nome di gruppo!"
 
 msgid "HTTPS service (TCP 443)"
 msgstr ""
@@ -11304,6 +11363,9 @@ msgstr "Nessuna connessione al database"
 msgid "Lists"
 msgstr "Elenca"
 
+msgid "Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission."
+msgstr ""
+
 msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
@@ -11850,6 +11912,10 @@ msgstr "aggiornato stampante!"
 
 msgid "Message"
 msgstr "Messaggio"
+
+#, php-format
+msgid "Metadata cached on %s."
+msgstr ""
 
 #, fuzzy
 msgid "Method Not Allowed"
@@ -12754,6 +12820,9 @@ msgstr "Percorso non disponibile"
 
 msgid "No open slots"
 msgstr "Nessuno slot aperti"
+
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
+msgstr ""
 
 #, fuzzy
 msgid "No paired FOG servers."
@@ -13773,6 +13842,14 @@ msgstr ""
 
 #, fuzzy
 msgid "Offline Hosts"
+msgstr "Host ping"
+
+#, fuzzy
+msgid "Offline mode is off."
+msgstr "Host ping"
+
+#, fuzzy
+msgid "Offline mode is on."
 msgstr "Host ping"
 
 msgid "Old key must be a string"
@@ -15266,6 +15343,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull firmware cache"
+msgstr "Nome sito"
+
+#, fuzzy
 msgid "Pull group"
 msgstr "gruppo"
 
@@ -15424,6 +15505,9 @@ msgstr ""
 #, fuzzy
 msgid "Read the documentation"
 msgstr "Luogo"
+
+msgid "Read the paired server firmware cache"
+msgstr ""
 
 #, fuzzy
 msgid "Read-only"
@@ -17203,7 +17287,13 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 msgid "Send one or more files in this multipart field."
+msgstr ""
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
 msgstr ""
 
 msgid "Send test email"
@@ -20002,6 +20092,13 @@ msgstr "Metodo non esiste"
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
+msgid "The cache manifest, or the named file when file is supplied."
+msgstr ""
+
+#, fuzzy
+msgid "The cache or file is unavailable."
+msgstr "Aggiornamento Gruppo di archiviazione fallito"
+
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "Non ci sono snapins su questo server"
@@ -20020,6 +20117,10 @@ msgstr ""
 
 msgid "The calling user's preferences."
 msgstr ""
+
+#, fuzzy
+msgid "The cancel did not finish. Try again."
+msgstr "Impossibile leggere il file temporaneo"
 
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
@@ -20184,6 +20285,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The database refused the write. Nothing was restored."
+msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
+msgid "The database reported an error. The fault log has the details."
 msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
@@ -20414,6 +20519,18 @@ msgstr ""
 
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
+
+#, fuzzy
+msgid "The firmware cache could not stage a file."
+msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
+msgid "The firmware cache is busy or unavailable."
+msgstr "Non ci sono gruppi su questo server"
+
+#, fuzzy
+msgid "The firmware cache staging directory could not be created."
+msgstr "Impossibile leggere il file temporaneo"
 
 msgid "The firmware policy must be empty, off, required or none."
 msgstr ""
@@ -21047,6 +21164,18 @@ msgid "The menu item to clone does not exist."
 msgstr "Metodo non esiste"
 
 #, fuzzy
+msgid "The metadata age is unknown."
+msgstr "Controllare che database è in esecuzione"
+
+#, fuzzy
+msgid "The metadata pair is invalid."
+msgstr "Tipo di attività non è valido"
+
+#, fuzzy
+msgid "The metadata pair is missing."
+msgstr "Impossibile raggiungere il file o il percorso"
+
+#, fuzzy
 msgid "The metrics."
 msgstr "immagini"
 
@@ -21573,6 +21702,13 @@ msgstr "chiave privata non leggibile"
 msgid "The release signature is not readable"
 msgstr "chiave privata non leggibile"
 
+msgid "The remote firmware source changed its TLS key."
+msgstr ""
+
+#, fuzzy
+msgid "The remote firmware source does not have a valid HTTPS pairing."
+msgstr "Il nodo di archiviazione gruppi di archiviazione associato non è valido"
+
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
 msgstr "Crea nuova posizione"
@@ -22077,6 +22213,9 @@ msgstr "Impossibile leggere il file temporaneo"
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
+msgid "The source LVFS metadata and signature catalog do not form a complete pair."
+msgstr ""
+
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
@@ -22101,8 +22240,20 @@ msgid "The source does not list this image."
 msgstr "Metodo non esiste"
 
 #, fuzzy
+msgid "The source firmware cache manifest is incomplete."
+msgstr "chiave privata non leggibile"
+
+#, fuzzy
+msgid "The source firmware cache manifest is invalid."
+msgstr "L'immagine non è abilitato"
+
+#, fuzzy
 msgid "The source folder holds no file"
 msgstr "Metodo non esiste"
+
+#, fuzzy
+msgid "The source has no exportable firmware cache."
+msgstr " | Questo non è il nodo master"
 
 #, fuzzy
 msgid "The source has no group with this name."
@@ -22401,6 +22552,10 @@ msgstr "Non ci sono host a cui affidare compiti in questo gruppo"
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
+#, fuzzy
+msgid "The verified firmware cache could not be published."
+msgstr "Impossibile leggere il file temporaneo"
+
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""
 
@@ -22551,6 +22706,9 @@ msgid "There is no such query parameter."
 msgstr "fallito il salvataggio"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
+msgstr ""
+
+msgid "There is not enough space to stage the firmware cache."
 msgstr ""
 
 msgid "There is nothing to replicate"
@@ -22719,6 +22877,10 @@ msgid "This field cannot be null."
 msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
+msgid "This field is for a PIN of an image only."
+msgstr "Impossibile raggiungere il file o il percorso"
+
+#, fuzzy
 msgid "This field is not known or cannot be set."
 msgstr "Impossibile raggiungere il file o il percorso"
 
@@ -22749,6 +22911,10 @@ msgstr ""
 #, fuzzy
 msgid "This field takes a string."
 msgstr "Campo chiave deve essere una stringa"
+
+#, fuzzy
+msgid "This field takes a whole number of at least 1, or null for no limit."
+msgstr "Nuova chiave deve essere una stringa"
 
 #, fuzzy
 msgid "This field takes a whole number."
@@ -23095,6 +23261,16 @@ msgstr ""
 
 msgid "This object is in the file twice."
 msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+#, fuzzy
+msgid "This operation takes no If-Match"
+msgstr "Metodo non esiste"
 
 #, fuzzy
 msgid "This page allows you to upload a CSV file into fog."
@@ -23708,6 +23884,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Impossibile leggere il file temporaneo"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "Impossibile aggiornare compito"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "Impossibile aggiornare compito"
+
+#, fuzzy
 msgid "Unable to load background operations."
 msgstr "Impossibile aprire il file per la lettura"
 
@@ -23765,6 +23949,10 @@ msgstr "Impossibile eliminare i file di immagine"
 #, fuzzy
 msgid "Unable to read Recently Deleted."
 msgstr "Cancella selezionato"
+
+#, fuzzy, php-format
+msgid "Unable to read the source firmware cache (HTTP %d)."
+msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
 msgid "Unable to record the host recycle bin operation."
@@ -25722,6 +25910,10 @@ msgstr "client"
 msgid "clients"
 msgstr "client"
 
+#, fuzzy, php-format
+msgid "config must be one of: %s"
+msgstr "Questo host esiste già"
+
 #, fuzzy
 msgid "confirm"
 msgstr "Conferma il task"
@@ -26054,6 +26246,9 @@ msgstr "non è più in esecuzione"
 
 msgid "image replication"
 msgstr "replica dell'immagine"
+
+msgid "imageID (with hosts)"
+msgstr ""
 
 msgid "images"
 msgstr "immagini"
@@ -27085,9 +27280,6 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossibile connettersi al server ftp"
-
-#~ msgid "Check that database is running"
-#~ msgstr "Controllare che database è in esecuzione"
 
 #, fuzzy
 #~ msgid "Click "

@@ -812,26 +812,34 @@ abstract class FOGService extends FOGBase
         );
     }
     /**
-     * The files of a sync item on this node, hidden files included.
+     * The files of a sync item or an image on this node, hidden files
+     * included.
      *
-     * Regular files only. A symlink is never listed and never entered, and a
-     * path that SyncPath::isExcluded() names is left out, as the lftp options
-     * leave it out. FOGFTP::listrecursive() with its sync flag does the same
-     * on the target.
+     * Regular files only. A symlink is never listed and never entered. For a
+     * sync item, a path that SyncPath::isExcluded() names is left out, as the
+     * lftp options leave it out. FOGFTP::listrecursive() with its sync flag
+     * does the same on the target.
      *
      * @param string $path       The real path of the folder.
      * @param string $rel        The part below $path, for the recursion.
      * @param bool   $incomplete Set to true when a folder or an entry could
      *                           not be read, so the list can lack files that
      *                           are there. Never set to false here.
-     * @param bool   $every      True for an image: a symlink is entered and
-     *                           no name is left out, as in the image listing
-     *                           and its lftp options.
+     * @param bool   $every      True for an image: no name is left out, and
+     *                           what is not listed goes to $notFiles.
+     * @param array  $notFiles   Gets the absolute path of each symlink, and
+     *                           of anything else that is no file and no
+     *                           folder.
      *
      * @return array The absolute file paths.
      */
-    protected static function syncLocalFiles($path, $rel = '', &$incomplete = false, $every = false)
-    {
+    protected static function syncLocalFiles(
+        $path,
+        $rel = '',
+        &$incomplete = false,
+        $every = false,
+        array &$notFiles = []
+    ) {
         $dir = $rel === '' ? $path : "$path/$rel";
         $files = [];
         $names = @scandir($dir);
@@ -857,17 +865,22 @@ abstract class FOGService extends FOGBase
             if (!$every && (is_link($full) || SyncPath::isExcluded($relName))) {
                 continue;
             }
-            if (is_dir($full)) {
+            if (!file_exists($full)) {
+                // The folder names it and it cannot be read: a mount that
+                // does not answer looks like this. So does a symlink to it.
+                $incomplete = true;
+            }
+            if (is_link($full)) {
+                $notFiles[] = $full;
+            } elseif (is_dir($full)) {
                 $files = self::fastmerge(
                     $files,
-                    self::syncLocalFiles($path, $relName, $incomplete, $every)
+                    self::syncLocalFiles($path, $relName, $incomplete, $every, $notFiles)
                 );
             } elseif (is_file($full)) {
                 $files[] = $full;
-            } elseif (!file_exists($full)) {
-                // The folder names it and it cannot be read: a mount that
-                // does not answer looks like this.
-                $incomplete = true;
+            } elseif (file_exists($full)) {
+                $notFiles[] = $full;
             }
         }
         return $files;
@@ -1786,6 +1799,11 @@ abstract class FOGService extends FOGBase
             // Why a sync item deletes nothing on this target in this pass;
             // '' when the item's own option decides.
             $keepReason = '';
+            // What an image holds that is no file and no folder, relative to
+            // the image. The target can have real files there.
+            $notFiles = [];
+            // True when an image could not be read in full.
+            $imageIncomplete = false;
             // True when the item is one file (a snapin): its hash key has no
             // file part below the item.
             $singleFile = false;
@@ -1841,29 +1859,42 @@ abstract class FOGService extends FOGBase
                 }
                 // A sync item lists hidden files and leaves out a symlink and
                 // what the lftp options below exclude, so the compare and
-                // the transfer agree. The glob never matches a dotfile.
-                // Images and snapins keep the glob and the plain listing.
+                // the transfer agree. The listing of an image on the target
+                // has no hidden name, so an image leaves them out here too.
                 $incomplete = false;
                 if ($isSyncItem) {
                     $localfilescheck = self::syncLocalFiles($path, '', $incomplete);
                 } else {
-                    $localfilescheck = self::globrecursive(
-                        "$path/**{,.}*[!.,!..]",
-                        GLOB_BRACE
+                    // The target lists regular files only, so this list is
+                    // the same (#3443). An image that could not be read in
+                    // full is not in sync, so it is not handed back either.
+                    $shown = function ($entry) use ($path) {
+                        return false === strpos(substr($entry, strlen($path)), '/.');
+                    };
+                    $localfilescheck = array_filter(
+                        self::syncLocalFiles($path, '', $incomplete, true, $notFiles),
+                        $shown
                     );
-                    // The glob does not say what it could not read, so the
-                    // walk of a sync item checks the folder. An image that
-                    // could not be read in full is not in sync, so it is not
-                    // handed back either.
-                    self::syncLocalFiles($path, '', $incomplete, true);
+                    $imageIncomplete = $incomplete;
+                    // vsftpd has no command that makes a symlink, so lftp
+                    // never copies one: it is no missing file.
+                    $notFiles = array_filter($notFiles, $shown);
+                    foreach ($notFiles as $index => $entry) {
+                        $notFiles[$index] = substr($entry, strlen($path) + 1);
+                        self::outall(
+                            ' | ' . sprintf(
+                                _('%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s'),
+                                $shownName,
+                                addcslashes($notFiles[$index], "\0..\37\177"),
+                                $nodename
+                            )
+                        );
+                    }
                 }
                 // An image folder with no file is no image: there is nothing
                 // to send, and the delete below would take every file of the
-                // target. The listing also holds folders, so only a regular
-                // file counts.
-                if (!$isSyncItem
-                    && [] === array_filter((array)$localfilescheck, 'is_file')
-                ) {
+                // target.
+                if (!$isSyncItem && [] === $localfilescheck) {
                     self::outall(
                         ' | ' . sprintf(
                             _('%1$s: the folder on this node holds no file; the copy on %2$s stays as it is'),
@@ -1924,6 +1955,14 @@ abstract class FOGService extends FOGBase
             }
             @natcasesort($remotefilescheck);
             $filescheck = $unique(self::fastmerge($localfilescheck, $remotefilescheck));
+            $isNotFile = function ($filename) use ($notFiles) {
+                foreach ($notFiles as $entry) {
+                    if (0 === strpos("$filename/", "$entry/")) {
+                        return true;
+                    }
+                }
+                return false;
+            };
             $testavail = -1;
             $testavail = array_filter(
                 self::$FOGURLRequests->isAvailable($ip, 1, 80, 'tcp')
@@ -1986,11 +2025,14 @@ abstract class FOGService extends FOGBase
                     }
                     continue;
                 } elseif (!is_int($lindex)) {
-                    if (!$deleteTargetOnlyFiles || '' !== $keepReason) {
+                    if (!$deleteTargetOnlyFiles || '' !== $keepReason
+                        || $isNotFile($filename)
+                    ) {
                         // A file that exists only on the target stays in
                         // place (#2322). A same-named file is still replaced
                         // by the source copy. There is nothing local to
-                        // compare, so skip the rest.
+                        // compare, so skip the rest. A file in the place of
+                        // a symlink stays too: lftp could not send it again.
                         self::outall(
                             sprintf(
                                 '  # %s: %s',
@@ -2034,7 +2076,7 @@ abstract class FOGService extends FOGBase
                     }
                     self::$FOGFTP->delete($remotefilename);
                     // The cached hash described the file just deleted.
-                    FileHashCache::forget($StorageNode->id, $remoteKey);
+                    FileHashCache::forget($StorageNode->id, $remoteKey, strtolower($objType), (int)$Obj->get('id'));
                     // The target is not in sync this cycle (#2961): an extra
                     // file was there. There is nothing local to compare, so
                     // the compare below must not run on the missing file: it
@@ -2270,12 +2312,13 @@ abstract class FOGService extends FOGBase
                 // keep describing it (a same size and mtime would pass the
                 // freshness test), so the next compare would use a stale
                 // hash and delete the new copy again.
-                FileHashCache::forget($StorageNode->id, $remoteKey);
+                FileHashCache::forget($StorageNode->id, $remoteKey, strtolower($objType), (int)$Obj->get('id'));
                 unset($filename);
             }
             $unconfirmedText = $keepReason;
-            if ('' !== $keepReason) {
-                // What could not be read is not compared.
+            if ('' !== $keepReason || $imageIncomplete || [] !== $notFiles) {
+                // What could not be read is not compared, and what is behind
+                // a symlink is not on the target.
                 $allsynced = false;
             }
             if ($unconfirmedCount > 0) {
@@ -2856,11 +2899,33 @@ abstract class FOGService extends FOGBase
         }
         // One row for each target and cycle: the guard above lets the first
         // mark through only (#2429, ADR 0021).
+        self::auditRepairStarted(
+            (int)$Obj->get('id'),
+            (string)$Obj->get('name'),
+            $nodeID,
+            $nodeName
+        );
+    }
+    /**
+     * Writes the image.repair.started row of a copy (#2429, ADR 0021).
+     *
+     * Public for NodeReportOps: the main server writes the row when it
+     * applies the repair mark of a storage node (#3443).
+     *
+     * @param int    $imageID   The image.
+     * @param string $imageName The image's name.
+     * @param int    $nodeID    The target storage node.
+     * @param string $nodeName  The target's name.
+     *
+     * @return void
+     */
+    public static function auditRepairStarted($imageID, $imageName, $nodeID, $nodeName)
+    {
         self::_auditImage(
             Audit::IMAGE_REPAIR_STARTED,
             Audit::SOURCE_REPLICATOR,
-            (int)$Obj->get('id'),
-            (string)$Obj->get('name'),
+            $imageID,
+            $imageName,
             sprintf(
                 'Repair started on node %s',
                 self::_nodeLabel($nodeName, $nodeID)
@@ -2901,6 +2966,11 @@ abstract class FOGService extends FOGBase
      * work's failure: the log says it and the daemon goes on. A sink is a
      * test's, and it is called outside the try, so its exception is seen.
      *
+     * A storage node writes nothing (ADR 0062). The main server writes the
+     * row when it applies the node's verify or baseline report (#3443).
+     * IMAGE_REPAIR_FAILED and IMAGE_REPAIR_NOSOURCE have no report, so on a
+     * node they are in the replicator's log only.
+     *
      * @param string $type       An Audit::IMAGE_* constant.
      * @param string $authSource Audit::SOURCE_IMAGE_VERIFY or
      *                           Audit::SOURCE_REPLICATOR.
@@ -2920,6 +2990,9 @@ abstract class FOGService extends FOGBase
         $text,
         $outcome = Audit::ALLOWED
     ) {
+        if (NodeWrites::active()) {
+            return;
+        }
         $row = [
             'type' => $type,
             'subjectType' => 'image',

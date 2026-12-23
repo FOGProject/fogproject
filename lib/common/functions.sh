@@ -1497,8 +1497,10 @@ registerStorageNode() {
         # know the field.
         local groupArg=()
         [[ -n ${nodeGroupID} ]] && groupArg=(--storagegroupID="${nodeGroupID}")
+        # --bandwidth is the replication limit in Kbps. 0 is no limit, as the
+        # web form stores an empty field (#3443).
         # The password goes on stdin (--pass=-), not in the argument list.
-        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=1 --webroot="${WEB_root}" --filesystemUUID="$filesystemUUID")
+        regbody=$(_maintenanceStdin="${SVC_password}" _runMaintenanceScript create_update_node.php newNode "${groupArg[@]}" --name="$nodeRegName" --path="${STORAGE_image_share_path}" --ftppath="${STORAGE_image_share_path}" --snapinpath="$snapindir" --sslpath="${PKI_client_cert_dir}" --ip="${NET_fog_server_ip}" --maxClients="$maxClients" --user="${SVC_user}" --pass=- --interface="${NET_interface}" --bandwidth=0 --webroot="${WEB_root}" --filesystemUUID="$filesystemUUID")
         regstatus=$?
         # A failed registration sets _nodeRegisterFailed, so the credential
         # update that follows skips itself: with no node record there is

@@ -1093,7 +1093,7 @@ class MulticastManager extends FOGService
                                         _('failed to start')
                                     )
                                 );
-                                if (!$curTask->killTask()) {
+                                if (!$curTask->killTask(false)) {
                                     self::outall(
                                         sprintf(
                                             $startStr,
@@ -1322,7 +1322,7 @@ class MulticastManager extends FOGService
                                         _('is no longer running')
                                     )
                                 );
-                                if (!$runningTask->killTask()) {
+                                if (!$runningTask->killTask(false)) {
                                     self::outall(
                                         sprintf(
                                             $startStr,
@@ -1390,7 +1390,7 @@ class MulticastManager extends FOGService
                                 );
                                 $cancelTasks[] = $runningTask;
                             }
-                            if (!$runningTask->killTask()) {
+                            if (!$runningTask->killTask(false)) {
                                 self::outall(
                                     sprintf(
                                         $startStr,
@@ -1418,13 +1418,13 @@ class MulticastManager extends FOGService
                 }
                 // We need to iterate the completeTasks and cancelTasks
                 //
-                // Both loops re-clear the sender reference after the session
-                // is closed out. Every task reaching them has already been
-                // through killTask(), so clearSenderRef() has zeroed
-                // senderpid and sendernode -- unless the sender survived the
-                // kill, in which case it refuses and the reference stays put
-                // for the reconciler. On the normal path cancel() and
-                // complete()
+                // The sender reference is released after both loops, and only
+                // there: a storage node may end only a session it still
+                // holds, so a release before the end got the cancel refused
+                // (#3462). clearSenderRef() refuses when the sender survived
+                // the kill, and the reference then stays put for the
+                // reconciler. The release also has to come last on the main
+                // server: cancel() and complete()
                 // finish with save() on a session object loaded back when the
                 // task was constructed, which still holds the pre-kill pid,
                 // and FOGController::save() writes every field it holds. The
@@ -1440,40 +1440,44 @@ class MulticastManager extends FOGService
                 // complete(), keeps the reference alive whenever the sender
                 // has NOT been killed, which is exactly what lets the
                 // reconciler find a real orphan.
-                foreach ($cancelTasks as $Task) {
-                    $Session = $Task->getSess();
-                    self::outall(
-                        sprintf(
-                            $startStr,
-                            $Task->getID(),
-                            $Task->getName(),
-                            (
-                                MulticastSessionWrites::cancel($Session) ?
-                                _('is now canceled') :
-                                _('could not be canceled')
+                try {
+                    foreach ($cancelTasks as $Task) {
+                        $Session = $Task->getSess();
+                        self::outall(
+                            sprintf(
+                                $startStr,
+                                $Task->getID(),
+                                $Task->getName(),
+                                (
+                                    MulticastSessionWrites::cancel($Session) ?
+                                    _('is now canceled') :
+                                    _('could not be canceled')
+                                )
                             )
-                        )
-                    );
-                    $Task->clearSenderRef();
-                }
-                foreach ($completeTasks as $Task) {
-                    $Session = $Task->getSess();
-                    self::outall(
-                        sprintf(
-                            $startStr,
-                            $Task->getID(),
-                            $Task->getName(),
-                            (
-                                MulticastSessionWrites::complete(
-                                    $Session,
-                                    isset($awaitCheckout[$Task->getID()])
-                                ) ?
-                                _('is now completed') :
-                                _('could not be completed')
+                        );
+                    }
+                    foreach ($completeTasks as $Task) {
+                        $Session = $Task->getSess();
+                        self::outall(
+                            sprintf(
+                                $startStr,
+                                $Task->getID(),
+                                $Task->getName(),
+                                (
+                                    MulticastSessionWrites::complete(
+                                        $Session,
+                                        isset($awaitCheckout[$Task->getID()])
+                                    ) ?
+                                    _('is now completed') :
+                                    _('could not be completed')
+                                )
                             )
-                        )
-                    );
-                    $Task->clearSenderRef();
+                        );
+                    }
+                } finally {
+                    foreach (array_merge($cancelTasks, $completeTasks) as $Task) {
+                        $Task->clearSenderRef();
+                    }
                 }
             } catch (\Exception $e) {
                 self::outall($e->getMessage());

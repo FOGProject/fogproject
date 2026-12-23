@@ -1478,6 +1478,10 @@ class RemoteServerManagement extends FOGPage
                 _('Pull Pick Success'),
                 ['imageid' => $created]
             );
+        } catch (\PDOException $e) {
+            // A database error: its text is for the log, not the page (#3490).
+            self::logFault('Remote image not added: ' . $e->getMessage());
+            self::sendFail(new \Exception(_('Add image failed!')), _('Pull Pick Fail'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Pull Pick Fail'));
         }
@@ -1517,7 +1521,8 @@ class RemoteServerManagement extends FOGPage
     /**
      * The setup checklist of a server: what a pull from it needs.
      *
-     * Reads only, and sets nothing: a missing step names what to do and links
+     * Sets nothing but the contact status of the server, and that only when
+     * the source accepts the token (#3451): a missing step names what to do and links
      * to the existing page, on the source or here. On the source: the pin,
      * the image list and two exports narrowed to a group name no one has, so
      * a 404 proves the token may read groups and hosts. Here: the storage
@@ -1573,6 +1578,12 @@ class RemoteServerManagement extends FOGPage
             if ($reachable && null !== $token) {
                 try {
                     $listed = self::_list($row, $token);
+                    try {
+                        RemotePull::recordContact((int)$row['rsID']);
+                    } catch (\PDOException $e) {
+                        // A fault here, not at the source.
+                        self::logFault('Remote server contact not recorded: ' . $e->getMessage());
+                    }
                     $ready = count(array_filter(array_column($listed, 'transferable')));
                     $message = sprintf(
                         _('The source accepts the token. It offers %1$d images, %2$d ready to pull.'),
