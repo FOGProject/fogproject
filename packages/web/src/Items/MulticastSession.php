@@ -532,33 +532,100 @@ class MulticastSession extends FOGController
                 $sessionID,
             ];
         }
-        // The exact id of every task row, not range(first, first + rows - 1):
-        // that is wrong across insert chunks and when
-        // auto_increment_increment is above 1.
-        $ids = (new TaskManager())
-            ->insertBatch($batchFields, $batchTask)['ids'];
-        if (count($ids) !== count($batchTask)) {
-            throw new ServerFault(_('Failed to create multicast task'));
+        $ids = [];
+        try {
+            // The exact id of every task row, not range(first, first + rows -
+            // 1): that is wrong across insert chunks and when
+            // auto_increment_increment is above 1.
+            $ids = (new TaskManager())
+                ->insertBatch($batchFields, $batchTask)['ids'];
+            if (count($ids) !== count($batchTask)) {
+                throw new ServerFault(_('Failed to create multicast task'));
+            }
+            $multicastsessionassocs = [];
+            foreach ($batchTask as $index => $val) {
+                $multicastsessionassocs[] = [
+                    $sessionID,
+                    $ids[$index],
+                ];
+            }
+            (new MulticastSessionAssociationManager())
+                ->insertBatch(
+                    [
+                        'msID',
+                        'taskID',
+                    ],
+                    $multicastsessionassocs
+                );
+        } catch (\Throwable $e) {
+            self::_undoCreateForHosts($MulticastSession, $hostIDs, $ids);
+            throw $e;
         }
-        $multicastsessionassocs = [];
-        foreach ($batchTask as $index => $val) {
-            $multicastsessionassocs[] = [
-                $sessionID,
-                $ids[$index],
-            ];
-        }
-        (new MulticastSessionAssociationManager())
-            ->insertBatch(
-                [
-                    'msID',
-                    'taskID',
-                ],
-                $multicastsessionassocs
-            );
         return [
             'sessionID' => $sessionID,
             'taskIDs' => $ids
         ];
+    }
+    /**
+     * Ends what a failed createForHosts() made: its tasks are canceled and
+     * its session goes, as Host::createImagePackage() does it (#3458).
+     *
+     * Another host can have joined the new session in the meantime. Its task
+     * is not touched, and the session then stays for it.
+     *
+     * Plain SQL, not Route: that would add the caller's site scope, and
+     * could miss that other host. Nothing here throws, so the
+     * caller's own error is the one that is reported.
+     *
+     * @param MulticastSession $Session The session the call saved.
+     * @param array            $hostIDs The hosts the call tasked.
+     * @param array            $taskIDs Its task ids; empty when the insert
+     *                                  failed or did not give them all.
+     *
+     * @return void
+     */
+    private static function _undoCreateForHosts($Session, array $hostIDs, array $taskIDs)
+    {
+        $sessionID = (int)$Session->get('id');
+        try {
+            if (count($taskIDs) < 1) {
+                // A part of the rows can be in. They have the link and no
+                // association row yet; a host that joined has both.
+                $rows = self::$DB->query(
+                    'SELECT `taskID` FROM `tasks`'
+                    . ' WHERE `taskMulticastSessionID` = ' . $sessionID
+                    . ' AND `taskHostID` IN (' . implode(',', array_map('intval', $hostIDs)) . ')'
+                    . ' AND NOT EXISTS (SELECT 1 FROM `multicastSessionsAssoc`'
+                    . ' WHERE `tID` = `taskID`)'
+                )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                $taskIDs = self::positiveIntIds(array_column((array)$rows, 'taskID'));
+            }
+            // The rows only. TaskManager::cancel() would also cancel the
+            // snapin jobs of these hosts, and this call made none.
+            if (!(new TaskManager())->cancelTaskRows($taskIDs)) {
+                self::logFault(
+                    sprintf('The tasks of multicast session %d were not canceled after a failed create', $sessionID)
+                );
+            }
+            if (count($taskIDs) > 0) {
+                self::$DB->query(
+                    'DELETE FROM `multicastSessionsAssoc`'
+                    . ' WHERE `msID` = ' . $sessionID
+                    . ' AND `tID` IN (' . implode(',', array_map('intval', $taskIDs)) . ')'
+                );
+            }
+            $joined = self::$DB->query(
+                'SELECT COUNT(*) AS `joined` FROM `multicastSessionsAssoc`'
+                . ' WHERE `msID` = ' . $sessionID
+            )->fetch()->get('joined');
+            if (self::$DB->error || ((int)$joined < 1 && !$Session->destroy())) {
+                throw new \Exception('the database refused it');
+            }
+        } catch (\Throwable $e) {
+            self::logFault(
+                sprintf('Multicast session %d was not removed after a failed create: %s', $sessionID, $e->getMessage())
+            );
+        }
     }
     /**
      * Returns the task ids associated with this session.

@@ -20356,6 +20356,10 @@ msgstr ""
 msgid "UTC, with a Z."
 msgstr ""
 
+#, fuzzy
+msgid "Unable to cancel task"
+msgstr "Nie można zaktualizować zadania"
+
 msgid "Unable to connect to SSH"
 msgstr "Nie można połączyć się przez SSH"
 
@@ -22132,6 +22136,10 @@ msgstr "nie można ukończyć"
 
 msgid "could not be killed"
 msgstr "nie można zakończyć procesu"
+
+#, fuzzy
+msgid "could not be started; canceling task"
+msgstr "nie można anulować"
 
 #, fuzzy
 msgid "curl_init failed"

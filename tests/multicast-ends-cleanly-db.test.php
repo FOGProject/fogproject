@@ -25,9 +25,13 @@
 
 use FOG\Base\FOGBase;
 use FOG\Items\Host;
+use FOG\Items\Image;
 use FOG\Items\MulticastSession;
+use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
+use FOG\Pages\GroupManagement;
+use FOG\Pages\TaskManagement;
 use FOG\Router\Route;
 use FOG\Service\MulticastManager;
 use FOG\Service\MulticastSessionWrites;
@@ -40,6 +44,7 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/edit-field-db.php';
+require_once __DIR__ . '/lib/filter-input-fixture.php';
 require_once __DIR__ . '/lib/directory-db-connect.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
 
@@ -107,6 +112,17 @@ if ('cli' !== PHP_SAPI) {
 
 // Before the classes: their parents load through the booted autoloader.
 $pdo = efdBoot('mcends');
+
+/** The real pages, with the auth gate off and the answer captured. */
+class McEndsGroupPage extends GroupManagement
+{
+    use EfdPageStub;
+}
+/** @see McEndsGroupPage */
+class McEndsTaskPage extends TaskManagement
+{
+    use EfdPageStub;
+}
 
 /** The real manager; its loop ends after three passes. */
 class McEndsManager extends MulticastManager
@@ -246,7 +262,7 @@ $seed = static function () use ($pdo, $work) {
         'snapinTasks', 'hosts', 'hostMAC', 'images', 'taskLog', 'webhookEvents',
         'taskTypes', 'taskStates', 'imageGroupAssoc', 'nfsGroups',
         'nfsGroupMembers', 'snapins', 'snapinAssoc', 'imageTypes',
-        'imagePartitionTypes', 'globalSettings'
+        'imagePartitionTypes', 'globalSettings', 'groups', 'groupMembers'
     ] as $table) {
         $pdo->exec("DELETE FROM `$table`");
     }
@@ -389,6 +405,143 @@ foreach ([
     $t->check("$name: nothing is canceled", $before === $world());
 }
 
+// The group form and Retry incomplete hosts make the session for many hosts.
+/** Posts one form for hosts 1 and 2. @return array [status, error] */
+$post = static function ($form) {
+    efdRequest(
+        'retry' === $form ? 'task' : 'group',
+        '',
+        'retry' === $form
+            ? ['sessionid' => '1', 'hostids' => ['1', '2']]
+            : ['scheduleType' => 'instant', 'image' => '1']
+    );
+    $GLOBALS['sub'] = 'retry' === $form ? 'retryhosts' : 'deploy';
+    $GLOBALS['type'] = 8;
+    if ('retry' === $form) {
+        unset($GLOBALS['id']);
+    }
+    try {
+        if ('retry' === $form) {
+            (new McEndsTaskPage())->retryhostsPost();
+        } else {
+            (new McEndsGroupPage())->deployPost();
+        }
+    } catch (EfdSent $sent) {
+        return [(int)$sent->status, $sent->body['error'] ?? null];
+    }
+    return [0, null];
+};
+// Session 1 is the canceled one that Retry reads. Session 9 is live, with a
+// task and a snapin job of host 3.
+$many = static function () use ($seed, $session, $pdo) {
+    $seed();
+    $session([5, 5], 5);
+    $pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (1, 'mcends')");
+    $pdo->exec('INSERT INTO groupMembers (gmHostID, gmGroupID) VALUES (1, 1), (2, 1)');
+    $pdo->exec(
+        'INSERT INTO multicastSessions (msID, msName, msState, msImage, msNFSGroupID, msBasePort, msSessClients)'
+        . " VALUES (9, 'older', 1, 1, 1, 63200, 1)"
+    );
+    $pdo->exec(
+        'INSERT INTO tasks (taskID, taskName, taskHostID, taskStateID, taskTypeID, taskImageID, taskMulticastSessionID)'
+        . " VALUES (9, 'older', 3, 1, 8, 1, 9)"
+    );
+    $pdo->exec('INSERT INTO multicastSessionsAssoc (msID, tID) VALUES (9, 9)');
+    $pdo->exec('INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES (9, 3, 1)');
+};
+$older = static function () use ($rows) {
+    return [
+        $rows('SELECT * FROM multicastSessions WHERE msID <= 9'), $rows('SELECT * FROM tasks WHERE taskID <= 9'),
+        $rows('SELECT * FROM multicastSessionsAssoc WHERE msID <= 9'), $rows('SELECT * FROM snapinJobs')
+    ];
+};
+// One id for every row: the insert writes one task and gives no ids.
+$oneID = 'CREATE TRIGGER `refuse` BEFORE INSERT ON `tasks` FOR EACH ROW BEGIN SET NEW.taskID = 50; %s END';
+foreach (['group', 'retry'] as $form) {
+    foreach ([
+        'the links are refused' => [$refusal('multicastSessionsAssoc'), 'Failed to create task', 2],
+        'the tasks are refused' => [$refusal('tasks'), 'Failed to create task', 0],
+        'a row gets no id' => [sprintf($oneID, ''), 'Failed to create multicast task', 1],
+    ] as $name => list($break, $message, $made)) {
+        $many();
+        $before = $older();
+        $pdo->exec($break);
+        $got = $post($form);
+        $t->check("$form, $name: the original error" . $say($got), [500, $message] === $got);
+        $got = $row('SELECT COUNT(*), COALESCE(SUM(taskStateID = 5), 0) FROM tasks WHERE taskID > 9');
+        $t->check("$form, $name: its tasks are canceled" . $say($got), [$made, $made] === $got);
+        $got = $row('SELECT (SELECT COUNT(*) FROM multicastSessions WHERE msID > 9), (SELECT COUNT(*) FROM multicastSessionsAssoc WHERE msID > 9)');
+        $t->check("$form, $name: its session is gone" . $say($got), [0, 0] === $got);
+        $t->check("$form, $name: the older sessions and tasks stay", $before === $older());
+        $pdo->exec('DROP TRIGGER `refuse`');
+        $got = $post($form);
+        $t->check("$form, $name: the next request works" . $say($got), [201, null] === $got);
+    }
+
+    // The cleanup is refused too: the answer is still the original error.
+    $many();
+    $pdo->exec($refusal('multicastSessionsAssoc'));
+    $pdo->exec(
+        'CREATE TRIGGER `refuse_cancel` BEFORE UPDATE ON `tasks` FOR EACH ROW '
+        . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'the cancel is refused'"
+    );
+    $had = strlen($faults());
+    $got = $post($form);
+    $pdo->exec('DROP TRIGGER `refuse_cancel`');
+    $log = (string)substr($faults(), $had);
+    $t->check("$form, a refused cleanup keeps the original error" . $say($got), [500, 'Failed to create task'] === $got);
+    $t->check(
+        "$form, both are in the log",
+        false !== strpos($log, 'refused by the test') && false !== strpos($log, 'were not canceled after a failed create')
+    );
+
+    // Task 9 joins the new session before the insert fails.
+    $many();
+    $pdo->exec(sprintf(
+        $oneID,
+        'IF NOT EXISTS (SELECT 1 FROM multicastSessionsAssoc WHERE msID = NEW.taskMulticastSessionID) THEN'
+        . ' INSERT INTO multicastSessionsAssoc (msID, tID) VALUES (NEW.taskMulticastSessionID, 9); END IF;'
+    ));
+    $before = $older();
+    $post($form);
+    $got = $row('SELECT msState, tID FROM multicastSessions JOIN multicastSessionsAssoc USING (msID) WHERE msID > 9');
+    $t->check("$form, a session another host joined stays for it" . $say($got), [1, 9] === $got);
+    $got = $row('SELECT taskStateID FROM tasks WHERE taskID = 50');
+    $t->check("$form, and only the new task is canceled" . $say($got), [5] === $got && $before === $older());
+}
+
+// The insert goes in chunks of 500: the second one is refused.
+$many();
+$pdo->exec(
+    'CREATE TRIGGER `refuse` BEFORE INSERT ON `tasks` FOR EACH ROW IF NEW.taskHostID = 1501 THEN '
+    . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused by the test'; END IF"
+);
+$error = '';
+try {
+    MulticastSession::createForHosts(
+        range(1001, 1501),
+        Route::getItem('tasktype', 8),
+        new Image(1),
+        new StorageGroup(1),
+        new StorageNode(1),
+        'mcends',
+        'fog',
+        false,
+        false,
+        false,
+        '',
+        0,
+        63300
+    );
+} catch (\Exception $e) {
+    $error = $e->getMessage();
+}
+$got = $row('SELECT COUNT(*), SUM(taskStateID = 5), (SELECT COUNT(*) FROM multicastSessions WHERE msID > 9) FROM tasks WHERE taskID > 9');
+$t->check(
+    'the tasks of a first chunk are canceled when the second is refused' . $say([$got, $error]),
+    [500, 500, 0] === $got && false !== strpos($error, 'refused by the test')
+);
+
 // ----------------------------------------- #3464: the count of an ended session
 
 foreach (['complete(true)' => 4, 'complete()' => 4, 'cancel()' => 5] as $name => $state) {
@@ -514,6 +667,28 @@ foreach ([
         "SELECT CONCAT(msState, ': ', (SELECT GROUP_CONCAT(taskStateID ORDER BY taskID) FROM tasks)) FROM multicastSessions"
     )->fetchColumn();
     $t->check("$name: the session and its tasks end as $states" . $say($got), $states === $got);
+}
+
+// A new daemon finds a session that was already under way or cannot start.
+// Clients that all checked out make it Complete, even where the manager
+// refuses to start a sender. A session with no clients never gets as far as
+// "there are no clients included": the task list cancels it first.
+foreach ([
+    'every client checked out before a restart' => [[4, 4], 3, 63100, 'img', '4: 4,4'],
+    'the same, and no sender can be tried' => [[4, 4], 3, 63101, 'img', '4: 4,4'],
+    'no client, never started' => [[], 1, 63100, 'img', '5: -'],
+    // It waits: the image can still arrive on this node.
+    'no image path' => [[1, 1], 1, 63100, 'gone', '1: 1,1'],
+] as $name => list($clients, $state, $port, $path, $states)) {
+    $seed();
+    $session($clients, $state, 0, $port);
+    $pdo->exec("UPDATE multicastSessions SET msLogPath = '$path'");
+    file_put_contents("$work/code", '0');
+    $t->check("$name: the loop ran", 'enough passes' === (new McEndsManager())->passes());
+    $got = $pdo->query(
+        "SELECT CONCAT(msState, ': ', COALESCE((SELECT GROUP_CONCAT(taskStateID ORDER BY taskID) FROM tasks), '-')) FROM multicastSessions"
+    )->fetchColumn();
+    $t->check("$name: ends as $states" . $say($got), $states === $got);
 }
 
 // ------------------------------------------------------ #3480: an empty percent

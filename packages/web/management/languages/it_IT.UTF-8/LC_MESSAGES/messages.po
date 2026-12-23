@@ -21593,6 +21593,10 @@ msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to cancel task"
+msgstr "Impossibile aggiornare compito"
+
+#, fuzzy
 msgid "Unable to connect to SSH"
 msgstr "Connessione fallita"
 
@@ -23483,6 +23487,10 @@ msgstr "Impossibile leggere il file temporaneo"
 #, fuzzy
 msgid "could not be killed"
 msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
+msgid "could not be started; canceling task"
+msgstr "è stato cancellato"
 
 #, fuzzy
 msgid "curl_init failed"

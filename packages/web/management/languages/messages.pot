@@ -19039,6 +19039,9 @@ msgstr ""
 msgid "UTC, with a Z."
 msgstr ""
 
+msgid "Unable to cancel task"
+msgstr ""
+
 msgid "Unable to connect to SSH"
 msgstr ""
 
@@ -20700,6 +20703,9 @@ msgid "could not be completed"
 msgstr ""
 
 msgid "could not be killed"
+msgstr ""
+
+msgid "could not be started; canceling task"
 msgstr ""
 
 msgid "curl_init failed"
