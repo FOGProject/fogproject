@@ -160,6 +160,18 @@ class Setting extends FOGController
                 }
             }
         }
+        // Firmware with every deploy (#3147), as above.
+        if (FirmwareApproval::DEPLOY_SETTING === trim((string)$this->get('name'))) {
+            $value = trim((string)$this->get('value'));
+            if ((null === $stored || $value !== (string)$stored->get('value'))
+                && !in_array($value, FirmwareApproval::DEPLOY_MODES, true)
+            ) {
+                throw new \InvalidArgumentException(
+                    FirmwareApproval::DEPLOY_SETTING . ' ' . _('must be off or before'),
+                    400
+                );
+            }
+        }
         // The trusted proxy list (schema 568): FOG Settings checks it, and so
         // does this, so the API cannot store a bad entry or a /0 range that
         // would make every client a trusted proxy.

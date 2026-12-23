@@ -15,6 +15,7 @@ namespace FOG\Util;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Items\Image;
 use FOG\Managers\FirmwareDecisionManager;
 
 /**
@@ -119,7 +120,60 @@ class FirmwareApproval extends FOGBase
      * @var int
      */
     const DEPLOY_TASK = 1;
+    /**
+     * The globalSettings key that puts firmware on every deploy (#3147).
+     *
+     * @var string
+     */
+    const DEPLOY_SETTING = 'FOG_FIRMWARE_WITH_DEPLOY';
+    /**
+     * DEPLOY_SETTING value: update firmware before every deploy.
+     *
+     * @var string
+     */
+    const BEFORE = 'before';
+    /**
+     * The values DEPLOY_SETTING may hold.
+     *
+     * @var array
+     */
+    const DEPLOY_MODES = [self::OFF, self::BEFORE];
 
+    /**
+     * Whether the setting puts firmware updates before every deploy (#3147).
+     *
+     * @return bool true only for a stored `before`; any other value is off
+     */
+    public static function beforeEveryDeploy(): bool
+    {
+        return self::BEFORE === strtolower(
+            trim((string)self::getSetting(self::DEPLOY_SETTING))
+        );
+    }
+    /**
+     * Whether a new task gets the firmware first flag (#3147).
+     *
+     * Host::createImagePackage() and Group::createImagePackage() ask this for
+     * each task row, so every path that creates a deploy follows the setting.
+     * WinPE cannot run the firmware step. The setting skips a WIM image, so
+     * it never refuses a deploy. A request for the flag on a WIM image is
+     * refused before this, by ImagingEngine::taskRefusal().
+     *
+     * @param bool $asked   whether the person asked for firmware first
+     * @param int  $typeID  the task type id
+     * @param int  $imageID the image the task deploys
+     *
+     * @return bool
+     */
+    public static function flagFor(bool $asked, int $typeID, int $imageID): bool
+    {
+        if (self::DEPLOY_TASK !== $typeID) {
+            return false;
+        }
+        return $asked
+            || (self::beforeEveryDeploy()
+            && ImagingEngine::WIM !== (new Image($imageID))->get('engine'));
+    }
     /**
      * Whether a deploy task installs firmware updates first (#2457, phase 4).
      *

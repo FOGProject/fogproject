@@ -243,6 +243,7 @@ class NodeReadSchema
         'FOG_TFTP_FTP_USERNAME' => 'As FOG_TFTP_FTP_PASSWORD',
         'FOG_TFTP_ROOT_DIR' => 'As FOG_TFTP_FTP_PASSWORD',
         'FOG_FIRMWARE_APPROVAL' => 'A node reads no model policy, so the setting alone could loosen it. Absent means required',
+        'FOG_FIRMWARE_WITH_DEPLOY' => 'Read when a task is created or edited, on the main server. A node does neither',
         'FOG_NFS_FTP_PASSWORD' => 'A stored login. StoredSecret names it to seal it, on the main server',
         'FOG_AD_DEFAULT_PASSWORD' => 'As FOG_NFS_FTP_PASSWORD',
         'FOG_DIRECTORY_BIND_PASSWORD' => 'As FOG_NFS_FTP_PASSWORD',

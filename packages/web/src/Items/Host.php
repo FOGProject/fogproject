@@ -35,6 +35,7 @@ use FOG\Router\ApiVersion;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\DeployPolicy;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
@@ -2400,12 +2401,15 @@ class Host extends FOGController
                 // #2419: the boot line carries diskselect=1 for mode 1, and
                 // diskselect=multi for mode 2 (#2640).
                 $Task->set('diskselect', $diskSelectMode);
-                // #2457: only a type 1 Deploy keeps the flag.
+                // #2457: only a type 1 Deploy keeps the flag. #3147: the
+                // global setting can add it.
                 $Task->set(
                     'firmwareFirst',
-                    ($firmwareFirst && TaskType::DEPLOY == $TaskType->id)
-                        ? 1
-                        : 0
+                    (int)FirmwareApproval::flagFor(
+                        (bool)$firmwareFirst,
+                        (int)$TaskType->id,
+                        (int)$Task->get('imageID')
+                    )
                 );
                 if (null !== $archiveGeneration) {
                     if (!isset($StorageNode) || !$StorageNode->isValid()) {

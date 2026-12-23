@@ -37,6 +37,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
+use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
@@ -1714,7 +1715,8 @@ final class RouteEntityWrite extends FOGBase
      * @param int    $id        the entity id, for the audit row
      *
      * @throws \Exception 400 for a type other than Deploy, 403 without
-     *                    the Firmware Update permission
+     *                    the Firmware Update permission, unless the setting
+     *                    updates firmware before every deploy
      *
      * @return void
      */
@@ -1727,6 +1729,11 @@ final class RouteEntityWrite extends FOGBase
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
                 self::_fieldProblem('firmwareFirst', 'validation.invalid', $message)
             );
+        }
+        // The setting puts the flag on every deploy (#3147), so whoever may
+        // deploy may also edit such a task.
+        if (FirmwareApproval::beforeEveryDeploy()) {
+            return;
         }
         Authorization::assertTaskType(
             TaskType::FIRMWARE_UPDATE,

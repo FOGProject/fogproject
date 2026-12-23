@@ -3115,6 +3115,18 @@ class FOGConfigurationPage extends FOGPage
                     $vals
                 );
                 break;
+            case 'FOG_FIRMWARE_WITH_DEPLOY':
+                $vals = [
+                    _('Off') => 'off',
+                    _('Before every deploy') => 'before'
+                ];
+                $input = self::_selectInput(
+                    $row['settingID'],
+                    $row['settingKey'],
+                    $row['settingValue'],
+                    $vals
+                );
+                break;
             case 'FOG_FIRMWARE_WINDOW':
             case 'FOG_FIRMWARE_MAX_CONCURRENT':
                 // The firmware hold (#2457). The placeholder shows the shape
@@ -3786,6 +3798,14 @@ class FOGConfigurationPage extends FOGPage
                         if (!\FOG\Util\FirmwareApproval::isValidMode($set ?? '')) {
                             throw new \Exception(
                                 $name . ' ' . _('must be off or required')
+                            );
+                        }
+                        break;
+                    case 'FOG_FIRMWARE_WITH_DEPLOY':
+                        // $set is unset when the key came as a file upload.
+                        if (!in_array($set ?? '', \FOG\Util\FirmwareApproval::DEPLOY_MODES, true)) {
+                            throw new \Exception(
+                                $name . ' ' . _('must be off or before')
                             );
                         }
                         break;

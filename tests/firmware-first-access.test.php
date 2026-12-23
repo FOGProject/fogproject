@@ -274,7 +274,11 @@ function ffaTaskFixture($type)
 }
 
 /**
- * Child: the real Route::task() on a host or a group, `<subject>:<user>:<type>`.
+ * Child: the real Route::task() on a host or a group,
+ * `<subject>:<user>:<type>[:<setting>[:<engine>]]`.
+ *
+ * <setting> is the FOG_FIRMWARE_WITH_DEPLOY value (#3147). <engine> is the
+ * engine of image 7; `mixed` adds host 13 with the WIM image 8 to the group.
  *
  * Prints the status and body of a refusal, the number of task rows written,
  * and the taskFirmwareFirst values bound into them.
@@ -285,10 +289,31 @@ function ffaTaskFixture($type)
  */
 function ffaTaskChild($case)
 {
-    list($subject, $userID, $type) = explode(':', $case);
+    list($subject, $userID, $type, $setting, $engine) = explode(':', $case) + [3 => null, 4 => ''];
     $db = ffaBoot((int)$userID);
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new FfaAlwaysOnline());
+    if (null !== $setting) {
+        FogTestHarness::setStatic('FOGBase', '_settingsCache', [
+            'FOG_FIRMWARE_WITH_DEPLOY' => ['value' => $setting, 'ts' => time()],
+        ]);
+        FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+    }
     $fixture = ffaTaskFixture((int)$type);
+    if ('mixed' === $engine) {
+        $wim = ['imageID' => 8, 'imageName' => 'wim', 'imagePath' => 'wim', 'imageEngine' => 'wim'];
+        $fixture['images'][] = array_merge($fixture['images'][0], $wim);
+        $fixture['hosts'][] = array_merge(
+            $fixture['hosts'][0],
+            $wim,
+            ['hostID' => 13, 'hostName' => 'lab-13', 'hostImage' => 8]
+        );
+        $fixture['groupMembers'][] = ['gmID' => 2, 'gmHostID' => 13, 'gmGroupID' => 3];
+        $fixture['imageGroupAssoc'][] = ['igaID' => 2, 'igaImageID' => 8,
+            'igaStorageGroupID' => 3, 'igaPrimary' => 1];
+    } elseif ('' !== $engine) {
+        $fixture['images'][0]['imageEngine'] = $engine;
+        $fixture['hosts'][0]['imageEngine'] = $engine;
+    }
     $db->pdo = new FfaFixturePdo($fixture);
     $bound = [];
     $db->responder = function ($sql, $params) use ($fixture, &$bound) {
@@ -687,6 +712,30 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
             );
         }
     }
+    // ---- FOG_FIRMWARE_WITH_DEPLOY (#3147) ----
+    // `before` flags every Deploy, for a caller who holds tasktype.1 only and
+    // does not ask. It never flags another type or a WIM image, and it never
+    // refuses either.
+    foreach ([
+        ["host:$u:1:off", ['0'], 'off: a host deploy is unflagged'],
+        ["host:$u:1:", ['0'], 'an empty value is off'],
+        ["host:$u:1:after", ['0'], 'an unknown value is off'],
+        ["host:$u:1:before", ['1'], 'before: a host deploy is flagged'],
+        ["group:$u:1:off", ['0'], 'off: a group deploy is unflagged'],
+        ["group:$u:1:before", ['1'], 'before: a group deploy is flagged'],
+        ["host:$u:2:before", ['0'], 'before: a Capture is unflagged'],
+        ["host:$u:1:before:wim", ['0'], 'before: a WIM deploy is made, unflagged'],
+        ["group:$u:1:before:mixed", ['1', '0'], 'before: a mixed group flags only the host without a WIM image'],
+    ] as list($case, $want, $label)) {
+        $r = $taskRoute($case, ['taskTypeID' => (int)explode(':', $case)[2]]);
+        $t->check("REST task, setting $label " . json_encode($r), 'ALLOWED' === $r['status'] && $want === $r['flags']);
+    }
+    $r = $taskRoute("host:$u:1:off", ['taskTypeID' => 1, 'firmwareFirst' => 1]);
+    $t->check('setting off: asking still needs tasktype.30 ' . json_encode($r),
+        0 === strpos($r['status'], 'REFUSED 403') && 0 === $r['inserts']);
+    $r = $taskRoute("host:$u:1:before", ['taskTypeID' => 1, 'firmwareFirst' => 1]);
+    $t->check('setting before: asking needs nothing more ' . json_encode($r),
+        'ALLOWED' === $r['status'] && ['1'] === $r['flags']);
     // What a holder of tasktype.30 stores is 0 or 1, never the raw body.
     $t->check(
         'Task::set() stores only 0 or 1',
@@ -767,6 +816,13 @@ $renders = function ($userID, $type) use ($page, $options) {
     return false !== strpos(implode('', array_keys($fields)) . implode('', $fields), 'name="firmwarefirst"');
 };
 $t->check('checkbox: a tasktype.30 holder sees it on a Deploy', $renders(FFA_DEPLOY_AND_FIRMWARE, TaskType::DEPLOY));
+FogTestHarness::setStatic('FOGBase', '_settingsCache', [
+    'FOG_FIRMWARE_WITH_DEPLOY' => ['value' => 'before', 'ts' => time()],
+]);
+FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+$t->check('checkbox: not shown when the setting updates firmware before every deploy',
+    !$renders(FFA_DEPLOY_AND_FIRMWARE, TaskType::DEPLOY));
+FogTestHarness::setStatic('FOGBase', '_settingsCache', []);
 $t->check('checkbox: a user without tasktype.30 does not see it on a Deploy', !$renders(FFA_DEPLOY_ONLY, TaskType::DEPLOY));
 $t->check('checkbox: not on a Capture, even for a tasktype.30 holder', !$renders(FFA_DEPLOY_AND_FIRMWARE, TaskType::CAPTURE));
 $t->check('checkbox: not on a multicast deploy, even for a tasktype.30 holder', !$renders(FFA_DEPLOY_AND_FIRMWARE, TaskType::MULTICAST));
