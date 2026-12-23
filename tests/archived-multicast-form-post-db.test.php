@@ -545,8 +545,9 @@ $clear();
 // The boot menu itself: a typed name (sesscheck, or sesscreate when the size
 // is posted), or the session a boot PIN names (multijoin).
 $menuForm = tempnam(sys_get_temp_dir(), 'mc-menu-');
-$menu = static function (array $post, int $pinned = 0) use ($menuForm): string {
-    file_put_contents($menuForm, http_build_query($post));
+$menu = static function (array $post, int $pinned = 0, ?Host $host = null) use ($menuForm): string {
+    // A space as %20: iPXE sends a plus sign as itself (IpxeForm).
+    file_put_contents($menuForm, http_build_query($post, '', '&', PHP_QUERY_RFC3986));
     $server = $_SERVER;
     $source = IpxeForm::$source;
     $_SERVER['REQUEST_METHOD'] = 'POST';
@@ -557,15 +558,20 @@ $menu = static function (array $post, int $pinned = 0) use ($menuForm): string {
     $body = new \ReflectionProperty(IpxeForm::class, '_body');
     $body->setAccessible(true);
     $body->setValue(null, null);
-    FOGBase::$Host = new Host(102);
+    FOGBase::$Host = $host ?: new Host(102);
     $menu = new class extends IpxeBootMenu {
         public function __construct()
         {
+            $this->_kernel = $this->_storage = '';
         }
     };
     ob_start();
     try {
-        $pinned > 0 ? $menu->multijoin($pinned, 'fixture') : $menu->sesscheck();
+        if ($pinned > 0) {
+            echo $menu->multijoin($pinned, 'fixture') ? '[joined]' : '[not joined]';
+        } else {
+            $menu->sesscheck();
+        }
     } catch (\Throwable $error) {
         echo '[thrown] ' . $error->getMessage();
     }
@@ -598,14 +604,23 @@ $checks->check("menu: a typed name joins the session of the one rule, not an arc
     "joined $id node 1 group 1 image 11" === $joinedRow());
 $clear();
 $id = $nearArchive('lab', 5);
-foreach (['a typed name' => [['sessname' => 'lab'], 0], 'a boot PIN' => [[], $id],
-    'a create' => [['sessname' => 'lab', 'sessclients' => '2', 'sessminutes' => '5'], 0]] as $what => list($fields, $pinned)) {
+foreach (['a typed name' => [['sessname' => 'lab'], 0], 'a boot PIN' => [[], $id]] as $what => list($fields, $pinned)) {
     $said = $menu($fields, $pinned);
     $checks->check("menu: $what for an archived session of another image shows why and starts nothing; got '" . $joinedRow() . "' $said",
         'no task' === $joinedRow() && 1 === $sessions() && false === strpos($said, '[thrown]')
+        && false === strpos($said, '[joined]')
         && false !== strpos($said, $notItsImage) && false !== strpos($said, 'param menuAccess 1'));
 }
 $chosen('10');
+// The operator asked for a new session. The name was free at the check.
+$said = $menu(['sessname' => 'lab', 'sessclients' => '2', 'sessminutes' => '5']);
+$checks->check("menu: a create does not join an archived session that took the name; got '" . $joinedRow() . "' $said",
+    'no task' === $joinedRow() && 1 === $sessions() && false !== strpos($said, 'echo An archived multicast session has taken that name.'));
+$said = $menu([], $id);
+$checks->check("menu: a boot PIN join says that the host joined; got '" . $joinedRow() . "' $said",
+    "joined $id node 1 group 1 image 10" === $joinedRow() && false !== strpos($said, '[joined]'));
+$db->exec('DELETE FROM multicastSessionsAssoc');
+$db->exec('DELETE FROM tasks');
 $said = $menu(['sessname' => 'lab']);
 $checks->check("menu: a host of the image joins it; got '" . $joinedRow() . "' $said",
     "joined $id node 1 group 1 image 10" === $joinedRow());
@@ -624,6 +639,140 @@ foreach (['a typed name' => 0, 'a boot PIN' => $id] as $what => $pinned) {
         && false !== strpos($said, 'echo The multicast sender is unavailable') && false !== strpos($said, 'param menuAccess 1'));
 }
 $db->exec("UPDATE nfsGroupMembers SET ngmIsEnabled = '1' WHERE ngmID = 5");
+$clear();
+$sized = static function (int $id) use ($db): int {
+    $db->exec("UPDATE multicastSessions SET msSessClients = 2 WHERE msID = $id");
+    return $id;
+};
+// The host has an image and the choice fails, so nothing else is picked: the
+// Current session of the name sends another image.
+$nearArchive('lab', 5);
+$otherImage($sized($sessionRow('lab', null)));
+$db->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (3, 'no nodes')");
+$db->exec('UPDATE imageGroupAssoc SET igaStorageGroupID = 3 WHERE igaImageID = 10 AND igaStorageGroupID = 1');
+$failed = '';
+try {
+    (new Host(102))->sessionsByName(Route::getItem('tasktype', 8), 'lab');
+} catch (\Exception $error) {
+    $failed = $error->getMessage();
+}
+$said = $menu(['sessname' => 'lab']);
+$db->exec('UPDATE imageGroupAssoc SET igaStorageGroupID = 1 WHERE igaImageID = 10 AND igaStorageGroupID = 3');
+$db->exec('DELETE FROM nfsGroups WHERE ngID = 3');
+$checks->check("menu: a choice that fails is shown and picks no Current session; got '" . $joinedRow() . "', '$failed' $said",
+    'no task' === $joinedRow() && 2 === $sessions() && false === strpos($said, '[thrown]')
+    && '' !== $failed && false !== strpos($said, 'echo ' . $failed) && false !== strpos($said, 'param menuAccess 1'));
+$clear();
+$sized($sessionRow('lab one', null));
+foreach (['%', 'lab_one', 'lab%'] as $name) {
+    $said = $menu(['sessname' => $name]);
+    $checks->check("menu: a typed $name is no wildcard for a Current session; got '" . $joinedRow() . "' $said",
+        'no task' === $joinedRow() && false !== strpos($said, 'No session found with that name'));
+}
+$clear();
+$id = $sized($sessionRow('lab 100%', null));
+$said = $menu(['sessname' => 'LAB 100%']);
+$checks->check("menu: a name that has a % still finds its session; got '" . $joinedRow() . "' $said",
+    "joined $id node 1 group 1 image 10" === $joinedRow());
+$clear();
+
+// A machine with no record has no image to choose by. The screen names what
+// it gets, and it is refused when the name does not decide that.
+$unknown = static function (string $name) use ($menu): string {
+    FogTestHarness::setStatic('FOGBase', 'requestMacs', ['02:00:00:00:09:09']);
+    FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
+    return $menu(['sessname' => $name], 0, new Host());
+};
+$ambiguous = 'echo More than one multicast session has that name';
+$tasks = static function () use ($db): int {
+    return (int)$db->query('SELECT COUNT(*) FROM tasks')->fetchColumn();
+};
+$mixes = [
+    'a Current session of its image' => static function () use ($sessionRow): void {
+        $sessionRow('lab', null);
+    },
+    'a Current session of another image' => static function () use ($sessionRow, $otherImage): void {
+        $otherImage($sessionRow('lab', null));
+    },
+    'another generation' => static function () use ($sessionRow): void {
+        $sessionRow('lab', 31);
+    },
+];
+foreach ($mixes as $what => $add) {
+    $nearArchive('lab', 5);
+    $add();
+    $said = $unknown('lab');
+    $checks->check("menu: a machine with no record is refused for an archived session beside $what; got $said",
+        0 === $tasks() && false !== strpos($said, $ambiguous) && false === strpos($said, 'echo Joining'));
+    $clear();
+}
+$nearArchive('lab%', 5);
+$otherImage($sessionRow('lab one', null));
+$said = $unknown('lab%');
+$checks->check("menu: only sessions of that very name count for it; got $said",
+    false === strpos($said, $ambiguous) && false !== strpos($said, 'echo Joining multicast session: lab'));
+$clear();
+$imageName = (string)$db->query('SELECT imageName FROM images WHERE imageID = 10')->fetchColumn();
+$nearArchive('lab', 5);
+$said = $unknown('lab');
+$checks->check("menu: a machine with no record reads the image and the generation; got $said",
+    false !== strpos($said, "echo Image: $imageName, archived generation 0\n"));
+$clear();
+$sized($sessionRow('lab', null));
+$otherImage($sized($sessionRow('lab', null)));
+$said = $unknown('lab');
+$checks->check("menu: two Current sessions do not refuse it, and the text names no generation; got $said",
+    false === strpos($said, $ambiguous) && false !== strpos($said, "echo Image: $imageName\n"));
+$clear();
+
+// The screen can be read by anybody, so it shows no database error.
+$broken = static function (string $message): Host {
+    $host = new class (102) extends Host {
+        /** @var string */
+        public $fault = '';
+        public function createImagePackage($TaskType, $taskName = '', $shutdown = false, $debug = false, $deploySnapins = false, $isGroupTask = false, $username = '', $passreset = '', $sessionjoin = false, $wol = false, $bypassbitlocker = false, $snapinAbortOnFailure = false, $sessExpected = 0, $sessMaxwait = 0, $cancelSnapins = false, $family = 0, $imageID = 0, $taskImageID = 0, $diskSelect = false, $firmwareFirst = false, ?int $archiveGeneration = null, ?int $multicastGeneration = null)
+        {
+            throw new \Exception($this->fault);
+        }
+        public function sessionsByName($TaskType, string $name): array
+        {
+            throw new \Exception($this->fault);
+        }
+    };
+    $host->fault = $message;
+    return $host;
+};
+$firmware = static function (Host $host): string {
+    FOGBase::$Host = $host;
+    $menu = new class extends IpxeBootMenu {
+        public function __construct()
+        {
+        }
+    };
+    $run = new \ReflectionMethod(IpxeBootMenu::class, '_firmwareTasking');
+    $run->setAccessible(true);
+    ob_start();
+    $run->invoke($menu, 8, 'fixture');
+    FOGBase::$Host = new Host();
+    return (string)ob_get_clean();
+};
+$create = ['sessname' => 'new', 'sessclients' => '2', 'sessminutes' => '5'];
+$id = $nearArchive('lab', 5);
+foreach (["SQLSTATE[42S22]: Unknown column 'fixture'" => false, 'The fixture refuses' => true] as $message => $shown) {
+    $host = $broken($message);
+    $answers = [
+        'a typed name' => $menu(['sessname' => 'lab'], 0, $host),
+        'a create' => $menu($create, 0, $host),
+        'a boot PIN' => $menu([], $id, $host),
+        'a firmware task' => $firmware($host),
+    ];
+    foreach ($answers as $what => $said) {
+        $checks->check("menu: $what " . ($shown ? 'shows a refusal' : 'shows no database error') . "; got $said",
+            $shown === (false !== strpos($said, "echo $message"))
+            && $shown === (false === strpos($said, 'echo The server could not create the task.'))
+            && false === strpos($said, 'SQLSTATE') && false === strpos($said, '[joined]'));
+    }
+}
 $clear();
 // A host with no image has no choice to make by it, so only Current is left.
 $chosen('NULL');
@@ -713,6 +862,28 @@ $checks->check("a Current session in another group does not hide the refusal; go
     false !== strpos($got, 'does not send the image of this host') && 2 === $sessions());
 $db->exec('UPDATE hosts SET hostImage = 10 WHERE hostID = 102');
 $clear();
+// Nor does it hide the archived session of the host's image.
+$id = $sessionRow('far', 31);
+$otherImage($sessionRow('far', null));
+$got = $joinNamed('far');
+$checks->check("a Current session of another image does not hide the archived one; got '$got'",
+    "joined $id node 5 group 2 image 10" === $got && 2 === $sessions());
+$clear();
+$id = $sessionRow('near', null);
+$otherImage($id);
+$got = $joinNamed('near');
+$checks->check("a Current session of another image is not joined, with no archived one too; got '$got'",
+    0 === strpos($got, 'joined ') && 0 !== strpos($got, "joined $id ") && false !== strpos($got, ' image 10') && 2 === $sessions());
+$clear();
+foreach (['%', 'near_one'] as $name) {
+    $id = $sessionRow('near one', null);
+    $got = $joinNamed($name);
+    $checks->check("a join by the name $name is no wildcard for a Current session; got '$got'",
+        0 === strpos($got, 'joined ') && 0 !== strpos($got, "joined $id ") && 2 === $sessions());
+    $found = (new Host(102))->sessionsByName(Route::getItem('tasktype', 8), 'near on%');
+    $checks->check('and the scope check finds no session by it', [] === $found);
+    $clear();
+}
 // Current keeps its group: a session in another group is not joined.
 $id = $sessionRow('near', null);
 $db->exec('UPDATE multicastSessions SET msNFSGroupID = 2');

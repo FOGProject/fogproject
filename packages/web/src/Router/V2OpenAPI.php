@@ -933,7 +933,7 @@ final class V2OpenAPI extends FOGBase
             'passreset' => 'Password reset only: the local account name.',
             'sessionjoin' => 'group' === $class
                 ? 'Multicast only. A group never joins a session: it always starts one. The task is refused when '
-                . '`taskName` names a queued archived session of an image the group deploys.'
+                . '`taskName` names an unfinished archived session of an image the group deploys.'
                 : 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
             'generation' => ('group' === $class ? 'Multicast only. ' : 'Deploy only, unicast or multicast. ')
                 . 'Select an archived generation of the image the task deploys. '

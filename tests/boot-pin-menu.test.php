@@ -105,6 +105,8 @@ class MenuPinSession extends MulticastSession
     public $open = true;
     /** @var int */
     public $shut = 0;
+    /** @var int|string the archived generation, '' for Current */
+    public $generation = '';
 
     public function isValid()
     {
@@ -122,6 +124,7 @@ class MenuPinSession extends MulticastSession
             'name' => $this->sessName,
             'stateID' => 1,
             'shutdown' => $this->shut,
+            'archiveGeneration' => $this->generation,
             'id' => 12
         ];
         return $map[$key] ?? '';
@@ -303,6 +306,8 @@ class MenuPinMenu extends IpxeBootMenu
 {
     /** @var array */
     public $joins = [];
+    /** @var bool whether multijoin() answers that the machine joined */
+    public $joined = true;
     /** @var MenuPinUser */
     public $requester;
     /** @var MenuPinSession */
@@ -315,6 +320,7 @@ class MenuPinMenu extends IpxeBootMenu
     public function multijoin($msid, $username = null, $userID = null)
     {
         $this->joins[] = [$msid, $username, $userID];
+        return $this->joined;
     }
 
     public function falseTasking(
@@ -324,6 +330,7 @@ class MenuPinMenu extends IpxeBootMenu
         $askDisk = true
     ) {
         $this->falseCalls[] = [$mc, $Image, $username, $askDisk];
+        return true;
     }
 
     protected function _pinParties(array $row)
@@ -721,6 +728,31 @@ $t->check(
     1 === count($used) && in_array('tech.admin', $used[0], true)
     && in_array('boot-pin', $used[0], true)
     && rowHas($used[0], 'aa:bb:cc:dd:ee:02')
+);
+// The join itself can still refuse, for example an archived session of
+// another image than the host's.
+$world->setField('audit', []);
+$menu = newMenu();
+$menu->joined = false;
+postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0.7');
+$rej = auditRows('bootpin.rejected');
+$t->check(
+    'a refused join is audited as rejected and not as used',
+    1 === count($menu->joins) && 0 === count(auditRows('bootpin.used'))
+    && 1 === count($rej) && rowHas($rej[0], 'the join was refused')
+    && in_array('denied', array_map('strtolower', array_filter($rej[0], 'is_string')), true)
+);
+$menu = newMenu();
+postPin(['bootpin' => '424242', 'sessionPinConfirm' => 1], $menu, '10.0.0.7');
+$t->check('and the PIN still works for the next host', 1 === count($menu->joins) && 1 === count(auditRows('bootpin.used')));
+
+// An archived session: the technician reads which generation the PIN opens.
+$menu = newMenu();
+$menu->session->generation = 0;
+$out = postPin(['bootpin' => '424242', 'sessionPinJoin' => 1], $menu, '10.0.0.7');
+$t->check(
+    'the confirm names the generation of an archived session',
+    in_array('item --gap Image: win11 base (v2), archived generation 0', explode("\n", $out), true)
 );
 
 // ---------------------------------------------------------------------------

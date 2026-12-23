@@ -1607,6 +1607,30 @@ class Host extends FOGController
         return $filter;
     }
     /**
+     * The filter for the session a host joins by name.
+     *
+     * One definition, so the join and the scope check of the API
+     * (sessionsByName()) judge the same sessions. Two sessions of different
+     * images can have one name, so the image counts too (#3431). The name is
+     * in a list because a '%' in a plain value is a wildcard.
+     *
+     * @param string $name    the session name
+     * @param int    $imageID the image the host receives
+     * @param array  $states  the states a joinable session can be in
+     * @param int    $groupID the storage group the host is served from
+     *
+     * @return array
+     */
+    public static function namedSessionFilter($name, $imageID, $states, $groupID)
+    {
+        return [
+            'name' => [(string)$name],
+            'image' => $imageID,
+            'stateID' => $states,
+            'storagegroupID' => $groupID
+        ];
+    }
+    /**
      * The storage group and node an imaging task for this host is sent to.
      *
      * One rule for a single-host task and for each host of a group multicast
@@ -1816,9 +1840,12 @@ class Host extends FOGController
      * @param bool   $isGroupTask     is the tasking a group task
      * @param string $username        the username creating the task
      * @param string $passreset       username that needs password reset
-     * @param mixed  $sessionjoin     true joins the session named $taskName;
-     *                                a MulticastSession joins that one, or
-     *                                its name in another storage group
+     * @param mixed  $sessionjoin     true joins the session named $taskName
+     *                                that sends the host's image; a
+     *                                MulticastSession joins that one. For a
+     *                                Current one of another storage group, its
+     *                                name and image count in the host's group.
+     *                                An archived one is only joined as itself
      * @param bool   $wol             should we wake the host up
      * @param bool   $bypassbitlocker bypass bitlocker?
      * @param bool   $snapinAbortOnFailure abort remaining snapins on failure?
@@ -2260,11 +2287,12 @@ class Host extends FOGController
                 } elseif ($sessionjoin) {
                     $MCSessions = Route::getList(
                         'multicastsession',
-                        [
-                            'name' => $taskName,
-                            'stateID' => $showStates,
-                            'storagegroupID' => $mcGroupID
-                        ]
+                        self::namedSessionFilter(
+                            $taskName,
+                            $Image->get('id'),
+                            $showStates,
+                            $mcGroupID
+                        )
                     );
                     $assoc = true;
                 } else {
@@ -2305,12 +2333,8 @@ class Host extends FOGController
                 } elseif (!$archivedJoin) {
                     // The name can also be that of an archived session. The
                     // join by name above has already taken one that wins.
-                    $joinImageID = $sessionjoin instanceof MulticastSession
-                        ? (int)$sessionjoin->get('image') : 0;
-                    $MultiSessJoin = array_values(array_filter($MultiSessJoin, static function ($session) use ($joinImageID) {
-                        $found = new MulticastSession($session->id);
-                        return null === $found->archiveGeneration()
-                            && ($joinImageID < 1 || $joinImageID === (int)$found->get('image'));
+                    $MultiSessJoin = array_values(array_filter($MultiSessJoin, static function ($session) {
+                        return null === (new MulticastSession($session->id))->archiveGeneration();
                     }));
                 }
                 if (count($MultiSessJoin ?: [])) {
@@ -2800,18 +2824,20 @@ class Host extends FOGController
      *
      * This name, not finished. The first of these that has a session wins:
      *  - archived, of the host's image, in the group the host is served from;
-     *  - Current, in the group the host is served from;
+     *  - Current, of the host's image, in the group the host is served from;
      *  - archived, of the host's image, in another group;
      *  - archived, of another image, which the join then refuses.
      *
      * The host's own group comes first, so a session of another site does not
-     * take the host away from its own site's session. While an archived
-     * session has the name, no new session starts for it.
+     * take the host away from its own site's session. A session that has
+     * ended has no name. So when the archived session ends just before the
+     * join, the join starts a new Current session. A caller that must have
+     * one generation starts the task with the generation, not with the name.
      *
-     * The iPXE menu and createImagePackage() take the first one. When no
-     * archived session has the name, createImagePackage() reads the Current
-     * sessions of the group itself, by the same filter. RouteTasking checks
-     * the caller's scope on all of them.
+     * The iPXE menu takes the first one. createImagePackage() takes it only
+     * when it is archived, else it reads the Current sessions of the group
+     * itself, by the same filter. RouteTasking checks the caller's scope on
+     * all of them.
      *
      * The target is resolved as for an archived session, without the deploy
      * policy: an archived session is not judged by the Current copy, and the
@@ -2844,14 +2870,15 @@ class Host extends FOGController
         $current = [];
         $rows = Route::getList(
             'multicastsession',
-            [
-                'name' => $name,
-                'stateID' => self::fastmerge(
+            self::namedSessionFilter(
+                $name,
+                $imageID,
+                self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
                 ),
-                'storagegroupID' => $groupID
-            ]
+                $groupID
+            )
         );
         foreach (array_filter((array)$rows) as $row) {
             $session = new MulticastSession($row->id);
