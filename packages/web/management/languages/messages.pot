@@ -3698,6 +3698,9 @@ msgstr ""
 msgid "Chocolatey Package Source"
 msgstr ""
 
+msgid "Choose a file name that does not end in .php."
+msgstr ""
+
 msgid "Choose a group"
 msgstr ""
 

@@ -3886,6 +3886,10 @@ msgid "Chocolatey Package Source"
 msgstr "Chocolatey パッケージソース"
 
 #, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
+#, fuzzy
 msgid "Choose a group"
 msgstr "イメージをストレージグループへ"
 
