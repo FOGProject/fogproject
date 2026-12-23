@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\ServerFault;
 use FOG\Managers\GroupBundleAssociationManager;
 use FOG\Managers\GroupModuleAssociationManager;
 use FOG\Managers\GroupPrinterAssociationManager;
@@ -2205,11 +2206,9 @@ class Group extends FOGController
                     ];
                 }
                 if (count($batchTask ?: []) > 0) {
-                    $stat = (new TaskManager())
-                        ->insertBatch(
-                            $batchFields,
-                            $batchTask
-                        );
+                    $stat = ServerFault::wrap(function () use ($batchFields, $batchTask) {
+                        return (new TaskManager())->insertBatch($batchFields, $batchTask);
+                    });
                 }
                 unset(
                     $hostCount,
@@ -2261,8 +2260,9 @@ class Group extends FOGController
                 ];
             }
             if (count($batchTask ?: []) > 0) {
-                $stat = (new TaskManager())
-                    ->insertBatch($batchFields, $batchTask);
+                $stat = ServerFault::wrap(function () use ($batchFields, $batchTask) {
+                    return (new TaskManager())->insertBatch($batchFields, $batchTask);
+                });
             }
         } else {
             if ($TaskType->id != TaskType::WAKE_UP) {
@@ -2348,8 +2348,9 @@ class Group extends FOGController
                     ];
                 }
                 // One row for each host, and $hostIDs holds at least one.
-                $stat = (new TaskManager())
-                    ->insertBatch($batchFields, $batchTask);
+                $stat = ServerFault::wrap(function () use ($batchFields, $batchTask) {
+                    return (new TaskManager())->insertBatch($batchFields, $batchTask);
+                });
             }
         }
         if ($wol) {
@@ -2432,7 +2433,7 @@ class Group extends FOGController
             throw new \Exception(_('No hosts available to task'));
         }
         if ($cancelIDs && !(new TaskManager())->cancel($cancelIDs)) {
-            throw new \Exception(_('Unable to update task'));
+            throw new ServerFault(_('Unable to update task'));
         }
         return $hostids;
     }
@@ -2556,16 +2557,10 @@ class Group extends FOGController
             // The exact id of every job, from the batch insert. Not
             // range(first, first + rows - 1): that is wrong across insert
             // chunks and when auto_increment_increment is above 1.
-            $ids = (new SnapinJobManager())
-                ->insertBatch(
-                    [
-                        'hostID',
-                        'stateID',
-                        'abortOnFail',
-                        'createdTime',
-                    ],
-                    $snapinJobs
-                )['ids'];
+            $ids = ServerFault::wrap(function () use ($snapinJobs) {
+                return (new SnapinJobManager())
+                    ->insertBatch(['hostID', 'stateID', 'abortOnFail', 'createdTime'], $snapinJobs)['ids'];
+            });
             $snapinTasks = [];
             foreach (array_keys($snapins) as $i => $hostID) {
                 // Only insert against a job id we actually got back.
@@ -2604,16 +2599,10 @@ class Group extends FOGController
                 }
             }
             if (count($snapinTasks ?: []) > 0) {
-                (new SnapinTaskManager())
-                    ->insertBatch(
-                        [
-                            'jobID',
-                            'stateID',
-                            'snapinID',
-                            'sequence',
-                        ],
-                        $snapinTasks
-                    );
+                ServerFault::wrap(function () use ($snapinTasks) {
+                    return (new SnapinTaskManager())
+                        ->insertBatch(['jobID', 'stateID', 'snapinID', 'sequence'], $snapinTasks);
+                });
             }
         }
 

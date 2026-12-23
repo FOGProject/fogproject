@@ -18,6 +18,7 @@ use FOG\Auth\SiteScope;
 use FOG\Base\FOGController;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Managers\MulticastSessionAssociationManager;
 use FOG\Managers\MulticastSessionManager;
 use FOG\Managers\TaskManager;
@@ -494,7 +495,7 @@ class MulticastSession extends FOGController
         // A failed save() is refused here. Left alone, the task rows below
         // were written with an empty session id (#2259).
         if (!$MulticastSession->save()) {
-            throw new \Exception(_('Failed to create multicast task'));
+            throw new ServerFault(_('Failed to create multicast task'));
         }
         $sessionID = (int)$MulticastSession->get('id');
         $batchFields = [
@@ -534,10 +535,11 @@ class MulticastSession extends FOGController
         // The exact id of every task row, not range(first, first + rows - 1):
         // that is wrong across insert chunks and when
         // auto_increment_increment is above 1.
-        $ids = (new TaskManager())
-            ->insertBatch($batchFields, $batchTask)['ids'];
+        $ids = ServerFault::wrap(function () use ($batchFields, $batchTask) {
+            return (new TaskManager())->insertBatch($batchFields, $batchTask)['ids'];
+        });
         if (count($ids) !== count($batchTask)) {
-            throw new \Exception(_('Failed to create multicast task'));
+            throw new ServerFault(_('Failed to create multicast task'));
         }
         $multicastsessionassocs = [];
         foreach ($batchTask as $index => $val) {
@@ -546,14 +548,10 @@ class MulticastSession extends FOGController
                 $ids[$index],
             ];
         }
-        (new MulticastSessionAssociationManager())
-            ->insertBatch(
-                [
-                    'msID',
-                    'taskID',
-                ],
-                $multicastsessionassocs
-            );
+        ServerFault::wrap(function () use ($multicastsessionassocs) {
+            return (new MulticastSessionAssociationManager())
+                ->insertBatch(['msID', 'taskID'], $multicastsessionassocs);
+        });
         return [
             'sessionID' => $sessionID,
             'taskIDs' => $ids

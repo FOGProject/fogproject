@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\MACAddressAssociationManager;
 use FOG\Managers\PrinterAssociationManager;
@@ -1405,7 +1406,7 @@ class Host extends FOGController
         $fileHosts = [];
         if (!(new TaskManager())->cancelTaskRows($SnapinTasks, $fileHosts)) {
             $serverFault = true;
-            throw new \Exception(_('Unable to update task'));
+            throw new ServerFault(_('Unable to update task'));
         }
         $SnapinJobs = Route::getIds(
             'snapinjob',
