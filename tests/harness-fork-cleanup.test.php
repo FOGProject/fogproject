@@ -22,7 +22,6 @@ if ('1' === (string)getenv('HARNESS_FORK_CHILD')) {
     pcntl_waitpid($pid, $status);
     echo FOG_CACHE_DIR, ' ', pcntl_wexitstatus($status), ' ', is_dir(FOG_CACHE_DIR) ? 'there' : 'gone', "\n";
     FogTestHarness::verdict();
-    exit(0);
 }
 
 $t = new FogChecks();
