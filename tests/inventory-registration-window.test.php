@@ -136,11 +136,17 @@ if ('cli' !== PHP_SAPI) {
         NodeWrites::useForTest($client, true);
     }
     $db->responder = function ($sql, $params) use (
+        $case,
+        $db,
         $hostRow,
         $tasks,
         &$writes
     ) {
         $sql = preg_replace('/\s+/', ' ', $sql);
+        if (!empty($case['selectOnly'])) {
+            $db->error = false;
+            $db->errorCode = false;
+        }
         // The second host and its task, before host 12's rows.
         $other = otherHostReportRows($sql, (array)$params, TaskType::DEPLOY);
         if (null !== $other) {
@@ -168,6 +174,18 @@ if ('cli' !== PHP_SAPI) {
         }
         if (preg_match('/^(INSERT INTO|UPDATE) `(inventory|auditLog|hosts)`/', $sql, $m)) {
             $writes[] = [$m[2], $params];
+        }
+        // The CGI endpoints normally run at web= on the main server. If
+        // called directly on an ADR 0062 node, SELECT works and DML fails.
+        if (!empty($case['selectOnly'])
+            && preg_match('/^(INSERT|UPDATE|DELETE|REPLACE)\b/i', $sql)
+        ) {
+            $db->error = 'Command denied to the SELECT-only database user';
+            $db->errorCode = 1142;
+            if (preg_match('/^(INSERT INTO|UPDATE) `tasks`/', $sql)) {
+                $writes[] = ['tasks', $params];
+            }
+            return [];
         }
         return null;
     };
@@ -430,6 +448,14 @@ $t->check(
     'Done' === $run['body'] && ['auditLog', 'inventory'] === irwTables($run)
     && [['op' => 'hostBoot', 'host' => 12, 'sbstate' => 'setup']] === $forwarded($run)
 );
+$readOnlyNode = ['node' => true, 'selectOnly' => true];
+$run = irwRun($task + $readOnlyNode, irwPost(IRW_TOKEN) + ['sbstate' => 'setup']);
+$t->check(
+    'inventory sent directly to a SELECT-only node fails before reporting the observation',
+    false !== strpos($run['body'], 'Failed to create inventory for this host')
+    && in_array('inventory', irwTables($run) ?? [], true)
+    && [] === $run['forwarded']
+);
 
 foreach (['Pre_Stage1.php', 'mc_checkin.php'] as $service) {
     $checkIn = $task + ['service' => $service];
@@ -452,6 +478,14 @@ foreach (['Pre_Stage1.php', 'mc_checkin.php'] as $service) {
         '##@GO' === $run['body']
         && !in_array('hosts', irwTables($run) ?? [], true)
         && [['op' => 'hostBoot', 'host' => 12, 'sbstate' => 'nonefi']] === $forwarded($run)
+    );
+    $run = irwRun($checkIn + $readOnlyNode, ['mac' => IRW_MAC, 'sbstate' => 'nonefi']);
+    $t->check(
+        "$service sent directly to a SELECT-only node fails before reporting the observation: "
+        . json_encode($run),
+        'Failed to update task' === $run['body']
+        && in_array('tasks', irwTables($run) ?? [], true)
+        && [] === $run['forwarded']
     );
 }
 
