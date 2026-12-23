@@ -92,18 +92,23 @@ class FileHashManager extends FOGManagerController
      *
      * @param int    $nodeID   The storage node.
      * @param string $pathHash The sha256 of the path text.
+     * @param string $kind     image, syncpath or snapin, when the file is one
+     *                         of an item. The main server needs the item to
+     *                         accept a node of another group (#3443).
+     * @param int    $itemID   The item.
      *
      * @return int|false The rows deleted; false when the write failed. 0 on a
      *                   storage node, which hands the write to the main
      *                   server.
      */
-    public function forget($nodeID, $pathHash)
+    public function forget($nodeID, $pathHash, $kind = '', $itemID = 0)
     {
         // A storage node writes nothing (#2988, ADR 0062). Rows held back go
         // first, so a forget is never overtaken by the store it follows.
         $this->flushStores();
         if (!NodeWrites::route(
             ['op' => 'hashForget', 'node' => (int)$nodeID, 'pathHash' => (string)$pathHash]
+            + ('' === $kind ? [] : ['kind' => (string)$kind, 'item' => (int)$itemID])
         )) {
             return 0;
         }

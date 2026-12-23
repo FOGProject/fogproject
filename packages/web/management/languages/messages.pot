@@ -258,6 +258,10 @@ msgid "%1$s: %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
@@ -11287,6 +11291,9 @@ msgstr ""
 msgid "No open slots"
 msgstr ""
 
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
+msgstr ""
+
 msgid "No paired FOG servers."
 msgstr ""
 
@@ -15182,7 +15189,13 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 msgid "Send one or more files in this multipart field."
+msgstr ""
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
 msgstr ""
 
 msgid "Send test email"
@@ -17779,6 +17792,9 @@ msgstr ""
 msgid "The database refused the write. Nothing was restored."
 msgstr ""
 
+msgid "The database reported an error. The fault log has the details."
+msgstr ""
+
 msgid "The default item must be on the top menu."
 msgstr ""
 
@@ -20091,6 +20107,9 @@ msgstr ""
 msgid "This field cannot be null."
 msgstr ""
 
+msgid "This field is for a PIN of an image only."
+msgstr ""
+
 msgid "This field is not known or cannot be set."
 msgstr ""
 
@@ -20116,6 +20135,9 @@ msgid "This field takes a number."
 msgstr ""
 
 msgid "This field takes a string."
+msgstr ""
+
+msgid "This field takes a whole number of at least 1, or null for no limit."
 msgstr ""
 
 msgid "This field takes a whole number."
@@ -20433,6 +20455,15 @@ msgid "This node is this server. The server does not pin itself this way."
 msgstr ""
 
 msgid "This object is in the file twice."
+msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+msgid "This operation takes no If-Match"
 msgstr ""
 
 msgid "This page allows you to upload a CSV file into fog."

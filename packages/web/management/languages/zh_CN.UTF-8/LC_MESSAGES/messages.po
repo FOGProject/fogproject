@@ -115,6 +115,14 @@ msgid "%1$s \"%2$s\" (ID %3$s) was saved"
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%1$s %2$s (%3$s): invalid CAB"
+msgstr "打印机已经存在"
+
+#, fuzzy, php-format
+msgid "%1$s %2$s (%3$s): missing CAB"
+msgstr "打印机已经存在"
+
+#, fuzzy, php-format
 msgid "%1$s (%2$d hosts)"
 msgstr "打印机已经存在"
 
@@ -253,6 +261,10 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
 msgstr ""
 
 #, php-format
@@ -1159,6 +1171,10 @@ msgstr ""
 
 msgid "A completed download is already staged."
 msgstr ""
+
+#, fuzzy
+msgid "A create must send this field."
+msgstr "没有指定的图像"
 
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
 msgstr ""
@@ -2744,6 +2760,13 @@ msgstr ""
 msgid "Already reserved"
 msgstr "已注册为"
 
+#, fuzzy, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr "未能保存"
+
+msgid "Also answered when one of these names no object: hosts."
+msgstr ""
+
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
 msgstr ""
 
@@ -3210,6 +3233,10 @@ msgid "Approved %d matching macs!"
 msgstr "批准选定主机"
 
 msgid "Approved but the signer is unavailable; the agent retries."
+msgstr ""
+
+#, php-format
+msgid "Approved firmware: %1$d fetched, %2$d already cached, %3$d unavailable."
 msgstr ""
 
 #, fuzzy
@@ -4022,6 +4049,10 @@ msgstr "路径"
 msgid "CAB"
 msgstr ""
 
+#, php-format
+msgid "CAB files in the local cache: %d."
+msgstr ""
+
 msgid "CPU Cache"
 msgstr "CPU缓存"
 
@@ -4073,6 +4104,9 @@ msgstr "默认刷新频率"
 #, fuzzy
 msgid "Cache Refreshed"
 msgstr "默认刷新频率"
+
+msgid "Cache availability only. FOS verifies firmware signatures, compatibility, and applicable policy during a task."
+msgstr ""
 
 #, fuzzy
 msgid "Cache on this server"
@@ -7806,6 +7840,9 @@ msgstr ""
 msgid "Fast (XPRESS)"
 msgstr ""
 
+msgid "Fetch approved firmware"
+msgstr ""
+
 msgid "Field"
 msgstr ""
 
@@ -7974,7 +8011,17 @@ msgstr ""
 msgid "Firmware Releases"
 msgstr ""
 
+#, php-format
+msgid "Firmware cache pulled (%d CAB files from the source)."
+msgstr ""
+
+msgid "Firmware cache transfer requires HTTPS."
+msgstr ""
+
 msgid "Firmware decisions saved."
+msgstr ""
+
+msgid "Firmware offline mode is enabled."
 msgstr ""
 
 msgid "Firmware policy"
@@ -7990,6 +8037,14 @@ msgstr ""
 
 #, php-format
 msgid "Firmware policy: %1$s (the policy could not be read)"
+msgstr ""
+
+#, fuzzy
+msgid "Firmware pull failed"
+msgstr "打印机更新失败！"
+
+#, php-format
+msgid "Firmware transfer or SHA-256 verification failed for %s."
 msgstr ""
 
 #, php-format
@@ -8588,6 +8643,10 @@ msgstr "新建%s"
 
 msgid "HTTPS netboot is one decision, not three."
 msgstr ""
+
+#, fuzzy
+msgid "HTTPS or the pairing permission is required."
+msgstr "图像名是必需的！"
 
 msgid "HTTPS service (TCP 443)"
 msgstr ""
@@ -11442,6 +11501,9 @@ msgstr "没有连接到数据库"
 msgid "Lists"
 msgstr "线"
 
+msgid "Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission."
+msgstr ""
+
 msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
@@ -11999,6 +12061,10 @@ msgstr "打印机更新！"
 
 msgid "Message"
 msgstr "信息"
+
+#, php-format
+msgid "Metadata cached on %s."
+msgstr ""
 
 #, fuzzy
 msgid "Method Not Allowed"
@@ -12913,6 +12979,9 @@ msgstr "没有可用的散列"
 
 msgid "No open slots"
 msgstr "没有开口槽"
+
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
+msgstr ""
 
 #, fuzzy
 msgid "No paired FOG servers."
@@ -13938,6 +14007,14 @@ msgstr ""
 
 #, fuzzy
 msgid "Offline Hosts"
+msgstr "平主机"
+
+#, fuzzy
+msgid "Offline mode is off."
+msgstr "平主机"
+
+#, fuzzy
+msgid "Offline mode is on."
 msgstr "平主机"
 
 #, fuzzy
@@ -15447,6 +15524,10 @@ msgid "Pull again when the source has a new generation"
 msgstr ""
 
 #, fuzzy
+msgid "Pull firmware cache"
+msgstr "打印机名称"
+
+#, fuzzy
 msgid "Pull group"
 msgstr "组"
 
@@ -15605,6 +15686,9 @@ msgstr ""
 #, fuzzy
 msgid "Read the documentation"
 msgstr "位置"
+
+msgid "Read the paired server firmware cache"
+msgstr ""
 
 msgid "Read-only"
 msgstr ""
@@ -17398,7 +17482,13 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 msgid "Send one or more files in this multipart field."
+msgstr ""
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
 msgstr ""
 
 msgid "Send test email"
@@ -20250,6 +20340,13 @@ msgstr "方法不存在"
 msgid "The bytes behind one thing under a capability. For snapin, the file for one task of the host's own job; fetching it marks the task in progress. For software, the file of a snapin that one of the host's own snapin software entries runs; the id is a snapin id and nothing is marked. One route for every kind of payload. Same gate as poll."
 msgstr ""
 
+msgid "The cache manifest, or the named file when file is supplied."
+msgstr ""
+
+#, fuzzy
+msgid "The cache or file is unavailable."
+msgstr "存储组更新"
+
 #, fuzzy
 msgid "The cached manifest is missing on the FOG server"
 msgstr "有此服务器上没有snapins。"
@@ -20268,6 +20365,10 @@ msgstr ""
 
 msgid "The calling user's preferences."
 msgstr ""
+
+#, fuzzy
+msgid "The cancel did not finish. Try again."
+msgstr "无法读取临时文件"
 
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
@@ -20432,6 +20533,10 @@ msgstr ""
 
 #, fuzzy
 msgid "The database refused the write. Nothing was restored."
+msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "The database reported an error. The fault log has the details."
 msgstr "无法读取临时文件"
 
 #, fuzzy
@@ -20662,6 +20767,18 @@ msgstr ""
 
 msgid "The firewall of this server must allow UDP port 67 from the relay. The installer opens it when FOG serves DHCP."
 msgstr ""
+
+#, fuzzy
+msgid "The firmware cache could not stage a file."
+msgstr "无法读取临时文件"
+
+#, fuzzy
+msgid "The firmware cache is busy or unavailable."
+msgstr "有此服务器上没有组。"
+
+#, fuzzy
+msgid "The firmware cache staging directory could not be created."
+msgstr "无法读取临时文件"
 
 msgid "The firmware policy must be empty, off, required or none."
 msgstr ""
@@ -21295,6 +21412,18 @@ msgid "The menu item to clone does not exist."
 msgstr "方法不存在"
 
 #, fuzzy
+msgid "The metadata age is unknown."
+msgstr "检查数据库运行"
+
+#, fuzzy
+msgid "The metadata pair is invalid."
+msgstr "任务类型无效"
+
+#, fuzzy
+msgid "The metadata pair is missing."
+msgstr "|文件或无法达成通道"
+
+#, fuzzy
 msgid "The metrics."
 msgstr "图片"
 
@@ -21821,6 +21950,13 @@ msgstr "私钥不可读"
 msgid "The release signature is not readable"
 msgstr "私钥不可读"
 
+msgid "The remote firmware source changed its TLS key."
+msgstr ""
+
+#, fuzzy
+msgid "The remote firmware source does not have a valid HTTPS pairing."
+msgstr "存储组相关联的存储节点无效"
+
 #, fuzzy
 msgid "The renewed certificate, leaf then chain."
 msgstr "新建%s"
@@ -22325,6 +22461,9 @@ msgstr "无法读取临时文件"
 msgid "The sort values are too long to make a cursor for this page."
 msgstr ""
 
+msgid "The source LVFS metadata and signature catalog do not form a complete pair."
+msgstr ""
+
 msgid "The source accepted the token. It is saved."
 msgstr ""
 
@@ -22349,8 +22488,20 @@ msgid "The source does not list this image."
 msgstr "方法不存在"
 
 #, fuzzy
+msgid "The source firmware cache manifest is incomplete."
+msgstr "私钥不可读"
+
+#, fuzzy
+msgid "The source firmware cache manifest is invalid."
+msgstr "图片未启用"
+
+#, fuzzy
 msgid "The source folder holds no file"
 msgstr "方法不存在"
+
+#, fuzzy
+msgid "The source has no exportable firmware cache."
+msgstr "|这不是主节点"
 
 #, fuzzy
 msgid "The source has no group with this name."
@@ -22651,6 +22802,10 @@ msgstr "有此服务器上没有组。"
 msgid "The verification state of each storage node copy of each image, as the image Integrity tab shows it."
 msgstr ""
 
+#, fuzzy
+msgid "The verified firmware cache could not be published."
+msgstr "无法读取临时文件"
+
 msgid "The version and release could not be recorded on the file, so it will report as unknown. See the PHP error log."
 msgstr ""
 
@@ -22803,6 +22958,9 @@ msgid "There is no such query parameter."
 msgstr "未能保存"
 
 msgid "There is nobody you may impersonate. A user must hold no permission and reach no site that you do not."
+msgstr ""
+
+msgid "There is not enough space to stage the firmware cache."
 msgstr ""
 
 msgid "There is nothing to replicate"
@@ -22971,6 +23129,10 @@ msgid "This field cannot be null."
 msgstr "无法读取临时文件"
 
 #, fuzzy
+msgid "This field is for a PIN of an image only."
+msgstr "|文件或无法达成通道"
+
+#, fuzzy
 msgid "This field is not known or cannot be set."
 msgstr "|文件或无法达成通道"
 
@@ -23000,6 +23162,10 @@ msgstr ""
 
 #, fuzzy
 msgid "This field takes a string."
+msgstr "事件必须是字符串"
+
+#, fuzzy
+msgid "This field takes a whole number of at least 1, or null for no limit."
 msgstr "事件必须是字符串"
 
 #, fuzzy
@@ -23348,6 +23514,16 @@ msgstr ""
 
 msgid "This object is in the file twice."
 msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+#, fuzzy
+msgid "This operation takes no If-Match"
+msgstr "方法不存在"
 
 #, fuzzy
 msgid "This page allows you to upload a CSV file into fog."
@@ -23966,6 +24142,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "无法读取临时文件"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "无法更新任务"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "无法更新任务"
+
+#, fuzzy
 msgid "Unable to load background operations."
 msgstr "无法打开文件进行读取"
 
@@ -24023,6 +24207,10 @@ msgstr "无法删除图像文件"
 #, fuzzy
 msgid "Unable to read Recently Deleted."
 msgstr "删除所选"
+
+#, fuzzy, php-format
+msgid "Unable to read the source firmware cache (HTTP %d)."
+msgstr "无法打开文件进行读取"
 
 #, fuzzy
 msgid "Unable to record the host recycle bin operation."
@@ -26007,6 +26195,10 @@ msgstr "客户"
 msgid "clients"
 msgstr "客户"
 
+#, fuzzy, php-format
+msgid "config must be one of: %s"
+msgstr "打印机已经存在"
+
 #, fuzzy
 msgid "confirm"
 msgstr "任务无效"
@@ -26349,6 +26541,9 @@ msgstr "不复存在"
 #, fuzzy
 msgid "image replication"
 msgstr "图像复制"
+
+msgid "imageID (with hosts)"
+msgstr ""
 
 #, fuzzy
 msgid "images"
@@ -27402,9 +27597,6 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "无法连接到数据库"
-
-#~ msgid "Check that database is running"
-#~ msgstr "检查数据库运行"
 
 #, fuzzy
 #~ msgid "Click "

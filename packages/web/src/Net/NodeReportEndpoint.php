@@ -15,10 +15,13 @@ namespace FOG\Net;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Image;
 use FOG\Items\ImageRestore;
+use FOG\Items\StorageNode;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Service\ArchiveWrites;
 use FOG\Service\DbArchiveWrites;
+use FOG\Service\ImageVerify;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 
@@ -624,13 +627,13 @@ class NodeReportEndpoint extends FOGBase
         $source = ImageSource::sourceGroupID($image);
         $marks = implode(',', array_fill(0, count($nodes), '?'));
         $st = $db->prepare(
-            'SELECT 1 FROM `nfsGroupMembers` WHERE `ngmID` IN (' . $marks . ')'
+            'SELECT `ngmID` FROM `nfsGroupMembers` WHERE `ngmID` IN (' . $marks . ')'
             . " AND `ngmIsMasterNode` = '1' AND `ngmIsEnabled` = '1' AND `ngmGroupID` = ? LIMIT 1"
         );
         $st->execute(array_merge($nodes, [$source]));
-        $isMaster = $st->fetchColumn();
+        $master = $st->fetchColumn();
         $st->closeCursor();
-        if ($source < 1 || false === $isMaster) {
+        if ($source < 1 || false === $master) {
             return NodeReportOps::no('no node of this key is the master of the source group of the image');
         }
         if (ImageSource::isLanding($image)) {
@@ -667,6 +670,15 @@ class NodeReportEndpoint extends FOGBase
             }
             return NodeReportOps::no('refused');
         }
+        // The node cannot write the audit row, so the main server writes it
+        // (#3443).
+        ImageVerify::auditBaseline(
+            $image,
+            (string)(new Image($image))->get('name'),
+            $gen,
+            (int)$master,
+            (string)(new StorageNode((int)$master))->get('name')
+        );
         return NodeReportOps::yes(true);
     }
 }

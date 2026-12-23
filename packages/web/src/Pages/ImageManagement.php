@@ -2184,10 +2184,19 @@ class ImageManagement extends FOGPage
         $this->_generationSub(
             _('Generations Failed'),
             function ($Image, $id) {
-                return [
-                    HTTPResponseCodes::HTTP_SUCCESS,
-                    ImageGenerations::listFor($id)
-                ];
+                $lists = ImageGenerations::listFor($id);
+                // Shown to the person, so in their zone and format. The API
+                // sends the stored value.
+                foreach ($lists as &$rows) {
+                    foreach ($rows as &$row) {
+                        $row['created'] = self::validDate($row['created'])
+                            ? self::formatTime($row['created'], self::displayFormat('datetime'))
+                            : '';
+                    }
+                    unset($row);
+                }
+                unset($rows);
+                return [HTTPResponseCodes::HTTP_SUCCESS, $lists];
             }
         );
     }

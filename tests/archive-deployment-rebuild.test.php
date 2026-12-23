@@ -80,6 +80,16 @@ mkdir($deploy . '/10');
 mkdir($deploy . '/unrelated');
 $test->check('orphan scan merges staging and published paths and ignores other directories',
     [10] === ImageArchiveStore::deploymentDirectories($root, $server));
+// No archived deploy yet: the deploy folder does not exist (#3493).
+$bare = $root . '/bare';
+mkdir($bare . '/.chunks/' . $server, 0755, true);
+$bareResult = null;
+try {
+    $bareResult = ImageArchiveStore::deploymentDirectories($bare, $server);
+} catch (\Throwable $error) {
+    $bareResult = get_class($error) . ': ' . $error->getMessage();
+}
+$test->check('orphan scan finds nothing when the deploy folder does not exist', [] === $bareResult);
 
 if (function_exists('posix_geteuid') && 0 !== posix_geteuid() && function_exists('pcntl_signal')) {
     $repo = dirname(__DIR__);
