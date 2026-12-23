@@ -1876,11 +1876,15 @@ class ImageVerify extends FOGService
         $sharing = array_values(
             array_unique(array_merge($nodeIDs, $archives->nodeIDsWithPath($ftppath)))
         );
-        $named = array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath');
         // The archives of an image in Recently Deleted stay until its entry
-        // goes (#3158, D5). When they cannot be read, nothing is swept.
+        // goes (#3158, D5). When they cannot be read, nothing is swept. Read
+        // before and after the live rows: an image that is deleted or
+        // restored in between is then in one of the lists (#3523).
         try {
             $binned = $archives->binnedKeep($sharing);
+            $named = array_column($archives->rowsInState($sharing, 'pending'), 'pendingPath');
+            $keep = $archives->keepList($sharing);
+            $binned = array_merge_recursive($binned, $archives->binnedKeep($sharing));
         } catch (\Throwable $e) {
             self::outall(
                 sprintf(
@@ -1910,7 +1914,7 @@ class ImageVerify extends FOGService
         }
         $delete = array_map('strval', array_keys($delete));
         sort($delete, SORT_STRING);
-        $keep = array_values(array_unique(array_merge($archives->keepList($sharing), $binned['keep'])));
+        $keep = array_values(array_unique(array_merge($keep, $binned['keep'])));
         sort($keep, SORT_STRING);
         // The restores whose folder and result file go (S3): every id there
         // that is not `running` or `placing`, so a failed, a done and a

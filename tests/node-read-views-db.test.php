@@ -420,6 +420,31 @@ $t->check(
         }
     )
 );
+// A condition of the caller must not see a hidden row either. The subquery
+// gives error 1242 only when the condition holds for some row.
+$seen = static function (string $condition) use ($node): bool {
+    try {
+        $node->query('SELECT 1 FROM `deletedObjects` WHERE IF(' . $condition . ', (SELECT 1 UNION SELECT 2), 1)')->fetchAll();
+        return false;
+    } catch (\PDOException $e) {
+        if (1242 !== (int)($e->errorInfo[1] ?? 0)) {
+            throw $e;
+        }
+        return true;
+    }
+};
+$hidden = $pdo->query("SELECT * FROM `deletedObjects` WHERE BINARY `doType` <> 'image'")->fetchAll(\PDO::FETCH_ASSOC);
+$t->check('there are hidden rows to ask about', count($hidden) > 0);
+foreach ($hidden as $r) {
+    $t->check(
+        'a condition does not find the hidden row ' . $r['doID'] . ' (' . $r['doType'] . ')',
+        !$seen('BINARY `doType` = ' . $pdo->quote((string)$r['doType']))
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doObjectID` = ' . (int)$r['doObjectID'])
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doDeletedAt` IS NOT NULL')
+        && !$seen('`doID` = ' . (int)$r['doID'] . ' AND `doSnapshot` IS NOT NULL')
+    );
+}
+$t->check('the same question finds an image row', $seen("BINARY `doType` = 'image'"));
 // The sweep's own read, on the node connection.
 $binnedKeep = static function (): array {
     try {
@@ -434,7 +459,7 @@ $t->check(
     ['keep' => ['40/1', '40/2'], 'pending' => ['pending/ü "q"-2']] === $kept
 );
 $onMain = [];
-foreach ($pdo->query("SELECT `doSnapshot` FROM `deletedObjects` WHERE BINARY `doType` = 'image'")->fetchAll() as $r) {
+foreach ($pdo->query("SELECT `doSnapshot` FROM `deletedObjects` WHERE BINARY `doType` = 'image' ORDER BY `doID`")->fetchAll() as $r) {
     $onMain[] = json_decode((string)$r['doSnapshot'], true)['tables']['imageArchive'] ?? [];
 }
 $t->check('the main server holds the same archive rows', [$archived, [], []] === $onMain);

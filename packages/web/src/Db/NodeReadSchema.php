@@ -346,8 +346,9 @@ class NodeReadSchema
                 // A saved copy can hold more than a node may read: transfer
                 // grants, remote servers, the data of any plugin. The view
                 // builds a new copy with the archive rows, the image ID and
-                // the image path, and nothing else (#3523). A part that is
-                // missing is null. A copy that is not a JSON object stays
+                // the image path, and nothing else (#3523). The sweep needs
+                // the ID and the path to know which waiting copies belong to
+                // a deleted image (#3494). A part that is missing is null. A copy that is not a JSON object stays
                 // unreadable, so the archive sweep stops: IFNULL() returns
                 // text that is not JSON. IF() is nested because JSON_TYPE()
                 // of text that is not JSON is an error on MySQL. BINARY,
@@ -362,6 +363,18 @@ class NodeReadSchema
                     . "), NULL), NULL), '{\"imageArchive\"') AS `doSnapshot`";
             } else {
                 $list[] = '`' . $name . '`';
+            }
+        }
+        if ('deletedObjects' === $table) {
+            // The server may test a caller's condition on a row before the
+            // WHERE below drops it. So a row of another type gives NULL in
+            // every column but its ID.
+            foreach ($list as $i => $expression) {
+                $name = (string)$columns[$i]['COLUMN_NAME'];
+                if ('doID' !== $name) {
+                    $expression = preg_replace('/ AS `' . $name . '`$/D', '', $expression);
+                    $list[$i] = "IF(BINARY `doType` = 'image', " . $expression . ', NULL) AS `' . $name . '`';
+                }
             }
         }
         $sql = 'SELECT ' . implode(', ', $list) . ' FROM `' . $db . '`.`' . $table . '`';

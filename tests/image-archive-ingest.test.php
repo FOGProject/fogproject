@@ -189,12 +189,21 @@ class ArchiveRealLinkDb extends FogFakeDb
 {
     /** @var \PDO */
     public $real;
+    /** @var callable|null Runs once, just before keepList() reads the rows. */
+    public $beforeKeepList;
 
     /**
      * @return \PDO the real connection
      */
     public function link()
     {
+        if (null !== $this->beforeKeepList
+            && 'keepList' === (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2)[1]['function'] ?? '')
+        ) {
+            $run = $this->beforeKeepList;
+            $this->beforeKeepList = null;
+            $run();
+        }
         return $this->real;
     }
 }
@@ -1219,9 +1228,17 @@ $only12 = array_diff(chunkShas($gen12['d1p1.img']), chunkShas($gen4['d1p1.img'])
 $st = $pdo->prepare('SELECT * FROM `imageArchive` WHERE `iaImageID` = 12');
 $st->execute();
 $saved12 = $st->fetchAll(\PDO::FETCH_ASSOC);
-$pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
-$pdo->prepare('INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`) VALUES (1, ?, ?)')
-    ->execute(['image', json_encode(['tables' => ['imageArchive' => $saved12]])]);
+// The delete lands while the pass reads its lists (#3523).
+$fakeDb->beforeKeepList = static function () use ($pdo, $saved12) {
+    $pdo->prepare('DELETE FROM `imageArchive` WHERE `iaImageID` = 12')->execute();
+    $pdo->prepare('INSERT INTO `deletedObjects` (`doID`, `doType`, `doSnapshot`) VALUES (1, ?, ?)')
+        ->execute(['image', json_encode(['tables' => ['imageArchive' => $saved12]])]);
+};
+aivCycle($svc);
+$t->check(
+    'an image that is deleted while the pass reads its lists keeps its archive (#3523)',
+    null === $fakeDb->beforeKeepList && file_exists($root . '/.chunks/fog-aivA/archive/12')
+);
 aivCycle($svc);
 $t->check(
     'an image in Recently Deleted keeps its archive through the sweep (#3158)',
