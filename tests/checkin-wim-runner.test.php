@@ -140,6 +140,11 @@ namespace {
         {
             return true;
         }
+        public function saveLive(array $fields, ?callable $also = null)
+        {
+            $this->fields = $fields + $this->fields;
+            return $this->save();
+        }
         public function save()
         {
             $this->saved = true;

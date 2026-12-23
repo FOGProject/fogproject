@@ -185,6 +185,25 @@ abstract class TaskingElement extends FOGBase
         }
     }
     /**
+     * The answer for a machine with no active task.
+     *
+     * @param string $name the host name.
+     * @param string $mac  the mac address of the host.
+     *
+     * @return \Exception
+     */
+    protected static function noActiveTask($name, $mac)
+    {
+        return new \Exception(
+            sprintf(
+                '%s: %s (%s)',
+                _('No Active Task found for Host'),
+                $name,
+                $mac
+            )
+        );
+    }
+    /**
      * Checks the tasking of the current task.
      *
      * @param object $Task the task to check.
@@ -201,14 +220,7 @@ abstract class TaskingElement extends FOGBase
         $mac
     ) {
         if (!$Task->isValid()) {
-            throw new \Exception(
-                sprintf(
-                    '%s: %s (%s)',
-                    _('No Active Task found for Host'),
-                    $name,
-                    $mac
-                )
-            );
+            throw self::noActiveTask($name, $mac);
         }
     }
     /**
