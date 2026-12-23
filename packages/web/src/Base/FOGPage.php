@@ -8818,6 +8818,22 @@ abstract class FOGPage extends FOGBase
         return 'php' === strtolower(pathinfo(trim((string)$name), PATHINFO_EXTENSION));
     }
     /**
+     * Is this a file that FOG ships and the boot menu asks for by name
+     * (#3548)? See IpxeBootMenu. No setting points at one, and only the next
+     * installer run brings it back, so the page does not delete it.
+     *
+     * @param string $name file name
+     *
+     * @return bool
+     */
+    protected static function isFogBootAsset($name)
+    {
+        return 1 === preg_match(
+            '/^(refind\.conf|refind(_x64|_ia32|_aa64)?\.efi|grub(_aa64)?\.exe|bg(dark)?\.png|wimboot)$/i',
+            trim((string)$name)
+        );
+    }
+    /**
      * Removes a boot file, and the record that described it.
      *
      * Over the same SSH/SFTP connection kernelfetch() uses to put files

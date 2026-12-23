@@ -348,6 +348,18 @@ class KernelManagement extends FOGPage
                 ]
             );
         }
+        if (self::isFogBootAsset($info['name'])) {
+            $this->_jsonExit(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                [
+                    'error' => sprintf(
+                        _('%s is part of FOG, and the boot menu uses it.'),
+                        $info['name']
+                    ),
+                    'title' => _('Boot File Failed')
+                ]
+            );
+        }
         $pointing = [];
         foreach (self::_defaultPointers() as $key => $points) {
             if ($points === $info['name']) {
@@ -637,8 +649,8 @@ class KernelManagement extends FOGPage
     /**
      * The per-row controls: keep, set as a default, delete.
      *
-     * Delete is refused for a file a default points at and for one that is
-     * kept, and the button is simply absent in those cases rather than
+     * Delete is refused for a file a default points at, for one that is
+     * kept and for one that FOG ships for the boot menu, and the button is simply absent in those cases rather than
      * present and failing -- the POST handler refuses it too, because a
      * missing button is a UI courtesy and not a rule.
      *
@@ -673,7 +685,7 @@ class KernelManagement extends FOGPage
             $out .= '</ul>';
         }
         $out .= '</div>';
-        if (!count($inUse) && !$row['pinned']) {
+        if (!count($inUse) && !$row['pinned'] && !self::isFogBootAsset($row['name'])) {
             $out .= ' <button type="button" class="btn btn-sm btn-danger '
                 . 'fog-bootfile-delete" data-name="' . $name . '">'
                 . _('Delete')

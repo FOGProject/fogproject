@@ -126,7 +126,7 @@ foreach ($subs as $sub) {
 // --- delete refuses what it must ----------------------------------------
 
 $at = strpos($page, 'function bootfiledeletePost()');
-$deleteBody = false === $at ? '' : substr($page, $at, 3000);
+$deleteBody = false === $at ? '' : substr($page, $at, 3600);
 $t->check(
     'delete refuses a file that is marked kept',
     false !== strpos($deleteBody, "\$info['pinned']")
@@ -184,6 +184,25 @@ foreach ([
     $end = false === $at ? false : strpos($page, "\n    }\n", $at);
     $t->check($what, false !== $end && false !== strpos(substr($page, $at, $end - $at), 'self::isFogCode('));
 }
+// A file that FOG ships for the boot menu has no Delete (#3548).
+$isAsset = new \ReflectionMethod('FOG\Pages\KernelManagement', 'isFogBootAsset');
+$isAsset->setAccessible(true);
+$menu = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
+preg_match_all("/'((?:refind|grub)[a-z0-9_]*\\.(?:efi|exe))'/", $menu, $named);
+foreach (array_unique(array_merge($named[1], ['refind.conf', 'bg.png', 'bgdark.png', 'wimboot'])) as $name) {
+    $t->check("$name is a file of the boot menu", $isAsset->invoke(null, $name));
+}
+foreach (['bzImage', 'init.xz', 'refind.conf.new', 'mybg.png', 'memtest.bin'] as $name) {
+    $t->check("$name can be deleted", !$isAsset->invoke(null, $name));
+}
+$t->check('the menu names at least five such files', count(array_unique($named[1])) >= 5);
+$t->check('delete refuses a file of the boot menu', false !== strpos($deleteBody, 'self::isFogBootAsset('));
+$row = ['name' => 'refind.conf', 'role' => 'unclassified', 'pinned' => false];
+$actions = new \ReflectionMethod('FOG\Pages\KernelManagement', '_bootFileActions');
+$actions->setAccessible(true);
+$bare = (new \ReflectionClass('FOG\Pages\KernelManagement'))->newInstanceWithoutConstructor();
+$t->check('refind.conf has no Delete button', false === strpos($actions->invoke($bare, $row, []), 'fog-bootfile-delete'));
+$t->check('another file has one', false !== strpos($actions->invoke($bare, ['name' => 'old.bin'] + $row, []), 'fog-bootfile-delete'));
 // The first request stores the name before it refuses it, so the request that
 // writes the file must refuse it as well.
 $base = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Base/FOGPage.php');
