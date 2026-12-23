@@ -11,7 +11,11 @@
  *    fileHashes rows stay, the other node's rows are gone;
  *  - (b) every node succeeds: the row is complete and the rows are gone;
  *  - (c) the SSH connect fails: the row stays queued;
- *  - (d) the next cycle after (a), with the node fixed, completes the row.
+ *  - (d) the next cycle after (a), with the node fixed, completes the row;
+ *  - (f) a row that is removed or canceled while the pass works on an earlier
+ *    one is left alone, and the pass goes on with the next row (#3489);
+ *  - (g) a row removed or canceled during its own delete does not go back to
+ *    the queue.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -41,6 +45,8 @@ class FdrSsh
     public $failConnect = [];
     public $failDelete = [];
     public $deleted = [];
+    /** @var callable|null run at each delete, for a change during the pass */
+    public $during;
     public function connect($a = '', $port = 22)
     {
         return !in_array($this->host, $this->failConnect, true);
@@ -54,9 +60,15 @@ class FdrSsh
     public function delete($path)
     {
         if (in_array($this->host, $this->failDelete, true)) {
+            if ($this->during) {
+                ($this->during)($path);
+            }
             return false;
         }
         $this->deleted[] = $this->host . ' ' . $path;
+        if ($this->during) {
+            ($this->during)($path);
+        }
         return true;
     }
     public function disconnect()
@@ -189,5 +201,67 @@ $t->check('(e) the row is complete', '4' === fdrState($pdo));
 $t->check('(e) the absent node loses its hash rows', [] === fdrNodes($pdo));
 $t->check('(e) nothing was deleted on the absent node', 1 === count($ssh->deleted));
 $ssh->absent = [];
+
+// (f) rows 2 and 3 are in the list the pass read. Row 2 is gone, or canceled,
+// by the time the pass comes to it.
+foreach ([
+    'removed' => 'DELETE FROM `fileDeleteQueue` WHERE `fdqPathName` = \'img2\'',
+    'canceled' => 'UPDATE `fileDeleteQueue` SET `fdqState` = 5 WHERE `fdqPathName` = \'img2\''
+] as $what => $change) {
+    fdrSeed($pdo);
+    $pdo->exec(
+        'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
+        . ' `fdqCreateBy`, `fdqState`, `fdqPathType`) VALUES '
+        . "('img2', 1, '2000-01-01 00:00:00', 'tester', 1, 'Image'),"
+        . "('img3', 1, '2000-01-01 00:00:00', 'tester', 1, 'Image')"
+    );
+    $ssh->during = function ($path) use ($pdo, $change) {
+        if ('/images/img1' === $path) {
+            $pdo->exec($change);
+        }
+    };
+    fdrRun($ssh, $log);
+    $ssh->during = null;
+    $paths = array_values(array_unique(array_map(function ($entry) {
+        return explode(' ', $entry, 2)[1];
+    }, $ssh->deleted)));
+    sort($paths);
+    $t->check(
+        "(f) a row $what during the pass is skipped, the next one is done (" . implode(',', $paths) . ')',
+        ['/images/img1', '/images/img3'] === $paths
+    );
+    $t->check(
+        "(f) a row $what during the pass keeps that state",
+        ('canceled' === $what ? ['5'] : [])
+        === array_map('strval', $pdo->query("SELECT `fdqState` FROM `fileDeleteQueue` WHERE `fdqPathName` = 'img2'")->fetchAll(\PDO::FETCH_COLUMN))
+    );
+}
+
+// (g) a row changes while its own file is being deleted.
+foreach (['4' => [], '5' => ['10.9.0.2']] as $want => $refuse) {
+    fdrSeed($pdo);
+    $ssh->failDelete = $refuse;
+    $ssh->during = function () use ($pdo) {
+        $pdo->exec('UPDATE `fileDeleteQueue` SET `fdqState` = 5');
+    };
+    fdrRun($ssh, $log);
+    $t->check(
+        '(g) canceled during its own delete: ' . ($refuse ? 'an unfinished one stays canceled' : 'a finished one is complete')
+        . ' (' . fdrState($pdo) . ')',
+        (string)$want === fdrState($pdo)
+    );
+}
+$ssh->failDelete = ['10.9.0.2'];
+fdrSeed($pdo);
+$ssh->during = function () use ($pdo) {
+    $pdo->exec('DELETE FROM `fileDeleteQueue`');
+};
+fdrRun($ssh, $log);
+$ssh->during = null;
+$ssh->failDelete = [];
+$t->check(
+    '(g) removed during its own delete: the row does not come back',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue`')->fetchColumn()
+);
 
 $t->finish();

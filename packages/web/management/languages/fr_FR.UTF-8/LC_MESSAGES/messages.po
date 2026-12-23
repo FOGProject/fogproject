@@ -17516,6 +17516,10 @@ msgid "The database refused the update; nothing was changed"
 msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
 
 #, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "La base de données a refusé la mise à jour ; rien n'a été modifié."
+
+#, fuzzy
 msgid "The default item must be on the top menu."
 msgstr "La profondeur d'imbrication doit être un nombre."
 

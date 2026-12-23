@@ -16369,6 +16369,9 @@ msgstr ""
 msgid "The database refused the update; nothing was changed"
 msgstr ""
 
+msgid "The database reported an error. The fault log has the details."
+msgstr ""
+
 msgid "The default item must be on the top menu."
 msgstr ""
 

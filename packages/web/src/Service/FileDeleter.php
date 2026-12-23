@@ -214,8 +214,22 @@ class FileDeleter extends FOGService
             );
             unset($taskCount);
             $currTime = time();
+            $open = array_map(
+                'intval',
+                array_merge((array)self::getQueuedStates(), [self::getProgressState()])
+            );
             foreach ($filedeletes->data as $filedelete) {
-                $stored = (string)(new FileDeleteQueue($filedelete->id))->get('createdTime');
+                // The list was read once, before the first delete. A row that
+                // was removed, canceled or finished since is left alone: its
+                // save would throw and end the pass (#3489), and its file is
+                // no longer to be deleted.
+                $Queued = new FileDeleteQueue($filedelete->id);
+                if (!$Queued->isValid()
+                    || !in_array((int)$Queued->get('stateID'), $open, true)
+                ) {
+                    continue;
+                }
+                $stored = (string)$Queued->get('createdTime');
                 $createdTime = self::_queuedAt($stored, (string)$filedelete->createdTime);
                 $timediff = $currTime - $createdTime->getTimestamp();
                 $toRunTime = self::$zzz - $timediff;
@@ -249,7 +263,7 @@ class FileDeleter extends FOGService
                         $filedelete->createdTime
                     )
                 );
-                $Task = (new FileDeleteQueue($filedelete->id))
+                $Task = $Queued
                     ->set('stateID', self::getProgressState())
                     ->save();
                 $StorageNodes = Route::getList(
@@ -422,6 +436,14 @@ class FileDeleter extends FOGService
                     if (!self::$FOGSSH->disconnect()) {
                         continue;
                     }
+                }
+                // The deletes take time. A row removed meanwhile stays gone, and
+                // one canceled meanwhile does not go back to the queue.
+                $Now = new FileDeleteQueue($filedelete->id);
+                if (!$Now->isValid()
+                    || ($unfinished && (int)$Now->get('stateID') !== (int)self::getProgressState())
+                ) {
+                    continue;
                 }
                 if ($unfinished) {
                     // The next cycle retries. A node already cleaned answers

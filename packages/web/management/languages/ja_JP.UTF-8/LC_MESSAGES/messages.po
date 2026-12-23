@@ -17529,6 +17529,10 @@ msgid "The database refused the update; nothing was changed"
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
 #, fuzzy
+msgid "The database reported an error. The fault log has the details."
+msgstr "データベースが更新を拒否したため、変更はありませんでした"
+
+#, fuzzy
 msgid "The default item must be on the top menu."
 msgstr "ネストの階層数は数値で指定してください"
 
