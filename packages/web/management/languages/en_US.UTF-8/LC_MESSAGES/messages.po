@@ -21874,6 +21874,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Could not read temp file"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "Failed to update task"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "Failed to update task"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "Unable to open file for reading"
 

@@ -542,9 +542,9 @@ $t->check(
 $t->check(
     'reconcile() renders in TFTP mode and stages the boot files before writing',
     (bool)preg_match(
-        '#\$Host = new Host\(\$hostID\);.{0,300}?'
+        '#\$Host = new Host\(\$hostID\);.{0,700}?'
         . '\$built = UbootBootMenu::buildForHost\(\$Host, true, true\);'
-        . '\s*self::_stageBootFiles\(dirname\(\$dir\), \$built\[.files.\]\);#s',
+        . '\s*try \{\s*self::_stageBootFiles\(dirname\(\$dir\), \$built\[.files.\]\);#s',
         $syncSource
     )
 );

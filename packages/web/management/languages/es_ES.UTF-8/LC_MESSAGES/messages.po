@@ -21955,6 +21955,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "No se pudo leer el archivo temporal"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "No se pudo crear la tarea"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "No se puede abrir archivo para lectura"
 

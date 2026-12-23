@@ -20362,6 +20362,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto."
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "Nie można jednoznacznie ustalić właściwego komputera"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "Nie można zaktualizować zadania"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
 

@@ -21862,6 +21862,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "无法读取临时文件"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "无法更新任务"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "无法更新任务"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "无法打开文件进行读取"
 

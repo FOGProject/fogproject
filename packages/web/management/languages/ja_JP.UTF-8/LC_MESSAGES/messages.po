@@ -20458,6 +20458,14 @@ msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
 msgstr "レコードを書き込めませんでした。"
 
 #, fuzzy
+msgid "Unable to list the MAC addresses of a host"
+msgstr "実際のホストと推定される対象を特定できません"
+
+#, fuzzy
+msgid "Unable to list the active tasks"
+msgstr "タスクを更新できません"
+
+#, fuzzy
 msgid "Unable to load the generations of this image."
 msgstr "ネストされたグループの階層数を設定できません。"
 
