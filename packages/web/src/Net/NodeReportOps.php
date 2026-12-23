@@ -58,8 +58,10 @@ use FOG\Util\ImageIntegrity;
  *    replicator changes (target rule, the item is the image).
  *  - verify{record,scheduled,demote,clearRequested}: what a node read from its
  *    own files, so nodes of N only.
- *  - hashStore(rows), hashForget(node, pathHash): fileHashes rows of a node T
- *    (target rule with no item).
+ *  - hashStore(rows): fileHashes rows of a node T (target rule with no item).
+ *  - hashForget(node, pathHash, kind, item): one of those rows (target rule).
+ *    kind and item are optional. For the last part of the rule the stored
+ *    path must also be one of the item.
  *  - syncState(kind, item, node, state, message): a syncStates row (target
  *    rule, the item is the sync path or the snapin).
  *  - cacheNode{record,restamp}: a softwareCacheNodes row of a node of N.
@@ -1106,14 +1108,19 @@ class NodeReportOps extends FOGBase
         ) {
             return self::no();
         }
-        if (!self::_mayTarget($nodes, $node)) {
-            $kind = (string)($op['kind'] ?? '');
-            $item = (int)self::int($op['item'] ?? null, 1);
-            if (!self::_mayTarget($nodes, $node, $kind, $item)
-                || !self::_hashIsOfItem($node, $hash, $kind, $item)
-            ) {
-                return self::no();
-            }
+        // Both fields or neither.
+        $kind = $op['kind'] ?? null;
+        $item = self::int($op['item'] ?? null, 1);
+        $named = is_string($kind) && isset(self::ITEMS[$kind]) && null !== $item;
+        if (!$named && (isset($op['kind']) || isset($op['item']))) {
+            return self::no();
+        }
+        if (!self::_mayTarget($nodes, $node)
+            && !($named
+                && self::_mayTarget($nodes, $node, $kind, $item)
+                && self::_hashIsOfItem($node, $hash, $kind, $item))
+        ) {
+            return self::no();
         }
         return self::_wrote((new FileHashManager())->forget($node, $hash));
     }
@@ -1122,9 +1129,10 @@ class NodeReportOps extends FOGBase
      * Is the stored hash one of a file of the item? True when no row is
      * stored: there is nothing to delete.
      *
-     * The stored path is <base>/<item path>, or a file below it. The base of
-     * a snapin and a sync item is the real path on that node, which the main
-     * server does not know, so only the item path is compared.
+     * An image file is below the node's ftppath and the image path, as the
+     * replicator builds it. A snapin is one file, so the path ends in its
+     * name. The base of a sync item is the real path on that node, which the
+     * main server does not know, so its path may stand anywhere in the text.
      *
      * @param int    $node The storage node of the row.
      * @param string $hash The sha256 of the path text.
@@ -1153,7 +1161,17 @@ class NodeReportOps extends FOGBase
             $path = (new SyncPath($item))->get('path');
         }
         $path = trim(FileHashCache::normalizePath((string)$path), '/');
-        return '' !== $path && false !== strpos($stored . '/', '/' . $path . '/');
+        if ('' === $path) {
+            return false;
+        }
+        if ('image' === $kind) {
+            $base = (new StorageNode($node))->get('ftppath');
+            return 0 === strpos($stored, FileHashCache::remoteKey($base, $path) . '/');
+        }
+        if ('snapin' === $kind) {
+            return substr($stored, -strlen($path) - 1) === '/' . $path;
+        }
+        return false !== strpos($stored, '/' . $path . '/');
     }
 
     /**

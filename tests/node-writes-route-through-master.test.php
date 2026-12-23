@@ -149,7 +149,7 @@ function rtWriters(string $keyFile): void
     $fh = new FileHashManager();
     $fh->store(1, '/images/a', hash('sha256', '/images/a'), 1, 2, 3, str_repeat('b', 64));
     $fh->flushStores();
-    $fh->forget(1, hash('sha256', '/images/z'));
+    $fh->forget(1, hash('sha256', '/images/z'), 'image', 10);
     (new SyncStateManager())->record('syncpath', 5, 1, 'insync', 'm');
     $io = new \ReflectionMethod(SoftwareCache::class, '_mirrorIo');
     $io->setAccessible(true);
@@ -198,6 +198,13 @@ foreach ($GLOBALS['sent'] as $ops) {
     }
 }
 $t->check('the verify operations are the six kinds', $kinds === $verifyKinds);
+$forgets = array_values(array_filter(array_merge(...$GLOBALS['sent']), function ($op) {
+    return 'hashForget' === $op['op'];
+}));
+$t->check(
+    'the hashForget operation names the item (#3443)',
+    [['op' => 'hashForget', 'node' => 1, 'pathHash' => hash('sha256', '/images/z'), 'kind' => 'image', 'item' => 10]] === $forgets
+);
 foreach ($tables as $table) {
     $t->check("a node wrote no row of $table", 0 === rtRows($pdo, $table));
 }

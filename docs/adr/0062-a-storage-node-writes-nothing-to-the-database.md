@@ -71,7 +71,9 @@ and fail on a node: see "Known gaps".
     the enabled master of another group of the item. `hashStore`
     has no item, so the third part never applies to it. `hashForget` names the
     item, and in the third part the stored path must also be one of that item
-    (#3443, 2026-12-23).
+    (#3443, 2026-12-23). That is exact for an image and a snapin. For a sync
+    path the main server does not know the real base path on the target, so it
+    looks for the item path anywhere in the stored path.
     The replicator is the one caller that reports for a node outside N. Its
     node pass copies to the nodes of a group it masters (the second part). Its
     group pass copies an item of its own group to the masters of the item's

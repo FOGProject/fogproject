@@ -289,12 +289,27 @@ foreach ($pathOf as $kind => list($item, $path)) {
     }
     $t->check("hashForget of a $kind with no item is refused", false === $forget('A', $path) && 3 === $fh(2));
     $t->check("hashForget of a file that is not of the $kind is refused", false === $forget('A', '/images/other/d1.img', $of) && 3 === $fh(2));
-    $t->check("hashForget of a longer name than the $kind file is refused", 'snapin' !== $kind || (false === $forget('A', $path . 'x/y', $of) && 3 === $fh(2)));
+    $longer = str_replace(['/path12/', '/seven/', '/eight.zip'], ['/xpath12/', '/xseven/', '/xeight.zip'], $path);
+    wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $longer)]]);
+    $t->check("hashForget of a longer name than the $kind is refused", $longer !== $path && false === $forget('A', $longer, $of) && 4 === $fh(2));
+    $pdo->exec("DELETE FROM `fileHashes` WHERE `fhPathHash` = '" . hash('sha256', $longer) . "'");
     $t->check("hashForget of a $kind by a key that masters no group is refused", false === $forget('C', $path, $of) && 3 === $fh(2));
     $t->check("hashForget of a $kind on a plain member of the other group is refused", false === $forget('A', $path, $of, 4));
     $t->check("hashForget of a $kind of the other group works", true === $forget('A', $path, $of) && 2 === $fh(2));
     $t->check("and again, with no row, is no refusal", true === $forget('A', $path, $of) && 2 === $fh(2));
     $pdo->exec('DELETE FROM `fileHashes`');
+}
+// The item path in another place of the stored path is not the item.
+$imageFolder = explode('/', $pathOf['image'][1])[2];
+foreach (['image' => "/images/other/$imageFolder/d1.img", 'snapin' => '/images/eight.zip/d1.img'] as $kind => $p) {
+    wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $p)]]);
+    $r = wrOne('A', ['op' => 'hashForget', 'node' => 2, 'pathHash' => hash('sha256', $p), 'kind' => $kind, 'item' => $pathOf[$kind][0]]);
+    $t->check("hashForget of a path that only holds the $kind name is refused", false === $r['ok'] && 1 === $fh(2));
+    $pdo->exec('DELETE FROM `fileHashes`');
+}
+foreach ([['kind' => ['image'], 'item' => 12], ['kind' => 'nonsense', 'item' => 12], ['kind' => 'image'], ['item' => 12], ['kind' => 'image', 'item' => 'zz']] as $of) {
+    $r = wrOne('A', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h] + $of);
+    $t->check('hashForget with bad item fields is refused: ' . json_encode($of), false === $r['ok']);
 }
 $r = wrOne('A', ['op' => 'hashForget', 'node' => 2, 'pathHash' => $h, 'kind' => 'image', 'item' => 11]);
 $t->check('hashForget is refused when no group of the key holds the image', false === $r['ok']);
