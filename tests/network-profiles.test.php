@@ -142,7 +142,7 @@ $env = [
 $vlanRequest = function (array $input, array $rows) use ($env) {
     return NetworkManagement::vlanRequest('add', $input, $rows, $env);
 };
-$preview = function (array $doc, array $over = [], array $can = null) use ($state, $all, $vlanRequest) {
+$preview = function (array $doc, array $over = [], ?array $can = null) use ($state, $all, $vlanRequest) {
     return P::preview($doc, $over + $state, null === $can ? $all : $can, $vlanRequest);
 };
 $only = function (array $plan, $section) {

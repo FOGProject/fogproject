@@ -324,6 +324,10 @@ msgid "%d Mbps"
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "Impressora atualizado!"
+
+#, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "Impressora atualizado!"
 
@@ -2942,9 +2946,29 @@ msgstr "Uma imagem já existe com este nome!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Um nome de imagem é necessário!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Um nome de host com esse nome já existe."
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Sistema operacional"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Um nome de imagem é necessário!"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "%s é necessária"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Adicionar snap-in falhou!"
 
 msgid "An image was changed. `data.fields` names what changed."
 msgstr ""
@@ -2993,6 +3017,9 @@ msgstr ""
 #, fuzzy
 msgid "An issuer URL is required"
 msgstr "%s é necessária"
+
+msgid "An item in this request was not found. Nothing was changed."
+msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
 msgstr ""
@@ -3214,6 +3241,10 @@ msgid "Approve Pending Hosts"
 msgstr "Anfitriões pendentes"
 
 #, fuzzy
+msgid "Approve Pending MACs"
+msgstr "Anfitriões pendentes"
+
+#, fuzzy
 msgid "Approve all matching"
 msgstr "hospedar aprovado"
 
@@ -3256,6 +3287,10 @@ msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "Aprovar Hosts selecionados"
 
 #, fuzzy
 msgid "Approving the selected pending hosts."
@@ -6130,6 +6165,10 @@ msgid "Delete Generation Failed"
 msgstr "Registro de acolhimento"
 
 #, fuzzy
+msgid "Delete Host Fail"
+msgstr "Apagar dados de arquivo"
+
+#, fuzzy
 msgid "Delete MAC Fail"
 msgstr "Apagar dados de arquivo"
 
@@ -7035,9 +7074,6 @@ msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
-msgstr ""
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
@@ -10564,6 +10600,10 @@ msgid "Invalid value for splitByStorageGroup"
 msgstr "Grupo de armazenamento inválido"
 
 #, fuzzy
+msgid "Invalid value for taskName"
+msgstr "Grupo de armazenamento inválido"
+
+#, fuzzy
 msgid "Inventoried"
 msgstr "Inventário"
 
@@ -12665,6 +12705,10 @@ msgstr "Não há snapins associados a este alojamento"
 
 msgid "No applicable peer approval."
 msgstr ""
+
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "Impressora atualizado!"
 
 #, fuzzy
 msgid "No archive was uploaded."
@@ -20624,6 +20668,9 @@ msgstr ""
 msgid "The enrollment is no longer pending."
 msgstr " não existe mais"
 
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
+msgstr ""
+
 msgid "The event id, as in `X-FOG-Delivery`."
 msgstr ""
 
@@ -21792,6 +21839,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr "não foi capaz de salvar"
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 #, fuzzy
@@ -23265,6 +23315,10 @@ msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
 msgstr ""
+
+#, fuzzy
+msgid "This host has none of the selected schedules."
+msgstr " não existe mais"
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
 msgstr ""

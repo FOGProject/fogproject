@@ -282,7 +282,7 @@ namespace {
         }
         return $body;
     };
-    $base = static function (string $user = 'replacer', string $password = null) use ($pass, $newMacs, $newUuid, $memNew) {
+    $base = static function (string $user = 'replacer', ?string $password = null) use ($pass, $newMacs, $newUuid, $memNew) {
         return [
             'username' => $user,
             'password' => $password ?? $pass,

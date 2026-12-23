@@ -2538,8 +2538,60 @@ class Route extends FOGBase
         );
     }
     /**
+     * The two site rules of a class as one SQL fragment, or null for none:
+     * the object's own site, and the site of the row's owner (#3414).
+     *
+     * For a query that does not go through listem(). A '*' holder and an
+     * install with no sites get null.
+     *
+     * @param string      $class The class to read.
+     * @param string|null $table The table to qualify columns with, or null
+     *                           for the class's own table.
+     * @param bool        $write True for the rows a write changes.
+     *
+     * @return string|null
+     */
+    public static function visibleWhere($class, $table = null, $write = false)
+    {
+        return RouteQuery::visibleWhere(self::_scope(), $class, $table, $write);
+    }
+    /**
+     * Ends the request with a 404 unless the caller may see and change every
+     * row a bulk action names (#3414).
+     *
+     * Call it before the first write. One id that fails refuses the whole
+     * batch. A hidden id and a missing id get the same answer. A row is
+     * judged by visibleWhere() and by each host it reaches (rowHostIDs()),
+     * where a plugin's OBJECT_SCOPE_CHECK has its say too. It sends the
+     * response itself, so a page's catch cannot change the status. For a
+     * caller with no boundary, a missing id passes.
+     *
+     * @param string $class The class of the rows.
+     * @param array  $ids   The ids the request names.
+     *
+     * @return void
+     */
+    public static function assertRowsVisible($class, array $ids)
+    {
+        if (count($ids) < 1) {
+            return;
+        }
+        if (!RouteQuery::rowsVisible(self::_scope(), $class, $ids)) {
+            self::sendResponse(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                json_encode(
+                    [
+                        'error' => _('An item in this request was not found. Nothing was changed.'),
+                        'title' => _('Not found')
+                    ]
+                )
+            );
+        }
+    }
+    /**
      * Refuses an update, a delete, a task start or a cancel of a row the
-     * caller may not see, as a GET does (#3427).
+     * caller may not see, as a GET does (#3427). A row of the acting person
+     * that names another site's object can be read, but not changed.
      *
      * The dispatcher calls it, before the object lock and the If-Match
      * compare: a wait or a 412 would show that the row exists. Not in edit()
@@ -2568,7 +2620,8 @@ class Route extends FOGBase
             RouteQuery::_assertReadRowInScope(
                 RouteRead::_newEntity($classname, $id),
                 $classname,
-                RouteRead::_classVars($classname)
+                RouteRead::_classVars($classname),
+                true
             );
         });
     }
@@ -3608,6 +3661,46 @@ class Route extends FOGBase
         });
     }
     /**
+     * getCount() for a check that must count the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getCount(). Equal to
+     * getCount() for as long as getCount() opts out itself.
+     *
+     * @param string $class      The class to work with.
+     * @param mixed  $whereItems Any special things to search for.
+     * @param string $operator   The operator for the SQL. AND is default.
+     *
+     * @return int
+     */
+    public static function everyCount($class, $whereItems = false, $operator = 'AND')
+    {
+        return self::_scope()->everyOwner(
+            static function () use ($class, $whereItems, $operator) {
+                return self::getCount($class, $whereItems, true, $operator);
+            }
+        );
+    }
+    /**
+     * getCount(), without the rows of another site's host or group.
+     *
+     * For a number a user sees. getCount() counts every row, because the
+     * checks that look for rows outside the caller's sites need them. A '*'
+     * holder and an install with no sites get the same number from both.
+     *
+     * @param string $class      The class to work with.
+     * @param mixed  $whereItems Any special things to search for.
+     *
+     * @return int
+     */
+    public static function getVisibleCount($class, $whereItems = false)
+    {
+        // The scope of the REST count of the class (#2719).
+        return self::_answer(static function () use ($class, $whereItems) {
+            return RouteListing::getCount(ReadScope::forRoute('count', $class), $class, $whereItems);
+        });
+    }
+    /**
      * Forwards to RouteListing::unisearch().
      * Route keeps this public entry point (ADR 0066).
      *
@@ -4249,13 +4342,46 @@ class Route extends FOGBase
     ) {
         self::_scope()->beginInternalRead();
         try {
-            self::ids($class, $whereItems, $getField, $operator, $orderby);
+            self::_scope()->everyOwner(static function () use ($class, $whereItems, $getField, $operator, $orderby) {
+                self::ids($class, $whereItems, $getField, $operator, $orderby);
+            });
         } finally {
             self::_scope()->endInternalRead();
         }
         $data = self::$data;
         self::$data = '';
         return RouteRead::unwrapData($data);
+    }
+    /**
+     * getIds() for a check or a save that must see the rows of every owner:
+     * uniqueness, members outside the caller's sites, a cascade.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getIds(). A check that
+     * needs every one of those reads its table with plain SQL, as
+     * RouteTasking::_sessionHostIDs() does. Equal to getIds() for as long as getIds() opts
+     * out itself.
+     *
+     * @param string      $class      The class to get list of.
+     * @param array|false $whereItems The items to filter.
+     * @param mixed       $getField   The field or fields to get.
+     * @param string      $operator   The operator for the SQL. AND is default.
+     * @param string      $orderby    How to order the returned values.
+     *
+     * @return array
+     */
+    public static function everyIds(
+        $class,
+        $whereItems = [],
+        $getField = 'id',
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_scope()->everyOwner(
+            static function () use ($class, $whereItems, $getField, $operator, $orderby) {
+                return self::getIds($class, $whereItems, $getField, $operator, $orderby);
+            }
+        );
     }
     /**
      * Returns the matching names directly as a PHP object list.
@@ -4287,11 +4413,13 @@ class Route extends FOGBase
     ) {
         self::_scope()->beginInternalRead();
         try {
-            $data = self::asValue(
-                function () use ($class, $whereItems, $operator, $orderby) {
-                    self::names($class, $whereItems, $operator, $orderby);
-                }
-            );
+            $data = self::_scope()->everyOwner(static function () use ($class, $whereItems, $operator, $orderby) {
+                return self::asValue(
+                    function () use ($class, $whereItems, $operator, $orderby) {
+                        self::names($class, $whereItems, $operator, $orderby);
+                    }
+                );
+            });
         } finally {
             self::_scope()->endInternalRead();
         }
@@ -4299,6 +4427,32 @@ class Route extends FOGBase
             $data = $data->data;
         }
         return is_array($data) ? $data : [];
+    }
+    /**
+     * getNames() for a check that must see the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getNames(). Equal to
+     * getNames() for as long as getNames() opts out itself.
+     *
+     * @param string $class      The class to get the names of.
+     * @param array  $whereItems The items to filter.
+     * @param string $operator   The operator for the SQL. AND is default.
+     * @param string $orderby    How to order the returned values.
+     *
+     * @return array
+     */
+    public static function everyNames(
+        $class,
+        $whereItems = [],
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_scope()->everyOwner(
+            static function () use ($class, $whereItems, $operator, $orderby) {
+                return self::getNames($class, $whereItems, $operator, $orderby);
+            }
+        );
     }
     /**
      * Returns a list's rows directly as a PHP array.
@@ -4344,7 +4498,9 @@ class Route extends FOGBase
             // DataTables POST, and without it listem() would read pagination
             // out of php://input and silently page a result the caller asked
             // for in full.
-            self::listem($class, $whereItems, true, $operator, $orderby);
+            self::_scope()->everyOwner(static function () use ($class, $whereItems, $operator, $orderby) {
+                self::listem($class, $whereItems, true, $operator, $orderby);
+            });
             $data = self::$data;
             self::$data = '';
         } finally {
@@ -4361,6 +4517,34 @@ class Route extends FOGBase
             $rows[$at] = RouteRead::_openSealedRow($class, $row);
         }
         return RouteRead::objectify($rows);
+    }
+    /**
+     * getList() for a check or a save that must see the rows of every owner.
+     *
+     * Only the row-owner rule is off. A host, group, user, user group or task
+     * is still limited to the caller's sites, as in getList(). Equal to
+     * getList() for as long as getList() opts out itself.
+     *
+     * @param string $class      The class to list.
+     * @param mixed  $whereItems The items to filter on.
+     * @param string $operator   The operator for the SQL. AND is default.
+     * @param string $orderby    How to order the returned rows.
+     *
+     * @throws \Exception When the underlying query fails.
+     *
+     * @return array The rows, or an empty array.
+     */
+    public static function everyList(
+        $class,
+        $whereItems = false,
+        $operator = 'AND',
+        $orderby = 'name'
+    ) {
+        return self::_scope()->everyOwner(
+            static function () use ($class, $whereItems, $operator, $orderby) {
+                return self::getList($class, $whereItems, $operator, $orderby);
+            }
+        );
     }
     /**
      * Returns one entity directly as a PHP object.
