@@ -1814,6 +1814,20 @@ abstract class FOGService extends FOGBase
                         GLOB_BRACE
                     );
                 }
+                // An image folder with no file is no image: there is nothing
+                // to send, and the delete below would take every file of the
+                // target. A sync folder keeps its rule: it deletes only with
+                // the item's own option, and an empty folder is a valid one.
+                if (!$isSyncItem && [] === (array)$localfilescheck) {
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: the folder on this node holds no file; the copy on %2$s stays as it is'),
+                            $shownName,
+                            $nodename
+                        )
+                    );
+                    continue;
+                }
                 $remotefilescheck = self::$FOGFTP->listrecursive(
                     $remItem,
                     $isSyncItem

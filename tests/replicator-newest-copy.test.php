@@ -332,6 +332,20 @@ $t->check(
     !logHas('/holds the newest copy/') && [] === $rep->stopped
 );
 
+// --- 3e. the source folder is there and holds no file -----------------------
+rename("$work/n11/img1", "$work/n11/img1.kept");
+mkdir("$work/n11/img1");
+clearstatcache();
+list($rep, $ftp) = runPass(11);
+$t->check(
+    '3e: an empty image folder on the source: no delete and no lftp, and the log says that the copies stay',
+    [] === $ftp->deleted && [] === lftpNodes($rep)
+        && logHas('/img1: the folder on this node holds no file; the copy on node51 stays as it is/')
+);
+rmdir("$work/n11/img1");
+rename("$work/n11/img1.kept", "$work/n11/img1");
+clearstatcache();
+
 // --- 4. a capture is pending into group 2 -----------------------------------
 list($rep, $ftp) = runPass(11, 0, [2]);
 $t->check(
