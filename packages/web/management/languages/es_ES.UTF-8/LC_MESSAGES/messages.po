@@ -1041,6 +1041,9 @@ msgstr ""
 msgid "A database read failed"
 msgstr "actualización de la base no"
 
+msgid "A database update is pending. Try again when it is done."
+msgstr ""
+
 #, fuzzy
 msgid "A database write failed"
 msgstr "actualización de la base no"
