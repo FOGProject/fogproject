@@ -1589,7 +1589,7 @@ class RemoteServerManagement extends FOGPage
                         'fail',
                         'source',
                         $e->getMessage(),
-                        _('On the source, the token\'s user needs imagetransfer.pull, and the API must be on.'),
+                        _('On the source, the token\'s user needs imagetransfer.pull, and the API must be on. If a role of that user has Allowed Networks, the list must hold the address of this server.'),
                         $sourceUsers
                     );
                 }

@@ -382,6 +382,39 @@ check "nothing is reset --hard" \
 check "it points the admin at updatefog.sh instead" \
     "$(grep -q 'updatefog.sh' <<< "$out"; echo $?)"
 
+# The same path with the real git (GH-3449): a clone that has only one branch,
+# and a clone whose local branch is behind origin.
+realgit=$(command -v git)
+up="$work/upstream"
+"$realgit" init -q -b dev-branch "$up"
+"$realgit" -C "$up" config user.email t@example.invalid
+"$realgit" -C "$up" config user.name t
+"$realgit" -C "$up" config commit.gpgsign false
+mkdir "$up/bin"
+printf '#!/bin/bash\necho "installfog one" >> "$CALLS"\n' > "$up/bin/installfog.sh"
+"$realgit" -C "$up" add bin/installfog.sh
+"$realgit" -C "$up" commit -q -m one
+"$realgit" clone -q --single-branch -b dev-branch "file://$up" "$work/narrow"
+"$realgit" -C "$up" checkout -q -b working-1.6
+"$realgit" clone -q -b working-1.6 "file://$up" "$work/behind"
+printf '#!/bin/bash\necho "installfog two" >> "$CALLS"\n' > "$up/bin/installfog.sh"
+"$realgit" -C "$up" commit -q -am two
+cp "$stubs/git" "$work/stub-git"
+cat > "$stubs/git" <<EOF
+#!/bin/bash
+[[ \$1 == ls-remote ]] && exec "$work/stub-git" "\$@"
+exec "$realgit" "\$@"
+EOF
+for clone in narrow behind; do
+    : > "$calls"
+    run Ubuntu 22 --git-path "$work/$clone" --channel beta --yes >/dev/null 2>&1
+    check "$clone clone: the checkout is on the beta branch" \
+        "$([[ $("$realgit" -C "$work/$clone" rev-parse --abbrev-ref HEAD) == working-1.6 ]]; echo $?)"
+    check "$clone clone: the installer of origin's newest commit runs" \
+        "$(grep -q '^installfog two' "$calls"; echo $?)"
+done
+mv "$work/stub-git" "$stubs/git"
+
 # A non-empty directory that is NOT a checkout is refused rather than merged.
 notours="$work/notours"
 mkdir -p "$notours"
