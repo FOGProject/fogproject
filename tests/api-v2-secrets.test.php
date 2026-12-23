@@ -158,7 +158,7 @@ $reset = static function () use ($pdo) {
         . " (501, 'canary-p1', 'session', 921, 1, '2099-01-01 00:00:00', 0), (502, 'canary-p2', 'session', 920, 1, '2099-01-01 00:00:00', 0),"
         . " (503, 'canary-p3', 'image', 950, 1, '2099-01-01 00:00:00', 0), (504, 'canary-p4', 'image', 950, 1, '2099-01-01 00:00:00', 1)");
 };
-$future = date('Y-m-d H:i:s', time() + 7200);
+$future = gmdate('Y-m-d H:i:s', time() + 7200);
 $url = ['url' => 'https://192.0.2.50/hook'];
 
 /**
