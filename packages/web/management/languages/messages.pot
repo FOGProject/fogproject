@@ -1169,6 +1169,9 @@ msgstr ""
 msgid "A database read failed"
 msgstr ""
 
+msgid "A database update is pending. Try again when it is done."
+msgstr ""
+
 msgid "A database write failed"
 msgstr ""
 

@@ -1136,6 +1136,9 @@ msgstr ""
 msgid "A database read failed"
 msgstr "データベースの読み込みに失敗しました"
 
+msgid "A database update is pending. Try again when it is done."
+msgstr ""
+
 #, fuzzy
 msgid "A database write failed"
 msgstr "データベースの保存に失敗しました"

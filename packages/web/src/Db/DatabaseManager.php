@@ -230,7 +230,19 @@ class DatabaseManager extends FOGCore
             }
             die(json_encode($body));
         }
-        if (!in_array($filename, $okayFiles) && !$isLoginPost && !$isLogout) {
+        /**
+         * A plugin's sign-in page (OpenID Connect, Kerberos) must complete for
+         * the same reason as the login POST above (#3547). The plugins are not
+         * loaded yet, so this lets every plugin route through to the router.
+         * Route then answers 503 for one that is not declared public.
+         */
+        $isPluginRoute = self::isPluginRoute(self::$scriptname, (string)$requripath)
+            && self::$mySchema > 0;
+        if (!in_array($filename, $okayFiles)
+            && !$isLoginPost
+            && !$isLogout
+            && !$isPluginRoute
+        ) {
             /**
              * If we are not already redirected to schema updater,
              * perform our redirect.
@@ -269,6 +281,22 @@ class DatabaseManager extends FOGCore
             }
         }
         return new self;
+    }
+    /**
+     * Is this a request to the API router for a plugin's route?
+     *
+     * Only through api/index.php: another script runs none of the router's
+     * tests, whatever its path holds.
+     *
+     * @param string $script the script that serves the request
+     * @param string $path   the request path, without the query
+     *
+     * @return bool
+     */
+    public static function isPluginRoute(string $script, string $path): bool
+    {
+        return '/api/index.php' === substr($script, -14)
+            && false !== strpos($path, \FOG\Router\Route::PLUGIN_ROUTE_PREFIX);
     }
     /**
      * Returns the DB Link object
