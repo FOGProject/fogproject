@@ -272,6 +272,51 @@ class ImageArchiveManager extends FOGManagerController
         )->execute([(int)$id]);
     }
     /**
+     * The `pending` rows of every other node (#3494).
+     *
+     * @param int[] $nodeIDs The nodes to leave out.
+     *
+     * @return array each ['id' => int, 'nodeID' => int, 'pendingPath' => string]
+     */
+    public function pendingElsewhere(array $nodeIDs)
+    {
+        $nodeIDs = array_map('intval', $nodeIDs);
+        $rows = [];
+        $st = self::$DB->link()->query(
+            "SELECT `iaID`, `iaNodeID`, `iaPendingPath` FROM `imageArchive`"
+            . " WHERE `iaState` = 'pending' ORDER BY `iaID`"
+        );
+        foreach ($st->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            if (!in_array((int)$row['iaNodeID'], $nodeIDs, true)) {
+                $rows[] = [
+                    'id' => (int)$row['iaID'],
+                    'nodeID' => (int)$row['iaNodeID'],
+                    'pendingPath' => (string)$row['iaPendingPath']
+                ];
+            }
+        }
+        return $rows;
+    }
+    /**
+     * Gives a waiting copy to another node, only while it still waits and
+     * still belongs to the first one (#3494).
+     *
+     * @param int $id   The row.
+     * @param int $from The node it must belong to.
+     * @param int $to   The node that gets it.
+     *
+     * @return bool true when the row changed
+     */
+    public function takeOver($id, $from, $to)
+    {
+        $st = self::$DB->link()->prepare(
+            "UPDATE `imageArchive` SET `iaNodeID` = ?"
+            . " WHERE `iaID` = ? AND `iaNodeID` = ? AND `iaState` = 'pending'"
+        );
+        $st->execute([(int)$to, (int)$id, (int)$from]);
+        return $st->rowCount() > 0;
+    }
+    /**
      * What tells the only copy of a generation from a leftover in the pending
      * folder (#3494): the images by path, and the generations whose history
      * entry is past `pending`.

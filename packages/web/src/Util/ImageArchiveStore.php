@@ -18,7 +18,9 @@ namespace FOG\Util;
  * The archive tier's files on one storage root (#2331, S2).
  *
  * A capture with IMAGEARCHIVEGENERATIONS above 0 moves the replaced
- * generation to <root>/.chunks/fog-<ID>/pending/<image path>.gen<N> (S1).
+ * generation to
+ * <root>/.chunks/fog-<ID>/pending/<image path>.img<image ID>.gen<N> (S1).
+ * A copy from before #3494 has no ".img<image ID>" in its name.
  * <ID> is the FOG_UUID setting with every character outside [A-Za-z0-9._-]
  * removed (serverDir()). Everything the archive writes lives in that one
  * folder, so two FOG servers on one storage path never touch each other's
@@ -451,7 +453,7 @@ class ImageArchiveStore
      * hand-off's SFTP session. A folder nobody has claimed yet is free
      * (remoteUnclaimed()).
      *
-     * @param object $ssh       An object with exists($path),
+     * @param object $ssh       An object with isGone($path),
      *                          sftp_lstat($path) and readFile($path).
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
@@ -464,8 +466,19 @@ class ImageArchiveStore
         if (self::remoteUnclaimed($ssh, $root, $serverDir)) {
             return null;
         }
-        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
-        return self::claimOf((string)$ssh->readFile($owner), true, $machineId);
+        return self::claimOf((string)$ssh->readFile(self::_remoteOwner($root, $serverDir)), true, $machineId);
+    }
+    /**
+     * The owner file of a per-server folder on a node.
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return string
+     */
+    private static function _remoteOwner(string $root, string $serverDir): string
+    {
+        return sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
     }
     /**
      * Whether the owner file of a per-server folder is there, checked safely
@@ -512,9 +525,10 @@ class ImageArchiveStore
      * the capture hand-off's SFTP session (#3494): no owner file, or an
      * empty one, which claim() replaces. The size is read, not the text:
      * readFile() also gives '' for a file it cannot read, and that file can
-     * name another machine.
+     * name another machine. A lookup that fails, such as on a dropped
+     * session, counts as claimed (FOGSSH::isGone()).
      *
-     * @param object $ssh       An object with exists($path) and
+     * @param object $ssh       An object with isGone($path) and
      *                          sftp_lstat($path).
      * @param string $root      The node's ftppath.
      * @param string $serverDir The per-server folder.
@@ -523,12 +537,28 @@ class ImageArchiveStore
      */
     public static function remoteUnclaimed($ssh, string $root, string $serverDir): bool
     {
-        $owner = sprintf('%s/%s/%s/%s', rtrim($root, '/'), ImageChunker::CHUNK_DIR, $serverDir, self::OWNER);
-        if (!$ssh->exists($owner)) {
-            return true;
-        }
+        $owner = self::_remoteOwner($root, $serverDir);
         $st = @$ssh->sftp_lstat($owner);
-        return is_array($st) && 0 === (int)($st['size'] ?? 1);
+        return is_array($st) ? 0 === (int)($st['size'] ?? 1) : $ssh->isGone($owner);
+    }
+    /**
+     * When the owner file was last written, renamed or given to an account
+     * (its ctime), read safely on this machine (#3494).
+     *
+     * @param string $root      The node's ftppath.
+     * @param string $serverDir The per-server folder.
+     *
+     * @return int|null null when there is no owner file
+     */
+    public static function ownerTime(string $root, string $serverDir): ?int
+    {
+        $dir = (new self($root, $serverDir))->_dir([], false);
+        if (!is_string($dir)) {
+            return null;
+        }
+        clearstatcache();
+        $st = @lstat($dir . '/' . self::OWNER);
+        return false === $st ? null : (int)$st['ctime'];
     }
     /**
      * Makes the per-server folder and its owner file when the owner file is
@@ -650,27 +680,41 @@ class ImageArchiveStore
      * younger one can still be in the middle of a write, so the claim fails
      * and the next one tries again.
      *
+     * An old lock is taken over by a rename to a name nobody else uses, then
+     * a new mkdir(). A slow caller can move a lock that is no longer the old
+     * one: it sees the age of what it moved and gives up. So that the holder
+     * of that lock sees it too, each caller makes a folder with a random name
+     * in its lock, and must be able to remove it just before the rename.
+     *
      * @param string $tmp   The temp file, whole.
      * @param string $owner The owner file.
      *
      * @return bool True when this call published the owner; false when one
      *              was there already
      *
-     * @throws \RuntimeException when another machine holds the lock, an empty
-     *                           owner file is young, or the file cannot be
-     *                           written
+     * @throws \RuntimeException when another machine holds or took the lock,
+     *                           an empty owner file is young, or the file
+     *                           cannot be written
      */
     private function _publishLocked(string $tmp, string $owner): bool
     {
         $lock = $owner . '.lock';
+        $old = static function (string $path) use ($tmp): bool {
+            clearstatcache();
+            return !is_link($path) && is_dir($path)
+                && (int)@filemtime($tmp) - (int)@filemtime($path) > self::CLAIM_LOCK_AGE;
+        };
         $locked = @mkdir($lock, 0755);
-        clearstatcache();
-        if (!$locked && !is_link($lock) && is_dir($lock)
-            && (int)@filemtime($tmp) - (int)@filemtime($lock) > self::CLAIM_LOCK_AGE
-        ) {
-            $locked = @rmdir($lock) && @mkdir($lock, 0755);
+        $away = $lock . '.' . bin2hex(random_bytes(8));
+        if (!$locked && $old($lock) && @rename($lock, $away)) {
+            $locked = $old($away) && @mkdir($lock, 0755);
+            foreach (self::_names($away) ?? [] as $name) {
+                @rmdir($away . '/' . $name);
+            }
+            @rmdir($away);
         }
-        if (!$locked) {
+        $mark = $lock . '/' . bin2hex(random_bytes(8));
+        if (!$locked || !@mkdir($mark, 0755)) {
             throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
         }
         try {
@@ -679,12 +723,15 @@ class ImageArchiveStore
                 return false;
             }
             if (($empty && (int)@filemtime($tmp) - (int)@filemtime($owner) <= self::CLAIM_LOCK_AGE)
+                || !@rmdir($mark)
                 || !@rename($tmp, $owner)
             ) {
                 throw new \RuntimeException(_('Archive cannot write the file') . ': ' . $owner);
             }
             return true;
         } finally {
+            // Neither removes a lock another machine holds: its folder is in it.
+            @rmdir($mark);
             @rmdir($lock);
         }
     }
@@ -833,9 +880,10 @@ class ImageArchiveStore
      * @param string $sub       A folder below the pending folder, "a/b"; ''
      *                          for the pending folder itself.
      *
-     * @return array name => ctime; empty when there is no such folder
+     * @return array|null name => ctime; empty when there is no such folder,
+     *                    null when it is there and cannot be read
      */
-    public static function pendingEntries(string $root, string $serverDir, string $sub = ''): array
+    public static function pendingEntries(string $root, string $serverDir, string $sub = ''): ?array
     {
         $dir = (new self($root, $serverDir))->_dir(
             array_merge([self::PENDING_DIR], '' === $sub ? [] : explode('/', $sub)),
@@ -844,12 +892,15 @@ class ImageArchiveStore
         if (!is_string($dir)) {
             return [];
         }
+        $names = self::_names($dir);
+        if (null === $names) {
+            return null;
+        }
         $out = [];
-        foreach (self::_names($dir) ?? [] as $name) {
+        foreach ($names as $name) {
             $st = @lstat($dir . '/' . $name);
-            if (false !== $st) {
-                $out[$name] = (int)$st['ctime'];
-            }
+            // An entry that cannot be looked at reads as moved there just now.
+            $out[$name] = false === $st ? PHP_INT_MAX : (int)$st['ctime'];
         }
         return $out;
     }

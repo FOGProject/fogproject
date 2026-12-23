@@ -190,6 +190,8 @@ eval(
     . \FogTestHarness::liftMethod($verifySrc, '_archiveSettle') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStart') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveOrphans') . "\n"
+    . \FogTestHarness::liftMethod($verifySrc, '_archiveTakeOver') . "\n"
+    . "    protected static function isStorageNodeInstall() { return null !== self::\$writesFactory; }\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveStats') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_archiveLog') . "\n"
     . \FogTestHarness::liftMethod($verifySrc, '_restoreFollow') . "\n"

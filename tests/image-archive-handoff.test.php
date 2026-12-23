@@ -3,9 +3,9 @@
  * The capture hands the replaced generation to the archive tier (#2331, S1).
  *
  * With IMAGEARCHIVEGENERATIONS above 0, TaskQueue::_moveUpload() renames the
- * previous copy (<path>.movetmp) to <ftppath>/.chunks/fog-<ID>/pending/<path>.gen<G>
+ * previous copy (<path>.movetmp) to <ftppath>/.chunks/fog-<ID>/pending/<path>.img<ID>.gen<G>
  * instead of deleting it, and writes an imageArchive row. G is the generation
- * BEFORE the capture's own increment. With the setting absent or 0 the
+ * BEFORE the capture's own increment, ID the image's. With the setting absent or 0 the
  * previous copy is deleted, as before.
  *
  * This runs the REAL TaskQueue::_moveUpload() (lifted into a class whose
@@ -19,7 +19,7 @@
  *  3. Setting 2 and the rename fails: the previous copy is kept (#3494) at the
  *     .movetmp path, ONE PARTIAL names the path and the reason, the capture
  *     does not fail, and no row is written. The next capture of the image
- *     deletes that copy before it moves the image aside.
+ *     moves that copy to .movetmp.old and deletes it after it landed itself.
  *  4. Setting 2 and the pending path exists: it is not overwritten; kept as
  *     in 3.
  *  5. Setting 2 and the row cannot be saved: the folder is put back, with one
@@ -41,6 +41,13 @@
  *     is deleted.
  * 10. The capture records ONE PARTIAL for all it could not finish, and the
  *     path of the previous copy comes first (#3494).
+ * 11. A move that fails, or a request that dies between any two steps, and
+ *     then a retry: no copy is deleted that no landed capture replaced
+ *     (#3494).
+ * 12. The history already has the generation, or the pending path is longer
+ *     than its column: kept as in 3, and the row there is not changed (#3494).
+ * 13. The session drops: an owner file that cannot be looked up counts as
+ *     another machine's (#3494).
  *
  * Usage: php tests/image-archive-handoff.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -85,12 +92,16 @@ eval(
     . '  public function markDue($imageID, $nodeID) { }'
     . '}'
     // The archive row: every set() is kept, and save() can be made to throw.
+    // $taken: the generation has a row. A plain insert is then refused, and
+    // the upsert of a plain save() writes over it, as FOGController does.
     . 'class ImageArchive {'
-    . '  public static $rows = []; public static $throw = false;'
-    . '  public $d = [];'
+    . '  public static $rows = []; public static $throw = false; public static $taken = false;'
+    . '  public $d = []; private $plain = false;'
     . '  public function set($k, $v) { $this->d[$k] = $v; return $this; }'
+    . '  public function plainInsert() { $this->plain = true; return $this; }'
     . '  public function save() {'
     . '    if (self::$throw) { throw new \RuntimeException("db gone"); }'
+    . '    if (self::$taken && $this->plain) { throw new \FOG\Exception\DuplicateKey("imageArchive", "x"); }'
     . '    self::$rows[] = $this->d; return $this;'
     . '  }'
     . '}'
@@ -129,12 +140,27 @@ eval(
     . '  public function get($k) { return "uploadTokenHash" === $k ? self::$hash : ""; }'
     . '}'
     // A small file tree: $paths holds the paths that exist, each with its
-    // content. A rename moves the content. The $fail* flags make one step fail: a rename into the
+    // content. A rename moves the content, and fails onto a path that exists.
+    // The $fail* flags make one step fail: a rename into the
     // pending folder, a rename back out of it, a mkdir, or the delete of a
     // path that exists (the delete of one that does not is a success, as in
-    // FOGSSH::delete()).
+    // FOGSSH::delete()). $failMoves holds the renames that fail, "from -> to".
+    // $dieAt ends the request at that step (0 the first): before the step is
+    // done, or with $dieAfter just after it.
     . 'class Ssh {'
     . '  public static $paths = []; public static $log = []; public static $files = [];'
+    . '  public static $failMoves = []; public static $dieAt = -1; public static $dieAfter = false;'
+    . '  private static function step(callable $do) {'
+    . '    if (0 !== self::$dieAt--) { return $do(); }'
+    . '    if (self::$dieAfter) { $do(); }'
+    . '    throw new \RuntimeException("request died");'
+    . '  }'
+    // $dropped: every lookup fails, as on a session that is gone.
+    . '  public static $dropped = "";'
+    . '  public function isGone($p) {'
+    . '    if ("" !== self::$dropped && false !== strpos($p, self::$dropped)) { return false; }'
+    . '    return !$this->exists($p);'
+    . '  }'
     . '  public static $failPendingRename = false; public static $failRenameBack = 0;'
     . '  public static $failMkdir = false; public static $failDelete = false;'
     . '  public $username; public $password; public $host;'
@@ -144,13 +170,14 @@ eval(
     // an owner file another machine publishes between two reads (#2857).
     . '  public static $flip = ""; public static $flipSeen = false;'
     . '  public function exists($p) {'
+    . '    if ("" !== self::$dropped && false !== strpos($p, self::$dropped)) { return false; }'
     . '    if ("" !== self::$flip && $p === self::$flip && !self::$flipSeen) { self::$flipSeen = true; return false; }'
     . '    return isset(self::$paths[$p]) || isset(self::$files[$p]);'
     . '  }'
     . '  public function delete($p) {'
     . '    self::$log[] = "delete $p";'
     . '    if (self::$failDelete && isset(self::$paths[$p])) { return false; }'
-    . '    unset(self::$paths[$p]); return true;'
+    . '    return self::step(function () use ($p) { unset(self::$paths[$p]); return true; });'
     . '  }'
     . '  public function sftp_mkdir($p, $m = 0777, $r = false) {'
     . '    self::$log[] = "mkdir $p";'
@@ -162,10 +189,15 @@ eval(
     . '    if (self::$failPendingRename && false !== strpos($b, "/pending/")) { return false; }'
     // $failRenameBack: how many renames back out of the pending folder fail.
     . '    if (self::$failRenameBack > 0 && false !== strpos($a, "/pending/")) { self::$failRenameBack--; return false; }'
-    . '    if (!isset(self::$paths[$a])) { return false; }'
-    . '    self::$paths[$b] = self::$paths[$a]; unset(self::$paths[$a]); return true;'
+    . '    if (!isset(self::$paths[$a]) || isset(self::$paths[$b])) { return false; }'
+    . '    if (in_array("$a -> $b", self::$failMoves, true)) { return false; }'
+    . '    return self::step(function () use ($a, $b) {'
+    . '      self::$paths[$b] = self::$paths[$a]; unset(self::$paths[$a]); return true;'
+    . '    });'
     . '  }'
     . '  public function sftp_lstat($p) {'
+    . '    if ("" !== self::$dropped && false !== strpos($p, self::$dropped)) { return false; }'
+    . '    if ("" !== self::$flip && $p === self::$flip && !self::$flipSeen) { return false; }'
     . '    if (isset(self::$files[$p])) { return ["size" => strlen(self::$files[$p])]; }'
     . '    return isset(self::$paths[$p]) ? ["size" => 4096] : false;'
     . '  }'
@@ -203,17 +235,21 @@ eval(
  * @param array $extraPaths Paths that exist before the run.
  * @param array $fail       Steps that fail: any of 'rename' (into the pending
  *                          folder), 'renameBack' (once each time it is
- *                          given), 'mkdir', 'delete', 'save'.
+ *                          given), 'mkdir', 'delete', 'save', 'taken' (the
+ *                          generation has a row already).
  * @param array $files      Files on the node: path => contents. The default
  *                          is a machine id and no owner file.
  * @param string $uuid      The FOG_UUID setting.
  * @param mixed  $keep      The image's own keep number (S5): null inherits.
  * @param string $path The image path as the images table holds it.
+ * @param array|null $tree  The whole file tree, path => content, in place of
+ *                          the usual one and $extraPaths.
  *
  * @return string The exception message ('' for none).
  */
-function runArchive($setting, array $extraPaths = [], array $fail = [], $files = null, $uuid = 'test-uuid', $keep = null, $path = 'img7')
+function runArchive($setting, array $extraPaths = [], array $fail = [], $files = null, $uuid = 'test-uuid', $keep = null, $path = 'img7', $tree = null)
 {
+    \FOGTest\ImageArchive::$taken = in_array('taken', $fail, true);
     \FOGTest\Audit::$outcomes = [];
     \FOGTest\ImageArchive::$rows = [];
     \FOGTest\ImageArchive::$throw = in_array('save', $fail, true);
@@ -224,7 +260,7 @@ function runArchive($setting, array $extraPaths = [], array $fail = [], $files =
     \FOGTest\ImageArchiveManager::$dropped = [];
     \FOGTest\Ssh::$failMkdir = in_array('mkdir', $fail, true);
     \FOGTest\Ssh::$failDelete = in_array('delete', $fail, true);
-    \FOGTest\Ssh::$paths = array_merge(
+    \FOGTest\Ssh::$paths = $tree ?? array_merge(
         array_fill_keys($extraPaths, 'extra'),
         ['/images/' . trim($path, '/') => 'the previous copy', '/images/dev/aabbccddeeff' => 'the new capture']
     );
@@ -306,7 +342,7 @@ function keptAt($error, $path, $reason)
 }
 
 $backup = '/images/img7.movetmp';
-$pending = '/images/.chunks/fog-test-uuid/pending/img7.gen2';
+$pending = '/images/.chunks/fog-test-uuid/pending/img7.img7.gen2';
 $t = new FogChecks();
 
 // 1. Setting absent, and 0: today's behavior.
@@ -335,10 +371,7 @@ $t->check(
         && isset(\FOGTest\Ssh::$paths['/images/img7'])
         && [] === \FOGTest\Audit::$outcomes
         && in_array("rename $backup -> $pending", \FOGTest\Ssh::$log, true)
-        // Entry 0 of the log is the delete of a stale .movetmp that
-        // _moveUpload() always makes first. Only a later delete of the
-        // backup would be a delete of the previous copy.
-        && [] === preg_grep('/^delete .*movetmp$/', array_slice(\FOGTest\Ssh::$log, 1))
+        && [] === preg_grep('/^delete /', \FOGTest\Ssh::$log)
 );
 $t->check(
     'setting 2: one pending row, with the generation BEFORE the increment (2), the capture node (3) and the relative path',
@@ -348,7 +381,7 @@ $t->check(
             'generation' => 2,
             'nodeID' => 3,
             'state' => 'pending',
-            'pendingPath' => '.chunks/fog-test-uuid/pending/img7.gen2',
+            'pendingPath' => '.chunks/fog-test-uuid/pending/img7.img7.gen2',
             'created' => '2030-01-01 10:00:00',
         ] === \FOGTest\ImageArchive::$rows[0]
 );
@@ -359,12 +392,18 @@ $t->check(
     'setting 2, the rename fails: the previous copy is kept at the .movetmp path, and one PARTIAL names it',
     keptAt($error, $backup, 'the previous copy could not be moved')
 );
-// The next capture of the image starts with that copy in place: it is
-// deleted before the image is moved aside, so one such copy stays per image.
+// The next capture of the image starts with that copy in place: it steps
+// aside, and goes only after the capture landed. One such copy stays.
+$old = $backup . '.old';
 $error = runArchive(2, [$backup], ['rename']);
 $t->check(
-    'a kept copy from the capture before is deleted first, and only the newest previous copy is kept',
-    ["delete $backup", "rename /images/img7 -> $backup"] === array_slice(\FOGTest\Ssh::$log, 0, 2)
+    'a kept copy from the capture before is deleted only after the new capture landed, and only the newest previous copy is kept',
+    [
+        "rename $backup -> $old",
+        "rename /images/img7 -> $backup",
+        "rename /images/dev/aabbccddeeff -> /images/img7",
+    ] === array_slice(\FOGTest\Ssh::$log, 0, 3)
+        && ["delete $old"] === array_values(preg_grep('/^delete /', \FOGTest\Ssh::$log))
         && keptAt($error, $backup, 'could not be moved')
         && [] === array_keys(\FOGTest\Ssh::$paths, 'extra', true)
 );
@@ -450,7 +489,7 @@ foreach (['no owner file' => [], 'an empty owner file' => [$owner => '']] as $la
             && 'the new capture' === \FOGTest\Ssh::$paths['/images/img7']
             && 1 === count(\FOGTest\ImageArchive::$rows)
             && 'pending' === \FOGTest\ImageArchive::$rows[0]['state']
-            && '.chunks/fog-test-uuid/pending/img7.gen2' === \FOGTest\ImageArchive::$rows[0]['pendingPath']
+            && '.chunks/fog-test-uuid/pending/img7.img7.gen2' ===\FOGTest\ImageArchive::$rows[0]['pendingPath']
             && [] === \FOGTest\Audit::$outcomes
     );
 }
@@ -460,7 +499,7 @@ $old = '/images/.chunks/fog-test-uuid/pending/img7.gen0';
 $unclaimed = ['/etc/machine-id' => "node-machine-1\n"];
 \FOGTest\ImageArchiveManager::$old = [
     ['id' => 51, 'pendingPath' => '.chunks/fog-test-uuid/pending/img7.gen0'],
-    ['id' => 52, 'pendingPath' => '.chunks/fog-test-uuid/pending/img7.gen2'],
+    ['id' => 52, 'pendingPath' => '.chunks/fog-test-uuid/pending/img7.img7.gen2'],
     ['id' => 53, 'pendingPath' => 'img7'],
 ];
 $error = runArchive(2, [$old], [], $unclaimed);
@@ -612,5 +651,150 @@ $t->check(
         && 1 === count(\FOGTest\ImageArchive::$rows)
         && '/images/' . \FOGTest\ImageArchive::$rows[0]['pendingPath'] === $pending
 );
+
+// 11. Each rename that can fail, with the copy of an earlier capture there.
+$dest = '/images/img7';
+$src = '/images/dev/aabbccddeeff';
+$aside = $backup . '.old';
+$start = [$dest => 'the previous copy', $src => 'the new capture', $backup => 'the kept copy'];
+ksort($start);
+foreach ([
+    "$backup -> $aside" => 'Unable to move the existing image aside',
+    "$dest -> $backup" => 'Unable to move the existing image aside',
+    "$src -> $dest" => 'Unable to move the captured image into place',
+] as $move => $text) {
+    \FOGTest\Ssh::$failMoves = [$move];
+    $error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', $start);
+    \FOGTest\Ssh::$failMoves = [];
+    ksort(\FOGTest\Ssh::$paths);
+    $t->check(
+        "the rename $move fails: the checkout says so, every folder is back at its place, and nothing was deleted",
+        0 === strpos($error, $text) && $start === \FOGTest\Ssh::$paths && [] === preg_grep('/^delete /', \FOGTest\Ssh::$log)
+    );
+}
+// The put-back fails too. The retry finds the image only at the .movetmp
+// path: it is the previous copy, and it is archived as one.
+\FOGTest\Ssh::$failMoves = ["$src -> $dest", "$backup -> $dest"];
+runArchive(2, [], [], null, 'test-uuid', null, 'img7', $start);
+\FOGTest\Ssh::$failMoves = [];
+$left = \FOGTest\Ssh::$paths;
+$error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', $left);
+$t->check(
+    'the capture does not land and the image cannot be put back: nothing is deleted, and the retry lands and archives it',
+    [$backup => 'the previous copy', $src => 'the new capture', $aside => 'the kept copy'] == $left
+        && '' === $error && 'the new capture' === (\FOGTest\Ssh::$paths[$dest] ?? '')
+        && 'the previous copy' === (\FOGTest\Ssh::$paths[$pending] ?? '')
+        && 1 === count(\FOGTest\ImageArchive::$rows)
+);
+// A retry after the capture landed: there is no capture to move.
+$landed = [$dest => 'the new capture', $backup => 'the previous copy'];
+$error = runArchive(2, [], [], null, 'test-uuid', null, 'img7', $landed);
+$t->check(
+    'a retry after the capture landed: it fails, and nothing is renamed or deleted',
+    0 === strpos($error, 'Unable to move the captured image into place')
+        && $landed === \FOGTest\Ssh::$paths && [] === \FOGTest\Ssh::$log
+);
+// The request dies before or after each step, then the checkout is retried
+// until it ends by itself. Before the capture lands every copy is still
+// there; the previous copy is there at all times.
+$lost = [];
+$runs = 0;
+foreach ([null, 2] as $setting) {
+    foreach ([[], [$backup => 'the kept copy'], [$aside => 'the kept copy'], [$backup => 'the kept copy', $aside => 'an older copy']] as $extra) {
+        foreach ([false, true] as $after) {
+            for ($at = 0; $at < 12; $at++) {
+                $tree = [$dest => 'the previous copy', $src => 'the new capture'] + $extra;
+                \FOGTest\Ssh::$dieAfter = $after;
+                \FOGTest\Ssh::$dieAt = $at;
+                $error = runArchive($setting, [], [], null, 'test-uuid', null, 'img7', $tree);
+                \FOGTest\Ssh::$dieAt = -1;
+                $runs++;
+                $has = function ($text) {
+                    return in_array($text, \FOGTest\Ssh::$paths, true);
+                };
+                $isIn = 'the new capture' === (\FOGTest\Ssh::$paths[$dest] ?? '');
+                // With the history off the previous copy goes once the
+                // capture landed. That is what "off" means.
+                if ((!$isIn || null !== $setting) && !$has('the previous copy')
+                    || !$isIn && isset($extra[$backup]) && !$has('the kept copy')
+                    || !$has('the new capture')
+                ) {
+                    $lost[] = json_encode([$setting, array_keys($extra), $after, $at, 'died']);
+                }
+                if ('request died' !== $error) {
+                    continue;
+                }
+                $error = runArchive($setting, [], [], null, 'test-uuid', null, 'img7', \FOGTest\Ssh::$paths);
+                if (($isIn ? '' === $error : '' !== $error)
+                    || 'the new capture' !== (\FOGTest\Ssh::$paths[$dest] ?? '')
+                    || (null !== $setting && !$has('the previous copy'))
+                ) {
+                    $lost[] = json_encode([$setting, array_keys($extra), $after, $at, 'retried', $error]);
+                }
+            }
+        }
+    }
+}
+$t->check("the request dies at any step, and a retry: no copy is lost in $runs runs (" . implode(' ', $lost) . ')', [] === $lost);
+// The capture landed and the request died before the end. The next capture
+// finds all three names in use.
+$error = runArchive(
+    2,
+    [],
+    [],
+    null,
+    'test-uuid',
+    null,
+    'img7',
+    [$dest => 'the previous copy', $src => 'the new capture', $backup => 'the kept copy', $aside => 'an older copy']
+);
+$t->check(
+    'all three names in use: the capture lands, the previous copy is archived, and nothing stays beside the image',
+    '' === $error && 'the new capture' === (\FOGTest\Ssh::$paths[$dest] ?? '')
+        && 'the previous copy' === (\FOGTest\Ssh::$paths[$pending] ?? '')
+        && !isset(\FOGTest\Ssh::$paths[$backup]) && !isset(\FOGTest\Ssh::$paths[$aside])
+);
+$error = runArchive(2, [$aside], ['delete']);
+$t->check(
+    'the .old copy cannot be deleted after the capture landed: the run is PARTIAL and names it',
+    '' === $error && onePartial(['an older kept copy needs manual removal: ' . $aside])
+);
+
+// 12. The generation has a row, and a path that its column would cut.
+$error = runArchive(2, [], ['taken']);
+$t->check(
+    'the history already has the generation: its row is not written over, and the copy is put back and kept',
+    keptAt($error, $backup, 'the history already has this generation')
+);
+$room = \FOG\Items\ImageArchive::PENDING_PATH_LENGTH - strlen('.chunks/fog-test-uuid/pending/' . '.img7.gen2');
+foreach ([0 => true, 1 => false] as $over => $fits) {
+    $path = str_repeat('é', $room + $over);
+    $error = runArchive(2, [], [], null, 'test-uuid', null, $path);
+    $t->check(
+        'a pending path ' . ($fits ? 'of exactly the column length: archived' : 'one character too long: refused before the move, and kept'),
+        '' === $error && ($fits
+            ? 1 === count(\FOGTest\ImageArchive::$rows) && [] === \FOGTest\Audit::$outcomes
+            : [] === \FOGTest\ImageArchive::$rows && [] === preg_grep('#-> .*/pending/#', \FOGTest\Ssh::$log)
+                && 'the previous copy' === (\FOGTest\Ssh::$paths["/images/$path.movetmp"] ?? '')
+                && onePartial(['is kept at', 'too long for the history']))
+    );
+}
+
+// 13. The owner file names another machine, and the lookup of it fails.
+\FOGTest\Ssh::$dropped = '/owner';
+\FOGTest\ImageArchiveManager::$old = [['id' => 51, 'pendingPath' => '.chunks/fog-test-uuid/pending/img7.gen0']];
+$error = runArchive(
+    2,
+    [$older = '/images/.chunks/fog-test-uuid/pending/img7.gen0'],
+    [],
+    ['/etc/machine-id' => "node-machine-1\n", $owner => "test-uuid other-machine other-host\n"]
+);
+\FOGTest\Ssh::$dropped = '';
+$t->check(
+    'the owner file cannot be looked up: the folder counts as claimed, the copy is kept, no waiting copy is deleted',
+    keptAt($error, $backup, 'claimed by another FOG server')
+        && isset(\FOGTest\Ssh::$paths[$older]) && [] === \FOGTest\ImageArchiveManager::$asked
+);
+\FOGTest\ImageArchiveManager::$old = [];
 
 $t->finish();

@@ -1012,36 +1012,64 @@ class TaskQueue extends TaskingElement
         // Move any existing image aside instead of deleting it up front. If the
         // rename below fails we can put it back, rather than having destroyed
         // the previous image for a capture that never landed.
+        //
+        // The copy of an earlier capture can still be at $backup (#3494). It
+        // steps aside to $old and is deleted only after this capture landed.
+        // So a retry, or a crash between two steps, never costs a copy that
+        // no landed capture replaced.
         $backup = $dest . \FOG\Items\Image::ASIDE;
-        $moved = false;
-        if ($hasDestination) {
-            self::$FOGSSH->delete($backup);
-            if (!self::$FOGSSH->sftp_rename($dest, $backup)) {
-                self::$FOGSSH->disconnect();
-                throw new \Exception(
-                    sprintf(
-                        '%s: %s',
-                        _('Unable to move the existing image aside'),
-                        $dest
-                    )
-                );
-            }
-            $moved = true;
+        $old = $dest . \FOG\Items\Image::ASIDE_OLD;
+        $notAside = sprintf(
+            '%s: %s',
+            _('Unable to move the existing image aside'),
+            $dest
+        );
+        $notLanded = sprintf(
+            '%s: %s -> %s. %s',
+            _('Unable to move the captured image into place'),
+            $src,
+            $dest,
+            _('Check the capture folder is owned by and writable to the storage node user')
+        );
+        // No capture to land: a retry after the capture landed. Nothing is
+        // touched.
+        if (false === @self::$FOGSSH->sftp_lstat($src)) {
+            self::$FOGSSH->disconnect();
+            throw new \Exception($notLanded);
         }
+        // A lookup that failed reads as "not there". That is safe: a rename
+        // onto a folder that is there fails.
+        $hasBackup = false !== @self::$FOGSSH->sftp_lstat($backup);
+        $hasOld = false !== @self::$FOGSSH->sftp_lstat($old);
+        if ($hasDestination) {
+            if ($hasBackup) {
+                // All three are there only when an earlier capture landed and
+                // stopped before it deleted $old, so $old is due already.
+                if (($hasOld && !self::$FOGSSH->delete($old))
+                    || !self::$FOGSSH->sftp_rename($backup, $old)
+                ) {
+                    self::$FOGSSH->disconnect();
+                    throw new \Exception($notAside);
+                }
+                $hasOld = true;
+            }
+            if (!self::$FOGSSH->sftp_rename($dest, $backup)) {
+                if ($hasOld) {
+                    self::$FOGSSH->sftp_rename($old, $backup);
+                }
+                self::$FOGSSH->disconnect();
+                throw new \Exception($notAside);
+            }
+        }
+        // With no image at $dest, a copy at $backup is the image that a
+        // checkout moved aside before it stopped. It is the previous copy.
+        $moved = $hasDestination || $hasBackup;
         if (!self::$FOGSSH->sftp_rename($src, $dest)) {
-            if ($moved) {
-                self::$FOGSSH->sftp_rename($backup, $dest);
+            if ($moved && self::$FOGSSH->sftp_rename($backup, $dest) && $hasOld) {
+                self::$FOGSSH->sftp_rename($old, $backup);
             }
             self::$FOGSSH->disconnect();
-            throw new \Exception(
-                sprintf(
-                    '%s: %s -> %s. %s',
-                    _('Unable to move the captured image into place'),
-                    $src,
-                    $dest,
-                    _('Check the capture folder is owned by and writable to the storage node user')
-                )
-            );
+            throw new \Exception($notLanded);
         }
         // A .part file is a piece that was never committed. It is swept only
         // after the rename: the endpoint never recreates the staging folder,
@@ -1081,10 +1109,10 @@ class TaskQueue extends TaskingElement
         // Never fatal, for the reason of the delete below: the capture has
         // landed. With history on, no failure here deletes the previous copy
         // (#3494): it stays where it is, and the run is PARTIAL with the path
-        // and the reason. The next capture of this image deletes the .movetmp
-        // path before it moves an image aside, so one such copy stays there
-        // per image. A folder that is already pending for this image and
-        // generation is never overwritten.
+        // and the reason. The next capture of this image deletes that copy
+        // once it has landed itself, so one such copy stays there per image.
+        // A folder that is already pending for this image and generation is
+        // never overwritten, and neither is its row.
         // $leftover is where the previous copy is NOW: the .movetmp path, or
         // the pending path when a failed archive could not put it back.
         $archived = false;
@@ -1118,11 +1146,14 @@ class TaskQueue extends TaskingElement
                     : sprintf('archive folder claimed by another FOG server (%s)', $claim);
             };
             // An image path can be stored as '/img' or 'a//img'. The service
-            // reads a pending path only without empty parts (#3494).
+            // reads a pending path only without empty parts (#3494). The
+            // image ID tells this image's copies from those of another one
+            // that had the same path before.
             $pendingRel = sprintf(
-                '.chunks/%s/pending/%s.gen%d',
+                '.chunks/%s/pending/%s.img%d.gen%d',
                 $serverDir,
                 implode('/', array_diff(explode('/', (string)$this->Image->get('path')), [''])),
+                (int)$this->Image->get('id'),
                 $archiveGen
             );
             $pendingAbs = sprintf(
@@ -1137,6 +1168,9 @@ class TaskQueue extends TaskingElement
             } elseif ('' !== ($archiveError = $claimError())) {
                 // Another machine sweeps the folder and would delete a copy
                 // it does not know. $archiveError says whose folder it is.
+            } elseif (mb_strlen($pendingRel, 'UTF-8') > \FOG\Items\ImageArchive::PENDING_PATH_LENGTH) {
+                // The row would hold a cut path, and nothing would find it.
+                $archiveError = 'the image path is too long for the history';
             } elseif (self::$FOGSSH->exists($pendingAbs)) {
                 $archiveError = 'a pending folder for this generation exists';
             } elseif (!self::$FOGSSH->exists(dirname($pendingAbs))
@@ -1150,9 +1184,13 @@ class TaskQueue extends TaskingElement
                 // a free folder between the first look and the move.
                 $archiveError = $claimError();
                 // save() returns false on some failures instead of
-                // throwing, so both are checked.
+                // throwing, so both are checked. A plain insert: a generation
+                // number can come back (an imported or restored database), and
+                // an upsert would turn the entry of the archived copy back to
+                // pending (#3494).
                 try {
                     $archived = '' === $archiveError && false !== (new ImageArchive())
+                        ->plainInsert()
                         ->set('imageID', (int)$this->Image->get('id'))
                         ->set('generation', $archiveGen)
                         ->set('nodeID', (int)$this->StorageNode->get('id'))
@@ -1163,6 +1201,8 @@ class TaskQueue extends TaskingElement
                     if (!$archived && '' === $archiveError) {
                         $archiveError = 'the archive row was not saved';
                     }
+                } catch (\FOG\Exception\DuplicateKey $e) {
+                    $archiveError = 'the history already has this generation';
                 } catch (\Throwable $e) {
                     // An exception with no message must still record a PARTIAL.
                     $archiveError = $e->getMessage() ?: 'the archive row was not saved';
@@ -1221,6 +1261,15 @@ class TaskQueue extends TaskingElement
                     )
                 );
             }
+        }
+        // The capture has landed, so the copy before the previous one goes.
+        if ($hasOld && !self::$FOGSSH->delete($old)) {
+            // Untranslated, as above.
+            $partial[] = sprintf(
+                '%s: %s',
+                'Image captured; an older kept copy needs manual removal',
+                $old
+            );
         }
         if ($partial) {
             Audit::markOutcome(Audit::PARTIAL, implode('; ', $partial));

@@ -1373,6 +1373,13 @@ class ImageVerify extends FOGService
                     }
                     continue;
                 }
+                $this->_archiveTakeOver(
+                    $archives,
+                    $ftppath,
+                    $serverDir,
+                    min($paths[$ftppath]),
+                    array_merge(...array_values($paths))
+                );
                 $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
                 // The restart rules (S3): only with no child running, so
                 // no live job can be mistaken for a dead one.
@@ -1763,13 +1770,25 @@ class ImageVerify extends FOGService
     }
     /**
      * The pending folders of one ftppath that no pending row names and that
-     * the sweep may delete (#3494): each is over ORPHAN_AGE old, and no image
-     * here has its path any more, or the history entry of its generation is
-     * past `pending`.
+     * the sweep may delete (#3494): each is over ORPHAN_AGE old, and its image
+     * is gone, or the history entry of its generation is past `pending`.
+     * The image is the ID in the folder's name, whatever its path is now. A
+     * name from before the ID was in it goes by the image path. A folder that
+     * is no copy goes whole when nothing below it must stay.
      *
-     * Any other one can be the only copy of a generation: the capture could
-     * not write its row and could not put it back, or another machine claimed
-     * the folder later. It stays, and one line per service run names it.
+     * Any other copy can be the only one of a generation: the capture could
+     * not write its row and could not put it back. It stays, and one line per
+     * service run names it.
+     *
+     * So does a copy that was there before this machine claimed the folder: a
+     * second FOG server with the same FOG_UUID (a cloned database) can have
+     * put it there, and its images are not in this database. The ctime of
+     * the copy says when it came, unless a recursive chown set it later.
+     * Such a chown touches the owner file in the same run, so a copy counts
+     * as older up to ORPHAN_AGE after the owner file's ctime.
+     *
+     * Not told apart: a copy the second server put there after the claim,
+     * when both servers use this one machine as their node.
      *
      * @param ImageArchiveManager $archives  The rows.
      * @param string              $ftppath   The ftppath.
@@ -1781,65 +1800,130 @@ class ImageVerify extends FOGService
      */
     private function _archiveOrphans($archives, $ftppath, $serverDir, array $named)
     {
+        $claimed = ImageArchiveStore::ownerTime($ftppath, $serverDir);
         $paths = null;
+        $alive = [];
         $settled = [];
-        $orphans = [];
-        $folders = [''];
-        while (count($folders) > 0) {
-            $folder = array_shift($folders);
-            foreach (ImageArchiveStore::pendingEntries($ftppath, $serverDir, $folder) as $name => $ctime) {
+        $keep = function (string $rel, string $why) use ($ftppath): void {
+            $path = $ftppath . '/' . $rel;
+            if (!isset($this->archiveKept[$path])) {
+                $this->archiveKept[$path] = true;
+                self::outall(sprintf(' * %s', sprintf($why, addcslashes($path, "\0..\37\177"))));
+            }
+        };
+        // Judges the entries of one folder. Gives the paths to delete, and
+        // whether that is every entry, so the folder can go whole.
+        $judge = function (string $folder) use (
+            &$judge,
+            &$paths,
+            &$alive,
+            &$settled,
+            $keep,
+            $claimed,
+            $archives,
+            $ftppath,
+            $serverDir,
+            $named
+        ): array {
+            $orphans = [];
+            $entries = ImageArchiveStore::pendingEntries($ftppath, $serverDir, $folder);
+            $all = null !== $entries;
+            foreach ($entries ?? [] as $name => $ctime) {
                 $name = ('' === $folder ? '' : $folder . '/') . $name;
                 $rel = ImageArchiveStore::pendingPrefix($serverDir) . $name;
                 if ($ctime > time() - ImageArchiveStore::ORPHAN_AGE
                     || !ImageArchiveStore::validPending($serverDir, $rel)
+                    || in_array($rel, $named, true)
                 ) {
+                    $all = false;
                     continue;
-                }
-                // A pending path can be nested (<image path> holds a "/"):
-                // the entry is named by every row below it.
-                foreach ($named as $path) {
-                    if ($path === $rel || 0 === strpos($path, $rel . '/')) {
-                        continue 2;
-                    }
                 }
                 // Read only when there is something to judge.
                 if (null === $paths) {
                     list($paths, $settled) = $archives->pathsAndSettled();
+                    $alive = array_fill_keys(array_merge([], ...array_values($paths)), true);
                 }
-                // The capture names a copy <image path>.gen<generation>.
+                // The capture names a copy <image path>.img<ID>.gen<generation>.
+                // Before #3494 it was <image path>.gen<generation>, and an
+                // image path can itself end in ".img7", so both are asked.
                 if (1 === preg_match('/^(.+)\.gen(\d+)$/D', $name, $copy)) {
-                    foreach ($paths[StorageNode::plainPath($copy[1])] ?? [] as $imageID) {
-                        if (isset($settled[$imageID . '/' . (int)$copy[2]])) {
-                            continue;
+                    $ids = $paths[StorageNode::plainPath($copy[1])] ?? [];
+                    if (1 === preg_match('/\.img(\d+)$/D', $copy[1], $id) && isset($alive[$id[1]])) {
+                        $ids[] = $id[1];
+                    }
+                    foreach ($ids as $imageID) {
+                        if (!isset($settled[$imageID . '/' . (int)$copy[2]])) {
+                            $keep($rel, _('Replaced copy kept, no history entry names it: %s'));
+                            $all = false;
+                            continue 2;
                         }
-                        if (!isset($this->archiveKept[$ftppath . '/' . $rel])) {
-                            $this->archiveKept[$ftppath . '/' . $rel] = true;
-                            self::outall(
-                                sprintf(
-                                    ' * %s',
-                                    sprintf(
-                                        _('Replaced copy kept, no history entry names it: %s'),
-                                        addcslashes($ftppath . '/' . $rel, "\0..\37\177")
-                                    )
-                                )
-                            );
-                        }
-                        continue 2;
+                    }
+                    if (null === $claimed || $ctime <= $claimed + ImageArchiveStore::ORPHAN_AGE) {
+                        $keep($rel, _('Replaced copy kept, it can belong to another FOG server: %s'));
+                        $all = false;
+                        continue;
                     }
                 }
-                // The folder an image path goes through ("a" for the image
-                // "a/b"): each copy in it is judged on its own.
-                $below = StorageNode::plainPath($name) . '/';
+                // A folder can hold copies of images with a "/" in the path.
+                // It goes whole only when nothing below it stays, and no
+                // image path goes through it.
+                list($below, $whole) = $judge($name);
+                $prefix = StorageNode::plainPath($name) . '/';
                 foreach (array_keys($paths) as $path) {
-                    if (0 === strpos((string)$path, $below)) {
-                        $folders[] = $name;
-                        continue 2;
-                    }
+                    $whole = $whole && 0 !== strpos((string)$path, $prefix);
                 }
-                $orphans[] = $rel;
+                if ($whole) {
+                    $orphans[] = $rel;
+                } else {
+                    $orphans = array_merge($orphans, $below);
+                    $all = false;
+                }
+            }
+            return [$orphans, $all];
+        };
+        return $judge('')[0];
+    }
+    /**
+     * Takes over the waiting copies of other nodes that are in this
+     * machine's own archive folder (#3494): two nodes of this FOG server on
+     * one storage share the folder, only the machine that claimed it works
+     * on it, and a row of the other node would wait forever.
+     *
+     * Only the main server does this. A storage node may write only the rows
+     * of its own nodes (NodeReportEndpoint), so there the row keeps waiting.
+     *
+     * @param ImageArchiveManager $archives  The rows.
+     * @param string              $ftppath   The ftppath.
+     * @param string              $serverDir The per-server archive folder.
+     * @param int                 $nodeID    The node that gets the rows.
+     * @param int[]               $mine      Every node of this machine.
+     *
+     * @return void
+     */
+    private function _archiveTakeOver($archives, $ftppath, $serverDir, $nodeID, array $mine)
+    {
+        if (static::isStorageNodeInstall()
+            || !ImageArchiveStore::ownerExists($ftppath, $serverDir)
+        ) {
+            return;
+        }
+        foreach ($archives->pendingElsewhere($mine) as $row) {
+            if (ImageArchiveStore::pendingExists($ftppath, $serverDir, $row['pendingPath'])
+                && $archives->takeOver($row['id'], $row['nodeID'], $nodeID)
+            ) {
+                self::outall(
+                    sprintf(
+                        ' * %s',
+                        sprintf(
+                            _('Waiting copy of node ID %1$d is in this archive folder, node ID %2$d takes it: %3$s'),
+                            $row['nodeID'],
+                            $nodeID,
+                            addcslashes($ftppath . '/' . $row['pendingPath'], "\0..\37\177")
+                        )
+                    )
+                );
             }
         }
-        return $orphans;
     }
     /**
      * The restart rules and the end of the Place (S3), for one ftppath, run
