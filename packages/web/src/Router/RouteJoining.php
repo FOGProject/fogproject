@@ -102,7 +102,9 @@ final class RouteJoining extends FOGBase
     }
     /**
      * The rows a bulk update writes: the named ids that a GET of the list
-     * shows the caller, with the same two site rules (#3427).
+     * shows the caller, with the same two site rules (#3427). A row of the
+     * acting person is judged by every reference, as in
+     * Route::_assertTargetVisible().
      *
      * Its own query and not listem(): a list takes ?start= and ?length= from
      * the request, so a write left rows out, and it builds every column of
@@ -130,7 +132,7 @@ final class RouteJoining extends FOGBase
                 'id',
                 RouteQuery::_andWhere(
                     RouteQuery::_requestScopeWhere($classname, "`$column`"),
-                    RouteQuery::_ownerScopeWhere($classname, $classVars, $table)
+                    RouteQuery::_ownerScopeWhere($classname, $classVars, $table, true)
                 )
             );
             $res = self::$DB->query($sql['sql'], [], $sql['params']);

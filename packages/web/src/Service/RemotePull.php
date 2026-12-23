@@ -619,6 +619,22 @@ class RemotePull extends FOGBase
         );
     }
     /**
+     * Records that a source answered and accepted the token.
+     *
+     * @param int $serverID The remoteServers id.
+     *
+     * @return void
+     */
+    public static function recordContact(int $serverID): void
+    {
+        self::set(
+            'remoteServers',
+            'rsID',
+            $serverID,
+            ['rsLastContact' => self::storageNow(), 'rsUnreachableSince' => null, 'rsLastError' => '']
+        );
+    }
+    /**
      * Runs the pass: every enabled server that is ready.
      *
      * A server or an image that throws is logged and the pass goes on.
@@ -907,7 +923,13 @@ class RemotePull extends FOGBase
             return null;
         }
         if (401 === $status || 403 === $status) {
-            self::set('remoteServers', 'rsID', $srv['id'], ['rsLastError' => 'http_' . $status]);
+            // It answered, so it is not unreachable (#3451).
+            self::set(
+                'remoteServers',
+                'rsID',
+                $srv['id'],
+                ['rsUnreachableSince' => null, 'rsLastError' => 'http_' . $status]
+            );
             $this->_messageAll(
                 $srv['id'],
                 sprintf(_('The source server refused the API token (HTTP %d).'), $status)
@@ -920,16 +942,16 @@ class RemotePull extends FOGBase
                 'remoteServers',
                 'rsID',
                 $srv['id'],
-                ['rsLastError' => '' !== $error ? $error : ($status > 0 ? 'http_' . $status : 'no_answer')]
+                // The handler above stops the body of any other status, so
+                // curl's error says nothing there: name the status.
+                ['rsLastError' => $status > 0 && ('' === $error || 200 !== $status)
+                    ? 'http_' . $status
+                    : ('' !== $error ? $error : 'no_answer')]
+                + ($status > 0 ? ['rsUnreachableSince' => null] : [])
             );
             return null;
         }
-        self::set(
-            'remoteServers',
-            'rsID',
-            $srv['id'],
-            ['rsLastContact' => $now, 'rsUnreachableSince' => null, 'rsLastError' => '']
-        );
+        self::recordContact((int)$srv['id']);
         $listed = [];
         foreach ($doc['data'] as $item) {
             if (is_array($item) && is_int($item['id'] ?? null)) {

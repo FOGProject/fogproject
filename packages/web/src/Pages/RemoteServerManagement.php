@@ -191,37 +191,24 @@ class RemoteServerManagement extends FOGPage
                 )
                 . '</div>';
         }
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">' . _('Add a remote FOG server') . '</h4>';
-        echo '</div>';
-        echo '<div class="card-body" id="remoteserver-form">';
-        echo '<p>'
-            . \Initiator::e(
-                _(
-                    'The web address is the source server\'s FOG web root. '
-                    . 'FOG reads the key of its web certificate and shows its '
-                    . 'pin. You compare that pin with "TLS pin for remote FOG '
-                    . 'servers" on the Certificates page of the source, then '
-                    . 'confirm it. Only then can you save a token. The storage '
-                    . 'group must have its master node on this machine.'
-                )
-            )
-            . '</p>';
-        echo self::formFields($fields);
-        echo '</div>';
-        echo '<div class="card-footer">'
-            . self::makeButton(
-                'remoteserver-add',
-                _('Add server'),
-                'btn btn-primary float-end'
-            )
-            . '</div>';
-        echo '</div>';
+        if (self::mayPost('remoteserver', 'addserver')) {
+            $this->_addServerCard($fields);
+        }
         echo self::_replicationCard();
         echo '<div id="remoteserver-cards"'
             . self::dataAttributes(
                 [
+                    // Which controls the script draws. Every one but Delete,
+                    // Test and the two Show buttons posts to an edit sub.
+                    'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
+                    'may-delete' => self::mayPost('remoteserver', 'deleteserver') ? '1' : '',
+                    // A pull creates items here, so these two also check what
+                    // pickPost() and pullgroupPost() check.
+                    'may-pull' => self::mayPost('remoteserver', 'pick')
+                        && Authorization::can('image.create') ? '1' : '',
+                    'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
+                        && Authorization::can('group.create')
+                        && Authorization::can('host.create') ? '1' : '',
                     'confirm-delete' => _('Delete this server? Its images stay on this server as local images.'),
                     'confirm-unlink' => _('Unlink this image? It stays on this server as a local image.'),
                     'confirm-unlink-moving' => _('Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations.'),
@@ -375,6 +362,43 @@ class RemoteServerManagement extends FOGPage
             '',
             'default'
         );
+    }
+    /**
+     * The Add a remote FOG server card.
+     *
+     * @param array $fields the form fields
+     *
+     * @return void
+     */
+    private function _addServerCard(array $fields)
+    {
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Add a remote FOG server') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body" id="remoteserver-form">';
+        echo '<p>'
+            . \Initiator::e(
+                _(
+                    'The web address is the source server\'s FOG web root. '
+                    . 'FOG reads the key of its web certificate and shows its '
+                    . 'pin. You compare that pin with "TLS pin for remote FOG '
+                    . 'servers" on the Certificates page of the source, then '
+                    . 'confirm it. Only then can you save a token. The storage '
+                    . 'group must have its master node on this machine.'
+                )
+            )
+            . '</p>';
+        echo self::formFields($fields);
+        echo '</div>';
+        echo '<div class="card-footer">'
+            . self::makeButton(
+                'remoteserver-add',
+                _('Add server'),
+                'btn btn-primary float-end'
+            )
+            . '</div>';
+        echo '</div>';
     }
     /**
      * Serves the servers as one JSON list. No token cipher is in it.
@@ -1478,6 +1502,10 @@ class RemoteServerManagement extends FOGPage
                 _('Pull Pick Success'),
                 ['imageid' => $created]
             );
+        } catch (\PDOException $e) {
+            // A database error: its text is for the log, not the page (#3490).
+            self::logFault('Remote image not added: ' . $e->getMessage());
+            self::sendFail(new \Exception(_('Add image failed!')), _('Pull Pick Fail'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Pull Pick Fail'));
         }
@@ -1517,7 +1545,8 @@ class RemoteServerManagement extends FOGPage
     /**
      * The setup checklist of a server: what a pull from it needs.
      *
-     * Reads only, and sets nothing: a missing step names what to do and links
+     * Sets nothing but the contact status of the server, and that only when
+     * the source accepts the token (#3451): a missing step names what to do and links
      * to the existing page, on the source or here. On the source: the pin,
      * the image list and two exports narrowed to a group name no one has, so
      * a 404 proves the token may read groups and hosts. Here: the storage
@@ -1573,6 +1602,12 @@ class RemoteServerManagement extends FOGPage
             if ($reachable && null !== $token) {
                 try {
                     $listed = self::_list($row, $token);
+                    try {
+                        RemotePull::recordContact((int)$row['rsID']);
+                    } catch (\PDOException $e) {
+                        // A fault here, not at the source.
+                        self::logFault('Remote server contact not recorded: ' . $e->getMessage());
+                    }
                     $ready = count(array_filter(array_column($listed, 'transferable')));
                     $message = sprintf(
                         _('The source accepts the token. It offers %1$d images, %2$d ready to pull.'),

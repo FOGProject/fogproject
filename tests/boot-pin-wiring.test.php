@@ -398,9 +398,11 @@ $t->check(
     false !== strpos(methodBody($taskSrc, 'requestpinPost'), 'BootPin::issueForSession(')
 );
 $t->check(
-    'the Request PIN button and the modal are both gated on task.task',
-    false !== strpos(methodBody($taskSrc, '_paneButtons'), "Authorization::can('task.task')")
-    && false !== strpos(methodBody($taskSrc, '_tabbed'), "Authorization::can('task.task')")
+    'the Request PIN button and the modal are both gated on task.task and the Multi-Cast type',
+    false !== strpos(methodBody($taskSrc, '_paneButtons'), "if ('activemulticast' === \$sub && self::_mayTaskMulticast()) {")
+    && false !== strpos(methodBody($taskSrc, '_tabbed'), "if (self::_mayTaskMulticast()) {\n            echo \$this->_bootPinModal();")
+    && false !== strpos(methodBody($taskSrc, '_mayTaskMulticast'), "Authorization::can('task.task')")
+    && false !== strpos(methodBody($taskSrc, '_mayTaskMulticast'), 'Authorization::canTaskType(TaskType::MULTICAST)')
 );
 $t->check(
     'the JS has no Request PIN column: the button below the rows opens the modal for the one selected session',

@@ -118,6 +118,20 @@ final class RouteTasking extends FOGBase
                 );
             }
         }
+        // A host that joins by name (#3431): `taskName` is one name, not a
+        // list or an object. Out here with the two above, for the same reason.
+        if ($class instanceof Host
+            && !empty($task->sessionjoin)
+            && isset($task->taskName)
+            && !is_scalar($task->taskName)
+        ) {
+            throw RouteProblem::caught(
+                new \Exception(
+                    _('Invalid value for taskName'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
+                )
+            );
+        }
         try {
             $TaskType = json_decode(json_encode(
                 RouteRead::indiv($scope, 'tasktype', $task->taskTypeID),

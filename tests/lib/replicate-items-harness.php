@@ -81,6 +81,7 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_repairCapReached')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
+            . FogTestHarness::liftMethod($service, 'auditRepairStarted')
             . FogTestHarness::liftMethod($service, '_nodeLabel')
             . FogTestHarness::liftMethod($service, '_auditImage')
             . FogTestHarness::liftMethod($service, '_auditImageOnce')
@@ -117,6 +118,7 @@ final class ReplicateItemsHarness
             . "use FOG\\Audit\\Audit;\n"
             . "use FOG\\Items\\SyncPath;\n"
             . "use FOG\\Service\\FileHashCache;\n"
+            . "use FOG\\Service\\NodeWrites;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
         // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
         // on the link, so the real realDir() runs on the stub.

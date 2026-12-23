@@ -37,18 +37,23 @@ final class ReadScope
      * it (#2719).
      *
      * The first listem(), ids(), names(), count or indiv() of the class the
-     * path names takes it: that read is the route's own. The row-owner
-     * boundary (RouteQuery::_ownerScopeWhere(), _assertReadRowInScope())
-     * applies only to that read. A nested, in-process read of the same class
-     * while serving the request -- a group's member check, the bundle lock's
-     * grantor count -- must still see every row, or the check that counts
-     * rows outside the caller's sites would never find one.
+     * path names takes it: that read is the route's own. It turns on the
+     * parts that only that read has: ?sort=, ?fields=, the cursor, the v1
+     * shape and the narrowing of related rows. The row-owner boundary
+     * (RouteQuery::_ownerScopeWhere()) is wider: see ownerRuleOn().
      * Route::_assertTargetVisible() applies the same boundary to the row that
      * a write names, and a bulk update reads its rows with it.
      *
      * @var string|null
      */
     private $ownerClass = null;
+    /**
+     * Nesting depth of the reads that opted out of the row-owner boundary:
+     * the every*() reads and the get*() wrappers of Route.
+     *
+     * @var int
+     */
+    private $everyOwner = 0;
     /**
      * The route being dispatched, when it is one that takes ?sort= and
      * ?fields=: 'list' or 'indiv'. Null for every other route, so a nested
@@ -331,6 +336,45 @@ final class ReadScope
         $this->ownerClass = null;
 
         return true;
+    }
+    /**
+     * Whether a list read shows only the rows of the caller's sites (#3414).
+     *
+     * Yes for the dispatched REST read, and for each other read a signed-in
+     * person makes: a page list, a total, a report. No for code that opted
+     * out by name (every*(), getList(), getIds(), getNames(), getCount()),
+     * for a machine request (a daemon, FOS, iPXE, the client, the agent) and
+     * for a process with no signed-in user (the installer, a script). A
+     * group's member check and the bundle lock's grantor count opt out, or
+     * the check that counts rows outside the caller's sites would never find
+     * one.
+     *
+     * @param bool $ownerRead What takeOwnerRead() answered.
+     *
+     * @return bool
+     */
+    public function ownerRuleOn($ownerRead = false)
+    {
+        return $ownerRead
+            || (0 === $this->everyOwner
+                && !defined('FOG_MACHINE_REQUEST')
+                && RouteQuery::_actingUserID() > 0);
+    }
+    /**
+     * Runs a read that must see the rows of every owner.
+     *
+     * @param callable $read The read.
+     *
+     * @return mixed What the read returns.
+     */
+    public function everyOwner(callable $read)
+    {
+        $this->everyOwner++;
+        try {
+            return $read();
+        } finally {
+            $this->everyOwner--;
+        }
     }
     /**
      * Whether this list is the dispatched search, active or pendingmacs

@@ -358,7 +358,7 @@ namespace {
     };
     $around = function ($startHours, $endHours) {
         $now = new \DateTimeImmutable('now', new \DateTimeZone('America/New_York'));
-        return $now->modify("+$startHours hours")->format('H:i') . '-' . $now->modify("+$endHours hours")->format('H:i');
+        return $now->modify(sprintf('%+d hours', $startHours))->format('H:i') . '-' . $now->modify(sprintf('%+d hours', $endHours))->format('H:i');
     };
     $isHold = function ($out) {
         return 0 === strpos($out, '##@WAIT ');

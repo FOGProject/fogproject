@@ -4056,12 +4056,6 @@ parameters:
 			path: packages/web/src/Pages/UserManagement.php
 
 		-
-			message: '#^Variable \$User might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: packages/web/src/Pages/UserManagement.php
-
-		-
 			message: '#^Result of method FOG\\Base\\FOGPage\:\:render\(\) \(void\) is used\.$#'
 			identifier: method.void
 			count: 1

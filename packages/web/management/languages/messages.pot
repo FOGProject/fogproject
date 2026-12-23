@@ -258,6 +258,10 @@ msgid "%1$s: %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
@@ -311,6 +315,10 @@ msgstr ""
 
 #, php-format
 msgid "%d Mbps"
+msgstr ""
+
+#, php-format
+msgid "%d architecture(s) could not be saved."
 msgstr ""
 
 #, php-format
@@ -2681,8 +2689,23 @@ msgstr ""
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+msgid "An image name is required"
+msgstr ""
+
 #, php-format
 msgid "An image named %s exists already."
+msgstr ""
+
+msgid "An image operating system is required"
+msgstr ""
+
+msgid "An image partition type is required"
+msgstr ""
+
+msgid "An image path is required"
+msgstr ""
+
+msgid "An image type is required"
 msgstr ""
 
 msgid "An image was changed. `data.fields` names what changed."
@@ -2725,6 +2748,9 @@ msgid "An internal error. The body carries a request id, not the cause."
 msgstr ""
 
 msgid "An issuer URL is required"
+msgstr ""
+
+msgid "An item in this request was not found. Nothing was changed."
 msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
@@ -2922,6 +2948,9 @@ msgstr ""
 msgid "Approve Pending Hosts"
 msgstr ""
 
+msgid "Approve Pending MACs"
+msgstr ""
+
 msgid "Approve all matching"
 msgstr ""
 
@@ -2958,6 +2987,9 @@ msgid "Approved. The FOG Client on this host receives the domain join password."
 msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
+msgstr ""
+
+msgid "Approving the selected pending MACs."
 msgstr ""
 
 msgid "Approving the selected pending hosts."
@@ -5427,6 +5459,9 @@ msgstr ""
 msgid "Delete Generation Failed"
 msgstr ""
 
+msgid "Delete Host Fail"
+msgstr ""
+
 msgid "Delete MAC Fail"
 msgstr ""
 
@@ -6214,9 +6249,6 @@ msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
-msgstr ""
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
@@ -9222,6 +9254,9 @@ msgstr ""
 msgid "Invalid value for splitByStorageGroup"
 msgstr ""
 
+msgid "Invalid value for taskName"
+msgstr ""
+
 msgid "Inventoried"
 msgstr ""
 
@@ -11021,6 +11056,9 @@ msgstr ""
 msgid "No applicable peer approval."
 msgstr ""
 
+msgid "No architecture was sent, so nothing was saved."
+msgstr ""
+
 msgid "No archive was uploaded."
 msgstr ""
 
@@ -11285,6 +11323,9 @@ msgid "No nodes available"
 msgstr ""
 
 msgid "No open slots"
+msgstr ""
+
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
 msgstr ""
 
 msgid "No paired FOG servers."
@@ -15182,7 +15223,13 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 msgid "Send one or more files in this multipart field."
+msgstr ""
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
 msgstr ""
 
 msgid "Send test email"
@@ -17779,6 +17826,9 @@ msgstr ""
 msgid "The database refused the write. Nothing was restored."
 msgstr ""
 
+msgid "The database reported an error. The fault log has the details."
+msgstr ""
+
 msgid "The default item must be on the top menu."
 msgstr ""
 
@@ -17851,6 +17901,9 @@ msgid "The endpoints the caller owns. A holder of `*` sees every endpoint. The p
 msgstr ""
 
 msgid "The enrollment is no longer pending."
+msgstr ""
+
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "The event id, as in `X-FOG-Delivery`."
@@ -18901,6 +18954,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr ""
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -20091,6 +20147,9 @@ msgstr ""
 msgid "This field cannot be null."
 msgstr ""
 
+msgid "This field is for a PIN of an image only."
+msgstr ""
+
 msgid "This field is not known or cannot be set."
 msgstr ""
 
@@ -20116,6 +20175,9 @@ msgid "This field takes a number."
 msgstr ""
 
 msgid "This field takes a string."
+msgstr ""
+
+msgid "This field takes a whole number of at least 1, or null for no limit."
 msgstr ""
 
 msgid "This field takes a whole number."
@@ -20206,6 +20268,9 @@ msgid "This host has finished deploying image %s."
 msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
+msgstr ""
+
+msgid "This host has none of the selected schedules."
 msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
@@ -20433,6 +20498,15 @@ msgid "This node is this server. The server does not pin itself this way."
 msgstr ""
 
 msgid "This object is in the file twice."
+msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+msgid "This operation takes no If-Match"
 msgstr ""
 
 msgid "This page allows you to upload a CSV file into fog."

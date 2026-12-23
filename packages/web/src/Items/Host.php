@@ -2337,8 +2337,8 @@ class Host extends FOGController
                         $MCSessions
                     )
                 );
-                // Two sessions can have one name: every group deploy uses the
-                // same one. A caller that knows its session gets that one.
+                // Two sessions can have one name. A caller that knows its
+                // session gets that one.
                 // When the host is served from another group, the name finds
                 // that group's Current session of the same image. An archived
                 // session is only ever joined as itself.
@@ -2358,6 +2358,16 @@ class Host extends FOGController
                     $MultiSessJoin = array_values(array_filter($MultiSessJoin, static function ($session) {
                         return null === (new MulticastSession($session->id))->archiveGeneration();
                     }));
+                }
+                // Several sessions can match a name: take the first open one. The
+                // refusal below is for when none is open (#3431).
+                if ($sessionjoin && count($MultiSessJoin) > 1) {
+                    foreach ($MultiSessJoin as $found) {
+                        if ((new MulticastSession($found->id))->isJoinable()) {
+                            $MultiSessJoin = [$found];
+                            break;
+                        }
+                    }
                 }
                 if (count($MultiSessJoin ?: [])) {
                     $MulticastSession = array_shift($MultiSessJoin);
@@ -2431,21 +2441,21 @@ class Host extends FOGController
                 $MulticastSession = $newSession = MulticastSession::withPortLock(
                     function () use (
                         $taskName,
+                        $Image,
                         $StorageNode,
                         $sessExpected,
                         $sessMaxwait,
                         $shutdown,
                         $family,
                         $multicastGeneration,
-                        $Image,
                         &$serverFault
                     ) {
-                        // $Image, not getImage(): the boot menu sets another
-                        // image on the host in memory, and the save above
-                        // can put the stored one back.
                         $Session = (new MulticastSession())
                             ->set('name', $taskName)
                             ->set('port', MulticastSession::allocatePort())
+                            // $Image, not getImage(): the save() above loads
+                            // the host's stored image again, and the boot
+                            // menu joins with the session's image (#3431).
                             ->set('logpath', $Image->get('path'))
                             ->set('image', $Image->get('id'))
                             ->set('interface', $StorageNode->get('interface'))

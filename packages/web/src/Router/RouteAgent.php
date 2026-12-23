@@ -451,13 +451,29 @@ final class RouteAgent extends FOGBase
      * identity, the hostname and where the request came from, not on the
      * key bytes.
      *
+     * A request bound to a host outside the caller's sites is left out, as
+     * agentEnrollmentDecide() refuses it. A request with no host stays: no
+     * site owns it yet.
+     *
      * @return array
      */
     public static function agentEnrollments()
     {
+        $pending = array_map(
+            function ($row) {
+                return (array)$row;
+            },
+            (array)Route::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id')
+        );
+        $visible = array_flip(
+            RouteEntityWrite::_visibleMembers('host', array_map('intval', array_column($pending, 'hostID')))
+        );
         $rows = [];
-        foreach ((array)Route::getList('agentenrollment', ['state' => 'pending'], 'AND', 'id') as $row) {
-            $row = (array)$row;
+        foreach ($pending as $row) {
+            $hostID = (int)($row['hostID'] ?? 0);
+            if ($hostID > 0 && !isset($visible[$hostID])) {
+                continue;
+            }
             $identity = json_decode((string)($row['identity'] ?? ''), true);
             $rows[] = [
                 'id' => (int)($row['id'] ?? 0),
@@ -480,7 +496,8 @@ final class RouteAgent extends FOGBase
     /**
      * The other hosts an identity-conflict request names by MAC (forum
      * 18319), so the admin can see who the conflict is with before a
-     * decision. The bound host is left out: the Host column shows it.
+     * decision. The bound host is left out: the Host column shows it. So is
+     * a host outside the caller's sites.
      *
      * @param array      $row      the enrollment row
      * @param array|null $identity the decoded identity the agent sent
@@ -495,7 +512,11 @@ final class RouteAgent extends FOGBase
         $macs = is_array($identity) ? ($identity['macs'] ?? []) : [];
         $bound = (int)($row['hostID'] ?? 0);
         $hosts = [];
-        foreach ((array)\FOG\Agent\MachineIdentity::macHostIDs($macs) as $id) {
+        $ids = RouteEntityWrite::_visibleMembers(
+            'host',
+            (array)\FOG\Agent\MachineIdentity::macHostIDs($macs)
+        );
+        foreach ($ids as $id) {
             if ($id !== $bound) {
                 $hosts[] = ['id' => $id, 'name' => (string)(new Host($id))->get('name')];
             }
