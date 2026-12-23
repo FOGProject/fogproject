@@ -355,7 +355,7 @@ class PXEMenuOptions extends FOGController
         }
         $removed = false;
         try {
-            $removed = (bool)$copy->destroy();
+            $removed = (bool)$copy->destroyGenerated();
         } catch (\Exception $e) {
             $removed = false;
         }
@@ -394,7 +394,7 @@ class PXEMenuOptions extends FOGController
         }
         $removed = false;
         try {
-            $removed = (bool)$copy->destroy();
+            $removed = (bool)$copy->destroyGenerated();
         } catch (\Exception $e) {
             $removed = false;
         }
@@ -410,6 +410,17 @@ class PXEMenuOptions extends FOGController
             _('Copying the password failed, so the clone was removed.')
         );
     }
+    /**
+     * Removes an unfinished clone or an entry owned by a registration profile.
+     *
+     * @return bool|object
+     */
+    public function destroyGenerated()
+    {
+        self::assertNoItemsLeftBehind([(int)$this->get('id')]);
+        return parent::destroy();
+    }
+
     /**
      * The name a copy of this item takes.
      *
@@ -611,14 +622,25 @@ class PXEMenuOptions extends FOGController
      *
      * @throws \InvalidArgumentException when items sit in this submenu
      *
-     * @return bool
+     * @return bool|object
      */
     public function destroy($key = 'id')
     {
-        if (empty($key) || 'id' === $key) {
-            self::assertNoItemsLeftBehind([(int)$this->get('id')]);
+        $key = $key ?: 'id';
+        if (!$this->key($key) || !isset($this->databaseFields[$key])) {
+            return false;
         }
-        return parent::destroy($key);
+        $value = $this->get($key);
+        if (null === $value || '' === $value || ('id' === $key && (int)$value < 1)) {
+            return false;
+        }
+        if ('id' === $key) {
+            self::assertNoItemsLeftBehind([(int)$value]);
+        }
+        Route::asValue(static function () use ($key, $value) {
+            Route::deletemass('pxemenuoptions', [$key => [$value]]);
+        });
+        return $this;
     }
     /**
      * Refuses a delete that would leave a submenu's items behind.
@@ -636,14 +658,14 @@ class PXEMenuOptions extends FOGController
      *
      * @return void
      */
-    public static function assertNoItemsLeftBehind(array $ids)
+    public static function assertNoItemsLeftBehind(array $ids, $lock = false)
     {
         $ids = array_map('intval', $ids);
         foreach ($ids as $id) {
             if ($id < 1) {
                 continue;
             }
-            if (array_diff(self::_childIDs($id), $ids)) {
+            if (array_diff(self::_childIDs($id, $lock), $ids)) {
                 throw new \InvalidArgumentException(
                     sprintf(
                         _('%s still has items in it. Move them or delete them first.'),
@@ -680,10 +702,10 @@ class PXEMenuOptions extends FOGController
      *
      * @return int[]
      */
-    private static function _childIDs($id)
+    private static function _childIDs($id, $lock = false)
     {
         $rows = self::$DB->query(
-            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`=:id',
+            'SELECT `pxeID` FROM `pxeMenu` WHERE `pxeParentID`=:id' . ($lock ? ' FOR UPDATE' : ''),
             [],
             [':id' => (int)$id]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();

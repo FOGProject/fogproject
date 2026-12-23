@@ -14,8 +14,11 @@
 namespace FOG\Items;
 
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Router\Route;
+use FOG\Util\ArchiveUnicast;
+use FOG\Util\ImagingEngine;
 use FOG\Webhook\Outbox;
 
 /**
@@ -106,7 +109,8 @@ class Task extends TaskType
         // raw atomic SQL.
         'bootIP' => 'taskBootIP',
         'bootTime' => 'taskBootTime',
-        'secretsServed' => 'taskSecretsServed'
+        'secretsServed' => 'taskSecretsServed',
+        'archiveGeneration' => 'taskArchiveGeneration'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -127,7 +131,8 @@ class Task extends TaskType
         'uploadTokenHash',
         'bootIP',
         'bootTime',
-        'secretsServed'
+        'secretsServed',
+        'archiveGeneration'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).
@@ -543,20 +548,29 @@ class Task extends TaskType
         }
         $this->leaveMulticastSession();
         // TASK_CANCELED is the internal event for the same fact (ADR
-        // 0051 section 6); nothing in core listens, a plugin can.
-        self::$EventManager->notify(
-            'TASK_CANCELED',
-            [
-                'Task' => $this,
-                'Host' => $this->getHost()
-            ]
-        );
-        // A direct call, not a listener: TASK_CANCELED above is for
-        // plugins, and the PXE file of a canceled task must go either
-        // way -- same reasoning as the materialize() call at task
-        // creation. Last, because a TFTP host that does not answer can end
-        // the request here.
-        UbootTftpSync::remove($this->getHost());
+        // 0051 section 6); nothing in core listens, a plugin can. The PXE
+        // file is removed by a direct call, not a listener, because it must
+        // go either way -- same reasoning as the materialize() call at task
+        // creation. Neither effect can be rolled back, so inside a
+        // transaction both wait for its COMMIT (#3402). Last, because a TFTP
+        // host that does not answer can end the request here.
+        $work = function (): void {
+            try {
+                self::$EventManager->notify(
+                    'TASK_CANCELED',
+                    [
+                        'Task' => $this,
+                        'Host' => $this->getHost()
+                    ]
+                );
+            } finally {
+                // notify() does not catch a listener's \Error.
+                UbootTftpSync::remove($this->getHost());
+            }
+        };
+        if (!PDODB::afterCommit($work)) {
+            $work();
+        }
 
         return $this;
     }
@@ -709,6 +723,40 @@ class Task extends TaskType
                 )
             );
             return false;
+        }
+        if ((int)$this->get('id') < 1
+            || isset($this->dirty['typeID'])
+            || isset($this->dirty['imageID'])
+            || isset($this->dirty['hostID'])
+            // The WIM creation rule reads these too (#3029 U5), so an edit
+            // of a stored task cannot add what creation refuses.
+            || isset($this->dirty['diskselect'])
+            || isset($this->dirty['firmwareFirst'])
+            || isset($this->dirty['tokenHash'])
+        ) {
+            $type = new TaskType($this->get('typeID'));
+            if (ArchiveUnicast::selected($this)) {
+                ArchiveUnicast::assertTaskType((int)$this->get('typeID'));
+            } elseif ($type->isImagingTask() || $type->isMulticast()) {
+                $hostID = (int)$this->get('hostID');
+                $Host = $hostID > 0 ? new Host($hostID) : null;
+                $imageID = (int)$this->get('imageID');
+                if ($imageID < 1 && $Host) {
+                    $imageID = (int)$Host->get('imageID');
+                }
+                // A WIM task needs a registered host, not a hostless or boot
+                // PIN task (#3029 U5), and the WinPE script has no
+                // target-disk menu and no firmware-first step.
+                ImagingEngine::assertTaskAllowed(
+                    new Image($imageID),
+                    (int)$type->get('id'),
+                    (bool)$type->isMulticast(),
+                    $Host && $Host->isValid() && !$Host->get('pending')
+                        && '' === trim((string)$this->get('tokenHash')),
+                    (int)$this->get('diskselect'),
+                    (bool)$this->get('firmwareFirst')
+                );
+            }
         }
         return parent::save();
     }

@@ -110,6 +110,58 @@
     });
   }
 
+  // #3135: FOG_SERVER_LABEL and FOG_SERVER_COLOR are rendered in the page
+  // shell (badge, header stripe, title prefix), outside the settings
+  // fragment. After either is saved, fetch the server's own identity and
+  // apply it, so the page and a fresh load cannot disagree. An empty value
+  // gives what the shell renders for it: no stripe, a plain secondary badge,
+  // no badge at all, no title prefix.
+  function applyServerIdentity(id) {
+    var $nav = $('nav.app-header'),
+      $holder = $('.fog-server-identity'),
+      $badge = $holder.find('.badge'),
+      prefix, title;
+    $nav.css('border-top', id.color ? '4px solid ' + id.color : '');
+    if (!id.label) {
+      $badge.remove();
+    } else {
+      if (!$badge.length) {
+        $badge = $('<span class="badge"></span>').prependTo($holder);
+      }
+      $badge.text(id.label);
+      if (id.color) {
+        $badge.removeClass('text-bg-secondary').css({
+          'background-color': id.color,
+          'color': id.textColor
+        });
+      } else {
+        $badge.addClass('text-bg-secondary').css({
+          'background-color': '',
+          'color': ''
+        });
+      }
+    }
+    // The shell title is "<label> · <page> | FOG Project"; the label it
+    // was rendered with sits on the holder as data-label.
+    prefix = $holder.attr('data-label') ? $holder.attr('data-label') + ' \u00b7 ' : '';
+    title = document.title;
+    if (prefix && title.indexOf(prefix) === 0) {
+      title = title.slice(prefix.length);
+    }
+    $holder.attr('data-label', id.label);
+    document.title = (id.label ? id.label + ' \u00b7 ' : '') + title;
+  }
+
+  function refreshServerIdentity(el) {
+    // The setting key is the input's id. Its name is the setting's row id
+    // ("4416"), so matching on name never fired.
+    var key = el.id;
+    if (key !== 'FOG_SERVER_LABEL' && key !== 'FOG_SERVER_COLOR') {
+      return;
+    }
+    $.get(base + '&sub=serverIdentityJson', applyServerIdentity, 'json');
+  }
+
   // Settings whose row carries the .settings-refresh-note icon only take
   // effect after a full page reload (see fogconfigurationpage.page.php). On a
   // successful save, follow the server's "saved" toast with a reminder so the
@@ -203,8 +255,12 @@
   // body. Safe to call again after a fragment reload.
   function initSettings() {
     $('#settings-content .jscolor').each(function() {
-      var color = $('#FOG_COMPANY_COLOR').val();
-      new jscolor(this, {'value': color});
+      // Each picker starts from its own value. It read FOG_COMPANY_COLOR for
+      // every picker, which would paint FOG_SERVER_COLOR with it (#3044).
+      // An empty one stays empty: a value of '' would show (and then save)
+      // FFFFFF, and an empty FOG_SERVER_COLOR means "no color".
+      var color = $(this).val();
+      new jscolor(this, color ? {'value': color} : {'required': false});
     });
     $('#settings-content .slider').slider();
     $('#settings-content [data-bs-toggle="tooltip"]').tooltip();
@@ -235,7 +291,10 @@
                 if (err) {
                   return;
                 }
-                reloadSettings();
+                // FOG keeps only a hash of the token (#3169), so this is
+                // the one time it can be read. No reload: a reload would
+                // clear the field before the admin copies it.
+                $('.token').trigger('select');
               });
             },
             error: function() {}
@@ -250,7 +309,14 @@
       $(this).off(ev + '.fogset').on(ev + '.fogset', function(e) {
         e.preventDefault();
         var el = this,
-          opts = new FormData();
+          opts = new FormData(),
+          url = saveAction;
+        if (el.id === 'FOG_WEB_LOGO') {
+          if (!el.files.length) { return; }
+          // PHP drops the multipart fields when post_max_size is exceeded.
+          // The query parameter still identifies the attempted upload.
+          url += '&webLogoUpload=1';
+        }
         if (el.id === 'FOG_USER_VALIDPASSCHARS') {
           var patternError = passwordPatternError(el.value);
           if (patternError) {
@@ -259,11 +325,12 @@
           }
         }
         opts.append(el.name, el.files ? el.files[0] : el.value);
-        $.apiCall(method, saveAction, opts, function(err) {
+        $.apiCall(method, url, opts, function(err) {
           if (err) {
             return;
           }
           maybeNudgeRefresh(el);
+          refreshServerIdentity(el);
           reloadSettings();
         }, false);
       });
@@ -281,6 +348,16 @@
   }
 
   // Persistent handlers (chrome that survives body reloads).
+  $('#settings-content').on('click', '#fog-web-logo-remove', function() {
+    var button = this;
+    $.apiCall(method, saveAction, {FOG_WEB_LOGO: 'remove'}, function(err) {
+      if (err) {
+        return;
+      }
+      maybeNudgeRefresh(button);
+      reloadSettings();
+    });
+  });
   $('#settings-content').on('click', '#settings-nav a', function(e) {
     e.preventDefault();
     $('#settings-search').val('');

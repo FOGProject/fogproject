@@ -624,24 +624,29 @@ $callSites = [
         'cancel() removes the file once the cancel is saved' =>
             // The save runs inside Outbox::transition() since ADR 0051
             // section 6. A failed one returns first, and the removal is the
-            // last step (#3409).
+            // last step (#3409). It waits for the COMMIT of a caller's
+            // transaction (#3402).
             '#stateID., self::getCancelledState\(\)\);\s*'
             . 'if \(!Outbox::transition\(\s*\$this,\s*Outbox::TASK_CANCELED,'
             . '\s*function \(\) \{\s*return \$this->save\(\);\s*\}\s*\)\)\s*\{'
             . '\s*return false;\s*\}'
-            . '.{0,2500}?UbootTftpSync::remove\(\$this->getHost\(\)\);\s*return \$this;#s',
+            . '.{0,2500}?UbootTftpSync::remove\(\$this->getHost\(\)\);'
+            . '.{0,200}?PDODB::afterCommit\(\$work\).{0,100}?return \$this;#s',
     ],
     'packages/web/src/Managers/TaskManager.php' => [
         'cancel() hands its tasks to cancelTaskRows()' =>
             '#\$this->cancelTaskRows\(\$taskids, \$fileHosts\)'
-            . '.{0,4000}?UbootTftpSync::removeMany\(\$fileHosts\);#s',
+            . '.{0,4000}?self::_removeFiles\(\$fileHosts\);#s',
         'cancel() removes the files for every task the bulk update touched' =>
             // In _endTaskRows() since #3409; a failed update returns first.
             // The hosts come from the rows of every canceled task.
             '#if \(!\$updated\)\s*\{.{0,400}?return !self::\$DB->error[^;]*;\s*\}'
             . '.{0,400}?\$hostIDs = self::positiveIntIds\(\s*'
             . 'array_column\(\$rows, .taskHostID.\)\s*\);'
-            . '.{0,1600}?UbootTftpSync::removeMany\(\$hostIDs\);#s',
+            . '.{0,1600}?self::_removeFiles\(\$hostIDs\);#s',
+        '_removeFiles() removes them after the COMMIT of a caller\'s transaction' =>
+            '#function _removeFiles\(array \$hostIDs\).{0,200}?'
+            . 'UbootTftpSync::removeMany\(\$hostIDs\);.{0,100}?PDODB::afterCommit\(#s',
     ],
     'packages/web/src/TaskHandling/TaskQueue.php' => [
         'checkout() removes the file once tasking completes' =>

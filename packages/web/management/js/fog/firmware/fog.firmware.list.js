@@ -10,6 +10,8 @@
     approveBtn = $('#firmware-approve'),
     excludeBtn = $('#firmware-exclude'),
     clearBtn = $('#firmware-clear'),
+    fetchBtn = $('#firmware-fetch-approved').prop('disabled', true),
+    readiness = $('#firmware-readiness'),
     method = form.attr('method') || 'post',
     base = '../management/index.php?node=' + Common.node + '&sub=';
 
@@ -57,7 +59,12 @@
     serverSide: false,
     ajax: {
       url: base + 'getFirmwareList',
-      type: 'get'
+      type: 'get',
+      dataSrc: function(res) {
+        readiness.html(res.readiness || '');
+        fetchBtn.prop('disabled', res.offline !== false);
+        return res.data;
+      }
     }
   });
 
@@ -148,5 +155,11 @@
   });
   clearBtn.on('click', function() {
     send('clear', clearBtn);
+  });
+  fetchBtn.on('click', function() {
+    fetchBtn.prop('disabled', true);
+    $.apiCall('post', base + 'fetchapproved', {}, function() {
+      table.ajax.reload(null, false);
+    });
   });
 })(jQuery);

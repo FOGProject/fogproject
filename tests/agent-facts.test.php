@@ -153,7 +153,7 @@ foreach (['b', 'c', 'd'] as $i => $name) {
 // ------------------------------------------------------------ gzip decoding
 
 /**
- * Runs Route::_gunzip, the request-body decoder.
+ * Runs RouteRequest::_gunzip, the request-body decoder.
  *
  * @param string $raw the compressed body
  *
@@ -161,7 +161,7 @@ foreach (['b', 'c', 'd'] as $i => $name) {
  */
 function gunzip($raw)
 {
-    return FogTestHarness::callStatic(\FOG\Router\Route::class, '_gunzip', [$raw]);
+    return FogTestHarness::callStatic('RouteRequest', '_gunzip', [$raw]);
 }
 
 $body = json_encode(['agent_version' => '1.0.0', 'software' => range(1, 500)]);

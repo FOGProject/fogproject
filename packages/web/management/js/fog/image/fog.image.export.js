@@ -22,6 +22,8 @@
         {data: 'sectorsize', visible: false},
         {data: 'allowRemotePull', visible: false},
         {data: 'archiveKeep', visible: false},
+        {data: 'engine', visible: false},
+        {data: 'wimCompress', visible: false},
         {data: 'associations', visible: false}
     ]);
 })(jQuery);

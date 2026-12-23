@@ -520,8 +520,8 @@ $t->check(
     && false !== strpos($src('src/Router/OpenAPI.php'), 'the only time the API returns')
 );
 $t->check(
-    'the grid draws the button only from canReveal, escaped, and no handler is inline',
-    false !== strpos($pinJs, 'if (row.canReveal)')
+    'the Reveal PIN button acts only on a selected row with canReveal, and no handler is inline',
+    false !== strpos($pinJs, '!row.canReveal')
     && false !== strpos($pinJs, 'sub=bootpinreveal')
     && 0 === preg_match('/onclick\s*=/', $pinJs)
 );
@@ -534,8 +534,12 @@ $t->check(
     )
 );
 $t->check(
-    'the Reveal button is a secondary button, and the modal clears the PIN when it closes',
-    false !== strpos($pinJs, 'btn btn-secondary btn-sm')
+    'the Reveal PIN button is below the rows and gated on bootpin.reveal, and the modal clears the PIN when it closes',
+    1 === preg_match(
+        "/if \(Authorization::can\('bootpin\.reveal'\)\) \{\s*\\\$buttons \.= self::makeButton\(\s*'bootpinReveal'/",
+        $page
+    )
+    && false === strpos($pinJs, 'btn-sm')
     && 1 === preg_match("/hidden\.bs\.modal.*?bootpinRevealValue'\)\.val\(''\)/s", $pinJs)
 );
 
