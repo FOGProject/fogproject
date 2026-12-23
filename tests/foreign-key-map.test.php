@@ -502,6 +502,9 @@ $expected = [
     // gh3158-held-file-deletes, #3158). SET NULL: the entry going releases it.
     'fileDeleteQueue.fdqHoldDoID',
     'hosts.hostSiteScopeID',
+    // The site of a multicast session (#3535). SET NULL: the session stays,
+    // for all sites.
+    'multicastSessions.msSiteID',
     // The storage group a site scope takes its nodes from (#2960). SET NULL.
     'networkScopes.nsStorageGroupID',
     // A DHCP scope (schema 494, #2313). SET NULL: the row is the scope, and it

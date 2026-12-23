@@ -88,6 +88,8 @@ final class V2Entity extends FOGBase
             'nextNumber' => self::CREATE_ONLY,
         ],
         'setting' => ['name' => self::CREATE_ONLY],
+        // Route::CREATE_ONLY_FIELDS (#3535).
+        'multicastsession' => ['siteID' => self::CREATE_ONLY],
         // Plugin::getPlugins() writes it from the plugin's own files.
         'plugin' => ['icon' => self::READ_ONLY],
         // The list of the parent writes these links (V2Routes::LINKED_BY_LIST).
@@ -476,7 +478,7 @@ final class V2Entity extends FOGBase
             return true;
         }
         // A session belongs to the host of each task in it. One with no task
-        // host is no caller's of a site, as for its own edit and delete.
+        // host is only a caller's of its own site, as for its edit and delete.
         foreach (RouteTasking::_rowHosts($class, $classVars, $row) as $host) {
             if (!Authorization::objectInScope('host', $host)) {
                 return false;

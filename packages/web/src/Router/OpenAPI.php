@@ -2859,6 +2859,17 @@ class OpenAPI extends FOGBase
             }
         }
         $properties += $shape['fields'];
+        // #3535: who may set it, which the column does not say.
+        if ('multicastsession' === $class && isset($properties['siteID'])) {
+            $properties['siteID']['description'] = _(
+                'The site of the session, null for all sites. Only a host of '
+                . 'that site, or of no site, may join. A create may name it; '
+                . 'an edit cannot change it. A user who is limited to sites '
+                . 'may name one of their own. Without it, a create takes their '
+                . 'only site, and is refused (400) when they have several or '
+                . 'none. A limited user never makes a session of all sites.'
+            );
+        }
         $properties += self::_listOnlyColumns($fields);
         // #3392: a create also requires each NOT NULL reference. v1 lists
         // it. The unversioned document is frozen and takes no new `required`

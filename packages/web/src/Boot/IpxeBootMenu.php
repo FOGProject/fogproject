@@ -2021,9 +2021,20 @@ class IpxeBootMenu extends BootMenuBase
         // so the oldest archived session wins, when no other session of the
         // name sends something else. One with no size counts too: the
         // "create it" prompt below would start the Current image.
-        $named = MulticastSession::liveArchivedByName($sessname)[0] ?? null;
-        $hasArchived = null !== $named;
+        $archived = MulticastSession::liveArchivedByName($sessname);
         $registered = self::$Host->isValid() && !self::$Host->get('pending');
+        $hostID = self::$Host->isValid() ? (int)self::$Host->get('id') : 0;
+        // A pending host can have a site (#3535). A session of another site
+        // is kept only for the refusal, when no session takes the host.
+        $foreign = null;
+        if ($hostID && !$registered) {
+            $foreign = $archived[0] ?? null;
+            $archived = array_values(array_filter($archived, static function ($session) use ($hostID) {
+                return MulticastSession::acceptsHost((int)$session->get('id'), $hostID);
+            }));
+        }
+        $named = $archived[0] ?? null;
+        $hasArchived = null !== $named;
         $refusal = '';
         if ($hasArchived && $registered && !self::$Host->getImage()->isValid()) {
             // A host with no image can still join a Current session, which
@@ -2066,6 +2077,9 @@ class IpxeBootMenu extends BootMenuBase
             // name must send the same thing.
             $sent = [];
             foreach (array_filter((array)$Sessions) as $row) {
+                if ($hostID && !MulticastSession::acceptsHost((int)$row->id, $hostID)) {
+                    continue;
+                }
                 $found = new MulticastSession($row->id);
                 $sent[json_encode([(int)$found->get('image'), $found->archiveGeneration()])] = true;
             }
@@ -2079,7 +2093,7 @@ class IpxeBootMenu extends BootMenuBase
         $ownImage = self::$Host->isValid() && !self::$Host->get('pending')
             ? (int)self::$Host->get('imageID')
             : 0;
-        $best = 8;
+        $best = 16;
         foreach ($Sessions as $Found) {
             // An archived session is only taken as itself, above.
             if ($Found->sessclients < 1
@@ -2093,8 +2107,18 @@ class IpxeBootMenu extends BootMenuBase
             // because the join looks there. Then an open one: a started one
             // is kept only for the refusal below.
             $Session = new MulticastSession($Found->id);
-            $rank = ($ownImage > 0 && (int)$Session->get('image') !== $ownImage ? 4 : 0)
-                + ($this->_servesHost($Session) ? 0 : 2)
+            $taken = !$hostID
+                || MulticastSession::acceptsHost((int)$Found->id, $hostID);
+            $serves = $this->_servesHost($Session);
+            // Another site's session in another storage group is not this
+            // host's to join, so the name is free for its own (#3535).
+            if (!$taken && !$serves) {
+                continue;
+            }
+            // One of another site comes last: it is kept only for the refusal.
+            $rank = ($taken ? 0 : 8)
+                + ($ownImage > 0 && (int)$Session->get('image') !== $ownImage ? 4 : 0)
+                + ($serves ? 0 : 2)
                 + ($Session->isJoinable() ? 0 : 1);
             if ($rank < $best) {
                 $best = $rank;
@@ -2102,6 +2126,9 @@ class IpxeBootMenu extends BootMenuBase
             }
         }
         $MulticastSession = $named ?: $MulticastSession;
+        if ($foreign && !$MulticastSession->isValid()) {
+            $MulticastSession = $foreign;
+        }
         if ('' !== $refusal && !$MulticastSession->isValid()) {
             $this->_sessFail($refusal);
             return;
@@ -2446,7 +2473,8 @@ class IpxeBootMenu extends BootMenuBase
      * Host::createImagePackage() joins by name inside the host's own storage
      * group. That is not always the session this menu found or showed, so
      * every joinable session with the name is checked. A session whose image
-     * is gone (id 0) has no image to scope and is not refused.
+     * is gone (id 0) has no image to scope and is not refused. A session that
+     * does not take the host is skipped: the join never picks it (#3535).
      *
      * @param string   $name   the session name the join uses
      * @param int|null $userID the signed-in account; null skips the check
@@ -2471,7 +2499,11 @@ class IpxeBootMenu extends BootMenuBase
             ]
         );
         $imageIDs = [$image];
+        $hostID = (int)self::$Host->get('id');
         foreach ((array)$Sessions as $Session) {
+            if ($hostID && !MulticastSession::acceptsHost((int)$Session->id, $hostID)) {
+                continue;
+            }
             $imageIDs[] = (int)(new MulticastSession($Session->id))
                 ->getImage()
                 ->get('id');
@@ -2628,6 +2660,20 @@ class IpxeBootMenu extends BootMenuBase
                 $mac,
                 'host outside the requester site scope',
                 'This host is not in a site this account manages.'
+            );
+            return;
+        }
+        if (self::$Host->isValid()
+            && !MulticastSession::acceptsHost(
+                (int)$session->get('id'),
+                (int)self::$Host->get('id')
+            )
+        ) {
+            $this->_pinRefused(
+                $row,
+                $mac,
+                'session of another site',
+                'That session belongs to another site.'
             );
             return;
         }
@@ -3692,6 +3738,23 @@ class IpxeBootMenu extends BootMenuBase
         // group joins by name, so every session with this name is checked,
         // not only this one.
         if ($this->_refuseSessionNameOutOfScope($MultiSess->get('name'), $userID, (int)$msImage)) {
+            return false;
+        }
+        // Here too, so a pending host, which takes falseTasking(), is refused
+        // like any other (#3535). A session of another storage group is not
+        // the one a registered host joins by name, so it does not refuse.
+        if (self::$Host->isValid()
+            && !MulticastSession::acceptsHost(
+                (int)$MultiSess->get('id'),
+                (int)self::$Host->get('id')
+            )
+            && $this->_servesHost($MultiSess)
+        ) {
+            $this->_endPinRow(Audit::DENIED, 'the session belongs to another site');
+            $this->_say(
+                'sessothersite',
+                ['echo That session belongs to another site.']
+            );
             return false;
         }
         if (self::$Host->isValid() && !self::$Host->get('pending')) {

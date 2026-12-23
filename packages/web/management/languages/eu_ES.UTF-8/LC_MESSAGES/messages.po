@@ -1185,6 +1185,9 @@ msgstr ""
 msgid "A database read failed"
 msgstr "Datenbankspeicherung fehlgeschlagen"
 
+msgid "A database update is pending. Try again when it is done."
+msgstr ""
+
 #, fuzzy
 msgid "A database write failed"
 msgstr "Datenbankspeicherung fehlgeschlagen"
@@ -4624,6 +4627,10 @@ msgstr ""
 
 msgid "Choose a PNG or JPEG file to upload, or remove the current logo."
 msgstr ""
+
+#, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, fuzzy
 msgid "Choose a group"

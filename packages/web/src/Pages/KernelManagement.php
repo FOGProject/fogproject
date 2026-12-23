@@ -148,7 +148,7 @@ class KernelManagement extends FOGPage
     private static function _bootFileNamed($name)
     {
         $name = basename(trim((string)$name));
-        if ('' === $name || '.' === $name || '..' === $name) {
+        if ('' === $name || '.' === $name || '..' === $name || self::isFogCode($name)) {
             return null;
         }
         $dir = trim((string)self::getSetting('FOG_TFTP_PXE_KERNEL_DIR'));
@@ -499,7 +499,7 @@ class KernelManagement extends FOGPage
         $pointers = self::_defaultPointers();
         $rows = [];
         foreach ($names as $name) {
-            if ('.' === $name || '..' === $name) {
+            if ('.' === $name || '..' === $name || self::isFogCode($name)) {
                 continue;
             }
             $path = $dir . DIRECTORY_SEPARATOR . $name;
@@ -964,6 +964,9 @@ class KernelManagement extends FOGPage
         try {
             if (empty($dstName)) {
                 throw new \Exception(_('A filename is required!'));
+            }
+            if (self::isFogCode($dstName)) {
+                throw new \Exception(_('Choose a file name that does not end in .php.'));
             }
             if (empty($file)) {
                 throw new \Exception(

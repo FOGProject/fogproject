@@ -2163,6 +2163,11 @@ class Host extends FOGController
             }
             $archivedJoin = $sessionjoin instanceof MulticastSession
                 && null !== $sessionjoin->archiveGeneration();
+            if ($archivedJoin
+                && !MulticastSession::acceptsHost((int)$sessionjoin->get('id'), (int)$this->get('id'))
+            ) {
+                throw new DeployRefused(_('That session belongs to another site'));
+            }
             if ($archivedJoin && (int)$sessionjoin->get('image') !== (int)$Image->get('id')) {
                 throw new DeployRefused(_('That multicast session does not send the image of this host'));
             }
@@ -2332,6 +2337,23 @@ class Host extends FOGController
                         )
                     );
                     $assoc = true;
+                    // A session of another site does not take this host, and
+                    // no new session takes its place (#3535).
+                    $named = array_filter($MCSessions);
+                    $MCSessions = array_filter(
+                        $named,
+                        function ($session) {
+                            return MulticastSession::acceptsHost(
+                                (int)$session->id,
+                                (int)$this->get('id')
+                            );
+                        }
+                    );
+                    if ($named && !$MCSessions) {
+                        throw new \Exception(
+                            _('That session belongs to another site')
+                        );
+                    }
                 } else {
                     $MCSessions = Route::getList(
                         'multicastsession',
@@ -2498,7 +2520,13 @@ class Host extends FOGController
                                 : self::getSetting('FOG_UDPCAST_MAXWAIT') * 60
                             )
                             ->set('shutdown', (int)$shutdown)
-                            ->set('family', (int)$family);
+                            ->set('family', (int)$family)
+                            ->set(
+                                'siteID',
+                                MulticastSession::siteForHosts(
+                                    [(int)$this->get('id')]
+                                )
+                            );
                         if (null !== $multicastGeneration) {
                             $Session->set('nodeID', $StorageNode->get('id'));
                             $Session->saveArchived($StorageNode, $multicastGeneration);
@@ -2973,7 +3001,10 @@ class Host extends FOGController
         $target = $this->resolveStorageTarget($Image, $TaskType, true, null, true);
         $groupID = (int)$target['node']->get('storagegroupID');
         $imageID = (int)$Image->get('id');
-        $archived = MulticastSession::liveArchivedByName($name);
+        // A session of another site does not take this host (#3535).
+        $archived = array_values(array_filter(MulticastSession::liveArchivedByName($name), function ($session) {
+            return MulticastSession::acceptsHost((int)$session->get('id'), (int)$this->get('id'));
+        }));
         $sameImage = array_values(array_filter($archived, static function ($session) use ($imageID) {
             return $imageID === (int)$session->get('image');
         }));
@@ -2998,7 +3029,9 @@ class Host extends FOGController
         );
         foreach (array_filter((array)$rows) as $row) {
             $session = new MulticastSession($row->id);
-            if (null === $session->archiveGeneration()) {
+            if (null === $session->archiveGeneration()
+                && MulticastSession::acceptsHost((int)$row->id, (int)$this->get('id'))
+            ) {
                 $current[] = $session;
             }
         }

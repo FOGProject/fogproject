@@ -52,6 +52,11 @@ class FdSsh
     {
         return [];
     }
+    public function sftp_lstat($path)
+    {
+        // Every path is an empty folder.
+        return ['mode' => 0040775];
+    }
     public function isGone($path)
     {
         return false;
