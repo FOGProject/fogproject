@@ -533,11 +533,12 @@ class MulticastTask extends FOGService
     private $_isNameSess;
     /**
      * The exit code of a sender that did not run right after its start, or
-     * null for one that did.
+     * null for one that did. A task the manager refuses before startTask(),
+     * for an odd port for example, never had a sender.
      *
      * @var int|null
      */
-    private $_startExit = null;
+    private $_startExit = self::NOT_STARTED;
     /**
      * Has this sender's transfer start been written to the session?
      *
