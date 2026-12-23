@@ -24,6 +24,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Exception\ServerFault;
 use FOG\Managers\GroupBundleAssociationManager;
 use FOG\Managers\GroupModuleAssociationManager;
 use FOG\Managers\GroupPrinterAssociationManager;
@@ -2563,7 +2564,7 @@ class Group extends FOGController
             throw new \Exception(_('No hosts available to task'));
         }
         if ($cancelIDs && !(new TaskManager())->cancel($cancelIDs)) {
-            throw new \Exception(_('Unable to update task'));
+            throw new ServerFault(_('Unable to update task'));
         }
         return $hostids;
     }

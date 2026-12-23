@@ -21,6 +21,7 @@ use FOG\Boot\SecureBootState;
 use FOG\Boot\UbootTftpSync;
 use FOG\Exception\DeployRefused;
 use FOG\Exception\DuplicateKey;
+use FOG\Exception\ServerFault;
 use FOG\Managers\BundleAssociationManager;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\MACAddressAssociationManager;
@@ -1309,7 +1310,7 @@ class Host extends FOGController
             $fileHosts
         )) {
             $serverFault = true;
-            throw new \Exception(_('Unable to update task'));
+            throw new ServerFault(_('Unable to update task'));
         }
         $SnapinJobs = Route::getIds(
             'snapinjob',
@@ -1425,7 +1426,7 @@ class Host extends FOGController
         $fileHosts = [];
         if (!(new TaskManager())->cancelTaskRows($SnapinTasks, $fileHosts)) {
             $serverFault = true;
-            throw new \Exception(_('Unable to update task'));
+            throw new ServerFault(_('Unable to update task'));
         }
         $SnapinJobs = Route::getIds(
             'snapinjob',
@@ -1936,7 +1937,8 @@ class Host extends FOGController
         // Read here, because a join by name finds its session below. Only the
         // boot menu knows the session itself.
         $menuJoin = $sessionjoin instanceof MulticastSession;
-        // A throw that sets this also has the code 500, for isRefusal().
+        // A throw that sets this also has the code 500, or is a ServerFault,
+        // for isRefusal().
         $serverFault = false;
         // A session this call created, until a task is associated with it.
         $newSession = null;
@@ -2479,7 +2481,7 @@ class Host extends FOGController
             ): void {
                 if ($staleTask && !$staleTask->cancel()) {
                     $serverFault = true;
-                    throw new \Exception(_('Unable to update task'));
+                    throw new ServerFault(_('Unable to update task'));
                 }
                 if ($TaskType->isDeploy || ($TaskType->isCapture && $cancelSnapins)) {
                     self::cancelQueuedSnapins([(int)$this->get('id')], $serverFault);

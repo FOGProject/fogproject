@@ -197,7 +197,11 @@ if (false !== getenv('CFR_CHILD_DB')) {
     } catch (EfdSent $sent) {
         $result = ['status' => (int)$sent->status, 'error' => (string)($sent->body['error'] ?? '')];
     } catch (\Exception $e) {
-        $result = ['status' => (int)$e->getCode(), 'error' => $e->getMessage()];
+        $result = [
+            'status' => (int)$e->getCode(),
+            'error' => $e->getMessage(),
+            'refusal' => \FOG\Exception\DeployRefused::isRefusal($e),
+        ];
     }
     echo CFR_MARKER . json_encode($result) . "\n";
     FogTestHarness::verdict(0);
@@ -388,6 +392,10 @@ $got = $read(['task 8' => 0, 'newtasks 4' => 0]);
 $t->check(
     "a group deploy that cannot replace a task is refused ($error) " . json_encode($got) . ' [' . substr($out, 0, 600) . ']',
     $notUpdated === $error && ['task 8' => 1, 'newtasks 4' => 0] === $got
+);
+$t->check(
+    'and its callers read it as a server fault, not as a refusal',
+    false !== strpos($out, '"refusal":false')
 );
 cfrSeed($pdo);
 $pdo->exec('DELETE FROM tasks WHERE taskID = 7');
