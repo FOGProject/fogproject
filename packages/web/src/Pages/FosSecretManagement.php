@@ -56,6 +56,12 @@ class FosSecretManagement extends FOGPage
      */
     public $node = 'fossecret';
     /**
+     * Where the list script posts "Delete selected".
+     *
+     * @var string
+     */
+    public $deleteSub = 'deletesecret';
+    /**
      * Initializes the page.
      */
     public function __construct()

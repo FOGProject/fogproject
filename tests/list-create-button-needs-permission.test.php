@@ -1,11 +1,12 @@
 <?php
 /**
- * A list draws its Add button and the create form only for a user whose post
- * of that form the server accepts.
+ * A list draws a toolbar button, and the modal behind it, only for a user
+ * whose post the server accepts: Add, Delete selected, Edit groups, Mass edit
+ * and Queue Task.
  *
  * FOGPage::process() draws the toolbar of every list, core and plugin. The
  * expected answer comes from the server's own check,
- * Authorization::can(resolvePagePermission(node, 'add', true)), and from the
+ * Authorization::can(resolvePagePermission(node, sub, true)), and from the
  * list of permissions here.
  *
  * Usage: php tests/list-create-button-needs-permission.test.php
@@ -36,6 +37,32 @@ class ListWithAddForm extends FOGPage
 }
 class ListWithoutAddForm extends FOGPage
 {
+}
+/** The host list's three extra controls. */
+class ListWithHostActions extends ListWithAddForm
+{
+    public static function massEditActions()
+    {
+        return [
+            'button' => '<button id="massEditSelected"></button>',
+            'modal' => '<div id="massEditModal"></div>'
+        ];
+    }
+    public function queueTaskActions()
+    {
+        return [
+            'button' => '<button id="queueTask"></button>',
+            'modal' => '<div id="queueTaskModal"></div>',
+            'quick' => '<div id="quick-task-data"></div>'
+        ];
+    }
+}
+/** A list whose script posts "Delete selected" to its own sub. */
+class ListWithOwnDelete extends FOGPage
+{
+    public function __construct()
+    {
+    }
 }
 
 $draw = static function ($class, $node, array $perms) {
@@ -75,13 +102,91 @@ foreach (['image', 'snapin', 'printer', 'host', 'group', 'storagenode', 'ipxe'] 
             "$node, $label: the button agrees with the server",
             $want[0] === Authorization::can($right)
         );
-        $t->check("$node, $label: the rest of the toolbar stays", false !== strpos($html, 'id="deleteSelected"'));
+        $mayDelete = Authorization::can(
+            Authorization::resolvePagePermission($node, 'deletemulti', true)
+        );
+        $t->check(
+            "$node, $label: Delete selected agrees with the server",
+            $mayDelete === (false !== strpos($html, 'id="deleteSelected"'))
+        );
+    }
+    $delete = Authorization::resolvePagePermission($node, 'deletemulti', true);
+    $area = strstr($delete, '.', true);
+    $without = $draw(ListWithAddForm::class, $node, ["$area.view", "$area.edit"]);
+    $t->check(
+        "$node, view and edit: no Delete selected, no confirm modal",
+        false === strpos($without, 'id="deleteSelected"')
+        && false === strpos($without, 'id="deleteModal"')
+    );
+    $with = $draw(ListWithAddForm::class, $node, ["$area.view", $delete]);
+    $t->check(
+        "$node, delete: Delete selected and its modal",
+        false !== strpos($with, 'id="deleteSelected"')
+        && false !== strpos($with, 'id="deleteModal"')
+    );
+}
+
+// The host list: [control => [the markup of it, the sub its post goes to]].
+$actions = [
+    'Edit groups' => [['id="addSelectedToGroup"', 'id="addToGroupModal"'], 'savegroup'],
+    'Mass edit' => [['id="massEditSelected"', 'id="massEditModal"'], 'massedit'],
+    'Queue Task' => [['id="queueTask"', 'id="queueTaskModal"', 'id="quick-task-data"'], 'deploymulti']
+];
+foreach (
+    [
+        ['host.view'],
+        ['host.view', 'host.edit'],
+        ['host.view', 'host.task'],
+        ['host.view', 'group.edit'],
+        ['*']
+    ] as $perms
+) {
+    $html = $draw(ListWithHostActions::class, 'host', $perms);
+    foreach ($actions as $label => list($marks, $sub)) {
+        $may = Authorization::can(
+            Authorization::resolvePagePermission('host', $sub, true)
+        );
+        foreach ($marks as $mark) {
+            $t->check(
+                implode(' ', $perms) . ": $label $mark agrees with the server",
+                $may === (false !== strpos($html, $mark))
+            );
+        }
     }
 }
 $t->check(
     'the host list keeps Edit groups without the create right',
-    false !== strpos($draw(ListWithAddForm::class, 'host', ['host.view', 'host.edit']), 'id="addSelectedToGroup"')
+    false !== strpos($draw(ListWithAddForm::class, 'host', ['host.view', 'group.edit']), 'id="addSelectedToGroup"')
 );
+
+// The pages that post the delete elsewhere, each with the right its post takes.
+foreach (
+    [
+        'ApiTokenManagement' => ['apitokens', 'apitoken.delete', 'apitoken.view'],
+        'BootPinManagement' => ['bootpins', 'task.task', 'task.view'],
+        'FosSecretManagement' => ['fossecret', 'fossecret.delete', 'fossecret.view'],
+        'WebhookManagement' => ['webhooks', 'webhook.delete', 'webhook.view']
+    ] as $class => list($node, $right, $view)
+) {
+    // Not $sub: at file scope that is the global process() reads.
+    $deleteSub = (new \ReflectionClass('FOG\\Pages\\' . $class))->getDefaultProperties()['deleteSub'] ?? '';
+    $t->check(
+        "$class names the sub its delete posts to",
+        $right === Authorization::resolvePagePermission($node, $deleteSub, true)
+    );
+    FogTestHarness::setStatic('Authorization', '_registry', null);
+    foreach ([[$view], [$right]] as $perms) {
+        FogTestHarness::setStatic('Authorization', '_permCache', [3 => $perms]);
+        $GLOBALS['node'] = $node;
+        $GLOBALS['sub'] = 'list';
+        $page = new ListWithOwnDelete();
+        $page->deleteSub = $deleteSub;
+        $t->check(
+            "$class, {$perms[0]}: Delete selected",
+            ([$right] === $perms) === (false !== strpos($page->process(), 'id="deleteSelected"'))
+        );
+    }
+}
 // A plugin page that registers no permission: the server takes full access only.
 $t->check('an unregistered page, view only', $none === $has($draw(ListWithAddForm::class, 'noplugin', ['host.view'])));
 $t->check('an unregistered page, full access', $all === $has($draw(ListWithAddForm::class, 'noplugin', ['*'])));

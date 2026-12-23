@@ -50,6 +50,12 @@ class BootPinManagement extends FOGPage
      */
     public $node = 'bootpins';
     /**
+     * Where the list script posts "Delete selected", which revokes.
+     *
+     * @var string
+     */
+    public $deleteSub = 'bootpinrevoke';
+    /**
      * Initializes the Boot PINs page.
      *
      * @param string $name the name to construct with.
