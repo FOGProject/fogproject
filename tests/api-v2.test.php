@@ -198,7 +198,7 @@ $tasker = ['SNAP_PERMS' => $scoped['SNAP_PERMS'] . ',tasktype.1,tasktype.8'];
 $flags = static function () use ($pdo) {
     return $pdo->query('SELECT CONCAT(`taskFirmwareFirst`, `taskFirmwareBySetting`) FROM `tasks` WHERE `taskID` = 9004')->fetchColumn();
 };
-$saved = $pdo->query('SELECT `taskTypeID`, `taskFirmwareFirst`, `taskFirmwareBySetting` FROM `tasks` WHERE `taskID` = 9004')->fetch(PDO::FETCH_NUM);
+$saved = $pdo->query('SELECT `taskTypeID`, `taskFirmwareFirst`, `taskFirmwareBySetting` FROM `tasks` WHERE `taskID` = 9004')->fetch(\PDO::FETCH_NUM);
 $flag = "UPDATE `tasks` SET `taskTypeID` = 1, `taskFirmwareFirst` = '1', `taskFirmwareBySetting` = 1 WHERE `taskID` = 9004";
 // tasktype.30 exists only with the task type.
 $pdo->exec("INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`) VALUES (30, 'Firmware Update', 'x', 'fog')");
