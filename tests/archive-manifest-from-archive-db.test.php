@@ -194,12 +194,12 @@ $wanted = static function (array $files): array {
     return $out;
 };
 $worker = (new \ReflectionClass(ArchiveManifestWorker::class))->newInstanceWithoutConstructor();
-$call = static function (string $name) use (&$worker) {
+$call = static function (string $name) use (&$worker, $root) {
     $method = new \ReflectionMethod(ImageVerify::class, $name);
     if (PHP_VERSION_ID < 80100) {
         $method->setAccessible(true);
     }
-    $method->invoke($worker, [(object)['id' => 1, 'ftppath' => $GLOBALS['root']]]);
+    $method->invoke($worker, [(object)['id' => 1, 'ftppath' => $root]]);
 };
 FogTestHarness::setStatic('ImageVerify', 'log', $root . '/imageverify.log');
 $logged = static function (string $text) use ($root): int {
@@ -358,11 +358,12 @@ $t->check('one pass records at most ' . ImageArchiveStore::MANIFESTS_PER_PASS . 
 $call('_archivePass');
 $t->check('the next pass records the rest', ImageArchiveStore::MANIFESTS_PER_PASS + 2 === $count());
 
-// ---- 8. A storage node reports it; the main server refuses an old one. -----
+// ---- 8. A storage node reports none: the main server would refuse it. ------
 $archive(20, ['d1.img' => 'twenty']);
 $ask(220, 20);
 $key = $root . '/node.key';
 NodeIdentity::enroll([1], (string)NodeIdentity::ensureKey($key));
+/** @var \ArrayObject<int, string> $ops */
 $ops = new \ArrayObject();
 ArchiveManifestWorker::$node = true;
 ArchiveManifestWorker::$writes = static function (array $nodeIDs) use ($key, $ops) {
@@ -394,16 +395,11 @@ ArchiveManifestWorker::$writes = static function (array $nodeIDs) use ($key, $op
     ]);
 };
 $worker = (new \ReflectionClass(ArchiveManifestWorker::class))->newInstanceWithoutConstructor();
-$baselines = static function () use ($ops): int {
-    return count(array_keys($ops->getArrayCopy(), 'baseline', true));
-};
 $call('_archivePass');
-$first = $baselines();
-$call('_archivePass');
-$t->check('a storage node reports each manifest as a baseline, once for each run of the service',
-    $first > 0 && $first === $baselines());
-$t->check('the main server takes none for an older generation',
-    [] === $rows(20) && $logged('the generation is not the current one') > 0);
 $call('_deploymentPass');
-$t->check('a deployment from the storage node fails as before', 'failed' === $sourceState(220) && [] === $rows(20));
+$sent = $ops->getArrayCopy();
+$t->check('a deployment from the storage node fails as before, and the node reports it',
+    'failed' === $sourceState(220) && in_array('deployPrepared', $sent, true));
+$t->check('the node reports no manifest and records none',
+    !in_array('baseline', $sent, true) && [] === $rows(20) && 0 === $logged('archived generation 20 of image ID 10 '));
 $t->finish();

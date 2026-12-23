@@ -241,7 +241,6 @@ eval(
     . "use FOG\\Managers\\FileHashManager;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
     . "use FOG\\Managers\\ImageRestoreManager;\n"
-    . "use FOG\\Service\\ApiArchiveWrites;\n"
     . "use FOG\\Util\\ImageChunker;\n"
     . "function time() { return \\time() + Svc::\$clockShift; }\n"
     // A ctime cannot be set, so the owner file reads as this much older than

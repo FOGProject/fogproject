@@ -1419,7 +1419,11 @@ class ImageVerify extends FOGService
                     array_merge(...array_values($paths))
                 );
                 $this->_archiveSettle($archives, $ftppath, $serverDir, $paths[$ftppath]);
-                $this->_archiveManifests($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                // The main server takes a manifest from a storage node only for
+                // the current generation, and these are older (ADR 0059).
+                if (!static::isStorageNodeInstall()) {
+                    $this->_archiveManifests($archives, $ftppath, $serverDir, $paths[$ftppath]);
+                }
                 // The restart rules (S3): only with no child running, so
                 // no live job can be mistaken for a dead one.
                 if (null === $this->chunkIndexProc) {
@@ -1532,8 +1536,11 @@ class ImageVerify extends FOGService
                     throw new \RuntimeException(_('The archived deployment storage is unavailable'));
                 }
                 // A generation that was archived before Image Verify recorded
-                // its files has no manifest yet (#3525).
-                $this->_archiveManifest($path, $serverDir, [$nodeID], $imageID, $generation);
+                // its files has no manifest yet (#3525). A storage node cannot
+                // record it: see _archivePass().
+                if (!static::isStorageNodeInstall()) {
+                    $this->_archiveManifest($path, $serverDir, [$nodeID], $imageID, $generation);
+                }
                 $manifest = (new ImageManifestFileManager())->forGeneration($imageID, $generation);
                 if (!$manifest) {
                     throw new \RuntimeException(_('Nothing to check against'));
@@ -1881,9 +1888,10 @@ class ImageVerify extends FOGService
     }
     /**
      * Records the manifest of the archived generations that have none (#3525),
-     * the newest first: those the pass has just archived, and those archived
-     * by an earlier release. At most ImageArchiveStore::MANIFESTS_PER_PASS of
-     * them, so a long history cannot hold up the pass.
+     * the highest generation number first: those the pass has just archived,
+     * and those archived by an earlier release. At most
+     * ImageArchiveStore::MANIFESTS_PER_PASS of them, so a long history cannot
+     * hold up the pass. Only the main server runs this.
      *
      * @param ImageArchiveManager $archives  The rows.
      * @param string              $ftppath   The ftppath.
@@ -1909,11 +1917,6 @@ class ImageVerify extends FOGService
             try {
                 $this->_archiveManifest($ftppath, $serverDir, $nodeIDs, $row['imageID'], $row['generation']);
             } catch (\Throwable $e) {
-                // The main server did not answer, and the client logged it.
-                // The next pass tries again.
-                if (ApiArchiveWrites::E_UNAVAILABLE === $e->getCode()) {
-                    return;
-                }
                 // Not fatal: a restore uses the .done, and a deployment of
                 // the generation tries again.
                 $this->archiveNoManifest[$key] = true;
@@ -1941,9 +1944,7 @@ class ImageVerify extends FOGService
      * Image Verify's own first manifest: both hash the stored files after the
      * capture.
      *
-     * Rows that exist are never replaced. A storage node reports the manifest
-     * to the main server (ADR 0059), which takes one for the current
-     * generation of an image only.
+     * Rows that exist are never replaced. Only the main server runs this.
      *
      * @param string $ftppath    The ftppath.
      * @param string $serverDir  The per-server archive folder.
@@ -1983,10 +1984,6 @@ class ImageVerify extends FOGService
             throw new \RuntimeException(_('The archived generation changed while its checksums were read'));
         }
         $manifests->replace($imageID, $generation, $files);
-        // A node's report can be refused: then nothing was written.
-        if (!$manifests->hasGeneration($imageID, $generation)) {
-            throw new \RuntimeException(_('The main server did not record the checksums'));
-        }
         self::auditBaseline(
             $imageID,
             (string)(new Image($imageID))->get('name'),

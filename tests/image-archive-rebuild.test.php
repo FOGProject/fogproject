@@ -134,7 +134,6 @@ eval(
     . "use FOG\\Managers\\FileHashManager;\n"
     . "use FOG\\Managers\\ImageManifestFileManager;\n"
     . "use FOG\\Managers\\ImageRestoreManager;\n"
-    . "use FOG\\Service\\ApiArchiveWrites;\n"
     . "use FOG\\Util\\ImageArchiveStore;\n"
     . "use FOG\\Util\\ImageChunker;\n"
     . "class Svc {\n"
