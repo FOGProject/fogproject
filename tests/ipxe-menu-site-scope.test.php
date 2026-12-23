@@ -405,6 +405,17 @@ $check(
     'sessionJoin: a second session with the name and an out-of-scope image is refused',
     $out
 );
+// The menu reads the session name as plain text, like the join
+// (Host::namedSessionFilter()): the value is in a list in each read.
+preg_match_all(
+    '/Route::getList\(\s*\'multicastsession\',\s*\[\s*\'name\' => (\S+),/',
+    (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php'),
+    $nameReads
+);
+$check(
+    ['[$sessname]', '[$name]'] === $nameReads[1],
+    'the menu reads the session name as plain text, like the join; got ' . json_encode($nameReads[1])
+);
 // The list shows the images the account may deploy and hides the others.
 $list = ['imageID' => ''] + $branches['qihost'];
 $out = scopeRender(

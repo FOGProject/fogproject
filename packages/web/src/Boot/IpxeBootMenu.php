@@ -2049,37 +2049,23 @@ class IpxeBootMenu extends BootMenuBase
                 return;
             }
         }
-        $findWhere = [
-            'name' => $sessname,
-            'stateID' => self::fastmerge(
-                self::getQueuedStates(),
-                (array)self::getProgressState()
-            ),
-        ];
+        // The name is in a list, so it is read as plain text, as
+        // Host::namedSessionFilter() reads it for the join (#3431).
         $Sessions = Route::getList(
             'multicastsession',
-            $findWhere
+            [
+                'name' => [$sessname],
+                'stateID' => self::fastmerge(
+                    self::getQueuedStates(),
+                    (array)self::getProgressState()
+                ),
+            ]
         );
-        // A '%' in the name made the read a wildcard search, so only the
-        // sessions with that name count (#3431). In a list the value is no
-        // pattern, and the database compares the names: case, accents and a
-        // trailing space count as they do for any other name.
-        $sameName = (array)$Sessions;
-        if (false !== strpos($sessname, '%')) {
-            $sameName = Route::getList(
-                'multicastsession',
-                ['name' => [$sessname]] + $findWhere
-            );
-            $ids = array_column($sameName, 'id');
-            $Sessions = array_filter((array)$Sessions, static function ($row) use ($ids) {
-                return in_array($row->id, $ids);
-            });
-        }
         if ($hasArchived && !$registered) {
             // The machine has no image to choose by, so all sessions of the
             // name must send the same thing.
             $sent = [];
-            foreach (array_filter($sameName) as $row) {
+            foreach (array_filter((array)$Sessions) as $row) {
                 $found = new MulticastSession($row->id);
                 $sent[json_encode([(int)$found->get('image'), $found->archiveGeneration()])] = true;
             }
@@ -2427,10 +2413,11 @@ class IpxeBootMenu extends BootMenuBase
         if (null === $userID) {
             return false;
         }
+        // In a list, so the name is read as plain text, like the join.
         $Sessions = Route::getList(
             'multicastsession',
             [
-                'name' => $name,
+                'name' => [$name],
                 'stateID' => self::fastmerge(
                     self::getQueuedStates(),
                     (array)self::getProgressState()
