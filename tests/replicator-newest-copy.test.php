@@ -438,6 +438,18 @@ $t->check(
     !logHas($handBackLine)
 );
 
+// The branch master is a storage node: it writes nothing (ADR 0062). The main
+// server decides (ImageSource::handBackVerified(), image-source-db "19").
+\FOGTest\Svc::$isNode = true;
+list($rep, $ftp) = runPass(51, 2);
+\FOGTest\Svc::$isNode = false;
+$t->check(
+    '8c2: on a storage node the pass never calls handBack(), says what the primary group waits for, and starts no lftp',
+    [] === \FOGTest\ImageSource::$handBacks && !logHas($handBackLine)
+        && logHas('/img1: the primary group becomes the source again when Image Verify has verified/')
+        && [] === groupPass($rep)
+);
+
 // The delete really removes the file here: the compare that follows it must
 // not read the two missing files as equal (two sizes of 0, two missing
 // hashes).

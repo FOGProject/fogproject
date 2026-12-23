@@ -14,6 +14,7 @@ namespace FOG\Service;
 
 use FOG\Base\FOGController;
 use FOG\Router\Route;
+use FOG\Util\ImageSource;
 
 /**
  * Shared group-to-group and group-to-node replication.
@@ -255,6 +256,7 @@ abstract class FOGReplicator extends FOGService
             if (self::$_repOn < 1) {
                 throw new \Exception($this->_d('msg', 'disabled'));
             }
+            $this->_handBackVerified();
             // A machine that masters no node still runs the image pull pass
             // below (ADR 0046, step 2); "not the master" is logged after it.
             $notMaster = null;
@@ -320,6 +322,39 @@ abstract class FOGReplicator extends FOGService
                     $e->getMessage()
                 )
             );
+        }
+    }
+    /**
+     * Makes the primary group the source again for each image whose branch
+     * copy and primary copy are verified (ADR 0060, D6), before the push of
+     * the cycle. The main server does this for every group, because a branch
+     * master that is a storage node cannot write the flag. It obeys
+     * SYNCREPLICATORIMAGESENABLED like the image push. A failure is logged
+     * and never ends the cycle: the branch stays the source.
+     *
+     * @return void
+     */
+    private function _handBackVerified()
+    {
+        // As in _purgeExpiredTransfers(): not on a storage-node install.
+        if (!defined('DATABASE_USERNAME') || self::isStorageNodeInstall()) {
+            return;
+        }
+        try {
+            $kindOn = self::getSetting('SYNCREPLICATORIMAGESENABLED');
+            if (null !== $kindOn && (int)$kindOn < 1) {
+                return;
+            }
+            foreach (ImageSource::handBackVerified() as $name) {
+                self::outall(
+                    ' * ' . sprintf(
+                        _('%1$s: the primary group holds the newest copy again'),
+                        addcslashes($name, "\0..\37\177")
+                    )
+                );
+            }
+        } catch (\Throwable $e) {
+            self::outall(' * ' . addcslashes($e->getMessage(), "\0..\37\177"));
         }
     }
     /**

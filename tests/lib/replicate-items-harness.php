@@ -261,6 +261,10 @@ final class ReplicateItemsHarness
             . "        return !in_array(\$target, self::\$pending[\$imageID] ?? [], true);\n"
             . "    }\n"
             . "}\n"
+            // A node with no cached login reads the node row.
+            . "class NodeCredsCache {\n"
+            . "    public static function target(int \$id) { return null; }\n"
+            . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
             . "}\n"
@@ -285,7 +289,9 @@ final class ReplicateItemsHarness
             . "    public static \$FOGURLRequests;\n"
             . "    public static \$out = [];\n"
             // A main server: replicateItems() reads the node row for the login (#2998).
-            . "    public static function onStorageNodeInstall() { return false; }\n"
+            // A test sets \$isNode for a storage node install.
+            . "    public static \$isNode = false;\n"
+            . "    public static function onStorageNodeInstall() { return self::\$isNode; }\n"
             . "    public static \$syncCalls = 0;\n"
             . "    public \$procRef = [];\n"
             // The pass's own transfer log path (FOGService::\$transferLogPath).

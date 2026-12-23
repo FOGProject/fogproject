@@ -2213,7 +2213,18 @@ abstract class FOGService extends FOGBase
                     // gives the source back (#2961). One conditional
                     // UPDATE; a moved generation or a pending capture
                     // keeps the branch as the source.
+                    // A storage node writes nothing (ADR 0062): the main
+                    // server decides (ImageSource::handBackVerified()).
                     if ($branchHubGroupID > 0
+                        && static::onStorageNodeInstall()
+                    ) {
+                        self::outall(
+                            ' | ' . sprintf(
+                                _('%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters'),
+                                $shownName
+                            )
+                        );
+                    } elseif ($branchHubGroupID > 0
                         && ImageSource::handBack(
                             $imageIDForPush,
                             (int)$myStorageGroupID,
