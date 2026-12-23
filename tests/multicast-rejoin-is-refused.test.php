@@ -387,6 +387,11 @@ class Task
  */
 class MulticastSession
 {
+    public function archiveGeneration(): ?int
+    {
+        return null;
+    }
+
     /** @var array Field values. */
     public $data = [];
     /** @var bool Whether save() ran. */

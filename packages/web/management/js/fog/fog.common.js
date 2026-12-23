@@ -1789,6 +1789,30 @@ $.clearSpeedSplitAnswer = function(form) {
   $('input[name="speedSplit"],input[name="slowHosts[]"]', form).remove();
 };
 /**
+ * Fills the image generation select of a multicast form from the image the
+ * form has selected, and again on every image change. The options come from
+ * ImageManagement::multicastGenerationSelect(). A form with no generation
+ * select or no image select, such as a unicast group deploy, is left alone.
+ */
+$.bindMulticastGeneration = function(form) {
+    var generation = form.find('[data-multicast-generations]'),
+        image = form.find('[name="image"]');
+    if (!generation.length || !image.length) {
+        return;
+    }
+    var catalog = generation.data('multicast-generations'),
+        current = generation.find('option[value="current"]').text();
+    image.on('change', function() {
+        generation.empty().append(new Option(current, 'current', true, true));
+        $.each(catalog[image.val()] || {}, function(value, choice) {
+            var option = new Option(choice.label, value);
+            option.disabled = choice.disabled;
+            generation.append(option);
+        });
+        generation.trigger('change');
+    }).trigger('change');
+};
+/**
  * Opens the group task form for a Deploy or Multi-Cast quick-task button
  * (data-open-form). The edit page's info card and the Groups Overview pane
  * both bind their buttons to this, so the URL is built in one place.
@@ -1848,6 +1872,7 @@ $.openGroupTaskForm = function(taskName, url) {
           dom = $('#cronDom', $(groupDeployForm)),
           month = $('#cronMonth', $(groupDeployForm)),
           dow = $('#cronDow', $(groupDeployForm));
+        $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
 
         $('#checkdebug').on('change', function(e) {

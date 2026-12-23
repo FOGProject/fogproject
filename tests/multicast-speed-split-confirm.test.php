@@ -183,7 +183,7 @@ $t->check('apply reads slowHosts through requestParam and casts each id to int',
 $deploy = (string)substr($group, (int)strpos($group, 'function deployPost'));
 $deploy = (string)substr($deploy, 0, (int)strpos($deploy, 'function getLoginHist'));
 $t->check('deployPost reads the answer', false !== strpos($deploy, '[$speedSplit, $slowHostIDs] = self::speedSplitAnswer();'));
-$t->check('deployPost passes it to createImagePackage, before the firmware first flag', 1 === preg_match('/\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst\s+\);/', $deploy));
+$t->check('deployPost passes it to createImagePackage, before the firmware first flag', 1 === preg_match('/\'splitByStorageGroup\'\s+\),\s+(?:\/\/[^\n]*\n\s+)*\$speedSplit,\s+\$slowHostIDs,\s+\$firmwareFirst,\s+\$archiveGeneration\s+\);/', $deploy));
 $t->check('deployPost answers 409 for the speed split', 1 === preg_match('/catch \(MulticastSpeedSplitSuggested \$e\) \{[^}]*\$code = HTTPResponseCodes::HTTP_CONFLICT;[^}]*\$msg = self::multicastSpeedSplitBody\(\$e\);/s', $deploy));
 $t->check('that catch comes before the generic one', (int)strpos($deploy, 'catch (MulticastSpeedSplitSuggested') < (int)strpos($deploy, 'catch (\Exception $e)'));
 

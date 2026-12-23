@@ -1128,8 +1128,18 @@ final class V2OpenAPI extends FOGBase
                 . 'The setting does the same for a Deploy - No Snapins task and for a Multicast task, '
                 . 'where the host updates before it joins its session.',
             'passreset' => 'Password reset only: the local account name.',
-            'sessionjoin' => 'Multicast only: join the unfinished session that `taskName` names, instead of starting one. The session must have the image of the host.',
-            'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
+            'sessionjoin' => 'group' === $class
+                ? 'Multicast only. A group never joins a session: it always starts one. The task is refused when '
+                . '`taskName` names an unfinished archived session of an image the group deploys.'
+                : 'Multicast only: join the unfinished session that `taskName` names. An archived session must send the '
+                . 'image of the host, and so must a Current one. When no session matches, a new one starts. '
+                . 'The task is refused when no Current session matches and the name is on an archived session '
+                . 'of another image.',
+            'generation' => ('group' === $class ? 'Multicast only. ' : 'Deploy only, unicast or multicast. ')
+                . 'Select an archived generation of the image the task deploys. '
+                . ('group' === $class ? '`imageId` must name that image. ' : '')
+                . 'A multicast needs a capture manifest '
+                . 'for it, and always starts a new session. Omit for Current.',
             'imageID' => 'The image every host receives.',
             'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',

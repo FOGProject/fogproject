@@ -936,6 +936,8 @@ $t->check('ne on a boolean', 200 === $call('GET', '/hosts?filter[pending][ne]=tr
 
 // A value set refuses what is not in it, on each write.
 $doc = $call('GET', '/openapi')['json'];
+$t->check('the group task request says that a generation needs the image',
+    1 === substr_count((string)json_encode($doc), '`imageId` must name that image.'));
 $schemas = $doc['components']['schemas'];
 $component = static function (array $holder) {
     return (string)substr((string)($holder['$ref'] ?? $holder['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
@@ -1006,7 +1008,9 @@ $pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID) VALUES (
 $pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState) VALUES (1, 0, 980, 'archived')");
 $archiveRequest = ['taskTypeId' => 1, 'generation' => 0, 'wol' => false];
 $refused('a view-only token cannot create archived tasks', $call('POST', "$host/tasks", $archiveRequest, $narrow), 403, 'auth.forbidden');
-$refused('an archived generation cannot be used for a group task', $call('POST', '/groups/1/tasks', $archiveRequest), 422, 'validation.unknown_field');
+$r = $call('POST', '/groups/1/tasks', $archiveRequest);
+$t->check('an archived generation cannot be used for a group unicast task, got ' . $r['status'] . ' ' . $r['body'],
+    400 === $r['status'] && false !== strpos($r['body'], 'group multicast deploy'));
 $refused('the task binding cannot select a generation', $call('POST', "$host/tasks", ['taskTypeId' => 1, 'archiveGeneration' => 0]), 422, 'validation.unknown_field');
 foreach ([-1, 2147483648, 77] as $invalidGeneration) {
     $r = $call('POST', "$host/tasks", ['generation' => $invalidGeneration] + $archiveRequest);
@@ -1046,4 +1050,189 @@ if ($taskID > 0) {
     $t->check('native cancellation closes the source owner', 5 === (int)$one("SELECT taskStateID FROM tasks WHERE taskID = $taskID")
         || 0 === (int)$one("SELECT COUNT(*) FROM tasks WHERE taskID = $taskID"));
 }
+
+// The same field starts an archived multicast, for a host and for a group,
+// on every version of the API. Image 1 is WIM now; its generation 0 is not.
+$pdo->exec("INSERT IGNORE INTO taskTypes (ttID, ttName, ttIcon, ttKernelArgs, ttType, ttIsAccess) VALUES (8, 'Multi-Cast', 'x', 'type=down mc=yes', 'fog', 'both')");
+$pdo->exec("UPDATE images SET imageEngine = 'wim' WHERE imageID = 1");
+$pdo->exec("UPDATE imageArchive SET iaCaptureSettings = '{\"engine\":\"partclone\",\"imageTypeID\":1,\"imagePartitionTypeID\":1,\"format\":5}' WHERE iaImageID = 1 AND iaGeneration = 0");
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState, iaCaptureSettings)
+    VALUES (1, 41, 980, 'archived', '{\"engine\":\"partclone\",\"imageTypeID\":1}')");
+$pdo->exec("REPLACE INTO imageManifestFiles (imfImageID, imfGeneration, imfPath, imfSize, imfSha256, imfCreatedAt)
+    VALUES (1, 0, 'd1.partitions', 1, REPEAT('a', 64), NOW())");
+$pdo->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (981, 'mc-api-a', 1), (982, 'mc-api-b', 1)");
+$pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (981, '00:11:22:33:55:01', '1'), (982, '00:11:22:33:55:02', '1')");
+$pdo->exec("INSERT INTO `groups` (groupID, groupName) VALUES (983, 'mc-api')");
+$pdo->exec('INSERT INTO groupMembers (gmHostID, gmGroupID) VALUES (981, 983), (982, 983)');
+$pdo->exec('INSERT INTO siteHostMembers (shmSiteID, shmHostID) VALUES (901, 981), (901, 982)');
+$pdo->exec('INSERT INTO siteGroupMembers (sgmSiteID, sgmGroupID) VALUES (901, 983)');
+$mcRows = static function () use ($pdo): array {
+    return array_map('intval', $pdo->query("SELECT (SELECT COUNT(*) FROM tasks WHERE taskHostID IN (981, 982)),
+        (SELECT COUNT(*) FROM multicastSessions WHERE msArchiveGeneration IS NOT NULL),
+        (SELECT COUNT(*) FROM imageDeploySources WHERE idsOwnerType = 'session')")->fetch(\PDO::FETCH_NUM));
+};
+$mcClear = static function () use ($pdo): void {
+    $pdo->exec("DELETE FROM imageDeploySources WHERE idsOwnerType = 'session'");
+    $pdo->exec('DELETE FROM multicastSessionsAssoc WHERE tID IN (SELECT taskID FROM tasks WHERE taskHostID IN (981, 982))');
+    $pdo->exec('DELETE FROM tasks WHERE taskHostID IN (981, 982)');
+    $pdo->exec('DELETE FROM multicastSessions WHERE msArchiveGeneration IS NOT NULL');
+};
+$mcClear();
+$mcV1 = static function (string $prefix) use ($db): callable {
+    return static function (string $target, array $body, array $env = []) use ($db, $prefix): array {
+        $r = wsafeRequest(__FILE__, $db, 'POST', $prefix . '/' . $target . '/task', json_encode($body),
+            $env + ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false);
+        return $r + ['json' => json_decode($r['body'], true)];
+    };
+};
+$mcRoutes = [
+    'v2' => [201, 'taskTypeId', 'imageId', static function (string $target, array $body, array $env = []) use ($call): array {
+        return $call('POST', '/' . str_replace(['host/', 'group/'], ['hosts/', 'groups/'], $target) . '/tasks', $body, $env);
+    }],
+    'v1' => [201, 'taskTypeID', 'imageID', $mcV1('/fog/api/v1')],
+    'unversioned' => [200, 'taskTypeID', 'imageID', $mcV1('/fog')],
+];
+$tasker8 = ['SNAP_PERMS' => 'host.view,host.task,group.view,group.task,image.view,image.task,task.view,task.create,tasktype.8'];
+foreach ($mcRoutes as $label => list($created, $typeKey, $imageKey, $start)) {
+    foreach (['host/981' => 1, 'group/983' => 2] as $target => $count) {
+        $request = [$typeKey => 8, 'generation' => 0, 'wol' => false] + (2 === $count ? [$imageKey => 1] : []);
+        $r = $start($target, $request);
+        $t->check("$label $target: an archived multicast starts, got " . $r['status'] . ' ' . $r['body'] . json_encode($mcRows()),
+            $created === $r['status'] && [$count, 1, 1] === $mcRows()
+            && $count === (int)$one("SELECT COUNT(*) FROM tasks JOIN multicastSessions ON msID = taskMulticastSessionID
+                JOIN imageDeploySources ON idsOwnerType = 'session' AND idsOwnerID = msID JOIN imageArchive ON iaID = idsArchiveID
+                WHERE taskHostID IN (981, 982) AND taskTypeID = 8 AND taskImageID = 1 AND taskArchiveGeneration IS NULL
+                AND msArchiveGeneration = 0 AND msNodeID = 980 AND iaGeneration = 0 AND idsState = 'preparing'"));
+        $t->check("$label $target: the answer names each task, got " . $r['body'],
+            'unversioned' === $label || $count === count((array)($r['json']['tasks'] ?? [])));
+        $mcClear();
+        foreach ([-1 => 'negative', 2147483648 => 'too large', 77 => 'not archived', 41 => 'without a manifest'] as $generation => $what) {
+            $r = $start($target, ['generation' => $generation] + $request);
+            $t->check("$label $target: a generation that is $what is 400 and writes nothing, got " . $r['status'] . ' ' . $r['body'],
+                400 === $r['status'] && [0, 0, 0] === $mcRows());
+            $mcClear();
+        }
+        $r = $start($target, ['generation' => '0'] + $request);
+        $t->check("$label $target: a string generation is refused, got " . $r['status'],
+            ('v2' === $label ? 422 : 400) === $r['status'] && [0, 0, 0] === $mcRows());
+        $r = $start($target, $request, ['SNAP_PERMS' => str_replace('tasktype.8', 'tasktype.1', $tasker8['SNAP_PERMS'])]);
+        $t->check("$label $target: without tasktype.8 it is 403, got " . $r['status'], 403 === $r['status'] && [0, 0, 0] === $mcRows());
+        $r = $start($target, $request, $tasker8);
+        $t->check("$label $target: a site user with tasktype.8 starts it, got " . $r['status'] . ' ' . $r['body'],
+            $created === $r['status'] && [$count, 1, 1] === $mcRows());
+        $mcClear();
+        foreach (['image:1', str_replace('/', ':', $target)] as $hidden) {
+            $r = $start($target, $request, $tasker8 + ['SNAP_HIDE' => $hidden]);
+            $t->check("$label $target: a caller who may not see $hidden is refused, got " . $r['status'] . ' ' . $r['body'],
+                // The v2 body check answers 422 for an image it does not show.
+                in_array($r['status'], 'image:1' === $hidden && isset($request[$imageKey]) && 'v2' === $label ? [422] : [403, 404], true)
+                && [0, 0, 0] === $mcRows());
+        }
+        $r = $start($target, [$typeKey => 8, 'wol' => false]);
+        $t->check("$label $target: Current is still judged by its own engine, got " . $r['status'] . ' ' . $r['body'],
+            400 <= $r['status'] && [0, 0, 0] === $mcRows());
+    }
+    // A group deploys one image, and the generation is that image's.
+    $r = $start('group/983', [$typeKey => 8, 'generation' => 0, 'wol' => false, $imageKey => 950]);
+    $t->check("$label: the generation is looked up on the image the body names, got " . $r['status'] . ' ' . $r['body'],
+        400 === $r['status'] && [0, 0, 0] === $mcRows());
+    // The body must name it. The busy member has the image of generation 0,
+    // and the member that gets the task has another one: a guess from the
+    // members would write the wrong image to its disk.
+    $pdo->exec('UPDATE hosts SET hostImage = 950 WHERE hostID = 982');
+    $pdo->exec("INSERT INTO tasks (taskID, taskName, taskHostID, taskTypeID, taskStateID) VALUES (984, 'busy', 981, 1, 1)");
+    $r = $start('group/983', [$typeKey => 8, 'generation' => 0, 'wol' => false]);
+    $t->check("$label: a group generation with no image is refused and makes no task, got " . $r['status'] . ' ' . $r['body'],
+        400 === $r['status'] && false !== strpos($r['body'], 'must name the image') && [1, 0, 0] === $mcRows());
+    $mcClear();
+    $pdo->exec('UPDATE hosts SET hostImage = 1 WHERE hostID = 982');
+}
+// Another site's archived session, joined by name. The Current image cannot
+// be multicast (WIM), or has no verified copy under Require Verified: neither
+// may skip the scope check.
+$pdo->exec("INSERT INTO hosts (hostID, hostName, hostImage) VALUES (985, 'mc-api-other', 1)");
+$pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (985, '00:11:22:33:55:05', '1')");
+$r = $call('POST', '/hosts/985/tasks', ['taskTypeId' => 8, 'taskName' => 'other site', 'generation' => 0, 'wol' => false]);
+$otherSession = (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 985');
+$t->check('another site starts an archived session, got ' . $r['status'] . ' ' . $r['body'], 201 === $r['status'] && $otherSession > 0);
+foreach (['Current is WIM' => ['wim', 'off'], 'Require Verified is on' => ['partclone', 'require']] as $what => list($engine, $policy)) {
+    $pdo->exec("UPDATE images SET imageEngine = '$engine' WHERE imageID = 1");
+    $pdo->exec("DELETE FROM globalSettings WHERE settingKey = 'IMAGEVERIFYDEPLOYPOLICY'");
+    $pdo->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('IMAGEVERIFYDEPLOYPOLICY', '$policy')");
+    // The server adds the host and the time to the name it was given.
+    $joinOther = ['taskTypeId' => 8, 'sessionJoin' => true, 'wol' => false,
+        'taskName' => (string)$one("SELECT msName FROM multicastSessions WHERE msID = $otherSession")];
+    $r = $call('POST', '/hosts/981/tasks', $joinOther, $tasker8);
+    $t->check("$what: a site user may not join another site's archived session by name, got " . $r['status'] . ' ' . $r['body'],
+        404 === $r['status'] && 0 === (int)$one('SELECT COUNT(*) FROM tasks WHERE taskHostID = 981'));
+    $r = $call('POST', '/hosts/981/tasks', $joinOther);
+    $t->check("$what: an administrator joins it by name, got " . $r['status'] . ' ' . $r['body'],
+        201 === $r['status'] && $otherSession === (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
+    $pdo->exec('DELETE FROM multicastSessionsAssoc WHERE tID IN (SELECT taskID FROM tasks WHERE taskHostID = 981)');
+    $pdo->exec('DELETE FROM tasks WHERE taskHostID = 981');
+}
+$pdo->exec("DELETE FROM globalSettings WHERE settingKey = 'IMAGEVERIFYDEPLOYPOLICY'");
+// The same session in another storage group than the hosts': still found by
+// name, so still refused to the site user. A group cannot join it at all.
+$pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (986, 'archive API holder')");
+$pdo->exec("UPDATE multicastSessions SET msNFSGroupID = 986 WHERE msID = $otherSession");
+$r = $call('POST', '/hosts/981/tasks', $joinOther, $tasker8);
+$t->check("a site user may not join another site's archived session in another group, got " . $r['status'] . ' ' . $r['body'],
+    404 === $r['status'] && [0, 1, 1] === $mcRows());
+foreach ([404 => $tasker8, 422 => []] as $status => $env) {
+    $r = $call('POST', '/groups/983/tasks', $joinOther, $env);
+    $t->check("a group that names an archived session to join is refused with $status, got " . $r['status'] . ' ' . $r['body'],
+        in_array($r['status'], 404 === $status ? [404] : [400, 422], true) && [0, 1, 1] === $mcRows());
+}
+$r = $call('POST', '/hosts/981/tasks', $joinOther);
+$t->check('an administrator joins it from the other group, got ' . $r['status'] . ' ' . $r['body'],
+    201 === $r['status'] && $otherSession === (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
+$mcDrop = static function () use ($pdo): void {
+    $pdo->exec('DELETE FROM multicastSessionsAssoc WHERE tID IN (SELECT taskID FROM tasks WHERE taskHostID IN (981, 982))');
+    $pdo->exec('DELETE FROM tasks WHERE taskHostID IN (981, 982)');
+};
+$mcDrop();
+// The session's image is not one this group deploys, so its name blocks nothing.
+$pdo->exec("INSERT INTO images (imageID, imageName, imagePath, imageOSID, imageTypeID, imagePartitionTypeID, imageEnabled)
+    VALUES (951, 'mc-other', 'mc-other', 1, 1, 1, '1')");
+$pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary) VALUES (951, 980, 1)');
+$pdo->exec('UPDATE hosts SET hostImage = 951 WHERE hostID IN (981, 982)');
+foreach (['imageId names it' => ['imageId' => 951], 'the hosts have it' => []] as $what => $image) {
+    $r = $call('POST', '/groups/983/tasks', $image + $joinOther);
+    $t->check("a group starts Current of another image beside that name ($what), got " . $r['status'] . ' ' . $r['body'],
+        201 === $r['status'] && 2 === $mcRows()[0]
+        && $otherSession !== (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
+    $mcDrop();
+}
+$r = $call('POST', '/groups/983/tasks', ['imageId' => 1] + $joinOther);
+$t->check('a group that names the image of the session is refused, whatever its hosts have, got ' . $r['status'] . ' ' . $r['body'],
+    400 === $r['status'] && false !== strpos($r['body'], 'cannot join an archived multicast session') && 0 === $mcRows()[0]);
+$pdo->exec('UPDATE hosts SET hostImage = 1 WHERE hostID IN (981, 982)');
+// The site's own Current session of that name is the one its user joins.
+$pdo->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 1");
+$pdo->exec("INSERT INTO multicastSessions (msName, msState, msImage, msNFSGroupID, msBasePort, msStartDateTime)
+    SELECT msName, 1, 1, (SELECT ngmGroupID FROM nfsGroupMembers WHERE ngmID = 980), 63200, NOW() FROM multicastSessions WHERE msID = $otherSession");
+$ownSession = (int)$pdo->lastInsertId();
+$pdo->exec("INSERT INTO tasks (taskName, taskHostID, taskTypeID, taskStateID, taskImageID, taskMulticastSessionID) VALUES ('own', 982, 8, 1, 1, $ownSession)");
+$r = $call('POST', '/hosts/981/tasks', $joinOther, $tasker8);
+$t->check("a site user joins the Current session of their own site beside another site's archived one, got " . $r['status'] . ' ' . $r['body'],
+    201 === $r['status'] && $ownSession === (int)$one('SELECT MAX(taskMulticastSessionID) FROM tasks WHERE taskHostID = 981'));
+$mcDrop();
+$pdo->exec("DELETE FROM multicastSessions WHERE msID = $ownSession");
+$texts = $call('GET', '/openapi')['json'];
+$joinText = [];
+array_walk_recursive($texts, static function ($text) use (&$joinText): void {
+    if (is_string($text) && 1 === preg_match('/^Multicast only(\. A group never joins a|: join the unfinished) session/', $text)) {
+        $joinText[] = substr($text, 0, 24);
+    }
+});
+sort($joinText);
+$t->check('the document tells a host and a group apart for sessionJoin, got ' . json_encode($joinText),
+    ['Multicast only. A group ', 'Multicast only: join the'] === array_values(array_unique($joinText)));
+$pdo->exec('DELETE FROM multicastSessionsAssoc WHERE msID = ' . $otherSession);
+$pdo->exec('DELETE FROM tasks WHERE taskHostID = 985');
+$mcClear();
+$r = $call('POST', '/hosts/981/tasks', ['taskTypeId' => 8, 'taskName' => 'x', 'sessionJoin' => true, 'generation' => 0, 'wol' => false]);
+$t->check('a join by name takes no generation, got ' . $r['status'] . ' ' . $r['body'], 400 === $r['status'] && [0, 0, 0] === $mcRows());
+$pdo->exec("UPDATE images SET imageEngine = 'partclone' WHERE imageID = 1");
 $t->finish();
