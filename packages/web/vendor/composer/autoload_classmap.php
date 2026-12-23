@@ -605,6 +605,7 @@ return array(
     'FOG\\Util\\DeployPolicy' => $baseDir . '/src/Util/DeployPolicy.php',
     'FOG\\Util\\FOGCron' => $baseDir . '/src/Util/FOGCron.php',
     'FOG\\Util\\FOGLogPaths' => $baseDir . '/src/Util/FOGLogPaths.php',
+    'FOG\\Util\\FirmwareAfterDeploy' => $baseDir . '/src/Util/FirmwareAfterDeploy.php',
     'FOG\\Util\\FirmwareApproval' => $baseDir . '/src/Util/FirmwareApproval.php',
     'FOG\\Util\\FirmwareHold' => $baseDir . '/src/Util/FirmwareHold.php',
     'FOG\\Util\\FosScriptImport' => $baseDir . '/src/Util/FosScriptImport.php',

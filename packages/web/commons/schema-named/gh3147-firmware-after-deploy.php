@@ -23,7 +23,9 @@ return [
             . "and Deploy - No Snapins are included. Deploy - Debug, WIM "
             . "images and unregistered computers are not. off updates firmware "
             . "only when the person who starts the deploy asks for it. "
-            . "(Default off)' WHERE `settingKey`='FOG_FIRMWARE_WITH_DEPLOY'",
+            . "(Default off)' WHERE `settingKey`='FOG_FIRMWARE_WITH_DEPLOY' "
+            // A later step can change the text. A second run leaves that.
+            . "AND `settingDesc` NOT LIKE '%after gives%'",
         ];
     },
 ];

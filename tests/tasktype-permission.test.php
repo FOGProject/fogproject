@@ -135,6 +135,10 @@ $known = [
     // Runs a task a user scheduled. The check ran when it was scheduled,
     // and the daemon has no user to check.
     'src/Service/TaskScheduler.php',
+    // Queues the Firmware Update that FOG_FIRMWARE_WITH_DEPLOY puts after a
+    // deploy (#3147). The administrator who saved the setting asked for it,
+    // and the FOS request that ends a deploy has no user to check.
+    'src/Util/FirmwareAfterDeploy.php',
 ];
 $it = new \RecursiveIteratorIterator(
     new \RecursiveDirectoryIterator($webroot . '/src', \FilesystemIterator::SKIP_DOTS)
