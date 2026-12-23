@@ -41,6 +41,9 @@ $pdo->exec(
     . " ('host', 7, 'deleted', '{\"root\":{\"row\":{\"hostID\":7,\"hostExportOrigin\":\"local\"}}}', NOW())"
 );
 $pdo->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_UUID', 'archive-namespace')");
+$oldToken = 'sha256:' . hash('sha256', 'copied-token');
+$pdo->exec("DELETE FROM globalSettings WHERE settingKey = 'FOG_API_TOKEN'");
+$pdo->prepare("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_API_TOKEN', ?)")->execute([$oldToken]);
 $pdo->exec(
     "INSERT INTO oauthClients (ocClientID, ocSecretHash, ocUserID, ocName, ocScopes) VALUES"
     . " ('synthetic-client', 'test-hash', 1, 'fixture', '[]')"
@@ -90,12 +93,14 @@ $t->check('all live origins and inherited recycle entries become unknown',
 $t->check('REST Bearer credentials, OAuth minting and legacy tokens are revoked',
     0 === (int)$pdo->query('SELECT COUNT(*) FROM apiTokens')->fetchColumn()
     && 0 === (int)$pdo->query('SELECT COUNT(*) FROM oauthClients')->fetchColumn()
-    && 0 === (int)$pdo->query("SELECT COUNT(*) FROM users WHERE uAPIToken <> ''")->fetchColumn()
-    && '' === $pdo->query("SELECT settingValue FROM globalSettings WHERE settingKey = 'FOG_API_TOKEN'")->fetchColumn());
+    && 0 === (int)$pdo->query("SELECT COUNT(*) FROM users WHERE uAPIToken <> ''")->fetchColumn());
+$newToken = (string)$pdo->query("SELECT settingValue FROM globalSettings WHERE settingKey = 'FOG_API_TOKEN'")->fetchColumn();
+$t->check('the server API token matches neither the copied token nor a request without one',
+    $oldToken !== $newToken && 1 === preg_match('/^sha256:[0-9a-f]{64}$/D', $newToken));
 $t->check('the copied pairing has no confirmed pin, credential, or automatic pull',
     1 === (int)$pdo->query("SELECT COUNT(*) FROM remoteServers WHERE rsEnabled = 0 AND rsPin = ''"
         . " AND rsPendingPin = '' AND rsTokenCipher IS NULL AND rsPeerApprovalPull = 0 AND rsPeerApprovalTokenID IS NULL")->fetchColumn()
-    && 1 === (int)$pdo->query('SELECT COUNT(*) FROM remoteImages WHERE riAuto = 0 AND riPullRequested = 0')->fetchColumn());
+    && 1 === (int)$pdo->query('SELECT COUNT(*) FROM remoteImages WHERE riAuto = 0 AND riPullRequested = 0 AND riWasEnabled = 1')->fetchColumn());
 $after = $checksums();
 $t->check('repeating the command with the former server ID leaves the clone alone', $refused($pdo, $oldId) && $after === $checksums());
 if (preg_match('/(?:^mysql:|;)unix_socket=([^;]+)/', (string)getenv('FOG_TEST_DSN'), $match)) {

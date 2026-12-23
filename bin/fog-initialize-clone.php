@@ -67,11 +67,18 @@ function fogInitializeClone(PDO $pdo, string $expected): array
             . ' rsPeerApprovalPull = 0, rsPeerApprovalTokenID = NULL, rsLastContact = NULL, rsUnreachableSince = NULL,'
             . " rsLastError = ''"
         );
-        $pdo->exec('UPDATE remoteImages SET riAuto = 0, riPullRequested = 0, riWasEnabled = 0');
+        // riWasEnabled stays: the first pull of a new pairing enables the image
+        // by it, so a 0 would leave a good image disabled.
+        $pdo->exec('UPDATE remoteImages SET riAuto = 0, riPullRequested = 0');
         $tokens = $pdo->exec('DELETE FROM apiTokens');
         $clients = $pdo->exec('DELETE FROM oauthClients');
         $pdo->exec("UPDATE users SET uAPIToken = '' WHERE uAPIToken <> ''");
-        $pdo->exec("UPDATE globalSettings SET settingValue = '' WHERE settingKey = 'FOG_API_TOKEN'");
+        // Not '': an empty server token accepts a request with no token header,
+        // so a user name and password alone would open the API. The hash of a
+        // random value that nobody keeps refuses every token until an
+        // administrator makes a new one.
+        $pdo->prepare("UPDATE globalSettings SET settingValue = ? WHERE settingKey = 'FOG_API_TOKEN'")
+            ->execute(['sha256:' . hash('sha256', random_bytes(32))]);
         $pdo->commit();
         return compact('id', 'hosts', 'groups', 'tokens', 'clients', 'pairs');
     } catch (Throwable $e) {
