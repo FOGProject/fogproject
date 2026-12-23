@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Exception\ArchivePreparing;
 use FOG\Exception\DeployRefused;
 use FOG\Items\APIToken;
 use FOG\Items\Host;
@@ -203,13 +204,12 @@ class ContentEndpoint extends FOGBase
                     true
                 );
             } catch (DeployRefused $error) {
-                // A failure is attached to the refusal. A copy that is still
-                // being made has none, and FOS asks again until it is ready.
-                if (null !== $error->getPrevious()) {
+                // A copy that is still being made is not a fault.
+                if (!$error instanceof ArchivePreparing) {
                     self::logFault(sprintf(
                         'FOG content: task %d: %s',
                         (int)$task['taskID'],
-                        $error->getPrevious()->getMessage()
+                        ($error->getPrevious() ?? $error)->getMessage()
                     ));
                 }
                 return self::_text(503, 'unavailable');

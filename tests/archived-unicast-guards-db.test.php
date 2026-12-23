@@ -141,6 +141,9 @@ $ask = static function (array $query, array $readIo = []) use ($io, $token, &$li
     return ContentEndpoint::handle($token, $query + ['imageid' => '10'], $readIo + $io);
 };
 
+// logFault() never creates its directory; the installer does.
+@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
+$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
 $r = $ask(['op' => 'manifest']);
 $checks->check('content: a Preparing source answers 503 for the manifest', 503 === $r['status']);
 $r = $ask(['op' => 'file', 'path' => 'a.img']);
@@ -149,6 +152,8 @@ $checks->check('content: a Preparing source answers 503 for a file and sends not
 $ready('done');
 $r = $ask(['op' => 'file', 'path' => 'a.img']);
 $checks->check('content: a terminal source answers 503 and sends nothing', 503 === $r['status'] && [] === $lines);
+$checks->check('content: the terminal source is logged, and the wait for a copy is not',
+    1 === substr_count((string)@file_get_contents($faultLog), 'FOG content: task 20: '));
 $ready('ready');
 $r = $ask(['op' => 'manifest']);
 $json = json_decode($r['body'], true);
@@ -224,9 +229,6 @@ $db->prepare(
     . ' VALUES (31, 1, ?, ?, 1, ?)'
 )->execute([$store, $store, 'ffff-0000']);
 $db->exec('INSERT INTO imageOnNode (ionImageID, ionNodeID, ionPathID) VALUES (10, 1, 31)');
-// logFault() never creates its directory; the installer does.
-@mkdir(FOG_LOG_DIR . '/faults', 0700, true);
-$faultLog = FOG_LOG_DIR . '/faults/faults-service.log';
 foreach (['Current' => $currentTask, 'archived' => []] as $copy => $readIo) {
     foreach ([['op' => 'manifest'], ['op' => 'file', 'path' => 'a.img']] as $query) {
         $r = $ask($query, $readIo);
