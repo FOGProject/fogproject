@@ -5818,6 +5818,10 @@ msgstr "Équivalent à stocker une valeur vide."
 msgid "Error"
 msgstr "Erreur"
 
+#, fuzzy, php-format
+msgid "Error %d"
+msgstr "Erreurs"
+
 msgid "Error Code"
 msgstr "Code d'erreur"
 
