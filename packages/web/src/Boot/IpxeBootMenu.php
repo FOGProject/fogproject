@@ -33,6 +33,7 @@ use FOG\Items\PXEMenuOptions;
 use FOG\Items\PxeMenuPassword;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Items\User;
 use FOG\Items\WinpeMedia;
@@ -785,19 +786,7 @@ class IpxeBootMenu extends BootMenuBase
         // Before anything else uses it: the machine has just told us
         // what it is, and this is the only moment FOG ever hears it.
         // Identity first -- the two records below write onto the host.
-        $fwtype = IpxeForm::param('fwtype', '');
-        $maintenanceRequest = self::requestParam('fwTask')
-            && is_string($fwtype)
-            && strpos($fwtype, 'maintenance-') === 0;
-        // These credential targets take priority in verifyCreds(). A host
-        // cannot turn off their usual identity handling by adding fwTask.
-        foreach (['advLog', 'keyreg', 'key', 'qihost', 'sessionJoin'] as $earlier) {
-            if (self::hasRequestParam($earlier)) {
-                $maintenanceRequest = false;
-                break;
-            }
-        }
-        if (!$maintenanceRequest && !self::$Host->isMaintenanceOnly()) {
+        if (null === self::_maintenanceMode() && !self::$Host->isMaintenanceOnly()) {
             self::_applySmbiosIdentity();
             self::_recordHostArch();
             self::_recordSecureBootState();
@@ -3811,6 +3800,26 @@ class IpxeBootMenu extends BootMenuBase
     }
 
     /**
+     * The mode of a request for a temporary firmware task, or null for any
+     * other request. The constructor and verifyCreds() both ask here.
+     *
+     * @return string|null
+     */
+    private static function _maintenanceMode(): ?string
+    {
+        if (!self::requestParam('fwTask')) {
+            return null;
+        }
+        // These credential targets take priority in verifyCreds(). A host
+        // cannot turn off their usual identity handling by adding fwTask.
+        foreach (['advLog', 'keyreg', 'key', 'qihost', 'sessionJoin'] as $earlier) {
+            if (self::hasRequestParam($earlier)) {
+                return null;
+            }
+        }
+        return MaintenanceInventory::requestedMode(IpxeForm::param('fwtype', ''));
+    }
+    /**
      * Authenticate with the existing menu rules and boot one read-only task.
      * A pending or registered host cannot take the temporary path.
      *
@@ -3823,31 +3832,52 @@ class IpxeBootMenu extends BootMenuBase
             $this->_menuRefused();
             return;
         }
+        // The same order as the firmware tasks of a registered host.
         $item = MaintenanceInventory::MENUS[$mode];
-        if ($this->_refuseUnregistered($item)
+        if ($this->_refuseNotVisible($item)
+            || $this->_refuseUnregistered($item)
             || $this->_refuseMenuPassword($item)
             || !$this->_mayStart($technician, TaskType::FIRMWARE_INVENTORY)
         ) {
             return;
         }
+        $visitor = self::$Host;
+        $args = [];
         try {
-            [self::$Host, $task, $proof, $duplicate] = MaintenanceInventory::start(
+            // The kernel line is built before the commit: a failure there
+            // leaves no temporary host and no task.
+            $prepare = static function (Host $host, Task $task, string $proof) use (&$args, $mode): void {
+                self::$Host = $host;
+                // No node: the task reads no image, so FOS uses the FOG server.
+                $args = array_values(array_filter(
+                    self::taskKernelArgs($task, $task->getTaskType(), $task->getImage(), new StorageNode(), null, ''),
+                    static function ($arg): bool {
+                        return 'taskinfo=1' !== $arg;
+                    }
+                ));
+                $args[] = 'mode=firmware';
+                $args[] = 'fwmaintenance=' . $mode;
+                $args[] = BootToken::FIELD . '=' . $proof;
+            };
+            $started = MaintenanceInventory::start(
                 $technician,
                 self::$requestMacs,
                 $mode,
-                self::_requestedIdentity()
+                self::_requestedIdentity(),
+                $prepare
             );
             $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
-            $args = self::taskKernelArgs($task, $task->getTaskType(), $task->getImage(), null, null, '');
-            $args = array_values(array_filter($args, static function ($arg): bool {
-                return 'taskinfo=1' !== $arg;
-            }));
-            $args[] = 'mode=firmware';
-            $args[] = 'fwmaintenance=' . $mode;
-            $args[] = BootToken::FIELD . '=' . $proof;
-            $messages = $duplicate ? ['echo Warning: another host reports a matching SMBIOS identity.'] : [];
+            $messages = $started[3] ? ['echo Warning: another host reports a matching SMBIOS identity.'] : [];
             $this->_printTasking($args, $messages);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            self::$Host = $visitor;
+            // The class and the place only: a message can hold SQL values.
+            self::logFault(sprintf(
+                'FOG: temporary firmware task failed: %s at %s:%d',
+                self::shortName($e),
+                basename($e->getFile()),
+                $e->getLine()
+            ));
             // The raw proof and SQL errors are never shown on the menu.
             $this->_say('fwmaintenancefailed', ['echo Could not start temporary firmware maintenance.']);
         }
@@ -3966,12 +3996,12 @@ class IpxeBootMenu extends BootMenuBase
                 // The type is read first: it names the item and the task
                 // type, so an unknown value is refused before any check that
                 // needs them and before any task exists.
-                $fwtype = IpxeForm::param('fwtype', '');
-                if (is_string($fwtype) && strpos($fwtype, 'maintenance-') === 0) {
-                    $this->_maintenanceFirmware($tmpUser, substr($fwtype, strlen('maintenance-')));
+                $maintenanceMode = self::_maintenanceMode();
+                if (null !== $maintenanceMode) {
+                    $this->_maintenanceFirmware($tmpUser, $maintenanceMode);
                     return;
                 }
-                $fw = self::_firmwareItem($fwtype);
+                $fw = self::_firmwareItem(IpxeForm::param('fwtype', ''));
                 if (null === $fw) {
                     $this->_say(
                         'fwunknown',

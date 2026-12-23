@@ -161,9 +161,7 @@ class TaskError extends FOGBase
             $Task = BootToken::resolve();
             if (null === $Task) {
                 self::getHostItem(false);
-                if (self::$Host->isMaintenanceOnly()) {
-                    throw new \Exception(_('The firmware maintenance boot proof is missing or invalid.'));
-                }
+                MaintenanceInventory::requireProof(self::$Host);
                 $Task = self::$Host->get('task');
             }
             if (!$Task->isValid()) {
