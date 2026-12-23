@@ -1553,8 +1553,8 @@ class TaskQueue extends TaskingElement
                     $restoreError = '';
                     try {
                         // Only while the row still holds the Complete of the
-                        // save above: a cancel that came during the move
-                        // stays (#3447).
+                        // save above: another state that was stored during
+                        // the move stays (#3447).
                         self::$DB->retryTransaction(
                             function () use ($previousPct, $previousPercent, $previousState) {
                                 $stored = self::$DB->query(

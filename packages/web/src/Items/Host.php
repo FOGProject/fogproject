@@ -1314,7 +1314,7 @@ class Host extends FOGController
             );
         (new SnapinJobManager())
             ->update(
-                ['id' => $SnapinJobs],
+                ['id' => $SnapinJobs, 'stateID' => $find['stateID']],
                 '',
                 ['stateID' => self::getCancelledState()]
             );
@@ -1431,7 +1431,7 @@ class Host extends FOGController
                 );
             (new SnapinJobManager())
                 ->update(
-                    ['id' => $SnapinJobs],
+                    ['id' => $SnapinJobs, 'stateID' => $liveStates],
                     '',
                     ['stateID' => self::getCancelledState()]
                 );

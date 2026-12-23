@@ -137,7 +137,7 @@ class SnapinJobManager extends FOGManagerController
             return false;
         }
         $saved = $this->update(
-            ['id' => $toCancel],
+            ['id' => $toCancel, 'stateID' => $activeStates],
             '',
             ['stateID' => $canceled]
         );
