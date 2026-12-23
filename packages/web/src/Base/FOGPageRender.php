@@ -1555,7 +1555,7 @@ trait FOGPageRender
         $accordionId,
         $basicHook = '',
         $advancedHook = '',
-        callable $powerAnchor = null
+        ?callable $powerAnchor = null
     ) {
         $items = Route::getList(
             'tasktype',

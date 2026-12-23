@@ -71,7 +71,7 @@ $full = ['bundle.view', 'bundle.edit', 'hardwaremodel.view', 'hardwaremodel.crea
  *
  * @return array [int status, array body, string markup]
  */
-$run = static function ($method, $id, array $post = [], array $perms = null, $sub = 'edit') {
+$run = static function ($method, $id, array $post = [], ?array $perms = null, $sub = 'edit') {
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = 'hmt-token';
     efdRequest('hardwaremodel', '', $post + ['_csrf' => 'hmt-token']);

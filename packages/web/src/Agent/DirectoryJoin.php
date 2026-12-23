@@ -183,7 +183,7 @@ class DirectoryJoin extends FOGBase
      */
     public static function blockFor(
         Host $Host,
-        HostDirectory $Observed = null,
+        ?HostDirectory $Observed = null,
         $windows = false
     ) {
         if (!(bool)$Host->get('useAD')) {
@@ -475,7 +475,7 @@ class DirectoryJoin extends FOGBase
      *
      * @return bool whether a stamp was cleared
      */
-    protected static function forget(HostDirectory $Observed = null)
+    protected static function forget(?HostDirectory $Observed = null)
     {
         // A stamp past its cooldown holds nothing, and the Directory
         // Membership report still shows when the last attempt was.
@@ -532,7 +532,7 @@ class DirectoryJoin extends FOGBase
      */
     public static function waitFor(
         Host $Host,
-        HostDirectory $Observed = null,
+        ?HostDirectory $Observed = null,
         $windows = false
     ) {
         $domain = trim((string)$Host->get('ADDomain'));
