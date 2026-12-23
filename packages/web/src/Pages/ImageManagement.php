@@ -3467,16 +3467,27 @@ class ImageManagement extends FOGPage
             . ')';
         $imageScope = Authorization::scopedObjectWhere('image', '`images`.`imageID`');
         if ($imageScope) {
-            $where .= " AND $imageScope";
+            $where .= " AND ($imageScope)";
         }
-        // A session with a host that the user may not see is left out, as
-        // sessionCancel() refuses it.
+        // The rule of sessionCancel(), for a user who may not see every host:
+        // the session has a host that the user may see, and none that the
+        // user may not see. Both links are read, as Route::_sessionHostIDs()
+        // does: a canceled task keeps only the first.
         $hostScope = Authorization::scopedObjectWhere('host', '`tasks`.`taskHostID`');
         if ($hostScope) {
-            $where .= ' AND NOT EXISTS (SELECT 1 FROM `multicastSessionsAssoc`'
+            $seen = [];
+            foreach ([
+                'SELECT 1 FROM `tasks`'
+                . ' WHERE `tasks`.`taskMulticastSessionID` = `multicastSessions`.`msID`',
+                'SELECT 1 FROM `multicastSessionsAssoc`'
                 . ' INNER JOIN `tasks` ON `tasks`.`taskID` = `multicastSessionsAssoc`.`tID`'
                 . ' WHERE `multicastSessionsAssoc`.`msID` = `multicastSessions`.`msID`'
-                . " AND NOT ($hostScope))";
+            ] as $link) {
+                $where .= " AND NOT EXISTS ($link AND `tasks`.`taskHostID` > 0"
+                    . " AND NOT ($hostScope))";
+                $seen[] = "EXISTS ($link AND ($hostScope))";
+            }
+            $where .= ' AND (' . implode(' OR ', $seen) . ')';
         }
 
         // The multicast sessions datatable renders the image link from
