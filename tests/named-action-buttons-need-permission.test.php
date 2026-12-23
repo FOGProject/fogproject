@@ -20,6 +20,10 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 
 FogTestHarness::boot('named-action-buttons-need-permission');
 $db = FogTestHarness::fakeDb();
+// The kernel page picks its default FOS channel from the version.
+if (!defined('FOG_VERSION')) {
+    define('FOG_VERSION', '1.9.0-test');
+}
 
 $user = (new User())->set('id', 3)->set('name', 'viewer');
 foreach (['FOGBase', 'Authorization'] as $class) {

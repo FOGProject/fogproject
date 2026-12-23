@@ -343,9 +343,9 @@ foreach ([
 $pane = forceMethodBody($taskSrc, '_activePane');
 $tabbed = forceMethodBody($taskSrc, '_tabbed');
 $t->check(
-    'the Force start selected button is added only for task.task, and the pane has no Force Start column',
+    'the Force start selected button is added only for task.task with a type it takes, and the pane has no Force Start column',
     1 === preg_match(
-        "/'active' === \\\$sub && Authorization::can\('task\.task'\)\) \{.*?'force-start-selected-'/s",
+        "/'active' === \\\$sub && self::_mayTaskAny\(self::FORCEABLE_TYPES\)\) \{\s*\\\$buttons \.= self::makeButton\(\s*'force-start-selected-'/",
         forceMethodBody($taskSrc, '_paneButtons')
     )
     && false === strpos($pane, 'Force Start')
