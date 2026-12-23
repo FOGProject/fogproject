@@ -317,6 +317,15 @@ final class RouteProblem extends \RuntimeException
         return $this->payload;
     }
     /**
+     * The sentence of the body, or an empty string.
+     *
+     * @return string
+     */
+    public function text()
+    {
+        return (string)(json_decode((string)$this->body, true)['error'] ?? '');
+    }
+    /**
      * The extra header lines.
      *
      * @return string[]

@@ -124,7 +124,8 @@ final class V2Handler extends FOGBase
                 if (isset(V2Routes::SERVICES[$class])) {
                     return self::_deleteService($class, $id);
                 }
-                V2Scope::assertVisible($class, $id);
+                // Before the lock and the If-Match compare of delete().
+                self::_assertVisible($class, RouteRead::_newEntity($class, $id), $id);
                 RouteEntityDelete::delete($class, $id);
 
                 return [HTTPResponseCodes::HTTP_NO_CONTENT, null, []];
@@ -174,7 +175,7 @@ final class V2Handler extends FOGBase
      */
     private static function _deleteService($class, $id)
     {
-        $lock = ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
+        $lock = self::_lock($class, $id);
         try {
             $entity = self::_load($class, $id);
             self::_requireMatch($class, $entity);
@@ -183,6 +184,22 @@ final class V2Handler extends FOGBase
         } finally {
             ETag::unlock($lock);
         }
+    }
+    /**
+     * Takes the lock of an object that the caller may see. The check comes
+     * first: a wait for the lock would show that a hidden object exists. The
+     * caller loads the object again under the lock.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return string The lock name, for ETag::unlock().
+     */
+    private static function _lock($class, $id)
+    {
+        self::_load($class, $id);
+
+        return ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
     }
     /**
      * Refuses with 412 when If-Match names another version. The generic
@@ -354,7 +371,7 @@ final class V2Handler extends FOGBase
         // Two writes of one object run one after the other: the body check,
         // the write and the answer are one step. The edit service takes the
         // same lock again for If-Match, which the database counts.
-        $lock = ETag::lock(RouteRead::_classVars($class)['databaseTable'], $id);
+        $lock = self::_lock($class, $id);
         try {
             return self::_updateLocked($scope, $class, $id, $replace);
         } finally {

@@ -450,6 +450,28 @@ $pdo->query("SELECT GET_LOCK('fog_etag_webhookEndpoints_802', 5)")->fetchAll();
 $hidden = $v2('POST', '/webhooks/802/actions/rotate-secret', null, $perms('webhook.edit'));
 $gone = $v2('POST', '/webhooks/999/actions/rotate-secret', null, $perms('webhook.edit'));
 $t->check('a hidden busy webhook reads as a missing one: ' . $hidden['status'] . ' ' . $hidden['body'], 404 === $hidden['status'] && $hidden['body'] === $gone['body']);
+$pdo->query("SELECT GET_LOCK('fog_etag_bootPins_502', 5)")->fetchAll();
+$pdo->exec("REPLACE INTO `inventory` (`iID`, `iHostID`, `iPrimaryUser`) VALUES (802, 2, 'canary-inv')");
+$pdo->query("SELECT GET_LOCK('fog_etag_inventory_802', 5)")->fetchAll();
+foreach (
+    [
+        ['DELETE', '/webhooks/', 802, null, $perms('webhook.view,webhook.edit,webhook.delete')],
+        ['PATCH', '/webhooks/', 802, ['name' => 'x'], $perms('webhook.view,webhook.edit')],
+        ['PUT', '/webhooks/', 802, ['name' => 'x', 'url' => 'https://192.0.2.50/x'], $perms('webhook.view,webhook.edit')],
+        ['DELETE', '/boot-pins/', 502, null, ['SNAP_HIDE' => 'multicastsession:920'] + $perms('task.task')],
+        // A row of the host of another site.
+        ['DELETE', '/inventories/', 802, null, ['HTTP_IF_MATCH' => '"x"'] + $perms('host.view,host.edit,host.delete')],
+        ['PATCH', '/inventories/', 802, new \stdClass(), $perms('host.view,host.edit')],
+    ] as list($verb, $path, $id, $given, $env)
+) {
+    $hidden = $v2($verb, $path . $id, $given, $env);
+    $gone = $v2($verb, $path . '999', $given, $env);
+    $t->check("$verb $path$id, hidden and busy, reads as a missing one: " . $hidden['status'] . ' ' . $hidden['body'], 404 === $hidden['status'] && $hidden['body'] === $gone['body']);
+}
+$r = $v2('DELETE', '/webhooks/801');
+$refused('a delete beside a rotation', $r, 503, 'server.busy');
+$pdo->query("SELECT RELEASE_LOCK('fog_etag_bootPins_502')")->fetchAll();
+$pdo->query("SELECT RELEASE_LOCK('fog_etag_inventory_802')")->fetchAll();
 $pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_802')")->fetchAll();
 $t->check('no refusal changed the secret', $stored === $one('SELECT `wepSecretEnc` FROM `webhookEndpoints` WHERE `wepID` = 801'));
 $pdo->query("SELECT RELEASE_LOCK('fog_etag_webhookEndpoints_801')")->fetchAll();

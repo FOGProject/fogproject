@@ -467,7 +467,7 @@ final class V2Service extends FOGBase
             $minted = RouteAgent::agentTokenMint();
         } catch (RouteProblem $e) {
             // The text of a 400 starts with the v1 name of the field.
-            $text = self::_text($e);
+            $text = $e->text();
             $key = (string)strtok($text, ' ');
             if (HTTPResponseCodes::HTTP_BAD_REQUEST !== $e->getCode() || !isset(self::SHOWN['agentenrolltoken'][$key])) {
                 throw $e;
@@ -522,7 +522,7 @@ final class V2Service extends FOGBase
                 throw V2Entity::refuse([V2Entity::noReference($name, $given->{$name})]);
             }
             if (HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode()) {
-                throw V2Entity::refuse([V2Entity::fieldError($name, 'validation.invalid', self::_text($e))]);
+                throw V2Entity::refuse([V2Entity::fieldError($name, 'validation.invalid', $e->text())]);
             }
             throw $e;
         }
@@ -709,7 +709,7 @@ final class V2Service extends FOGBase
                     if (HTTPResponseCodes::HTTP_BAD_REQUEST !== $e->getCode()) {
                         throw $e;
                     }
-                    throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', self::_text($e));
+                    throw RouteProblem::coded(HTTPResponseCodes::HTTP_CONFLICT, 'request.conflict', $e->text());
                 }
 
                 return [
@@ -812,18 +812,7 @@ final class V2Service extends FOGBase
             if ($status !== $e->getCode()) {
                 throw $e;
             }
-            throw V2Entity::refuse([V2Entity::fieldError($name, 'validation.invalid', self::_text($e))]);
+            throw V2Entity::refuse([V2Entity::fieldError($name, 'validation.invalid', $e->text())]);
         }
-    }
-    /**
-     * The sentence of a refusal.
-     *
-     * @param RouteProblem $e The refusal.
-     *
-     * @return string
-     */
-    private static function _text(RouteProblem $e)
-    {
-        return (string)(json_decode((string)$e->body(), true)['error'] ?? '');
     }
 }
