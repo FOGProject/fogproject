@@ -4961,7 +4961,10 @@ $.notifyFromAPI = function(res, isError) {
     type = 'warning';
     msg = res.warning;
   }
-  if (res.msg) {
+  if (res.msg && res.warning) {
+    // It worked, and there is something to know (#3414): show both.
+    msg = res.msg.trim() + '\n' + res.warning;
+  } else if (res.msg) {
     type = 'success';
     msg = res.msg;
   }

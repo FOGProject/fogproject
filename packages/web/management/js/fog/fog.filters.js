@@ -212,6 +212,21 @@
     }
 
     /**
+     * The ticked ids of each section the form shows. A section it does not
+     * show has no key: the server then leaves those shares as they are.
+     */
+    function pickedShares(scope) {
+        var picked = {};
+        ['Users', 'Groups', 'Roles'].forEach(function (legend) {
+            var key = legend.toLowerCase();
+            if (scope.querySelector('[id^="fogshare-' + key + '-"]')) {
+                picked[key] = checkedIds(scope, legend);
+            }
+        });
+        return picked;
+    }
+
+    /**
      * Why this filter is visible to the caller, in one badge.
      *
      * The wording names the ROUTE and not the target -- "via a group you are
@@ -374,17 +389,14 @@
                     var saved = (res.filters || []).filter(function (f) {
                         return f.name === name;
                     })[0];
-                    var picked = {
-                        users: checkedIds(form, 'Users'),
-                        groups: checkedIds(form, 'Groups'),
-                        roles: checkedIds(form, 'Roles')
-                    };
+                    var picked = pickedShares(form);
                     // The share list is a second call on purpose: the save
                     // endpoint upserts by name, so it has no id to give back
                     // until the row exists. Nothing is lost if this one fails
                     // -- the filter is already saved, just not yet shared.
-                    if (saved && (picked.users.length || picked.groups.length
-                        || picked.roles.length)) {
+                    if (saved && Object.keys(picked).some(function (key) {
+                        return picked[key].length;
+                    })) {
                         $.ajax({
                             url: api('system/savedfilter/' + saved.id),
                             type: 'PUT',
@@ -519,13 +531,7 @@
                 global: false,
                 // Always sent, even when everything is unticked: an empty list
                 // means "shared with nobody" and has to be able to say so.
-                data: JSON.stringify({
-                    shares: {
-                        users: checkedIds(body, 'Users'),
-                        groups: checkedIds(body, 'Groups'),
-                        roles: checkedIds(body, 'Roles')
-                    }
-                }),
+                data: JSON.stringify({ shares: pickedShares(body) }),
                 success: function () {
                     $.notify('Filter', 'Sharing updated.', 'success');
                     open(dt);

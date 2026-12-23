@@ -1129,6 +1129,13 @@ class Route extends FOGBase
         'FOG_ENABLE_SHOW_PASSWORDS',
     ];
     /**
+     * The classes whose create takes an optional siteID (#3414): the objects
+     * that belong to a site through a membership table.
+     *
+     * @var array
+     */
+    const SITE_CREATE_CLASSES = ['host', 'group', 'user', 'usergroup'];
+    /**
      * The classes that have GET /{class}/export and POST /{class}/import
      * (#2279): the classes whose management page offers Import and Export.
      * The page node is not always the class (the iPXE menu items are
@@ -6452,31 +6459,34 @@ class Route extends FOGBase
      * entirely when the caller lacks it, so this route can disclose nothing
      * they could not already list through /user, /usergroup or /role. A
      * caller who holds none of the three gets three empty lists and can still
-     * save private filters -- there is simply nobody they may name.
+     * save private filters -- there is simply nobody they may name. The users
+     * and groups are only those of the caller's sites (#3414).
      *
      * @return void
      */
     public static function savedfiltertargets()
     {
         $sets = [
-            'users' => ['user.view', 'users', 'uId', 'uName'],
-            'groups' => ['usergroup.view', 'userGroups', 'ugID', 'ugName'],
-            'roles' => ['role.view', 'roles', 'rID', 'rName']
+            'users' => ['users', 'uId', 'uName'],
+            'groups' => ['userGroups', 'ugID', 'ugName'],
+            'roles' => ['roles', 'rID', 'rName']
         ];
         $out = [];
         foreach ($sets as $key => $spec) {
-            list($perm, $table, $idCol, $nameCol) = $spec;
+            list($table, $idCol, $nameCol) = $spec;
             $out[$key] = [];
-            if (!Authorization::can($perm)) {
+            if (!Authorization::can(SavedFilterManager::TARGET_PERMISSIONS[$key])) {
                 continue;
             }
+            $where = SavedFilterManager::targetWhere($key, $table, $idCol);
             $rows = self::$DB
                 ->query(
                     sprintf(
-                        'SELECT `%s`, `%s` FROM `%s` ORDER BY `%s` ASC',
+                        'SELECT `%s`, `%s` FROM `%s`%s ORDER BY `%s` ASC',
                         $idCol,
                         $nameCol,
                         $table,
+                        null === $where ? '' : ' WHERE ' . $where,
                         $nameCol
                     )
                 )
@@ -13933,6 +13943,41 @@ class Route extends FOGBase
         }
     }
     /**
+     * The site of a host, group, user or user group that a create makes
+     * (#3414). The class has no siteID field: the caller stores the answer
+     * with Site::addNewMember(), in the transaction of the create. A named
+     * site is also held to the rule of the create page
+     * (Site::assertCanManage()).
+     *
+     * @param string $classname the lowercased class
+     * @param object $vars      the decoded request body
+     *
+     * A body with no siteID, or an empty one (0, null, ''), is never refused:
+     * a client that knows no sites sends none.
+     *
+     * @throws \Exception for a named site only: 400 when it does not exist,
+     *                    404 when it is not the user's, 403 when the create
+     *                    page refuses it
+     *
+     * @return int The site id, or 0 for none.
+     */
+    private static function _newObjectSite($classname, $vars)
+    {
+        if (!in_array($classname, self::SITE_CREATE_CLASSES, true)) {
+            return 0;
+        }
+        $posted = $vars->siteID ?? '';
+        if (in_array($posted, ['', 0, '0'], true)) {
+            return Site::onlySite();
+        }
+        self::_assertSessionSite($posted);
+        if (!self::_isWholeId($posted) || !(new Site((int)$posted))->isValid()) {
+            self::_sendBadReferences(['siteID']);
+        }
+        Site::assertCanManage([$posted], $classname . '.create');
+        return (int)$posted;
+    }
+    /**
      * Refuses a value that is not a whole number. A check casts to int and
      * the column can round, so "5.9" would be judged as one id and stored as
      * another.
@@ -15864,10 +15909,12 @@ class Route extends FOGBase
                         $class->assertObjectDeletable();
                     }
                     self::_assertPrinterType($class);
+                    $site = self::_newObjectSite($classname, $vars);
                     // Store the data and recreate.
                     // If failed present so.
                     if ($class->save()) {
                         $id = $class->get('id');
+                        Site::addNewMember($classname, $id, $site);
                         $class = new $class($id);
                         if ('host' === $classname && !empty($vars->macs)) {
                             $class->addMAC($vars->macs);
@@ -21576,6 +21623,8 @@ class Route extends FOGBase
             $names[] = $name;
         }
         $ids = [];
+        // The site of the groups made here (#3414), read for the first one.
+        $site = null;
         foreach ($names as &$name) {
             $exists = $classman->exists($name);
             // A one-element list compiles to IN, an exact match. A scalar
@@ -21600,6 +21649,7 @@ class Route extends FOGBase
                 }
                 continue;
             }
+            $site = $site ?? self::_newObjectSite($classname, $vars);
             $c = self::getClass($classname)
                 ->set('name', $name);
             // #2756: the name was found missing above. A request that
@@ -21610,6 +21660,8 @@ class Route extends FOGBase
                     HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
                 );
             }
+            // Before the list below, which holds only what the caller sees.
+            Site::addNewMember($classname, $c->get('id'), $site);
             $ids[] = $c->get('id');
             unset($name);
         }

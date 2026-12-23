@@ -2548,6 +2548,9 @@ class OpenAPI extends FOGBase
                 . 'none. A limited user never makes a session of all sites.'
             );
         }
+        if (in_array($class, Route::SITE_CREATE_CLASSES, true)) {
+            $properties['siteID'] = self::_newObjectSiteSchema();
+        }
         $properties += self::_listOnlyColumns($fields);
         // #3392: a create also requires each NOT NULL reference. v1 lists
         // it. The unversioned document is frozen and takes no new `required`
@@ -5098,8 +5101,32 @@ class OpenAPI extends FOGBase
                     'items' => ['type' => 'string'],
                     'description' => _('Names to resolve. Each is created '
                         . 'if no object already has it.')
-                ]
+                ],
+                'siteID' => self::_newObjectSiteSchema()
             ]
+        ];
+    }
+
+    /**
+     * The site a create puts its new object in (#3414). It is no field of
+     * the class, so no response has it.
+     *
+     * @return array
+     */
+    private static function _newObjectSiteSchema()
+    {
+        return [
+            'type' => 'integer',
+            'writeOnly' => true,
+            'x-fog-references' => ['class' => 'site', 'field' => 'id'],
+            'description' => _(
+                'Optional. The site of the new object. Only a create reads '
+                . 'it: an edit ignores it, and no response has it. A user who '
+                . 'is limited to sites may name one of their own. Without it, '
+                . 'the server uses the site of a limited user who has just '
+                . 'one. Otherwise the object is in no site, and a limited '
+                . 'user cannot see it.'
+            )
         ];
     }
 
@@ -7868,7 +7895,9 @@ class OpenAPI extends FOGBase
                     _('Either half may be sent, or both. ABSENT IS NOT '
                         . 'EMPTY: a body with no "shares" key leaves the '
                         . 'share list alone, while one carrying empty lists '
-                        . 'means "shared with nobody" and clears it. The '
+                        . 'means "shared with nobody" and clears it. The same '
+                        . 'holds inside "shares" for each of users, groups '
+                        . 'and roles. The '
                         . 'whole list is replaced rather than added to. '
                         . 'Sharing needs no permission -- it can only add one '
                         . 'named entry to the picker of somebody you could '

@@ -12,8 +12,9 @@
  *  - Route.php: every function that calls ->save() either calls plainInsert()
  *    too, or is in $routeExempt with its reason.
  *  - importText() sets plainInsert() on each row's new object.
- *  - Every addPost() routes its new object through savePlainInsert(), or goes
- *    through Snapin::uploadAndCreate(), which sets plainInsert() itself.
+ *  - Every addPost() routes its new object through savePlainInsert(), also by
+ *    way of saveNewWithSite(), or goes through Snapin::uploadAndCreate(),
+ *    which sets plainInsert() itself.
  *    No addPost() calls ->save() directly.
  *  - The exempt list only shrinks: an entry whose function no longer saves
  *    fails, so a stale reason cannot stay, and a new function that saves
@@ -101,7 +102,8 @@ foreach (glob($src . '/Pages/*.php') as $file) {
     $seen++;
     $body = $fns['addPost'];
     $ok = false !== strpos($body, 'savePlainInsert(')
-        || false !== strpos($body, 'Snapin::uploadAndCreate(');
+        || false !== strpos($body, '$this->saveNewWithSite(')
+        ||false !== strpos($body, 'Snapin::uploadAndCreate(');
     if (!$ok || 1 === preg_match('/->save\(\)/', $body)) {
         $bad[] = basename($file, '.php');
     }
@@ -111,6 +113,9 @@ $items = ratchetFunctions($src . '/Items/Snapin.php');
 $t->check('Snapin::uploadAndCreate() sets plainInsert() before save()', 1 === preg_match('/plainInsert\(\);\s*try \{\s*\$saved = \$Snapin->save\(\)/', $items['uploadAndCreate']));
 $base = ratchetFunctions($src . '/Base/FOGPage.php');
 $t->check('savePlainInsert() sets the mode and saves', false !== strpos($base['savePlainInsert'], '->plainInsert()') && false !== strpos($base['savePlainInsert'], '->save()'));
+// The create of an object that belongs to a site (#3414).
+$withSite = ratchetFunctions($src . '/Base/FOGPagePost.php')['saveNewWithSite'] ?? '';
+$t->check('saveNewWithSite() saves through savePlainInsert() only', false !== strpos($withSite, 'self::savePlainInsert(') && false === strpos($withSite, '->save()'));
 
 // Machine and page creates (#2928). Each of these saved a NEW row with the
 // upsert, so a taken unique value merged into the row that held it. Each is a
@@ -162,7 +167,7 @@ $t->check(
     && false === strpos($clientJson, '$reRegister')
 );
 $saveGroup = ratchetFunctions($src . '/Pages/HostManagement.php')['saveGroup'] ?? '';
-$t->check('HostManagement::saveGroup() creates a group through savePlainInsert()', false !== strpos($saveGroup, 'self::savePlainInsert('));
+$t->check('HostManagement::saveGroup() creates a group through saveNewWithSite()', false !== strpos($saveGroup, "\$this->saveNewWithSite('group', \$New,"));
 $t->check('HostManagement::saveGroup() never saves a new group directly', false === strpos($saveGroup, '$New->save()'));
 $node = ratchetTopFunction($src . '/../maintenance/create_update_node.php', 'registerNewNode');
 $t->check('registerNewNode() is found', '' !== $node);

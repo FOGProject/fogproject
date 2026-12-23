@@ -16,6 +16,7 @@ namespace FOG\Managers;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Items\APIToken;
+use FOG\Router\Route;
 
 /**
  * API token manager.
@@ -269,9 +270,10 @@ class APITokenManager extends FOGManagerController
      * token on the server from it. The central pane passes null because
      * spanning users is its whole job.
      *
-     * Silently skipping what does not resolve is deliberate: the counts
-     * returned describe what happened, and naming the ids that were refused
-     * would tell a scoped caller which numbers exist.
+     * A token of a user the caller cannot see refuses the whole batch with
+     * 404, the same as a token that does not exist (#3414). A count of the
+     * tokens that were skipped would tell the two apart. A token of another
+     * user than $ownerID is still skipped.
      *
      * @param array $ids          The posted ids.
      * @param int   $actingUserID Whose visibility applies.
@@ -284,6 +286,7 @@ class APITokenManager extends FOGManagerController
         $actingUserID = (int)$actingUserID;
         $ownerID = null === $ownerID ? null : (int)$ownerID;
         $out = [];
+        Route::assertRowsVisible('apitoken', $ids);
         foreach ($ids as $id) {
             $token = $this->visibleToken((int)$id, $actingUserID);
             if (null === $token) {

@@ -468,7 +468,7 @@ foreach (['admin' => true, 'nosites' => false, 'member' => true, 'role' => true,
         . "VALUES (1, 1, 'node', 1, 1, 10, '192.0.2.1', '/images', '/images', 'u', 'p')"
     );
     $pdo->exec('UPDATE `tasks` SET `taskNFSMemberID` = 1 WHERE `taskID` IN (1, 2)');
-    $got = $run($who, $page(StorageNodeManagement::class, 'getOverviewTasks', ['web' => true, 'storagenode' => 1, 'post' => ['state' => 'queued']]));
+    $got = $run($who, $page(StorageNodeManagement::class, 'getOverviewTasks', ['cgi' => true, 'storagenode' => 1, 'post' => ['state' => 'queued']]));
     $names = array_column((array)(json_decode($got['body'], true)['data'] ?? []), 'name');
     sort($names);
     $bound = in_array($who, $scoped, true);
@@ -479,7 +479,7 @@ foreach (['admin' => true, 'nosites' => false, 'member' => true, 'role' => true,
             : ['n-host', 'n-siteless', 'north-1 (Deploy)', 'south-1 (Deploy)', 'south-too'])
     );
     $t->check("$who: the hidden slots have no id" . $tail($got), !$bound || 2 === substr_count($got['body'], '"id":0,'));
-    $got = $run($who, $page(StorageNodeManagement::class, 'getOverview', ['web' => true, 'storagenode' => 1]));
+    $got = $run($who, $page(StorageNodeManagement::class, 'getOverview', ['cgi' => true, 'storagenode' => 1]));
     $t->check("$who: the queued number of the node counts every slot" . $tail($got), 5 === (json_decode($got['body'], true)['queued'] ?? null));
 }
 

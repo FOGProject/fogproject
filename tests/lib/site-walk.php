@@ -28,8 +28,8 @@ use FOG\Items\User;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/edit-field-db.php';
-require_once __DIR__ . '/problem-cgi.php';
 require_once __DIR__ . '/pages-filter-input-array-fixture.php';
+require_once __DIR__ . '/problem-cgi.php';
 
 /**
  * A statement that notes its SQL text when it runs.
@@ -172,7 +172,14 @@ function siteWalkState(\PDO $pdo)
  *                        text of a statement that fails. without: the
  *                        permissions the person does not hold. with: more
  *                        permissions they hold. where: [class, template], the
- *                        limit of a plugin listener, with %s for the id
+ *                        limit of a plugin listener, with %s for the id.
+ *                        perms: the
+ *                        permissions the person holds, in place of the usual.
+ *                        args: what a page method is called with. open: the
+ *                        node, sub, id and tab of a page that is built by its
+ *                        constructor. cgi: run under php-cgi, because
+ *                        Route::ids() has no site rule in a CLI process.
+ *                        body: the JSON body of a POST, which needs cgi
  * @param bool   $machine declare FOG_MACHINE_REQUEST, as a daemon does
  *
  * @return array status, body, sql, ids (the row ids of a list), total (its
@@ -187,22 +194,38 @@ function siteWalkRun($file, \PDO $pdo, $userID, array $request, $machine = false
             'user' => $userID, 'request' => $request, 'machine' => $machine, 'out' => $out,
         ]),
     ]);
-    // web: run in php-cgi. Some reads have no site limit in the CLI.
-    $command = [PHP_BINARY, $file];
-    if (!empty($request['web'])) {
-        $command = [problemCgiBinary(), '-q'];
-        $env += ['REDIRECT_STATUS' => '200', 'SCRIPT_FILENAME' => $file, 'REQUEST_METHOD' => 'GET', 'QUERY_STRING' => ''];
+    $command = empty($request['cgi'])
+        ? [PHP_BINARY, $file]
+        : array_merge(['php-cgi', '-q'], problemCgiCacheOptions(), [$file]);
+    $in = $out . '.in';
+    $body = (string)($request['body'] ?? '');
+    file_put_contents($in, $body);
+    if ('' !== $body) {
+        // php-cgi gives php://input its standard input only for a real POST,
+        // which names the file in the environment.
+        array_pop($command);
+        $env = [
+            'REDIRECT_STATUS' => '200', 'SCRIPT_FILENAME' => $file, 'REQUEST_METHOD' => 'POST',
+            'CONTENT_TYPE' => 'application/json', 'CONTENT_LENGTH' => (string)strlen($body),
+        ] + $env;
     }
     $proc = proc_open(
         $command,
-        [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+        [0 => ['file', $in, 'r'], 1 => ['file', $out . '.raw', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
         null,
         $env
     );
     proc_close($proc);
     $got = json_decode((string)file_get_contents($out), true);
+    // A download drops the output buffers, so its text is on stdout.
+    $raw = (string)file_get_contents($out . '.raw');
     @unlink($out);
+    @unlink($out . '.raw');
+    @unlink($in);
+    if (is_array($got) && '' === $got['body']) {
+        $got['body'] = $raw;
+    }
     if (!is_array($got)) {
         return ['status' => -1, 'body' => 'the child wrote no answer', 'sql' => [], 'ids' => null];
     }
@@ -252,7 +275,8 @@ function siteWalkChild()
     );
     $pdo->exec("SET sql_mode = ''");
     efdBind($pdo, $spec['database']);
-    $some = ['host.view', 'host.edit', 'host.delete', 'task.view', 'usertracking.view'];
+    $some = $spec['request']['perms']
+        ?? ['host.view', 'host.edit', 'host.delete', 'task.view', 'usertracking.view'];
     $some = array_values(array_diff($some, $spec['request']['without'] ?? []));
     $some = array_merge($some, $spec['request']['with'] ?? []);
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*'], 2 => $some, 3 => $some, 4 => $some]);
@@ -268,6 +292,9 @@ function siteWalkChild()
     // Route::queryParam() reads the query string.
     $_SERVER['QUERY_STRING'] = http_build_query($get);
     FogTestHarness::setStatic('FOGBase', 'post', count($post) > 0);
+    if (isset($request['body'])) {
+        FogTestHarness::setStatic('FOGBase', 'reqmethod', 'POST');
+    }
     if (isset($request['refuse'])) {
         FogTestHarness::getStatic('FOGBase', 'HookManager')->register(
             'OBJECT_SCOPE_CHECK',
@@ -325,7 +352,14 @@ function siteWalkChild()
         echo Route::getData();
     } else {
         $class = $request['class'];
-        $page = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+        if (isset($request['open'])) {
+            foreach (['node', 'sub', 'id', 'tab'] as $i => $name) {
+                $GLOBALS[$name] = $request['open'][$i] ?? null;
+            }
+            $page = new $class();
+        } else {
+            $page = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+        }
         if (isset($request['host'])) {
             $obj = new \ReflectionProperty($class, 'obj');
             $obj->setAccessible(true);
@@ -338,7 +372,7 @@ function siteWalkChild()
         }
         $method = new \ReflectionMethod($class, $request['method']);
         $method->setAccessible(true);
-        $answer = $method->invoke($page);
+        $answer = $method->invoke($page, ...($request['args'] ?? []));
         if (null !== $answer) {
             echo json_encode($answer);
         }
