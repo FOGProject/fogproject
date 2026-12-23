@@ -31,6 +31,9 @@ use FOG\Base\FOGBase;
  * FOS reads as "ask again" and not as a failure. The hold delays a start. It
  * never stops a task that runs.
  *
+ * A held task stays checked in, but takes no place in the image queue:
+ * Task::getInFrontOfHostTasks() reads the same holdReasons() (#3479).
+ *
  * The count and the save are not locked, so check-ins at the same moment can
  * exceed the cap by a few. The cap is a load guard, not a safety boundary.
  *
@@ -170,10 +173,6 @@ class FirmwareHold extends FOGBase
     /**
      * Throws a hold when the task may not start now.
      *
-     * Reads the settings on every call, so an empty window and a cap of 0
-     * (the defaults) cost nothing and change nothing. A stored value that is
-     * not valid reads as off, because the settings page refuses it.
-     *
      * @param \FOG\Items\Task         $Task the task that checks in
      * @param \DateTimeImmutable|null $now  the time, null for the current
      *                                      time; the seam a test uses
@@ -184,6 +183,68 @@ class FirmwareHold extends FOGBase
      */
     public static function assertMayStart($Task, ?\DateTimeImmutable $now = null)
     {
+        $id = (int)$Task->get('id');
+        $held = self::holdReasons([$id], $now);
+        if (isset($held[$id])) {
+            throw new \Exception(self::PREFIX . $held[$id]);
+        }
+    }
+    /**
+     * Which of these tasks are held now, and why.
+     *
+     * The one rule: assertMayStart() and the image queue count both ask it
+     * (#3479). The caller passes tasks that appliesTo() covers and that are
+     * not in progress.
+     *
+     * A task that has started before is never held. FOS runs the firmware
+     * step right after `##@GO`, and checkIn() writes the In-Progress row in
+     * taskLog just before it sends that. The row survives taskCheckIn(),
+     * which puts a host that rebooted for a capsule back to checked in. It
+     * names the task, so an earlier task of the same host does not count.
+     *
+     * @param int[]                   $taskIDs the tasks
+     * @param \DateTimeImmutable|null $now     the time, null for the current
+     *                                         time; the seam a test uses
+     *
+     * @return array<int, string> task id => reason, the held tasks only
+     */
+    public static function holdReasons(array $taskIDs, ?\DateTimeImmutable $now = null): array
+    {
+        if ([] === $taskIDs) {
+            return [];
+        }
+        // None of them is in progress, so one read answers for all.
+        $reason = self::_closedReason((int)reset($taskIDs), $now);
+        if (null === $reason) {
+            return [];
+        }
+        $rows = self::$DB->query(
+            'SELECT DISTINCT `taskID` FROM `taskLog` '
+            . 'WHERE `taskID` IN (' . implode(',', array_map('intval', $taskIDs)) . ') '
+            . 'AND `taskStateID` = :state',
+            [],
+            [':state' => (int)self::getProgressState()]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        // PDODB answers no rows with false.
+        $started = array_column(is_array($rows) ? $rows : [], 'taskID');
+        return array_fill_keys(array_diff($taskIDs, $started), $reason);
+    }
+    /**
+     * Why no firmware update may start now, or null when one may.
+     *
+     * Reads the settings on every call, so an empty window and a cap of 0
+     * (the defaults) cost nothing and change nothing. A stored value that is
+     * not valid reads as off, because the settings page refuses it.
+     *
+     * @param int                     $taskID the task the running count
+     *                                        leaves out
+     * @param \DateTimeImmutable|null $now    the time, null for the current
+     *                                        time
+     *
+     * @return string|null
+     */
+    private static function _closedReason(int $taskID, ?\DateTimeImmutable $now): ?string
+    {
         $window = self::parseWindow((string)self::getSetting(self::WINDOW));
         if (null !== $window) {
             // The display zone, not niceDate(), which is the storage zone:
@@ -191,18 +252,16 @@ class FirmwareHold extends FOGBase
             $now = ($now ?? new \DateTimeImmutable('now'))
                 ->setTimezone(self::defaultDisplayTimeZone());
             if (!self::inWindow($window, (int)$now->format('G') * 60 + (int)$now->format('i'))) {
-                throw new \Exception(
-                    self::PREFIX . sprintf(
-                        _('Firmware updates start only between %s and %s (server time)'),
-                        sprintf('%02d:%02d', intdiv($window[0], 60), $window[0] % 60),
-                        sprintf('%02d:%02d', intdiv($window[1], 60), $window[1] % 60)
-                    )
+                return sprintf(
+                    _('Firmware updates start only between %s and %s (server time)'),
+                    sprintf('%02d:%02d', intdiv($window[0], 60), $window[0] % 60),
+                    sprintf('%02d:%02d', intdiv($window[1], 60), $window[1] % 60)
                 );
             }
         }
         $cap = trim((string)self::getSetting(self::MAX));
         if (!self::isValidMax($cap) || (int)$cap < 1) {
-            return;
+            return null;
         }
         $cutoff = self::niceDate()
             ->modify('-' . self::SLOT_SECONDS . ' seconds')
@@ -219,18 +278,17 @@ class FirmwareHold extends FOGBase
                 ':dbx' => self::TYPES[1],
                 ':deploy' => FirmwareApproval::DEPLOY_TASK,
                 ':state' => (int)self::getProgressState(),
-                ':id' => (int)$Task->get('id'),
+                ':id' => $taskID,
                 ':cutoff' => $cutoff
             ]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         if ((int)($rows[0]['n'] ?? 0) >= (int)$cap) {
-            throw new \Exception(
-                self::PREFIX . sprintf(
-                    _('%d firmware updates are running; the limit is %d'),
-                    (int)($rows[0]['n'] ?? 0),
-                    (int)$cap
-                )
+            return sprintf(
+                _('%d firmware updates are running; the limit is %d'),
+                (int)($rows[0]['n'] ?? 0),
+                (int)$cap
             );
         }
+        return null;
     }
 }
