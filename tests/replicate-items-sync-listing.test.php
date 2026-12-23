@@ -487,7 +487,8 @@ $img = new \FOGTest\Item('Image', [
 list($started, $out, $ftp) = runItem($img);
 $t->check(
     'an image: the plain listing, no hidden file, and its symlink is not a missing file',
-    [$dirs['tftp'] . '/img'] === $ftp->listArgs
+    // No line at all: `-a` tells an empty folder from one that cannot be read.
+    [$dirs['tftp'] . '/img', '-a ' . $dirs['tftp'] . '/img'] === $ftp->listArgs
         && ['i.img'] === missing($out)
 );
 $t->check(

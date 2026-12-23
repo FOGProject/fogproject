@@ -37,6 +37,7 @@ use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
+use FOG\Managers\TaskManager;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
@@ -369,6 +370,17 @@ final class RouteEntityWrite extends FOGBase
         ) {
             return 'host';
         }
+        if ('multicastsession' === $classname && 'image' === $key) {
+            return 'image';
+        }
+        // The column of the name compares without case.
+        if ('setting' === $classname && 'value' === $key) {
+            $name = null !== $class ? $class->get('name') : ($vars->name ?? '');
+            return [
+                'FOG_QUICKREG_IMG_ID' => 'image',
+                'FOG_QUICKREG_GROUP_ASSOC' => 'group',
+            ][is_scalar($name) ? strtoupper(trim((string)$name)) : ''] ?? null;
+        }
         if (!isset(Route::REFERENCE_SCOPE_FIELDS[$key])) {
             return null;
         }
@@ -408,10 +420,10 @@ final class RouteEntityWrite extends FOGBase
             // A caller whose scope is bounded must send a whole number: the
             // check casts to int, and a value such as 5.9 or an array would
             // be checked as one id and stored as another. A caller with no
-            // bound (scopedObjectIDs() null) keeps the old behavior, so an
+            // bound (mayRefuseObject() false) keeps the old behavior, so an
             // admin or a site-less install sees no change.
             if (!RouteJoining::_isWholeId($id)
-                && null !== Authorization::scopedObjectIDs($node)
+                && Authorization::mayRefuseObject($node)
             ) {
                 throw new \Exception(
                     _('A referenced id must be a whole number.'),
@@ -451,6 +463,32 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * Refuses a group body that gives its hosts an image outside the caller's
+     * scope.
+     *
+     * A group stores no image: imageID is written to its hosts. An image that
+     * every one of them has already is not a new reference. '' and false
+     * change nothing, see _addGroupImage().
+     *
+     * @param object $vars  The decoded request body.
+     * @param array  $hosts The ids of the hosts that get the image.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    public static function _assertGroupImageInScope($vars, array $hosts)
+    {
+        $image = $vars->imageID ?? '';
+        if ('' === $image
+            || false === $image
+            || (RouteJoining::_isWholeId($image) && !Image::isNewFor((int)$image, $hosts))
+        ) {
+            return;
+        }
+        self::_assertReferencesInScope('image', [$image]);
+    }
+    /**
      * Refuses an edit that would point a field at an object outside the
      * caller's scope (#2295).
      *
@@ -473,6 +511,22 @@ final class RouteEntityWrite extends FOGBase
     {
         // A change to a row of a host out of scope is refused (#2708).
         self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
+        // A new image or storage group takes the stored image out of its
+        // group, and primary moves its primary group, so that image is
+        // checked as for a delete of the row.
+        if ('imageassociation' === $classname) {
+            foreach (['imageID', 'storagegroupID', 'primary'] as $key) {
+                $val = $vars->$key ?? null;
+                // JSON false is 0, not ''.
+                $val = is_bool($val) ? (int)$val : $val;
+                if (null !== $val
+                    && !(is_scalar($val)
+                    && (string)$val === (string)$class->get($key))
+                ) {
+                    self::_assertReferencesInScope('image', [$class->get('imageID')]);
+                }
+            }
+        }
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
@@ -546,6 +600,12 @@ final class RouteEntityWrite extends FOGBase
             self::_assertReferencesInScope(
                 'host',
                 array_diff((array)$vars->hosts, (array)$class->get('hosts'))
+            );
+        }
+        if ('group' === $classname) {
+            self::_assertGroupImageInScope(
+                $vars,
+                isset($vars->hosts) ? (array)$vars->hosts : $class->targetHostIDs()
             );
         }
     }
@@ -2475,6 +2535,7 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertTaskTypeOf($class, $classname);
                     $policyBefore = self::_firmwarePolicyBefore($class, $classname);
                     $captureBefore = self::_captureKey($class, $classname);
+                    $stateBefore = self::_editState($class);
                     self::_applyEditFields($class, $classname, $classVars, $vars);
                     self::_assertTaskTypeOf($class, $classname);
                     self::_assertCaptureAllowed($class, $classname, $captureBefore);
@@ -2518,7 +2579,7 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertPrinterType($class);
                     // Store the data and recreate.
                     // If failed present so.
-                    if (self::_saveEdited($class, $endedTasks)) {
+                    if (self::_saveEdited($class, $endedTasks, $stateBefore)) {
                         // An object that does not read back answers 404, so it is
                         // checked before the COMMIT.
                         RouteTasking::_requireFound(new $class($id));
@@ -2553,53 +2614,106 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * The ENDS_ONCE columns of an object.
+     *
+     * @param object $class The edited object.
+     *
+     * @return array|null Table, id column and state column; null for others.
+     */
+    private static function _stateColumns($class)
+    {
+        foreach (Route::ENDS_ONCE as $columns) {
+            if ($class instanceof $columns[0]) {
+                return array_slice($columns, 1);
+            }
+        }
+        return null;
+    }
+    /**
+     * The state of an object before an edit applies its fields.
+     *
+     * @param object $class The loaded object.
+     *
+     * @return int The state id, or 0 for a class that _stateColumns() skips.
+     */
+    public static function _editState($class)
+    {
+        return null === self::_stateColumns($class)
+            ? 0
+            : (int)$class->get('stateID');
+    }
+    /**
      * Saves the object of an edit. A task the edit moves to Complete,
      * Canceled or Failed also gets its webhook event, in the transaction of
      * the save (ADR 0051 section 6, #3409).
      *
+     * An object of _stateColumns() that is in one of getTerminalStates() does
+     * not change its state: 409 (#3448). The same state, or no state, is not
+     * a change. A state that an administrator added is not an end state.
+     *
      * Only the task row is written, as before: its snapin job and its
      * multicast session are not touched. The cancel route does that.
      *
-     * @param object $class      The edited object.
-     * @param array  $endedTasks Takes the host id of each task that moved,
-     *                           by task id, for _finishEndedTasks().
+     * @param object $class       The edited object.
+     * @param array  $endedTasks  Takes the host id and the new state of each
+     *                            task that moved, by task id, for
+     *                            _finishEndedTasks().
+     * @param int    $stateBefore The _editState() before the edit's fields.
      *
      * @throws DuplicateKey when a unique value is taken, as save() does
      *
      * @return bool Whether the object was saved.
      */
-    public static function _saveEdited($class, array &$endedTasks)
+    public static function _saveEdited($class, array &$endedTasks, $stateBefore)
     {
+        $columns = self::_stateColumns($class);
+        $stateID = self::_editState($class);
+        // save() writes only the fields that changed, so the stored state
+        // is not touched here.
+        if (null === $columns || $stateID === $stateBefore) {
+            return (bool)$class->save();
+        }
         $wires = [
             (int)self::getCompleteState() => Outbox::TASK_COMPLETED,
             (int)self::getCancelledState() => Outbox::TASK_CANCELED,
             (int)self::getFailedState() => Outbox::TASK_FAILED
         ];
-        $stateID = $class instanceof Task ? (int)$class->get('stateID') : 0;
-        if (!isset($wires[$stateID])) {
-            return (bool)$class->save();
-        }
+        $wire = $class instanceof Task ? ($wires[$stateID] ?? null) : null;
+        $ends = self::getTerminalStates();
         $moved = false;
         $save = static function () use ($class) {
             return (bool)$class->save();
         };
         try {
             $saved = self::$DB->transaction(
-                static function () use ($class, $wires, $stateID, $save, &$moved) {
+                static function () use ($class, $columns, $ends, $wire, $stateID, $save, &$moved) {
                     // The stored state, locked: another process can have
                     // ended the task since the edit loaded it.
+                    list($table, $idColumn, $stateColumn) = $columns;
                     $rows = self::$DB->query(
-                        'SELECT `taskStateID` FROM `tasks`'
-                        . ' WHERE `taskID` = :id FOR UPDATE',
+                        "SELECT `$stateColumn` FROM `$table`"
+                        . " WHERE `$idColumn` = :id FOR UPDATE",
                         [],
                         [':id' => (int)$class->get('id')]
                     )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-                    $stored = array_column((array)$rows, 'taskStateID');
+                    $stored = array_column((array)$rows, $stateColumn);
                     if ($stateID === (int)($stored[0] ?? 0)) {
                         return $save();
                     }
+                    if (isset($stored[0]) && in_array((int)$stored[0], $ends, true)) {
+                        // Ends the request, which rolls back the edit.
+                        throw RouteProblem::message(
+                            $class instanceof Task
+                                ? _('It has ended, so its state cannot change. Create a new task instead.')
+                                : _('It has ended, so its state cannot change.'),
+                            HTTPResponseCodes::HTTP_CONFLICT
+                        );
+                    }
+                    if (null === $wire) {
+                        return $save();
+                    }
                     $moved = true;
-                    return Outbox::transition($class, $wires[$stateID], $save);
+                    return Outbox::transition($class, $wire, $save);
                 }
             );
         } catch (\PDOException $e) {
@@ -2612,22 +2726,31 @@ final class RouteEntityWrite extends FOGBase
             $saved = false;
         }
         if ($saved && $moved) {
-            $endedTasks[(int)$class->get('id')] = (int)$class->get('hostID');
+            $endedTasks[(int)$class->get('id')] = [(int)$class->get('hostID'), $stateID];
         }
         return $saved;
     }
     /**
-     * Writes the log row of each task an edit ended, and refreshes the
-     * U-Boot files of their hosts. Call it after the COMMIT.
+     * Writes the log row of each task an edit ended, and the audit row of
+     * each one it canceled (#3465), and refreshes the U-Boot files of their
+     * hosts. Call it after the COMMIT.
      *
-     * @param array $endedTasks The host ids by task id, of _saveEdited().
+     * @param array $endedTasks [host id, state id] by task id, of
+     *                          _saveEdited().
      *
      * @return void
      */
     public static function _finishEndedTasks(array $endedTasks)
     {
         TaskLog::recordStates(array_keys($endedTasks));
-        UbootTftpSync::removeMany(array_values($endedTasks));
+        $canceled = array_filter(
+            $endedTasks,
+            static function ($ended) {
+                return (int)self::getCancelledState() === $ended[1];
+            }
+        );
+        (new TaskManager())->auditCancel(array_keys($canceled));
+        UbootTftpSync::removeMany(array_column($endedTasks, 0));
     }
     /**
      * Lets a lost write go on as it is to the transaction of a caller, which
@@ -2946,6 +3069,10 @@ final class RouteEntityWrite extends FOGBase
     private static function _applyCreateAssociations($class, $classname, $vars)
     {
         self::_assertListsInScope($vars);
+        // A new group reads imageID only with hosts.
+        if ('group' === $classname && isset($vars->hosts)) {
+            self::_assertGroupImageInScope($vars, (array)$vars->hosts);
+        }
         // Every id looked up before anything is written (#3392).
         self::_assertListIdsExist($classname, $vars, null, true);
         switch ($classname) {

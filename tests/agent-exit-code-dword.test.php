@@ -120,6 +120,10 @@ $db->responder = function ($sql, $params) use ($db, &$writes, $mode) {
         // The resolver reads a list of rows; a model's load() reads one.
         return false !== strpos($sql, '`software`.*') ? $row : [$row];
     }
+    // The locked reads of a live snapin job and snapin task (#3447).
+    if (preg_match('/^SELECT `(sjID|stID)` FROM .* FOR UPDATE$/', $sql, $m)) {
+        return [[$m[1] => (int)$params[':id']]];
+    }
     return null;
 };
 

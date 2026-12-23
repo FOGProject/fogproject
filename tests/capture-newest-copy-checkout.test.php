@@ -470,6 +470,11 @@ $db->responder = function ($sql, $params) use (&$base, &$refuse, &$tasks, &$seen
         $seen[] = [$sql, $params];
         return [];
     }
+    // The locked read before a failed move puts the task back (#3447).
+    if (0 === strpos($sql, 'SELECT `taskID` FROM `tasks` WHERE `taskID` = :id AND `taskStateID`')) {
+        $seen[] = [$sql, $params];
+        return (int)$tasks[7]['taskStateID'] === (int)$params[':state'] ? [['taskID' => 7]] : [];
+    }
     if (newestModelSave($sql, 'tasks') && $refuse['tasks']) {
         $db->error = 'refused';
         $seen[] = [$sql, $params];

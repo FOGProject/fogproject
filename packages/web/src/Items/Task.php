@@ -522,7 +522,11 @@ class Task extends TaskType
             Route::deletemass('multicastsessionassociation', $find);
             foreach ((array)$msIDs as $msID) {
                 $Session = new MulticastSession($msID);
-                if (!$Session->isValid()) {
+                // A session that completed stays Complete: its sender ended,
+                // and this host failed in its last steps (#3508).
+                if (!$Session->isValid()
+                    || !MulticastSession::isActive($Session->get('stateID'))
+                ) {
                     continue;
                 }
                 if ($Session->removeExpectedClients(1) < 1
@@ -672,10 +676,21 @@ class Task extends TaskType
      * A task that had already ended is a success, and nothing changes: this
      * object then holds the stored state (#3436).
      *
+     * A snapin-only task takes its job with it, if no other task needs it
+     * (SnapinTaskManager::jobsOfTasks()). A deploy takes the job that the
+     * host runs now, and a snapin-only task that then has none. A task of
+     * another type has no snapins, and leaves those of the host alone.
+     *
      * @return bool|object This task, or false when it could not be canceled.
      */
     public function cancel()
     {
+        $SnapinTaskManager = new SnapinTaskManager();
+        $paired = in_array($this->get('typeID'), TaskType::SNAPINTASKS);
+        // Before the task ends: its place is among the active ones.
+        $jobs = $paired
+            ? $SnapinTaskManager->jobsOfTasks([$this->get('id')])
+            : [];
         $ended = $this->endOnce(self::getCancelledState(), Outbox::TASK_CANCELED);
         if (true !== $ended) {
             return null === $ended ? false : $this;
@@ -686,24 +701,31 @@ class Task extends TaskType
         // transition stayed the last word on the task, and Task Management's
         // log pane showed a canceled task as still running.
         TaskLog::recordState($this);
+        (new TaskManager())->auditCancel([$this->get('id')]);
         $SnapinJob = $this
             ->getHost()
             ->get('snapinjob');
-        if ($SnapinJob instanceof SnapinJob
-            && $SnapinJob->isValid()
-        ) {
-            (new SnapinTaskManager())->update(
-                ['jobID' => $SnapinJob->get('id')],
-                '',
-                [
-                    'complete' => self::niceDate()->format('Y-m-d H:i:s'),
-                    'stateID' => self::getCancelledState()
-                ]
-            );
-            $SnapinJob->set(
-                'stateID',
-                self::getCancelledState()
-            )->save();
+        $hasJob = $SnapinJob instanceof SnapinJob && $SnapinJob->isValid();
+        $jobIDs = [];
+        if ($paired) {
+            $jobIDs = $jobs[(int)$this->get('hostID')][(int)$this->get('id')] ?? [];
+        } elseif ($hasJob && in_array($this->get('typeID'), TaskType::DEPLOYTASKS)) {
+            $jobIDs = [$SnapinJob->get('id')];
+            // A snapin-only task that has no job then. First, so that the job
+            // stays open while its task could not be canceled (#3409). The
+            // U-Boot file is the one of this host, which goes last, below.
+            $fileHosts = [];
+            if (!(new TaskManager())->cancelTaskRows(
+                $SnapinTaskManager->surplusTasks($jobIDs),
+                $fileHosts
+            )) {
+                $jobIDs = [];
+            }
+        }
+        $SnapinTaskManager->cancelJobs($jobIDs);
+        if ($hasJob) {
+            // For the listeners below.
+            $SnapinJob->load();
         }
         $this->leaveMulticastSession();
         // TASK_CANCELED is the internal event for the same fact (ADR

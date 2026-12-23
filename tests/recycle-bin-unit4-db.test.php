@@ -43,8 +43,9 @@ use FOG\Pages\RecycleBinManagement;
 require_once __DIR__ . '/lib/api-write-safety-db.php';
 
 /**
- * The deleter's SSH stub: every node connects and has the file, and each
- * delete is recorded with the host it went to.
+ * The deleter's SSH stub: every node connects and has the file, but no copy
+ * a capture kept beside an image (#3494). Each delete is recorded with the
+ * host it went to.
  */
 class U4Ssh
 {
@@ -59,6 +60,14 @@ class U4Ssh
     public function sftp_lstat($path)
     {
         return ['size' => 1];
+    }
+    public function isGone($path)
+    {
+        return false;
+    }
+    public function listDir($path)
+    {
+        return [];
     }
     public function delete($path)
     {
@@ -586,7 +595,7 @@ $pair = static function ($label, $type, $path, $path2, $group2, $files2, $gone =
     return [$b, $deleter()];
 };
 $states = static function () use ($pdo) {
-    return $pdo->query('SELECT fdqState FROM fileDeleteQueue ORDER BY fdqID')->fetchAll(\PDO::FETCH_COLUMN);
+    return $pdo->query("SELECT fdqState FROM fileDeleteQueue ORDER BY fdqID")->fetchAll(\PDO::FETCH_COLUMN);
 };
 foreach (
     [

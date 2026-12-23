@@ -65,6 +65,14 @@ class FileDeleteQueue extends FOGController
      * @var string[]
      */
     const PATH_TYPES = ['image', 'snapin'];
+    /**
+     * The characters that fdqPathName holds. A database server that is not
+     * strict cuts a longer path without an error, and the row would then name
+     * another folder (#3494).
+     *
+     * @var int
+     */
+    const PATH_LENGTH = 255;
     private function normalizeQueuePath($path)
     {
         $path = str_replace('\\', '/', trim((string)$path));
@@ -186,12 +194,16 @@ class FileDeleteQueue extends FOGController
      * is not a model field, so the row is written here, with the path rule
      * save() uses.
      *
+     * A path longer than PATH_LENGTH cannot be queued, so it refuses the
+     * delete too (#3494).
+     *
      * @param string $pathtype       Image or Snapin
      * @param string $path           the path the object names
      * @param int    $storagegroupID the storage group to delete it from
      * @param int    $doID           the deletedObjects id that holds it
      *
-     * @throws \Exception    when the path would leave the storage folder
+     * @throws \Exception    when the path would leave the storage folder, or
+     *                       is too long
      * @throws \PDOException when the row cannot be written. Nothing is deleted
      *                       in either case
      *
@@ -200,6 +212,11 @@ class FileDeleteQueue extends FOGController
     public static function queueHeld($pathtype, $path, $storagegroupID, $doID)
     {
         $path = (new self())->normalizeQueuePath($path);
+        if (mb_strlen($path, 'UTF-8') > self::PATH_LENGTH) {
+            throw new \Exception(
+                _('The path is too long, so its files cannot be queued for deletion. Delete the item without its files, then remove them on the storage node.')
+            );
+        }
         $result = self::$DB->query(
             'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`,'
             . ' `fdqCreateBy`, `fdqState`, `fdqPathType`, `fdqHoldDoID`)'

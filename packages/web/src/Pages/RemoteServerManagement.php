@@ -1325,6 +1325,8 @@ class RemoteServerManagement extends FOGPage
             // would keep them. Its images stay local. The links and the
             // server go in one transaction: a destroy that fails throws and
             // rolls the links back.
+            // Unlike _linkRow(), this does not check the images: it is an
+            // action on the server.
             self::$DB->transaction(
                 function () use ($row) {
                     foreach (RemotePull::rows(
@@ -2856,11 +2858,15 @@ class RemoteServerManagement extends FOGPage
         return $rows[0];
     }
     /**
-     * One link row.
+     * One link row, for an action on it.
+     *
+     * The action changes the local image, so that image is checked like the
+     * image page.
      *
      * @param int $id The remoteImages row.
      *
-     * @throws \Exception 404 when there is none.
+     * @throws \Exception 404 when there is none, 403 when the caller could
+     *                    not open the local image.
      *
      * @return array
      */
@@ -2869,6 +2875,12 @@ class RemoteServerManagement extends FOGPage
         $rows = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $id]);
         if ([] === $rows) {
             throw new \Exception(_('No such linked image.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+        }
+        if (!Authorization::objectInScope('image', (int)$rows[0]['riLocalImageID'])) {
+            throw new \Exception(
+                _('You do not have permission to perform this action.'),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
         }
         return $rows[0];
     }

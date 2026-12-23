@@ -102,7 +102,10 @@ final class ReplicateItemsHarness
             'hasSymlinkIn',
             '_symlinkBelow',
             '_probeList',
+            '_readFolder',
+            'exists',
             '_listName',
+            '_listParts',
         ] as $method) {
             $ftpBody .= FogTestHarness::liftMethod($ftp, $method);
         }
@@ -277,6 +280,11 @@ final class ReplicateItemsHarness
             // A node with no cached login reads the node row.
             . "class NodeCredsCache {\n"
             . "    public static function target(int \$id) { return null; }\n"
+            // The login a second read gives (#3481): node id => user and
+            // pass. The real renew() runs in tests/node-creds-cache.test.php.
+            . "    public static \$renewed = [];\n"
+            . "    public static \$asked = [];\n"
+            . "    public static function renew(int \$id, int \$now) { self::\$asked[] = \$id; return self::\$renewed[\$id] ?? null; }\n"
             . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
@@ -330,6 +338,12 @@ final class ReplicateItemsHarness
             . "    public static \$setpriv = '/usr/bin/setpriv';\n"
             . "    protected static function _runAsAccount() { return self::\$account; }\n"
             . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
+            // What the storage account cannot read below the item (#3475), or
+            // false when the check failed. The real method runs in
+            // tests/replicator-unreadable-files.test.php.
+            . "    public static \$accountUnreadable = [];\n"
+            . "    public static \$accountAsked = [];\n"
+            . "    protected static function _unreadableByAccount(\$p, array \$r, \$s) { self::\$accountAsked[] = \$p; return self::\$accountUnreadable; }\n"
             . "    public \$startedRunAs = [];\n"
             . "    public \$startReturn = null;\n"
             // Why a refused start reports (startTasking() sets this):
