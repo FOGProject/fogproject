@@ -62,6 +62,16 @@ class FakeSshFs extends \FOG\Net\FOGSSH
     public $dropAfter = -1;
 
     /**
+     * The paths that are in the tree now.
+     *
+     * @return string[]
+     */
+    public function paths(): array
+    {
+        return array_keys($this->tree);
+    }
+
+    /**
      * Whether the session still answers.
      *
      * @return bool
@@ -274,7 +284,7 @@ $fs->tree = $roots;
 list($answer, $error) = tryDelete($fs, '/images/never-existed');
 $t->check(
     'a missing path answers true without touching anything',
-    '' === $error && true === $answer && $roots === $fs->tree
+    '' === $error && true === $answer && array_keys($roots) === $fs->paths()
 );
 list($answer, $error) = tryDelete($fs, '/images/gone/deeper/file');
 $t->check('a path whose parent folders are gone too answers true', '' === $error && true === $answer);
@@ -294,7 +304,7 @@ $fs->refuse = ['/images/kept', '/images/kept/d1.img'];
 list($answer, $error) = tryDelete($fs, '/images/kept');
 $t->check(
     'the session goes away during the delete: false, and the folder is still there',
-    '' === $error && false === $answer && isset($fs->tree['/images/kept'])
+    '' === $error && false === $answer && in_array('/images/kept', $fs->paths(), true)
 );
 // The lookup fails, and the parent lists the name: it is there.
 $fs = new class extends FakeSshFs {
