@@ -154,9 +154,9 @@ class ImageArchiveManager extends FOGManagerController
         )->execute([(int)$bytes, (int)$id]);
     }
     /**
-     * Marks a pending row broken: its folder is gone and it was never
-     * archived. The folder can come back (the storage was not mounted): see
-     * putBack().
+     * Marks a pending row broken, so it is not archived: its folder is gone,
+     * or a capture is about to delete it. A folder that is still at its path,
+     * or comes back there, is whole: see putBack().
      *
      * @param int $id The row.
      *
