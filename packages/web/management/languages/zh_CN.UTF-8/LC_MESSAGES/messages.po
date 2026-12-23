@@ -324,6 +324,10 @@ msgid "%d Mbps"
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "打印机更新！"
+
+#, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "打印机更新！"
 
@@ -3237,6 +3241,10 @@ msgid "Approve Pending Hosts"
 msgstr "待主机"
 
 #, fuzzy
+msgid "Approve Pending MACs"
+msgstr "待主机"
+
+#, fuzzy
 msgid "Approve all matching"
 msgstr "主机批准"
 
@@ -3279,6 +3287,10 @@ msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "批准选定主机"
 
 #, fuzzy
 msgid "Approving the selected pending hosts."
@@ -10588,6 +10600,10 @@ msgid "Invalid value for splitByStorageGroup"
 msgstr "无效的存储组"
 
 #, fuzzy
+msgid "Invalid value for taskName"
+msgstr "无效的存储组"
+
+#, fuzzy
 msgid "Inventoried"
 msgstr "库存"
 
@@ -12689,6 +12705,10 @@ msgstr "没有与此主机关联snapins"
 
 msgid "No applicable peer approval."
 msgstr ""
+
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "打印机更新！"
 
 #, fuzzy
 msgid "No archive was uploaded."

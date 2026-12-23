@@ -319,6 +319,10 @@ msgid "%d Mbps"
 msgstr ""
 
 #, fuzzy, php-format
+msgid "%d architecture(s) could not be saved."
+msgstr "Drucker aktualisiert!"
+
+#, fuzzy, php-format
 msgid "%d architecture(s) updated."
 msgstr "Drucker aktualisiert!"
 
@@ -3172,6 +3176,10 @@ msgid "Approve Pending Hosts"
 msgstr "Ausstehende Hosts"
 
 #, fuzzy
+msgid "Approve Pending MACs"
+msgstr "Ausstehende Hosts"
+
+#, fuzzy
 msgid "Approve all matching"
 msgstr "freigeben"
 
@@ -3214,6 +3222,10 @@ msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
 msgstr ""
+
+#, fuzzy
+msgid "Approving the selected pending MACs."
+msgstr "Ausgewählten MAcs freigeben"
 
 #, fuzzy
 msgid "Approving the selected pending hosts."
@@ -10258,6 +10270,10 @@ msgid "Invalid value for splitByStorageGroup"
 msgstr "Ungültige Speichergruppe"
 
 #, fuzzy
+msgid "Invalid value for taskName"
+msgstr "Ungültige Speichergruppe"
+
+#, fuzzy
 msgid "Inventoried"
 msgstr "Inventar"
 
@@ -12318,6 +12334,10 @@ msgstr "Keine Snapins mit dieser Gruppe als Master verbunden"
 
 msgid "No applicable peer approval."
 msgstr "Es liegt keine passende Freigabe des gekoppelten Servers vor."
+
+#, fuzzy
+msgid "No architecture was sent, so nothing was saved."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "No archive was uploaded."
 msgstr "Es wurde kein Archiv hochgeladen."

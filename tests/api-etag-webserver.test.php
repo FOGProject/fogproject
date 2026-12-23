@@ -118,7 +118,7 @@ $http = static function ($method, $url, array $headers = [], $body = '') {
 };
 
 /** Starts a process with its output in $log. */
-$start = static function (array $argv, $log, array $env = null) {
+$start = static function (array $argv, $log, ?array $env = null) {
     $proc = proc_open($argv, [0 => ['file', '/dev/null', 'r'], 1 => ['file', $log, 'a'], 2 => ['file', $log, 'a']], $pipes, null, $env);
     if (!is_resource($proc)) {
         throw new \RuntimeException('cannot start ' . $argv[0]);

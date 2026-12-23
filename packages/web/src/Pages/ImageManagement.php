@@ -1584,14 +1584,21 @@ class ImageManagement extends FOGPage
             . 'assigned image.');
         echo '</p>';
         echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
-            'image-request-pin',
-            _('Request PIN'),
-            'btn btn-primary float-end',
-            'type="button"'
-        );
-        echo '</div>';
+        // BootPin::issueForImage() also asks for the Deploy task type.
+        if (Authorization::can(
+            Authorization::resolvePagePermission('image', 'requestpin', true)
+        )
+            && Authorization::canTaskType(TaskType::DEPLOY)
+        ) {
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'image-request-pin',
+                _('Request PIN'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+            echo '</div>';
+        }
         echo '</div>';
         echo $this->_bootPinModal();
     }
@@ -3039,11 +3046,13 @@ class ImageManagement extends FOGPage
             echo '</tr>';
         }
         echo '</tbody></table>';
-        echo self::makeButton(
-            'architectures-send',
-            _('Update'),
-            'btn btn-primary float-end'
-        );
+        if (self::mayPost('image', 'architectures')) {
+            echo self::makeButton(
+                'architectures-send',
+                _('Update'),
+                'btn btn-primary float-end'
+            );
+        }
         echo '</div></div>';
         echo '</form>';
 
@@ -3108,6 +3117,7 @@ class ImageManagement extends FOGPage
         );
         $valid = ['both', 'host', 'image'];
         $saved = 0;
+        $failed = 0;
         foreach ($access as $id => $value) {
             $id = (int)$id;
             // A value outside the enum is skipped rather than clamped to a
@@ -3115,26 +3125,37 @@ class ImageManagement extends FOGPage
             // warning, and '' matches neither side of the pickable() query,
             // so a typo'd POST would quietly remove an architecture from both
             // pickers with nothing on screen to say why.
-            if ($id < 1 || !in_array($value, $valid, true)) {
-                continue;
-            }
+            // It counts as not saved, and so does a row that is gone.
             $Arch = new Architecture($id);
-            if (!$Arch->isValid()) {
+            if ($id < 1 || !in_array($value, $valid, true) || !$Arch->isValid()) {
+                $failed++;
                 continue;
             }
             $Arch->set('access', $value);
             if (array_key_exists($id, $descriptions)) {
                 $Arch->set('description', trim((string)$descriptions[$id]));
             }
-            $Arch->save();
-            $saved++;
+            $Arch->save() ? $saved++ : $failed++;
         }
-        self::setMessage(
-            sprintf(_('%d architecture(s) updated.'), $saved),
-            _('Architectures'),
-            'success'
+        header('Content-type: application/json');
+        self::jsonSend(
+            $failed || $saved < 1
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_ACCEPTED,
+            json_encode(
+                $failed || $saved < 1
+                ? [
+                    'error' => $failed
+                        ? sprintf(_('%d architecture(s) could not be saved.'), $failed)
+                        : _('No architecture was sent, so nothing was saved.'),
+                    'title' => _('Architectures')
+                ]
+                : [
+                    'msg' => sprintf(_('%d architecture(s) updated.'), $saved),
+                    'title' => _('Architectures')
+                ]
+            )
         );
-        self::redirect('../management/index.php?node=image&sub=architectures');
     }
     /**
      * One summary tile on the architectures page.
@@ -3226,11 +3247,15 @@ class ImageManagement extends FOGPage
             )
             . '" ';
 
-        $buttons = self::makeButton(
-            'session-create',
-            _('Create'),
-            'btn btn-primary float-end'
-        );
+        $buttons = '';
+        // sessionCreate() needs the Multi-Cast task type.
+        if (Authorization::canTaskType(TaskType::MULTICAST)) {
+            $buttons .= self::makeButton(
+                'session-create',
+                _('Create'),
+                'btn btn-primary float-end'
+            );
+        }
 
         $buttons .= self::makeButton(
             'session-cancel',

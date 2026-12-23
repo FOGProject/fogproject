@@ -87,6 +87,9 @@ $allowed = [
     // the string cannot be rewritten without the assertion ceasing to mean
     // anything.
     'cancelled()',
+    // DataTables' own flag on a table's settings object. fog.common.js reads
+    // it to know that the saved layout has arrived (#3506).
+    'bInitialised',
     // Sender and receiver for the task list's Recent pane, in one file.
     // Rewriting either alone empties the pane.
     'value="cancelled"',

@@ -87,7 +87,7 @@ $good = [
 // Every value set the validator accepts is kept, for the loader check at the
 // end: a value the web accepts must be one the installer's loader keeps.
 $accepted = [];
-$run = function (array $input, array $cfg = null) use ($config, $ifaces, &$accepted) {
+$run = function (array $input, ?array $cfg = null) use ($config, $ifaces, &$accepted) {
     $res = NetworkSettings::validate($input, $cfg ?? $config(), $ifaces);
     if ([] === $res['errors']) {
         $accepted[] = $res['values'];

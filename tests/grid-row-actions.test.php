@@ -125,9 +125,9 @@ $t->check(
     && false === strpos(rowActionsBody($taskPhp, '_activePane'), 'Force Start')
 );
 $t->check(
-    'Force start selected sits in the pane buttons, for task.task, secondary',
+    'Force start selected sits in the pane buttons, for task.task and a type it takes, secondary',
     1 === preg_match(
-        "/'active' === \\\$sub && Authorization::can\('task\.task'\).*?'force-start-selected-' \. \\\$suffix,\s*_\('Force start selected'\),\s*'btn btn-secondary force-start-selected float-end'/s",
+        "/'active' === \\\$sub && self::_mayTaskAny\(self::FORCEABLE_TYPES\)\) \{\s*\\\$buttons \.= self::makeButton\(\s*'force-start-selected-' \. \\\$suffix,\s*_\('Force start selected'\),\s*'btn btn-secondary force-start-selected float-end'/s",
         rowActionsBody($taskPhp, '_paneButtons')
     )
 );
@@ -144,9 +144,9 @@ $t->check(
     && false === strpos($taskJs, "columns.push({data: 'id', orderable: false})")
 );
 $t->check(
-    'Request PIN is below the multicast rows, for task.task, and the grid still selects several for Cancel',
+    'Request PIN is below the multicast rows, for task.task and the Multi-Cast type, and the grid still selects several for Cancel',
     1 === preg_match(
-        "/'activemulticast' === \\\$sub && Authorization::can\('task\.task'\).*?'request-pin-' \. \\\$suffix,\s*_\('Request PIN'\)/s",
+        "/'activemulticast' === \\\$sub && self::_mayTaskMulticast\(\)\) \{\s*\\\$buttons \.= self::makeButton\(\s*'request-pin-' \. \\\$suffix,\s*_\('Request PIN'\)/s",
         rowActionsBody($taskPhp, '_paneButtons')
     )
     && 1 === preg_match("/registerTable\(paneOnSelect\(pane\), \{\s*\/\/[^\n]*\s*select: \{style: 'multi\+shift'\}/", $taskJs)

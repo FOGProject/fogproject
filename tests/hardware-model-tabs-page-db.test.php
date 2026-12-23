@@ -57,7 +57,7 @@ $pdo->exec(
     'INSERT INTO `hardwareModelBundleAssoc` (`hmbaID`, `hmbaModelID`, `hmbaBundleID`) VALUES '
     . '(21, 1, 61), (22, 1, 62), (23, 2, 63)'
 );
-$full = ['bundle.view', 'bundle.edit', 'hardwaremodel.view', 'hardwaremodel.edit', 'hardwaremodel.delete', 'host.view', 'host.edit'];
+$full = ['bundle.view', 'bundle.edit', 'hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.edit', 'hardwaremodel.delete', 'host.view', 'host.edit'];
 
 /**
  * Runs a page method for the model of the URL and returns what it sent, or
@@ -71,7 +71,7 @@ $full = ['bundle.view', 'bundle.edit', 'hardwaremodel.view', 'hardwaremodel.edit
  *
  * @return array [int status, array body, string markup]
  */
-$run = static function ($method, $id, array $post = [], array $perms = null, $sub = 'edit') {
+$run = static function ($method, $id, array $post = [], ?array $perms = null, $sub = 'edit') {
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_SESSION[\FOG\Auth\CSRF::SESSION_KEY] = 'hmt-token';
     efdRequest('hardwaremodel', '', $post + ['_csrf' => 'hmt-token']);
