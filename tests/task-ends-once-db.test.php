@@ -508,6 +508,8 @@ $t->check(
 foreach (['', " in a caller's transaction"] as $where) {
     $id = $seed();
     $done = null;
+    $token = md5("token$id");
+    $other->exec("UPDATE hosts SET hostInfoKey = '$token' WHERE hostID = $id");
     $lose('UPDATE', 'hosts', 1644, 99);
     $lines = $logged(static function () use ($id, $where, &$done) {
         $cancel = static function () use ($id) {
@@ -522,12 +524,12 @@ foreach (['', " in a caller's transaction"] as $where) {
     $t->check("a refused token reset$where is one line with the host" . $say($named), 1 === count($named));
     $t->check(
         'with no token in the log',
-        !preg_match('/[0-9a-f]{32}/i', implode('', $lines)) && false === strpos(implode('', $lines), 'secret')
+        !preg_match('/[0-9a-f]{32}/i', implode('', $lines))
     );
-    $left = $other->query("SELECT hostSecToken FROM hosts WHERE hostID = $id")->fetchColumn();
+    $left = $other->query("SELECT hostInfoKey FROM hosts WHERE hostID = $id")->fetchColumn();
     $t->check(
         "and the cancel$where is a success" . $say([$done, $ended($id)]),
-        true === $done && 'secret' === $left && [5, ['task.canceled'], [5]] === $ended($id)
+        true === $done && $token === $left && [5, ['task.canceled'], [5]] === $ended($id)
     );
 }
 
@@ -688,18 +690,27 @@ foreach ([[0, 1, 2], [-1, -1, 1]] as list($read, $stored, $want)) {
     $events->take();
 }
 
-// A session that ended on its own stays ended: the join changes no row of it.
-foreach ([5 => 'canceled'] as $state => $name) {
+// A session that is canceled or deleted during the check-in is not started
+// again, and the host is not started without it: no sender would come.
+foreach ([
+    'canceled' => ['UPDATE multicastSessions SET msClients = 0, msState = 5', [0, 5]],
+    'deleted' => ['DELETE FROM multicastSessions', []]
+] as $name => list($sql, $want)) {
     $id = $queued(8);
     $Task = new \OutboxRival\Task($id);
-    $Task->afterCheckIn = static function () use ($other, $id, $state) {
-        $other->exec("UPDATE multicastSessions SET msClients = 0, msState = $state WHERE msID = $id");
+    $Task->afterCheckIn = static function () use ($other, $id, $sql) {
+        $other->exec("$sql WHERE msID = $id");
     };
-    $checkin($Task, true);
+    $answer = $checkin($Task, true);
     $got = array_map('intval', $other->query(
         "SELECT msClients, msState FROM multicastSessions WHERE msID = $id"
-    )->fetch(\PDO::FETCH_NUM));
-    $t->check("a $name session is not started again by a check-in" . $say($got), [0, $state] === $got);
+    )->fetch(\PDO::FETCH_NUM) ?: []);
+    $t->check("a $name session is not started again by a check-in" . $say($got), $want === $got);
+    $state = (int)$other->query("SELECT taskStateID FROM tasks WHERE taskID = $id")->fetchColumn();
+    $t->check(
+        "and its host is not started" . $say([$answer, $state]),
+        false === strpos((string)$answer, '##@GO') && 3 !== $state
+    );
     $events->take();
 }
 

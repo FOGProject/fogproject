@@ -543,6 +543,16 @@ class RejoinDb extends \VerifyRowsDb
     }
 
     /**
+     * The join above always changes the session row.
+     *
+     * @return int
+     */
+    public function affectedRows()
+    {
+        return 1;
+    }
+
+    /**
      * Forgets the queries seen so far.
      *
      * @return void

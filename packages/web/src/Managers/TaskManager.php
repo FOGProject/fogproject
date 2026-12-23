@@ -139,7 +139,7 @@ class TaskManager extends FOGManagerController
             // The tasks are canceled by now, so a refused reset does not fail
             // the cancel. The log names the hosts (#3436).
             $fault = sprintf(
-                'The client token was not reset after a cancel, host %s',
+                'The host token was not reset after a cancel, host %s',
                 implode(', ', $hostIDs)
             );
             try {

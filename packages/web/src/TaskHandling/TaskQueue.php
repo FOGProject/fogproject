@@ -468,6 +468,11 @@ class TaskQueue extends TaskingElement
                             ':id' => (int)$MulticastSession->get('id')
                         ]
                     );
+                    // No sender starts for that session, so the host must not
+                    // start either. The throw takes the task save back.
+                    if (self::$DB->affectedRows() < 1) {
+                        throw new \PDOException('the multicast session is canceled or gone');
+                    }
                 };
             $saved = $this->Task->saveLive($fields, $join);
             if (null === $saved) {
