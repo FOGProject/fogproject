@@ -19,6 +19,7 @@ use FOG\Managers\ImageManifestFileManager;
 use FOG\Service\ArchiveWrites;
 use FOG\Service\DbArchiveWrites;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImageSource;
 
 /**
  * Checks a signed report from a storage node, then runs each operation in it
@@ -590,18 +591,22 @@ class NodeReportEndpoint extends FOGBase
         if (false === $current || (int)$current !== $gen) {
             return NodeReportOps::no('the generation is not the current one');
         }
-        // A node of N that is the master of a primary group of the image.
+        // A node of N that is the master of the group replication copies the
+        // image from. ImageVerify builds the manifest by the same rule.
+        $source = ImageSource::sourceGroupID($image);
         $marks = implode(',', array_fill(0, count($nodes), '?'));
         $st = $db->prepare(
-            'SELECT 1 FROM `nfsGroupMembers` n JOIN `imageGroupAssoc` g'
-            . ' ON g.`igaStorageGroupID` = n.`ngmGroupID` WHERE n.`ngmID` IN (' . $marks . ')'
-            . " AND n.`ngmIsMasterNode` = '1' AND g.`igaImageID` = ? AND g.`igaPrimary` = 1 LIMIT 1"
+            'SELECT 1 FROM `nfsGroupMembers` WHERE `ngmID` IN (' . $marks . ')'
+            . " AND `ngmIsMasterNode` = '1' AND `ngmGroupID` = ? LIMIT 1"
         );
-        $st->execute(array_merge($nodes, [$image]));
+        $st->execute(array_merge($nodes, [$source]));
         $isMaster = $st->fetchColumn();
         $st->closeCursor();
-        if (false === $isMaster) {
-            return NodeReportOps::no('no node of this key is the master of a primary group of the image');
+        if ($source < 1 || false === $isMaster) {
+            return NodeReportOps::no('no node of this key is the master of the source group of the image');
+        }
+        if (ImageSource::isLanding($image)) {
+            return NodeReportOps::no('the newest copy is not in place yet');
         }
         if (ImageIntegrity::isBeingCaptured($image)) {
             return NodeReportOps::no('a capture is queued or running');
