@@ -1493,6 +1493,18 @@ $t->check(
     && false !== strpos($out, 'settings not recorded')
     && false === strpos($out, "\ngoto injected")
 );
+$moved = newMenu();
+$location = new \ReflectionProperty(IpxeBootMenu::class, '_hookMovedWeb');
+$location->setAccessible(true);
+$location->setValue($moved, true);
+$out = postPin($archivedPin, $moved, '10.0.5.9');
+$t->check(
+    'the archive PIN form posts the generation and PIN to the main server despite a location hook',
+    false !== strpos($out, 'param bootpin ${bootpin}')
+    && false !== strpos($out, 'param archiveGeneration ${archiveGeneration}')
+    && false !== strpos($out, ":bootlogin\n" . 'chain -ar ${boot-url}/service/ipxe/boot.php##params')
+    && false === strpos($out, 'chain -ar http://fog.test/fog/ipxe/boot.php##params')
+);
 $out = postPin($archivedPost, newMenu(), '10.0.5.3');
 $t->check(
     'an authenticated selection queues the exact generation and the PIN image',
