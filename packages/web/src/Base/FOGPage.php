@@ -7480,7 +7480,6 @@ abstract class FOGPage extends FOGBase
                 $known ? $status : HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
                 (string)json_encode(['error' => $known ? $e->getMessage() : _('Unable to confirm export ownership.')])
             );
-            return;
         }
         self::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode([
             'msg' => sprintf(_('Confirmed %d records for export.'), $count),
