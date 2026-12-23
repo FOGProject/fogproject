@@ -263,6 +263,8 @@
       new jscolor(this, color ? {'value': color} : {'required': false});
     });
     $('#settings-content .slider').slider();
+    // A slider draws its own handle, which a disabled fieldset does not stop.
+    $('#settings-content fieldset[disabled] input.slider').slider('disable');
     $('#settings-content [data-bs-toggle="tooltip"]').tooltip();
     $('#settings-content :password').each(function() {
       if (!$(this).prev().hasClass('input-group-text')) {

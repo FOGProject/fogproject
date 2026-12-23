@@ -254,15 +254,17 @@ final class V2Handler extends FOGBase
      * @param string $class  The lowercased class.
      * @param object $entity The object as it was read.
      * @param int    $id     The id.
+     * @param bool   $write  False for a GET, which also shows a row of the
+     *                       acting person.
      *
      * @return void
      */
-    private static function _assertVisible($class, $entity, $id)
+    private static function _assertVisible($class, $entity, $id, $write = true)
     {
         // V2Scope alone holds the rule of a service class.
         if (!isset(V2Routes::SERVICES[$class])) {
             // A row on another site's host or group reads as missing (#2719).
-            RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+            RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class), $write);
         }
         V2Scope::assertVisible($class, $id);
     }
@@ -353,7 +355,7 @@ final class V2Handler extends FOGBase
         if (!Route::getCount($class, ['id' => $id])) {
             throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
         }
-        self::_assertVisible($class, $entity, $id);
+        self::_assertVisible($class, $entity, $id, false);
         RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);

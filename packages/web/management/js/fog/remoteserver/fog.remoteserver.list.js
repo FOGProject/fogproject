@@ -82,6 +82,10 @@
 
   function stateSection(s) {
     var html = '';
+    // The pin and the token boxes belong to buttons that need the edit right.
+    if (!t('may-edit') && s.state !== states.ready) {
+      return html;
+    }
     if (s.state === states.pinNew || s.state === states.pinChanged) {
       html += '<p>' + e(t('pin-compare')) + '</p>';
       if (s.state === states.pinChanged) {
@@ -101,6 +105,9 @@
   }
 
   function stateButton(s) {
+    if (!t('may-edit') && s.state !== states.ready) {
+      return '';
+    }
     if (s.state === states.pinNew || s.state === states.pinChanged) {
       return '<button class="btn btn-primary float-end remoteserver-confirm-pin">'
         + e(s.state === states.pinNew ? t('confirm-pin') : t('confirm-new-pin')) + '</button>';
@@ -170,13 +177,17 @@
           status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s))
         + '</div>'
         + '<div class="card-footer">'
-        + '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+        + (t('may-delete')
+          ? '<button class="btn btn-danger float-start remoteserver-delete">' + e(t('delete-server')) + '</button>'
+          : '')
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
         + (s.canPullFirmware
           ? '<button class="btn btn-secondary float-end me-2 remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
           : '')
-        + '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+        + (t('may-edit')
+          ? '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+          : '')
         + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
@@ -292,6 +303,11 @@
       cells += '<td></td>';
       actions += '<button class="btn btn-sm btn-secondary remoteserver-pull-open"'
         + (img.transferable ? '' : ' disabled') + '>' + e(t('pull')) + '</button>';
+    }
+    // Every row action posts to a sub that needs the edit right. Pull makes
+    // an image, so it needs more.
+    if (!t(link ? 'may-edit' : 'may-pull')) {
+      actions = '';
     }
     return '<tr data-remote="' + e(img.id) + '" data-name="' + e(img.defaultName || '') + '" data-path="'
       + e(img.defaultPath || '') + '" data-title="' + e(img.name) + '"'
@@ -468,7 +484,7 @@
       }
       // #2867: the destination site, offered only while the install has
       // real sites. Blank keeps the source's site names.
-      if ((res.sites || []).length) {
+      if (t('may-pull-group') && (res.sites || []).length) {
         html += '<div class="mb-2"><label class="form-label" for="remoteserver-site-' + e(card.data('id')) + '">'
           + e(t('dest-site')) + '</label><select class="form-select remoteserver-pull-site" id="remoteserver-site-'
           + e(card.data('id')) + '"><option value="">' + e(t('dest-site-source')) + '</option>';
@@ -481,8 +497,11 @@
         + '</th><th></th></tr></thead><tbody>';
       $.each(res.data || [], function(i, g) {
         html += '<tr data-group="' + e(g.name) + '"><td>' + e(g.name) + '</td><td>'
-          + '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
-          + e(t('pull-group')) + '</button></td></tr>';
+          + (t('may-pull-group')
+            ? '<button class="btn btn-sm btn-secondary remoteserver-pull-group">'
+              + e(t('pull-group')) + '</button>'
+            : '')
+          + '</td></tr>';
       });
       box.html(html + '</tbody></table>');
       btn.text(t('hide-groups'));

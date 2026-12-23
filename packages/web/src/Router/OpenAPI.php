@@ -7429,7 +7429,8 @@ class OpenAPI extends FOGBase
                     '',
                     'agentenrollments',
                     _('Pending agent enrollments'),
-                    _('Every enrollment still waiting for a decision, '
+                    _('The enrollments of the hosts in the caller\'s sites, and '
+                        . 'those with no host, that still wait for a decision, '
                         . 'without the CSR. What the Pending Agents page reads.'),
                     $json(
                         [
@@ -8651,7 +8652,8 @@ class OpenAPI extends FOGBase
                     '',
                     'pendingmacs',
                     _('Pending MAC addresses'),
-                    '',
+                    _('The pending MAC addresses of the hosts in the caller\'s '
+                        . 'sites, and those with no host.'),
                     // Route::pendingmacs() delegates straight to
                     // Route::listem(), so this route has always answered
                     // with a full page. The bare array documented here was

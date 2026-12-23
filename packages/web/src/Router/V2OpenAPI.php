@@ -1128,7 +1128,7 @@ final class V2OpenAPI extends FOGBase
                 . 'The setting does the same for a Deploy - No Snapins task and for a Multicast task, '
                 . 'where the host updates before it joins its session.',
             'passreset' => 'Password reset only: the local account name.',
-            'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
+            'sessionjoin' => 'Multicast only: join the unfinished session that `taskName` names, instead of starting one. The session must have the image of the host.',
             'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
             'imageID' => 'The image every host receives.',
             'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',

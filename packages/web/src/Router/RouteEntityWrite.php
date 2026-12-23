@@ -3252,7 +3252,7 @@ final class RouteEntityWrite extends FOGBase
      *
      * @return void
      */
-    public static function _refuseBadReference($classname, $classVars, $vars, \Throwable $e = null)
+    public static function _refuseBadReference($classname, $classVars, $vars, ?\Throwable $e = null)
     {
         // A refusal with a status of its own keeps it.
         if (null !== $e && $e->getCode() >= 400 && $e->getCode() < 500) {
