@@ -2579,9 +2579,29 @@ msgstr "Un'immagine esiste già con questo nome!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "È richiesto un nome di gruppo!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Un nome host con questo nome esiste già"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "Sistema operativo"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "È richiesto un nome di gruppo!"
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "%s è richiesto"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Aggiunta nodo di archiviazione fallita!"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""

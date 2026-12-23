@@ -2476,9 +2476,29 @@ msgstr "Obraz o tej nazwie już istnieje!"
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr "Nie można wdrożyć obrazu na dysku o innym rozmiarze sektora logicznego — geometria partycji i systemu plików nie może zostać w ten sposób przeliczona."
 
+#, fuzzy
+msgid "An image name is required"
+msgstr "Wymagana nazwa pliku!"
+
 #, fuzzy, php-format
 msgid "An image named %s exists already."
 msgstr "Obraz o tej nazwie już istnieje!"
+
+#, fuzzy
+msgid "An image operating system is required"
+msgstr "System operacyjny obrazu"
+
+#, fuzzy
+msgid "An image partition type is required"
+msgstr "Wymagana jest nazwa uprawnienia."
+
+#, fuzzy
+msgid "An image path is required"
+msgstr "Wymagany jest adres"
+
+#, fuzzy
+msgid "An image type is required"
+msgstr "Wymagany jest węzeł magazynowania"
 
 msgid "An image with every field null: the session has no image."
 msgstr ""
