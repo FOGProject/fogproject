@@ -306,7 +306,8 @@ $GLOBALS['sub'] = 'requestClientInfo';
 $checkIn = static function (Host $Host) {
     FogTestHarness::setStatic('FOGBase', 'Host', $Host);
     $client = (new \ReflectionClass(SnapinClient::class))->newInstanceWithoutConstructor();
-    return (array)$client->json();
+    // As the client reads it.
+    return json_decode((string)json_encode($client->json()), true);
 };
 $id = $run();
 $answer = $checkIn($loaded($id));
@@ -345,7 +346,7 @@ $hooks->rival = static function () use ($other, $id) {
 $answer = $checkIn($loaded($id));
 $t->check(
     'a snapin canceled while the list is built is left out, and the other one is sent',
-    [$id * 10 + 1] === array_map('intval', array_column($answer['snapins'] ?? [], 'jobtaskid'))
+    (string)($id * 10 + 1) === implode(',', array_column($answer['snapins'] ?? [], 'jobtaskid'))
     && [2, 2, 5, 2] === $states($id)
 );
 

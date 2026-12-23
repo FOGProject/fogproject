@@ -143,11 +143,12 @@ $ids = [$task(), $task(3)];
 $t->check('TaskManager::cancel() writes them', $has($ids, $ids));
 
 $header = Audit::record(['type' => 'test.gate', 'subjectType' => 'task', 'subjectID' => 1]);
+$headerID = is_object($header) ? (int)$header->get('id') : 0;
 $ids = [$task(), $task()];
 (new TaskManager())->cancelTaskRows($ids);
-$t->check('the header row of the request stays the header', $header === Audit::current());
+$t->check('the header row of the request stays the header', $headerID > 0 && $header === Audit::current());
 $correlation = $pdo->query(
-    'SELECT COUNT(DISTINCT alCorrelationID) FROM auditLog WHERE alID = ' . (int)$header->get('id')
+    'SELECT COUNT(DISTINCT alCorrelationID) FROM auditLog WHERE alID = ' . $headerID
     . ' OR alSubjectID IN (' . implode(',', $ids) . ") AND alType = 'task.cancel'"
 )->fetchColumn();
 $t->check('and the rows belong to the same request', 1 === (int)$correlation && $has($ids, $ids));
