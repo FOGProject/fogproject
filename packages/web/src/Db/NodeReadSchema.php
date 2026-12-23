@@ -389,7 +389,7 @@ class NodeReadSchema
         }
         if ('deletedObjects' === $table) {
             // Exact: the column collation matches 'IMAGE' to 'image'.
-            $sql .= " WHERE BINARY `doType` = 'image'";
+            $sql .= " WHERE `doType` = 'image' AND BINARY `doType` = 'image'";
         }
         return $sql;
     }
