@@ -163,6 +163,12 @@ if ('cli' !== PHP_SAPI) {
                 return ['taskID' => $row['taskID']];
             }, $tasks);
         }
+        // TaskManager::lockLive(): every task here is live (#3436).
+        if (0 === strpos($sql, 'SELECT `taskID`, `taskHostID` FROM `tasks`')) {
+            return array_map(function ($row) {
+                return ['taskID' => $row['taskID'], 'taskHostID' => $row['taskHostID']];
+            }, $tasks);
+        }
         // One task's own row, by the id the load binds.
         if (0 === strpos($sql, 'SELECT `tasks`.*')) {
             foreach ($tasks as $row) {
