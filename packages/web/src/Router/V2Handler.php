@@ -58,11 +58,18 @@ final class V2Handler extends FOGBase
         'firmwareFirst' => ['boolean'],
         'passreset' => ['string'],
         'sessionjoin' => ['boolean'],
+        'generation' => ['integer'],
         'imageID' => ['integer'],
         'conflicts' => ['string'],
         'splitByStorageGroup' => ['boolean'],
     ];
     const GROUP_TASK = ['imageID', 'conflicts', 'splitByStorageGroup'];
+
+    /** @return array Task start fields applicable to this target. */
+    public static function taskFields(string $class): array
+    {
+        return array_diff_key(self::TASK_FIELDS, array_flip('group' === $class ? ['generation'] : self::GROUP_TASK));
+    }
     /**
      * The fields of a task start that name an object: table and id column.
      */
@@ -197,12 +204,34 @@ final class V2Handler extends FOGBase
         }
         V2Members::authorize($class, 0, $lists);
 
-        return self::$DB->transaction(static function () use ($class, $lists) {
+        return self::_transaction(static function () use ($class, $body, $lists) {
+            // First: V2Members::write() replaces the body, and a second run
+            // would create from an empty one (#3437).
+            RouteRequest::useBody($body);
             $id = RouteEntityWrite::create($class);
             V2Members::write($class, $id, $lists);
 
             return $id;
         });
+    }
+    /**
+     * The transaction of a write and its member lists, run again when another
+     * request ended it (#3437). The services inside let that error through,
+     * so the answer for a last run that lost is made here.
+     *
+     * @param callable $work does the writes; its return value is returned
+     *
+     * @throws RouteProblem 500 when the database refused the last run
+     *
+     * @return mixed
+     */
+    private static function _transaction(callable $work)
+    {
+        try {
+            return self::$DB->retryTransaction($work);
+        } catch (\PDOException $e) {
+            throw RouteProblem::caughtWrite($e);
+        }
     }
     /**
      * Loads an object the caller may see, or refuses with 404.
@@ -388,7 +417,9 @@ final class V2Handler extends FOGBase
         RouteRequest::useBody($edit);
         if (count($lists)) {
             V2Members::authorize($class, $id, $lists);
-            self::$DB->transaction(static function () use ($scope, $class, $id, $lists) {
+            self::_transaction(static function () use ($scope, $class, $id, $edit, $lists) {
+                // As in _create().
+                RouteRequest::useBody($edit);
                 RouteEntityWrite::edit($scope, $class, $id);
                 V2Members::write($class, $id, $lists);
             });
@@ -442,10 +473,8 @@ final class V2Handler extends FOGBase
     private static function _taskBody($class, $body)
     {
         $keys = [];
-        foreach (array_keys(self::TASK_FIELDS) as $key) {
-            if ('group' === $class || !in_array($key, self::GROUP_TASK, true)) {
-                $keys[V2Name::field($key)] = $key;
-            }
+        foreach (array_keys(self::taskFields($class)) as $key) {
+            $keys[V2Name::field($key)] = $key;
         }
         $vars = new \stdClass();
         $errors = [];

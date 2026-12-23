@@ -596,6 +596,32 @@ foreach (['paused' => true, 'events' => ['no.such'], 'url' => 'http://127.0.0.1/
     $r = $call('PATCH', '/webhooks/1', [$field => $value], $mayEdit);
     $t->check("$field is refused by name: " . $r['body'], 422 === $r['status'] && [$field] === array_column((array)$r['json']['errors'], 'field'));
 }
+// The version of the body it gets (ADR 0051). The fixture filled the column.
+$pdo->exec('UPDATE `webhookEndpoints` SET `wepApiVersion` = DEFAULT WHERE `wepID` = 1');
+$r = $call('GET', '/webhooks/1', null, $mayEdit);
+$t->check('a webhook with the default is v1: ' . $r['body'], 'v1' === ($r['json']['apiVersion'] ?? null));
+$whole = $r['json'];
+$r = $call('PATCH', '/webhooks/1', ['apiVersion' => 'v2'], $mayEdit);
+$t->check('a PATCH sets v2: ' . $r['body'], 200 === $r['status'] && 'v2' === ($r['json']['apiVersion'] ?? null) && 'v2' === $one('SELECT `wepApiVersion` FROM `webhookEndpoints` WHERE `wepID` = 1'));
+$t->check('a PATCH of another field keeps it', 'v2' === ($call('PATCH', '/webhooks/1', ['name' => 'v2 hook 2'], $mayEdit)['json']['apiVersion'] ?? null));
+$t->check('and a list shows it', ['v2'] === array_column((array)($call('GET', '/webhooks?filter[apiVersion]=v2', null, $mayEdit)['json']['data'] ?? []), 'apiVersion'));
+foreach (['PATCH' => [], 'PUT' => $whole] as $method => $rest) {
+    foreach (['v3', '', null, 2] as $value) {
+        $r = $call($method, '/webhooks/1', ['apiVersion' => $value] + $rest, $mayEdit);
+        $t->check(
+            "$method apiVersion " . json_encode($value) . ' is a 422 on the field: ' . $r['body'],
+            422 === $r['status'] && [['apiVersion', 'validation.invalid']] === array_map(static function ($e) {
+                return [$e['field'], $e['code']];
+            }, (array)($r['json']['errors'] ?? []))
+        );
+    }
+}
+$r = $call('PUT', '/webhooks/1', array_diff_key($whole, ['apiVersion' => 1]), $mayEdit);
+$t->check('a PUT without it is a 422, as for any other field: ' . $r['body'], 422 === $r['status'] && [['apiVersion', 'validation.required']] === array_map(static function ($e) {
+    return [$e['field'], $e['code']];
+}, (array)($r['json']['errors'] ?? [])));
+$r = $call('PUT', '/webhooks/1', $whole, $mayEdit);
+$t->check('a PUT sets v1: ' . $r['body'], 200 === $r['status'] && 'v1' === ($r['json']['apiVersion'] ?? null));
 $pdo->exec('UPDATE `webhookEndpoints` SET `wepPaused` = 1, `wepDeadCount` = 5 WHERE `wepID` = 1');
 $r = $call('PATCH', '/webhooks/1', ['paused' => false], $mayEdit);
 $t->check('a paused webhook starts again', 200 === $r['status'] && false === $r['json']['paused'] && 0 === $r['json']['deadCount']);
@@ -895,5 +921,58 @@ foreach (['/host-software' => 'installDate', '/user-tracking-entries' => 'date']
         $refused("$path $day$test", $call('GET', "$path?filter[$day]$test"), 422, 'validation.invalid');
     }
     $t->check("$path says what it takes", false !== strpos((string)($call('GET', "$path?filter[$day]=x")['json']['detail'] ?? ''), 'YYYY-MM-DD'));
+}
+
+// Archive selection belongs to host task admission, separate from the task row.
+$hostID = (int)basename($host);
+$pdo->exec("UPDATE images SET imageEnabled = 1, imageOSID = 1, imageEngine = 'partclone' WHERE imageID = 1");
+$pdo->exec("UPDATE hosts SET hostImage = 1, hostPending = 0 WHERE hostID = $hostID");
+$pdo->exec("INSERT INTO nfsGroups (ngID, ngName) VALUES (980, 'archive API fixture')");
+$pdo->exec("INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmIsMasterNode, ngmIsEnabled, ngmMaxClients, ngmRootPath, ngmFTPPath, ngmHostname, ngmUser, ngmPass)
+    VALUES (980, 'archive API node', 980, '1', '1', 10, '/images', '/images', '127.0.0.1', 'fixture', 'fixture')");
+$pdo->exec('DELETE FROM imageGroupAssoc WHERE igaImageID = 1');
+$pdo->exec('INSERT INTO imageGroupAssoc (igaImageID, igaStorageGroupID) VALUES (1, 980)');
+$pdo->exec("INSERT INTO imageArchive (iaImageID, iaGeneration, iaNodeID, iaState) VALUES (1, 0, 980, 'archived')");
+$archiveRequest = ['taskTypeId' => 1, 'generation' => 0, 'wol' => false];
+$refused('a view-only token cannot create archived tasks', $call('POST', "$host/tasks", $archiveRequest, $narrow), 403, 'auth.forbidden');
+$refused('an archived generation cannot be used for a group task', $call('POST', '/groups/1/tasks', $archiveRequest), 422, 'validation.unknown_field');
+$refused('the task binding cannot select a generation', $call('POST', "$host/tasks", ['taskTypeId' => 1, 'archiveGeneration' => 0]), 422, 'validation.unknown_field');
+foreach ([-1, 2147483648, 77] as $invalidGeneration) {
+    $r = $call('POST', "$host/tasks", ['generation' => $invalidGeneration] + $archiveRequest);
+    $t->check('invalid or unavailable generation leaves no task', 400 === $r['status']
+        && 0 === (int)$one("SELECT COUNT(*) FROM tasks WHERE taskHostID = $hostID"));
+}
+// A generation sent as a string ("1") is refused, never cast to an integer,
+// on v2 (422, the schema) and on the unversioned and v1 task routes (400) (RouteTasking).
+$r = $call('POST', "$host/tasks", ['generation' => '1'] + $archiveRequest);
+$t->check('v2: a string generation is 422 and leaves no task, got ' . $r['status'], 422 === $r['status']
+    && 0 === (int)$one("SELECT COUNT(*) FROM tasks WHERE taskHostID = $hostID"));
+foreach (['unversioned' => '/fog', 'v1' => '/fog/api/v1'] as $label => $prefix) {
+    $r = wsafeRequest(
+        __FILE__,
+        $db,
+        'POST',
+        "$prefix/host/$hostID/task",
+        json_encode(['taskTypeID' => 1, 'generation' => '1']),
+        ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER],
+        false
+    );
+    $t->check("$label: a string generation is 400 and leaves no task, got " . $r['status'] . ' ' . $r['body'],
+        400 === $r['status'] && 0 === (int)$one("SELECT COUNT(*) FROM tasks WHERE taskHostID = $hostID"));
+}
+$r = $call('POST', "$host/tasks", $archiveRequest);
+$taskID =(int)($r['json']['tasks'][0]['id'] ?? 0);
+$t->check('the native route admits generation zero with its exact source: ' . $r['body'],
+    201 === $r['status'] && $taskID > 0 && 1 === (int)$one(
+        "SELECT COUNT(*) FROM tasks t JOIN imageDeploySources s ON s.idsOwnerType = 'task' AND s.idsOwnerID = t.taskID
+         JOIN imageArchive a ON a.iaID = s.idsArchiveID WHERE t.taskID = $taskID AND t.taskHostID = $hostID
+         AND t.taskArchiveGeneration = 0 AND t.taskNFSMemberID = 980 AND a.iaGeneration = 0
+         AND a.iaImageID = 1 AND s.idsState = 'preparing'"
+    ));
+if ($taskID > 0) {
+    $refused('generic task writes cannot change the archive binding', $call('PATCH', "/tasks/$taskID", ['archiveGeneration' => 1]), 422, 'validation.unknown_field');
+    $call('POST', "$host/actions/cancel-task");
+    $t->check('native cancellation closes the source owner', 5 === (int)$one("SELECT taskStateID FROM tasks WHERE taskID = $taskID")
+        || 0 === (int)$one("SELECT COUNT(*) FROM tasks WHERE taskID = $taskID"));
 }
 $t->finish();

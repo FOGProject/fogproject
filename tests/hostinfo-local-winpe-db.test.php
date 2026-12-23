@@ -397,6 +397,8 @@ foreach ([
     ],
     'a target-disk task' => ['target disk', ['UPDATE tasks SET taskDiskSelect = 1'], []],
     'a firmware-first task' => ['firmware-first', ["UPDATE tasks SET taskFirmwareFirst = '1'"], []],
+    // Its image was changed to WIM after generation 0 was archived (#3332).
+    'an archived task' => ['needs the native FOS deployment runner', ['UPDATE tasks SET taskArchiveGeneration = 0'], []],
 ] as $label => $case) {
     $reset();
     array_map([$pdo, 'exec'], $case[1]);

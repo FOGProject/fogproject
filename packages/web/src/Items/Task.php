@@ -14,8 +14,10 @@
 namespace FOG\Items;
 
 use FOG\Boot\UbootTftpSync;
+use FOG\Db\PDODB;
 use FOG\Managers\SnapinTaskManager;
 use FOG\Router\Route;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\ImagingEngine;
 use FOG\Webhook\Outbox;
 
@@ -107,7 +109,8 @@ class Task extends TaskType
         // raw atomic SQL.
         'bootIP' => 'taskBootIP',
         'bootTime' => 'taskBootTime',
-        'secretsServed' => 'taskSecretsServed'
+        'secretsServed' => 'taskSecretsServed',
+        'archiveGeneration' => 'taskArchiveGeneration'
     ];
     /**
      * Fields save() writes on a new task only (#2551).
@@ -128,7 +131,8 @@ class Task extends TaskType
         'uploadTokenHash',
         'bootIP',
         'bootTime',
-        'secretsServed'
+        'secretsServed',
+        'archiveGeneration'
     ];
     /**
      * Bytes in one of each unit partclone writes after its rate (#2286).
@@ -497,10 +501,32 @@ class Task extends TaskType
     /**
      * Cancels the task.
      *
-     * @return object
+     * The task is saved first. Its snapin job and its multicast session are
+     * touched only after that, so they stay open while the task could not be
+     * canceled, and the next cancel finds all of them (#3409).
+     *
+     * @return bool|object This task, or false when it could not be canceled.
      */
     public function cancel()
     {
+        // The save and the task.canceled webhook event are one transaction
+        // (ADR 0051 section 6), so the event row is written with the state.
+        $this->set('stateID', self::getCancelledState());
+        if (!Outbox::transition(
+            $this,
+            Outbox::TASK_CANCELED,
+            function () {
+                return $this->save();
+            }
+        )) {
+            return false;
+        }
+        // Recorded only if the save actually happened, so the log cannot
+        // claim a transition the database never took. Before this, canceling
+        // wrote nothing to taskLog at all: the row for the In-Progress
+        // transition stayed the last word on the task, and Task Management's
+        // log pane showed a canceled task as still running.
+        TaskLog::recordState($this);
         $SnapinJob = $this
             ->getHost()
             ->get('snapinjob');
@@ -521,36 +547,29 @@ class Task extends TaskType
             )->save();
         }
         $this->leaveMulticastSession();
-        // Recorded only if the save actually happened, so the log cannot
-        // claim a transition the database never took. Before this, canceling
-        // wrote nothing to taskLog at all: the row for the In-Progress
-        // transition stayed the last word on the task, and Task Management's
-        // log pane showed a canceled task as still running.
-        // The save and the task.canceled webhook event are one transaction
-        // (ADR 0051 section 6), so the event row is written with the state.
-        $this->set('stateID', self::getCancelledState());
-        if (Outbox::transition(
-            $this,
-            Outbox::TASK_CANCELED,
-            function () {
-                return $this->save();
+        // TASK_CANCELED is the internal event for the same fact (ADR
+        // 0051 section 6); nothing in core listens, a plugin can. The PXE
+        // file is removed by a direct call, not a listener, because it must
+        // go either way -- same reasoning as the materialize() call at task
+        // creation. Neither effect can be rolled back, so inside a
+        // transaction both wait for its COMMIT (#3402). Last, because a TFTP
+        // host that does not answer can end the request here.
+        $work = function (): void {
+            try {
+                self::$EventManager->notify(
+                    'TASK_CANCELED',
+                    [
+                        'Task' => $this,
+                        'Host' => $this->getHost()
+                    ]
+                );
+            } finally {
+                // notify() does not catch a listener's \Error.
+                UbootTftpSync::remove($this->getHost());
             }
-        )) {
-            TaskLog::recordState($this);
-            // TASK_CANCELED is the internal event for the same fact (ADR
-            // 0051 section 6); nothing in core listens, a plugin can.
-            self::$EventManager->notify(
-                'TASK_CANCELED',
-                [
-                    'Task' => $this,
-                    'Host' => $this->getHost()
-                ]
-            );
-            // A direct call, not a listener: TASK_CANCELED above is for
-            // plugins, and the PXE file of a canceled task must go either
-            // way -- same reasoning as the materialize() call at task
-            // creation.
-            UbootTftpSync::remove($this->getHost());
+        };
+        if (!PDODB::afterCommit($work)) {
+            $work();
         }
 
         return $this;
@@ -716,7 +735,9 @@ class Task extends TaskType
             || isset($this->dirty['tokenHash'])
         ) {
             $type = new TaskType($this->get('typeID'));
-            if ($type->isImagingTask() || $type->isMulticast()) {
+            if (ArchiveUnicast::selected($this)) {
+                ArchiveUnicast::assertTaskType((int)$this->get('typeID'));
+            } elseif ($type->isImagingTask() || $type->isMulticast()) {
                 $hostID = (int)$this->get('hostID');
                 $Host = $hostID > 0 ? new Host($hostID) : null;
                 $imageID = (int)$this->get('imageID');

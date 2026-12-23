@@ -187,6 +187,55 @@ trait FOGPageRender
     }
 
     /**
+     * Raw attribute text that says when a form field applies (#3385).
+     *
+     * js/fog/fog.conditional.fields.js reads it: it hides the field's row
+     * while $showWhen does not hold, and makes the field required while
+     * $requireWhen holds. A hidden field keeps its value and still posts it.
+     * Pass the text in a helper's raw attribute argument, as fogField().
+     *
+     *     self::fieldWhen(['engine' => ['wim']])
+     *
+     * Each key is the id of a controller, each value the list of the values
+     * that match. All the keys must match. A checkbox is 'checked' or
+     * 'unchecked'. A controller that is not a form control states its value
+     * in data-value.
+     *
+     * The browser rule is a convenience: a direct POST and the API skip it.
+     * The model enforces its own with $databaseFieldsRequiredWhen.
+     *
+     * Public and static so a plugin hook, which is not a FOGPage, uses the
+     * same helper, as with renderAssocCreate().
+     *
+     * @param array $showWhen    controller id => values that show the field;
+     *                           [] always shows it
+     * @param array $requireWhen controller id => values that require it
+     *
+     * @return string
+     */
+    public static function fieldWhen(array $showWhen, array $requireWhen = [])
+    {
+        $extra = '';
+        foreach (['show' => $showWhen, 'require' => $requireWhen] as $kind => $rules) {
+            if (count($rules) < 1) {
+                continue;
+            }
+            foreach ($rules as $controller => $values) {
+                $rules[$controller] = array_map('strval', array_values((array)$values));
+            }
+            // The JSON_HEX flags leave no quote, & or < in a value, so the
+            // single-quoted attribute needs no other escaping.
+            $extra .= ' data-' . $kind . "-when='"
+                . json_encode(
+                    $rules,
+                    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                )
+                . "'";
+        }
+        return $extra;
+    }
+
+    /**
      * Gives an association tab a "Create New X" button plus the modal it opens,
      * so the thing being associated can be made without leaving the page.
      *

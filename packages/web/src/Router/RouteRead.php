@@ -469,6 +469,9 @@ final class RouteRead extends FOGBase
             $fltrstr = $classman->getFilterStr();
             $ttlstr = $classman->getTotalStr();
             $tmpcolumns = $classman->getColumns();
+            if ('task' === $classname) {
+                unset($tmpcolumns['archiveGeneration']);
+            }
 
             $classVars = self::_classVars($class);
 
@@ -906,7 +909,7 @@ final class RouteRead extends FOGBase
                         'db' => $real,
                         'dt' => 'pingstatustext',
                         'formatter' => function ($d, $row) {
-                            return socket_strerror((int)$d);
+                            return Ping::errorText($d);
                         }
                     ];
                     $columns[] = [
@@ -980,7 +983,7 @@ final class RouteRead extends FOGBase
                                     . '</span>';
                             }
                             return '<span class="badge text-bg-secondary">'
-                                . _(socket_strerror((int)$d))
+                                . _(Ping::errorText($d))
                                 . '</span>';
                         }
                     ];

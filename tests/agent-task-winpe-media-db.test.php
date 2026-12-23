@@ -24,6 +24,7 @@
  *     in mid-swap carry no winpe key, and keep the rest of the block;
  *   - a re-upload (writeFiles()) is seen by the next call in the same
  *     process, and the revision moves;
+ *   - an archived task of an image that is WIM now carries no winpe key;
  *   - a throw in the media read is logged and leaves no key.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
@@ -207,6 +208,12 @@ foreach ([
 ] as $label => $extra) {
     $task(TaskType::DEPLOY, 1, $extra);
     $t->check("a WIM task with $label has no winpe key", $bare($desired()));
+}
+// The image was changed to WIM after its generation 0 was archived. Zero is a
+// generation, and an archive runs only in FOS (#3332).
+foreach ([0, 3] as $generation) {
+    $task(TaskType::DEPLOY, 1, ['taskArchiveGeneration' => $generation]);
+    $t->check("an archived task (generation $generation) has no winpe key", $bare($desired()));
 }
 $task(TaskType::DEPLOY, 1);
 $pdo->exec('UPDATE images SET imageEnabled = 0 WHERE imageID = 1');

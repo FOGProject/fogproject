@@ -246,6 +246,28 @@ final class RouteProblem extends \RuntimeException
         return $problem;
     }
     /**
+     * caught() for a write that runs in a transaction. A statement the
+     * database refuses throws there, where it used to fail the save(), and
+     * that answered 500. It still does (#3392).
+     *
+     * @param \Throwable $e The caught exception.
+     *
+     * @return self
+     */
+    public static function caughtWrite(\Throwable $e)
+    {
+        if (!$e instanceof \PDOException) {
+            return self::caught($e);
+        }
+        Problem::logInternal($e, '_sendWriteCaught');
+        return new self(
+            HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR,
+            Problem::internalBody('server.database'),
+            [],
+            $e
+        );
+    }
+    /**
      * caught() for a route with no :class segment that names one object.
      *
      * A 404 from the object's own lookup answers the not-found body of that

@@ -176,8 +176,11 @@ class NodeReadSchema
      */
     const SETTINGS = [
         'FOG_WEB_HOST', 'FOG_WEB_ROOT', 'FOG_UUID', 'FOG_USED_TASKS', 'FOG_DEFAULT_LOCALE',
-        'FOG_TZ_INFO', 'FOG_FTP_PORT', 'FOG_SSH_PORT', 'FOG_SEND_HEADER', 'FOG_SEND_ROOT',
-        'FOG_CHUNK_PARENT', 'FOG_MACHINE_REQUEST', 'FOG_SOFTWARECACHE_NODES',
+        'FOG_TZ_INFO', 'FOG_FTP_PORT', 'FOG_FTP_TIMEOUT', 'FOG_SSH_PORT',
+        // Read by every entry point when it starts, and by every log line.
+        'FOG_HOST_LOOKUP', 'FOG_MEMORY_LIMIT', 'FOG_VIEW_DEFAULT_SCREEN', 'FOG_TIME_FORMAT',
+        'FOG_LOG_DEBUG', 'FOG_LOG_ERROR', 'FOG_LOG_INFO', 'FOG_HOST_IDENTIFY_SMBIOS_IGNORE',
+        'FOG_SOFTWARECACHE_NODES',
         'FOG_STORAGENODE_MYSQLUSER', 'FOG_UDPCAST_MAXWAIT', 'FOG_UDPCAST_STARTINGPORT',
         'FOG_MULTICAST_MAX_SESSIONS', 'FOG_MULTICAST_PORT_OVERRIDE', 'FOG_MULTICAST_ADDRESS',
         'FOG_MULTICAST_DUPLEX', 'FOG_MULTICAST_RENDEZVOUS', 'FOG_MULTICAST_BUDGET_ADMISSION',
@@ -190,7 +193,10 @@ class NodeReadSchema
         'IMAGEVERIFYREADLIMIT', 'IMAGEVERIFYMAXJOBS', 'IMAGEVERIFYVALIDDAYS',
         'IMAGEVERIFYDEVICEOUTPUT', 'IMAGEVERIFYLOGFILENAME',
         'IMAGECHUNKINDEX', 'IMAGEARCHIVEGENERATIONS',
-        'SYNCREPLICATORIMAGESENABLED', 'SYNCREPSLEEPTIME', 'SYNCREPDEVICEOUTPUT', 'SYNCREPLOGFILENAME',
+        // SyncReplicator builds the first three names from its prefix.
+        'SYNCREPLICATORGLOBALENABLED', 'SYNCREPLICATORDEVICEOUTPUT', 'SYNCREPLICATORLOGFILENAME',
+        'SYNCREPLICATORSYNCPATHSENABLED', 'SYNCREPLICATORSNAPINSENABLED', 'SYNCREPLICATORIMAGESENABLED',
+        'SYNCREPSLEEPTIME',
         'AGENTRELEASESYNCGLOBALENABLED', 'AGENTRELEASESYNCSLEEPTIME',
         'AGENTRELEASESYNCDEVICEOUTPUT', 'AGENTRELEASESYNCLOGFILENAME',
         // The PXE boot menu and the boot script of a task (service/ipxe/boot.php
@@ -209,8 +215,14 @@ class NodeReadSchema
         'FOG_IPXE_VALID_HOST_COLOURS',
         'FOG_CAPTUREIGNOREPAGEHIBER', 'FOG_CAPTURE_AUTO_REPAIR', 'FOG_CAPTURERESIZEPCT', 'FOG_CHANGE_HOSTNAME_EARLY',
         'FOG_DISABLE_CHKDSK', 'FOG_DISK_HEALTH_CHECK', 'FOG_DISKSELECT_CONSOLE', 'FOG_PIGZ_COMP',
+        'FOG_NONREG_DEVICE',
         'FOG_WIPE_TIMEOUT', 'FOG_UNICAST_BUDGET_ADMISSION', 'IMAGEVERIFYDEPLOYPOLICY',
         'FOG_URL_AVAILABLE_TIMEOUT', 'FOG_URL_BASE_CONNECT_TIMEOUT', 'FOG_URL_BASE_TIMEOUT',
+        // Named by shared code that node code can load: the software and
+        // firmware caches, the recycle bin and the display settings.
+        'FOG_FIRMWARECACHE_OFFLINE', 'FOG_RECYCLEBIN_RETENTION_DAYS', 'FOG_OTHER_TAG_1_LABEL',
+        'FOG_OTHER_TAG_2_LABEL', 'FOG_WEB_BRAND_TEXT', 'FOG_WEB_LOGO', 'FOG_TABLE_SCROLL_MODE',
+        'FOG_DATA_RETURNED', 'FOG_USE_ANIMATION_EFFECTS',
     ];
     /**
      * Settings a node must not have, though node code names them, and why.
@@ -222,6 +234,18 @@ class NodeReadSchema
         'FOG_STORAGENODE_MYSQLPASS' => 'The storage password. A node pull is signed with the puller key (ADR 0063)',
         'FOG_AGENT_CONTENT_SECRET' => 'The root of the snapin content keys. A node gets its own derived key (nodeCreds)',
         'FOG_NODE_API_KEY' => 'The shared signing key. A node checks a signature with its own key (nodeCreds)',
+        'FOG_PLUGINSYS_ENABLED' => 'A node runs no plugin: the plugin tables are not in the node views',
+        'FOG_PROXY_PASSWORD' => 'The proxy login. A node asks the FOG servers only, and they are never behind the proxy',
+        'FOG_PROXY_USERNAME' => 'As FOG_PROXY_PASSWORD',
+        'FOG_PROXY_IP' => 'As FOG_PROXY_PASSWORD',
+        'FOG_PROXY_PORT' => 'As FOG_PROXY_PASSWORD',
+        'FOG_TFTP_FTP_PASSWORD' => 'The login of the boot file server. The main server writes the U-Boot files',
+        'FOG_TFTP_FTP_USERNAME' => 'As FOG_TFTP_FTP_PASSWORD',
+        'FOG_TFTP_ROOT_DIR' => 'As FOG_TFTP_FTP_PASSWORD',
+        'FOG_FIRMWARE_APPROVAL' => 'A node reads no model policy, so the setting alone could loosen it. Absent means required',
+        'FOG_NFS_FTP_PASSWORD' => 'A stored login. StoredSecret names it to seal it, on the main server',
+        'FOG_AD_DEFAULT_PASSWORD' => 'As FOG_NFS_FTP_PASSWORD',
+        'FOG_DIRECTORY_BIND_PASSWORD' => 'As FOG_NFS_FTP_PASSWORD',
     ];
 
     /**

@@ -38,6 +38,7 @@ use FOG\Items\Software;
 use FOG\Items\TaskLog;
 use FOG\Items\UserTracking;
 use FOG\Items\WebhookDelivery;
+use FOG\Items\WebhookEndpoint;
 use FOG\Net\Ping;
 use FOG\Pages\HostManagement;
 use FOG\Util\FirmwareApproval;
@@ -784,7 +785,10 @@ final class V2Entity extends FOGBase
                 return ['state' => WebhookDelivery::STATES];
             case 'webhookendpoint':
                 // What an endpoint may ask for. An event may be any wire name.
-                return ['events' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::WIRE_PREFIX])];
+                return [
+                    'events' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::WIRE_PREFIX]),
+                    'apiVersion' => WebhookEndpoint::API_VERSIONS,
+                ];
             case 'webhookevent':
                 return ['wireName' => array_merge(Endpoints::WIRE_NAMES, [Endpoints::TEST_WIRE])];
         }

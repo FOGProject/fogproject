@@ -272,8 +272,8 @@ class OpenAPI extends FOGBase
         return self::_to31($doc);
     }
     /**
-     * The webhooks of the v1 document for the v2 one: an event body is the
-     * same for both versions (ADR 0051).
+     * The webhooks of the v1 document for the v2 one, which gives the bodies
+     * the names of FOG\Webhook\EventBody (ADR 0051).
      *
      * @return array Wire name => [the Path Item, the schema of the body].
      */
@@ -2578,7 +2578,8 @@ class OpenAPI extends FOGBase
         $schemas = [
             'ListEnvelope' => self::_listEnvelopeSchema(),
             'BulkEditIds' => self::_bulkEditIdsSchema(),
-            'TaskRequest' => self::_taskRequestSchema(),
+            // Keep the unversioned $ref and add only an optional field.
+            'TaskRequest' => self::_taskRequestSchema(!self::$_v1),
             'NamesRequest' => self::_namesRequestSchema(),
             'ValueList' => self::_valueListSchema(),
             'Problem' => self::_problemSchema(),
@@ -2601,6 +2602,7 @@ class OpenAPI extends FOGBase
             ]
         ];
         if (self::$_v1) {
+            $schemas['HostTaskRequest'] = self::_taskRequestSchema(true);
             // The RFC 6749 section 5.2 error object of the token endpoint:
             // the one error body that is not a Problem (ADR 0054 D1).
             $schemas['OAuthError'] = [
@@ -2857,6 +2859,22 @@ class OpenAPI extends FOGBase
         }
         $properties += $shape['fields'];
         $properties += self::_listOnlyColumns($fields);
+        // #3392: a create also requires each NOT NULL reference. v1 lists
+        // it. The unversioned document is frozen and takes no new `required`
+        // entry, so the field says it there.
+        $references = Route::createReferenceFields($class, $vars);
+        if (self::$_v1) {
+            $required = array_values(
+                array_unique(array_merge($required, $references))
+            );
+        } else {
+            foreach (array_diff($references, $required) as $property) {
+                $properties[$property]['description'] = trim(
+                    ($properties[$property]['description'] ?? '')
+                    . ' ' . _('A create must send this field.')
+                );
+            }
+        }
         // additionalProperties is stated rather than left to the default.
         //
         // The default is already true -- an object schema that says nothing
@@ -3401,6 +3419,17 @@ class OpenAPI extends FOGBase
                         . 'with no target-disk menu and no firmware-first '
                         . 'step; any other task for it is refused with a '
                         . '400. A wim image cannot allow remote pull.'
+                ],
+                // The same plain varchar (#3384).
+                'wimcompress' => [
+                    'enum' => ImagingEngine::WIM_COMPRESS_LEVELS,
+                    'default' => ImagingEngine::WIM_COMPRESS_DEFAULT,
+                    'description' => 'The compression level of a WIM '
+                        . 'capture: none, fast (XPRESS) or max (LZX). Any '
+                        . 'other value is refused with a 400. An image '
+                        . 'created without it uses max. The next capture '
+                        . 'uses a changed value. A partclone image ignores '
+                        . 'it.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -4139,6 +4168,7 @@ class OpenAPI extends FOGBase
                         self::_bodyNotObject() . ' ' . _('Or ids holds an id '
                             . 'that is not a whole number, such as "%". '
                             . 'Nothing is read or written.')
+                        . self::_badReferenceNote($class)
                         . self::_storageNodeMoveNote($class)
                         . self::_protectedCaptureNote($class)
                     )
@@ -4174,7 +4204,9 @@ class OpenAPI extends FOGBase
                     + self::_errorResponse(
                         self::$_v1 ? '422' : '400',
                         self::_joinHostsInvalid() . ' '
-                        . self::_joinNamesInvalid()
+                        . self::_joinNamesInvalid() . ' '
+                        . _('Also answered when one of these names no object: '
+                            . 'hosts.')
                     )
                     + self::_errorResponse(
                         '409',
@@ -4313,7 +4345,7 @@ class OpenAPI extends FOGBase
                             'application/json' => [
                                 'schema' => [
                                     '$ref' => '#/components/schemas/'
-                                        . 'TaskRequest'
+                                        . (self::$_v1 && 'host' === $class ? 'HostTaskRequest' : 'TaskRequest')
                                 ]
                             ]
                         ]
@@ -4597,6 +4629,7 @@ class OpenAPI extends FOGBase
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
             'peerversioninformation' => 'GetVersions',
+            'peerfirmwarecache' => 'GetFirmwareCache',
             'peersharedsettings' => 'GetSharedSettings',
             'agentpeerapproval' => 'Check agent enrollment approval',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
@@ -4669,6 +4702,7 @@ class OpenAPI extends FOGBase
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
             'peerversioninformation' => 'Imagetransfer',
+            'peerfirmwarecache' => 'Imagetransfer',
             'peersharedsettings' => 'Imagetransfer',
             'agentpeerapproval' => 'Agent',
             'webhooklist' => 'Webhook',
@@ -5348,16 +5382,14 @@ class OpenAPI extends FOGBase
     /**
      * The body POST /{class}/{id}/task takes.
      *
-     * Written inline at the route, which meant one anonymous copy per
-     * tasking class even though every copy was identical. Shared and named,
-     * because the body genuinely is the same body -- queueing a task against
-     * a host and against a group take the same fields.
+     * The host variant accepts an archived generation for native unicast.
      *
+     * @param bool $withGeneration Whether to describe the optional host-only generation.
      * @return array
      */
-    private static function _taskRequestSchema()
+    private static function _taskRequestSchema(bool $withGeneration = false)
     {
-        return [
+        $schema = [
             'type' => 'object',
             'description' => _('The fields a queued task accepts. '
                 . 'Wake-on-lan is this body with wol set, not a route of '
@@ -5433,6 +5465,15 @@ class OpenAPI extends FOGBase
                 ]
             ]
         ];
+        if ($withGeneration) {
+            $schema['properties']['generation'] = [
+                'type' => 'integer',
+                'minimum' => 0,
+                'maximum' => 2147483647,
+                'description' => _('Host unicast only. Select an archived generation of the assigned image. Omit for Current.'),
+            ];
+        }
+        return $schema;
     }
 
     /**
@@ -5679,6 +5720,7 @@ class OpenAPI extends FOGBase
             . 'is missing or empty, or a string is longer than its column '
             . '(see maxLength). One answer names every missing or refused '
             . 'field, each in `errors`.')
+            . self::_badReferenceNote($class, true)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_protectedCaptureNote($class);
@@ -5694,10 +5736,39 @@ class OpenAPI extends FOGBase
         return _('The request body is not a JSON object, it sets name to '
             . 'an empty value, or a string is longer than its column '
             . '(see maxLength). The message names the field.')
+            . self::_badReferenceNote($class)
             . self::_passwordRuleNote($class)
             . self::_regProfileFormatNote($class)
             . self::_storageNodeMoveNote($class)
             . self::_protectedCaptureNote($class);
+    }
+
+    /**
+     * The 400 cause of a bad reference id (#3392). It names the fields that
+     * are checked, and is empty for a class that has none.
+     *
+     * @param string $class  The class the operation writes.
+     * @param bool   $create True for a create.
+     *
+     * @return string
+     */
+    private static function _badReferenceNote($class, $create = false)
+    {
+        $vars = self::_classVars($class);
+        $fields = null === $vars
+            ? []
+            : Route::checkedReferenceFields($class, $vars);
+        if (count($fields) < 1) {
+            return '';
+        }
+        // A new group reads imageID only with hosts.
+        if ($create && 'group' === $class) {
+            $fields = str_replace('imageID', _('imageID (with hosts)'), $fields);
+        }
+        return ' ' . sprintf(
+            _('Also answered when one of these names no object: %s.'),
+            implode(', ', $fields)
+        );
     }
 
     /**
@@ -8976,6 +9047,41 @@ class OpenAPI extends FOGBase
         ]]];
         return [
             '/agent-peer-approval' => ['post' => $peer],
+            '/imagetransfer/firmware' => [
+                'get' => self::_op(
+                    '',
+                    'peerfirmwarecache',
+                    _('Read the paired server firmware cache'),
+                    _('Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('The cache manifest, or the named file when file is supplied.'),
+                            'content' => [
+                                'application/json' => ['schema' => [
+                                    'type' => 'object',
+                                    'required' => ['files'],
+                                    'properties' => ['files' => [
+                                        'type' => 'object',
+                                        'additionalProperties' => [
+                                            'type' => 'object',
+                                            'required' => ['size', 'mtime', 'sha256'],
+                                            'properties' => [
+                                                'size' => ['type' => 'integer'],
+                                                'mtime' => ['type' => 'integer'],
+                                                'sha256' => $string,
+                                            ],
+                                        ],
+                                    ]],
+                                ]],
+                                'application/octet-stream' => ['schema' => $string + ['format' => 'binary']],
+                            ],
+                        ],
+                    ] + self::_errorResponse('401', $bearer)
+                        + self::_errorResponse('403', _('HTTPS or the pairing permission is required.'))
+                        + self::_errorResponse('404', _('The cache or file is unavailable.')),
+                    [['name' => 'file', 'in' => 'query', 'schema' => $string]]
+                ),
+            ],
             '/imagetransfer/settings' => [
                 'get' => self::_op(
                     '',

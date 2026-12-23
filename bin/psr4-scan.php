@@ -212,6 +212,8 @@ const TABLE = [
     // chunk-index.php requires it beside ImageChunker by its installed path,
     // src/Util/ImageArchiveStore.php. Util, beside ImageChunker.
     'ImageArchiveStore' => 'Util',
+    // ArchiveUnicast resolves the authorized task's pinned archive source.
+    'ArchiveUnicast' => 'Util',
     // The list, delete and restore of archived generations (#2807), shared by
     // the REST routes and the image page. It extends only FOGBase, which no
     // RULES ancestry rule places. Util: no entity, no page.
@@ -679,6 +681,8 @@ const TABLE = [
     // The refusal DeployPolicy throws (#2429). No class it extends is placed
     // by RULES.
     'DeployRefused' => 'Exception',
+    // ArchivePreparing has its own boot retry response.
+    'ArchivePreparing' => 'Exception',
     // The refusal of a capture of a protected image. No class it extends is
     // placed by RULES.
     'ImageProtected' => 'Exception',
@@ -731,6 +735,8 @@ const TABLE = [
     // The host, image and snapin events (#3216). Static, extends FOGBase for
     // the database handle and the fault log, like Outbox.
     'EntityEvents' => 'Webhook',
+    // The body of a delivery by API version (ADR 0051). Static, no parent.
+    'EventBody' => 'Webhook',
     'WebhookProblem' => 'Exception',
 ];
 

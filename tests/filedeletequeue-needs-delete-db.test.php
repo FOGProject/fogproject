@@ -79,7 +79,8 @@ $call = static function ($method, $path, $body, $perms) use ($db) {
 
 // --- the REST routes ---------------------------------------------------------
 foreach (['image' => 'snapin', 'snapin' => 'image'] as $type => $other) {
-    $body = ['path' => 'folder', 'pathtype' => $type, 'storagegroupID' => 1];
+    // stateID: a create must send it (#3392).
+    $body = ['path' => 'folder', 'pathtype' => $type, 'storagegroupID' => 1, 'stateID' => 1];
     $reset();
     $r = $call('POST', 'filedeletequeue', $body, "$task,$other.delete");
     $t->check(
@@ -115,7 +116,7 @@ $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES (1, '
 $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (2, 'A'), (3, 'B')");
 $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (2, 1)');
 $pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (3, 1)');
-$body = ['path' => 'folder', 'pathtype' => 'image', 'storagegroupID' => 1];
+$body = ['path' => 'folder', 'pathtype' => 'image', 'storagegroupID' => 1, 'stateID' => 1];
 $r = $call('POST', 'filedeletequeue', $body, "$task,image.delete");
 $t->check('POST of an image that a host of another site uses is 409, got ' . $r['status'], 409 === $r['status'] && [] === $rows());
 $r = $call('POST', 'filedeletequeue', ['path' => 'else'] + $body, "$task,image.delete");

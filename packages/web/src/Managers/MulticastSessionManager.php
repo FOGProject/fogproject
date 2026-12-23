@@ -14,6 +14,7 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
+use FOG\Boot\UbootTftpSync;
 use FOG\Router\Route;
 
 /**
@@ -28,11 +29,14 @@ use FOG\Router\Route;
 class MulticastSessionManager extends FOGManagerController
 {
     /**
-     * Cancels all passed tasks.
+     * Cancels all passed sessions, with their tasks.
+     *
+     * When a task could not be canceled, every passed session stays open
+     * with its tasks, so the next cancel finds them (#3409).
      *
      * @param mixed $multicastsessionids the id's to cancel
      *
-     * @return void
+     * @return bool False when a session is still open.
      */
     public function cancel($multicastsessionids)
     {
@@ -53,22 +57,17 @@ class MulticastSessionManager extends FOGManagerController
             'taskID'
         );
         /**
-         * Set tasks to canceled as the main session was canceled.
+         * Set tasks to canceled as the main session was canceled. A session
+         * whose tasks could not be canceled stays open (#3409).
          */
-        (new TaskManager())
-            ->update(
-                ['id' => $taskIDs],
-                '',
-                [
-                    'stateID' => $canceled,
-                    'checkInTime' => self::niceDate()->format('Y-m-d H:i:s'),
-                    'stateChangedTime' => self::niceDate()->format('Y-m-d H:i:s')
-                ]
-            );
+        $fileHosts = [];
+        if (!(new TaskManager())->cancelTaskRows($taskIDs, $fileHosts)) {
+            return false;
+        }
         /*
          * Set our canceled state
          */
-        $this->update(
+        $saved = $this->update(
             $findWhere,
             '',
             [
@@ -93,5 +92,7 @@ class MulticastSessionManager extends FOGManagerController
             'multicastsessionassociation',
             $findWhere
         );
+        UbootTftpSync::removeMany($fileHosts);
+        return $saved;
     }
 }

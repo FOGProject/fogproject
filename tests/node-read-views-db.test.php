@@ -364,6 +364,27 @@ $t->check('the root content secret reads as absent', null === FOGBase::getSettin
 $t->check('the global signing key reads as absent', null === FOGBase::getSetting('FOG_NODE_API_KEY'));
 $t->check('an allowlisted setting reads', '10.0.0.9' === FOGBase::getSetting('FOG_WEB_HOST'));
 
+// 4b. An update that changes only the list: the view of the older release does
+// not hold the switch of the replicator, and rebuildQuietly(), which every
+// installer run calls, shows it with no schema step and no new grant.
+$pdo->exec("REPLACE INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('SYNCREPLICATORGLOBALENABLED', '1')");
+$pdo->exec(
+    "CREATE OR REPLACE SQL SECURITY DEFINER VIEW `$nodeDb`.`globalSettings` AS SELECT * FROM `$mainDb`.`globalSettings`"
+    . " WHERE `settingKey` IN ('FOG_WEB_HOST')"
+);
+$switch = static function () use ($node) {
+    $st = $node->query("SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORGLOBALENABLED'");
+    $value = $st->fetchColumn();
+    $st->closeCursor();
+    return $value;
+};
+$before = $switch();
+$rebuilt = NodeReadSchema::rebuildQuietly($pdo);
+$t->check(
+    'the rebuild shows a setting that the older view did not hold',
+    false === $before && true === $rebuilt && '1' === $switch()
+);
+
 // 5. content.php: a node pull signed with the puller key.
 $now = time();
 $pull = function (string $sigFile, ?string $mac, string $id = '2', bool $mainServer = false) use ($now) {

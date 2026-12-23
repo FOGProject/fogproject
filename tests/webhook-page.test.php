@@ -145,6 +145,14 @@ foreach (['webhook', 'webhookfailed', 'timecol', 'statuscol', 'durationcol', 'er
 $t->check('the delivery log expands a row into its attempts, all escaped', false !== strpos($js, 'row.child(attemptsHtml(') && false === strpos($js, "+ a.error") && false !== strpos($js, '$.escapeHtml(String(a.error))'));
 $t->check('the grid column is the attempt count, not the attempts array', false !== strpos($js, "{data: 'attemptCount'}") && false === strpos($js, "{data: 'attempts'}"));
 
+// The data format (ADR 0051): both forms send it, and the create form starts
+// at v1. The grid shows it, and folds it before every column but the URL.
+foreach (['list' => $listJs, 'edit' => $editJs] as $which => $source) {
+    $t->check("the $which script reads and fills the data format", 1 === preg_match("/apiVersion: \\$\\('#(?:' \\+ prefix \\+ '|webhook-edit)-api-version'\\)\\.val\\(\\)/", $source) && 1 === preg_match("/-api-version'\\)\\.val\\(row\\.apiVersion\\)/", $source));
+}
+$t->check('the create form starts at v1', false !== strpos($listJs, "apiVersion: 'v1'"));
+$t->check('the grid shows it', false !== strpos($listJs, "\$.escapedColumn('apiVersion')") && false !== strpos((string)$body('webhooklistPost'), "'apiVersion' =>") && 1 === preg_match('/responsivePriority:\s*7,\s*targets:\s*6\}/', $listJs));
+
 // The menu.
 // Webhooks is its own sidebar node now, in the live menu and in no copy of
 // the About list.

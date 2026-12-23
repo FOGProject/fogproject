@@ -27,6 +27,7 @@ use FOG\Items\TaskType;
 use FOG\Items\WinpeMedia;
 use FOG\Net\SiteBootFiles;
 use FOG\Router\Route;
+use FOG\Util\ArchiveUnicast;
 use FOG\Util\ImagingEngine;
 use FOG\Util\WinpeStore;
 
@@ -327,6 +328,11 @@ class State extends FOGBase
             // A task in progress has been checked in, so a disk may be half
             // written or a capture half sent. The agent must not run it again.
             if ((int)$Task->get('stateID') === (int)self::getProgressState()) {
+                return null;
+            }
+            // An archived generation is Partclone and runs only in FOS
+            // (#3332), whatever engine the image has now.
+            if (ArchiveUnicast::selected($Task)) {
                 return null;
             }
             $TaskType = $Task->getTaskType();

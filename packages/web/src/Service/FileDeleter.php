@@ -13,6 +13,7 @@
 
 namespace FOG\Service;
 
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
 use FOG\Items\RecycleBin;
 use FOG\Items\Snapin;
@@ -165,6 +166,25 @@ class FileDeleter extends FOGService
         }
     }
     /**
+     * When an item was queued. Never too early, because a file is deleted.
+     *
+     * The stored time is right, except for a row from before the storage
+     * epoch, which is in the old zone. The time of the list is right for that
+     * row. The later of the two never shortens the wait. An item with no
+     * time does not wait.
+     *
+     * @param string $stored the column, in the storage zone
+     * @param string $shown  the time of the list, in the viewer's zone
+     *
+     * @return \DateTime
+     */
+    private static function _queuedAt($stored, $shown)
+    {
+        $queued = self::niceDate($stored);
+
+        return self::validDate($stored) ? max($queued, self::viewerDate($shown)) : $queued;
+    }
+    /**
      * Makes the output for this service
      *
      * @return void
@@ -233,10 +253,10 @@ class FileDeleter extends FOGService
                 if (isset($held[(int)$filedelete->id])) {
                     continue;
                 }
-                $createdtime = strtotime($filedelete->createdTime);
-                $timediff = $currTime - $createdtime;
+                $stored = (string)(new FileDeleteQueue($filedelete->id))->get('createdTime');
+                $createdTime = self::_queuedAt($stored, (string)$filedelete->createdTime);
+                $timediff = $currTime - $createdTime->getTimestamp();
                 $toRunTime = self::$zzz - $timediff;
-                $createdTime = self::niceDate($filedelete->createdTime);
                 $timeDiff = clone $createdTime;
                 $timeDiff->modify('+'.$toRunTime+self::$zzz.' seconds');
                 if ($toRunTime > 0) {

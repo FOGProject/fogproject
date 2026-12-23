@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Db\PDODB;
 use FOG\Exception\DeployRefused;
 use FOG\Managers\StorageNodeManager;
 use FOG\Net\NetworkScopes;
@@ -418,9 +419,15 @@ class StorageGroup extends FOGController
      *
      * @return object
      */
-    public function getOptimalStorageNode($imageID = null)
+    public function getOptimalStorageNode($imageID = null, ?array $sourceNodes = null)
     {
         $candidates = $this->deployNodeIDs();
+        if (null !== $sourceNodes) {
+            $candidates = array_values(array_intersect($candidates, $sourceNodes));
+            if (!$candidates) {
+                throw new DeployRefused(_('No eligible storage node has the archived generation'));
+            }
+        }
         if (null !== $imageID) {
             $candidates = DeployPolicy::filterCandidates(
                 (int)$imageID,
@@ -825,7 +832,19 @@ class StorageGroup extends FOGController
         // server with no script store (a storage node) has nothing to make,
         // and the save does not depend on it.
         if ($isNew) {
-            FosScriptStore::ensureGroup((int)$this->get('id'));
+            $id = (int)$this->get('id');
+            // Inside a transaction the group can still be rolled back, so
+            // the folders wait for the COMMIT (#3392).
+            $held = PDODB::afterTransaction(
+                static function ($committed) use ($id) {
+                    if ($committed) {
+                        FosScriptStore::ensureGroup($id);
+                    }
+                }
+            );
+            if (!$held) {
+                FosScriptStore::ensureGroup($id);
+            }
         }
         // No assocSetter('StorageGroup', 'storagenode') here: it derived the
         // plural 'storagenodes', which is not in $additionalFields and has no

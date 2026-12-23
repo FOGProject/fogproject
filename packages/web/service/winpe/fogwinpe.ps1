@@ -744,6 +744,20 @@ function Get-FogCaptureSpaceRefusal {
 
 <#
 .SYNOPSIS
+The DISM /Compress level of the capture: none, fast or max. Value is the
+hostinfo wimcompress. A missing value (an older server) or any other text
+is max, the level every capture used before the setting (#3384).
+#>
+function Get-FogWimCompress {
+    param([string]$Value)
+    if (@('none', 'fast', 'max') -ccontains $Value) {
+        return $Value
+    }
+    return 'max'
+}
+
+<#
+.SYNOPSIS
 The DISM /ConfigFile text that leaves the capture's own folders out, and
 the folder where the FOG agent stages WinPE (#3388).
 #>
@@ -1813,7 +1827,7 @@ function Invoke-FogCapture {
         if ('' -eq $name.Trim()) { $name = 'FOG image' }
         Send-FogProgress 0 $used $used -Force
         Write-FogLog "Capturing ${letter}: ($used bytes used)."
-        Invoke-FogDism @('/Capture-Image', "/ImageFile:$cap\image.wim", "/CaptureDir:${letter}:\", "/Name:$name", '/Compress:max', '/CheckIntegrity', '/ConfigFile:X:\fog-excl.ini', "/ScratchDir:$scratch") $used $used 'capture the image'
+        Invoke-FogDism @('/Capture-Image', "/ImageFile:$cap\image.wim", "/CaptureDir:${letter}:\", "/Name:$name", "/Compress:$(Get-FogWimCompress $script:FogInfo['wimcompress'])", '/CheckIntegrity', '/ConfigFile:X:\fog-excl.ini', "/ScratchDir:$scratch") $used $used 'capture the image'
         $info = ConvertFrom-FogWimInfo (Invoke-FogNative dism.exe @('/Get-WimInfo', "/WimFile:$cap\image.wim", '/Index:1'))
         if ($info.Bytes -lt 1) {
             Stop-FogTask 'dism /Get-WimInfo gave no size for the captured image.'

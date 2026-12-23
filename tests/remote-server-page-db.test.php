@@ -252,7 +252,8 @@ $expected = [
     'testserver' => 'remoteserver.view',
     'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
-    'pullnow' => 'remoteserver.edit', 'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
+    'pullnow' => 'remoteserver.edit', 'pullfirmware' => 'remoteserver.edit',
+    'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
     'unlink' => 'remoteserver.edit', 'pick' => 'remoteserver.edit',
     // #3043: the Test Fix buttons, and the replication token card.
     'fixreplication' => 'remoteserver.edit', 'fixservehttps' => 'remoteserver.edit',

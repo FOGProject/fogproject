@@ -37,6 +37,7 @@ task.firmwareFirst firmwareFirst
 task.bootIP bootIp
 task.bootTime bootTime
 task.secretsServed secretsServed
+task.archiveGeneration archiveGeneration
 tasklog.id id
 tasklog.taskID taskId
 tasklog.stateID stateId
@@ -361,6 +362,7 @@ image.generation generation
 image.allowRemotePull allowRemotePull
 image.archiveKeep archiveKeep
 image.engine engine
+image.wimCompress wimCompress
 imageassociation.id id
 imageassociation.imageID imageId
 imageassociation.storagegroupID storageGroupId
@@ -703,6 +705,7 @@ webhookendpoint.deadCount deadCount
 webhookendpoint.prevSecretExpires prevSecretExpires
 webhookendpoint.createdTime createdTime
 webhookendpoint.createdBy createdBy
+webhookendpoint.apiVersion apiVersion
 webhookdelivery.id id
 webhookdelivery.eventID eventId
 webhookdelivery.endpointID endpointId

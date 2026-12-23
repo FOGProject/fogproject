@@ -26,8 +26,7 @@ use FOG\Items\PXEMenuOptions;
  * every error, the skipped names, the warnings, and the items to create in an
  * order where every submenu comes before the items inside it. The page writes
  * nothing when the answer holds an error, so a bad row cannot leave half a
- * menu behind. inTransaction() is the one method that touches the database:
- * it wraps the writes the page makes in one transaction.
+ * menu behind.
  *
  * @category IpxeImport
  * @package  FOGProject
@@ -296,38 +295,6 @@ final class IpxeImport
             // imported, and the result must say so.
             'warned' => count($warnings) > 0 || count($skipped) > 0,
         ];
-    }
-    /**
-     * Runs the writes in one transaction.
-     *
-     * Commits when $work returns. When $work throws, it rolls back and throws
-     * the same exception again. A rollBack() that throws a PDOException means
-     * the server already ended the transaction, which is the same end state,
-     * so it never hides the first exception.
-     *
-     * @param object   $link The database handle: beginTransaction(),
-     *                       commit() and rollBack().
-     * @param callable $work The writes.
-     *
-     * @throws \Throwable What $work throws.
-     *
-     * @return mixed What $work returns.
-     */
-    public static function inTransaction($link, callable $work)
-    {
-        $link->beginTransaction();
-        try {
-            $result = $work();
-            $link->commit();
-            return $result;
-        } catch (\Throwable $e) {
-            try {
-                $link->rollBack();
-            } catch (\PDOException $ignored) {
-                // No transaction left to roll back.
-            }
-            throw $e;
-        }
     }
     /**
      * Puts each submenu before the rows inside it, file order otherwise.

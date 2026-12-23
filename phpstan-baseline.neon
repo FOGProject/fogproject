@@ -1620,6 +1620,12 @@ parameters:
 			path: packages/web/src/Db/Mysqldump.php
 
 		-
+			message: '#^Constant DATABASE_PASSWORD not found\.$#'
+			identifier: constant.notFound
+			count: 1
+			path: packages/web/src/Db/PDODB.php
+
+		-
 			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
 			identifier: function.alreadyNarrowedType
 			count: 1
@@ -1628,36 +1634,6 @@ parameters:
 		-
 			message: '#^Call to function is_bool\(\) with object will always evaluate to false\.$#'
 			identifier: function.impossibleType
-			count: 1
-			path: packages/web/src/Db/PDODB.php
-
-		-
-			message: '#^Cannot call method exec\(\) on resource\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: packages/web/src/Db/PDODB.php
-
-		-
-			message: '#^Cannot call method lastInsertId\(\) on resource\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: packages/web/src/Db/PDODB.php
-
-		-
-			message: '#^Cannot call method prepare\(\) on resource\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: packages/web/src/Db/PDODB.php
-
-		-
-			message: '#^Cannot call method query\(\) on resource\.$#'
-			identifier: method.nonObject
-			count: 3
-			path: packages/web/src/Db/PDODB.php
-
-		-
-			message: '#^Cannot call method quote\(\) on resource\.$#'
-			identifier: method.nonObject
 			count: 1
 			path: packages/web/src/Db/PDODB.php
 
@@ -1682,12 +1658,6 @@ parameters:
 		-
 			message: '#^Method FOG\\Db\\PDODB\:\:_connect\(\) has FOG\\Db\\PDOException in PHPDoc @throws tag but it''s not thrown\.$#'
 			identifier: throws.unusedType
-			count: 1
-			path: packages/web/src/Db/PDODB.php
-
-		-
-			message: '#^Method FOG\\Db\\PDODB\:\:link\(\) should return object but returns resource\.$#'
-			identifier: return.type
 			count: 1
 			path: packages/web/src/Db/PDODB.php
 
@@ -2060,7 +2030,7 @@ parameters:
 		-
 			message: '#^Instanceof between null and FOG\\Items\\StorageNode will always evaluate to false\.$#'
 			identifier: instanceof.alwaysFalse
-			count: 2
+			count: 3
 			path: packages/web/src/Items/Host.php
 
 		-
@@ -2126,7 +2096,7 @@ parameters:
 		-
 			message: '#^Result of \|\| is always true\.$#'
 			identifier: booleanOr.alwaysTrue
-			count: 1
+			count: 3
 			path: packages/web/src/Items/Host.php
 
 		-

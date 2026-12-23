@@ -645,13 +645,24 @@ foreach ($hooks as $wire => $item) {
     if ('#/components/schemas/' . $event !== ($item['post']['requestBody']['content']['application/json']['schema']['$ref'] ?? '')
         || $wire !== ($schemas[$event]['properties']['type']['const'] ?? null)
         || '#/components/schemas/' . $event . 'Data' !== ($schemas[$event]['properties']['data']['$ref'] ?? '')
-        || array_keys($v1Data['properties']) !== array_keys($schemas[$event . 'Data']['properties'] ?? [])
+        || array_map([\FOG\Webhook\EventBody::class, 'name'], array_keys($v1Data['properties'])) !== array_keys($schemas[$event . 'Data']['properties'] ?? [])
+        || array_map([\FOG\Webhook\EventBody::class, 'name'], $v1Data['required']) !== ($schemas[$event . 'Data']['required'] ?? null)
+        || 'v2' !== ($schemas[$event]['properties']['apiVersion']['const'] ?? null)
+        || ['id', 'type', 'apiVersion', 'occurredAt', 'data'] !== ($schemas[$event]['required'] ?? null)
+        || ['id', 'type', 'apiVersion', 'occurredAt', 'data'] !== array_keys($schemas[$event]['properties'])
         || false !== strpos($text, '/webhook/')
+        // The names of the v1 body are in no text of the v2 one.
+        || 1 === preg_match('/\w+ID\b|data\.endpoint|version 1 uses/', $text . json_encode($schemas[$event]) . json_encode($schemas[$event . 'Data'] ?? null))
+        || false === strpos((string)($item['post']['description'] ?? ''), '`apiVersion: v1`')
     ) {
         $bad[] = $wire;
     }
 }
 $t->check('each webhook has its body, its data and the v2 paths: ' . implode(', ', $bad), [] === $bad && [] !== $hooks);
+$t->check('the envelope has the version', 'v2' === ($schemas['Event']['properties']['apiVersion']['const'] ?? null) && in_array('apiVersion', $schemas['Event']['required'] ?? [], true));
+$t->check('a webhook names its versions', ['v1', 'v2'] === ($schemas['WebhookApiVersion']['enum'] ?? null) && 'v1' === ($schemas['WebhookPatch']['properties']['apiVersion']['default'] ?? null));
+$t->check('and says what they are', false !== strpos((string)($schemas['Webhook']['properties']['apiVersion']['description'] ?? ''), 'version 1 document'));
+$t->check('`fields` says that it can be empty', false !== strpos((string)($schemas['EventHostUpdatedData']['properties']['fields']['description'] ?? ''), 'can be empty'));
 $t->check('the envelope type is WebhookEventType', '#/components/schemas/WebhookEventType' === ($schemas['Event']['properties']['type']['$ref'] ?? ''));
 $t->check('and WebhookEventType is the event names', $wires === ($schemas['WebhookEventType']['enum'] ?? null));
 
@@ -718,8 +729,9 @@ if (class_exists('\Opis\JsonSchema\Validator')) {
     }
     $t->check('the v2 document validates against the OAS 3.1 schema', $result->isValid());
 
-    // ---- the bodies the sender queues, against their schemas. They are the
-    // ones Outbox and testSend() build (tests/webhook-outbox.test.php).
+    // ---- the bodies the sender sends a v2 webhook, against their schemas.
+    // They come from what Outbox and testSend() store
+    // (tests/webhook-outbox.test.php).
     $when = new \DateTime('2026-12-12 10:20:30', new \DateTimeZone('America/Chicago'));
     $uuid = \FOG\Webhook\Outbox::uuid();
     $data = new \ReflectionMethod(\FOG\Webhook\Outbox::class, '_data');
@@ -733,6 +745,7 @@ if (class_exists('\Opis\JsonSchema\Validator')) {
     $root = json_decode((string)json_encode(['$id' => 'https://fog.example.invalid/v2', 'components' => $doc['components']]));
     $validator->resolver()->registerRaw($root);
     foreach ($bodies as $name => $body) {
+        $body = json_decode(\FOG\Webhook\EventBody::of((string)json_encode($body), 'v2'), true);
         foreach ([$name, 'Event'] as $against) {
             $valid = isset($schemas[$against]) && $validator->validate(
                 json_decode((string)json_encode($body)),
