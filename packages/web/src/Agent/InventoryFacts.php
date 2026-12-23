@@ -69,6 +69,39 @@ class InventoryFacts extends FOGBase
     const MAX_VALUE = 250;
 
     /**
+     * One reported property, as the row stores it.
+     *
+     * @param array  $block the reported properties
+     * @param string $field the property
+     *
+     * @return string '' when the block does not have it
+     */
+    private static function _value(array $block, $field)
+    {
+        return substr(trim((string)($block[$field] ?? '')), 0, self::MAX_VALUE);
+    }
+
+    /**
+     * Whether a block reports hardware: blank values only are no report.
+     *
+     * State::facts() asks it too, for a block that changes nothing and so
+     * never reaches report().
+     *
+     * @param array $block the reported properties
+     *
+     * @return bool
+     */
+    public static function hasHardware(array $block)
+    {
+        foreach (self::FIELDS as $field) {
+            if ('' !== self::_value($block, $field)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Records a reported hardware block on the host's inventory row.
      *
      * Upsert rather than insert: a host has exactly one inventory row, and
@@ -90,14 +123,11 @@ class InventoryFacts extends FOGBase
             $Inventory = (new Inventory())->set('hostID', $hostID);
         }
         $changed = [];
-        // Blank values only are no hardware report.
-        $reported = false;
         foreach (self::FIELDS as $field) {
             if (!array_key_exists($field, $block)) {
                 continue;
             }
-            $value = substr(trim((string)$block[$field]), 0, self::MAX_VALUE);
-            $reported = $reported || '' !== $value;
+            $value = self::_value($block, $field);
             if ((string)$Inventory->get($field) === $value) {
                 continue;
             }
@@ -106,7 +136,7 @@ class InventoryFacts extends FOGBase
         }
         $saved = empty($changed) || $Inventory->save();
         // Also when nothing changed: the computer reported its hardware now.
-        if ($reported && $saved) {
+        if ($saved && self::hasHardware($block)) {
             Inventory::recordCollected($hostID);
         }
         if (empty($changed)) {

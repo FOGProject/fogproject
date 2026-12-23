@@ -14,12 +14,23 @@
 // iObservedAt has no ON UPDATE. A tag, a primary user or a firmware identity
 // from a boot also changes the row, and none of them is a hardware report.
 // Inventory::recordCollected() is the one writer.
+//
+// An agent sends its hardware when it changes or when the server asks, so an
+// upgraded server would have no time for a machine that stays the same. The
+// step empties the stored hash of each inventory block once, and then the
+// server asks each agent one time.
 return [
     'id' => 'gh3089-peer-export',
     'run' => function (): array {
         // @phpstan-ignore outOfClass.self
         $db = self::$DB;
-        $ensureColumn = static function (string $table, string $column, string $definition) use ($db) {
+        // $first runs only when the column is missing, so a replay skips it.
+        $ensureColumn = static function (
+            string $table,
+            string $column,
+            string $definition,
+            ?callable $first = null
+        ) use ($db) {
             $result = $db->query(
                 'SELECT COUNT(*) AS found FROM information_schema.COLUMNS '
                 . 'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :tbl AND COLUMN_NAME = :col',
@@ -32,7 +43,26 @@ return [
             if ((int)$result->fetch()->get('found') > 0) {
                 return true;
             }
+            $ready = null === $first ? true : $first();
+            if (true !== $ready) {
+                return $ready;
+            }
             $result = $db->query("ALTER TABLE `$table` ADD COLUMN `$column` $definition");
+            return false === $result->error ? true : (string)$db->error;
+        };
+        $askAgents = static function () use ($db) {
+            $result = $db->query(
+                'SELECT COUNT(*) AS found FROM information_schema.TABLES '
+                . "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'hostFactState'"
+            );
+            if (false !== $result->error) {
+                return (string)$db->error;
+            }
+            // No table, so no agent has sent a block yet.
+            if (0 === (int)$result->fetch()->get('found')) {
+                return true;
+            }
+            $result = $db->query("UPDATE `hostFactState` SET `hfsHash` = '' WHERE `hfsKind` = 'inventory'");
             return false === $result->error ? true : (string)$db->error;
         };
         return [
@@ -54,8 +84,8 @@ return [
             static function () use ($ensureColumn) {
                 return $ensureColumn('groups', 'groupExportOrigin', "varchar(8) NOT NULL DEFAULT 'unknown'");
             },
-            static function () use ($ensureColumn) {
-                return $ensureColumn('inventory', 'iObservedAt', 'timestamp NULL DEFAULT NULL');
+            static function () use ($ensureColumn, $askAgents) {
+                return $ensureColumn('inventory', 'iObservedAt', 'timestamp NULL DEFAULT NULL', $askAgents);
             },
         ];
     },

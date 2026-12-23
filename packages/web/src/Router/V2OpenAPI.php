@@ -1342,6 +1342,8 @@ final class V2OpenAPI extends FOGBase
                 $fields[$field] = [
                     'type' => 'string', 'format' => 'date-time', 'nullable' => true,
                     'description' => 'When the computer last reported its hardware to this server, in UTC. '
+                        . 'The agent sends its hardware when it changes or when the server asks, so an old time '
+                        . 'does not mean that the host is gone. '
                         . 'A change of a tag or of the firmware identity does not move it. '
                         . 'It is null when this server has no such report.',
                 ];

@@ -53,8 +53,23 @@ $run = static function () use ($step, $sink, $exec): ?string {
     }
     return null;
 };
+// A database with no hostFactState: the step has no agent to ask.
+$error = $run();
+$t->check('the upgrade succeeds without hostFactState: ' . $error, null === $error
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()"
+        . " AND TABLE_NAME = 'inventory' AND COLUMN_NAME = 'iObservedAt'")->fetchColumn());
+$pdo->exec('ALTER TABLE `inventory` DROP COLUMN `iObservedAt`');
+$pdo->exec(portableCreate($pdo, $manifest['hostFactState']['create']));
+$pdo->exec("INSERT INTO `hostFactState` (`hfsHostID`, `hfsKind`, `hfsHash`) VALUES"
+    . " (1, 'inventory', 'aaaa'), (2, 'inventory', 'bbbb'), (1, 'directory', 'cccc'), (1, 'software:linux', 'dddd')");
+$hashes = static function () use ($pdo): array {
+    return $pdo->query('SELECT `hfsHash` FROM `hostFactState` ORDER BY `hfsID`')->fetchAll(\PDO::FETCH_COLUMN);
+};
 $error = $run();
 $t->check('the upgrade succeeds: ' . $error, null === $error);
+$t->check('the new column empties each inventory hash and no other, got ' . json_encode($hashes()),
+    ['', '', 'cccc', 'dddd'] === $hashes());
+$pdo->exec("UPDATE `hostFactState` SET `hfsHash` = 'eeee' WHERE `hfsKind` = 'inventory'");
 $pdo->exec("INSERT INTO `hosts` (`hostName`) VALUES ('new-host')");
 $pdo->exec("INSERT INTO `groups` (`groupName`) VALUES ('new-group')");
 $pdo->exec('INSERT INTO `inventory` (`iHostID`) VALUES (2)');
@@ -77,4 +92,5 @@ $before = $alters();
 $error = $run();
 $t->check('replay keeps the same server ID and issues no ALTER: ' . $error, null === $error && $before === $alters()
     && [$id] === $pdo->query('SELECT `peiServerID` FROM `peerExportIdentity`')->fetchAll(\PDO::FETCH_COLUMN));
+$t->check('replay leaves the hash an agent sent after the upgrade', ['eeee', 'eeee', 'cccc', 'dddd'] === $hashes());
 $t->finish();

@@ -479,10 +479,13 @@ source side only. Nothing reads it yet.
   inventory. It waits for an administrator, so this server does not own it yet.
   A pending MAC address of an approved host is sent, with its flag.
 - **`collectedAt` of an inventory is the time of the last hardware report**, by
-  FOS or by the agent, also when no value changed. A tag, a primary user and
-  the firmware identity of a boot, a registration or an enrollment do not set
-  it. Replace Existing Host clears it, because the hardware it belonged to is
-  gone.
+  FOS or by the agent, also when the report has the values that are stored. The
+  agent sends its hardware only when it changes or when the server asks. So an
+  old time does not mean that the host is gone. The schema step empties the
+  stored hash of each inventory block once, so the server asks each agent one
+  time after the upgrade. A tag, a primary user and the firmware identity of a
+  boot, a registration or an enrollment do not set it. Replace Existing Host
+  clears it, because the hardware it belonged to is gone.
 - **Not sent yet:** the inventory that this server collects for a host it pulled
   from another server. The host belongs to the other server, so the row needs
   that origin. A later version adds the origin server ID and the origin host ID
