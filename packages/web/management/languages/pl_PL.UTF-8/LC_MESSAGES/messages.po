@@ -3906,6 +3906,10 @@ msgid "Chocolatey Package Source"
 msgstr "Źródło pakietów Chocolatey"
 
 #, fuzzy
+msgid "Choose a file name that does not end in .php."
+msgstr "Usunięto zaimportowany główny certyfikat CA."
+
+#, fuzzy
 msgid "Choose a group"
 msgstr "obrazy do grupy magazynu"
 

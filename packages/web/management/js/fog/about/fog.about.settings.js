@@ -202,9 +202,9 @@
   // Initialize plugins and (re)bind save handlers for the freshly rendered
   // body. Safe to call again after a fragment reload.
   function initSettings() {
-    $('#settings-content .jscolor').each(function() {
-      var color = $('#FOG_COMPANY_COLOR').val();
-      new jscolor(this, {'value': color});
+    $('#settings-content .fog-jscolor').each(function() {
+      // The picker reads the field. An empty color stays empty (#3544).
+      new jscolor(this, {'required': false});
     });
     $('#settings-content .slider').slider();
     // A slider draws its own handle, which a disabled fieldset does not stop.
