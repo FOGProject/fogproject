@@ -2020,13 +2020,14 @@ foreach ([ImageArchiveStore::class => 'hard links', NoLinkStore::class => 'no ha
             && ['owner'] === $names($dir)
     );
     $dir = $hollow('hollow-new-' . strlen($label), 5);
+    $claimed = (new $class($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a');
     $t->check(
-        "$label, a younger empty owner file: the claim fails and leaves it, and a claim after its age works",
-        false === (new $class($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a')
-            && '' === file_get_contents($dir . '/.chunks/fog-aivA/owner') && ['owner'] === $names($dir)
-            && touch($dir . '/.chunks/fog-aivA/owner', \time() - $oldAge)
-            && true === (new $class($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a')
+        "$label, a younger empty owner file: the claim fails and leaves it",
+        false === $claimed && '' === file_get_contents($dir . '/.chunks/fog-aivA/owner') && ['owner'] === $names($dir)
     );
+    touch($dir . '/.chunks/fog-aivA/owner', \time() - $oldAge);
+    $claimed = (new $class($dir, 'fog-aivA'))->claim('aivA', 'machine-a', 'host-a');
+    $t->check("$label, the same file past that age: the claim works", true === $claimed);
 }
 // Another machine writes its owner between our look and our lock.
 $dir = $hollow('hollow-race', $oldAge);
