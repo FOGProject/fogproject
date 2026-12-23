@@ -236,12 +236,17 @@ $t->check('delete() of a tree with one entry that stays returns false', false ==
 $t->check('the entry that stays is still there', is_file($root . '/n/a/b/deep.img'));
 
 // FileDeleter's gate must see a dangling link. The daemon needs a database
-// and an SSH node, so this pins the source: the gate uses lstat, not exists().
+// and an SSH node, so its source is pinned: the gate is isGone(). What
+// isGone() says of a dangling link is run here.
 $src = file_get_contents(__DIR__ . '/../packages/web/src/Service/FileDeleter.php');
 $t->check(
-    'FileDeleter gates the delete on sftp_lstat, not exists()',
-    false !== strpos($src, 'false === @self::$FOGSSH->sftp_lstat($deleteFile)')
+    'FileDeleter gates the delete on isGone(), not exists()',
+    false !== strpos($src, 'elseif (self::$FOGSSH->isGone($deleteFile))')
         && false === strpos($src, 'FOGSSH->exists($deleteFile)')
 );
+symlink($root . '/no-such-target', $root . '/dangling');
+$t->check('a dangling link is not gone', false === $fs->isGone('/dangling'));
+unlink($root . '/dangling');
+$t->check('the same path is gone once the link is removed', true === $fs->isGone('/dangling'));
 
 $t->finish();
