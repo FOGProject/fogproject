@@ -106,6 +106,7 @@ final class ArchiveOperationSnapshot extends FOGBase
         $visible = array_slice($rows, 0, $limit);
         foreach ($visible as &$row) {
             $row['sourceGeneration'] = (int)$row['sourceGeneration'];
+            $row['recordedAt'] = ImageIntegrity::timeDisplay($row['recordedAt']);
             if (!isset($states[$row['status']])) {
                 $row['status'] = 'unknown';
             }

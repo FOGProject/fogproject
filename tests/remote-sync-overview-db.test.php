@@ -77,11 +77,12 @@ foreach ($fixtures as [$name, $server, , $requested, , $expected]) {
 $done = $images['Completed workstation'];
 $t->check('A successful pull reports generations, timestamps and automatic mode', $done['automatic']
     && 12 === (int)$done['sourceGeneration'] && 6 === (int)$done['targetGeneration']
-    && $done['lastAttempt'] === '2026-12-17 01:00:00' && $done['lastSuccess'] === '2026-12-17 01:01:00');
+    && $done['lastAttempt'] === ImageIntegrity::timeDisplay('2026-12-17 01:00:00')
+    && $done['lastSuccess'] === ImageIntegrity::timeDisplay('2026-12-17 01:01:00'));
 $t->check('An unattempted pull has no source generation or clocks', null === $images['Queued workstation']['sourceGeneration']
     && '' === $images['Queued workstation']['lastAttempt'] && '' === $images['Queued workstation']['lastSuccess']);
 $t->check('Disabled and recorded unreachable are independent of the last image status', !$done['enabled']
-    && '2026-12-17 01:00:00' === $done['unreachableSince'] && 'Archive' === $done['group']);
+    && ImageIntegrity::timeDisplay('2026-12-17 01:00:00') === $done['unreachableSince'] && 'Archive' === $done['group']);
 $t->check('A source without links is included without an invented image', 'unlinked' === $images['']['status']
     && 'Source C' === $images['']['source'] && null === $images['']['requested']);
 $t->check('The stored message and source error are returned raw', 'raw-exception' === $images['Failed workstation']['message']

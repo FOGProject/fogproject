@@ -5,6 +5,7 @@
 
 use FOG\Util\BackgroundOperationOverview;
 use FOG\Util\ImageArchiveOverview;
+use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageRestoreOverview;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -67,7 +68,7 @@ $rowsFor = static function (string $operation): array {
 $archive = $rowsFor('image-archive');
 $restores = $rowsFor('image-restore');
 $t->check('Archive states and their generation, node and group come from the native records',
-    'pending' === $archive[1]['status'] && '2026-01-02 03:04:05' === $archive[1]['recordedAt']
+    'pending' === $archive[1]['status'] && ImageIntegrity::timeDisplay('2026-01-02 03:04:05') === $archive[1]['recordedAt']
     && 'archived' === $archive[2]['status'] && 'Peer node' === $archive[2]['source']
     && 'First group' === $archive[2]['sourceGroup'] && 'broken' === $archive[3]['status']
     && 'deleting' === $archive[4]['status'] && null === $archive[4]['source']
@@ -80,13 +81,16 @@ $t->check('Restore states come from requests, including disabled targets and ret
 $failed = array_column(ImageRestoreOverview::snapshot()['rows'], 'message', 'status');
 $t->check('Missing archive metadata and recorded failure are preserved',
     'failed' === $restores[5]['status'] && null === $restores[5]['source']
-    && $message === $failed['failed'] && $now === $restores[5]['recordedAt']);
+    && $message === $failed['failed'] && ImageIntegrity::timeDisplay($now) === $restores[5]['recordedAt']);
 $t->check('Stored states do not imply progress or completion timestamps',
     null === $archive[2]['lastSuccess'] && null === $archive[2]['progress']
     && null === $restores[2]['progress'] && null === $restores[3]['progress']
     && null === $restores[4]['lastSuccess'] && null === $restores[4]['targetGeneration']
     && false === strpos(json_encode($archive), 'fixture-secret')
     && false === strpos(json_encode($archive), '/fixture/pending'));
+
+$t->check('The recorded time is in the time zone and format of the viewer; got ' . $archive[1]['recordedAt'],
+    1 === preg_match('/ [A-Z+-][A-Z0-9:+-]*$/', $archive[1]['recordedAt']));
 
 $permissions = ['syncpath.view', 'image.view', 'storagegroup.view', 'storagenode.view'];
 foreach ($permissions as $missing) {
@@ -132,5 +136,14 @@ $t->check('Both reads return a capped, newest-first snapshot and report truncati
     && BackgroundOperationOverview::ROW_LIMIT === count($restoreSnapshot['rows'])
     && 100 + BackgroundOperationOverview::ROW_LIMIT === $archiveSnapshot['rows'][0]['sourceGeneration']
     && 100 + BackgroundOperationOverview::ROW_LIMIT === $restoreSnapshot['rows'][0]['sourceGeneration']);
+
+// The newest records fill more than the limit and are all out of scope.
+for ($generation = 5000; $generation <= 5000 + BackgroundOperationOverview::ROW_LIMIT; $generation++) {
+    $db->exec("INSERT INTO imageArchive (iaImageID,iaGeneration,iaNodeID,iaState) VALUES (3,$generation,11,'archived')");
+    $insertRestore->execute([1, 100, 3, 'done', '', $now]);
+}
+$t->check('Rows out of scope do not use up the limit',
+    100 + BackgroundOperationOverview::ROW_LIMIT === (ImageArchiveOverview::snapshot()['rows'][0]['sourceGeneration'] ?? 0)
+    && 100 + BackgroundOperationOverview::ROW_LIMIT === (ImageRestoreOverview::snapshot()['rows'][0]['sourceGeneration'] ?? 0));
 
 $t->finish();

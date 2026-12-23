@@ -454,8 +454,8 @@ class ImageIntegrity extends FOGBase
                 // SCHEDULED rows are automatic, as in _shape().
                 'requested' => $hasRecord ? self::REQUESTED === (int)$row['requested'] : null,
                 'enabled' => 1 === (int)$row['enabled'],
-                'lastAttempt' => $hasRecord ? self::_timeDisplay($row['attempt']) : null,
-                'lastSuccess' => $hasRecord ? self::_timeDisplay($row['success']) : null,
+                'lastAttempt' => $hasRecord ? self::timeDisplay($row['attempt']) : null,
+                'lastSuccess' => $hasRecord ? self::timeDisplay($row['success']) : null,
             ];
         }
         return ['rows' => $out, 'truncated' => count($rows) > $limit];
@@ -583,13 +583,13 @@ class ImageIntegrity extends FOGBase
         // those, as the OpenAPI document says.
         if (!\FOG\Router\Route::$apiRequest) {
             $shaped['lastAttempt__display'] = $hasRow
-                ? self::_timeDisplay($row['attempt'])
+                ? self::timeDisplay($row['attempt'])
                 : '';
             $shaped['lastSuccess__display'] = $hasRow
-                ? self::_timeDisplay($row['success'])
+                ? self::timeDisplay($row['success'])
                 : '';
             $shaped['readAt__display'] = $hasRow
-                ? self::_timeDisplay($row['readat'])
+                ? self::timeDisplay($row['readat'])
                 : '';
         }
         return $shaped;
@@ -661,7 +661,7 @@ class ImageIntegrity extends FOGBase
      *
      * @return string
      */
-    private static function _timeDisplay($value)
+    public static function timeDisplay($value)
     {
         if (null === $value || !self::validDate((string)$value)) {
             return '';

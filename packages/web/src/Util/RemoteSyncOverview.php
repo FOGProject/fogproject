@@ -155,10 +155,10 @@ class RemoteSyncOverview extends FOGBase implements BackgroundOperationProvider
             'status' => $status,
             'requested' => $hasImage ? $requested : null,
             'automatic' => $hasImage ? 1 === (int)$row['riAuto'] : null,
-            'lastAttempt' => (string)$row['riLastAttempt'],
-            'lastSuccess' => (string)$row['riLastSuccess'],
+            'lastAttempt' => ImageIntegrity::timeDisplay($row['riLastAttempt']),
+            'lastSuccess' => ImageIntegrity::timeDisplay($row['riLastSuccess']),
             'enabled' => 1 === (int)$row['rsEnabled'],
-            'unreachableSince' => (string)$row['rsUnreachableSince'],
+            'unreachableSince' => ImageIntegrity::timeDisplay($row['rsUnreachableSince']),
             'sourceError' => (string)$row['rsLastError'],
             'message' => $message
         ];
