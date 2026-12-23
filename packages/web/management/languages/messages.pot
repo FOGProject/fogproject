@@ -266,6 +266,10 @@ msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
+msgstr ""
+
+#, php-format
 msgid "%1$s: repair stopped after %2$d attempts"
 msgstr ""
 
@@ -274,7 +278,23 @@ msgid "%1$s: the capture into group %2$s never confirmed landing (since %3$s). %
 msgstr ""
 
 #, php-format
+msgid "%1$s: the copy on %2$s is verified and the copy on %3$s is not; nothing is sent to %2$s until Image Verify has checked the copy on %3$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the copy on %2$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the folder on this node holds no file; the files on %2$s stay as they are"
+msgstr ""
+
+#, php-format
 msgid "%1$s: the newest copy goes to the primary group first; not copying to %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the primary group becomes the source again when Image Verify has verified the copies on both group masters"
 msgstr ""
 
 #, php-format
@@ -1127,6 +1147,9 @@ msgid "A client-chosen key, 1 to 255 printable ASCII characters. The first reque
 msgstr ""
 
 msgid "A completed download is already staged."
+msgstr ""
+
+msgid "A create must send this field."
 msgstr ""
 
 msgid "A create never overwrites a row. A value that another row already holds under a unique key answers `resource.duplicate`, with each clashing field in `errors` and nothing written. Change the value, or update the existing object with PUT or PATCH."
@@ -2484,6 +2507,13 @@ msgid "Already impersonating; end the current session first."
 msgstr ""
 
 msgid "Already reserved"
+msgstr ""
+
+#, php-format
+msgid "Also answered when one of these names no object: %s."
+msgstr ""
+
+msgid "Also answered when one of these names no object: hosts."
 msgstr ""
 
 msgid "Also answered when the Idempotency-Key names a request that is still running (`idempotency.in_progress`, with Retry-After)."
@@ -17602,6 +17632,9 @@ msgstr ""
 msgid "The calling user's preferences."
 msgstr ""
 
+msgid "The cancel did not finish. Try again."
+msgstr ""
+
 #, php-format
 msgid "The capture destination is a symbolic link: %s"
 msgstr ""
@@ -19482,6 +19515,9 @@ msgstr ""
 msgid "The source firmware cache manifest is invalid."
 msgstr ""
 
+msgid "The source folder holds no file"
+msgstr ""
+
 msgid "The source has no exportable firmware cache."
 msgstr ""
 
@@ -20940,6 +20976,12 @@ msgid "Unable to find the capture folder of the host"
 msgstr ""
 
 msgid "Unable to keep a copy in Deleted Menu Items, so nothing was deleted."
+msgstr ""
+
+msgid "Unable to list the MAC addresses of a host"
+msgstr ""
+
+msgid "Unable to list the active tasks"
 msgstr ""
 
 msgid "Unable to load background operations."
@@ -22726,6 +22768,10 @@ msgstr ""
 msgid "clients"
 msgstr ""
 
+#, php-format
+msgid "config must be one of: %s"
+msgstr ""
+
 msgid "confirm"
 msgstr ""
 
@@ -23020,6 +23066,9 @@ msgid "image no longer exists"
 msgstr ""
 
 msgid "image replication"
+msgstr ""
+
+msgid "imageID (with hosts)"
 msgstr ""
 
 msgid "images"

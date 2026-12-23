@@ -128,6 +128,18 @@ $t->check(
     'walk() of a missing folder is null',
     null === ImageVerify::walk($work . '/nope')
 );
+// root reads every folder, so the check is skipped there.
+if (0 !== posix_geteuid()) {
+    mkdir($work . '/part/mnt', 0777, true);
+    put($work . '/part/mnt/d2.img', 'y', $old);
+    put($work . '/part/d1.img', 'x', $old);
+    foreach ([0444 => 'a file that does not answer', 0000 => 'a subfolder that cannot be read'] as $mode => $what) {
+        chmod($work . '/part/mnt', $mode);
+        $got = ImageVerify::walk($work . '/part');
+        chmod($work . '/part/mnt', 0755);
+        $t->check("walk() of a folder with $what is null, so the copy is Unavailable and no manifest is made", null === $got);
+    }
+}
 
 // ---------------------------------------------------------------------------
 // compare(): the four problems, by path and in path order.
