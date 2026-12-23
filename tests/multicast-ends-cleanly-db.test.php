@@ -655,6 +655,27 @@ $answer = $stage(1, 'checkout');
 $got = $row('SELECT msState, msClients FROM multicastSessions');
 $t->check('its own check-out takes it off the count' . $say([$answer, $got]), '##' === $answer && [3, 0] === $got);
 
+// Both hosts of a stream reboot after it: each one gets in again, until the new
+// sender transfers. The time of the old transfer stays in the row until then.
+foreach (['no sender yet' => [0, true], 'a sender that waits' => [77, false], 'a sender that transfers' => [77, true]] as $name => list($pid, $sent)) {
+    $seed();
+    $session([1, 1]);
+    $checkin(1);
+    $checkin(2);
+    (new MulticastSession(1))->complete(true);
+    $pdo->exec("UPDATE tasks SET taskCheckIn = '2020-01-01 10:00:00'");
+    $first = $checkin(1);
+    $pdo->exec("UPDATE multicastSessions SET msSenderPID = $pid, msTransferStart = " . ($sent ? "'2020-01-01 10:00:00'" : 'NULL'));
+    $second = $checkin(2);
+    $got = $row('SELECT msClients FROM multicastSessions');
+    $in = !($pid && $sent);
+    $t->check(
+        "two hosts come back, $name: the second one is " . ($in ? 'let in' : 'refused') . $say([$first, $second, $got]),
+        '##@GO' === $first && [$in ? 2 : 1] === $got
+        && ($in ? '##@GO' === $second : false !== strpos($second, 'already joined this multicast session'))
+    );
+}
+
 // ---------------- #3508: the last host fails, or is canceled, after the stream
 
 foreach ([
@@ -678,6 +699,17 @@ foreach ([
         );
     }
 }
+
+// A page that was open since before the end posts sessions 1 and 2.
+$seed();
+$session([4], 4);
+$pdo->exec("UPDATE multicastSessions SET msCompleteDateTime = '2020-01-01 10:00:00'");
+$pdo->exec("INSERT INTO multicastSessions (msID, msName, msState, msImage, msLogPath, msIsDD, msNFSGroupID, msBasePort) VALUES (2, 'mcends', 3, 1, 'img', 1, 1, 63102)");
+$done = (new MulticastSessionManager())->cancel([1, 2]);
+$got = $row(
+    "SELECT SUM(msID = 1 AND msState = 4 AND msCompleteDateTime = '2020-01-01 10:00:00'), SUM(msID = 2 AND msState = 5) FROM multicastSessions"
+);
+$t->check('a cancel of many leaves a completed session as it is' . $say($got), $done && [1, 1] === $got);
 
 foreach (['complete()' => 100, 'cancel()' => 9] as $name => $percent) {
     $seed();
@@ -986,23 +1018,33 @@ FOGBase::clearSettingsCache();
 
 // The Location plugin makes a node a master in its own process. A path that is
 // missing there does not end the session: the stored master can have the image.
-// A session that is pinned to the node is its own to end.
+// A session that is pinned to the node is its own to end. So is one of a group
+// with no enabled stored master, unless another node holds it.
 $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
 FogTestHarness::setStatic('FOGBase', 'HookManager', new McEndsPromotes());
-foreach (['not pinned' => ['NULL', 1], 'pinned to the node' => ['1', 5]] as $name => list($pin, $state)) {
+foreach ([
+    'not pinned' => ['NULL', 1, 1, 'NULL'],
+    'pinned to the node' => ['1', 5, 1, 'NULL'],
+    'the stored master is disabled' => ['NULL', 5, 0, 'NULL'],
+    'the same, and another node holds it' => ['NULL', 1, 0, '2']
+] as $name => list($pin, $state, $enabled, $holder)) {
     $seed();
     $session([1, 1], 1);
     $pdo->exec("UPDATE nfsGroupMembers SET ngmIsMasterNode = '0'");
     $pdo->exec(
-        "UPDATE multicastSessions SET msLogPath = 'gone', msNodeID = $pin, msStartDateTime = '"
+        'INSERT INTO nfsGroupMembers (ngmID, ngmMemberName, ngmGroupID, ngmIsMasterNode, ngmIsEnabled, ngmHostname, ngmRootPath, ngmFTPPath, ngmUser, ngmPass, ngmMaxClients)'
+        . " VALUES (2, 'mcends-stored', 1, '1', '$enabled', '192.0.2.1', '$work', '$work', 'fog', 'x', 10)"
+    );
+    $pdo->exec(
+        "UPDATE multicastSessions SET msLogPath = 'gone', msNodeID = $pin, msSenderNode = $holder, msStartDateTime = '"
         . FOGBase::niceDate()->modify('-700 seconds')->format('Y-m-d H:i:s') . "'"
     );
     $had = strlen((string)@file_get_contents($log));
     $why = (new McEndsManager())->passes();
     $said = (string)substr((string)file_get_contents($log), $had);
     $t->check("a promoted node, $name: it looked at the session" . $say([$why, $said]), 'enough passes' === $why && false !== strpos($said, "$work/gone"));
-    $got = $row('SELECT msState, msSenderNode FROM multicastSessions');
-    $t->check("a promoted node, $name: the state is $state" . $say($got), $state === $got[0] && (5 === $state || 0 === $got[1]));
+    $got = $row('SELECT msState, IF(msState = 5, 0, IFNULL(msSenderNode, 0)) FROM multicastSessions');
+    $t->check("a promoted node, $name: the state is $state" . $say($got), [$state, (int)$holder] === $got);
 }
 FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
 $seed();

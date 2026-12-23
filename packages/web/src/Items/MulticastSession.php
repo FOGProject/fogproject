@@ -693,6 +693,18 @@ class MulticastSession extends FOGController
             < ($startAt + (int)$this->get('maxwait'));
     }
     /**
+     * Does a sender transfer this session's image now?
+     *
+     * A session keeps the transfer time of its last sender until the next one
+     * starts, so the time counts only while there is a sender.
+     *
+     * @return bool
+     */
+    public function isTransferring(): bool
+    {
+        return (int)$this->get('senderpid') > 0 && !empty($this->get('transferstart'));
+    }
+    /**
      * The sender's first wait for this session, in whole minutes.
      *
      * FOS reads this as mcastMaxWait and derives udp-receiver's
@@ -812,6 +824,9 @@ class MulticastSession extends FOGController
      * a node can be a replication that has not finished, while the other node
      * has the image and waits for a verification or for bandwidth.
      *
+     * A group with no enabled stored master has nobody else to end it. A node
+     * that lists the session may then do so, unless another node holds it.
+     *
      * @param int $nodeID The node that found no image path.
      *
      * @return bool
@@ -824,16 +839,20 @@ class MulticastSession extends FOGController
         if ($this->isPinned()) {
             return $nodeID === (int)$this->get('nodeID');
         }
-        return count(
+        $masters = array_map(
+            'intval',
             (array)Route::getIds(
                 'storagenode',
                 [
-                    'id' => $nodeID,
                     'storagegroupID' => (int)$this->get('storagegroupID'),
-                    'isMaster' => 1
+                    'isMaster' => 1,
+                    'isEnabled' => 1
                 ]
             )
-        ) > 0;
+        );
+        return $masters
+            ? in_array($nodeID, $masters, true)
+            : in_array((int)$this->get('sendernode'), [0, $nodeID], true);
     }
     /**
      * Did this task check in before the session last completed?

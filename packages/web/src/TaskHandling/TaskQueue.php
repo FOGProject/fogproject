@@ -274,6 +274,10 @@ class TaskQueue extends TaskingElement
                  *
                  * Before taskCheckIn(), so a refused host keeps its state:
                  * its task stayed Checked In otherwise (#3464).
+                 *
+                 * A host of a stream that has ended is not a rejoin of the
+                 * stream that another host has asked for since. It gets in
+                 * until that one transfers.
                  */
                 $begun = [
                     (int)self::getCheckedInState(),
@@ -281,6 +285,8 @@ class TaskQueue extends TaskingElement
                 ];
                 if (in_array($priorState, $begun, true)
                     && (int)$MulticastSession->get('clients') > 0
+                    && !($MulticastSession->isFromEarlierStream($this->Task)
+                    && !$MulticastSession->isTransferring())
                 ) {
                     throw new \Exception(
                         _('This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished.')

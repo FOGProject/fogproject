@@ -147,6 +147,16 @@ class SessionTables
                 explode(',', $m[1])
             );
         }
+        // MulticastSessionManager::cancel(): the sessions that have not ended.
+        if (preg_match('/`msID` IN \(([0-9,]+)\) AND `msState` NOT IN \(([0-9,]+)\) FOR UPDATE$/', $sql, $m)) {
+            return array_values(array_filter(
+                $this->rows['multicastSessions'],
+                static function ($row) use ($m) {
+                    return in_array($row['msID'], explode(',', $m[1]))
+                        && !in_array($row['msState'], explode(',', $m[2]));
+                }
+            ));
+        }
         if (!preg_match(
             '/^\s*(SELECT|DELETE|UPDATE|INSERT)\b.*?`(multicastSessionsAssoc|multicastSessions|tasks)`/s',
             $sql,
