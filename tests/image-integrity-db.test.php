@@ -950,8 +950,8 @@ $t->check(
 // currentRow(): what the audit rows compare a result against (#2429).
 $cur = $iv->currentRow(2, 7);
 $t->check(
-    'currentRow() of a verified row: its state, its generation and no window',
-    ['state' => 'verified', 'generation' => 3, 'repairAt' => null, 'repairAttempts' => 0] === $cur
+    'currentRow() of a verified row: its state, its generation, the due mark that record() leaves, and no window',
+    ['state' => 'verified', 'generation' => 3, 'requested' => ImageIntegrity::DUE, 'repairAt' => null, 'repairAttempts' => 0] === $cur
 );
 // Node 5 was marked for repair at generation 4 above.
 $cur = $iv->currentRow(2, 5);

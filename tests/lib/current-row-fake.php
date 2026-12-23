@@ -33,6 +33,7 @@ trait CurrentRowFake
         return [
             'state' => $this->row['state'],
             'generation' => $this->row['generation'] ?? 0,
+            'requested' => (int)($this->row['requested'] ?? 0),
             'repairAt' => $this->row['repairAt'] ?? null,
             'repairAttempts' => $this->row['repairAttempts'] ?? 0
         ];

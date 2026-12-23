@@ -819,12 +819,15 @@ abstract class FOGService extends FOGBase
      * leave it out. FOGFTP::listrecursive() with its sync flag does the same
      * on the target.
      *
-     * @param string $path The real path of the folder.
-     * @param string $rel  The part below $path, for the recursion.
+     * @param string $path       The real path of the folder.
+     * @param string $rel        The part below $path, for the recursion.
+     * @param bool   $incomplete Set to true when a folder or an entry could
+     *                           not be read, so the list can lack files that
+     *                           are there. Never set to false here.
      *
      * @return array The absolute file paths.
      */
-    protected static function syncLocalFiles($path, $rel = '')
+    protected static function syncLocalFiles($path, $rel = '', &$incomplete = false)
     {
         $dir = $rel === '' ? $path : "$path/$rel";
         $files = [];
@@ -839,6 +842,7 @@ abstract class FOGService extends FOGBase
                     $dir
                 )
             );
+            $incomplete = true;
             return $files;
         }
         foreach ($names as $name) {
@@ -853,10 +857,14 @@ abstract class FOGService extends FOGBase
             if (is_dir($full)) {
                 $files = self::fastmerge(
                     $files,
-                    self::syncLocalFiles($path, $relName)
+                    self::syncLocalFiles($path, $relName, $incomplete)
                 );
             } elseif (is_file($full)) {
                 $files[] = $full;
+            } elseif (!file_exists($full)) {
+                // The folder names it and it cannot be read: a mount that
+                // does not answer looks like this.
+                $incomplete = true;
             }
         }
         return $files;
@@ -1498,6 +1506,29 @@ abstract class FOGService extends FOGBase
                 // a later failure at the cap is a new event.
                 self::_auditForget($capKey);
             }
+            // A copy that Image Verify confirmed at the current generation is
+            // not replaced from a copy that it has not confirmed: a member
+            // that became the master, or a group that became the primary, can
+            // hold the old files. The wait ends when Image Verify has checked
+            // this node's copy: Verified sends it, and Failed stops it in
+            // _sourceFailed(). Until then the target has the right files. A
+            // new capture has a new generation, at which no target is
+            // Verified, so it is sent at once.
+            if ('Image' === $objType
+                && (int)$Obj->get('generation') > 0
+                && self::_copyConfirmed($Obj, $StorageNode->id)
+                && !self::_copyConfirmed($Obj, $myStorageNodeID)
+            ) {
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: the copy on %2$s is verified and the copy on %3$s is not; nothing is sent to %2$s until Image Verify has checked the copy on %3$s'),
+                        $shownName,
+                        addcslashes((string)$StorageNode->name, "\0..\37\177"),
+                        addcslashes((string)$myStorageNode->name, "\0..\37\177")
+                    )
+                );
+                continue;
+            }
             // A sync item or snapin that was not there for rule D is not
             // there now.
             if (!file_exists($myAdd) || !is_readable($myAdd)
@@ -1749,6 +1780,9 @@ abstract class FOGService extends FOGBase
             // dropped it on this line.
             $localfilescheck = [];
             $remotefilescheck = [];
+            // Why a sync item deletes nothing on this target in this pass;
+            // '' when the item's own option decides.
+            $keepReason = '';
             // True when the item is one file (a snapin): its hash key has no
             // file part below the item.
             $singleFile = false;
@@ -1806,8 +1840,9 @@ abstract class FOGService extends FOGBase
                 // what the lftp options below exclude, so the compare and
                 // the transfer agree. The glob never matches a dotfile.
                 // Images and snapins keep the glob and the plain listing.
+                $incomplete = false;
                 if ($isSyncItem) {
-                    $localfilescheck = self::syncLocalFiles($path);
+                    $localfilescheck = self::syncLocalFiles($path, '', $incomplete);
                 } else {
                     $localfilescheck = self::globrecursive(
                         "$path/**{,.}*[!.,!..]",
@@ -1816,9 +1851,11 @@ abstract class FOGService extends FOGBase
                 }
                 // An image folder with no file is no image: there is nothing
                 // to send, and the delete below would take every file of the
-                // target. A sync folder keeps its rule: it deletes only with
-                // the item's own option, and an empty folder is a valid one.
-                if (!$isSyncItem && [] === (array)$localfilescheck) {
+                // target. The listing also holds folders, so only a regular
+                // file counts.
+                if (!$isSyncItem
+                    && [] === array_filter((array)$localfilescheck, 'is_file')
+                ) {
                     self::outall(
                         ' | ' . sprintf(
                             _('%1$s: the folder on this node holds no file; the copy on %2$s stays as it is'),
@@ -1832,6 +1869,36 @@ abstract class FOGService extends FOGBase
                     $remItem,
                     $isSyncItem
                 );
+                // A sync folder with no file at all is what a missing mount
+                // looks like, so it never empties a target, whatever the
+                // item's delete option says.
+                if ($isSyncItem
+                    && [] === $localfilescheck
+                    && [] !== array_filter((array)$remotefilescheck)
+                ) {
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: the folder on this node holds no file; the files on %2$s stay as they are'),
+                            $shownName,
+                            $nodename
+                        )
+                    );
+                    $recordState(
+                        $StorageNode->id,
+                        'pending',
+                        _('The source folder holds no file')
+                    );
+                    continue;
+                }
+                // A list that can lack files proves no file gone.
+                if ($incomplete && $deleteTargetOnlyFiles) {
+                    $keepReason = sprintf(
+                        _('%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass'),
+                        $shownName,
+                        $nodename
+                    );
+                    self::outall(' | ' . $keepReason);
+                }
                 $opts = '-R';
                 $includeFile = '';
                 if (!$myAddItem) {
@@ -1911,7 +1978,7 @@ abstract class FOGService extends FOGBase
                     }
                     continue;
                 } elseif (!is_int($lindex)) {
-                    if (!$deleteTargetOnlyFiles) {
+                    if (!$deleteTargetOnlyFiles || '' !== $keepReason) {
                         // A file that exists only on the target stays in
                         // place (#2322). A same-named file is still replaced
                         // by the source copy. There is nothing local to
@@ -2198,7 +2265,11 @@ abstract class FOGService extends FOGBase
                 FileHashCache::forget($StorageNode->id, $remoteKey);
                 unset($filename);
             }
-            $unconfirmedText = '';
+            $unconfirmedText = $keepReason;
+            if ('' !== $keepReason) {
+                // What could not be read is not compared.
+                $allsynced = false;
+            }
             if ($unconfirmedCount > 0) {
                 $unconfirmedText = sprintf(
                     ngettext(
@@ -2253,8 +2324,9 @@ abstract class FOGService extends FOGBase
                         );
                     }
                 } else {
-                    // Only an unconfirmed file gets here with no transfer:
-                    // the sizes match and the full hash is not known yet.
+                    // Only an unconfirmed file or a source that could not be
+                    // read in full gets here with no transfer: the sizes
+                    // match and the full hash, or the list, is not complete.
                     $recordState(
                         $StorageNode->id,
                         'pending',
@@ -2952,6 +3024,29 @@ abstract class FOGService extends FOGBase
     {
         $states = DeployPolicy::nodeStates((int)$Obj->get('id'), [(int)$nodeID]);
         return !empty($states[(int)$nodeID]['verified']);
+    }
+    /**
+     * Has Image Verify confirmed a copy of an image at its generation?
+     *
+     * A row that is due says no: a file of the copy was replaced or deleted
+     * after the check (markDue() keeps the state). Its age does not count: an
+     * Expired copy was right at this generation.
+     *
+     * @param object $Obj    The image.
+     * @param int    $nodeID The storage node of the copy.
+     *
+     * @return bool
+     */
+    private static function _copyConfirmed($Obj, $nodeID)
+    {
+        $row = (new ImageVerificationManager())->currentRow(
+            (int)$Obj->get('id'),
+            (int)$nodeID
+        );
+        return null !== $row
+            && ImageIntegrity::VERIFIED === $row['state']
+            && (int)$Obj->get('generation') === $row['generation']
+            && ImageIntegrity::DUE !== $row['requested'];
     }
     /**
      * Has a target used up its repair attempts at the image's generation?

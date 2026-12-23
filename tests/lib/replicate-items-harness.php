@@ -77,6 +77,7 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_markImageRepairing')
             . FogTestHarness::liftMethod($service, '_repairEnabled')
             . FogTestHarness::liftMethod($service, '_sourceVerified')
+            . FogTestHarness::liftMethod($service, '_copyConfirmed')
             . FogTestHarness::liftMethod($service, '_repairCapReached')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
@@ -172,7 +173,10 @@ final class ReplicateItemsHarness
             // The recorded state of a copy, 'imageID|nodeID' => state. By
             // default a copy is Failed at generation 3 (the test item's).
             . "    public static \$rows = [];\n"
-            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => 3, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
+            // 'imageID|nodeID' => the ivRequested of the row.
+            . "    public static \$requested = [];\n"
+            . "    public static \$generation = 3;\n"
+            . "    public function currentRow(\$i, \$n) { return ['state' => self::\$rows[\$i . '|' . \$n] ?? 'failed', 'generation' => self::\$generation, 'requested' => self::\$requested[\$i . '|' . \$n] ?? 0, 'repairAt' => null, 'repairAttempts' => self::\$attempts[\$i . '|' . \$n] ?? 0]; }\n"
             . "}\n"
             // The verified copy of the source and the capture and deploy
             // queries (#2429, phase 4): what each one answers is set by the
@@ -201,6 +205,8 @@ final class ReplicateItemsHarness
             . "}\n"
             . "class ImageIntegrity {\n"
             . "    const FAILED = '" . \FOG\Util\ImageIntegrity::FAILED . "';\n"
+            . "    const VERIFIED = '" . \FOG\Util\ImageIntegrity::VERIFIED . "';\n"
+            . "    const DUE = " . \FOG\Util\ImageIntegrity::DUE . ";\n"
             . "    public static \$capturing = [];\n"
             . "    public static \$deploying = [];\n"
             . "    public static function isBeingCaptured(\$imageID) { return !empty(self::\$capturing[\$imageID]); }\n"

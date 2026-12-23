@@ -100,9 +100,10 @@ eval(
     . 'class Rep extends Svc {'
     . '  const IMAGE_TRANSFER_LOG = "fogreplicator.log";'
     . '  public $_current = null;'
+    . '  public static $gen = 3;'
     . '  public static function wlog($s, $p) { }'
     . '  protected function _modelClass() { return "FOGTest\\\\ImageModel"; }'
-    . '  public function _newItem($id) { return new Item("Image", ["id" => 7, "generation" => 3, "name" => "img1", "path" => "img1", "storagegroups" => [1, 2, 3]]); }'
+    . '  public function _newItem($id) { return new Item("Image", ["id" => 7, "generation" => self::$gen, "name" => "img1", "path" => "img1", "storagegroups" => [1, 2, 3]]); }'
     . '  public function _itemsToReplicate($g) { return [7]; }'
     . '  public function _enabledItemIDs() { return [7]; }'
     . '  public function pullingNodeIDs($g, $o) { return []; }'
@@ -342,9 +343,76 @@ $t->check(
     [] === $ftp->deleted && [] === lftpNodes($rep)
         && logHas('/img1: the folder on this node holds no file; the copy on node51 stays as it is/')
 );
+mkdir("$work/n11/img1/sub");
+clearstatcache();
+list($rep, $ftp) = runPass(11);
+$t->check(
+    '3e2: a source folder that holds only an empty subfolder: the same',
+    [] === $ftp->deleted && [] === lftpNodes($rep)
+        && logHas('/img1: the folder on this node holds no file; the copy on node51 stays as it is/')
+);
+rmdir("$work/n11/img1/sub");
 rmdir("$work/n11/img1");
 rename("$work/n11/img1.kept", "$work/n11/img1");
 clearstatcache();
+
+// --- 3f. a verified copy is not replaced from one that is not ---------------
+/**
+ * One pass of node 11 with these rows; every other copy is not verified.
+ *
+ * @param array $rows node id => [state, requested].
+ * @param int   $gen  The generation of the image.
+ * @param int   $row  The generation of the rows.
+ *
+ * @return array [node ids that lftp opens, node ids with a delete]
+ */
+function verifiedPass(array $rows, $gen = 3, $row = 3)
+{
+    global $nodes;
+    $ivm = '\FOGTest\ImageVerificationManager';
+    foreach ($nodes as $id => $group) {
+        $ivm::$rows["7|$id"] = $rows[$id][0] ?? 'notverified';
+        $ivm::$requested["7|$id"] = $rows[$id][1] ?? 0;
+    }
+    $ivm::$generation = $row;
+    \FOGTest\Rep::$gen = $gen;
+    list($rep, $ftp) = runPass(11);
+    $ivm::$rows = $ivm::$requested = [];
+    $ivm::$generation = 3;
+    \FOGTest\Rep::$gen = 3;
+    $deleted = [];
+    foreach ($ftp->deleted as $path) {
+        if (preg_match('#/n(\d+)/#', $path, $m)) {
+            $deleted[(int)$m[1]] = (int)$m[1];
+        }
+    }
+    return [lftpNodes($rep), $deleted];
+}
+$due = \FOG\Util\ImageIntegrity::DUE;
+$waits = function ($node) {
+    return logHas("/img1: the copy on node$node is verified and the copy on node11 is not; nothing is sent to node$node until Image Verify has checked the copy on node11/");
+};
+list($sent, $gone) = verifiedPass([51 => ['verified'], 12 => ['verified']]);
+$t->check(
+    '3f: the copies on 51 (group pass) and 12 (node pass) are verified and the source is not: no lftp, no delete, one line names both nodes; 81 still gets it (' . json_encode([$sent, $gone]) . ')',
+    !array_intersect([51, 12], $sent) && !isset($gone[51]) && !isset($gone[12])
+        && in_array(81, $sent, true) && $waits(51) && $waits(12) && !$waits(81)
+);
+list($sent, $gone) = verifiedPass([11 => ['verified', $due], 51 => ['verified']]);
+$t->check(
+    '3g: a verified source with a check due is not confirmed: 51 is kept',
+    !in_array(51, $sent, true) && !isset($gone[51]) && $waits(51)
+);
+foreach ([
+    '3h: the source and the target are verified' => [[11 => ['verified'], 51 => ['verified'], 12 => ['verified']]],
+    '3i: neither is verified (a new capture)' => [[]],
+    '3j: the target is verified and a check is due: a cut transfer goes on' => [[51 => ['verified', $due], 12 => ['verified', $due]]],
+    '3k: the target is verified at an older generation' => [[51 => ['verified'], 12 => ['verified']], 3, 2],
+    '3l: an image with generation 0' => [[51 => ['verified'], 12 => ['verified']], 0, 0],
+] as $why => $args) {
+    list($sent) = verifiedPass(...$args);
+    $t->check("$why: it is sent (" . json_encode($sent) . ')', [] === array_diff([51, 12], $sent) && !$waits(51));
+}
 
 // --- 4. a capture is pending into group 2 -----------------------------------
 list($rep, $ftp) = runPass(11, 0, [2]);
