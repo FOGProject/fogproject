@@ -368,6 +368,17 @@ final class RouteEntityWrite extends FOGBase
         ) {
             return 'host';
         }
+        if ('multicastsession' === $classname && 'image' === $key) {
+            return 'image';
+        }
+        // The column of the name compares without case.
+        if ('setting' === $classname && 'value' === $key) {
+            $name = null !== $class ? $class->get('name') : ($vars->name ?? '');
+            return [
+                'FOG_QUICKREG_IMG_ID' => 'image',
+                'FOG_QUICKREG_GROUP_ASSOC' => 'group',
+            ][is_scalar($name) ? strtoupper(trim((string)$name)) : ''] ?? null;
+        }
         if (!isset(Route::REFERENCE_SCOPE_FIELDS[$key])) {
             return null;
         }
@@ -407,10 +418,10 @@ final class RouteEntityWrite extends FOGBase
             // A caller whose scope is bounded must send a whole number: the
             // check casts to int, and a value such as 5.9 or an array would
             // be checked as one id and stored as another. A caller with no
-            // bound (scopedObjectIDs() null) keeps the old behavior, so an
+            // bound (mayRefuseObject() false) keeps the old behavior, so an
             // admin or a site-less install sees no change.
             if (!RouteJoining::_isWholeId($id)
-                && null !== Authorization::scopedObjectIDs($node)
+                && Authorization::mayRefuseObject($node)
             ) {
                 throw new \Exception(
                     _('A referenced id must be a whole number.'),
@@ -450,6 +461,32 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * Refuses a group body that gives its hosts an image outside the caller's
+     * scope.
+     *
+     * A group stores no image: imageID is written to its hosts. An image that
+     * every one of them has already is not a new reference. '' and false
+     * change nothing, see _addGroupImage().
+     *
+     * @param object $vars  The decoded request body.
+     * @param array  $hosts The ids of the hosts that get the image.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    public static function _assertGroupImageInScope($vars, array $hosts)
+    {
+        $image = $vars->imageID ?? '';
+        if ('' === $image
+            || false === $image
+            || (RouteJoining::_isWholeId($image) && !Image::isNewFor((int)$image, $hosts))
+        ) {
+            return;
+        }
+        self::_assertReferencesInScope('image', [$image]);
+    }
+    /**
      * Refuses an edit that would point a field at an object outside the
      * caller's scope (#2295).
      *
@@ -472,6 +509,22 @@ final class RouteEntityWrite extends FOGBase
     {
         // A change to a row of a host out of scope is refused (#2708).
         self::_assertStoredHostInScope($class, $classname, $classVars, $vars);
+        // A new image or storage group takes the stored image out of its
+        // group, and primary moves its primary group, so that image is
+        // checked as for a delete of the row.
+        if ('imageassociation' === $classname) {
+            foreach (['imageID', 'storagegroupID', 'primary'] as $key) {
+                $val = $vars->$key ?? null;
+                // JSON false is 0, not ''.
+                $val = is_bool($val) ? (int)$val : $val;
+                if (null !== $val
+                    && !(is_scalar($val)
+                    && (string)$val === (string)$class->get($key))
+                ) {
+                    self::_assertReferencesInScope('image', [$class->get('imageID')]);
+                }
+            }
+        }
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
@@ -545,6 +598,12 @@ final class RouteEntityWrite extends FOGBase
             self::_assertReferencesInScope(
                 'host',
                 array_diff((array)$vars->hosts, (array)$class->get('hosts'))
+            );
+        }
+        if ('group' === $classname) {
+            self::_assertGroupImageInScope(
+                $vars,
+                isset($vars->hosts) ? (array)$vars->hosts : $class->targetHostIDs()
             );
         }
     }
@@ -2895,6 +2954,10 @@ final class RouteEntityWrite extends FOGBase
     private static function _applyCreateAssociations($class, $classname, $vars)
     {
         self::_assertListsInScope($vars);
+        // A new group reads imageID only with hosts.
+        if ('group' === $classname && isset($vars->hosts)) {
+            self::_assertGroupImageInScope($vars, (array)$vars->hosts);
+        }
         // Every id looked up before anything is written (#3392).
         self::_assertListIdsExist($classname, $vars, null, true);
         switch ($classname) {

@@ -258,10 +258,17 @@ class Route extends FOGBase
      * caller's scope with Authorization::objectInScope(), the same check
      * GET /{class}/{id} makes, so a caller can reference only an object it
      * could open. Keyed by FOG's field-name convention, so a plugin model
-     * with a hostID is covered too. Two classes need more than the name, and
+     * with a hostID is covered too. Four classes need more than the name, and
      * _referenceNode() handles them: ScheduledTask's hostID holds a group id
-     * for a group task, and AgentWake keeps host ids in targetID and
-     * senderID.
+     * for a group task, AgentWake keeps host ids in targetID and senderID,
+     * MulticastSession keeps an image id in image, and the settings
+     * FOG_QUICKREG_IMG_ID and FOG_QUICKREG_GROUP_ASSOC keep an image and a
+     * group id in value.
+     *
+     * Core does not scope images; a plugin can. An image is what a row uses,
+     * not its owner, so a row's stored image is checked only when a write
+     * changes the storage groups of that image. It never hides a row that
+     * stores it (RouteQuery::_ownerScopeWhere(), _assertReadRowInScope()).
      */
     const REFERENCE_SCOPE_FIELDS = [
         'hostID' => 'host',
@@ -269,6 +276,7 @@ class Route extends FOGBase
         'userID' => 'user',
         'usergroupID' => 'usergroup',
         'taskID' => 'task',
+        'imageID' => 'image',
     ];
     /**
      * The REST classes whose row grants an item to a host or a group (#2708).

@@ -64,7 +64,7 @@ class PluginManagement extends FOGPage
             _('Plugin Name'),
             _('Description'),
             _('Version'),
-            _('Location'),
+            _('Path'),
             _('Activated'),
             _('Installed')
         ];

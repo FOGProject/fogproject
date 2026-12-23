@@ -47,7 +47,7 @@ FogTestHarness::boot('replicate-items-sync-state');
 
 /**
  * Answers ftp:// for the compare: the files of each target node by host and
- * path. hash_file() and file_exists() on an ftp:// URL read from here.
+ * path. hash_file() on an ftp:// URL reads from here.
  */
 class StateFtpWrap
 {
@@ -71,23 +71,6 @@ class StateFtpWrap
     {
         $p = parse_url($url);
         return self::$files[$p['host'] ?? ''][$p['path'] ?? ''] ?? null;
-    }
-
-    /**
-     * Answers file_exists().
-     *
-     * @param string $url   The URL.
-     * @param int    $flags Unused.
-     *
-     * @return array|false
-     */
-    public function url_stat($url, $flags)
-    {
-        $data = self::_find($url);
-        if (null === $data) {
-            return false;
-        }
-        return ['mode' => 0100644, 'size' => strlen($data)];
     }
 
     /**
