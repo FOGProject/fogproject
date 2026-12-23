@@ -3868,17 +3868,19 @@ class HostManagement extends FOGPage
                 // The target host must exist. objectInScope() alone would
                 // pass an unknown id when no site is in use. wasFound(), not
                 // isValid(): isValid() also applies today's hostname rule,
-                // which an older host's stored name can fail.
+                // which an older host's stored name can fail. A temporary
+                // maintenance host gets the same answer: a user with
+                // host.edit does not learn that it exists (#3146).
                 $target = new Host($newHost);
-                if (!$target->wasFound()) {
+                if (!$target->wasFound() || $target->isMaintenanceOnly()) {
                     throw new \Exception(_('Target host not found'));
                 }
                 // This page's gate checked host.edit and this host's scope.
                 // The target is a second host, so it gets the same scope
                 // check: a user may only move a MAC to a host they can see.
                 Authorization::requirePageObjectScope('host', $newHost);
-                // A temporary maintenance host keeps its one reserved MAC.
-                // The bulk update() below does not check that itself.
+                // The second guard of the same rule, as in every other writer:
+                // the bulk update() below does not check it itself.
                 Host::assertRegularAssignments([$newHost]);
                 // The primary MAC stays: a host with no primary MAC cannot
                 // be found at boot. Make another MAC primary first.

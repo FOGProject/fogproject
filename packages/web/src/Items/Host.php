@@ -3321,6 +3321,40 @@ class Host extends FOGController
         return $this;
     }
     /**
+     * Adds MACs to a stored host, without one that is reserved just now.
+     *
+     * A temporary maintenance host can reserve a MAC between the caller's own
+     * check and this write (#3146). The write then answers 409 and stores
+     * nothing. The host row exists already, so the reserved MAC is left out
+     * and the rest is stored. Every other error is thrown as it is.
+     *
+     * @param array $macs    the MACs to add
+     * @param bool  $pending whether an administrator must approve them
+     *
+     * @return array the MACs that were added
+     */
+    public function addUnreservedMacs(array $macs, bool $pending = false): array
+    {
+        while (true) {
+            try {
+                $pending ? $this->addPendMAC($macs) : $this->addMAC($macs);
+                return $macs;
+            } catch (\RuntimeException $e) {
+                if (409 !== $e->getCode()) {
+                    throw $e;
+                }
+                $free = array_values(array_filter($macs, static function ($mac): bool {
+                    return !self::hasReservedMacs([$mac]);
+                }));
+                // Nothing to leave out, so the 409 has another reason.
+                if (count($free) === count($macs)) {
+                    throw $e;
+                }
+                $macs = $free;
+            }
+        }
+    }
+    /**
      * Refuses a MAC that another host owns (#2763).
      *
      * One query on hostMAC for the MACs, counting the rows whose host is not

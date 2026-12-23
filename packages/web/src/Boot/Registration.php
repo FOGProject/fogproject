@@ -523,7 +523,10 @@ class Registration extends FOGBase
         }
         if ($action === 'attach') {
             // Attach only a MAC no other host owns: addMAC() would move it.
-            $macs = $this->_dropOwnedMacs($SmbiosHost, $macs);
+            // Written before the audit row, so the row names what was stored.
+            $macs = $SmbiosHost->addUnreservedMacs(
+                $this->_dropOwnedMacs($SmbiosHost, $macs)
+            );
             Audit::record([
                 'type' => 'host.register',
                 'authSource' => Audit::SOURCE_ANONYMOUS,
@@ -535,9 +538,6 @@ class Registration extends FOGBase
                     ? sprintf('firmware identity: attached %s', implode(',', $macs))
                     : 'firmware identity: attached none (every MAC is owned by another host)'
             ]);
-            if ($macs) {
-                $SmbiosHost->addMAC($macs);
-            }
             self::$Host = $SmbiosHost;
         }
         return $action;
@@ -564,36 +564,6 @@ class Registration extends FOGBase
                 }
             )
         );
-    }
-    /**
-     * Gives the saved host the reported MACs that no other host owns.
-     *
-     * A temporary maintenance host can reserve one of them between the check
-     * and the write (#3146). The write then answers 409 and stores nothing.
-     * The host row exists already, so the reserved MAC is dropped like any
-     * other owned MAC and the registration goes on with the rest.
-     *
-     * @return void
-     */
-    private function _addFreeMacs()
-    {
-        $macs = $this->_dropOwnedMacs(self::$Host, (array)$this->MACs);
-        while (true) {
-            try {
-                self::$Host->addMAC($macs);
-                return;
-            } catch (\RuntimeException $e) {
-                if (409 !== $e->getCode()) {
-                    throw $e;
-                }
-                $free = $this->_dropOwnedMacs(self::$Host, $macs);
-                // Not a reservation: no MAC of the list has an owner now.
-                if (count($free) === count($macs)) {
-                    throw $e;
-                }
-                $macs = $free;
-            }
-        }
     }
     /**
      * Give a new machine on a shared adapter its one MAC.
@@ -809,7 +779,9 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            $this->_addFreeMacs();
+            self::$Host->addUnreservedMacs(
+                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
+            );
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),
@@ -1320,7 +1292,9 @@ class Registration extends FOGBase
             // Only after the save, as in _quickReg() and _fullReg():
             // addMAC() writes the hostMAC rows at once with the id the
             // object holds. Without it the secondary MACs were dropped.
-            $this->_addFreeMacs();
+            self::$Host->addUnreservedMacs(
+                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
+            );
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),
@@ -1395,7 +1369,9 @@ class Registration extends FOGBase
             // (the insertBatch guard now rejects that outright). The
             // primary is unaffected -- addPriMAC() stages it and save()
             // writes it once the id exists.
-            $this->_addFreeMacs();
+            self::$Host->addUnreservedMacs(
+                $this->_dropOwnedMacs(self::$Host, (array)$this->MACs)
+            );
             Audit::identify(
                 'host',
                 (int)self::$Host->get('id'),

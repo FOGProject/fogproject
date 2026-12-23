@@ -17,8 +17,10 @@
  *   - the REST lists and single rows: no temporary host and none of its rows;
  *   - the release page: refused with no CSRF token, done with one;
  *   - the MAC tab of a regular host: no MAC moves to a temporary host;
- *   - the three registrations and POST /host, while a reservation takes one of
- *     their MACs between the check and the write.
+ *   - every caller that gives a host its reported MACs, while a reservation
+ *     takes one of them between the check and the write: the FOS registrations
+ *     and their firmware identity attach, the agent enrollment, the client
+ *     registration, the CSV import and POST /host.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
  * without them. The database is fog_wsafe_<pid>.
@@ -79,6 +81,30 @@ if ('' !== $file) {
             $run->setAccessible(true);
         }
         $run->invoke($reg);
+        FogTestHarness::verdict(0);
+    }
+    if ('client' === $file) {
+        FogTestHarness::markVerdict();
+        $client = (new \ReflectionClass(\FOG\Client\RegisterClient::class))->newInstanceWithoutConstructor();
+        echo json_encode($client->json());
+        FogTestHarness::verdict(0);
+    }
+    if ('enroll' === $file) {
+        FogTestHarness::markVerdict();
+        try {
+            echo json_encode(\FOG\Agent\Enrollment::handle(json_decode((string)getenv('ENROLL_BODY'), true), '192.0.2.10'));
+        } catch (\RuntimeException $e) {
+            echo $e->getCode() . ' ' . $e->getMessage();
+        }
+        FogTestHarness::verdict(0);
+    }
+    if ('import' === $file) {
+        FogTestHarness::markVerdict();
+        foreach (['FOGBase', 'Authorization', 'Route'] as $class) {
+            FogTestHarness::setStatic($class, 'FOGUser', new User(12));
+        }
+        FogTestHarness::setStatic('Authorization', '_permCache', [12 => ['*']]);
+        echo json_encode(\FOG\Router\Route::importExportPage('host', 'import')->importText((string)getenv('IMPORT_CSV'), false));
         FogTestHarness::verdict(0);
     }
     if ('' !== (string)getenv('MENU_HOOK_FAULT')) {
@@ -368,10 +394,12 @@ $move = static function (int $target) use ($db): array {
 $moved = static function () use ($pdo): array {
     return $pdo->query('SELECT hmHostID, hmDesc FROM hostMAC WHERE hmID = 900')->fetch(\PDO::FETCH_NUM);
 };
+$unknown = $move(99999);
 $r = $move($host);
 $t->check('a MAC does not move to a temporary host, and keeps its description: ' . json_encode($moved()) . $show($r),
-    ['1', 'kept'] === array_map('strval', $moved())
-    && false !== strpos($r['body'], 'cannot receive a regular assignment'));
+    ['1', 'kept'] === array_map('strval', $moved()) && false !== strpos($r['body'], 'Target host not found'));
+$t->check('the answer does not tell a temporary host from an unknown one' . $show($unknown),
+    [$unknown['status'], $unknown['body']] === [$r['status'], $r['body']]);
 $r = $move(900);
 $t->check('a MAC still moves to a regular host: ' . json_encode($moved()) . $show($r),
     ['900', 'changed'] === array_map('strval', $moved()));
@@ -388,10 +416,10 @@ $t->check('the release removes the host and its MAC' . $show($r), 0 === $count('
  * primary MAC, in save() of the host and of its MAC row.
  */
 $pdo->exec("INSERT INTO hosts (hostID, hostName, hostMaintenanceOnly) VALUES (901, 'fw-race', 1)");
-$race = static function (string $mac): array {
+$race = static function (string $mac, int $skip = 2): array {
     return [
         'SNAP_RACE_MATCH' => '/hostMaintenanceOnly = 1 AND m\.hmMAC IN/',
-        'SNAP_RACE_SKIP' => '2',
+        'SNAP_RACE_SKIP' => (string)$skip,
         'SNAP_RACE_OWN_CONN' => '1',
         'SNAP_RACE_SQL' => "INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (901, '$mac', 1)",
     ];
@@ -448,5 +476,93 @@ $r = $create('rest-race', ['02:00:00:00:00:12', '02:00:00:00:09:09'], $race('02:
 $t->check('REST: a create that meets a new reservation answers 409 and makes no host' . $show($r), 409 === $r['status']
     && 0 === $count('hosts', "hostName = 'rest-race'") && 0 === $count('hostMAC', "hmMAC = '02:00:00:00:00:12'")
     && 1 === $count('hostMAC', "hmMAC = '02:00:00:00:09:09' AND hmHostID = 901"));
+
+/*
+ * 8. The other callers, each with three MACs. First the second MAC is reserved
+ * in between: the host keeps the others. Then the primary MAC is, before the
+ * check in Host::save(): the caller refuses and leaves no host.
+ */
+$reserved = static function (string $mac) use ($count): bool {
+    return 1 === $count('hostMAC', "hmMAC = '$mac' AND hmHostID = 901");
+};
+$callers = [
+    'the agent enrollment' => [
+        // handle() checks the reservation once more, before all others.
+        1,
+        static function (string $name, array $macs, array $env) use ($send): array {
+            $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+            openssl_csr_export(openssl_csr_new(['commonName' => $name], $key, ['digest_alg' => 'sha256']), $csr);
+            return $send('enroll', [], ['ENROLL_BODY' => (string)json_encode([
+                'protocol' => 1, 'csr_pem' => $csr, 'hostname' => $name, 'token' => '',
+                'identity' => ['system_uuid' => '', 'system_serial' => '', 'macs' => $macs],
+            ])] + $env);
+        },
+        '"status":"pending"',
+        '409 enrollment_host_save_failed',
+    ],
+    'the client registration' => [
+        0,
+        static function (string $name, array $macs, array $env) use ($send): array {
+            return $send('client', [], ['QUERY_STRING' => http_build_query([
+                'mac' => implode('|', $macs), 'hostname' => $name, 'newService' => 1, 'json' => 1,
+            ])] + $env);
+        },
+        '{"complete":true}',
+        '{"error":"db"}',
+    ],
+    'the CSV import' => [
+        0,
+        static function (string $name, array $macs, array $env) use ($send): array {
+            return $send('import', [], ['IMPORT_CSV' => "primac,name\n" . implode('|', $macs) . ",$name\n"] + $env);
+        },
+        'reserved for firmware maintenance and was not added',
+        'The MAC is reserved for firmware maintenance.',
+    ],
+];
+$at = 11;
+foreach ($callers as $label => [$checks, $call, $done, $refusal]) {
+    $macs = ["02:00:00:00:$at:01", "02:00:00:00:$at:02", "02:00:00:00:$at:03"];
+    $r = $call("race-$at", $macs, $race($macs[1], $checks + 2));
+    $t->check("$label: the host keeps its free MACs: " . json_encode($macsOf("race-$at")),
+        [$macs[0], $macs[2]] === $macsOf("race-$at") && $reserved($macs[1]));
+    $t->check("$label: it completes" . $show($r), false !== strpos($r['body'], $done));
+    ++$at;
+    $macs = ["02:00:00:00:$at:01", "02:00:00:00:$at:02"];
+    $r = $call("race-$at", $macs, $race($macs[0], $checks));
+    $t->check("$label: a reserved primary MAC is refused" . $show($r), false !== strpos($r['body'], $refusal)
+        && $reserved($macs[0]));
+    $t->check("$label: and leaves no host and no MAC", 0 === $count('hosts', "hostName = 'race-$at'")
+        && 0 === $count('hostMAC', "hmMAC = '$macs[1]'"));
+    ++$at;
+}
+$t->check('only the enrollment that completed is stored', 1 === $count('agentEnrollment')
+    && 1 === $count('agentEnrollment', "aeHostID = (SELECT hostID FROM hosts WHERE hostName = 'race-11')"));
+
+// New MACs of a known host: they go in as pending MACs.
+$setting->execute(['FOG_QUICKREG_MAX_PENDING_MACS', '4']);
+$client = $callers['the client registration'][1];
+$own = '02:00:00:00:01:01';
+$r = $client('registered', [$own, '02:00:00:00:21:01', '02:00:00:00:21:02'], $race('02:00:00:00:21:01', 0));
+$t->check('a check-in stores the new MACs that are free' . $show($r), '{"complete":true}' === trim($r['body'])
+    && 1 === $count('hostMAC', "hmMAC = '02:00:00:00:21:02' AND hmHostID = 1 AND hmPending = 1") && $reserved('02:00:00:00:21:01'));
+$r = $client('registered', [$own, '02:00:00:00:21:03'], $race('02:00:00:00:21:03', 0));
+$t->check('a check-in whose only new MAC is reserved answers as for an owned MAC' . $show($r),
+    '{"error":"ig"}' === trim($r['body']) && $reserved('02:00:00:00:21:03')
+    && 1 === $count('auditLog', "alType = 'host.pendingmac' AND alOutcome = 'failed' AND alText = 'every new MAC is reserved'"));
+
+// The firmware identity names host 1, so the reported MACs go to it.
+$uuid = 'b7ff3377-ca7f-4d04-86de-969c3a97b6ff';
+$pdo->exec("UPDATE inventory SET iSystemUUID = '$uuid' WHERE iHostID = 1");
+$setting->execute(['FOG_HOST_IDENTIFY_SMBIOS', 'enforce']);
+$macs = ['02:00:00:00:22:01', '02:00:00:00:22:02'];
+$r = $send('register', ['sysuuid' => base64_encode($uuid)], [
+    'REGISTER_METHOD' => 'regExists',
+    'REGISTER_MACS' => implode(',', $macs),
+] + $race($macs[1], 0));
+$t->check('the attach stores the free MAC and answers the known host' . $show($r),
+    1 === $count('hostMAC', "hmMAC = '$macs[0]' AND hmHostID = 1") && $reserved($macs[1])
+    && false !== strpos($r['body'], 'already registered as registered'));
+$text = $pdo->query("SELECT alText FROM auditLog WHERE alText LIKE 'firmware identity:%'")->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('its audit row names the stored MAC only: ' . json_encode($text), ["firmware identity: attached $macs[0]"] === $text);
 
 $t->finish();

@@ -114,6 +114,15 @@ class RegisterClient extends FOGClient
                     // primary MAC's row, so the reason names both.
                     Audit::markOutcome(Audit::FAILED, 'host name or MAC taken');
                     return ['error' => 'db'];
+                } catch (\RuntimeException $e) {
+                    // A temporary maintenance host reserved the primary MAC
+                    // after the lookup (#3146). No host row is written, and
+                    // the client gets the answer of a taken MAC.
+                    if (409 !== $e->getCode()) {
+                        throw $e;
+                    }
+                    Audit::markOutcome(Audit::FAILED, 'primary MAC reserved');
+                    return ['error' => 'db'];
                 }
                 // The result, not isValid(): a host whose primary MAC did not
                 // store has an id but cannot be found by its MAC (#2968).
@@ -145,7 +154,7 @@ class RegisterClient extends FOGClient
                 );
                 if (count($MACs ?: [])) {
                     try {
-                        self::$Host->addMAC($MACs);
+                        self::$Host->addUnreservedMacs($MACs);
                     } catch (\Exception $e) {
                         // The insert writes at once and throws on failure;
                         // the header must not stay "allowed" (#2954). The
@@ -216,10 +225,15 @@ class RegisterClient extends FOGClient
             ]);
             try {
                 // insertBatch() writes the rows here, not at save().
-                self::$Host->addPendMAC($MACs);
+                $MACs = self::$Host->addUnreservedMacs($MACs, true);
             } catch (\Exception $e) {
                 Audit::markOutcome(Audit::FAILED, 'pending MAC insert failed');
                 throw $e;
+            }
+            if (!$MACs) {
+                // Every new MAC is reserved now: the answer for owned MACs.
+                Audit::markOutcome(Audit::FAILED, 'every new MAC is reserved');
+                return ['error' => 'ig'];
             }
             if (!self::$Host->save()) {
                 Audit::markOutcome(Audit::FAILED, 'host save failed');
