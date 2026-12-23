@@ -1771,32 +1771,39 @@ class MulticastSession extends FOGController
         return count($unfinished);
     }
     /**
-     * Takes the stored shutdown flag before cancel() or complete() saves.
+     * Takes the stored shutdown flag and client count before cancel() or
+     * complete() saves.
      *
      * The multicast manager loads the session once, when it first sees it,
-     * and later calls cancel() or complete() on that object. save() used to
-     * write every field and so put back the flag the session started with,
-     * after an admin changed it with setShutdown() (#2286). It now writes
-     * only what was set, so the old flag is no longer written back. The
-     * stored flag is still taken here, so the object, and the retry that
-     * reads it, carry it. It goes into the data and into the loaded
-     * snapshot, not through set(): the save then writes nothing for it, and
-     * a change made between this read and the save is not written back.
+     * and later calls cancel() or complete() on that object. save() writes a
+     * set column only when it differs from that first copy.
+     *
+     * The shutdown flag: an admin can have changed it with setShutdown()
+     * (#2286), and the retry that reads this object must carry the stored
+     * one. It goes into the data and into the loaded snapshot, not through
+     * set(): the save then writes nothing for it, and a change made between
+     * this read and the save is not written back.
+     *
+     * The client count: the first copy holds 0, and check-ins count up in the
+     * database. The 0 of an ended session was "no change" and never written,
+     * so a host that rebooted stayed refused (#3464).
      *
      * @return void
      */
-    private function _rereadShutdown()
+    private function _rereadStored()
     {
-        $stored = Route::getIds(
-            'multicastsession',
-            ['id' => $this->get('id')],
-            'shutdown'
-        );
-        if (count($stored) > 0) {
-            $flag = (int)reset($stored);
-            $this->data['shutdown'] = $flag;
-            $this->original['shutdown'] = $flag;
-            unset($this->dirty['shutdown']);
+        foreach (['shutdown', 'clients'] as $key) {
+            $stored = Route::getIds(
+                'multicastsession',
+                ['id' => $this->get('id')],
+                $key
+            );
+            if (count($stored) > 0) {
+                $value = (int)reset($stored);
+                $this->data[$key] = $value;
+                $this->original[$key] = $value;
+                unset($this->dirty[$key]);
+            }
         }
     }
     /**
@@ -2043,7 +2050,7 @@ class MulticastSession extends FOGController
             'multicastsessionassociation',
             ['msID' => $this->get('id')]
         );
-        $this->_rereadShutdown();
+        $this->_rereadStored();
         $saved = $this
             ->set('stateID', self::getCancelledState())
             ->set('name', '')
@@ -2142,7 +2149,7 @@ class MulticastSession extends FOGController
         if (!isset($find['taskID']) || count($find['taskID'])) {
             Route::deletemass('multicastsessionassociation', $find);
         }
-        $this->_rereadShutdown();
+        $this->_rereadStored();
         $saved = $this
             ->set('stateID', self::getCompleteState())
             ->set('name', '')

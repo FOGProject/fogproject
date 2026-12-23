@@ -182,7 +182,7 @@ class MulticastSessionWrites
         (new MulticastSessionManager())->update(
             ['id' => $sessionID],
             '',
-            ['percent' => $percent]
+            ['percent' => (int)$percent]
         );
     }
 

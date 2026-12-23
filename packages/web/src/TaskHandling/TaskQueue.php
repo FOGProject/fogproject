@@ -250,6 +250,42 @@ class TaskQueue extends TaskingElement
                         true
                     );
                 }
+                /*
+                 * A host cannot rejoin a session that is already under
+                 * way. udpcast binds a stream to a partition by nothing
+                 * but position -- the Nth receiver gets the Nth stream
+                 * -- so a host coming back part way through opens its
+                 * FIRST receiver against whichever sender is running
+                 * now, and is one or more streams out of step for the
+                 * rest of the session. Since #1743 FOS refuses the
+                 * mismatched stream by name rather than restoring it to
+                 * the wrong partition, but by then it has laid the
+                 * partition table. Refusing here costs the host
+                 * nothing: fog.checkin blocks on this answer before
+                 * fog.download touches the disk. Issue #1744.
+                 *
+                 * Both halves are required. The state alone would lock
+                 * a host out after any transient failure later in this
+                 * method, because taskCheckIn() below moves it before the
+                 * rest can fail -- the client would retry forever against
+                 * its own first attempt. A client count above zero says some
+                 * host really did get through, which is what makes this
+                 * a rejoin rather than a retry.
+                 *
+                 * Before taskCheckIn(), so a refused host keeps its state:
+                 * its task stayed Checked In otherwise (#3464).
+                 */
+                $begun = [
+                    (int)self::getCheckedInState(),
+                    (int)self::getProgressState()
+                ];
+                if (in_array($priorState, $begun, true)
+                    && (int)$MulticastSession->get('clients') > 0
+                ) {
+                    throw new \Exception(
+                        _('This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished.')
+                    );
+                }
             }
             if (false === $this->Task->taskCheckIn()) {
                 throw $this->_taskEnded();
@@ -272,39 +308,6 @@ class TaskQueue extends TaskingElement
                     ? 'getMasterStorageNode'
                     : 'getOptimalStorageNode';
                 if ($MulticastSession) {
-                    /*
-                     * A host cannot rejoin a session that is already under
-                     * way. udpcast binds a stream to a partition by nothing
-                     * but position -- the Nth receiver gets the Nth stream
-                     * -- so a host coming back part way through opens its
-                     * FIRST receiver against whichever sender is running
-                     * now, and is one or more streams out of step for the
-                     * rest of the session. Since #1743 FOS refuses the
-                     * mismatched stream by name rather than restoring it to
-                     * the wrong partition, but by then it has laid the
-                     * partition table. Refusing here costs the host
-                     * nothing: fog.checkin blocks on this answer before
-                     * fog.download touches the disk. Issue #1744.
-                     *
-                     * Both halves are required. The state alone would lock
-                     * a host out after any transient failure later in this
-                     * method, because taskCheckIn() above has already moved
-                     * it -- the client would retry forever against its own
-                     * first attempt. A client count above zero says some
-                     * host really did get through, which is what makes this
-                     * a rejoin rather than a retry.
-                     */
-                    $begun = [
-                        (int)self::getCheckedInState(),
-                        (int)self::getProgressState()
-                    ];
-                    if (in_array($priorState, $begun, true)
-                        && (int)$MulticastSession->get('clients') > 0
-                    ) {
-                        throw new \Exception(
-                            _('This host has already joined this multicast session, which is now under way. A host cannot rejoin a session in progress. Cancel the task and re-create it once the current session has finished.')
-                        );
-                    }
                     // The session takes this host with the last save below.
                     // The host keeps its own assigned image; the task and the
                     // session carry the image (#2213).

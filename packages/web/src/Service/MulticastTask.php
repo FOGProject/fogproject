@@ -36,6 +36,13 @@ class MulticastTask extends FOGService
      */
     const NEW_SESSION_GRACE = 60;
     /**
+     * senderExitCode() of a sender for which no process was ever made. Below
+     * -1, which means "could not be determined".
+     *
+     * @var int
+     */
+    const NOT_STARTED = -2;
+    /**
      * Whether a session was created under NEW_SESSION_GRACE seconds ago.
      * starttime is written in FOG's time zone by niceDate(), so it is read
      * back the same way. An empty or unreadable time is not new.
@@ -524,6 +531,13 @@ class MulticastTask extends FOGService
      * @var bool
      */
     private $_isNameSess;
+    /**
+     * The exit code of a sender that did not run right after its start, or
+     * null for one that did.
+     *
+     * @var int|null
+     */
+    private $_startExit = null;
     /**
      * Has this sender's transfer start been written to the session?
      *
@@ -1589,7 +1603,13 @@ class MulticastTask extends FOGService
         }
         $this->startTasking($this->getCMD(), $this->getUDPCastLogFile());
         $this->procRef = array_shift($this->procRef);
-        $running = $this->isRunning($this->procRef);
+        // One status call: PHP before 8.3 gives the exit code to the first
+        // one only, and a sender that ended at once lost it here (#3470).
+        $status = $this->getProcStatus($this->procRef);
+        $running = false !== $status && $status['running'];
+        $this->_startExit = $running
+            ? null
+            : (false === $status ? self::NOT_STARTED : (int)$status['exitcode']);
         // Persist who owns this sender. procRef alone is in-process memory,
         // so without this a daemon restart cannot tell an orphaned sender
         // from a session that never started.
@@ -1611,6 +1631,24 @@ class MulticastTask extends FOGService
         // A storage node asks the main server to write (#2988, ADR 0062).
         MulticastSessionWrites::state($this->_MultiSess, $fields);
         return $running;
+    }
+    /**
+     * The exit code of a sender that no longer runs.
+     *
+     * A sender that was not running right after its start keeps what that
+     * first look found (#3470).
+     *
+     * @param array|bool $status What getProcStatus() returned.
+     *
+     * @return int The code, NOT_STARTED when no process was ever made, or
+     *             -1 when it could not be determined.
+     */
+    public function senderExitCode($status)
+    {
+        if (null !== $this->_startExit) {
+            return $this->_startExit;
+        }
+        return false !== $status ? (int)$status['exitcode'] : -1;
     }
     /**
      * Kills the tasking as needed

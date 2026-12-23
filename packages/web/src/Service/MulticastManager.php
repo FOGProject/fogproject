@@ -1307,13 +1307,13 @@ class MulticastManager extends FOGService
                                 }
                             } else {
                                 // -1 == could not be determined (e.g. already
-                                // reaped). Only a DEFINITE positive exit code
-                                // marks a real udp-sender failure; 0 and -1
-                                // keep the historical "treat as complete"
-                                // behavior to avoid false failures.
-                                $exitcode = ($procStatus !== false)
-                                    ? (int)$procStatus['exitcode']
-                                    : -1;
+                                // reaped). A DEFINITE positive exit code, or a
+                                // sender that never started (#3470), is a
+                                // failure; 0 and -1 keep the historical "treat
+                                // as complete" behavior to avoid false
+                                // failures.
+                                $exitcode = $runningTask->senderExitCode($procStatus);
+                                $notStarted = MulticastTask::NOT_STARTED === $exitcode;
                                 self::outall(
                                     sprintf(
                                         $startStr,
@@ -1345,16 +1345,18 @@ class MulticastManager extends FOGService
                                         $runningTask->getID()
                                     );
                                 }
-                                if ($exitcode > 0) {
+                                if ($notStarted || $exitcode > 0) {
                                     self::outall(
                                         sprintf(
                                             $startStr,
                                             $runningTask->getID(),
                                             $runningTask->getName(),
-                                            sprintf(
-                                                _('exited abnormally with code %d; canceling task'),
-                                                $exitcode
-                                            )
+                                            $notStarted
+                                                ? _('could not be started; canceling task')
+                                                : sprintf(
+                                                    _('exited abnormally with code %d; canceling task'),
+                                                    $exitcode
+                                                )
                                         )
                                     );
                                     $cancelTasks[] = $runningTask;

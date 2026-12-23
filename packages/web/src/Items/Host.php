@@ -1833,6 +1833,8 @@ class Host extends FOGController
         $serverFault = false;
         // A session this call created, until a task is associated with it.
         $newSession = null;
+        // The task this call saved, for the same reason.
+        $newTask = null;
         try {
             if (!$this->isValid()) {
                 throw new \Exception(_('Host is not valid'));
@@ -2309,6 +2311,7 @@ class Host extends FOGController
                     $serverFault = true;
                     throw new \Exception(_('Failed to create task'));
                 }
+                $newTask = $Task;
                 $this->set('task', $Task);
                 // Best-effort: a wget-less U-Boot board can only find its
                 // task over TFTP (see UbootTftpSync), and this is what
@@ -2372,6 +2375,14 @@ class Host extends FOGController
                 }
             }
         } catch (\Exception $e) {
+            // A multicast task that did not get its session would sit queued,
+            // refuse its host at check-in and block the next task (#3458).
+            // Before the session goes: the cancel ends what it finds. A
+            // multicast is a Deploy, so the snapin job it cancels is the one
+            // this request made; other types can hold an older job.
+            if ($newTask && $TaskType->isMulticast && !$newTask->cancel()) {
+                self::error(sprintf('%s: %d', _('Unable to cancel task'), (int)$newTask->get('id')));
+            }
             // A session made above that no task joined would sit queued with
             // no client; it goes with the failed request.
             if ($newSession instanceof MulticastSession && $newSession->isValid()) {
