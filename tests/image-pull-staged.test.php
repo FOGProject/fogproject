@@ -489,6 +489,8 @@ $drive = function (array $jobMsg, array $send, $atReady = 'move', ?callable $onM
         }
     }
     list($code, $signaled) = $c->finish();
+    // The child changed files. PHP would answer is_link() from its cache.
+    clearstatcache();
     return ['msgs' => $msgs, 'code' => $code, 'signaled' => $signaled];
 };
 $kinds = function (array $msgs, string $kind) {
