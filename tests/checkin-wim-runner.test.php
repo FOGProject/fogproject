@@ -127,6 +127,7 @@ namespace {
         public function taskCheckIn()
         {
             $this->checkedIn = true;
+            return true;
         }
         public function isCapture($nums = false)
         {

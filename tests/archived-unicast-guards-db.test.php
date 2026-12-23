@@ -336,6 +336,7 @@ class ArchiveCheckinTask extends Task
     public function taskCheckIn()
     {
         $this->checkedIn = true;
+        return true;
     }
     public function getStorageNode()
     {
