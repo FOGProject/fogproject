@@ -3893,11 +3893,11 @@ class IpxeBootMenu extends BootMenuBase
         return MaintenanceInventory::requestedMode(IpxeForm::param('fwtype', ''));
     }
     /**
-     * Authenticate with the existing menu rules and boot one read-only task.
+     * Authenticate under the existing menu rules and boot the allowed task.
      * A pending or registered host cannot take the temporary path.
      *
      * @param User   $technician Authenticated FOG user.
-     * @param string $mode       The requested read-only mode.
+     * @param string $mode       The requested maintenance mode.
      */
     private function _maintenanceFirmware($technician, string $mode): void
     {
@@ -3905,12 +3905,18 @@ class IpxeBootMenu extends BootMenuBase
             $this->_menuRefused();
             return;
         }
+        if ($mode === MaintenanceInventory::UPDATE
+            && 'https' !== parse_url($this->_kernelWeb[0], PHP_URL_SCHEME)
+        ) {
+            $this->_say('fwmaintenancetransport', ['echo Temporary firmware updates require HTTPS.']);
+            return;
+        }
         // The same order as the firmware tasks of a registered host.
         $item = MaintenanceInventory::MENUS[$mode];
         if ($this->_refuseNotVisible($item)
             || $this->_refuseUnregistered($item)
             || $this->_refuseMenuPassword($item)
-            || !$this->_mayStart($technician, TaskType::FIRMWARE_INVENTORY)
+            || !$this->_mayStart($technician, MaintenanceInventory::taskType($mode))
         ) {
             return;
         }
@@ -3925,19 +3931,28 @@ class IpxeBootMenu extends BootMenuBase
                 // No node: the task reads no image, so FOS uses the FOG server.
                 $args = array_values(array_filter(
                     self::taskKernelArgs($task, $task->getTaskType(), $task->getImage(), new StorageNode(), null, ''),
-                    static function ($arg): bool {
-                        return 'taskinfo=1' !== $arg;
+                    static function ($arg) use ($mode): bool {
+                        return 'taskinfo=1' !== $arg
+                            && !($mode === MaintenanceInventory::UPDATE && $arg === 'mode=fwupdate');
                     }
                 ));
-                $args[] = 'mode=firmware';
+                $args[] = $mode === MaintenanceInventory::UPDATE ? 'mode=fwmaintenanceupdate' : 'mode=firmware';
                 $args[] = 'fwmaintenance=' . $mode;
                 $args[] = BootToken::FIELD . '=' . $proof;
             };
+            $identity = self::_requestedIdentity();
+            if ($mode === MaintenanceInventory::UPDATE) {
+                foreach (['sysman' => 'manufacturer', 'sysproduct' => 'product',
+                    'sysversion' => 'sysversion', 'mbproductname' => 'mbproductname'] as $name => $field
+                ) {
+                    $identity[$name] = IpxeForm::param($field, '');
+                }
+            }
             [, $queued, , $sameIdentity] = MaintenanceInventory::start(
                 $technician,
                 self::$requestMacs,
                 $mode,
-                self::_requestedIdentity(),
+                $identity,
                 $prepare
             );
             $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
@@ -4837,7 +4852,9 @@ class IpxeBootMenu extends BootMenuBase
         foreach ((array)$Menus as $Menu) {
             $maintenanceMode = array_search($Menu->name, MaintenanceInventory::MENUS, true);
             if ($maintenanceMode !== false
-                && (self::$Host->isValid() || !MaintenanceInventory::enabled($maintenanceMode))
+                && (self::$Host->isValid() || !MaintenanceInventory::enabled($maintenanceMode)
+                    || ($maintenanceMode === MaintenanceInventory::UPDATE
+                        && 'https' !== parse_url($this->_kernelWeb[0], PHP_URL_SCHEME)))
             ) {
                 $hideIDs[(int)$Menu->id] = true;
                 continue;

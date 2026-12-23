@@ -214,6 +214,37 @@ class FirmwareHold extends FOGBase
     }
 
     /**
+     * Serialize admission while temporary updates use the native cap.
+     * The same lock covers registered check-in and temporary grant issuance.
+     *
+     * @return bool Whether the operation acquired the lock and ran.
+     */
+    public static function withMaintenanceAdmission(callable $work): bool
+    {
+        if (self::_cap() < 1) {
+            $work();
+            return true;
+        }
+        $db = self::$DB->link();
+        $name = 'fog_fw_admission.' . substr(hash('sha256', self::$DB->dbName()), 0, 40);
+        $lock = $db->prepare('SELECT GET_LOCK(:name, 5)');
+        $lock->execute([':name' => $name]);
+        $held = (int)$lock->fetchColumn() === 1;
+        $lock->closeCursor();
+        if (!$held) {
+            return false;
+        }
+        try {
+            $work();
+            return true;
+        } finally {
+            $release = $db->prepare('SELECT RELEASE_LOCK(:name)');
+            $release->execute([':name' => $name]);
+            $release->closeCursor();
+        }
+    }
+
+    /**
      * Which of these tasks are held now, and why.
      *
      * The one rule: assertMayStart() and the image queue count both ask it

@@ -2592,6 +2592,7 @@ class FOGConfigurationPage extends FOGPage
             'FOG_FIRMWARE_MAINTENANCE_HOSTS' => true,
             'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => true,
             'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY' => true,
+            'FOG_FIRMWARE_MAINTENANCE_UPDATE' => true,
             'FOG_ENABLE_SHOW_PASSWORDS' => true,
             'FOG_IMAGE_LIST_MENU' => true,
             'FOG_LOG_INFO' => true,

@@ -43,11 +43,17 @@ if ('1' === (string)getenv('SNAP_CHILD')) {
 }
 $file = (string)getenv('MAINTENANCE_CHILD');
 if ('' !== $file) {
+    if ($file === 'service/firmware-cache.php') {
+        define('FOG_BASE_DIR', (string)getenv('MAINTENANCE_CACHE_BASE'));
+    }
     FogTestHarness::boot('maintenance-boot-child');
     error_reporting(E_ERROR | E_PARSE);
     FogTestHarness::fakeDb();
     apiRouteBindRealDb((string)getenv('SNAP_REAL_DB'));
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    if ('1' === getenv('MAINTENANCE_TLS')) {
+        FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
+    }
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new \FOG\Net\FOGURLRequests());
     $hooks = FogTestHarness::getStatic('FOGBase', 'HookManager');
     if ('page' === $file) {
@@ -125,7 +131,7 @@ if ('' !== $file) {
     // Some endpoints read the database through the global, as LoadGlobals sets it.
     $GLOBALS['DB'] = FogTestHarness::getStatic('FOGBase', 'DB');
     $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/' . $file);
-    eval('?>' . preg_replace("#^require '(\.\./)+commons/base\.inc\.php';#m", '', $src));
+    eval('?>' . preg_replace("#^\h*require '(\.\./)+commons/base\.inc\.php';#m", '', $src));
     exit;
 }
 
@@ -632,5 +638,105 @@ $header = $pdo->query("SELECT alOutcome, alSubjectID, alText FROM auditLog WHERE
 $t->check('an attach that cannot write is recorded as failed: ' . json_encode($header) . $show($r),
     ['failed', '1', 'firmware identity: attach failed'] === array_map('strval', $header)
     && false === strpos($r['body'], 'already registered'));
+
+// The update action and cache use the real CGI entry points and local DB.
+$updateMac = '02:00:00:00:24:01';
+$account->execute([13, 'updater', password_hash($word, PASSWORD_BCRYPT, ['cost' => 4])]);
+$pdo->exec("INSERT INTO roles (rID, rName) VALUES (13, 'update')");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID, rpName) VALUES (13, 'tasktype.30')");
+$pdo->exec('INSERT INTO roleUserAssoc (ruaRoleID, ruaUserID) VALUES (13, 13)');
+$tls = ['MAINTENANCE_TLS' => '1'];
+$pdo->exec(
+    "INSERT INTO taskTypes (ttID, ttName, ttIcon, ttType, ttKernelArgs) VALUES "
+    . "(30, 'Firmware Update', 'microchip', 'fog', 'mode=fwupdate')"
+);
+$pdo->exec(
+    "INSERT INTO pxeMenu (pxeName, pxeDesc, pxeParams, pxeRegOnly, pxeArgs, pxeDefault) "
+    . "VALUES ('fog.fwmaintenance.update', 'Update Approved Firmware', '', 0, '', 0)"
+);
+$r = $menu($updateMac, 'update', 'updater', $tls);
+$t->check('the temporary update is disabled by default', false === strpos($r['body'], 'fogtoken='));
+$setting->execute(['FOG_FIRMWARE_MAINTENANCE_UPDATE', '1']);
+$setting->execute(['FOG_FIRMWARE_APPROVAL', 'off']);
+$setting->execute(['FOG_FIRMWARECACHE_OFFLINE', '1']);
+$r = $menu($updateMac, 'update', 'tech', $tls);
+$t->check('inventory permission does not allow an update', false === strpos($r['body'], 'fogtoken='));
+$r = $menu($updateMac, 'update', 'updater');
+$t->check('an HTTP-only server cannot start temporary updates', false === strpos($r['body'], 'fogtoken='));
+$r = $menu($updateMac, 'update', 'updater', $tls);
+preg_match('/ fogtoken=([0-9a-f]{64})(\s|$)/', $r['body'], $match);
+$task = $pdo->query("SELECT taskID, taskHostID, taskTypeID FROM tasks WHERE taskMaintenanceMode = 'update'")
+    ->fetch(\PDO::FETCH_ASSOC) ?: [];
+$t->check('a capable FOS gets its own boot mode and type 30' . $show($r),
+    (int)($task['taskTypeID'] ?? 0) === 30 && isset($match[1])
+    && false !== strpos($r['body'], 'mode=fwmaintenanceupdate')
+    && false === strpos($r['body'], 'mode=fwupdate '));
+
+$base = sys_get_temp_dir() . '/fog-maintenance-cache-' . bin2hex(random_bytes(6));
+mkdir($base . '/firmware', 0700, true);
+$cab = 'bios-2.0.cab';
+$bytes = "fixture\nCAB\n";
+$digest = hash('sha256', $bytes);
+file_put_contents($base . '/firmware/' . $cab, $bytes);
+register_shutdown_function(static function () use ($base, $cab): void {
+    unlink($base . '/firmware/' . $cab);
+    if (is_file($base . '/firmware/.publication.lock')) {
+        unlink($base . '/firmware/.publication.lock');
+    }
+    @rmdir($base . '/firmware');
+    @rmdir($base);
+});
+$identity = ['mac' => $updateMac, 'fogtoken' => $match[1] ?? ''];
+$file = ['file' => $cab, 'sha256' => $digest, 'version' => '2.0'];
+$cache = static function (array $form) use ($send, $base, $tls): array {
+    return $send('service/firmware-cache.php', $form, ['MAINTENANCE_CACHE_BASE' => $base] + $tls);
+};
+$r = $cache($identity + ['action' => 'policy']);
+$t->check('a queued update gets no policy before check-in', $r['status'] === 404);
+$r = $send('service/Pre_Stage1.php', $identity, $tls);
+$t->check('the native check-in accepts the update proof' . $show($r), false !== strpos($r['body'], '##@GO'));
+$r = $cache($identity + ['action' => 'policy']);
+$t->check('the task always receives required approval policy', $r['status'] === 200
+    && (json_decode($r['body'], true)['fwapproval'] ?? '') === 'required');
+$guid = '1c842681-4a14-42bf-9b74-4babda850a12';
+$report = json_encode(['Devices' => [[
+    'DeviceId' => str_repeat('a', 40), 'Name' => 'Fixture BIOS', 'Plugin' => 'uefi_capsule',
+    'Version' => '1.0', 'Guid' => [$guid],
+    'Releases' => [['Version' => '2.0', 'FogCab' => $cab, 'FogSha256' => $digest]]
+]]]);
+$r = $send('service/firmware.php', $identity + [
+    'firmware' => base64_encode((string)$report), 'maintenance_status' => 'metadata-verified'
+], $tls);
+$t->check('the live update can report its candidates' . $show($r), $r['status'] === 200);
+$t->check('global off and a warm offline cache do not authorize a CAB', $cache($identity + $file)['status'] === 404);
+$pdo->prepare(
+    "INSERT INTO firmwareDecision (fdGuid, fdVersion, fdCab, fdSha256, fdState) VALUES (?, '2.0', ?, ?, 'approved')"
+)->execute([$guid, $cab, $digest]);
+$t->check('CAB authorization refuses mismatched proof, MAC and version',
+    $cache(['fogtoken' => str_repeat('f', 64)] + $identity + $file)['status'] === 404
+    && $cache(['mac' => '02:00:00:00:24:02'] + $identity + $file)['status'] === 404
+    && $cache(['version' => '2.1'] + $identity + $file)['status'] === 404);
+$r = $cache($identity + $file);
+$t->check('an approved CAB is served byte-for-byte from the offline cache' . $show($r),
+    $r['status'] === 200 && $r['body'] === $bytes);
+$r = $send('service/firmware-cache.php', [], [
+    'REQUEST_METHOD' => 'GET', 'MAINTENANCE_CACHE_BASE' => $base,
+    'QUERY_STRING' => http_build_query(['mac' => $updateMac] + $file)
+]);
+$t->check('temporary update cannot use the registered MAC-only CAB path', $r['status'] === 404);
+$pdo->exec("UPDATE firmwareDecision SET fdState = 'excluded' WHERE fdGuid = '$guid'");
+$grant = $identity + $file + ['action' => 'grant'];
+$t->check('revocation after download refuses the write grant', $cache($grant)['status'] === 404);
+$pdo->exec("UPDATE firmwareDecision SET fdState = 'approved' WHERE fdGuid = '$guid'");
+$setting->execute(['FOG_FIRMWARE_MAX_CONCURRENT', '1']);
+$pdo->exec(
+    "INSERT INTO tasks (taskName, taskHostID, taskTypeID, taskStateID, taskCheckIn) "
+    . "VALUES ('cap fixture', 1, 30, 3, CURRENT_TIMESTAMP)"
+);
+$t->check('an existing registered firmware task consumes the shared cap', $cache($grant)['status'] === 404);
+$pdo->exec("DELETE FROM tasks WHERE taskName = 'cap fixture'");
+$r = $cache($grant);
+$t->check('an approved active attempt receives one grant' . $show($r),
+    $r['status'] === 204 && $cache($grant)['status'] === 404);
 
 $t->finish();

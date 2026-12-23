@@ -193,6 +193,7 @@ $masterOnly = [
     'FOG_FIRMWARE_MAINTENANCE_SITE' => 'The main server resolves the site for maintenance reservations',
     'FOG_FIRMWARE_MAINTENANCE_INVENTORY' => 'Admission runs only on the main server',
     'FOG_FIRMWARE_MAINTENANCE_AVAILABILITY' => 'Admission and metadata delivery run on the main server',
+    'FOG_FIRMWARE_MAINTENANCE_UPDATE' => 'Temporary update admission and grants run on the main server',
 ];
 $files = [];
 foreach ([

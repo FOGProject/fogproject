@@ -361,20 +361,26 @@ class Host extends FOGController
     }
 
     /**
-     * Reserve a record for an authenticated firmware inventory request.
+     * Reserve a record for an authenticated firmware maintenance request.
      * The caller supplies MACs from the native PXE identity lookup.
      *
      * @param User  $technician Authenticated menu user
      * @param array $macs       Boot MAC first, followed by other observed MACs
+     * @param int   $taskType   Native Inventory or Update permission
      *
      * @return self
      */
-    public static function reserveMaintenance(User $technician, array $macs): self
+    public static function reserveMaintenance(
+        User $technician,
+        array $macs,
+        int $taskType = TaskType::FIRMWARE_INVENTORY
+    ): self
     {
         $userID = (int)$technician->get('id');
         if (NodeWrites::active() || '1' !== (string)self::getSetting(self::MAINTENANCE_ENABLED)
             || !$technician->isValid()
-            || !Authorization::canTaskType(TaskType::FIRMWARE_INVENTORY, $userID)
+            || !in_array($taskType, [TaskType::FIRMWARE_INVENTORY, TaskType::FIRMWARE_UPDATE], true)
+            || !Authorization::canTaskType($taskType, $userID)
         ) {
             throw new \RuntimeException(_('Temporary firmware maintenance is unavailable.'), 403);
         }
@@ -485,7 +491,7 @@ class Host extends FOGController
      * @param int|null $site   Recorded site, if scoping is enabled
      * @param string   $actor  Acting account
      * @param string   $event  Lifecycle event
-     * @param string   $mac    Reserved boot MAC, when known
+     * @param string   $detail Event details, such as the reserved MAC
      *
      * @return void
      */
@@ -494,7 +500,7 @@ class Host extends FOGController
         ?int $site,
         string $actor,
         string $event,
-        string $mac = ''
+        string $detail = ''
     ): void {
         if (!Audit::recordAside([
             'type' => 'firmware.maintenance.' . $event,
@@ -502,7 +508,7 @@ class Host extends FOGController
             'subjectType' => 'site',
             'subjectID' => $site ?? 0,
             'subjectLabel' => (string)$hostID,
-            'text' => $mac,
+            'text' => $detail,
         ])) {
             throw new \RuntimeException(_('Failed to record the firmware maintenance event.'));
         }

@@ -347,6 +347,23 @@ class TaskQueue extends TaskingElement
      */
     public function checkIn()
     {
+        if ((FirmwareHold::appliesTo($this->Task)
+            || ($this->Task->isMulticast() && '1' === (string)self::requestParam('fwstage')))
+            && MaintenanceInventory::enabled(MaintenanceInventory::UPDATE)
+        ) {
+            if (!FirmwareHold::withMaintenanceAdmission(function (): void {
+                $this->_checkIn();
+            })) {
+                echo FirmwareHold::PREFIX . _('Firmware admission is busy; retry in a moment.');
+            }
+            return;
+        }
+        $this->_checkIn();
+    }
+
+    /** Run check-in under the shared firmware admission lock when required. */
+    private function _checkIn(): void
+    {
         try {
             // FOS or the FOG WinPE script (#3029): a WIM task checks in only
             // for the WinPE runner, a Partclone task only for FOS.

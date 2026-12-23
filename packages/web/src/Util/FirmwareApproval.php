@@ -566,6 +566,7 @@ class FirmwareApproval extends FOGBase
      * @param string   $version the exact release version
      * @param string   $cab     the exact CAB name
      * @param string   $sha256  the expected CAB digest
+     * @param bool     $lock    keep the evaluated decisions stable for a write grant
      *
      * @return bool whether the candidate has current local approval
      */
@@ -574,7 +575,8 @@ class FirmwareApproval extends FOGBase
         array $guids,
         string $version,
         string $cab,
-        string $sha256
+        string $sha256,
+        bool $lock = false
     ): bool {
         if ($hostID < 1 || [] === $guids || '' === $version || strlen($version) > 128
             || !FirmwareCache::validCab($cab, $sha256)
@@ -583,12 +585,21 @@ class FirmwareApproval extends FOGBase
             return false;
         }
         $guids = array_map('strtolower', $guids);
+        $params = [':version' => $version, ':sha' => $sha256];
+        $placeholders = [];
+        foreach ($guids as $guid) {
+            $placeholder = ':guid' . count($placeholders);
+            $placeholders[] = $placeholder;
+            $params[$placeholder] = $guid;
+        }
+        $guidParams = implode(', ', $placeholders);
         try {
             $rows = self::$DB->query(
                 'SELECT `fdGuid`, `fdVersion`, `fdCab`, `fdSha256`, `fdState` '
-                . 'FROM `firmwareDecision` WHERE `fdVersion` = :version OR `fdSha256` = :sha',
+                . 'FROM `firmwareDecision` WHERE (`fdVersion` = :version AND `fdGuid` IN (' . $guidParams . ')) '
+                . 'OR `fdSha256` = :sha' . ($lock ? ' FOR UPDATE' : ''),
                 [],
-                [':version' => $version, ':sha' => $sha256]
+                $params
             )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         } catch (\Throwable $e) {
             return false;
@@ -805,7 +816,7 @@ class FirmwareApproval extends FOGBase
      *
      * @return array fwapproval and fwdecisions
      */
-    public static function hostinfoFields($Task): array
+    public static function hostinfoFields($Task, bool $maintenance = false): array
     {
         if (!$Task || !self::isFirmwareTask($Task)) {
             return ['fwapproval' => '', 'fwdecisions' => ''];
@@ -814,7 +825,7 @@ class FirmwareApproval extends FOGBase
         // policy of its hardware model, read now (ADR 0057). `none` is sent
         // as `required` with no decision rows, so an older FOS approves
         // nothing; the CAB gate in FirmwareCache::resolve() is the backstop.
-        $mode = self::modeForHost((int)$Task->get('hostID'));
+        $mode = self::_modeForHost((int)$Task->get('hostID'), $maintenance);
         $list = [];
         if (self::NONE !== $mode) {
             foreach (self::decisionRows() as $row) {

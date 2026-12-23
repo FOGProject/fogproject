@@ -19,6 +19,7 @@ use FOG\Boot\FosTlsPin;
 use FOG\Items\Host;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\TaskHandling\MaintenanceInventory;
 use FOG\Util\FirmwareApproval;
 
 /**
@@ -805,24 +806,49 @@ final class FirmwareCache
     }
 
     /**
-     * The availability variant may fetch only the signed metadata pair.
-     * The native update resolver and its CAB policies are independent.
+     * Temporary availability gets metadata. A checked-in temporary update
+     * also needs approval of the exact reported release to get its CAB.
      *
      * @return resource|null
      */
-    public function openMaintenanceMetadata(string $mac, string $file, string $proof)
+    public function openMaintenanceMetadata(
+        string $mac,
+        string $file,
+        string $proof,
+        string $sha = '',
+        string $version = ''
+    )
     {
-        if (!in_array($file, self::METADATA, true)) {
+        $metadata = in_array($file, self::METADATA, true);
+        if (!$metadata && !self::validCab($file, $sha)) {
             return null;
         }
-        $task = \FOG\TaskHandling\MaintenanceInventory::requestTask($mac, $proof);
-        if (!$task || \FOG\TaskHandling\MaintenanceInventory::mode($task)
-            !== \FOG\TaskHandling\MaintenanceInventory::AVAILABILITY
+        $task = MaintenanceInventory::requestTask($mac, $proof);
+        if (!$task) {
+            return null;
+        }
+        $mode = MaintenanceInventory::mode($task);
+        if ($mode !== MaintenanceInventory::UPDATE
+            && (!$metadata || $mode !== MaintenanceInventory::AVAILABILITY)
         ) {
             return null;
         }
-        return $this->_withActiveCache(function () use ($file) {
-            $path = $this->_metadata($file);
+        if (!$metadata && !MaintenanceInventory::approvesFile($task, $version, $file, $sha)) {
+            return null;
+        }
+        return $this->_withActiveCache(function () use ($task, $metadata, $file, $sha, $version, $mac, $proof) {
+            $path = $metadata ? $this->_metadata($file) : $this->_cab($file, $sha);
+            if (!$metadata) {
+                // A download can block for minutes. Recheck the live task
+                // and approval before opening either cached or fetched bytes.
+                $live = MaintenanceInventory::requestTask($mac, $proof);
+                if (!$live || (int)$live->get('id') !== (int)$task->get('id')
+                    || MaintenanceInventory::mode($live) !== MaintenanceInventory::UPDATE
+                    || !MaintenanceInventory::approvesFile($live, $version, $file, $sha)
+                ) {
+                    return null;
+                }
+            }
             return $path === null ? null : (@fopen($path, 'rb') ?: null);
         });
     }
@@ -951,7 +977,7 @@ final class FirmwareCache
         }
         FOGBase::getHostItem(false, false, true, false, false, $mac);
         $Host = FOGBase::$Host;
-        if (!$Host->isValid()) {
+        if (!$Host->isValid() || $Host->isMaintenanceOnly()) {
             return 0;
         }
         $Task = $Host->get('task');

@@ -12,7 +12,7 @@
 - [x] T06 — Maintainer architecture review. Acceptance and final decisions recorded in #3146.
 - [x] T06a — Upstream integration and baseline revalidation. Synchronize Core, audit FOS, revalidate the native cache and local approval paths, and record baseline tests and the prior hardware evidence.
 - [x] T07 — Temporary maintenance host implementation. Add the named schema step, MAC reservation and idle cleanup, regular-assignment guards, and automated lifecycle coverage. Record CI for the exact revision in Draft PR #3182.
-- [ ] T08 — Firmware inventory and availability checks. Add independent menu switches and an inventory metadata-only variant with authenticated reports.
+- [x] T08 — Firmware inventory and availability checks. Add independent menu switches and an inventory metadata-only variant with authenticated reports.
   Before the first caller of `Host::reserveMaintenance()`, T08 also does these:
   - Hide temporary hosts from host lists, pickers, counts, ping and the REST API.
   - Refuse them in agent enrollment, so an agent does not bind to one.
@@ -61,15 +61,21 @@ The two unregistered menu entries default to off. Both queue native task type 29
 
 Use the FOS companion build before enabling the entries. Existing FOS images omit the maintenance boot proof on their Inventory check-in. The administrator's Temporary Firmware Maintenance view shows the read-only report and releases idle or ended reservations. Live tasks use native cancellation before release. A queued task that never checks in ends as No Report after 24 hours. The scheduler then removes the ended host and releases its MAC: at once when there is no report to read, and 24 hours after the task ended when it completed or stored a report. Started tasks stay untouched until T11. [FOS companion source](https://github.com/placix/fos/commit/dff00538e8fd831cc610059cbceb67a18fdbced7)
 
+T08 was validated on Core `7279581370d49115d6f9b2989d6f4b9e90501da4`. Seven local suites passed 406 checks and GitHub passed 11 jobs and skipped two. The maintainer verified the web pages on a LAB server. Real PXE and hardware qualification remain in T13. [CI](https://github.com/FOGProject/fogproject/actions/runs/51414587010) · [Maintainer validation](https://github.com/FOGProject/fogproject/pull/3182#issuecomment-8005240266)
+
+On LAB installations that already applied the earlier `gh3146-maintenance-inventory` step, the existing menu entries retain their older iPXE text. To pick up the corrected text on those installations, remove only `fog.fwmaintenance.inventory` and `fog.fwmaintenance.availability` from `pxeMenu` and the matching `gh3146-maintenance-inventory` record from `schemaNamedSteps`, then run the updater. Fresh installs and upgrades that never applied that development migration need no manual step.
+
 ### T09 write authorization
 
-The local preparation starts from Core `337569af60af9fbd8df0feace1d68e802af00fff`. Integrate it after the T08 review fixes are validated. Keep the existing type 29 contract and enter type 30 through a separate authenticated action with its own default-off switch. Check the native Firmware Update task permission, pending-host refusal, and the server-configured site at admission. Require a FOS build that can enforce the grant. An older image must be refused before a temporary update is launched.
+Type 30 enters through a separate authenticated action and its own default-off switch. Admission checks the native Firmware Update task permission, pending-host refusal, and the server-configured site. It uses the native hardware model catalog for the reported device without using SMBIOS to identify a host. The update mode requires authenticated HTTPS to FOS. A plain HTTP iPXE boot can still use the server's native HTTPS and pin handoff. Older FOS images do not dispatch the new update mode.
+
+The FOS companion for this mode uses the native signed metadata, CAB verification, and firmware safety checks. It calls fwupd only after the serving server grants the exact package over its verified or pinned connection. A denied or lost grant response leaves that package unwritten. [FOS companion source](https://github.com/placix/fos/commit/e3d4d596afa0501b5ef75fa010a34d24f538f297)
 
 Bind a candidate to one live type 30 attempt and its exact ADR 0044 boot MAC and serving site. Establish the full device GUID set for that candidate from the session's validated release metadata and device evidence before checking the local approval. A CAB request may identify an already bound candidate. It cannot narrow the GUID set or replace the version, name, or digest. Pass the bound facts through the native release and model policy. A CAB already in the cache still needs a current approval for the exact release and bytes. Use the serving server's active cache only. Keep the peer pull and the registered-host resolver on their existing credentials.
 
 Check the approval again immediately before granting a write, after FOS completes its native verification and safety checks. Reevaluate the native window and concurrency limit for that grant even if check-in already succeeded. Serialize the capacity check and durable reservation with the native writers that share the cap. A grant needs a single attempt epoch and must prevent a replay from staging twice. Keep the action disabled until the single-write and verification-only recovery path is available. The read-only paths can remain independently enabled.
 
-Local preparation passed 421 checks in seven suites covering temporary release approval, model policy, firmware hold, cache, the cache endpoint, and the native registered-host approval paths. Both PHPStan passes and the source checks passed. The candidate and grant integration cases remain open. [T09 regression scope](TEST-PLAN.md#t09-preparation)
+Local preparation passed 421 checks in seven suites covering temporary release approval, model policy, firmware hold, cache, the cache endpoint, and the native registered-host approval paths. Both PHPStan passes and the source checks passed. T09 adds protected CAB fetch and a single-use write grant per package. T10 owns the protected reboot continuation and verification-only proof. [T09 regression scope](TEST-PLAN.md#t09-preparation)
 
 ### T06a upstream baseline
 

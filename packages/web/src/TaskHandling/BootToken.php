@@ -227,7 +227,7 @@ class BootToken extends FOGBase
     }
 
     /**
-     * Resolve a temporary host's read-only task for its exact boot MAC.
+     * Resolve a temporary host's firmware task for its exact boot MAC.
      * Cache and report callers accept only an already checked-in task.
      */
     public static function taskForMaintenance(
@@ -258,7 +258,10 @@ class BootToken extends FOGBase
             (int)$host->get('id')
         );
         $task = $id > 0 ? new Task($id) : null;
-        if (!$task || !MaintenanceInventory::enabled(MaintenanceInventory::mode($task))) {
+        $mode = $task ? MaintenanceInventory::mode($task) : '';
+        if (!$task || !MaintenanceInventory::enabled($mode)
+            || ($mode === MaintenanceInventory::UPDATE && self::$httpproto !== 'https')
+        ) {
             return null;
         }
         if ($completed) {
@@ -271,7 +274,7 @@ class BootToken extends FOGBase
     }
     /**
      * Finds the newest task for a token, a MAC and a state clause: a hostless
-     * task, or with $hostID the read-only firmware task of that temporary
+     * task, or with $hostID the firmware task of that temporary
      * host.
      *
      * The one place that normalizes the MACs, checks the token is 64 hex
@@ -315,10 +318,12 @@ class BootToken extends FOGBase
         }
         $hostClause = '`taskHostID` IS NULL';
         if ($hostID > 0) {
-            $hostClause = '`taskHostID` = :host AND `taskTypeID` = :inventory '
-                . "AND `taskMaintenanceMode` IN ('inventory', 'availability')";
+            $hostClause = '`taskHostID` = :host AND ((`taskTypeID` = :inventory '
+                . "AND `taskMaintenanceMode` IN ('inventory', 'availability')) "
+                . "OR (`taskTypeID` = :update AND `taskMaintenanceMode` = 'update'))";
             $params[':host'] = $hostID;
             $params[':inventory'] = TaskType::FIRMWARE_INVENTORY;
+            $params[':update'] = TaskType::FIRMWARE_UPDATE;
         }
         $rows = self::$DB->query(
             'SELECT `taskID` FROM `tasks` '
