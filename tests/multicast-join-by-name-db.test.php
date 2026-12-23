@@ -11,7 +11,8 @@
  * Two entry points, both on a real database:
  *
  *  - POST /host/{id}/task with `sessionjoin`, through the real router. The
- *    scope check of that route judges the same sessions as the join.
+ *    scope check of that route judges the same sessions as the join. API v2
+ *    (POST /hosts/{id}/tasks) reaches the same check.
  *  - the boot menu: IpxeBootMenu::multijoin(), which the typed name and the
  *    session PIN both end in, and sesscheck(), which reads the typed name.
  *    The menu gives the host the image of the session, so the user joins the
@@ -269,6 +270,25 @@ foreach (['/fog', '/fog/api/v1'] as $prefix) {
             && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `tasks`')->fetchColumn()
         );
     }
+}
+
+// API v2 reaches the same rule through V2Handler.
+$v2 = $scoped + ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
+// what => [the host in the session, the name, the status, what it joined]
+$cases = [
+    'the session has a host of another site' => [902, 'dup', 404, 'none'],
+    'the session is of the own site' => [912, 'dup', 201, 920],
+    'the name is no text' => [912, ['dup'], 422, 'none'],
+];
+foreach ($cases as $what => list($hostID, $name, $status, $joins)) {
+    joinSessions($pdo, [920 => ['dup', 950, 960, false, $hostID]] + $over);
+    $body = ['taskTypeId' => 8, 'wol' => false, 'taskName' => $name, 'sessionJoin' => true];
+    $r = wsafeRequest(__FILE__, $db, 'POST', '/fog/api/v2/hosts/911/tasks', (string)json_encode($body), $v2, false);
+    $got = joinedSession($pdo);
+    $t->check(
+        "API v2, $what: {$r['status']} " . json_encode($got) . ' ' . substr($r['body'], 0, 300),
+        $status === $r['status'] && $joins === $got
+    );
 }
 
 // ------------------------------------------------------------- the boot menu
