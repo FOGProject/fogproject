@@ -150,8 +150,9 @@ $t->check('Remote-only viewers see only remote metadata and rows', 200 === $code
 
 $setPermissions($verificationPermissions);
 [$code, $data] = $get();
-$t->check('Image and storage viewers see verification and index data without remote sync', 200 === $code
-    && ['image-verification', 'chunk-index'] === array_keys(BackgroundOperationOverview::operations())
+$t->check('Image and storage viewers see the local provider catalog and its recorded data', 200 === $code
+    && ['image-verification', 'chunk-index', 'image-archive', 'image-restore']
+       === array_keys(BackgroundOperationOverview::operations())
     && ['image-verification', 'chunk-index'] === array_values(array_unique(array_column($data['rows'], 'operation'))));
 $verificationRows = array_filter($data['rows'], function ($row) {
     return 'image-verification' === $row['operation'];

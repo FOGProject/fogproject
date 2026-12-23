@@ -1256,6 +1256,7 @@ class SyncPathManagement extends FOGPage
             'no' => _('No'),
             'disabled' => _('Disabled'),
             'unreachable' => _('Unreachable since %s'),
+            'recordedAt' => _('Recorded %s'),
             'loading' => _('Loading background operations…'),
             'loadFail' => _('Unable to load background operations.'),
             'empty' => _('No background operations are visible.'),
