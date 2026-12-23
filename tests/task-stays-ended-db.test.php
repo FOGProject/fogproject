@@ -556,6 +556,26 @@ $pair = static function ($jobs = 2, $tasks = 2) use ($run, $addJob, $addTask) {
     }
     return $id;
 };
+// Only a deploy has snapins. A firmware update (30) leaves the job that a
+// finished deploy left for the new system, and a deploy (1) still ends it.
+foreach ($cancelTask as $class => $cancel) {
+    foreach ([30 => [5, 1, 1, 1], 1 => [5, 5, 5, 5]] as $typeID => $expected) {
+        $id = $run();
+        $other->exec("UPDATE tasks SET taskTypeID = $typeID WHERE taskID = $id");
+        $cancel($id);
+        $found = $states($id);
+        $t->check(
+            "$class: a cancel of a task of type $typeID and the snapins of the host (" . implode(',', $found) . ')',
+            $expected === $found
+        );
+        if ('TaskManager' === $class) {
+            $t->check(
+                "$class: and type $typeID gets its host token reset",
+                '' !== (string)$other->query("SELECT hostInfoKey FROM hosts WHERE hostID = $id")->fetchColumn()
+            );
+        }
+    }
+}
 // A third job and a third snapin task, both with the id <id>6.
 $addThird = static function ($id) use ($other) {
     $other->exec("INSERT INTO snapinJobs (sjID, sjHostID, sjStateID) VALUES ({$id}6, $id, 1)");

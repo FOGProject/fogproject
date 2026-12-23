@@ -104,8 +104,9 @@ class TaskManager extends FOGManagerController
      * example, keeps both, and its place in its session (#3436).
      *
      * A snapin-only task takes its job with it, if no other task needs it
-     * (SnapinTaskManager::jobsOfTasks()). A task of another type takes every
-     * open snapin job of its host, and the snapin-only tasks with them.
+     * (SnapinTaskManager::jobsOfTasks()). A deploy takes every open snapin
+     * job of its host, and the snapin-only tasks with them. A task of another
+     * type has no snapins, and leaves those of the host alone.
      *
      * @param array $taskids The tasks to cancel.
      *
@@ -118,7 +119,7 @@ class TaskManager extends FOGManagerController
         $notComplete = self::_liveStates();
         // Both before a task ends: a place is among the active ones.
         $jobsOfTasks = (new SnapinTaskManager())->jobsOfTasks($taskids);
-        $allJobHosts = $this->_hostsOfOtherTasks($taskids);
+        $allJobHosts = $this->_hostsOfDeploys($taskids);
         // A task that could not be canceled keeps its snapin job and its
         // session, so the next cancel finds all of them (#3409).
         // $hostIDs takes the hosts of the tasks this call moved. A hostless
@@ -375,14 +376,14 @@ class TaskManager extends FOGManagerController
         );
     }
     /**
-     * The hosts of the live tasks among $taskIDs that are not snapin-only.
+     * The hosts of the live deploys among $taskIDs.
      * Plain SQL, as _liveSql() is.
      *
      * @param mixed $taskIDs The task ids.
      *
      * @return int[]
      */
-    private function _hostsOfOtherTasks($taskIDs)
+    private function _hostsOfDeploys($taskIDs)
     {
         $taskIDs = self::positiveIntIds($taskIDs);
         if (count($taskIDs) < 1) {
@@ -392,7 +393,7 @@ class TaskManager extends FOGManagerController
             'SELECT DISTINCT `taskHostID` FROM `tasks`'
             . ' WHERE `taskID` IN (' . implode(',', $taskIDs) . ')'
             . ' AND `taskStateID` IN (' . implode(',', self::_liveStates()) . ')'
-            . ' AND `taskTypeID` NOT IN (' . implode(',', TaskType::SNAPINTASKS) . ')'
+            . ' AND `taskTypeID` IN (' . implode(',', TaskType::DEPLOYTASKS) . ')'
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         return self::positiveIntIds(array_column((array)$rows, 'taskHostID'));
     }
