@@ -41,6 +41,10 @@ use FOG\Router\Route;
 class Token extends FOGBase
 {
     const UNLIMITED = -1;
+    /**
+     * What state() answers.
+     */
+    const STATES = ['active', 'spent', 'expired'];
 
     /**
      * Mints a token and returns it, once.
@@ -136,7 +140,6 @@ class Token extends FOGBase
      */
     public static function rows()
     {
-        $now = time();
         $rows = [];
         foreach ((array)Route::getList('agentenrolltoken', [], 'AND', 'id') as $row) {
             $row = (array)$row;
@@ -149,12 +152,26 @@ class Token extends FOGBase
                 'expires' => $expires,
                 'createdBy' => (string)($row['createdBy'] ?? ''),
                 'created' => (string)($row['created'] ?? ''),
-                // What the list shows at a glance: a token that can no
-                // longer approve anything, and why.
-                'state' => 0 === $uses ? 'spent'
-                    : (self::validDate($expires) && strtotime($expires) < $now ? 'expired' : 'active')
+                'state' => self::state($uses, $expires)
             ];
         }
         return $rows;
+    }
+
+    /**
+     * What a list shows at a glance: a token that can no longer approve
+     * anything, and why.
+     *
+     * @param int    $uses    the uses that are left
+     * @param string $expires the stored end
+     *
+     * @return string one of STATES
+     */
+    public static function state($uses, $expires)
+    {
+        if (0 === (int)$uses) {
+            return 'spent';
+        }
+        return self::validDate($expires) && strtotime($expires) < time() ? 'expired' : 'active';
     }
 }

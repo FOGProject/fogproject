@@ -67,7 +67,9 @@ final class V2Router extends FOGBase
         // A list of a service class is read as every other list is.
         $scope = ReadScope::forRoute('list' === $route['op'] ? 'list' : $route['route'], $route['class']);
         try {
-            if ('POST' === $route['method']) {
+            if ($route['secret']) {
+                self::_refuseKey();
+            } elseif ('POST' === $route['method']) {
                 Idempotency::begin(
                     'POST',
                     Route::$_logicalRequestPath,
@@ -84,6 +86,9 @@ final class V2Router extends FOGBase
         foreach ($headers as $line) {
             header($line, false);
         }
+        if ($route['secret']) {
+            header('Cache-Control: no-store');
+        }
         RouteResponse::sendResponse(
             $status,
             null === $body
@@ -93,6 +98,26 @@ final class V2Router extends FOGBase
                     JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
                 )
         );
+    }
+    /**
+     * Refuses an Idempotency-Key on an operation that answers a secret.
+     *
+     * The store of the keys keeps the answer body for a day. A key that is
+     * ignored would promise a safe retry, so it is a 422 and nothing runs.
+     *
+     * @throws RouteProblem 422.
+     *
+     * @return void
+     */
+    private static function _refuseKey()
+    {
+        if (null !== RouteRequest::requestHeader(Idempotency::SERVER_KEY)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
+                'idempotency.key_refused',
+                _('This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key.')
+            );
+        }
     }
     /**
      * Answers a request no route matches: 405 for a known path, else 404.
@@ -109,9 +134,12 @@ final class V2Router extends FOGBase
         if (!count($allowed)) {
             RouteResponse::sendResponse(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound(''));
         }
-        $class = reset($allowed)['class'];
+        $known = reset($allowed);
+        $class = $known['class'];
         if ('' !== $class) {
-            $list = V2Routes::SERVICES[$class]['routes']['list'] ?? 'list';
+            // A service class with no list is seen by whoever may use the path.
+            $list = V2Routes::SERVICES[$class]['routes']['list']
+                ?? (isset(V2Routes::SERVICES[$class]) ? $known['route'] : 'list');
             $view = Authorization::resolveApiPermission($list, $class);
             if (!Authorization::can($view)) {
                 Authorization::requireApiPermission($view, $class, 0, $list);

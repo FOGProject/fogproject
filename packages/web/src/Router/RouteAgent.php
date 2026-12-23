@@ -486,7 +486,7 @@ final class RouteAgent extends FOGBase
      *
      * @return array of [id => int, name => string]
      */
-    private static function _enrollmentConflictHosts(array $row, $identity)
+    public static function _enrollmentConflictHosts(array $row, $identity)
     {
         if (\FOG\Agent\Enrollment::REASON_CONFLICT !== (string)($row['reason'] ?? '')) {
             return [];

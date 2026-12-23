@@ -17,6 +17,7 @@ use FOG\Agent\DirectoryFacts;
 use FOG\Agent\PrinterFacts;
 use FOG\Agent\Snapins;
 use FOG\Agent\SoftwareSet;
+use FOG\Agent\Token;
 use FOG\Agent\Update;
 use FOG\Agent\UserSessions;
 use FOG\Agent\WakeRelay;
@@ -281,10 +282,7 @@ final class V2Entity extends FOGBase
         $parents = self::_parents($table);
         $shown = V2Service::SHOWN[$class] ?? null;
         $computed = V2Service::computed($class);
-        $needed = array_merge(
-            (array)($vars['databaseFieldsRequired'] ?? []),
-            V2Service::REQUIRED[$class] ?? []
-        );
+        $needed = V2Service::REQUIRED[$class] ?? (array)($vars['databaseFieldsRequired'] ?? []);
         $fields = [];
         foreach ((array)$vars['databaseFields'] as $key => $column) {
             if ((null !== $shown && !isset($shown[$key])) || in_array($key, self::HIDDEN[$class] ?? [], true)) {
@@ -328,6 +326,13 @@ final class V2Entity extends FOGBase
                 'required' => self::READ_ONLY !== $mode
                     && (in_array($key, $needed, true)
                     || (isset($parents[$column]) && !V1Shape::nullable($definition))),
+            ];
+        }
+        // A computed value with no column of its own.
+        foreach (array_diff_key($computed, (array)$vars['databaseFields']) as $key => $schema) {
+            $fields[self::_name($class, $key)] = [
+                'key' => $key, 'definition' => '', 'mode' => self::READ_ONLY, 'schema' => $schema, 'computed' => true,
+                'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
             ];
         }
 
@@ -697,6 +702,8 @@ final class V2Entity extends FOGBase
     private static function _sets($class)
     {
         switch ($class) {
+            case 'agentenrolltoken':
+                return ['state' => Token::STATES];
             case 'agentwake':
                 return [
                     'status' => array_merge(

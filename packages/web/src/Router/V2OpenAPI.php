@@ -15,6 +15,7 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Items\BootPin;
 use FOG\Util\ImageIntegrity;
 use FOG\Webhook\EventBody;
 
@@ -53,7 +54,8 @@ final class V2OpenAPI extends FOGBase
         'software' => 'Software packages, bundles and their assignments.',
         'hardware' => 'Hardware manufacturers, models and the rules that match them.',
         'users' => 'Users, user groups, roles, sites and sign-in tracking.',
-        'boot' => 'Boot menu entries, key sequences and registration profiles.',
+        'boot' => 'Boot menu entries, boot PINs, key sequences and registration profiles.',
+        'agents' => 'The sign-up of agents: the tokens that approve it and the requests that wait.',
         'webhooks' => 'Webhook endpoints and their deliveries.',
         'plugins' => 'Resources that installed plugins add.',
     ];
@@ -82,9 +84,44 @@ final class V2OpenAPI extends FOGBase
         ],
         'webhookendpoint' => [
             'apiVersion' => 'The version of the event bodies this webhook gets. `v2` is the bodies '
-                . 'of this document. `v1` is the bodies that the version 1 document describes, and '
-                . 'what a new webhook has. A change applies from the next pass of the webhook sender.',
+                . 'of this document, and what POST /webhooks gives a new webhook. `v1` is the bodies '
+                . 'that the version 1 document describes, and what a webhook made in the web page or '
+                . 'with version 1 has. A change applies from the next pass of the webhook sender.',
         ],
+        'agentenrolltoken' => [
+            'uses' => 'How many more agents the token approves. null is no limit, and 0 is none. A '
+                . 'create that leaves it out makes a token for one agent.',
+            'expiresTime' => 'When the token ends. A create takes a time in the future only.',
+        ],
+        'bootpin' => [
+            'expiresTime' => 'When the PIN ends.',
+        ],
+    ];
+    /**
+     * What a create that answers a secret says: what to do when the answer is
+     * lost (ADR 0050).
+     */
+    const ISSUES = [
+        'webhookendpoint' => 'If the answer is lost, find the webhook in GET /webhooks by its url, delete it and '
+            . 'make it again.',
+        'bootpin' => 'It makes a PIN that starts one image or joins one multicast session at the boot menu. '
+            . 'If the answer is lost, revoke the PIN on the Boot PINs page of the web interface, or let it end. '
+            . 'No operation lists the PINs.',
+        'agentenrolltoken' => 'An agent that sends the token at its sign-up needs no approval. If the answer is '
+            . 'lost, find the token in GET /agent-tokens by its name, delete it and make it again.',
+    ];
+    /**
+     * What every operation that answers a secret says.
+     */
+    const SECRET_TEXT = ' The answer holds a secret that no later answer has. So this operation takes no '
+        . 'Idempotency-Key: a request with one is a 422 and changes nothing.';
+    /**
+     * What each secret is, by the class that has it.
+     */
+    const SECRET_TEXTS = [
+        'webhookendpoint' => 'The signing secret of the webhook. It is shown once, in this answer only.',
+        'bootpin' => 'The PIN. It is shown once, in this answer only.',
+        'agentenrolltoken' => 'The token. It is shown once, in this answer only.',
     ];
     /**
      * What each event body says about the webhooks that get another one.
@@ -120,6 +157,7 @@ final class V2OpenAPI extends FOGBase
                 self::_classSchemas($route['class'], $schemas);
             }
         }
+        $schemas += self::_bootPinSchemas();
         $webhooks = self::_webhooks($schemas);
         ksort($schemas);
 
@@ -192,8 +230,11 @@ final class V2OpenAPI extends FOGBase
         } elseif ('get' === $op) {
             $parameters[] = 'IfNoneMatch';
         } elseif (in_array($op, ['replace', 'patch', 'delete'], true)) {
-            $parameters[] = 'IfMatch';
-        } elseif ('POST' === $route['method']) {
+            // A class with no read of one object gives no ETag.
+            if (in_array('get', V2Routes::operations($class), true)) {
+                $parameters[] = 'IfMatch';
+            }
+        } elseif ('POST' === $route['method'] && !$route['secret']) {
             $parameters[] = 'IdempotencyKey';
         }
         $parameters = array_map(
@@ -214,8 +255,15 @@ final class V2OpenAPI extends FOGBase
         if (null !== $permission) {
             $operation['x-fog-permission'] = $permission;
         }
+        $tokenScope = Authorization::tokenScopeFor($route['route']);
+        if (null !== $tokenScope) {
+            $operation['x-fog-token-scope'] = $tokenScope;
+        }
         if (isset(V2Routes::ACTIONS[$route['path']])) {
             $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
+        }
+        if ($route['secret']) {
+            $operation['description'] = ($operation['description'] ?? self::ISSUES[$class]) . self::SECRET_TEXT;
         }
         if ($parameters) {
             $operation['parameters'] = $parameters;
@@ -225,6 +273,7 @@ final class V2OpenAPI extends FOGBase
             'replace' => $name . 'Replace',
             'patch' => $name . 'Patch',
             'startTask' => $name . 'TaskStart',
+            'removeAgentSeat' => 'AgentSeatRemoval',
         ];
         if (isset($bodies[$op])) {
             $operation['requestBody'] = [
@@ -246,7 +295,7 @@ final class V2OpenAPI extends FOGBase
                 ],
             ];
         }
-        $operation['responses'] = self::_responses($op, $class, $name, $route['method']);
+        $operation['responses'] = self::_responses($route, $name);
 
         return $operation;
     }
@@ -303,6 +352,10 @@ final class V2OpenAPI extends FOGBase
             'redeliver' => 'Send a delivery again.',
             'verify' => 'Check every copy of an image.',
             'install' => 'Install a plugin.',
+            'rotateSecret' => 'Make a new signing secret for a webhook.',
+            'approve' => 'Approve the sign-up of an agent.',
+            'deny' => 'Deny the sign-up of an agent.',
+            'removeAgentSeat' => 'Remove the agent of one operating system from a host.',
             'uploadSnapinFiles' => 'Put snapin files on the master node of the storage group.',
             'serverInformation' => 'Get the version and the facts of the server that answers.',
         ];
@@ -312,15 +365,18 @@ final class V2OpenAPI extends FOGBase
     /**
      * The responses of an operation.
      *
-     * @param string $op     The operation.
-     * @param string $class  The lowercased class, or ''.
-     * @param string $name   The noun of the class.
-     * @param string $method The HTTP method.
+     * @param array  $route The entry of V2Routes::all().
+     * @param string $name  The noun of its class.
      *
      * @return array
      */
-    private static function _responses($op, $class, $name, $method)
+    private static function _responses(array $route, $name)
     {
+        $op = $route['op'];
+        $class = $route['class'];
+        $read = in_array('get', V2Routes::operations($class), true);
+        // Idempotency works on every POST but the ones that answer a secret.
+        $keyed = 'POST' === $route['method'] && !$route['secret'];
         $ref = static function ($schema) {
             return self::_json(['$ref' => '#/components/schemas/' . $schema]);
         };
@@ -342,8 +398,25 @@ final class V2OpenAPI extends FOGBase
                 $errors[] = '404';
                 break;
             case 'create':
-                $out = ['201' => ['description' => 'The new object.', 'headers' => $location, 'content' => $ref($name)]];
+                $out = [
+                    '201' => ['description' => 'The new object.']
+                        + ($read ? ['headers' => $location] : [])
+                        + ['content' => $ref($name . ($route['secret'] ? 'Issued' : ''))]
+                ];
                 array_push($errors, '400', '409');
+                break;
+            case 'rotateSecret':
+                $out = ['200' => ['description' => 'The webhook and its new secret.', 'content' => $ref($name . 'Issued')]];
+                $errors[] = '404';
+                break;
+            case 'approve':
+            case 'deny':
+                $out = ['200' => ['description' => 'The decision.', 'content' => $ref('AgentEnrollmentDecision')]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'removeAgentSeat':
+                $out = ['204' => ['description' => 'The agent is removed.']];
+                array_push($errors, '400', '404', '409');
                 break;
             case 'replace':
             case 'patch':
@@ -354,7 +427,7 @@ final class V2OpenAPI extends FOGBase
                 $out = isset(V2Routes::SERVICES[$class]['deletesLater'])
                     ? ['202' => ['description' => 'The server removes the files later. Until then the object stays, with the state `deleting`.', 'content' => $ref($name)]]
                     : ['204' => ['description' => 'Deleted.']];
-                array_push($errors, '404', '409', '412');
+                array_push($errors, '404', ...($read ? ['409', '412'] : []));
                 break;
             case 'startTask':
                 $out = [
@@ -402,6 +475,11 @@ final class V2OpenAPI extends FOGBase
             '500' => 'An internal error. The body holds the request id, not the cause.',
             '503' => 'The API is off, or the server is busy.',
         ];
+        if ($route['secret']) {
+            $texts['400'] = 'The body is not a JSON object.';
+            $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
+                . 'request has an Idempotency-Key (`idempotency.key_refused`).';
+        }
         foreach ($errors as $status) {
             $out[$status] = [
                 'description' => $texts[$status],
@@ -420,15 +498,18 @@ final class V2OpenAPI extends FOGBase
             // A 503 has it when a lock was busy. Only these take a lock. A
             // POST answers 409 with it while its Idempotency-Key is in use.
             if (429 === $status
-                || (409 === $status && 'POST' === $method)
+                || (409 === $status && $keyed)
                 || (503 === $status && in_array($op, ['replace', 'patch', 'delete', 'startTask'], true))
             ) {
                 $headers['Retry-After'] = 'RetryAfter';
             }
             // Idempotency stores every answer below 500 that comes after the
             // sign-in and the rate limit, and sends it again.
-            if ('POST' === $method && $status < 500 && 401 !== $status && 429 !== $status) {
+            if ($keyed && $status < 500 && 401 !== $status && 429 !== $status) {
                 $headers['Idempotent-Replayed'] = 'IdempotentReplayed';
+            }
+            if ($route['secret'] && $status < 300) {
+                $headers['Cache-Control'] = 'CacheControl';
             }
             foreach ($headers as $header => $component) {
                 $out[$status]['headers'][$header] = ['$ref' => '#/components/headers/' . $component];
@@ -763,8 +844,19 @@ final class V2OpenAPI extends FOGBase
             $schemas[$name . 'Replace'] = self::_object($update, $replaced);
             $schemas[$name . 'Patch'] = self::_object($update, []);
         }
+        if (isset(V2Service::SECRETS[$class])) {
+            $schemas[$name . 'Issued'] = self::_issued($class, $read);
+        }
+        if ('webhookendpoint' === $class) {
+            // A new webhook is not paused, and gets the bodies of this version.
+            unset($create['paused']);
+            $create['apiVersion']['default'] = EventBody::VERSION;
+        }
+        if ('agentenrolltoken' === $class) {
+            $create['uses']['minimum'] = 1;
+        }
         if (in_array('create', $ops, true)) {
-            $required = array_keys(
+            $required =array_keys(
                 array_filter(
                     V2Entity::fields($class),
                     static function (array $field) {
@@ -780,6 +872,58 @@ final class V2OpenAPI extends FOGBase
         if (in_array('startTask', $ops, true)) {
             $schemas[$name . 'TaskStart'] = self::_taskStart($class, $schemas);
         }
+    }
+    /**
+     * The answer that shows a secret: the object and the secret. The schema
+     * of the object never has it.
+     *
+     * @param string $class The lowercased class.
+     * @param array  $read  The properties of the object.
+     *
+     * @return array
+     */
+    private static function _issued($class, array $read)
+    {
+        $secret = V2Service::SECRETS[$class];
+
+        return self::_object(
+            $read + [$secret => ['type' => 'string', 'description' => self::SECRET_TEXTS[$class]]],
+            ['id', $secret]
+        ) + ['description' => 'This answer holds every property.'];
+    }
+    /**
+     * The schemas of a boot PIN. No answer but the one of the create has a
+     * PIN, so there is no schema of the object and no page.
+     *
+     * @return array
+     */
+    private static function _bootPinSchemas()
+    {
+        $texts = [
+            'imageId' => 'The image the PIN deploys. Send this or `multicastSessionId`.',
+            'multicastSessionId' => 'The multicast session the PIN joins. Send this or `imageId`.',
+            'minutes' => sprintf(
+                'How many minutes the PIN works, up to the FOG_BOOT_PIN_MAX_MINUTES setting (%d on a new '
+                . 'server). A body without it uses the FOG_BOOT_PIN_MINUTES setting.',
+                BootPin::DEFAULT_MAX_MINUTES
+            ),
+            'unattended' => 'With `imageId` only: true starts the deploy with no question at the computer.',
+        ];
+        $create = [];
+        foreach (V2Service::PIN_FIELDS as $name => $type) {
+            $create[$name] = ['type' => $type, 'description' => $texts[$name]]
+                + ('integer' === $type ? ['minimum' => 1] : []);
+        }
+        $read = [];
+        foreach (V2Entity::fields('bootpin') as $name => $def) {
+            $read[$name] = ['readOnly' => true] + self::_fieldSchema('bootpin', $name, $def);
+        }
+
+        return [
+            'BootPinCreate' => self::_object($create, [])
+                + ['description' => 'Exactly one of `imageId` and `multicastSessionId` is there.'],
+            'BootPinIssued' => self::_issued('bootpin', $read),
+        ];
     }
     /**
      * The schema of a stored field: the one v1 has, unless v2 gives the value
@@ -1028,6 +1172,28 @@ final class V2OpenAPI extends FOGBase
                 ],
                 ['tasks']
             ),
+            'AgentSeatRemoval' => self::_object(
+                [
+                    'os' => [
+                        'type' => 'string',
+                        'description' => 'The operating system of the agent, as the agent reported it. An agent '
+                            . 'that reported none has an empty text.',
+                        'example' => 'linux',
+                    ],
+                ],
+                ['os']
+            ),
+            'AgentEnrollmentDecision' => self::_object(
+                [
+                    'id' => ['type' => 'integer', 'description' => 'The id of the request.'],
+                    'hostId' => ['type' => 'integer', 'nullable' => true, 'description' => 'The host of the agent.'],
+                    'state' => [
+                        'type' => 'string',
+                        'description' => '`issued` after an approval, or `denied`. GET /agent-enrollments shows the request no more.',
+                    ],
+                ],
+                ['id', 'hostId', 'state']
+            ),
             'OpenApiDocument' => ['type' => 'object', 'description' => 'An OpenAPI 3.1 document.'],
             'SnapinFilesUpload' => self::_object(
                 [
@@ -1138,6 +1304,7 @@ final class V2OpenAPI extends FOGBase
         return [
             'ETag' => $header('The version of the object.'),
             'Location' => $header('The path of the new object.'),
+            'CacheControl' => $header('`no-store`: the answer holds a secret.'),
             'RequestId' => $header('The id of this request, for support.'),
             'Stability' => $header('`preview`: version 2 can change without notice.'),
             'RetryAfter' => [

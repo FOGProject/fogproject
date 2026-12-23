@@ -91,7 +91,13 @@ final class V2Handler extends FOGBase
                 return self::_list($scope, $class, $query);
             case 'get':
                 return self::_get($scope, $class, $id, $query);
+            case 'approve':
+            case 'deny':
+                return V2Service::decide($id, $route['op']);
             case 'create':
+                if ($route['secret']) {
+                    return V2Service::issue($class, RouteRequest::_requestObject());
+                }
                 $body = V2Entity::body($class, RouteRequest::_requestObject());
                 $newId = isset(V2Routes::SERVICES[$class])
                     ? V2Service::create($class, $body)

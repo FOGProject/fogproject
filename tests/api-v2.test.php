@@ -564,9 +564,9 @@ $refused('no test of it', $call('POST', '/webhooks/2/actions/test', null, $mayEd
 $refused('no redelivery of it', $call('POST', '/webhook-deliveries/2/actions/redeliver', null, $mayEdit), 404, 'webhook_delivery.not_found');
 $refused('webhook.view changes nothing', $call('PATCH', '/webhooks/1', ['name' => 'x'], $own), 403, 'auth.forbidden');
 $refused('and tests nothing', $call('POST', '/webhooks/1/actions/test', null, $own), 403, 'auth.forbidden');
-// A webhook is made on v1, where the secret is answered.
-$refused('v2 makes no webhook', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $own), 405, 'request.method_not_allowed');
-$refused('which a caller without the view is not told', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $perms('host.view')), 403, 'auth.forbidden');
+// tests/api-v2-secrets.test.php makes one.
+$refused('webhook.view makes no webhook', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $own), 403, 'auth.forbidden');
+$refused('nor does a caller without it', $call('POST', '/webhooks', ['url' => 'https://example.com/'], $perms('host.view')), 403, 'auth.forbidden');
 // The text a webhook answered.
 $r = $call('GET', '/webhook-attempts/1', null, $own)['json'];
 $t->check('the answer of a webhook needs webhook.edit: ' . json_encode($r), null === $r['response'] && null === $r['error'] && 500 === $r['status']);
