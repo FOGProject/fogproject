@@ -2250,7 +2250,7 @@ class IpxeManagement extends FOGPage
      *
      * @return array [int $httpStatus, array $body]
      */
-    public function importText(string $text, bool $isJson): array
+    public function importText(string $text, bool $isJson, bool $remote = false): array
     {
         $serverFault = false;
         try {

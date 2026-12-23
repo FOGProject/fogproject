@@ -665,6 +665,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\MassEdit' => __DIR__ . '/../..' . '/src/Util/MassEdit.php',
         'FOG\\Util\\OwnedFile' => __DIR__ . '/../..' . '/src/Util/OwnedFile.php',
         'FOG\\Util\\PasswordPolicy' => __DIR__ . '/../..' . '/src/Util/PasswordPolicy.php',
+        'FOG\\Util\\PeerExportOrigin' => __DIR__ . '/../..' . '/src/Util/PeerExportOrigin.php',
         'FOG\\Util\\PkiSecret' => __DIR__ . '/../..' . '/src/Util/PkiSecret.php',
         'FOG\\Util\\PxeMenuOrder' => __DIR__ . '/../..' . '/src/Util/PxeMenuOrder.php',
         'FOG\\Util\\RemoteSecret' => __DIR__ . '/../..' . '/src/Util/RemoteSecret.php',

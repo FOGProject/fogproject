@@ -711,6 +711,7 @@ const TABLE = [
     // The key and the cipher for a remote server's API token (ADR 0055, slice
     // 3b). Static, no parent, so no RULES ancestry rule places it. Util: it
     // reads through PkiSecret as SecretBox does, and no entity owns it.
+    'PeerExportOrigin' => 'Util',
     'RemoteSecret' => 'Util',
     // Seals the stored credentials in the database under secrets/stored.key
     // (#3156). Static, no parent, so no RULES ancestry rule places it. Util:

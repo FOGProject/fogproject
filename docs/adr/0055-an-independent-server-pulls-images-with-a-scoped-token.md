@@ -471,10 +471,17 @@ source side only. Nothing reads it yet.
   token scopes, the permissions and the sites of the token's user apply.
 - **Only records that belong to this server.** `hostExportOrigin` and
   `groupExportOrigin` hold `local`, `imported` or `unknown`, and only `local`
-  is sent. A create stores `local`. A CSV or JSON import and Pull group store
-  `imported`. A row from before the change is `unknown`, because Pull group did
-  not record what it brought in. A host restored from the recycle bin keeps
-  the origin it had.
+  is sent. Native creation stores `local`, Pull group stores `imported`,
+  and a file import stores `unknown` and tells the operator how to share it.
+  A host restored from the recycle bin keeps its previous origin.
+- **Existing hosts and groups.** The upgrade marks records identified by
+  the audit trail as created by Pull group as `imported`. It marks other
+  unclassified records `local` when audit retention is off and the audit
+  tables provide evidence of completeness. A retention sweep, missing audit
+  history, or gaps in the audit IDs leave the other records `unknown`.
+  The Host and Group pages show the origin. A user with edit permission
+  can confirm a selection of unknown records within their sites using
+  **These belong to this server**.
 - **A pending host is not sent**, and neither are its MAC addresses and its
   inventory. It waits for an administrator, so this server does not own it yet.
   A pending MAC address of an approved host is sent, with its flag.

@@ -37,6 +37,7 @@ use FOG\Net\Ping;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\FOGCron;
+use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
 
 /**
@@ -2991,7 +2992,17 @@ class GroupManagement extends FOGPage
         ];
     }
     /**
-     * The group edit display method
+     * Confirms export ownership of the selected groups.
+     *
+     * @return void
+     */
+    public function confirmoriginPost()
+    {
+        $this->confirmPeerExportOrigin();
+    }
+
+    /**
+     * The group edit display method.
      *
      * @return void
      */
@@ -3002,6 +3013,7 @@ class GroupManagement extends FOGPage
         $hostCount = (int)$this->obj->getHostCount();
         $this->notes = [
             _('Group') => $this->obj->get('name'),
+            _('Export origin') => PeerExportOrigin::label('group', (int)$this->obj->get('id')),
             _('Members') => (string)$hostCount
         ];
         // Info-card notes that mirror a General-tab control, so the card

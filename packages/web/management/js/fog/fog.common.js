@@ -4635,6 +4635,38 @@ $.getSelectedIds = function(table) {
   var rows = table.rows({selected: true});
   return rows.ids().toArray();
 };
+
+$.registerPeerOriginConfirmation = function(table) {
+  var button = $('#confirmExportOrigin');
+  if (!button.length) {
+    return;
+  }
+  var sending = false;
+  function refresh() {
+    button.prop('disabled', sending || !$.getSelectedIds(table).length);
+  }
+  table.on('select.dt deselect.dt draw.dt', refresh);
+  button.on('click', function(e) {
+    e.preventDefault();
+    var ids = $.getSelectedIds(table);
+    if (sending || !ids.length) {
+      return;
+    }
+    sending = true;
+    refresh();
+    $.apiCall('post', '../management/index.php?node=' + Common.node + '&sub=confirmorigin', {
+      ids: ids
+    }, function(err) {
+      sending = false;
+      if (!err) {
+        table.rows({selected: true}).deselect();
+        table.ajax.reload(null, false);
+      }
+      refresh();
+    });
+  });
+  refresh();
+};
 // $.registerMassEdit(opts) - wire a button to the host mass edit modal.
 //
 // Shared by the host list (the ticked rows) and the group page (the group's

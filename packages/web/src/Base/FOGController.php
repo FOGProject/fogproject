@@ -67,8 +67,8 @@ abstract class FOGController extends FOGBase
      * @var bool
      */
     protected $autoSave = false;
-    /** @var bool Whether a new host or group has unverified import provenance. */
-    private $importedOrigin = false;
+    /** @var string Export origin of a new host or group. */
+    private $exportOrigin = 'local';
 
     /**
      * The database table to work from.
@@ -1384,11 +1384,13 @@ abstract class FOGController extends FOGBase
      * Mark an import before its first save, even if a later association
      * write fails. The marker is internal and never changes an existing row.
      *
+     * @param bool $remote True for a Remote FOG pull, false for a file import.
+     *
      * @return void
      */
-    public function markImportedOrigin(): void
+    public function markImportedOrigin(bool $remote = true): void
     {
-        $this->importedOrigin = true;
+        $this->exportOrigin = $remote ? 'imported' : 'unknown';
     }
     /**
      * Builds the DuplicateKey for a refused insert.
@@ -1778,7 +1780,7 @@ abstract class FOGController extends FOGBase
                 ) {
                     $insertKeys[] = '`' . $originColumn . '`';
                     $insertValKeys[] = ':fog_export_origin';
-                    $insertValues[] = $this->importedOrigin ? 'imported' : 'local';
+                    $insertValues[] = $this->exportOrigin;
                 }
             }
 

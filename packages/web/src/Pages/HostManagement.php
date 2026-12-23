@@ -62,6 +62,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\HardwareModelAssignment;
 use FOG\Util\HardwareModelMatcher;
 use FOG\Util\MassEdit;
+use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
 use FOG\Webhook\EntityEvents;
 
@@ -7517,6 +7518,16 @@ class HostManagement extends FOGPage
         );
     }
     /**
+     * Confirms export ownership of the selected hosts.
+     *
+     * @return void
+     */
+    public function confirmoriginPost()
+    {
+        $this->confirmPeerExportOrigin();
+    }
+
+    /**
      * Edits an existing item.
      *
      * @return void
@@ -7571,6 +7582,7 @@ class HostManagement extends FOGPage
 
         $this->notes = [
             _('Host') => $this->obj->get('name'),
+            _('Export origin') => PeerExportOrigin::label('host', (int)$this->obj->get('id')),
             _('Primary MAC') => (string)$this->obj->get('mac'),
             _('Assigned Image') => $this->obj->getImageName(),
             _('Last Check-In') => $lastSpoke,

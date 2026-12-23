@@ -628,6 +628,7 @@ return array(
     'FOG\\Util\\MassEdit' => $baseDir . '/src/Util/MassEdit.php',
     'FOG\\Util\\OwnedFile' => $baseDir . '/src/Util/OwnedFile.php',
     'FOG\\Util\\PasswordPolicy' => $baseDir . '/src/Util/PasswordPolicy.php',
+    'FOG\\Util\\PeerExportOrigin' => $baseDir . '/src/Util/PeerExportOrigin.php',
     'FOG\\Util\\PkiSecret' => $baseDir . '/src/Util/PkiSecret.php',
     'FOG\\Util\\PxeMenuOrder' => $baseDir . '/src/Util/PxeMenuOrder.php',
     'FOG\\Util\\RemoteSecret' => $baseDir . '/src/Util/RemoteSecret.php',
