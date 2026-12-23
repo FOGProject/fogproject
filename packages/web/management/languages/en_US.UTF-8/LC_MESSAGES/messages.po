@@ -2425,6 +2425,10 @@ msgstr "Bandwidth should be numeric and greater than 0"
 msgid "All rights reserved."
 msgstr ""
 
+#, fuzzy
+msgid "All sites"
+msgstr "All Hosts"
+
 msgid "All task types, including types added later"
 msgstr ""
 
@@ -4153,6 +4157,10 @@ msgstr "Interface"
 #, fuzzy
 msgid "Choose a profile file."
 msgstr "Interface"
+
+#, fuzzy
+msgid "Choose a site for the session."
+msgstr "Latest Version"
 
 #, fuzzy
 msgid "Choose a storage group."
@@ -13844,6 +13852,10 @@ msgid "Please select a printer level!"
 msgstr "Select a valid image"
 
 #, fuzzy
+msgid "Please select a site"
+msgstr "Select a valid image"
+
+#, fuzzy
 msgid "Please select a software level!"
 msgstr "Select a valid image"
 
@@ -13869,6 +13881,10 @@ msgstr "Select a valid image"
 
 #, fuzzy
 msgid "Please select a valid printer type."
+msgstr "Select a valid image"
+
+#, fuzzy
+msgid "Please select a valid site"
 msgstr "Select a valid image"
 
 #, fuzzy
@@ -16475,6 +16491,10 @@ msgid "Session Shutdown"
 msgstr "Shutdown"
 
 #, fuzzy
+msgid "Session Site"
+msgstr "Session Name"
+
+#, fuzzy
 msgid "Session Timeout"
 msgstr "Session timeout"
 
@@ -18336,6 +18356,10 @@ msgstr ""
 #, fuzzy
 msgid "That script type is not valid."
 msgstr "Task Type is not valid"
+
+#, fuzzy
+msgid "That session belongs to another site"
+msgstr "Snapin Storage Group"
 
 #, fuzzy
 msgid "That session has already started"
@@ -20565,6 +20589,13 @@ msgstr "Could not read temp file"
 #, fuzzy
 msgid "The site of the same name as on the source"
 msgstr "There are no groups on this server."
+
+msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, fuzzy
+msgid "The sites of the hosts could not be read. Try again."
+msgstr "Could not read temp file"
 
 msgid "The slug may hold lower case letters, digits and hyphens, must start with a letter or a digit, and may be 64 characters at most."
 msgstr ""
@@ -23748,6 +23779,9 @@ msgstr ""
 msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
+msgid "Your account has no site, so it cannot make a multicast session."
+msgstr ""
+
 #, php-format
 msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
@@ -23763,6 +23797,10 @@ msgstr ""
 
 msgid "Your session has ended. Sign in again."
 msgstr ""
+
+#, fuzzy
+msgid "Your sites could not be read. Try again."
+msgstr "Could not read temp file"
 
 msgid "Your stored preferences"
 msgstr ""
@@ -26168,10 +26206,6 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "No FOGPage Class found for this node"
-
-#, fuzzy
-#~ msgid "The permissions of the role could not be read."
-#~ msgstr "Could not read temp file"
 
 #, fuzzy
 #~ msgid "The request is dismissed."

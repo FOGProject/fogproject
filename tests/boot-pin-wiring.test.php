@@ -524,7 +524,8 @@ $t->check(
 );
 $t->check(
     'and the manager seam delegates to it',
-    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'sessionVisible'), 'BootPin::sessionInScope(')
+    false !== strpos(methodBody($src('src/Managers/BootPinManager.php'), 'sessionVisible'), 'BootPin::mayUseSession(')
+    && false !== strpos(methodBody($pinSrc, 'mayUseSession'), 'self::sessionInScope(')
 );
 $t->check(
     'and the route and the page no longer carry a copy of it',
