@@ -346,6 +346,7 @@ final class RouteJoining extends FOGBase
                         RouteEntityWrite::_assertEditName($c, $classname, $vars);
                         RouteEntityWrite::_assertTaskTypeOf($c, $classname);
                         $policyBefore = RouteEntityWrite::_firmwarePolicyBefore($c, $classname);
+                        $stateBefore = RouteEntityWrite::_editState($c);
                         RouteEntityWrite::_applyEditFields(
                             $c,
                             $classname,
@@ -361,7 +362,7 @@ final class RouteJoining extends FOGBase
                         );
                         // Store the data and recreate.
                         // If failed present so.
-                        if (!RouteEntityWrite::_saveEdited($c, $endedTasks)) {
+                        if (!RouteEntityWrite::_saveEdited($c, $endedTasks, $stateBefore)) {
                             $saveFailed = true;
                             throw new \RuntimeException('save failed');
                         }

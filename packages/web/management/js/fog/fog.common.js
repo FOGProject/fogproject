@@ -6810,6 +6810,9 @@ $.fn.registerTable = function(onSelect, opts) {
     buttons: [
       {
         extend: 'selectAll',
+        // Only the rows that match the search: a grid that holds all its
+        // rows would also select, and then delete, the hidden ones (#3526).
+        selectorModifier: {search: 'applied'},
         text: '<i class="far fa-square-check"></i> Select All'
       },
       {
@@ -6905,7 +6908,10 @@ $.fn.registerTable = function(onSelect, opts) {
   // Dropped rather than disabled: a permanently grayed-out control still asks
   // the reader what would enable it. The PHP half of the same statement is
   // FOGPage::$selectable, which suppresses "Delete selected".
-  if (opts.select === false) {
+  //
+  // A grid that selects one row only does not get them either: Select All
+  // there picks one row by itself (#3526).
+  if (opts.select === false || (opts.select && opts.select.style === 'single')) {
     defaults.buttons = defaults.buttons.filter(function(b) {
       return !b || (b.extend !== 'selectAll' && b.extend !== 'selectNone');
     });

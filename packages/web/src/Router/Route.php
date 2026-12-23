@@ -16,7 +16,12 @@ namespace FOG\Router;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Items\FileDeleteQueue;
 use FOG\Items\Image;
+use FOG\Items\MulticastSession;
+use FOG\Items\SnapinJob;
+use FOG\Items\SnapinTask;
+use FOG\Items\Task;
 use FOG\Managers\NetworkLeaseManager;
 use FOG\Net\LeaseImport;
 use FOG\Util\ImageIntegrity;
@@ -277,6 +282,24 @@ class Route extends FOGBase
         'usergroupID' => 'usergroup',
         'taskID' => 'task',
         'imageID' => 'image',
+    ];
+    /**
+     * The classes whose run ends once: every class with a task state, except
+     * the task log, which is a record of states. By API name: the model, and
+     * the table, id column and state column that hold the state. OpenAPI
+     * reads the names.
+     *
+     * It is a rule for an edit only. The server itself starts a completed
+     * multicast session again for a host that joins (TaskQueue::checkIn()).
+     *
+     * @var array
+     */
+    const ENDS_ONCE = [
+        'task' => [Task::class, 'tasks', 'taskID', 'taskStateID'],
+        'snapintask' => [SnapinTask::class, 'snapinTasks', 'stID', 'stState'],
+        'snapinjob' => [SnapinJob::class, 'snapinJobs', 'sjID', 'sjStateID'],
+        'multicastsession' => [MulticastSession::class, 'multicastSessions', 'msID', 'msState'],
+        'filedeletequeue' => [FileDeleteQueue::class, 'fileDeleteQueue', 'fdqID', 'fdqState'],
     ];
     /**
      * The REST classes whose row grants an item to a host or a group (#2708).

@@ -353,15 +353,21 @@ $ops = $sentOps();
 $t->check('a node binds a task through one taskBind', 1 === count($ops) && 'taskBind' === $ops[0]['op'] && 200 === $ops[0]['task'] && 1 === $ops[0]['node']);
 $t->check('and writes no task row', '/0' === $taskRow());
 
-// A node: the snapin download marks nothing; the file streams either way.
+// A node: the snapin download marks nothing. The file streams, unless the
+// main server says that the run has ended (#3447): only a false stops it.
 $mark = \FOG\Net\ContentEndpoint::defaultIo()['markSnapin'];
 $GLOBALS['sent'] = [];
 $mark(100, 500);
 $ops = $sentOps();
 $t->check('a node starts a snapin task through one snapinStart', 1 === count($ops) && 'snapinStart' === $ops[0]['op'] && 500 === $ops[0]['task']);
 $t->check('and writes no snapin task row', 1 === (int)$pdo->query('SELECT `stState` FROM `snapinTasks` WHERE `stID` = 500')->fetchColumn());
+$refusal = ['ok' => false, 'changed' => false, 'error' => 'refused'];
+$GLOBALS['answer'] = [200, json_encode(['results' => [$refusal + ['ended' => true]]])];
+$t->check('a refusal that says the run has ended sends no file', false === $mark(100, 500));
+$GLOBALS['answer'] = [200, json_encode(['results' => [$refusal]])];
+$t->check('any other refusal, and one of an older main server, lets the file stream', null === $mark(100, 500));
 $GLOBALS['answer'] = [500, ''];
-$mark(100, 500);
+$t->check('so does no answer', null === $mark(100, 500));
 $t->check('a snapin start the main server did not take is dropped without an error', 1 === (int)$pdo->query('SELECT `stState` FROM `snapinTasks` WHERE `stID` = 500')->fetchColumn());
 
 // A node: the boot menu sends the architecture and the Secure Boot word.
