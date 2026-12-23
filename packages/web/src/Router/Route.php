@@ -11719,12 +11719,13 @@ class Route extends FOGBase
                         ->addHost($hostsToAdd);
                 }
                 if (isset($vars->storagegroups)) {
+                    $storageGroups = $class->ownStorageGroups();
                     $storageGroupsToAdd = array_diff(
                         (array)$vars->storagegroups,
-                        $class->get('storagegroups')
+                        $storageGroups
                     );
                     $storageGroupsToRem = array_diff(
-                        $class->get('storagegroups'),
+                        $storageGroups,
                         (array)$vars->storagegroups
                     );
                     $class

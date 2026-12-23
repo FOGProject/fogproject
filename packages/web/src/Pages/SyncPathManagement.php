@@ -271,9 +271,9 @@ class SyncPathManagement extends FOGPage
      * permission of the snapin list. requirePagePermission() refuses the
      * way every page refuses (403 JSON) and writes the audit row.
      *
-     * The Primary column shows the stored primary flag, which is what the
-     * service copies from (it asks getPrimaryGroup()/isPrimary() per group).
-     * A snapin with groups and no flag shows None. The table is read
+     * The Primary column shows the stored primary flag. A snapin with groups
+     * and no flag shows None: the service copies it from the lowest group,
+     * and the main server sets that flag on its next pass. The table is read
      * directly because Snapin::getStorageGroup() writes a row when a snapin
      * has none, and a list must not write.
      *
@@ -1481,6 +1481,16 @@ class SyncPathManagement extends FOGPage
         foreach (self::_overviewQuery($sql) as $row) {
             $out[(int)$row['item']][(int)$row['grp']]
                 = '1' === (string)$row['prim'];
+        }
+        if ('snapin' === $kind) {
+            // With no flag the lowest group is the primary one, as
+            // Snapin::getPrimaryGroup() answers. A sync path has no default.
+            foreach ($out as &$groups) {
+                if (!in_array(true, $groups, true)) {
+                    $groups[min(array_keys($groups))] = true;
+                }
+            }
+            unset($groups);
         }
 
         return $out;

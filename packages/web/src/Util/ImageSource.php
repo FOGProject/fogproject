@@ -162,33 +162,33 @@ class ImageSource extends FOGBase
         return $groupID === self::sourceGroupID($imageID);
     }
     /**
-     * The images whose newest copy is in a group.
+     * The images whose replication source is a group.
      *
-     * The scanners (image size) read these as well as the images the group
-     * is primary for: a capture can land in a group that is not primary.
+     * The rule of sourceGroupID(), for every image of the group in one query:
+     * the lowest group with the newest flag, else the lowest one with the
+     * primary flag, else the lowest one.
      *
      * @param int $groupID The storage group.
      *
      * @return int[] Image ids, lowest first.
      */
-    public static function flaggedImageIDs(int $groupID): array
+    public static function sourceImageIDs(int $groupID): array
     {
         $rows = self::$DB->query(
-            'SELECT `igaImageID` AS `iid` FROM `imageGroupAssoc` '
-            . 'WHERE `igaStorageGroupID` = :group AND `igaNewest` >= 1 '
-            . 'ORDER BY `igaImageID` ASC',
+            'SELECT `a`.`igaImageID` AS `iid` FROM `imageGroupAssoc` `a` '
+            . 'WHERE `a`.`igaStorageGroupID` = :group '
+            . 'AND `a`.`igaStorageGroupID` = ('
+            . 'SELECT `b`.`igaStorageGroupID` FROM `imageGroupAssoc` `b` '
+            . 'WHERE `b`.`igaImageID` = `a`.`igaImageID` '
+            . 'ORDER BY (`b`.`igaNewest` >= 1) DESC, '
+            . '(`b`.`igaNewest` < 1 AND `b`.`igaPrimary` = 1) DESC, '
+            . '`b`.`igaStorageGroupID` ASC LIMIT 1) '
+            . 'ORDER BY `a`.`igaImageID` ASC',
             [],
             [':group' => $groupID]
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
-        if (!is_array($rows)) {
-            return [];
-        }
-        return array_map(
-            static function ($row) {
-                return (int)$row['iid'];
-            },
-            $rows
-        );
+        // PDODB answers no rows with false.
+        return is_array($rows) ? array_map('intval', array_column($rows, 'iid')) : [];
     }
     /**
      * The states in which a capture is pending: queued, checked in and in
