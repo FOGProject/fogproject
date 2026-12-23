@@ -316,6 +316,10 @@ $cases = [
     ],
     'a typed name' => [[920 => ['lab', 951]], 'sesscheck', 'lab', 920],
     'a typed % names no session' => [[920 => ['lab', 951]], 'sesscheck', '%', 'none'],
+    'a typed name no session has: 0 goes back to the name without the wait' => [
+        [920 => ['lab', 951]], 'sesscheck', 'nowhere', 'none',
+        'iseq ${sessclients} 0 || read sessminutes'
+    ],
     'a typed name with % finds its own session' => [
         [920 => ['lab 50', 950], 921 => ['lab 5%', 951]], 'sesscheck', 'LAB 5%', 921
     ],
