@@ -65,10 +65,46 @@ foreach ($cases as $path => $want) {
 }
 
 // An owner and a group name can have a space too (#3475).
-eval('namespace FOG\Net; function ftp_rawlist($link, $path) { return $GLOBALS["ftp"]->listing; }');
 $ftp->listing = ['-rwxrwxrwx    1 domain admins domain users 434290695 Nov 30  2022 7450 AIO.CAB'];
 if (!$ftp->exists("$dir/7450 AIO.CAB") || (float)434290695 !== $ftp->rawsize("$dir/7450 AIO.CAB")) {
     fwrite(STDERR, "FAIL: a group name with a space hides the file or its size\n");
+    $fail = true;
+}
+// The size of one file, by its exact name. vsftpd reads the last part of a
+// path as a pattern, so for one name it can list several files, or none.
+$sizes = ['a.img' => 1, 'a?.img' => 20, 'ax.img' => 300, 'd[1]+.img' => 4000, '1' => 50000, '01' => 600000, ' lead' => 7];
+$ftp->listing = [];
+foreach ($sizes as $name => $size) {
+    $ftp->listing[] = sprintf('-rw-r--r--    1 0        0        %8d Dec 23 12:34 %s', $size, $name);
+}
+$ftp->listing[] = 'lrwxrwxrwx    1 0        0               9 Dec 23 12:34 link -> a.img';
+eval(
+    <<<'PHP'
+namespace FOG\Net;
+function ftp_rawlist($link, $path) {
+    $all = $GLOBALS['ftp']->listing;
+    if ($path === $GLOBALS['dir']) { return $all; }
+    return array_values(array_filter($all, function ($line) use ($path) {
+        return fnmatch(basename($path), explode(' -> ', substr($line, strpos($line, ':34 ') + 4))[0]);
+    }));
+}
+PHP
+);
+if (!$ftp->exists("$dir/ lead") || $ftp->exists("$dir/lead")) {
+    fwrite(STDERR, "FAIL: exists() does not keep the leading space of a name\n");
+    $fail = true;
+}
+foreach ($sizes + ['lead' => 0, 'link' => 9, 'img' => 0] as $name => $want) {
+    $got = $ftp->rawsize("$dir/$name");
+    if ((float)$want !== (float)$got || false === $got) {
+        fwrite(STDERR, sprintf("FAIL: rawsize() of '%s' is %s, expected %s\n", $name, var_export($got, true), $want));
+        $fail = true;
+    }
+}
+// A newline in a name makes two lines, and the first can name another file.
+$ftp->listing = ['-rw-r--r--    1 0        0               5 Dec 23 12:34 a', '-rw-r--r--    1 0        0               1 Dec 23 12:34 a', 'x'];
+if (false !== $ftp->rawsize("$dir/a")) {
+    fwrite(STDERR, "FAIL: rawsize() of a name with two lines is a number\n");
     $fail = true;
 }
 // A listing that failed is not a file of 0 bytes.

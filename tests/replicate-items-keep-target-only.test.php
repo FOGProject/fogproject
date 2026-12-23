@@ -110,6 +110,8 @@ $harness = "namespace FOGTest;\n"
     // Seam for the run-as account and setpriv (#2366); the argv is not read here.
     . "    protected static function _runAsAccount() { return ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct']; }\n"
     . "    protected static function _setprivPath() { return '/usr/bin/setpriv'; }\n"
+    // The storage account reads every file here (#3475).
+    . "    protected static function _unreadableByAccount(\$p, array \$r, \$s) { return []; }\n"
     // The due mark of a recopied image (#2429) is tested in
     // tests/replicator-item-hash-keys.test.php.
     . "    protected static function _markImageDue(\$t, \$o, \$n) { }\n"

@@ -620,7 +620,7 @@ foreach ([
         return '/usr/bin/setpriv --reuid=4242 --regid=4343 --init-groups -- lftp'
             . "\n" . 'open -u "u,p" -p 21 "10.0.0.' . $n . '"' . "\n"
             . 'set xfer:log 1; set xfer:log-file "' . $log . '";'
-            . 'set ftp:list-options -a;set net:max-retries 10;'
+            . 'set ftp:list-options -a;set ftp:use-utf8 no;set net:max-retries 10;'
             . 'set net:timeout 30; mirror -c --parallel=20 -R '
             . '--ignore-time -vvv --exclude ".srvprivate" '
             . '--no-symlinks --exclude-glob "*.key" '

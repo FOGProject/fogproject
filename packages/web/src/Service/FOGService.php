@@ -1358,6 +1358,23 @@ abstract class FOGService extends FOGBase
             return true;
         };
         $myAddItem = false;
+        // What the storage account cannot read below the item, asked once for
+        // all targets: null before the first, false when it is not known.
+        $accountUnreadable = null;
+        // The files FTP cannot carry, logged once for all targets.
+        $unsentLogged = [];
+        // The regex that matches one name, and the same name with the slash
+        // that lftp puts after a folder. lftp and the guard below both use
+        // it. lftp runs in the C locale, so each byte stands for itself. A
+        // newline ends an lftp command even in quotes, so a newline and a
+        // carriage return are written as "no other byte" (#3475).
+        $excludeRegex = function ($name) {
+            return '' === $name ? '^' : '^' . str_replace(
+                ["\n", "\r"],
+                ["[^\x01-\x09\x0B-\xFF]", "[^\x01-\x0C\x0E-\xFF]"],
+                preg_replace('/[.\[\](){}*+?|^$\\\\]/', '\\\\$0', $name)
+            ) . '/?$';
+        };
         foreach ($StorageNodes as $i => &$StorageNode) {
             if ($StorageNode->id == $myStorageNodeID) {
                 continue;
@@ -1833,6 +1850,8 @@ abstract class FOGService extends FOGBase
             $incomplete = false;
             // The files the source has and cannot read, relative to the item.
             $unreadable = [];
+            // The files the transfer leaves out, relative to the item.
+            $unsent = [];
             // True when the item is one file (a snapin): its hash key has no
             // file part below the item.
             $singleFile = false;
@@ -1990,13 +2009,45 @@ abstract class FOGService extends FOGBase
                     $myAddItem = $isSyncItem ? $realAdd : $myAdd;
                 }
             }
+            // Only the folder in front goes: a folder below the item can have
+            // the same text in its path (#3475).
+            $below = function ($file, $folder) {
+                return 0 === strpos($file, "$folder/")
+                    ? substr($file, strlen($folder) + 1)
+                    : $file;
+            };
             foreach ($localfilescheck as $lin => &$lfn) {
-                $localfilescheck[$lin] = str_replace("$path/", "", $lfn);
+                $localfilescheck[$lin] = $below($lfn, $path);
                 unset($lfn, $lin);
+            }
+            // FTP has one line for each name, and a telnet line at that: a
+            // newline or a carriage return in a name splits the line, and the
+            // byte 0xFF is doubled. So the target never lists such a name as
+            // it is, and the file was missing, and sent, on every pass.
+            foreach ($localfilescheck as $lin => $entry) {
+                if (false === strpbrk($entry, "\r\n\xFF")) {
+                    continue;
+                }
+                unset($localfilescheck[$lin]);
+                $unsent[] = $entry;
+                // What the target lists for a copy that is there: the name,
+                // or its first line. It stays.
+                $notFiles[] = $entry;
+                $notFiles[] = rtrim(explode("\n", $entry)[0], "\r");
+                if (!isset($unsentLogged["n$entry"])) {
+                    $unsentLogged["n$entry"] = true;
+                    self::outall(
+                        ' | ' . sprintf(
+                            _('%1$s: FTP cannot carry the name %2$s, so the file is not copied'),
+                            $shownName,
+                            addcslashes($entry, "\0..\37\177\377")
+                        )
+                    );
+                }
             }
             @natcasesort($localfilescheck);
             foreach ($remotefilescheck as $rin => &$rfn) {
-                $remotefilescheck[$rin] = str_replace("$remItem/", "", $rfn);
+                $remotefilescheck[$rin] = $below($rfn, $remItem);
                 unset($rfn, $rin);
             }
             @natcasesort($remotefilescheck);
@@ -2009,18 +2060,87 @@ abstract class FOGService extends FOGBase
                 }
                 return false;
             };
-            // Whether the source cannot read a file: its hash is empty. Such
-            // a file is skipped, and its copy on the target stays (#3475).
-            $skipUnreadable = function ($filename, $localhash) use (&$unreadable, $shownName, $nodename) {
-                if ('' !== $localhash) {
+            // lftp reads the files as the storage account, and this daemon is
+            // root. Ask that account, once for the item. A folder in the
+            // answer stands for all that is below it.
+            if (null === $accountUnreadable && [] !== $localfilescheck) {
+                $accountUnreadable = static::_unreadableByAccount(
+                    $singleFile ? (string)realpath($srcAdd) : ($path ?? ''),
+                    $runAs,
+                    $setpriv
+                );
+            }
+            if (false === $accountUnreadable) {
+                $reason = _('it is not known which files the storage account can read on this node');
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: nothing is deleted or copied on %2$s in this pass: %3$s'),
+                        $shownName,
+                        $nodename,
+                        $reason
+                    )
+                );
+                $recordState($StorageNode->id, 'failed', $reason);
+                continue;
+            }
+            $accountCannotRead = function ($filename) use ($accountUnreadable) {
+                foreach ($accountUnreadable ?? [] as $entry) {
+                    if ('' === $entry || 0 === strpos("$filename/", "$entry/")) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            // Whether the source cannot read a file: its hash is empty, or
+            // the storage account cannot read it. Such a file is skipped, and
+            // its copy on the target stays (#3475).
+            $skipUnreadable = function ($filename, $localhash) use (&$unreadable, $accountCannotRead, $shownName, $nodename) {
+                $byAccount = '' !== $localhash;
+                if ($byAccount && !$accountCannotRead($filename)) {
                     return false;
                 }
                 $unreadable[] = $filename;
                 self::outall(
                     ' | ' . sprintf(
-                        _('%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is'),
+                        $byAccount
+                            ? _('%1$s: the storage account cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is')
+                            : _('%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is'),
                         $shownName,
                         addcslashes($filename, "\0..\37\177"),
+                        $nodename
+                    )
+                );
+                return true;
+            };
+            // Whether an --exclude of the transfer matches a file, or a folder
+            // it is in. lftp would not send such a file, so its copy on the
+            // target is never deleted, whatever the compare says.
+            $lftpSkips = function ($filename) use (&$unreadable, &$unsent, $accountUnreadable, $excludeRegex) {
+                $regexes = array_merge(
+                    ['.srvprivate'],
+                    array_map($excludeRegex, array_merge($unreadable, $unsent, $accountUnreadable ?? []))
+                );
+                $paths = [$filename];
+                for ($at = 0; false !== ($at = strpos($filename, '/', $at)); $at++) {
+                    $paths[] = substr($filename, 0, $at + 1);
+                }
+                foreach ($regexes as $regex) {
+                    if ([] !== preg_grep('~' . str_replace('~', '\\~', $regex) . '~sD', $paths)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            $keepUnsent = function ($filename) use (&$unsent, $lftpSkips, $shownName, $nodename) {
+                if (!$lftpSkips($filename)) {
+                    return false;
+                }
+                $unsent[] = $filename;
+                self::outall(
+                    ' | ' . sprintf(
+                        _('%1$s: the transfer leaves out %2$s; a copy on %3$s stays as it is'),
+                        $shownName,
+                        $filename,
                         $nodename
                     )
                 );
@@ -2064,7 +2184,9 @@ abstract class FOGService extends FOGBase
                     : FileHashCache::remoteKey($removeDir, $myFile, $filename);
                 if (!is_int($rindex)) {
                     $allsynced = false;
-                    if ($skipUnreadable($filename, self::getHash($localfilename))) {
+                    if ($skipUnreadable($filename, self::getHash($localfilename))
+                        || $keepUnsent($filename)
+                    ) {
                         continue;
                     }
                     $transfer = true;
@@ -2092,13 +2214,14 @@ abstract class FOGService extends FOGBase
                     continue;
                 } elseif (!is_int($lindex)) {
                     if (!$deleteTargetOnlyFiles || '' !== $keepReason
-                        || $isNotFile($filename)
+                        || $isNotFile($filename) || $lftpSkips($filename)
                     ) {
                         // A file that exists only on the target stays in
                         // place (#2322). A same-named file is still replaced
                         // by the source copy. There is nothing local to
                         // compare, so skip the rest. A file in the place of
-                        // a symlink stays too: lftp could not send it again.
+                        // a symlink, or one the transfer leaves out, stays
+                        // too: lftp could not send it again.
                         self::outall(
                             sprintf(
                                 '  # %s: %s',
@@ -2188,6 +2311,7 @@ abstract class FOGService extends FOGBase
                 }
                 // The hash of this file, once the compare has read it.
                 $localhash = null;
+                $fresh = false;
                 if (false === $remotesize) {
                     // The listing failed, so there is no size to compare.
                     $unconfirmed = true;
@@ -2206,7 +2330,6 @@ abstract class FOGService extends FOGBase
                     // whole-file hash. The key is normalized by lookup(), the
                     // same way the node's own service keys the row.
                     $localfull = null;
-                    $fresh = false;
                     $remoterow = FileHashCache::lookup(
                         $StorageNode->id,
                         $remoteKey
@@ -2283,7 +2406,15 @@ abstract class FOGService extends FOGBase
                     }
                     if (is_null($remotehash)) {
                         if ($partialIsFull) {
-                            $remotehash = hash_file('sha256', $ftpstart.$remotefilename);
+                            // PHP cuts the name at a # or a ?, and does not
+                            // decode a name that is encoded, so such a name
+                            // reads another file or none. A hash that cannot
+                            // be read is not a mismatch (#3475). The @: the
+                            // warning would print the URL with the login.
+                            $remotehash = false === strpbrk($remotefilename, '#?')
+                                ? @hash_file('sha256', $ftpstart.$remotefilename)
+                                : false;
+                            $unconfirmed = false === $remotehash;
                         } else {
                             // No hash came back for a file larger than the
                             // partial compare covers. It used to count as
@@ -2363,6 +2494,9 @@ abstract class FOGService extends FOGBase
                 }
                 self::outall($errorMsg);
                 $allsynced = false;
+                if ($keepUnsent($filename)) {
+                    continue;
+                }
                 $transfer = true;
                 self::outall(
                     ' | ' . _('Deleting remote file') . ': '
@@ -2398,7 +2532,7 @@ abstract class FOGService extends FOGBase
                 unset($filename);
             }
             $unconfirmedText = $keepReason;
-            if ($incomplete || (!$isSyncItem && [] !== $notFiles)) {
+            if ($incomplete || [] !== $unsent || (!$isSyncItem && [] !== $notFiles)) {
                 // What could not be read is not compared, and what is behind
                 // a symlink of an image is not on the target. A sync item
                 // never copies a symlink, so one does not hold it back.
@@ -2429,6 +2563,17 @@ abstract class FOGService extends FOGBase
                         count($unreadable)
                     ),
                     count($unreadable),
+                    $nodename
+                );
+            }
+            if ([] !== $unsent) {
+                $unconfirmedText = sprintf(
+                    ngettext(
+                        '%1$d file cannot be copied to %2$s',
+                        '%1$d files cannot be copied to %2$s',
+                        count($unsent)
+                    ),
+                    count($unsent),
                     $nodename
                 );
             }
@@ -2534,7 +2679,10 @@ abstract class FOGService extends FOGBase
             try {
                 $script = 'set xfer:log 1; set xfer:log-file '
                     . self::_lftpQuote($logname) . ';';
-                $script .= "set ftp:list-options -a;set net:max-retries ";
+                // use-utf8 is off: in the C locale lftp has no text for a byte
+                // that is not ASCII, and wrote such a name to a UTF-8 server
+                // with a ? for each byte. Off, the bytes go as they are.
+                $script .= "set ftp:list-options -a;set ftp:use-utf8 no;set net:max-retries ";
                 $script .= "10;set net:timeout 30;$limit mirror -c --parallel=20 ";
                 $script .= "$opts ";
                 if (!empty($includeFile)) {
@@ -2545,18 +2693,14 @@ abstract class FOGService extends FOGBase
                 $script .= "--ignore-time -vvv --exclude \".srvprivate\" ";
                 // lftp removes a target file that is larger than the source
                 // file before it opens the source (#3475). So it gets the
-                // whole name of each file the source cannot read, as an
-                // escaped regex. A control character is refused by
-                // _lftpQuote() and a byte that is not ASCII is no text in
-                // the C locale lftp runs in, so each one matches any byte.
-                foreach ($unreadable as $entry) {
-                    $script .= '--exclude ' . self::_lftpQuote(
-                        '^' . preg_replace(
-                            ['/[.\[\](){}*+?|^$\\\\]/', '/[\x00-\x1F\x7F-\xFF]/'],
-                            ['\\\\$0', '.'],
-                            $entry
-                        ) . '$'
-                    ) . ' ';
+                // regex of each file the source cannot read, or FTP cannot
+                // carry. The answer of the storage account has names the
+                // compare does not list, such as a hidden file. The quoting
+                // is that of _lftpQuote(), which refuses each control
+                // character: $excludeRegex leaves no newline here, and any
+                // other one is plain text in lftp's quotes.
+                foreach (array_unique(array_merge($unreadable, $unsent, $accountUnreadable ?? []), SORT_STRING) as $entry) {
+                    $script .= '--exclude "' . addcslashes($excludeRegex($entry), '"\\') . '" ';
                 }
                 // A sync item or a snapin never copies a symlink. The master's
                 // ssl/CA holds links into /opt/fog/pki. A sync item also
@@ -2923,6 +3067,72 @@ abstract class FOGService extends FOGBase
             'PATH' => '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
             'LANG' => 'C'
         ];
+    }
+    /**
+     * What the storage account cannot read at or below a path (#3475).
+     *
+     * lftp reads the item as that account (#2366), and root reads every
+     * file, so root cannot answer this. One PHP process walks the path as
+     * the account: `find ! -readable` is GNU only, and Alpine has busybox.
+     *
+     * A folder that the account cannot list or enter is one entry, and is not
+     * entered. A symlink is not followed and not named, as in
+     * syncLocalFiles().
+     *
+     * @param string $path    The file or folder.
+     * @param array  $runAs   _runAsAccount()
+     * @param string $setpriv _setprivPath()
+     *
+     * @return array|false Names relative to $path, '' for $path itself. False
+     *                     when the check failed, so nothing is known.
+     */
+    protected static function _unreadableByAccount($path, array $runAs, $setpriv)
+    {
+        // The last line is '/', which is no name: without it the walk did not
+        // end. The daemon can reap the child first, so the exit status that
+        // proc_close() gives is not the proof.
+        $walk = '$w = function ($p, $r) use (&$w) {'
+            . ' if (is_link($p)) { return; }'
+            . ' $d = is_dir($p);'
+            . ' $n = is_readable($p) && (!$d || is_executable($p)) ? ($d ? @scandir($p) : []) : false;'
+            . ' if (false === $n) { echo $r, "\0"; return; }'
+            . ' foreach ($n as $e) { if ("." !== $e && ".." !== $e) { $w("$p/$e", "" === $r ? $e : "$r/$e"); } } };'
+            . ' if (!file_exists($argv[1])) { exit(1); }'
+            . ' $w($argv[1], ""); echo "/\0";';
+        $proc = @proc_open(
+            [
+                $setpriv,
+                '--reuid=' . $runAs['uid'],
+                '--regid=' . $runAs['gid'],
+                '--init-groups',
+                '--',
+                PHP_BINARY,
+                '-n',
+                '-r',
+                $walk,
+                '--',
+                (string)$path
+            ],
+            [
+                0 => ['file', '/dev/null', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['file', '/dev/null', 'w']
+            ],
+            $pipes,
+            '/',
+            static::_runAsEnv($runAs)
+        );
+        if (!is_resource($proc)) {
+            return false;
+        }
+        $names = explode("\0", (string)stream_get_contents($pipes[1]));
+        fclose($pipes[1]);
+        proc_close($proc);
+        // The text ends in a NUL, so the last part is empty.
+        if ('' !== array_pop($names) || '/' !== array_pop($names)) {
+            return false;
+        }
+        return $names;
     }
     /**
      * Names one item's transfer log: <log>.<item>.transfer.<node>.log.

@@ -576,7 +576,7 @@ class FOGFTP
      * @param string $remote_file the remote file to get size
      * @param mixed  $rawsize     to use rawlist method
      *
-     * @return ftp_size
+     * @return float|int|false See rawsize().
      */
     public function size(
         $remote_file,
@@ -590,9 +590,15 @@ class FOGFTP
     /**
      * Size of file raw (string)
      *
+     * The size in the one line of its folder's listing that has exactly this
+     * name. The name is never sent or used as a pattern (#3475).
+     *
      * @param string $remote_file the file to get rawsize
      *
-     * @return float|false False when a listing failed, so the size is unknown.
+     * @return float|int|false 0 when it is not there. False when the size is
+     *                         unknown, as for a listing that failed, or two
+     *                         lines with this name: a file whose name has a
+     *                         newline lists its first line as a name.
      */
     public function rawsize($remote_file)
     {
@@ -600,23 +606,16 @@ class FOGFTP
         if (!is_array($listing)) {
             return false;
         }
-        if (!self::_inListing($remote_file, $listing)) {
-            return 0;
-        }
+        $filename = substr((string)strrchr("/$remote_file", '/'), 1);
         $size = 0;
-        $filelist = @ftp_rawlist($this->_link, $remote_file);
-        if (!$filelist) {
-            $filelist = @ftp_rawlist($this->_link, dirname($remote_file));
-            if (!is_array($filelist)) {
-                return false;
+        $found = 0;
+        foreach ($listing as $line) {
+            if ($filename === self::_listName($line)) {
+                $found++;
+                $size = self::_listParts($line)['size'] ?? false;
             }
-            $filename = basename($remote_file);
-            $filelist = preg_grep("#$filename#", $filelist);
         }
-        foreach ((array)$filelist as &$file) {
-            $size += (float)(self::_listParts($file)['size'] ?? 0);
-        }
-        return $size;
+        return $found > 1 || false === $size ? false : (float)$size;
     }
     /**
      * Connect to the ftp server
@@ -686,7 +685,8 @@ class FOGFTP
     /**
      * The file name from one LIST line.
      *
-     * The line is split into at most 9 fields, so the name keeps its spaces.
+     * _listParts() reads the line, so the name keeps its spaces, a leading
+     * one too. A line it does not know is split into at most 9 fields.
      * Unlimited, "7450 AIO.CAB" became "7450", and a file with a space in
      * its name never existed on the node (forum 18313). A symlink line ends
      * in " -> target", which is not part of the name.
@@ -698,10 +698,9 @@ class FOGFTP
     private static function _listName($line)
     {
         $parts = self::_listParts($line);
-        // The leading space of a name goes, as in the split.
         $name = null === $parts
             ? (string)(preg_split('/\s+/', (string)$line, 9)[8] ?? '')
-            : ltrim($parts['name']);
+            : $parts['name'];
         if ('l' === substr((string)$line, 0, 1)) {
             $name = explode(' -> ', $name, 2)[0];
         }

@@ -262,6 +262,8 @@ class Svc
         return ['uid' => 4242, 'gid' => 4343, 'name' => 'fakeacct', 'dir' => '/home/fakeacct'];
     }
     protected static function _setprivPath() { return '/usr/bin/setpriv'; }
+    // The storage account reads every file here (#3475).
+    protected static function _unreadableByAccount($p, array $r, $s) { return []; }
     // The account above is valid, so there is no refusal. The refusal lines
     // are tested in tests/replicate-items-run-as-account.test.php.
     public static function runAsRefusal($r, $s, $t, $n) { return ''; }

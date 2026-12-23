@@ -60,8 +60,7 @@ openssl_pkey_export(
     $pem
 );
 file_put_contents($tmp . '/identity.key', $pem);
-$posts = 0;
-$pass = 'new';
+$main = new ArrayObject(['posts' => 0, 'pass' => 'new']);
 $client = new \FOG\Service\NodeReportClient(
     [],
     [
@@ -76,12 +75,12 @@ $client = new \FOG\Service\NodeReportClient(
         },
         'log' => function () {
         },
-        'post' => function () use (&$posts, &$pass) {
-            $posts++;
-            if (null === $pass) {
+        'post' => function () use ($main) {
+            $main['posts']++;
+            if ('' === $main['pass']) {
                 return [503, ''];
             }
-            $creds = ['nodes' => [], 'targets' => ['5' => ['user' => 'u', 'pass' => $pass], '6' => ['user' => 'u', 'pass' => $pass]]];
+            $creds = ['nodes' => [], 'targets' => ['5' => ['user' => 'u', 'pass' => $main['pass']], '6' => ['user' => 'u', 'pass' => $main['pass']]]];
             return [200, json_encode(['results' => [['ok' => true, 'creds' => $creds]]])];
         }
     ]
@@ -91,28 +90,28 @@ NodeCredsCache::write(['nodes' => [], 'targets' => ['5' => ['user' => 'u', 'pass
 ob_start();
 NodeCredsCache::refreshIfStale($now);
 if (['user' => 'u', 'pass' => 'new'] !== NodeCredsCache::renew(5, $now, $client)
-    || 1 !== $posts || 'new' !== (NodeCredsCache::target(5)['pass'] ?? '')
+    || 1 !== $main['posts'] || 'new' !== (NodeCredsCache::target(5)['pass'] ?? '')
 ) {
     $fails[] = 'renew() does not replace a cached login that is still young';
 }
-if (null !== NodeCredsCache::renew(5, $now, $client) || 1 !== $posts) {
-    $fails[] = "the same target was read again in one pass ($posts requests)";
+if (null !== NodeCredsCache::renew(5, $now, $client) || 1 !== $main['posts']) {
+    $fails[] = "the same target was read again in one pass ({$main['posts']} requests)";
 }
-if (null === NodeCredsCache::renew(6, $now, $client) || 2 !== $posts) {
-    $fails[] = "another target does not get its own read ($posts requests)";
-}
-NodeCredsCache::refreshIfStale($now);
-if (null === NodeCredsCache::renew(5, $now, $client) || 3 !== $posts) {
-    $fails[] = "the next pass does not read again ($posts requests)";
+if (null === NodeCredsCache::renew(6, $now, $client) || 2 !== $main['posts']) {
+    $fails[] = "another target does not get its own read ({$main['posts']} requests)";
 }
 NodeCredsCache::refreshIfStale($now);
-$pass = null;
+if (null === NodeCredsCache::renew(5, $now, $client) || 3 !== $main['posts']) {
+    $fails[] = "the next pass does not read again ({$main['posts']} requests)";
+}
+NodeCredsCache::refreshIfStale($now);
+$main['pass'] = '';
 if (null !== NodeCredsCache::renew(5, $now, $client)) {
     $fails[] = 'a read that failed gives a login';
 }
 NodeWrites::useForTest(null, false);
 NodeCredsCache::refreshIfStale($now);
-if (null !== NodeCredsCache::renew(5, $now, $client) || 4 !== $posts) {
+if (null !== NodeCredsCache::renew(5, $now, $client) || 4 !== $main['posts']) {
     $fails[] = 'the main server asked itself for credentials';
 }
 $out = (string)ob_get_clean() . (string)file_get_contents($logFile);
