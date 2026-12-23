@@ -165,7 +165,7 @@ function rtWriters(string $keyFile): void
     MulticastSessionWrites::state(new MulticastSession(1), ['senderpid' => 4]);
     MulticastSessionWrites::stats(1, 40);
     MulticastSessionWrites::transferStart(1, '2030-01-01 00:00:00');
-    MulticastSessionWrites::cancelEmpty(1, 4);
+    MulticastSessionWrites::cancelEmpty(1, 4, 1);
     MulticastSessionWrites::cancel(new MulticastSession(1));
     MulticastSessionWrites::complete(new MulticastSession(1), false);
 }
@@ -174,7 +174,7 @@ $tables = ['imageVerifications', 'fileHashes', 'syncStates', 'softwareCacheNodes
 $expected = [
     'verify', 'verify', 'verify', 'verify', 'verify', 'verify',
     'hashStore', 'hashForget', 'syncState', 'cacheNode', 'cacheNode', 'syncCycle',
-    'mcClaim', 'mcRelease', 'mcState', 'mcStats', 'mcState', 'mcState', 'mcCancel', 'mcComplete',
+    'mcClaim', 'mcRelease', 'mcState', 'mcStats', 'mcState', 'mcClaim', 'mcState', 'mcRelease', 'mcCancel', 'mcComplete',
 ];
 $kinds = ['record', 'due', 'repairing', 'demote', 'scheduled', 'clearRequested'];
 

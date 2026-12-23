@@ -439,11 +439,30 @@ check(
 // release before the cancel got the cancel refused, and the session stayed
 // open. This runs the shipped code of the manager on tasks that record.
 
-$arms = substr($mgr, (int)strpos($mgr, "_('is no longer running')"));
+$code = '';
+foreach (token_get_all($mgr) as $token) {
+    if (is_array($token) && in_array($token[0], [T_COMMENT, T_DOC_COMMENT], true)) {
+        continue;
+    }
+    $code .= is_array($token) ? $token[1] : $token;
+}
 check(
-    'both arms that end a session keep the reference at the kill',
-    2 === substr_count($arms, '->killTask(false)')
-    && false === strpos($arms, '->killTask()')
+    'a failed start and both arms that end a session keep the reference at the kill',
+    1 === substr_count($code, '$curTask->killTask(false)')
+    && 2 === substr_count($code, '$runningTask->killTask(false)')
+);
+check(
+    'only a session that ended elsewhere is released at the kill',
+    1 === substr_count($code, '->killTask()')
+    && 1 === substr_count($code, '$Known->killTask()')
+);
+check(
+    'the manager releases in one place, after the end loops',
+    1 === substr_count($code, 'clearSenderRef(')
+);
+check(
+    'a failed start keeps the claim',
+    1 === preg_match("/'sendernode' => \\\$this->_intNodeID,/", $task)
 );
 check(
     'killTask(false) does not release',
@@ -461,6 +480,9 @@ class MulticastSessionWrites
     public static function cancel($session)
     {
         $GLOBALS['order'][] = "cancel $session";
+        if (9 === $session) {
+            throw new \Exception('cancel failed');
+        }
         return true;
     }
     public static function complete($session, $await)
@@ -510,7 +532,7 @@ class EndLoops extends KillProbe
     }
 }
 
-$from = strpos($mgr, 'foreach ($cancelTasks as $Task)');
+$from = strrpos(substr($mgr, 0, (int)strpos($mgr, 'foreach ($cancelTasks as $Task)')), 'try {');
 $to = strpos($mgr, '} catch (\Exception $e)', (int)$from);
 check('the end loops were found', false !== $from && false !== $to);
 $both = new EndedTask(1);
@@ -528,6 +550,22 @@ check(
 check(
     'and each one is released',
     in_array('release 1', $order, true) && in_array('release 2', $order, true)
+);
+
+$GLOBALS['order'] = [];
+try {
+    EndLoops::endAll(
+        'namespace FOG; ' . substr($mgr, (int)$from, (int)$to - (int)$from),
+        [$both, new EndedTask(9)],
+        [],
+        []
+    );
+} catch (\Exception $e) {
+    $GLOBALS['order'][] = $e->getMessage();
+}
+check(
+    'a cancel that throws does not keep the sessions that ended before it',
+    ['cancel 1', 'cancel 9', 'release 1', 'release 9', 'cancel failed'] === $GLOBALS['order']
 );
 
 // --- report ----------------------------------------------------------------

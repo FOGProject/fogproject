@@ -441,6 +441,18 @@ $t->check('mcState whose write fails answers not ok', false === $r['ok']);
 $r = wrOne('B', ['op' => 'mcRelease', 'session' => 4]);
 $t->check('mcRelease whose write fails answers not ok', false === $r['ok']);
 $pdo->exec('DROP TRIGGER `nodereport_refuse`');
+
+$pdo->exec('UPDATE `multicastSessions` SET `msSenderNode` = NULL WHERE `msID` = 4');
+// An empty session with no sender: claim, cancel and release in one request.
+$pdo->exec('DELETE FROM `multicastSessionsAssoc` WHERE `msID` = 4');
+$canceled = (int)\FOG\Base\FOGBase::getCancelledState();
+foreach ([['op' => 'mcClaim', 'session' => 4, 'node' => 2],
+    ['op' => 'mcState', 'session' => 4, 'fields' => ['stateID' => $canceled, 'name' => '']],
+    ['op' => 'mcRelease', 'session' => 4]] as $op) {
+    $t->check("an empty session is canceled by a node that claims it first: {$op['op']} (#3462)", true === wrOne('B', $op)['ok']);
+}
+$t->check('and it ends canceled and free', $canceled === (int)wrVal($pdo, 'SELECT `msState` FROM `multicastSessions` WHERE `msID` = 4') && null === $sender(4));
+
 // The first clear sets the flag to 0, so the second one changes no row.
 $clear = ['op' => 'verify', 'kind' => 'clearRequested', 'image' => 10, 'node' => 1, 'passStart' => '2099-01-01 00:00:00'];
 wrOne('A', $clear);

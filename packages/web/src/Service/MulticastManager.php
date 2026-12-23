@@ -1093,7 +1093,7 @@ class MulticastManager extends FOGService
                                         _('failed to start')
                                     )
                                 );
-                                if (!$curTask->killTask()) {
+                                if (!$curTask->killTask(false)) {
                                     self::outall(
                                         sprintf(
                                             $startStr,
@@ -1440,41 +1440,44 @@ class MulticastManager extends FOGService
                 // complete(), keeps the reference alive whenever the sender
                 // has NOT been killed, which is exactly what lets the
                 // reconciler find a real orphan.
-                foreach ($cancelTasks as $Task) {
-                    $Session = $Task->getSess();
-                    self::outall(
-                        sprintf(
-                            $startStr,
-                            $Task->getID(),
-                            $Task->getName(),
-                            (
-                                MulticastSessionWrites::cancel($Session) ?
-                                _('is now canceled') :
-                                _('could not be canceled')
+                try {
+                    foreach ($cancelTasks as $Task) {
+                        $Session = $Task->getSess();
+                        self::outall(
+                            sprintf(
+                                $startStr,
+                                $Task->getID(),
+                                $Task->getName(),
+                                (
+                                    MulticastSessionWrites::cancel($Session) ?
+                                    _('is now canceled') :
+                                    _('could not be canceled')
+                                )
                             )
-                        )
-                    );
-                }
-                foreach ($completeTasks as $Task) {
-                    $Session = $Task->getSess();
-                    self::outall(
-                        sprintf(
-                            $startStr,
-                            $Task->getID(),
-                            $Task->getName(),
-                            (
-                                MulticastSessionWrites::complete(
-                                    $Session,
-                                    isset($awaitCheckout[$Task->getID()])
-                                ) ?
-                                _('is now completed') :
-                                _('could not be completed')
+                        );
+                    }
+                    foreach ($completeTasks as $Task) {
+                        $Session = $Task->getSess();
+                        self::outall(
+                            sprintf(
+                                $startStr,
+                                $Task->getID(),
+                                $Task->getName(),
+                                (
+                                    MulticastSessionWrites::complete(
+                                        $Session,
+                                        isset($awaitCheckout[$Task->getID()])
+                                    ) ?
+                                    _('is now completed') :
+                                    _('could not be completed')
+                                )
                             )
-                        )
-                    );
-                }
-                foreach (array_merge($cancelTasks, $completeTasks) as $Task) {
-                    $Task->clearSenderRef();
+                        );
+                    }
+                } finally {
+                    foreach (array_merge($cancelTasks, $completeTasks) as $Task) {
+                        $Task->clearSenderRef();
+                    }
                 }
             } catch (\Exception $e) {
                 self::outall($e->getMessage());
