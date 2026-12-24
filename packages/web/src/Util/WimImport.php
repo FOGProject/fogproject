@@ -181,9 +181,11 @@ class WimImport extends FOGBase
         $Image = self::_image($imageID);
         $Node = self::_node($imageID);
         $folder = self::_folder($Image, $Node);
-        $free = ImageFolderLock::take((string)$Node->get('ip'), $folder, self::LOCK_WAIT);
+        // The locks of a capture and a pull: a pull of this image into another
+        // storage group holds the image, not this folder (#3577).
+        $free = StorageNode::lockImageFiles($imageID, (string)$Node->get('ip'), $folder, self::LOCK_WAIT);
         if (null === $free) {
-            throw self::_busy($folder);
+            throw self::_busy($Image);
         }
         try {
             // A capture that had the lock can have changed the image, its
@@ -192,7 +194,7 @@ class WimImport extends FOGBase
             $Image = self::_image($imageID);
             $Node = self::_node($imageID);
             if ($nodeID !== (int)$Node->get('id') || $folder !== self::_folder($Image, $Node)) {
-                throw self::_busy($folder);
+                throw self::_changed($Image);
             }
             self::_checkFree($Image, $Node, $folder);
             return self::_import($Image, $Node, $folder, $index, $fileId);
@@ -476,7 +478,7 @@ class WimImport extends FOGBase
         }
     }
     /**
-     * The part of an import that runs under the folder lock.
+     * The part of an import that runs under the locks.
      *
      * @param Image       $Image  The image.
      * @param StorageNode $Node   The node.
@@ -508,7 +510,7 @@ class WimImport extends FOGBase
             if ($bytes < (int)$found['file']['size']) {
                 throw self::_unreadable($Node, "no size of $folder");
             }
-            return self::_store($Image, $Node, $folder, $edition, $bytes, $found['file']);
+            return self::_store($Image, $Node, $edition, $bytes, $found['file']);
         } catch (\Throwable $e) {
             self::_putBack($Node, $modes);
             throw $e;
@@ -521,7 +523,6 @@ class WimImport extends FOGBase
      *
      * @param Image       $Image   The image.
      * @param StorageNode $Node    The node that holds the file.
-     * @param string      $folder  The folder of the file.
      * @param array       $edition The row of WimFile::parse().
      * @param int         $bytes   The size of the folder.
      * @param array       $file    The stat of the file that was read.
@@ -533,7 +534,6 @@ class WimImport extends FOGBase
     private static function _store(
         Image $Image,
         StorageNode $Node,
-        string $folder,
         array $edition,
         int $bytes,
         array $file
@@ -542,7 +542,7 @@ class WimImport extends FOGBase
         $generation = (int)$Image->get('generation') + 1;
         $archID = '' === $edition['arch'] ? 0 : (int)Architecture::idFromName($edition['arch']);
         self::$DB->transaction(
-            static function () use ($Image, $Node, $folder, $edition, $bytes, $file, $imageID, $generation, $archID) {
+            static function () use ($Image, $Node, $edition, $bytes, $file, $imageID, $generation, $archID) {
                 // An edit of the image takes no folder lock. With another
                 // path or generation, this index is not of its file.
                 $row = self::$DB->link()->prepare(
@@ -555,7 +555,7 @@ class WimImport extends FOGBase
                     || (string)$Image->get('path') !== (string)$stored[0]
                     || $generation !== (int)$stored[1] + 1
                 ) {
-                    throw self::_busy($folder);
+                    throw self::_changed($Image);
                 }
                 // Again: a task can have come while the file was read (#3619).
                 self::_checkTasks($Image, true);
@@ -948,16 +948,37 @@ class WimImport extends FOGBase
         );
     }
     /**
-     * The refusal of a folder that another writer has.
+     * The refusal of an image that another writer has. The writer can be in
+     * another folder: a remote pull into another storage group.
      *
-     * @param string $folder The folder.
+     * @param Image $Image The image.
      *
      * @return \Exception
      */
-    private static function _busy(string $folder): \Exception
+    private static function _busy(Image $Image): \Exception
     {
         return self::_refuse(
-            sprintf(_('Another capture or import is changing the folder %s. Try again.'), $folder)
+            sprintf(
+                _('A capture, a WIM import or a remote pull is changing the files of the image %s. Try again.'),
+                (string)$Image->get('name')
+            )
+        );
+    }
+    /**
+     * The refusal of an image whose path, node or generation changed after
+     * the import read it. No writer has to be active: an edit does it too.
+     *
+     * @param Image $Image The image.
+     *
+     * @return \Exception
+     */
+    private static function _changed(Image $Image): \Exception
+    {
+        return self::_refuse(
+            sprintf(
+                _('The image %s changed during the import. Nothing was imported. Try again.'),
+                (string)$Image->get('name')
+            )
         );
     }
     /**

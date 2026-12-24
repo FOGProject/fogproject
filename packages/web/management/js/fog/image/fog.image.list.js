@@ -138,7 +138,6 @@
         });
     }
     $('.slider').slider();
-    $('#create-form').initImageFormUI();
     var image = $('#image'),
         path = $('#path');
     if (!path.val()) {
