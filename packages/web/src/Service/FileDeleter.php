@@ -650,6 +650,15 @@ class FileDeleter extends FOGService
         if ($unsafe) {
             return self::_outcome(self::FAILED, _('Skipping unsafe queued delete path'), false);
         }
+        // A node that holds only images can have no snapin folder. The image
+        // folder is a required field.
+        if ($isSnapin && '' === trim($folder)) {
+            return self::_outcome(
+                self::GONE,
+                sprintf(_('Nothing to delete on %s: the storage node has no snapin folder.'), $StorageNode->name),
+                false
+            );
+        }
         // The fault is in the node, not in the row: tried again when an admin
         // corrects the node. '/' is right for a chrooted SFTP user.
         if ('' === trim($folder) || in_array('..', StorageNode::pathParts($folder), true)) {

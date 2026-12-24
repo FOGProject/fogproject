@@ -316,6 +316,11 @@ foreach (['Image' => 'ftppath', 'Snapin' => 'snapinpath'] as $type => $field) {
         $ssh->tree = ['/etc' => [], rtrim($folder, '/') . '/etc' => []];
         $node->$field = $folder;
         $out = $run('etc', 0, $type);
+        if ('Snapin' === $type && '' === trim($folder)) {
+            $check("a node with the snapin folder '$folder' has no snapins", $out, FileDeleter::GONE, [], 'no snapin folder');
+            $t->check("Snapin, '$folder': no retry, no connection", !$out['retry'] && 0 === $ssh->connects);
+            continue;
+        }
         $check("$type: a node with the folder '$folder' is refused", $out, FileDeleter::FAILED, [], "etc on n1: the folder \"$folder\" of the storage node");
         $t->check("$type, '$folder': retry, no connection", $out['retry'] && 0 === $ssh->connects);
         $out = $run('.', 0, $type);
@@ -410,12 +415,16 @@ foreach (['', '/..', '/images/..'] as $folder) {
     }
     $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmFTPPath` = ?, `ngmSnapinPath` = ?')->execute([$folder, $folder]);
     $pass->invoke($service);
-    $t->check("the queue, the node has the folder '$folder': both rows stay", [] === $ssh->deleted && 2 === $queued());
+    // With no snapin folder the snapin row is done.
+    $t->check(
+        "the queue, the node has the folder '$folder': the rows stay",
+        [] === $ssh->deleted && ('' === $folder ? 1 : 2) === $queued()
+    );
     $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/images', `ngmSnapinPath` = '/snap'");
     $pass->invoke($service);
     $t->check(
-        "the queue, '$folder' is corrected: both rows are done",
-        ['/images/f', '/snap/f'] === $ssh->deleted && 0 === $queued()
+        "the queue, '$folder' is corrected: every row is done",
+        ('' === $folder ? ['/images/f'] : ['/images/f', '/snap/f']) === $ssh->deleted && 0 === $queued()
     );
 }
 
