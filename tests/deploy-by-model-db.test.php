@@ -120,7 +120,7 @@ function dmChildBoot($database)
 
 // One posted request, as service/ipxe/boot.php runs it. argv: --menu or
 // --false, database, form body.
-if ('--menu' === ($argv[1] ?? '') || '--false' === ($argv[1] ?? '')) {
+if (in_array($argv[1] ?? '', ['--menu', '--false', '--quick', '--pin'], true)) {
     require __DIR__ . '/lib/filter-input-request-shim.php';
     dmChildBoot($argv[2]);
     FogTestHarness::setStatic('FOGBase', 'remoteaddr', '192.0.2.50');
@@ -149,6 +149,12 @@ if ('--menu' === ($argv[1] ?? '') || '--false' === ($argv[1] ?? '')) {
     );
     if ('--menu' === $argv[1]) {
         new FOG\Boot\IpxeBootMenu();
+    } elseif ('--quick' === $argv[1]) {
+        // Quick Image: the image a signed-in user picks.
+        (new FOG\Boot\IpxeBootMenu())->setTasking(950);
+    } elseif ('--pin' === $argv[1]) {
+        // An image boot PIN.
+        (new FOG\Boot\IpxeBootMenu())->deployImagePin(new FOG\Items\Image(950), 'pin');
     } else {
         // Another caller of falseTasking(): the menu, then the deploy.
         (new FOG\Boot\IpxeBootMenu())->falseTasking(false, new FOG\Items\Image(950), 'quick');
@@ -165,6 +171,12 @@ if ('--fos' === ($argv[1] ?? '')) {
     $_POST = ['mac' => $argv[3], 'fogtoken' => $argv[4], 'type' => 'down'];
     $task = FOG\TaskHandling\BootToken::resolve();
     echo 'CHECKIN=' . ($task ? (int)$task->get('id') : 0) . "\n";
+    if ($task) {
+        // What the completion reply tells FOS to do at the end (#2286).
+        $headers = new \ReflectionMethod(FOG\TaskHandling\TaskQueue::class, '_finalActionHeaders');
+        $headers->setAccessible(true);
+        echo 'HEADERS=' . json_encode($headers->invoke(null, $task)) . "\n";
+    }
     FOG\Net\FosSecretsEndpoint::handle(
         ['mac' => $argv[3], 'boottoken' => $argv[4], 'remote' => '192.0.2.50'],
         [
@@ -678,6 +690,49 @@ $pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` <> 952");
 $out = $menu();
 $t->check('control: an enabled image again: allowed' . $tail($out), $started($out));
 
+// --- Shut down after deploy ---------------------------------------------------
+// The flag of the model reaches the task and the kernel line. It is a task
+// flag and not a forced one, so an administrator can still change it.
+$powersOff = static function ($out) {
+    return 1 === preg_match('/[ \t]shutdown=1(?=\s|$)/', $out);
+};
+$taskFlag = static function () use ($pdo) {
+    return (string)$pdo->query('SELECT `taskShutdown` FROM `tasks`')->fetchColumn();
+};
+// What FOS gets when it completes the task of this output.
+$fosEnd = static function ($out) use ($child, $db) {
+    preg_match('/fogtoken=([0-9a-f]{64})/', $out, $found);
+    preg_match('/[ \t]mac=([0-9a-f:]{17})/', $out, $mac);
+    return $child(['--fos', $db, $mac[1] ?? '', $found[1] ?? '']);
+};
+$pdo->exec('UPDATE `hardwareModels` SET `hwmShutdown` = 1 WHERE `hwmID` IN (1, 2)');
+$out = $menu();
+$t->check('flag on: the task starts' . $tail($out), $started($out));
+$t->check('flag on: the kernel line has shutdown=1' . $tail($out), $powersOff($out));
+$t->check('flag on: the flag is not a forced one' . $tail($out), false === strpos($out, 'shutdownforced'));
+$t->check('flag on: the task has the flag, got "' . $taskFlag() . '"', '1' === $taskFlag());
+$fos = $fosEnd($out);
+$t->check('flag on: the completion answers X-FOG-Shutdown 1' . $tail($fos), false !== strpos($fos, 'HEADERS={"X-FOG-Shutdown":"1"}'));
+$out = $menu($two + ['imageID' => '951']);
+$t->check(
+    'flag on, after the choice of an image: line and task' . $tail($out),
+    $started($out) && $powersOff($out) && '1' === $taskFlag()
+);
+foreach (['--quick' => 'Quick Image', '--pin' => 'a boot PIN'] as $mode => $label) {
+    // $drawn: the request draws the menu and does not itself deploy by model.
+    $out = $menu($drawn, $mode);
+    $t->check(
+        "flag on: $label does not shut down" . $tail($out),
+        $started($out) && !$powersOff($out) && '' === $taskFlag()
+    );
+}
+$pdo->exec('UPDATE `hardwareModels` SET `hwmShutdown` = 0');
+$out = $menu();
+$t->check('flag off: no shutdown=1' . $tail($out), $started($out) && !$powersOff($out));
+$t->check('flag off: the task has no flag, got "' . $taskFlag() . '"', '' === $taskFlag());
+$fos = $fosEnd($out);
+$t->check('flag off: the completion sends no header' . $tail($fos), false !== strpos($fos, 'HEADERS=[]'));
+
 // --- STEP ----------------------------------------------------------------------
 $row = static function ($name) use ($pdo) {
     $q = $pdo->prepare('SELECT `pxeID`, `pxeParentID`, `pxeSubmenu` FROM `pxeMenu` WHERE `pxeName` = ?');
@@ -1051,6 +1106,56 @@ list($status) = $page('deleteimagePost', ['remitems' => [999999]], $full);
 $t->check('page: removing a row the model does not have is 404, got ' . $status, 404 === $status && 1 === $links(5));
 list($status) = $page('deleteimagePost', ['remitems' => [$gid]], $full);
 $t->check('page: an allowed caller removes the image: 200, got ' . $status, 200 === $status && 0 === $links(5));
+
+// Shut down after deploy: the create form and the General tab. An unchecked
+// box posts nothing.
+$save = static function ($method, $tab, array $post, $id) {
+    efdRequest('hardwaremodel', $tab, $post);
+    $GLOBALS['id'] = $id;
+    // A create names no model: id 0 would answer "not found" and exit.
+    if (null === $id) {
+        unset($GLOBALS['id']);
+    }
+    $GLOBALS['sub'] = 'addPost' === $method ? 'add' : 'edit';
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
+    $p = new DeployModelPage();
+    try {
+        ob_start();
+        $p->$method();
+        ob_end_clean();
+    } catch (EfdSent $sent) {
+        ob_end_clean();
+        return [$sent->status, $sent->body];
+    }
+    return [0, []];
+};
+$saved = static function ($name) use ($pdo) {
+    $q = $pdo->prepare('SELECT `hwmShutdown` FROM `hardwareModels` WHERE `hwmName` = ?');
+    $q->execute([$name]);
+    $value = $q->fetchColumn();
+    return false === $value ? null : (int)$value;
+};
+foreach (['ticked' => [['shutdown' => ''], 1], 'not ticked' => [[], 0]] as $label => list($box, $want)) {
+    list($status, $body) = $save('addPost', '', ['hardwaremodel' => "New $label", 'description' => ''] + $box, null);
+    $t->check(
+        "page: a create with the box $label stores $want, got " . json_encode([$status, $body, $saved("New $label")]),
+        201 === $status && $want === $saved("New $label")
+    );
+}
+$newID = (int)$pdo->query("SELECT `hwmID` FROM `hardwareModels` WHERE `hwmName` = 'New not ticked'")->fetchColumn();
+foreach (['ticked' => [['shutdown' => 'on'], 1], 'unticked' => [[], 0]] as $label => list($box, $want)) {
+    list($status, $body) = $save(
+        'editPost',
+        'hardwaremodel-general',
+        ['hardwaremodel' => 'New not ticked', 'description' => ''] + $box,
+        $newID
+    );
+    $t->check(
+        "page: the General tab with the box $label stores $want, got " . json_encode([$status, $body, $saved('New not ticked')]),
+        202 === $status && $want === $saved('New not ticked')
+    );
+}
+$pdo->exec("DELETE FROM `hardwareModels` WHERE `hwmName` LIKE 'New %'");
 
 // --- WRITES: the rule and alias page subs -------------------------------------
 /** The manufacturer page with the same stubs. */

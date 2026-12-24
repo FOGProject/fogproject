@@ -51,7 +51,8 @@ class HardwareModel extends FOGController
         'description' => 'hwmDescription',
         'createdTime' => 'hwmCreatedTime',
         'createdBy' => 'hwmCreatedBy',
-        'firmwarePolicy' => 'hwmFirmwarePolicy'
+        'firmwarePolicy' => 'hwmFirmwarePolicy',
+        'shutdown' => 'hwmShutdown'
     ];
     /**
      * The required fields.
@@ -104,6 +105,16 @@ class HardwareModel extends FOGController
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
+        // Shut down after deploy (#3584): on or off, and off when not set.
+        // Another value would be stored as a number that nobody typed.
+        $shutdown = $this->get('shutdown');
+        if (!in_array($shutdown, [null, '', false, true, 0, 1, '0', '1'], true)) {
+            throw new \InvalidArgumentException(
+                _('Shut down after deploy must be 0 or 1.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        $this->set('shutdown', (int)(bool)$shutdown);
         return parent::save();
     }
     /**
