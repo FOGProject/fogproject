@@ -299,6 +299,7 @@ class Authorization extends FOGBase
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',
             'pullgroup' => 'remoteserver.edit',
+            'applyexport' => 'remoteserver.edit',
             'addserver' => 'remoteserver.create',
             'confirmpin' => 'remoteserver.edit',
             'settoken' => 'remoteserver.edit',
@@ -341,6 +342,11 @@ class Authorization extends FOGBase
             'getbundlelist' => 'hardwaremodel.view',
             'addbundle' => 'hardwaremodel.edit',
             'deletebundle' => 'hardwaremodel.edit',
+            // The Images tab (#3584). Each write sub also calls
+            // HardwareModelImageAssociation::assertChangeable().
+            'getimagelist' => 'hardwaremodel.view',
+            'addimage' => 'hardwaremodel.edit',
+            'deleteimage' => 'hardwaremodel.edit',
             // The old Manufacturers page, now a redirect to the
             // hardwaremanufacturer node (the keys below are shared by it).
             'manufacturers' => 'hardwaremodel.view',
@@ -1004,6 +1010,10 @@ class Authorization extends FOGBase
         // write also needs hardwaremodel.edit and an unbounded caller
         // (HardwareModelBundleAssociation::assertChangeable()).
         'hardwaremodelbundleassociation' => 'bundle',
+        // A hardware model's image (#3584): gated on image.*, and every
+        // write also needs hardwaremodel.edit and an unbounded caller
+        // (HardwareModelImageAssociation::assertChangeable()).
+        'hardwaremodelimageassociation' => 'image',
         'storagegroup' => 'storagegroup',
         'storagenode' => 'storagenode',
         // Sync paths (#2322). Both classes map to the node `syncpath`. The

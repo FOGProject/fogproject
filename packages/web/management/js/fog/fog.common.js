@@ -1796,6 +1796,48 @@ $.bindMulticastGeneration = function(form) {
     }).trigger('change');
 };
 /**
+ * The schedule fields of a create-task form (host, group, host list, Tasks
+ * page). A rule on each field (FOGPageRender, fog.conditional.fields.js) says
+ * when it shows, is required and is enabled. This does the rest.
+ *
+ * @param {jQuery} form the create-task form, after its markup is in the page
+ */
+$.wireTaskSchedule = function(form) {
+    var minutes = $('#cronMin', form),
+        hours = $('#cronHour', form),
+        dom = $('#cronDom', form),
+        month = $('#cronMonth', form),
+        dow = $('#cronDow', form),
+        cron = $('.fogcron', form);
+    // A debug task runs now.
+    $('#checkdebug', form).on('change', function() {
+        if (this.checked) {
+            $('#instant', form).prop('checked', true).trigger('change');
+        }
+    });
+    $('#delayed', form).on('change', function() {
+        // The input must be on the screen before the picker opens on it.
+        FogConditionalFields.apply();
+        $('#delayedinput', form).datetimepicker('show');
+    });
+    $('#delayedinput', form).datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
+    // The form of a set has no schedule fields, and the cron plugin throws
+    // when nothing matched.
+    if (cron.length) {
+        cron.cron({
+            initial: '* * * * *',
+            onChange: function() {
+                var vals = $(this).cron('value').split(' ');
+                minutes.val(vals[0]);
+                hours.val(vals[1]);
+                dom.val(vals[2]);
+                month.val(vals[3]);
+                dow.val(vals[4]);
+            }
+        });
+    }
+};
+/**
  * The group task form URL. One group is the form of its edit page. Two or more
  * are the same form for the set, which names them in groupIDs.
  *
@@ -1874,49 +1916,15 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         $('.task-name').text(taskName);
         // END: Hide modal loading
 
-        var groupDeployForm = '#group-deploy-form',
-          minutes = $('#cronMin', $(groupDeployForm)),
-          hours = $('#cronHour', $(groupDeployForm)),
-          dom = $('#cronDom', $(groupDeployForm)),
-          month = $('#cronMonth', $(groupDeployForm)),
-          dow = $('#cronDow', $(groupDeployForm));
+        var groupDeployForm = '#group-deploy-form';
         if (groupIDs) {
           $('<input type="hidden" name="groupIDs">').val(groupIDs)
             .appendTo($(groupDeployForm));
         }
         $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
+        $.wireTaskSchedule($(groupDeployForm));
 
-        $('#checkdebug').on('change', function(e) {
-          if (!this.checked) {
-            return;
-          }
-          $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-          $('.instant').prop('checked', true).trigger('change');
-        }).on('change', function(e) {
-          if (this.checked) {
-            return;
-          }
-          $('.hideFromDebug').removeClass('d-none');
-        });
-        $('input[name="scheduleType"]').on('change', function(e) {
-          // A scheduled task cannot carry Update firmware first.
-          $('#firmwarefirst', $(groupDeployForm)).prop('disabled', this.value !== 'instant');
-          switch (this.value) {
-            case 'instant':
-              $('.delayedinput,.croninput').addClass('d-none');
-              break;
-            case 'single':
-              $('.delayedinput').removeClass('d-none');
-              $('.croninput').addClass('d-none');
-              $('#delayedinput').datetimepicker('show');
-              break;
-            case 'cron':
-              $('.delayedinput').addClass('d-none');
-              $('.croninput').removeClass('d-none');
-              break;
-          }
-        });
         $('#tasking-send').on('click', function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
@@ -1987,23 +1995,6 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
           $(groupDeployForm).remove();
           $('#task-form-holder').empty();
         });
-        $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-        // The form of a set has no schedule fields, and the cron plugin throws
-        // when nothing matched.
-        var cron = $('.fogcron');
-        if (cron.length) {
-          cron.cron({
-            initial: '* * * * *',
-            onChange: function() {
-              var vals = $(this).cron('value').split(' ');
-              minutes.val(vals[0]);
-              hours.val(vals[1]);
-              dom.val(vals[2]);
-              month.val(vals[3]);
-              dow.val(vals[4]);
-            }
-          });
-        }
       },
       error: function(jqXHR, textStatus, errorThrown) {
         if(textStatus == 'abort') return; // Do not show error message on abort.
@@ -4886,26 +4877,6 @@ $.registerMassEdit = function(opts) {
 
           var form = $('#host-massedit-form');
 
-          // A value control is inert until its action says SET. The
-          // disabled state is the form SAYING the three states out loud --
-          // without it the boxes all look live and "leave alone" reads as
-          // "I forgot to fill this in".
-          function applyActionState() {
-            var action = $(this),
-              key = action.data('massedit-key'),
-              enable = action.val() === 'set',
-              // Exact name, plus the composite's parts. A ^= on
-              // 'value[key]' alone would also catch 'value[keyOther]',
-              // which is a bug waiting for the first pair of keys that
-              // share a prefix.
-              sel = '[name="value[' + key + ']"],'
-                + '[name^="value[' + key + ']["]';
-            $(sel, form).prop('disabled', !enable);
-          }
-          $('.massedit-action', form)
-            .on('change', applyActionState)
-            .each(applyActionState);
-
           send.removeClass('d-none').off('click').on('click', function(e) {
             e.stopImmediatePropagation();
             // Read the selection again HERE, for the same reason the Queue
@@ -6778,8 +6749,79 @@ function fogHoldEarlyDraw(table) {
   return table;
 }
 
+// Build optional host asset columns from server-rendered headers. The server
+// also uses these keys to allowlist the fields it can fetch for the grid.
+function fogHostAssetColumns(table, opts) {
+  var headers = table.find('thead th[data-host-asset]');
+  var keys = table.find('thead th[data-host-asset], thead th[data-host-asset-existing]').map(function() {
+    return $(this).attr('data-host-asset') || $(this).attr('data-host-asset-existing');
+  }).get();
+  if (!keys.length) {
+    return;
+  }
+  var baseCount = opts.columns.length;
+  opts.columns = opts.columns.concat(headers.map(function() {
+    return {
+      data: $(this).attr('data-host-asset'),
+      visible: false,
+      defaultContent: '',
+      searchBuilderTitle: $(this).text(),
+      render: $.fn.dataTable.render.text()
+    };
+  }).get());
+
+  var load = opts.stateLoadParams;
+  opts.stateLoadParams = function(settings, state) {
+    // Keep layouts saved before the optional columns were appended.
+    if (state.columns && state.columns.length === baseCount) {
+      headers.each(function(index) {
+        state.columns.push({visible: false});
+        if (state.colReorder) {
+          state.colReorder.push(baseCount + index);
+        }
+      });
+    }
+    if (load) {
+      return load.apply(this, arguments);
+    }
+  };
+
+  table.off('.fogHostAssets')
+    .on('preXhr.dt.fogHostAssets', function(e, settings, request) {
+      var api = new $.fn.dataTable.Api(settings);
+      (request.columns || []).forEach(function(column, index) {
+        if (keys.indexOf(column.data) !== -1) {
+          column.globalSearch = api.column(index).visible();
+        }
+      });
+    })
+    .on('column-visibility.dt.fogHostAssets', function(e, settings, index) {
+      var api = new $.fn.dataTable.Api(settings);
+      if (keys.indexOf(api.column(index).dataSrc()) !== -1) {
+        // Fetch newly shown values, and reevaluate the current search. That
+        // search can match fewer rows now, so it goes back to the first page.
+        api.draw(api.search() !== '');
+      }
+    })
+    // The server leaves a hidden column out of the query, and so out of
+    // _searchtypes. The Filter panel holds only the columns of that map: a
+    // saved filter on a hidden column would lose its rule and list every
+    // host. Bound before the handler in registerTable() that reads the map.
+    .on('xhr.dt.fogHostAssets', function(e, settings, json) {
+      if (!json || !json._searchtypes) {
+        return;
+      }
+      keys.forEach(function(key) {
+        if (!(key in json._searchtypes)) {
+          json._searchtypes[key] = 'string';
+        }
+      });
+    });
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
+  fogHostAssetColumns($(this), opts);
 
   // Idempotent; every grid calls this and only the first does any work.
   fogMemoizeResponsiveMeasure();

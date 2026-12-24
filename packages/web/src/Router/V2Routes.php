@@ -115,6 +115,7 @@ final class V2Routes extends FOGBase
             'hardwaremanufactureralias' => 'hardware-manufacturer-aliases',
             'hardwaremodel' => 'hardware-models',
             'hardwaremodelrule' => 'hardware-model-rules',
+            'hardwaremodelimageassociation' => 'hardware-model-image-associations',
         ],
         'users' => [
             'user' => 'users',

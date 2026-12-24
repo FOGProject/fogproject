@@ -424,6 +424,10 @@ $verifyDbProp->setValue(null, new \FOG\VerifyDb());
 // fail (#3029 U2).
 \FOG\VerifyDb::$offerThrows = !empty($scenario['verifyReadThrows']);
 \FOG\VerifyDb::$openVerifyNodes = (array)($scenario['openVerifyNodes'] ?? []);
+// 'modelImages': how many enabled model images there are (#3584). 'onNode'
+// renders as a storage node does.
+\FOG\VerifyDb::$modelImages = (int)($scenario['modelImages'] ?? 0);
+\FOG\NodeWrites::$onNode = !empty($scenario['onNode']);
 // The firmwareDecision rows of a scenario (#2457, phase 3).
 \FOG\VerifyDb::$firmwareRows = (array)($scenario['firmwareRows'] ?? []);
 // The firmware policy of the host's hardware model (#2651, ADR 0057): a

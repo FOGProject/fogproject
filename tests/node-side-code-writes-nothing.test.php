@@ -52,6 +52,7 @@ const MASTER_ONLY = [
     'web/src/Service/SnapinHash.php' => 'snapins: the main server hashes snapins',
     'web/src/Service/PingHosts.php' => 'hosts: the main server pings hosts',
     'web/src/Service/RemotePull.php' => 'remoteServers, remoteImages: the main server pulls',
+    'web/src/Service/RemoteApply.php' => 'manual export apply: apply() refuses a storage node before opening its write transaction',
     'web/src/Service/WebhookSender.php' => 'webhook tables: the main server sends',
 ];
 /**

@@ -113,6 +113,26 @@ final class RouteAuth extends FOGBase
         self::_testAuth();
     }
     /**
+     * The answer while FOG_API_ENABLED is off: a 308 to the management page,
+     * and the end of the request. Both switch gates in _openRequest() give it.
+     *
+     * @return void
+     */
+    private static function _redirectApiDisabled()
+    {
+        header(
+            sprintf(
+                'Location: %s://%s%smanagement/index.php',
+                self::$httpproto,
+                self::$httphost,
+                Route::$_webrootbase
+            ),
+            true,
+            308
+        );
+        exit;
+    }
+    /**
      * The user name of the Basic credential on this request, or '' when none
      * was sent. The password stays inside this class (ADR 0066).
      *
@@ -315,17 +335,7 @@ final class RouteAuth extends FOGBase
             && !$isFosRoute
             && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
         ) {
-            header(
-                sprintf(
-                    'Location: %s://%s%smanagement/index.php',
-                    self::$httpproto,
-                    self::$httphost,
-                    $webrootbase
-                ),
-                true,
-                308
-            );
-            exit;
+            self::_redirectApiDisabled();
         }
         /**
          * DatabaseManager lets a plugin route through while a schema update is
@@ -524,6 +534,33 @@ final class RouteAuth extends FOGBase
             // Authenticated by certificate: the token and session tests
             // below are for humans and API tokens and would only 401 it.
             $isunauth = true;
+        }
+        /**
+         * The first API switch gate lets an AJAX request through, for the web
+         * interface and its browser session. The client sets X-Requested-With.
+         * So with the API off, a request with no session must not reach a
+         * token or password sign-in through it.
+         *
+         * That gate also lets the whole FOS channel through. A FOS path that
+         * checks its own credential is public here and keeps its answer. Any
+         * other FOS path with an API credential is refused.
+         *
+         * A route that needs no sign-in, and a bound agent, test no
+         * credential. They keep their answer whatever the request carries.
+         * The token endpoint is itself a sign-in, so with no session it is
+         * refused whatever the request carries. On other routes a request
+         * with no credential keeps its answer. The web interface relies on
+         * that when a session ends.
+         *
+         * The refusal comes before RateLimit and every credential test.
+         * Nothing is looked up or counted.
+         */
+        if (!self::$_enabled
+            && !$sessionAuthed
+            && (!$isunauth || self::$_oauthTokenPath)
+            && (self::$_oauthTokenPath || self::_presentsApiCredential())
+        ) {
+            self::_redirectApiDisabled();
         }
         /**
          * Rate limits (see RateLimit). Not for /agent/v1/* (certificate

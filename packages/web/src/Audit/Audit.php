@@ -144,6 +144,13 @@ class Audit extends FOGBase
     // Recorded as the PIN's id, never the PIN.
     const BOOTPIN_REVEALED = 'bootpin.revealed';
     /*
+     * Deploy by hardware model (#3584). A machine with no login started the
+     * image of its model, or was refused one. The strings the machine
+     * reported are in the text.
+     */
+    const MODEL_DEPLOY_STARTED = 'modeldeploy.started';
+    const MODEL_DEPLOY_REFUSED = 'modeldeploy.refused';
+    /*
      * iPXE menu item passwords (#2254). An administrator sets or clears the
      * password on a menu item; a technician at the iPXE menu opens a
      * protected item (unlocked) or is refused (rejected). The password

@@ -317,7 +317,7 @@ $cr->setValue($moved, []);
 // ---- the other chains, by source: each carries the main flag ----------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
 $t->check('those three hold every label their blocks jump to', 3 === substr_count($src, '...$this->_bootmeLabels(),'));
-$t->check('the pin join, the pin deploy and the image list chain through _bootChain(true)', 3 === substr_count($src, '$this->_bootChain(true),'));
+$t->check('the pin join, the pin deploy, the image list and the model image list chain through _bootChain(true)', 4 === substr_count($src, '$this->_bootChain(true),'));
 
 // An empty log path is a no-op: PHP 8 throws ValueError from fopen('').
 $wl = new \ReflectionMethod(\FOG\Service\FOGService::class, 'wlog');

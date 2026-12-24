@@ -555,7 +555,8 @@ abstract class FOGBase
      *
      * requestMacs drops filtered, ignored and pending addresses. A boot token
      * is matched against these, and a hostless task takes the first one when
-     * the filter leaves none. Lower case, colon separated.
+     * the filter leaves none. The check for a registered machine reads them
+     * too (#3584). Lower case, colon separated.
      *
      * @var array
      */

@@ -1012,26 +1012,17 @@ class PrinterManagement extends FOGPage
      */
     public function getHostsList()
     {
-        $join = [
-            'LEFT OUTER JOIN `printerAssoc` ON '
-            . "`hosts`.`hostID` = `printerAssoc`.`paHostID` "
-            . "AND `printerAssoc`.`paPrinterID` = '" . $this->obj->get('id') . "'"
-        ];
-        $columns[] = [
-            'db' => 'printerAssoc',
-            'dt' => 'association',
-            'removeFromQuery' => true
-        ];
-        $columns[] = [
-            'db' => 'paIsDefault',
-            'dt' => 'isDefault'
-        ];
-        return $this->obj->getItemsList(
+        $this->assocItemsList(
             'host',
             'printerassociation',
-            $join,
-            '',
-            $columns
+            'printerAssoc',
+            '`hosts`.`hostID`',
+            '`printerAssoc`.`paHostID`',
+            '`printerAssoc`.`paPrinterID`',
+            [
+                ['db' => 'printerAssoc', 'dt' => 'association', 'removeFromQuery' => true],
+                ['db' => 'paIsDefault', 'dt' => 'isDefault']
+            ]
         );
     }
     /**

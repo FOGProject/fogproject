@@ -108,6 +108,11 @@ hardwaremodelbundleassociation	1	hmbaID	DT_RowId	f	-
 hardwaremodelbundleassociation	2	hmbaModelID	modelID	-	-
 hardwaremodelbundleassociation	3	hmbaBundleID	bundleID	-	-
 hardwaremodelbundleassociation	4	hmbaOSID	osID	-	-
+hardwaremodelimageassociation	0	hmiaID	id	-	-
+hardwaremodelimageassociation	1	hmiaID	DT_RowId	f	-
+hardwaremodelimageassociation	2	hmiaModelID	modelID	-	-
+hardwaremodelimageassociation	3	hmiaImageID	imageID	-	-
+hardwaremodelimageassociation	4	hmiaImageID	imageLink	f:classname,scope	image
 hardwaremodelrule	0	hwrID	id	-	-
 hardwaremodelrule	1	hwrID	DT_RowId	f	-
 hardwaremodelrule	2	hwrModelID	modelID	-	-

@@ -133,7 +133,6 @@ class FirmwareManagement extends FOGPage
         echo '</form>';
         // The Host devices table: one row per host device and offered
         // release. It sits outside the release form: it has no actions.
-        // The filter row under the titles is built by the script.
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Host devices') . '</h4>';
@@ -147,6 +146,8 @@ class FirmwareManagement extends FOGPage
         echo '</div>';
         echo '<table id="firmware-hosts" class="display table table-bordered '
             . 'table-striped"><thead><tr>';
+        $assetHeaders = self::hostAssetHeaders();
+        $modelColumn = array_key_first($assetHeaders);
         foreach (
             [
                 _('Host'),
@@ -160,16 +161,24 @@ class FirmwareManagement extends FOGPage
                 _('Decision'),
                 _('Reported'),
                 _('Firmware policy')
-            ] as $title
+            ] as $index => $title
         ) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
+            $asset = $index === 3
+                ? ' data-host-asset-existing="' . \Initiator::e($modelColumn) . '"'
+                : '';
+            echo '<th' . $asset . '>' . \Initiator::e($title) . '</th>';
+        }
+        // The Hardware model column is already part of this table's layout.
+        foreach (array_slice($assetHeaders, 1, null, true) as $key => $label) {
+            echo '<th data-host-asset="' . \Initiator::e($key) . '">'
+                . \Initiator::e($label) . '</th>';
         }
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
     }
     /**
-     * Serves the Host devices rows as one JSON list.
+     * Serves the server-side Host devices grid and its existing unpaged read.
      *
      * Every row is inside the host site limit. A host outside the user's
      * sites never appears.
@@ -179,19 +188,12 @@ class FirmwareManagement extends FOGPage
     public function getHostDeviceList()
     {
         header('Content-type: application/json');
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(
-                [
-                    'data' => FirmwareApproval::hostDeviceRows(
-                        Authorization::scopedObjectWhere(
-                            'host',
-                            '`hostFirmware`.`hfHostID`'
-                        )
-                    )
-                ]
-            )
-        );
+        $scope = Authorization::scopedObjectWhere('host', '`hostFirmware`.`hfHostID`');
+        parse_str(file_get_contents('php://input'), $request);
+        $payload = $request === []
+            ? ['data' => FirmwareApproval::hostDeviceRows($scope)]
+            : FirmwareApproval::hostDeviceGrid($scope, $request);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($payload));
     }
     /**
      * Serves the grid rows as one JSON list.

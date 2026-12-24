@@ -241,7 +241,8 @@ final class V2OpenAPI extends FOGBase
     {
         $class = $route['class'];
         $op = $route['op'];
-        $name = '' === $class ? '' : V2Routes::noun($class);
+        $name = 'peerExport' === $op && 'groupassociation' === $class
+            ? 'GroupMembership' : V2Routes::noun($class);
         $parameters = [];
         if (false !== strpos($route['path'], '{id}')) {
             $parameters[] = 'Id';
@@ -1416,6 +1417,23 @@ final class V2OpenAPI extends FOGBase
                 ];
             } else {
                 $fields[$field] = ['type' => 'string'];
+            }
+        }
+        if ('groupassociation' === $class) {
+            $server = ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$', 'example' => str_repeat('a', 32)];
+            $fields = [
+                'id' => ['type' => 'integer', 'minimum' => 1],
+                'ownerServerId' => $server,
+            ];
+            foreach (['group', 'host'] as $type) {
+                $reference = 'PeerExportGroupMembership' . ucfirst($type);
+                $schemas[$reference . 'Type'] = ['type' => 'string', 'enum' => [$type]];
+                $schemas[$reference] = self::_object([
+                    'serverId' => $server,
+                    'type' => ['$ref' => '#/components/schemas/' . $reference . 'Type'],
+                    'id' => ['type' => 'integer', 'minimum' => 1],
+                ], ['serverId', 'type', 'id']);
+                $fields[$type] = ['$ref' => '#/components/schemas/' . $reference];
             }
         }
         $record = 'PeerExport' . $name;
