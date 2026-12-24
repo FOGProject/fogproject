@@ -1561,7 +1561,7 @@ class HostManagement extends FOGPage
             => self::makeInput('form-control', 'tokenName', _('What this token is for'), 'text', 'tokenName', '', true, false, -1, 191),
             self::makeLabel($labelClass, 'tokenUses', _('Uses'))
             => '<div class="input-group">'
-            . self::makeInput('form-control', 'tokenUses', '', 'number', 'tokenUses', '1', true, false, -1, -1, 'min="1"')
+            . self::makeInput('form-control', 'tokenUses', '', 'number', 'tokenUses', '1', true, false, -1, -1, 'min="1"' . self::fieldWhen([], [], ['tokenUnlimited' => 'unchecked']))
             . '<div class="input-group-text">'
             . self::makeInput('form-check-input mt-0', 'tokenUnlimited', '', 'checkbox', 'tokenUnlimited', '1')
             . ' <label for="tokenUnlimited" class="ms-1">' . _('Unlimited') . '</label>'
@@ -4472,6 +4472,34 @@ class HostManagement extends FOGPage
             self::fogNoField()
         );
         $allowCreate = DirectoryRejoin::allowsCreate($config);
+        $phase = strtolower((string)($state['phase'] ?? ''));
+        // A stored operation that may have changed the computer or its
+        // account, or one nobody can read, is cleared by an operator's
+        // explicit decision. Nothing else clears it.
+        $needsReview = $unreadable
+            || in_array($phase, ['started', 'awaiting_reboot', 'unknown', 'failed'], true);
+        // An OU placement (Move) request that may have run, or whose result is
+        // unknown. An operator reads the directory, then clears an unknown
+        // one, or one stuck as may-have-run, so the next check-in may try again.
+        try {
+            $moves = DirectoryPlacementIntent::pendingReview($this->obj);
+        } catch (\Throwable $e) {
+            // The rest of the form still renders; the operator can see why
+            // the placement review is missing.
+            self::logFault('directory placement review unreadable for host ' . (int)$this->obj->get('id') . ': ' . $e->getMessage());
+            $moves = [];
+        }
+        // A save that clears a review applies no other setting, so those
+        // settings hide while a clear box is ticked. A rule names only the
+        // boxes this page draws: a rule with a missing box does nothing.
+        $notClearing = [];
+        if ($needsReview) {
+            $notClearing['rejoin_clear_review'] = 'unchecked';
+        }
+        if ($moves) {
+            $notClearing['rejoin_clear_intent'] = 'unchecked';
+        }
+        $notClearing = self::fieldWhen($notClearing);
         $fields[
             self::makeLabel(
                 $labelClass,
@@ -4491,6 +4519,7 @@ class HostManagement extends FOGPage
                 -1,
                 -1,
                 ($allowCreate ? 'checked' : '') . self::fogNoField()
+                    . $notClearing
             ) . '</div>';
 
         $formAction = self::makeTabUpdateURL(
@@ -4529,10 +4558,9 @@ class HostManagement extends FOGPage
                 . \Initiator::e(_('Inspect target candidate')) . '</button>'
                 : ''
             )
-            . '<div id="rejoin-target-candidate"></div>'
+            . '<div id="rejoin-target-candidate"' . $notClearing . '></div>'
             . '</div></details>';
 
-        $phase = strtolower((string)($state['phase'] ?? ''));
         $phaseLabels = [
             'ready' => _('Ready'),
             'started' => _('In progress'),
@@ -4614,11 +4642,6 @@ class HostManagement extends FOGPage
             && \FOG\Agent\DirectoryRejoin::canConfirmRetry($state)
             && $currentObservation
             && 'false' === ($observation['secure_channel'] ?? '');
-        // A stored operation that may have changed the computer or its
-        // account, or one nobody can read, is cleared by an operator's
-        // explicit decision. Nothing else clears it.
-        $needsReview = $unreadable
-            || in_array($phase, ['started', 'awaiting_reboot', 'unknown', 'failed'], true);
         if (!$unreadable && !\FOG\Agent\DirectoryRejoin::canConfirmRetry($state)) {
             $candidatePanel .= '<p class="small text-muted">'
                 . \Initiator::e(
@@ -4663,17 +4686,6 @@ class HostManagement extends FOGPage
                 . '<p class="small text-muted">'
                 . \Initiator::e(_('The previous operation may have changed this computer or its directory account. Clearing records your decision; it does not undo anything. The agent may still hold a local review marker until its own review.'))
                 . '</p>';
-        }
-        // An OU placement (Move) request that may have run, or whose result is
-        // unknown. An operator reads the directory, then clears an unknown
-        // one, or one stuck as may-have-run, so the next check-in may try again.
-        try {
-            $moves = DirectoryPlacementIntent::pendingReview($this->obj);
-        } catch (\Throwable $e) {
-            // The rest of the form still renders; the operator can see why
-            // the placement review is missing.
-            self::logFault('directory placement review unreadable for host ' . (int)$this->obj->get('id') . ': ' . $e->getMessage());
-            $moves = [];
         }
         if ($moves) {
             $move = $moves[0];
@@ -4741,7 +4753,7 @@ class HostManagement extends FOGPage
                     false,
                     -1,
                     -1,
-                    self::fogNoField()
+                    self::fogNoField() . $notClearing
                 ) . '</div>';
         }
 

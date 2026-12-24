@@ -102,8 +102,12 @@ abstract class FOGController extends FOGBase
      *     ['bindPass' => ['authType' => ['simple', 'ntlm']]]
      *
      * Friendly names on both sides. With more than one controller, all of
-     * them must match. save() refuses an empty field, on every path that
-     * saves the object: a page, the API, an import and a daemon.
+     * them must match. A list of such rule sets means that any one may
+     * match. A controller takes a list of values, ['not' => values] or
+     * ['min' => number]. save() refuses an empty field, on every path that
+     * saves the object: a page, the API, an import and a daemon. On a row
+     * that was loaded, save() checks only when the caller set the field or
+     * one of its controllers.
      *
      * @var array
      */
@@ -1449,6 +1453,62 @@ abstract class FOGController extends FOGBase
         return $val === null || (is_string($val) && trim($val) === '');
     }
     /**
+     * Did the caller set the field or one of its controllers?
+     *
+     * @param string $field the required field
+     * @param array  $sets  its rule sets
+     *
+     * @return bool
+     */
+    private function _isAnySet($field, array $sets)
+    {
+        $names = [$field];
+        foreach ($sets as $set) {
+            $names = array_merge($names, array_keys($set));
+        }
+        foreach ($names as $name) {
+            if (isset($this->dirty[$this->key($name)])) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Do all the controllers of one rule set match? Mirrors evaluate() in
+     * js/fog/fog.conditional.fields.js.
+     *
+     * @param array $set controller => accepted values, ['not' => values] or
+     *                   ['min' => number]
+     *
+     * @return bool
+     */
+    private function _ruleSetMatches(array $set)
+    {
+        foreach ($set as $controller => $condition) {
+            $value = (string)$this->get($controller);
+            $condition = (array)$condition;
+            if (array_key_exists('not', $condition)) {
+                $match = !in_array(
+                    $value,
+                    array_map('strval', (array)$condition['not']),
+                    true
+                );
+            } elseif (array_key_exists('min', $condition)) {
+                $match = is_numeric($value) && $value >= $condition['min'];
+            } else {
+                $match = in_array(
+                    $value,
+                    array_map('strval', $condition),
+                    true
+                );
+            }
+            if (!$match) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
      * Refuses an empty field that $databaseFieldsRequiredWhen requires.
      *
      * @throws \InvalidArgumentException code 400, naming the field
@@ -1457,15 +1517,33 @@ abstract class FOGController extends FOGBase
      */
     protected function assertRequiredWhen()
     {
+        // The same test save() has for a row it will UPDATE.
+        $existing = $this->found
+            && isset($this->databaseFields['id'])
+            && false !== filter_var(
+                $this->data['id'] ?? null,
+                FILTER_VALIDATE_INT,
+                ['options' => ['min_range' => 1]]
+            );
         foreach ($this->databaseFieldsRequiredWhen as $field => $when) {
-            foreach ($when as $controller => $values) {
-                if (!in_array(
-                    (string)$this->get($controller),
-                    array_map('strval', (array)$values),
-                    true
-                )) {
-                    continue 2;
+            // One rule set, or a list of rule sets of which any one may match.
+            $sets = array_keys($when) === range(0, count($when) - 1)
+                ? $when
+                : [$when];
+            // A stored row that already breaks the rule must still take a
+            // write of another field: a host has to check in.
+            if ($existing && !$this->_isAnySet($field, $sets)) {
+                continue;
+            }
+            $applies = false;
+            foreach ($sets as $set) {
+                if ($this->_ruleSetMatches($set)) {
+                    $applies = true;
+                    break;
                 }
+            }
+            if (!$applies) {
+                continue;
             }
             // A sealed value this server cannot open reads as '', but the
             // field is not empty.
