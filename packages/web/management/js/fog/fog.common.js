@@ -2005,17 +2005,22 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
           $('#task-form-holder').empty();
         });
         $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-        $('.fogcron').cron({
-          initial: '* * * * *',
-          onChange: function() {
-            var vals = $(this).cron('value').split(' ');
-            minutes.val(vals[0]);
-            hours.val(vals[1]);
-            dom.val(vals[2]);
-            month.val(vals[3]);
-            dow.val(vals[4]);
-          }
-        });
+        // The form of a set has no schedule fields, and the cron plugin throws
+        // when nothing matched.
+        var cron = $('.fogcron');
+        if (cron.length) {
+          cron.cron({
+            initial: '* * * * *',
+            onChange: function() {
+              var vals = $(this).cron('value').split(' ');
+              minutes.val(vals[0]);
+              hours.val(vals[1]);
+              dom.val(vals[2]);
+              month.val(vals[3]);
+              dow.val(vals[4]);
+            }
+          });
+        }
       },
       error: function(jqXHR, textStatus, errorThrown) {
         if(textStatus == 'abort') return; // Do not show error message on abort.

@@ -427,15 +427,15 @@ msgstr[1] ""
 msgstr[2] ""
 
 #. translators: %d is a number of hosts
-#, fuzzy, php-format
+#, php-format
 msgid "%d host in these groups already has a task"
 msgid_plural "%d hosts in these groups already have a task"
-msgstr[0] "Liczba komputerów w tej grupie, które mają już zadanie: %d"
-msgstr[1] "Liczba komputerów w tej grupie, które mają już zadanie: %d"
-msgstr[2] "Liczba komputerów w tej grupie, które mają już zadanie: %d"
+msgstr[0] "Liczba komputerów w tych grupach, które mają już zadanie: %d"
+msgstr[1] "Liczba komputerów w tych grupach, które mają już zadanie: %d"
+msgstr[2] "Liczba komputerów w tych grupach, które mają już zadanie: %d"
 
 #. translators: %d is a number of hosts
-#, fuzzy, php-format
+#, php-format
 msgid "%d host in this group already has a task"
 msgid_plural "%d hosts in this group already have a task"
 msgstr[0] "Liczba komputerów w tej grupie, które mają już zadanie: %d"

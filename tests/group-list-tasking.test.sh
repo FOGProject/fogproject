@@ -115,7 +115,13 @@ $.bindMulticastGeneration = function() {};
 w.Common.iCheck = function() {};
 $.fn.setLoading = function() { return this; };
 $.fn.datetimepicker = function() { return this; };
-$.fn.cron = function() { return this; };
+// The real plugin throws when nothing matched. The set form has no schedule.
+$.fn.cron = function() {
+  if (!this.length) {
+    throw new Error('cron() on an empty set');
+  }
+  return this;
+};
 $.fn.modal = function(act) {
   if (act === 'show') {
     this.addClass('show').trigger('show.bs.modal').trigger('shown.bs.modal');
