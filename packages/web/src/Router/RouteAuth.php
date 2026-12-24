@@ -55,10 +55,11 @@ final class RouteAuth extends FOGBase
      */
     private static $_refuseLegacy = '0';
     /**
-     * The rate limit bucket id of the Bearer token that authenticated the
-     * request: b: and the first 32 hex characters of the token's stored
-     * hash. '' for any other credential. Set only by _testBearer(), after the
-     * token resolved to a user, so a refused token never makes a bucket.
+     * The rate limit bucket id of the caller behind the Bearer token of the
+     * request: c:<client id> for a token an OAuth client got, u:<user id> for
+     * a personal token. '' for any other credential. Set only by
+     * _testBearer(), after the token resolved to a user, so a refused token
+     * never makes a bucket.
      *
      * @var string
      */
@@ -614,9 +615,9 @@ final class RouteAuth extends FOGBase
              * only; see User::requestAddress().
              */
             self::_requireNetwork();
-            // The caller is signed in: one request on its own bucket. A
-            // Bearer token has its own bucket; a user has one for the legacy
-            // headers and basic auth.
+            // The caller is signed in: one request on its own bucket. An
+            // OAuth client has its own. A user has one for all its personal
+            // tokens, the legacy headers and basic auth.
             if (self::$FOGUser->isValid()) {
                 RateLimit::countPrincipal(
                     '' !== self::$_bearerPrincipal
@@ -1210,7 +1211,11 @@ final class RouteAuth extends FOGBase
                 $row->scopes(),
                 (int)$row->get('clientID') > 0
             );
-            self::$_bearerPrincipal = 'b:' . substr(APIToken::hashToken($token), 0, 32);
+            // The caller, not the token: a client holds up to
+            // OAuthToken::MAX_LIVE_TOKENS of them.
+            self::$_bearerPrincipal = (int)$row->get('clientID') > 0
+                ? 'c:' . (int)$row->get('clientID')
+                : 'u:' . (int)$row->get('userID');
             self::$_bearerTokenID = (int)$row->get('id');
             return true;
         }

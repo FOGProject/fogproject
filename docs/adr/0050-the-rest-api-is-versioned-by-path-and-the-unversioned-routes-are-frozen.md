@@ -376,6 +376,7 @@ Each rule breaks a v1 client, so none of them can go into v1.
 | `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it |
 | `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too. `If-Match` compares strongly, see **The entity tag in the body** |
 | 401 | Has `WWW-Authenticate: Bearer`, with `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3). Amended 2026-12-24: v1 sends it too, because a new header is additive. The unversioned routes send it for an expired token only, as before. `/oauth/token` keeps the `Basic` challenge of RFC 6749 |
+| Rate limit | One limit for each caller, not for each token: an OAuth client by its client id, and a user for all its personal tokens, the legacy headers and basic auth. Amended 2026-12-24, for every prefix. Before, each Bearer token had its own limit, so one client with 100 live tokens had 100 times the limit |
 | Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
 | Request id | `FOG-Request-Id` on every answer. An inbound `traceparent` or `X-Request-Id` is echoed as on v1 |
 
