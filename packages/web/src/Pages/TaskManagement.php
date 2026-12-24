@@ -2020,15 +2020,9 @@ class TaskManagement extends FOGPage
             $pass_vars
         );
 
-        $activestates = [
-            'queued',
-            'checked in',
-            'in-progress'
-        ];
-
-        $where = "`taskStates`.`tsName` IN ('"
-            . implode("','", $activestates)
-            . "')" . Route::visibleSql('task');
+        // By id: a plugin can rename a task state.
+        $where = '`tasks`.`taskStateID` IN (' . implode(',', self::_activeStateIDs())
+            . ')' . Route::visibleSql('task');
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
 
@@ -2375,6 +2369,19 @@ class TaskManagement extends FOGPage
         return sprintf(_('%s (unregistered)'), $mac);
     }
     /**
+     * The task states that the active tabs and their badges show.
+     *
+     * @return int[]
+     */
+    private static function _activeStateIDs()
+    {
+        return [
+            (int)self::getQueuedState(),
+            (int)self::getCheckedInState(),
+            (int)self::getProgressState()
+        ];
+    }
+    /**
      * Live counts for the tab badges. Each count mirrors the WHERE
      * its tab's table query uses so badge and row counts agree.
      *
@@ -2383,11 +2390,7 @@ class TaskManagement extends FOGPage
     public function getTaskCounts()
     {
         header('Content-type: application/json');
-        $activeStates = [
-            self::getQueuedState(),
-            self::getCheckedInState(),
-            self::getProgressState()
-        ];
+        $activeStates = self::_activeStateIDs();
         $queuedProgress = self::getQueuedStates();
         $queuedProgress[] = self::getProgressState();
         echo json_encode(
@@ -2428,15 +2431,9 @@ class TaskManagement extends FOGPage
             $pass_vars
         );
 
-        $activestates = [
-            'queued',
-            'checked in',
-            'in-progress'
-        ];
-
-        $where = "`taskStates`.`tsName` IN ('"
-            . implode("','", $activestates)
-            . "') AND `taskTypes`.`ttName` = 'Multi-Cast'"
+        // By id: a plugin can rename a task state or a task type.
+        $where = '`multicastSessions`.`msState` IN (' . implode(',', self::_activeStateIDs())
+            . ') AND `taskTypes`.`ttID` = ' . TaskType::MULTICAST
             . Route::visibleSql('multicastsession');
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
