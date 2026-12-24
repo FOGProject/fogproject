@@ -297,7 +297,7 @@
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
         + '<div class="card-body">' + settingsTabs(s,
-          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s) + scheduleSection(s) + bindingSection(s))
+          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s) + bindingSection(s) + scheduleSection(s))
         + '</div>'
         + '<div class="card-footer">'
         + (t('may-delete')

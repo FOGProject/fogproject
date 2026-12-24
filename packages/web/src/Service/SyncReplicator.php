@@ -113,17 +113,17 @@ class SyncReplicator extends FOGReplicator
             $this->remoteApplyWorker = null;
         }
         try {
-            if ($this->remoteApplyWorker === null && self::isMainServer()
-                && (int)self::getSetting('SYNCREPLICATORGLOBALENABLED') > 0 && RemoteApplySchedule::hasDue()
+            $entry = realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
+            $script = $entry === false ? '' : dirname($entry) . '/remoteapply.php';
+            if ($this->remoteApplyWorker === null && basename((string)$entry) === 'FOGSyncReplicator'
+                && is_file($script) && !is_link($script)
+                && (int)self::getSetting('SYNCREPLICATORGLOBALENABLED') > 0
+                && self::isMainServer() && RemoteApplySchedule::hasDue()
             ) {
-                $entry = realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
-                $script = $entry === false ? '' : dirname($entry) . '/remoteapply.php';
-                if (basename((string)$entry) === 'FOGSyncReplicator' && is_file($script) && !is_link($script)) {
-                    $descriptors = array_fill(0, 3, ['file', '/dev/null', 'w']);
-                    $descriptors[0] = ['file', '/dev/null', 'r'];
-                    $worker = proc_open([PHP_BINARY, $script], $descriptors, $pipes);
-                    $this->remoteApplyWorker = is_resource($worker) ? $worker : null;
-                }
+                $descriptors = array_fill(0, 3, ['file', '/dev/null', 'w']);
+                $descriptors[0] = ['file', '/dev/null', 'r'];
+                $worker = proc_open([PHP_BINARY, $script], $descriptors, $pipes);
+                $this->remoteApplyWorker = is_resource($worker) ? $worker : null;
             }
         } catch (\Throwable $error) {
             self::wlog(_('Could not start the scheduled Remote FOG Apply worker.'), FOG_LOG_DIR . DS . 'fogsyncreplicator.log');
