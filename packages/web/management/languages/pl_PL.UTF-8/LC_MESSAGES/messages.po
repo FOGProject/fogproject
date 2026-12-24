@@ -11905,9 +11905,6 @@ msgstr "Nie zapisano"
 msgid "No data found"
 msgstr "Nie znaleziono danych"
 
-msgid "No data returned"
-msgstr "Nie zwrócono danych"
-
 msgid "No data to insert"
 msgstr "Brak danych do dodania"
 
@@ -26174,6 +26171,9 @@ msgstr[2] "Problem"
 
 #~ msgid "No Host found for MAC Address"
 #~ msgstr "Nie znaleziono komputera o wskazanym adresie MAC"
+
+#~ msgid "No data returned"
+#~ msgstr "Nie zwrócono danych"
 
 #~ msgid "No results found"
 #~ msgstr "Nie znaleziono wyników"

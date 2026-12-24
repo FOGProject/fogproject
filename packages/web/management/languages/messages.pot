@@ -11134,9 +11134,6 @@ msgstr ""
 msgid "No data found"
 msgstr ""
 
-msgid "No data returned"
-msgstr ""
-
 msgid "No data to insert"
 msgstr ""
 
