@@ -44,9 +44,9 @@ $t = new FogChecks();
 /** A plugin hook: not a FOGPage, so it calls the helper as a static. */
 class CfHook
 {
-    public static function markup($show, $require = [])
+    public static function markup($show, $require = [], $enable = [])
     {
-        return \FOG\Base\FOGPage::fieldWhen($show, $require);
+        return \FOG\Base\FOGPage::fieldWhen($show, $require, $enable);
     }
 }
 foreach ([
@@ -67,6 +67,18 @@ foreach ([
         ' data-require-when=\'{"engine":["wim"]}\''
     ],
     'no rule' => [[[], []], ''],
+    'not and min keep their shape' => [
+        [['pin' => ['not' => ['']], 'tme' => ['min' => 5]]],
+        ' data-show-when=\'{"pin":{"not":[""]},"tme":{"min":5}}\''
+    ],
+    'a list of rule sets' => [
+        [[['type' => 'cname'], ['type' => ['host'], 'v6' => ['']]]],
+        ' data-show-when=\'[{"type":["cname"]},{"type":["host"],"v6":[""]}]\''
+    ],
+    'only an enable rule' => [
+        [[], [], ['all' => 'unchecked']],
+        ' data-enable-when=\'{"all":["unchecked"]}\''
+    ],
 ] as $label => list($args, $expected)) {
     $got = CfHook::markup(...$args);
     $t->check("fieldWhen(), $label: got $got", $expected === $got);
@@ -115,6 +127,32 @@ class CfNoRules extends CfModel
 {
     protected $databaseFieldsRequiredWhen = [];
 }
+class CfShapes extends CfModel
+{
+    protected $databaseFieldsRequiredWhen = [
+        'secret' => ['mode' => ['not' => ['', 'none']]],
+        'port' => ['secure' => ['min' => 5]],
+        'token' => [['mode' => ['cname']], ['mode' => ['host'], 'name' => ['']]]
+    ];
+}
+/**
+ * A CfModel as load() leaves it: a found row, nothing marked as set.
+ *
+ * @param array $row the stored values
+ *
+ * @return CfModel
+ */
+function cfLoaded(array $row)
+{
+    $model = new CfModel();
+    $base = new \ReflectionClass(\FOG\Base\FOGController::class);
+    foreach (['data' => $row, 'original' => $row, 'found' => true] as $name => $value) {
+        $prop = $base->getProperty($name);
+        $prop->setAccessible(true);
+        $prop->setValue($model, $value);
+    }
+    return $model;
+}
 /**
  * What save() does.
  *
@@ -159,6 +197,53 @@ foreach ([
     $got = cfSave($set);
     $t->check("save(), $label: expected '$expected', got '$got'", $expected === $got);
 }
+foreach ([
+    'not: a value outside the list' => [['mode' => 'x'], $refused('secret')],
+    'not: a listed value' => [['mode' => 'none'], 'saved'],
+    'not: the controller was never set' => [['name' => 'x'], 'saved'],
+    'min: at the number' => [['secure' => 5], $refused('port')],
+    'min: below the number' => [['secure' => 4], 'saved'],
+    'min: not a number' => [['secure' => 'x'], 'saved'],
+    'list of sets: the first matches' => [['mode' => 'cname', 'secret' => 'x'], $refused('token')],
+    'list of sets: the second matches' => [['mode' => 'host', 'secret' => 'x'], $refused('token')],
+    'list of sets: neither matches' => [['mode' => 'host', 'name' => 'n', 'secret' => 'x'], 'saved'],
+] as $label => list($set, $expected)) {
+    $got = cfSave($set, 'CfShapes');
+    $t->check("save(), $label: expected '$expected', got '$got'", $expected === $got);
+}
+// A loaded row that already breaks a rule is refused only when the caller set
+// the field or a controller.
+$broken = ['id' => 7, 'name' => 'old', 'mode' => 'simple', 'secret' => ''];
+foreach ([
+    'an unrelated field set' => [['name' => 'new'], 'saved'],
+    'nothing set' => [[], 'saved'],
+    'the controller set' => [['mode' => 'simple'], $refused('secret')],
+    'the field set' => [['secret' => ''], $refused('secret')],
+    'the field set by its column, as an API edit does' => [['cfSecret' => ''], $refused('secret')],
+    'the field filled' => [['secret' => 'x'], 'saved'],
+] as $label => list($set, $expected)) {
+    $model = cfLoaded($broken);
+    foreach ($set as $key => $value) {
+        $model->set($key, $value);
+    }
+    try {
+        $got = false === $model->save() ? 'false' : 'saved';
+    } catch (\InvalidArgumentException $e) {
+        $got = $e->getCode() . ' ' . $e->getMessage();
+    }
+    $t->check("save() of a loaded row, $label: expected '$expected', got '$got'", $expected === $got);
+}
+$model = cfLoaded(['id' => 7, 'mode' => 'simple', 'secret' => 'x'])->set('secret', '');
+try {
+    $got = false === $model->save() ? 'false' : 'saved';
+} catch (\InvalidArgumentException $e) {
+    $got = $e->getMessage();
+}
+$t->check("save(), an edit that clears the field is refused: got '$got'", false !== strpos($got, 'secret'));
+// An id that no load() found is checked like a new row.
+$got = cfSave(['id' => 7, 'mode' => 'simple']);
+$t->check("save(), an id with no snapshot: got '$got'", $refused('secret') === $got);
+
 // A stored secret this server has no key for reads as '', but it is not empty.
 $model = new CfModel();
 $model->set('mode', 'token');
@@ -297,7 +382,7 @@ $files = new \RecursiveIteratorIterator(
 );
 foreach ($files as $file) {
     if ('FOGPageRender.php' !== $file->getFilename()
-        && preg_match('/data-(?:show|require)-when/', (string)file_get_contents($file->getPathname()))
+        && preg_match('/data-(?:show|require|enable)-when/',(string)file_get_contents($file->getPathname()))
     ) {
         $byHand[] = $file->getFilename();
     }

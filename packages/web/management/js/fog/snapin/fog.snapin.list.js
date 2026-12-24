@@ -55,7 +55,7 @@
     });
 
     // Shared command-builder UI (fog.common.js), scoped to the create form.
-    // No .packhide elements here, so packHide stays off. wirePackTypes IS set:
+    // wirePackTypes IS set:
     // this modal renders the same _addFields() form the add page does, so it
     // has a "Snapin Pack Template" select, and leaving it unwired meant picking
     // a pack template here silently did nothing to Run With / Run With Args.

@@ -400,8 +400,6 @@
         Number(form.data('maxMinutes'))
       ),
       shown = FogBootPinLifetime.describe(result, form.data());
-    // "Expires at" replaces the number and the unit.
-    $('#boot-pin-amount, #boot-pin-unit').prop('disabled', expiresAt !== '');
     $('#boot-pin-preview').text(shown.text).toggleClass('text-danger', shown.error);
     $('#boot-pin-submit').prop('disabled', shown.error || pinBusy);
     return result;
@@ -419,7 +417,7 @@
   function showPinRequestState() {
     $('#boot-pin-amount').val('');
     $('#boot-pin-unit').val('minutes');
-    $('#boot-pin-expires-at').val('');
+    $('#boot-pin-expires-at').val('').trigger('change');
     $('#boot-pin-value').val('');
     $('#boot-pin-expires').text('');
     $('#boot-pin-result').addClass('d-none');

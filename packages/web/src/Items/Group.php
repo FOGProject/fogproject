@@ -1758,7 +1758,6 @@ class Group extends FOGController
                 $typeID,
                 $multicast,
                 $registered,
-                0,
                 $firmwareFirst
             );
         }

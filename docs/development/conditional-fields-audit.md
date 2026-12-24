@@ -44,42 +44,42 @@ What the columns mean:
 | fogproject | Image add / edit / create modal | `allowRemotePull` | engine = partclone (hidden for wim; checked with wim is refused) | no | no | yes |
 | fogproject | Image add / edit / create modal | `wimCompress` | engine = wim | yes | yes | yes |
 | fogproject | Image add / edit / create modal | `cleanBootEntries` | engine = partclone (hidden for wim; the server ignores it for wim) | no | no | yes |
-| fogproject | Image edit, Boot PIN modal | `image-boot-pin-amount` | image-boot-pin-expires-at empty (disabled when set) | no | no | no |
-| fogproject | Image edit, Boot PIN modal | `image-boot-pin-unit` | image-boot-pin-expires-at empty (disabled when set) | no | no | no |
-| fogproject | Printer add / edit / create modal | `ip` | printertype = Local, required; Cups, optional | yes | yes | no |
-| fogproject | Printer add / edit / create modal | `port` | printertype = Local or iPrint (blank becomes 9100) | no | no | no |
-| fogproject | Printer add / edit / create modal | `inf` | printertype = Cups, Local | no | no | no |
-| fogproject | Printer add / edit / create modal | `model` | printertype = Local | no | no | no |
-| fogproject | Snapin add / edit / create modal | `args` | packtype = 0 | no | no | no |
-| fogproject | Snapin add / edit / create modal | `argTypes` | packtype = 0 | no | no | no |
-| fogproject | Snapin add / edit / create modal | `packTypes` | packtype = 1 | no | no | no |
-| fogproject | Snapin add / edit / create modal | `snapinfileexist` | snapinfile = no file uploaded | yes | yes | no |
-| fogproject | Snapin add / edit / create modal | `rerunLimit` | returnCodes contains reboot_rerun | no | no | no |
-| fogproject | Software add / edit / create modal | `versionPolicy` | backend not flatpak or snap (value pinned refused) | no | no | no |
-| fogproject | Software add / edit / create modal | `version` | versionPolicy = pinned | yes | yes | no |
-| fogproject | Software add / edit / create modal | `installSnapin` | backend = snapin | yes | yes | no |
-| fogproject | Software add / edit / create modal | `uninstallSnapin` | backend = snapin and state = absent | yes | yes | no |
-| fogproject | Software add / edit / create modal | `detectType` | backend = snapin | yes | yes | no |
-| fogproject | Software add / edit / create modal | `detectValue` | backend = snapin | yes | yes | no |
-| fogproject | Software add / edit / create modal | `revision` | backend = snapin | no | no | no |
-| fogproject | Software add / edit / create modal | `cache` | backend = winget and source empty or `winget`; the server also ignores it while AGENTRELEASESYNCGLOBALENABLED is off | no | no | no |
-| fogproject | User add / create modal | `password` | apionly unchecked (hidden, disabled, not required when checked) | yes | yes | no |
-| fogproject | User add / create modal | `password_name` | apionly unchecked (same) | yes | no | no |
-| fogproject | User edit, OAuth client create modal | `newclientscopes[]` | newclientmode = custom; cells also disabled by the grid Administrator box or the row All box | yes | yes | no |
-| fogproject | API Tokens page and User edit, Issue Token modal | `newtokenscopes[]` | newtokenmode = custom; cells also disabled by the grid Administrator box or the row All box | yes | yes | no |
-| fogproject | Role edit, Permissions tab | `permission[]` | allperm unchecked (checked and disabled when on) | no | no | no |
-| fogproject | Role edit, Task Types tab | `tasktype[]` | tasktypeall unchecked (checked and disabled when on) | no | no | no |
-| fogproject | Host page, agent enrollment token mint modal | `tokenUses` | tokenUnlimited unchecked (disabled when checked) | yes | yes | no |
-| fogproject | Host add / create modal / AD tab | `domainname` | domain checked | yes | no | no |
-| fogproject | Host add / create modal / AD tab | `ou` | domain checked | no | no | no |
-| fogproject | Host add / create modal / AD tab | `domainuser` | domain checked | yes | no | no |
-| fogproject | Host add / create modal / AD tab | `domainpassword` | domain checked | yes | no | no |
-| fogproject | Host add / edit / create modal | `kernel` | kernel-picker = __fog_manual__, or a stored name not in the list (hidden otherwise) | no | no | no |
-| fogproject | Host add / edit / create modal | `init` | init-picker = __fog_manual__, or a stored name not in the list (hidden otherwise) | no | no | no |
-| fogproject | Host AD tab | `rejoin_target_guid` | rejoin_confirm_target checked | yes | yes | no |
-| fogproject | Host AD tab | `rejoin_allow_create` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | no |
-| fogproject | Host AD tab | `rejoin_confirm_target` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | no |
-| fogproject | Host AD tab | `rejoin_retry` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | no |
+| fogproject | Image edit, Boot PIN modal | `image-boot-pin-amount` | image-boot-pin-expires-at empty (disabled when set) | no | no | yes |
+| fogproject | Image edit, Boot PIN modal | `image-boot-pin-unit` | image-boot-pin-expires-at empty (disabled when set) | no | no | yes |
+| fogproject | Printer add / edit / create modal | `ip` | printertype = Local, required; Cups, optional | yes | yes | yes |
+| fogproject | Printer add / edit / create modal | `port` | printertype = Local or iPrint (blank becomes 9100) | no | no | yes |
+| fogproject | Printer add / edit / create modal | `inf` | printertype = Cups, Local | no | no | yes |
+| fogproject | Printer add / edit / create modal | `model` | printertype = Local | no | no | yes |
+| fogproject | Snapin add / edit / create modal | `args` | packtype = 0 | no | no | yes |
+| fogproject | Snapin add / edit / create modal | `argTypes` | packtype = 0 | no | no | yes |
+| fogproject | Snapin add / edit / create modal | `packTypes` | packtype = 1 | no | no | yes |
+| fogproject | Snapin add / edit / create modal | `snapinfileexist` | snapinfile = no file uploaded | yes | yes | yes |
+| fogproject | Snapin add / edit / create modal | `rerunLimit` | returnCodes contains reboot_rerun | no | no | no: the rule cannot express "a list contains reboot_rerun" |
+| fogproject | Software add / edit / create modal | `versionPolicy` | backend not flatpak or snap (value pinned refused) | no | no | no: the backend removes one option, not the field |
+| fogproject | Software add / edit / create modal | `version` | versionPolicy = pinned | yes | yes | yes |
+| fogproject | Software add / edit / create modal | `installSnapin` | backend = snapin | yes | yes | yes |
+| fogproject | Software add / edit / create modal | `uninstallSnapin` | backend = snapin and state = absent | yes | yes | yes |
+| fogproject | Software add / edit / create modal | `detectType` | backend = snapin | yes | yes | yes |
+| fogproject | Software add / edit / create modal | `detectValue` | backend = snapin | yes | yes | yes |
+| fogproject | Software add / edit / create modal | `revision` | backend = snapin | no | no | yes |
+| fogproject | Software add / edit / create modal | `cache` | backend = winget and source empty or `winget`; the server also ignores it while AGENTRELEASESYNCGLOBALENABLED is off | no | no | no: the server compares the source without case or edge spaces, and reads a setting that is not on the page |
+| fogproject | User add / create modal | `password` | apionly unchecked (hidden, disabled, not required when checked) | yes | yes | yes |
+| fogproject | User add / create modal | `password_name` | apionly unchecked (same) | yes | yes | yes |
+| fogproject | User edit, OAuth client create modal | `newclientscopes[]` | newclientmode = custom; cells also disabled by the grid Administrator box or the row All box | yes | yes | yes |
+| fogproject | API Tokens page and User edit, Issue Token modal | `newtokenscopes[]` | newtokenmode = custom; cells also disabled by the grid Administrator box or the row All box | yes | yes | yes |
+| fogproject | Role edit, Permissions tab | `permission[]` | allperm unchecked (checked and disabled when on) | no | no | yes |
+| fogproject | Role edit, Task Types tab | `tasktype[]` | tasktypeall unchecked (checked and disabled when on) | no | no | yes |
+| fogproject | Host page, agent enrollment token mint modal | `tokenUses` | tokenUnlimited unchecked (disabled when checked) | yes | yes | yes |
+| fogproject | Host add / create modal / AD tab | `domainname` | domain checked | yes | no | yes, shown only. Not required: a directory default, a group action or Mass Edit can leave it empty, and the join-account hook can supply the account |
+| fogproject | Host add / create modal / AD tab | `ou` | domain checked | no | no | yes |
+| fogproject | Host add / create modal / AD tab | `domainuser` | domain checked | yes | no | yes, shown only. Not required: a directory default, a group action or Mass Edit can leave it empty, and the join-account hook can supply the account |
+| fogproject | Host add / create modal / AD tab | `domainpassword` | domain checked | yes | no | yes, shown only. Not required: a directory default, a group action or Mass Edit can leave it empty, and the join-account hook can supply the account |
+| fogproject | Host add / edit / create modal | `kernel` | kernel-picker = __fog_manual__, or a stored name not in the list (hidden otherwise) | no | no | no: the text input shares its row with its picker, the edit-conflict code reads its d-none class, and Mass Edit and FOG Settings share the renderer |
+| fogproject | Host add / edit / create modal | `init` | init-picker = __fog_manual__, or a stored name not in the list (hidden otherwise) | no | no | no: the text input shares its row with its picker, the edit-conflict code reads its d-none class, and Mass Edit and FOG Settings share the renderer |
+| fogproject | Host AD tab | `rejoin_target_guid` | rejoin_confirm_target checked | yes | yes | no: a hidden input inside the candidate panel, with no visible field |
+| fogproject | Host AD tab | `rejoin_allow_create` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | yes |
+| fogproject | Host AD tab | `rejoin_confirm_target` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | yes |
+| fogproject | Host AD tab | `rejoin_retry` | rejoin_clear_review and rejoin_clear_intent unchecked (otherwise ignored) | no | no | yes |
 | fogproject | Host list and group, Mass Edit | `value[description]` | action[description] = set (value disabled otherwise) | no | no | no |
 | fogproject | Host list and group, Mass Edit | `value[image]` | action[image] = set (value disabled otherwise) | no | no | no |
 | fogproject | Host list and group, Mass Edit | `value[archID]` | action[archID] = set (value disabled otherwise) | no | no | no |
@@ -115,32 +115,32 @@ What the columns mean:
 | fogproject | Task create form (host, group, host list, Tasks page) | `diskselect` | scheduleType = instant (refused otherwise) | no | no | no |
 | fogproject | Task create form (host, group, host list, Tasks page) | `firmwarefirst` | scheduleType = instant (disabled otherwise, and refused by the server) | no | no | no |
 | fogproject | Task create form (host, group, host list, Tasks page) | `mcastFamily` | scheduleType = instant (non-auto refused otherwise) | no | no | no |
-| fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-amount` | boot-pin-expires-at empty (disabled when set) | no | no | no |
-| fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-unit` | boot-pin-expires-at empty (disabled when set) | no | no | no |
-| fogproject | iPXE menu add / edit | `keysequence` | hotkey checked | no | no | no |
-| fogproject | iPXE menu add / edit | `default` | submenu unchecked and parentmenu = none (refused otherwise) | no | no | no |
-| fogproject | iPXE menu add / edit | `winpe` | submenu unchecked (refused otherwise) | no | no | no |
-| fogproject | iPXE menu add / edit | `params` | submenu unchecked and winpe = none (ignored otherwise) | no | no | no |
-| fogproject | iPXE menu add / edit | `menupassword` | clearpassword not pressed (ignored otherwise) | no | no | no |
-| fogproject | iPXE menu add / edit | `keeplegacypassword` | menupassword set (new or stored) and params holds a new password check | yes | yes | no |
-| fogproject | Storage Node add / edit | `pass` | ip, user, sshport or ftpport changed | yes | yes | no |
-| fogproject | Storage Node add / edit | `acceptUpload` | serveHttps checked (and a TLS pin exists) | no | no | no |
-| fogproject | Storage Node add / edit | `pullHttps` | isMaster unchecked | no | no | no |
-| fogproject | Network, DHCP Scope modal | `interface` | kind = direct (hidden for relay, and refused by the server) | yes | yes | no |
-| fogproject | Network, DHCP Scope modal | `router` | family = v4 (hidden for v6, and refused by the server) | no | no | no |
-| fogproject | Network, DNS record modal | `value6` | type = host; required only when value is empty | yes | yes | no |
-| fogproject | Network, DNS record modal | `value` | type = cname or forward, or type = host with value6 empty | yes | yes | no |
-| fogproject | Network Settings | `DHCP6_range_start` | DHCP6_range_end not empty, or DHCP6_slaac = yes, or DHCP6_boot_only = yes | yes | yes | no |
-| fogproject | Network Settings | `DHCP6_range_end` | DHCP6_range_start not empty, or DHCP6_slaac = yes, or DHCP6_boot_only = yes | yes | yes | no |
-| fogproject | Network Settings | `DHCP6_ra` | DHCP6 range set or DHCP6_stateless = yes; required when DHCP6_slaac = yes | yes | yes | no |
-| fogproject | Network Settings | `DHCP6_slaac` | DHCP6_stateless = no and DHCP6 range and DHCP6_ra set | no | no | no |
-| fogproject | Network Settings | `DHCP6_boot_only` | DHCP6_stateless = no and DHCP6 range set; also DHCP6_slaac = yes when the engine is dnsmasq and DHCP6_ra is set | no | no | no |
-| fogproject | Network Settings | `DHCP6_stateless` | DHCP6 range empty | no | no | no |
-| fogproject | Network Settings | `DHCP_dnsmasq_domain` | DHCP_dnsmasq_dns = yes | no | no | no |
-| fogproject | Network, DHCP Scope modal | `prefix` | family = v4 (read-only and 64 for v6) | yes | yes | no |
-| fogproject | Kernel page, download modal | `initrd-name` | download-companion checked | yes | yes | no |
-| fogproject | Initrd page, download modal | `kernel-name` | download-companion checked | yes | yes | no |
-| fogproject | Client module, Auto Log Out | `warn` | tme >= 5 | no | no | no |
+| fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-amount` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
+| fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-unit` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
+| fogproject | iPXE menu add / edit | `keysequence` | hotkey checked | no | no | yes |
+| fogproject | iPXE menu add / edit | `default` | submenu unchecked and parentmenu = none (refused otherwise); also shown while it is checked | no | no | yes |
+| fogproject | iPXE menu add / edit | `winpe` | submenu unchecked (refused otherwise); also shown while it is not empty | no | no | yes |
+| fogproject | iPXE menu add / edit | `params` | submenu unchecked and winpe = none (ignored otherwise) | no | no | yes |
+| fogproject | iPXE menu add / edit | `menupassword` | clearpassword not pressed (ignored otherwise) | no | no | no: the flag is a hidden input that a button adds for one post |
+| fogproject | iPXE menu add / edit | `keeplegacypassword` | menupassword set (new or stored) and params holds a new password check | yes | yes | no: the script draws the box from the server check of the script and the stored password |
+| fogproject | Storage Node add / edit | `pass` | ip, user, sshport or ftpport changed | yes | yes | no: the rule cannot express "changed", and a stored password must not become required |
+| fogproject | Storage Node add / edit | `acceptUpload` | serveHttps checked (and a TLS pin exists) | no | no | yes |
+| fogproject | Storage Node add / edit | `pullHttps` | isMaster unchecked | no | no | yes |
+| fogproject | Network, DHCP Scope modal | `interface` | kind = direct (hidden for relay, and refused by the server) | yes | yes | yes |
+| fogproject | Network, DHCP Scope modal | `router` | family = v4 (hidden for v6, and refused by the server) | no | no | yes |
+| fogproject | Network, DNS record modal | `value6` | type = host; required only when value is empty | yes | yes | yes |
+| fogproject | Network, DNS record modal | `value` | type = cname or forward, or type = host with value6 empty | yes | yes | yes |
+| fogproject | Network Settings | `DHCP6_range_start` | DHCP6_range_end not empty, or DHCP6_slaac = yes, or DHCP6_boot_only = yes | yes | yes | yes |
+| fogproject | Network Settings | `DHCP6_range_end` | DHCP6_range_start not empty, or DHCP6_slaac = yes, or DHCP6_boot_only = yes | yes | yes | yes |
+| fogproject | Network Settings | `DHCP6_ra` | DHCP6 range set or DHCP6_stateless = yes; required when DHCP6_slaac = yes | yes | yes | yes |
+| fogproject | Network Settings | `DHCP6_slaac` | DHCP6_stateless = no and DHCP6 range and DHCP6_ra set | no | no | yes |
+| fogproject | Network Settings | `DHCP6_boot_only` | DHCP6_stateless = no and DHCP6 range set; also DHCP6_slaac = yes when the engine is dnsmasq and DHCP6_ra is set | no | no | yes, except the dnsmasq SLAAC condition: the server checks it |
+| fogproject | Network Settings | `DHCP6_stateless` | DHCP6 range empty | no | no | yes |
+| fogproject | Network Settings | `DHCP_dnsmasq_domain` | DHCP_dnsmasq_dns = yes | no | no | yes |
+| fogproject | Network, DHCP Scope modal | `prefix` | family = v4 (read-only and 64 for v6) | yes | yes | no: read-only, not disabled. It must post 64 for v6, and the script sets it |
+| fogproject | Kernel page, download modal | `initrd-name` | download-companion checked | yes | yes | yes |
+| fogproject | Initrd page, download modal | `kernel-name` | download-companion checked | yes | yes | yes |
+| fogproject | Client module, Auto Log Out | `warn` | tme >= 5 | no | no | yes |
 | fogproject | FOG Settings | `FOG_AGENT_DESIRED_VERSION` | FOG_AGENT_UPDATE_MODE = pinned; must not be below FOG_AGENT_MIN_VERSION | yes | no | no |
 | fogproject | FOG Settings | `FOG_AGENT_UPDATE_RINGS` | FOG_AGENT_UPDATE_MODE = latest | no | no | no |
 | fogproject | FOG Settings | `FOG_PROXY_PORT` | FOG_PROXY_IP not empty | no | no | no |
@@ -243,10 +243,9 @@ subnetgroup, taskstateedit, tasktypeedit, windowskey, wolbroadcast.
 
 - **The controller is not on the page.** Three `ldap` rows depend on a field of
   another record. `data-show-when` cannot express them.
-- **Some hidden fields are disabled today**, so they do not post: the printer
-  type sections, the User password, and a Mass Edit value. The shared rule
-  hides a field and still posts it. The printer sections post the same names
-  from more than one section, so they need more than a declaration.
+- **Some hidden fields are disabled**, so they do not post. The printer type
+  sections and the User password declare `data-enable-when`. A Mass Edit value
+  is not converted yet. A rule that only shows a field still posts it.
 - **The FOG Settings rows are a choice, not a defect.** Apart from the boot-file
   pickers, the page hides no setting today. The reader of the setting ignores
   it.
