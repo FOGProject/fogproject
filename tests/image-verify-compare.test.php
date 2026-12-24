@@ -321,6 +321,44 @@ $t->check(
 );
 
 // ---------------------------------------------------------------------------
+// An imported WIM file (#3574): the first manifest is made only from the file
+// that the import read.
+// ---------------------------------------------------------------------------
+$wim = $work . '/wim';
+mkdir($wim);
+put($wim . '/image.wim', 'imported', $old);
+$verifyWim = static function (?array $imported, $manifests, $build = true, $node = 1) use ($wim, $work) {
+    return ImageVerify::verifyFolder($node, 17, 5, $wim, $work, false, $build, $manifests, null, false, [], $imported);
+};
+foreach ([
+    'the file that the import read' => [['size' => 8, 'mtime' => $old], true],
+    'another size' => [['size' => 9, 'mtime' => $old], false],
+    'another time' => [['size' => 8, 'mtime' => $old + 1], false],
+    'no file on record' => [[], false],
+    'an image with no import' => [null, true],
+] as $what => list($imported, $builds)) {
+    $mf = new FakeManifests();
+    $r = $verifyWim($imported, $mf);
+    $t->check(
+        "first manifest, $what: {$r['state']} {$r['message']}",
+        $builds
+            ? 'verified' === $r['state'] && 1 === $mf->replaced
+            : 'notverified' === $r['state'] && 0 === $mf->replaced && true === ($r['final'] ?? false)
+                && 'image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.' === $r['message']
+    );
+}
+// Another node copies the file, and its copy has another time.
+$mf = new FakeManifests();
+$verifyWim(['size' => 8, 'mtime' => $old], $mf);
+put($wim . '/image.wim', 'imported', $old - 500);
+$r = $verifyWim(['size' => 8, 'mtime' => $old], $mf, false, 2);
+$t->check('a copy on another node with another time is verified by its SHA-256', 'verified' === $r['state']);
+$r = $verifyWim(['size' => 8, 'mtime' => $old], $mf);
+$t->check('a later pass on the master asks the manifest, not the time', 'verified' === $r['state'] && 1 === $mf->replaced);
+$r = $verifyWim(['size' => 8, 'mtime' => $old], new FakeManifests(), false, 2);
+$t->check('a node that makes no manifest says so, not that the file changed', 'There is no manifest yet.' === $r['message']);
+
+// ---------------------------------------------------------------------------
 // R4: an image folder that is a symlink out of the storage path is not walked.
 // ---------------------------------------------------------------------------
 $storage = $work . '/storage';

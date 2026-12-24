@@ -109,6 +109,15 @@ class SecureBootState
         self::DISABLED,
     ];
     /**
+     * Every value this class will store.
+     *
+     * @return array
+     */
+    public static function all()
+    {
+        return self::$_all;
+    }
+    /**
      * Whether a stored value is one this class knows.
      *
      * A column read is not a promise: a value could have been written by an

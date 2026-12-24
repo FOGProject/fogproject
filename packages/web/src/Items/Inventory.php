@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
 
 /**
  * The inventory class.
@@ -117,6 +118,33 @@ class Inventory extends FOGController
         FROM `%s`
         LEFT OUTER JOIN `hosts`
         ON `inventory`.`iHostID` = `hosts`.`hostID`";
+    /**
+     * Records when the hardware of a host was reported (#3089).
+     *
+     * Call it only where a computer reports its hardware. A tag, a primary
+     * user and the firmware identity of a boot or a registration are no
+     * hardware report. The column is not in $databaseFields, so no form, API
+     * body or import can set it. A database whose schema update still waits
+     * has no column, and then this writes nothing.
+     *
+     * @param int  $hostID   the host
+     * @param bool $reported false to clear the time, when the hardware it
+     *                       belongs to is gone
+     *
+     * @return bool false when the write failed
+     */
+    public static function recordCollected($hostID, $reported = true)
+    {
+        if (!in_array('iobservedat', DatabaseManager::tableColumns('inventory'), true)) {
+            return true;
+        }
+        $result = self::$DB->query(
+            'UPDATE `inventory` SET `iObservedAt` = :collected WHERE `iHostID` = :host',
+            [],
+            [':collected' => $reported ? self::storageNow() : null, ':host' => (int)$hostID]
+        );
+        return false === $result->error;
+    }
     /**
      * Return the associated host object.
      *

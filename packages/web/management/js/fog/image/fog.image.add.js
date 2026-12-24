@@ -13,6 +13,8 @@
         });
     }
     $('.slider').slider();
+    // Shared with the create modal of the image list (fog.common.js).
+    $('#image-create-form').initImageFormUI();
     var image = $('#image'),
         path = $('#path');
     if (path.val().length == 0 || path.val() == null) {

@@ -17,7 +17,7 @@
  *
  * Unaffected: a signed-in session, a request with no credential, the agent
  * routes, and the routes that need no sign-in (system/status, system/info,
- * bandwidth, a plugin's public path), whatever they carry.
+ * bandwidth, a plugin's public path, FOS progress), whatever they carry.
  *
  * Each case runs in its own process because Route ends the request. The
  * request statics are preset, as in agent-routes-ignore-api-switch.test.php.
@@ -39,7 +39,7 @@ if (null !== $childCase) {
 }
 
 /**
- * Construct Route for one AJAX request and print what it answered.
+ * Construct Route for one request and print what it answered.
  *
  * @param string $encoded base64 of the case JSON.
  *
@@ -61,7 +61,8 @@ function apiAjaxRunChild($encoded)
     $db = FogTestHarness::fakeDb();
     $settings = [
         'FOG_API_ENABLED' => $case['enabled'],
-        'FOG_API_TOKEN' => 'test',
+        // Stored hashed (#3169). The header carries the plain value.
+        'FOG_API_TOKEN' => \FOG\Base\FOGBase::apiTokenHash('test'),
         'FOG_WEB_ROOT' => '/fog/',
         // On, so a rate count or a blocked-source read would show.
         'FOG_API_RATE_LIMIT_ENABLED' => '1',
@@ -107,7 +108,7 @@ function apiAjaxRunChild($encoded)
             'requesturi' => $case['uri'],
             'reqmethod' => $case['method'],
             'post' => 'POST' === $case['method'],
-            'ajax' => true,
+            'ajax' => $case['ajax'],
             'httpproto' => 'https',
             'httphost' => '192.168.1.100',
             'remoteaddr' => '192.168.102.20',
@@ -171,7 +172,7 @@ function apiAjaxRunChild($encoded)
 }
 
 /**
- * Run one AJAX request in a child process.
+ * Run one request in a child process.
  *
  * @param string $enabled FOG_API_ENABLED.
  * @param array  $server  $_SERVER entries.
@@ -180,12 +181,20 @@ function apiAjaxRunChild($encoded)
  * @param bool   $session Whether a signed-in session user exists.
  *
  * @param bool   $enrolled Whether the request comes from an enrolled agent.
+ * @param bool   $ajax     Whether the request is an AJAX request.
  *
  * @return array [int status, int other statements, string body, string headers,
  *               string those statements as JSON]
  */
-function apiAjaxChild($enabled, array $server, $uri, $method = 'GET', $session = false, $enrolled = false)
-{
+function apiAjaxChild(
+    $enabled,
+    array $server,
+    $uri,
+    $method = 'GET',
+    $session = false,
+    $enrolled = false,
+    $ajax = true
+) {
     $case = base64_encode(
         (string)json_encode(
             [
@@ -195,6 +204,7 @@ function apiAjaxChild($enabled, array $server, $uri, $method = 'GET', $session =
                 'method' => $method,
                 'session' => $session,
                 'enrolled' => $enrolled,
+                'ajax' => $ajax,
             ]
         )
     );
@@ -351,6 +361,38 @@ foreach (['/fog/system/status', '/fog/api/v1/system/status'] as $uri) {
     list($code) = apiAjaxChild('0', [], $uri);
     $t->check("off: $uri with no credential is served (got $code)", 200 === $code);
 }
+
+// FOS progress is public, so it reaches its handler with or without a
+// credential. The handler refuses the unknown machine.
+foreach (['nothing' => [], 'Bearer' => $credentials['Bearer'], 'Basic' => $credentials['Basic']] as $label => $credential) {
+    list($code, , $body) = apiAjaxChild('0', $credential, '/fog/fos/v1/task/progress', 'POST', false, false, false);
+    $t->check(
+        "off: FOS progress with $label reaches its handler (got $code $body)",
+        401 === $code && false !== strpos($body, 'Unknown host')
+    );
+}
+// Any other FOS path needs a sign-in. The first gate lets FOS paths pass, so
+// the second gate refuses the credential, AJAX or not.
+foreach (['AJAX' => true, 'no AJAX' => false] as $label => $ajax) {
+    list($code, $other, $body, $headers) = apiAjaxChild(
+        '0',
+        $credentials['Bearer'],
+        '/fog/fos/v1/task/other',
+        'POST',
+        false,
+        false,
+        $ajax
+    );
+    $t->check(
+        "off: $label + Bearer on another FOS path is 308 (got $code $body)",
+        308 === $code && false !== strpos($headers, $location)
+    );
+    $t->check("off: $label + Bearer on another FOS path touches no table ($other)", 0 === $other);
+}
+// Version 2 answers 503 by itself, before any credential test.
+list($code, $other, $body) = apiAjaxChild('0', $credentials['Bearer'], '/fog/api/v2/hosts');
+$t->check("off: AJAX + Bearer on /api/v2 is 503 (got $code $body)", 503 === $code);
+$t->check("off: AJAX + Bearer on /api/v2 runs no credential statement ($other)", 0 === $other);
 
 // The control: with the switch on, the same requests reach the credential
 // test, which uses the database.

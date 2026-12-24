@@ -42,6 +42,16 @@
 
     $('.slider').slider();
 
+    // Multi-Cast: a named session of this image.
+    var multicast = $('#image-multicast');
+    if (multicast.length) {
+        var openSession = $.registerSessionCreate();
+        multicast.on('click', function(e) {
+            e.preventDefault();
+            openSession(multicast.data('image'), multicast.data('label'));
+        });
+    }
+
     // ASSOCIATIONS
     // ---------------------------------------------------------------
     // HOST TAB
@@ -196,8 +206,6 @@
                 Number(form.data('maxMinutes'))
             ),
             shown = FogBootPinLifetime.describe(result, form.data());
-        // "Expires at" replaces the number and the unit.
-        $('#image-boot-pin-amount, #image-boot-pin-unit').prop('disabled', expiresAt !== '');
         $('#image-boot-pin-preview').text(shown.text).toggleClass('text-danger', shown.error);
         showUnattendedWarning(result);
         $('#image-boot-pin-submit').prop('disabled', shown.error || pinBusy);
@@ -242,7 +250,7 @@
     function showPinRequestState() {
         $('#image-boot-pin-amount').val('');
         $('#image-boot-pin-unit').val('minutes');
-        $('#image-boot-pin-expires-at').val('');
+        $('#image-boot-pin-expires-at').val('').trigger('change');
         // Unticked on every open: unattended is chosen per PIN.
         $('#image-boot-pin-unattended').prop('checked', false);
         $('#image-boot-pin-value').val('');
@@ -442,6 +450,81 @@
                 renderIntegrity(data.rows);
             }
         );
+    });
+
+    // ---------------------------------------------------------------
+    // WIM FILE TAB (#3574). Read file lists the editions of the image.wim on
+    // the storage node, and Import takes the selected one. The text comes
+    // from PHP in a data attribute.
+    var wimTable = $('#image-wim-table'),
+        wimI18n = wimTable.data('i18n') || {},
+        wimRead = $('#image-wim-read'),
+        wimImport = $('#image-wim-import');
+
+    function wimSelected() {
+        return parseInt(wimTable.find('input:checked').val(), 10) || 0;
+    }
+
+    function wimStatus(index) {
+        $('#image-wim-status').text(
+            index ? String(wimI18n.uses || '').replace('%d', index) : (wimI18n.none || '')
+        );
+    }
+
+    function renderWim(data) {
+        var html = '';
+        $.each(data.editions || [], function(i, r) {
+            var index = parseInt(r.index, 10) || 0,
+                name = $.escapeHtml(r.name);
+            // A refused index has no radio button, and says why.
+            html += '<tr><td>' + (r.refusal ? '' : '<input type="radio" class="form-check-input" '
+                + 'name="image-wim-index" value="' + index + '" aria-label="' + name + '"'
+                + (index === data.index ? ' checked' : '') + '>')
+                + '</td><td>' + index + '</td><td>' + name
+                + (r.refusal ? '<div class="small text-muted">' + $.escapeHtml(r.refusal) + '</div>' : '')
+                + '</td><td>' + $.escapeHtml(r.edition)
+                + '</td><td>' + $.escapeHtml(r.arch)
+                + '</td><td>' + $.escapeHtml(r.size) + '</td></tr>';
+        });
+        wimTable.toggleClass('d-none', html === '').find('tbody').html(html);
+    }
+
+    // Posts to one sub. Both buttons stay disabled while it runs.
+    function wimCall(sub, data, done) {
+        wimRead.add(wimImport).prop('disabled', true);
+        $.apiCall(
+            'post',
+            '../management/index.php?node=' + Common.node + '&sub=' + sub,
+            // NOT "id", for the reason the boot PIN request gives above.
+            $.extend({imageid: Common.id}, data),
+            function(err, answer) {
+                done(err || !answer ? null : answer);
+                wimRead.prop('disabled', false);
+                wimImport.prop('disabled', !wimSelected());
+            }
+        );
+    }
+
+    wimTable.on('change', 'input', function() {
+        wimImport.prop('disabled', !wimSelected());
+    });
+    wimRead.on('click', function(e) {
+        e.preventDefault();
+        // A read that fails clears the list: it is of another file.
+        wimCall('readwim', {}, function(answer) {
+            renderWim(answer || {});
+            if (answer) {
+                wimStatus(answer.index);
+            }
+        });
+    });
+    wimImport.on('click', function(e) {
+        e.preventDefault();
+        wimCall('importwim', {index: wimSelected()}, function(answer) {
+            if (answer) {
+                wimStatus(answer.index);
+            }
+        });
     });
 
     // ---------------------------------------------------------------

@@ -27,7 +27,7 @@ use FOG\Base\FOGBase;
  *
  * - UserManagement::addPost(), the add form
  * - UserManagement::userChangePWPost(), the Password tab
- * - Route::create(), and Route::_applyEditFields() for edit() and the bulk
+ * - Route::create(), and RouteEntityWrite::_applyEditFields() for edit() and the bulk
  *   edit, for the user class
  * - the import (FOGPage), for a typed password; a hash is what the
  *   account already had

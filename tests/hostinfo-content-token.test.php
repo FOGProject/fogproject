@@ -186,6 +186,15 @@ $t->check(
     && $v['fogcontenttoken'] !== $w[0][':hash']
     && hash('sha256', $v['fogcontenttoken']) === $task->get('readTokenHash')
 );
+// A WIM image (#3029 phase 2): hostinfo.php admits it only for the WinPE
+// runner, and then the same read token is minted and stored.
+list($wv, $ww, $wtask) = $run(['image' => ['engine' => 'wim']]);
+$t->check(
+    'a WIM deploy gets the same read token, and the task stores its sha256',
+    1 === preg_match('/^[0-9a-f]{64}$/', $wv['fogcontenttoken'])
+    && 1 === count($ww)
+    && hash('sha256', $wv['fogcontenttoken']) === $wtask->get('readTokenHash')
+);
 $t->check(
     'the verification is asked for this image, this node and the current generation',
     [':image' => 3, ':node' => 7, ':gen' => 4] === $binds
