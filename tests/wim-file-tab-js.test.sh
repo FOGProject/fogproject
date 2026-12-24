@@ -4,7 +4,10 @@
 #  - Read file shows the folder of its answer;
 #  - the reason of a refusal stays until the next Read file or Import;
 #  - an answer from before the save of another path is dropped;
-#  - Import sends the fileId of the file that was read.
+#  - Import sends the fileId of the file that was read;
+#  - New image from this edition (#3571) needs a name and an edition, sends the
+#    same fileId, and draws the new image in the list;
+#  - another file or path says that each image of the list needs a choice.
 #
 # Usage: sh tests/wim-file-tab-js.test.sh
 # Exit status 0 = pass or skip, 1 = fail.
@@ -31,13 +34,16 @@ const node = selector => nodes[selector] || (nodes[selector] = {
     value: '', hidden: false, disabled: false, clicks: [],
     text(t) { if (undefined === t) { return this.value; } this.value = String(t); return this; },
     html(t) { this.value = t; return this; },
+    val(t) { return this.text(t); },
+    append(t) { this.value += t; return this; },
     toggleClass(name, on) { this.hidden = on; return this; },
+    removeClass() { this.hidden = false; return this; },
     prop(name, on) { this.disabled = on; return this; },
     add(other) { return { prop: (name, on) => { this.prop(name, on); other.prop(name, on); } }; },
     on(event, run) { this.clicks.push(run); return this; },
-    data: () => ({ uses: 'uses index %d', none: 'no file' }),
+    data: () => ({ uses: 'uses index %d', none: 'no file', again: 'choose again' }),
     // The first edition that can be selected is the one in use.
-    find: selector2 => ('tbody' === selector2 ? node('tbody')
+    find: selector2 => ('tbody' === selector2 ? node('#image-wim-table' === selector ? 'tbody' : selector + ' tbody')
         : { val: () => (/value="(\d+)"[^>]* checked/.exec(node('tbody').value) || [])[1] })
 });
 let general;
@@ -46,7 +52,8 @@ const $ = selector => node(selector);
 $.registerGeneralTab = o => { general = o; };
 $.each = (list, run) => list.forEach((item, i) => run(i, item));
 $.extend = Object.assign;
-$.escapeHtml = String;
+$.escapeHtml = t => String(t).replace(/</g, '&lt;');
+$.trim = t => String(t).trim();
 $.apiCall = (method, url, data, done) => {
     same('the old reason goes when a call starts', [true, ''], [node('#image-wim-error').hidden, node('#image-wim-error').value]);
     done(...answer);
@@ -98,6 +105,51 @@ answer = [{ status: 500 }, undefined];
 click('#image-wim-read');
 same('an answer with no text shows none', null, tab().error);
 
+// New image from this edition.
+const again = node('.image-wim-again');
+const canMake = () => !node('#image-wim-new').disabled;
+const type = name => { node('#image-wim-name').val(name); node('#image-wim-name').clicks[0](); };
+node('#image-wim-editions').hidden = true;
+answer = read('/images/new', 2);
+answer[1].fileId = 'def';
+again.text('');
+click('#image-wim-read');
+same('no new image without a name', false, canMake());
+type('  ');
+same('a name of spaces is no name', false, canMake());
+type('Win11 <Pro>');
+same('a name and an edition are enough', [true, ''], [canMake(), again.value]);
+answer = refused('An image already exists with this name!');
+click('#image-wim-new');
+same('a refused new image says why, and keeps the name', ['An image already exists with this name!', 'Win11 <Pro>', true, true],
+    [tab().error, node('#image-wim-name').value, canMake(), node('#image-wim-editions').hidden]);
+let sent;
+const plain = $.apiCall;
+$.apiCall = (method, url, data, done) => {
+    sent = [url, data];
+    same('all the buttons are disabled while a call runs', [true, true, true],
+        ['#image-wim-read', '#image-wim-import', '#image-wim-new'].map(selector => node(selector).disabled));
+    plain(method, url, data, done);
+};
+answer = [null, { id: 12, name: 'Win11 <Pro>', index: 2 }];
+click('#image-wim-new');
+same('a new image sends the index, the name and the fileId', ['../management/index.php?node=image&sub=createwimedition', { imageid: 1, index: 2, name: 'Win11 <Pro>', fileId: 'def' }], sent);
+same('the list gets the new image, with its name escaped, and the name field is empty',
+    [false, true, true, '', false],
+    [node('#image-wim-editions').hidden, node('#image-wim-editions tbody').value.includes('id=12">Win11 &lt;Pro></a>'),
+        node('#image-wim-read').disabled === false, node('#image-wim-name').value, canMake()]);
+same('the image is current, so nothing asks for a choice', '', again.value);
+$.apiCall = plain;
+answer = [null, { index: 1 }];
+click('#image-wim-import');
+same('an import says that each image needs a choice', 'choose again', again.value);
+again.text('');
+general.onSuccess({ wimFile: { folder: '/images/new', nodeName: 'node1', error: '', index: 1 } });
+same('a save that keeps the import does not', '', again.value);
+type('Win11 Home');
+general.onSuccess({ wimFile: { folder: '/images/next', nodeName: 'node1', error: '', index: 0 } });
+same('a save of another path does, and makes no new image', ['choose again', false], [again.value, canMake()]);
+
 // The answers that come late. held = the callbacks of the calls that run.
 const held = [];
 const now = $.apiCall;
@@ -129,6 +181,31 @@ click('#image-wim-read');
 general.onSuccess(place('/images/last', 0));
 answerOf(4, read('/images/last', 2));
 same('a save that keeps the folder drops no answer', ['uses index 2', 2, true], [tab().status, tab().editions, tab().canImport]);
+// A new image is made, whatever the folder is now. It needs a choice only when
+// the import is gone. [the folder of the save, its index, needs a choice]
+let call = 5;
+[['/images/last', 0, true], ['/images/again', 2, false], ['/images/other', 0, true]].forEach(([folder, index, again]) => {
+    click('#image-wim-read');
+    answerOf(call++, read(tab().folder, 2));
+    type('Late');
+    click('#image-wim-new');
+    node('#image-wim-editions tbody').value = '';
+    general.onSuccess(place(folder, index));
+    answerOf(call++, [null, { id: 13, name: 'Late', index: 2 }]);
+    const list = node('#image-wim-editions tbody').value;
+    same('a late new image is in the list: ' + folder, [true, again, ''],
+        [list.includes('id=13">Late</a>'), list.includes('choose again'), node('#image-wim-name').value]);
+});
+same('and the tab keeps the new folder', Object.assign({}, free, { folder: '/images/other' }), tab());
+click('#image-wim-read');
+answerOf(call++, read('/images/other', 2));
+type('Late');
+click('#image-wim-new');
+node('#image-wim-editions tbody').value = '';
+general.onSuccess(place('/images/end', 0));
+answerOf(call++, refused('no imported file'));
+same('a late refusal of a new image is shown, and makes no row', ['no imported file', '', 'Late'],
+    [tab().error, node('#image-wim-editions tbody').value, node('#image-wim-name').value]);
 $.apiCall = now;
 
 general.onSuccess({ wimFile: { folder: '', nodeName: '', error: 'no node', index: 0 } });

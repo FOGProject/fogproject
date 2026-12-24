@@ -695,4 +695,9 @@ return [
     // table is new, so there is nothing to sweep.
     ['child' => 'hardwareModelImageAssoc', 'column' => 'hmiaModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 29],
     ['child' => 'hardwareModelImageAssoc', 'column' => 'hmiaImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 29],
+    // The image that holds the WIM file of an edition (gh3571-wim-editions,
+    // #3571). `config` and RESTRICT: an edition without its owner has no file.
+    // RouteEntityDelete refuses the delete before the database does. The
+    // column is new and NULL, so there is nothing to sweep.
+    ['child' => 'images', 'column' => 'imageWimSourceID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 30],
 ];

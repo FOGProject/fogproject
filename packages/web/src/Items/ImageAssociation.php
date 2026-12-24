@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Util\WimEdition;
 
 /**
  * The image storage group association class.
@@ -80,6 +81,19 @@ class ImageAssociation extends FOGController
             'storagegroup'
         ]
     ];
+    /**
+     * Saves the association.
+     *
+     * @throws \InvalidArgumentException code 400 for an edition of a WIM file,
+     *                                   which has no storage group (#3571)
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        WimEdition::assertNoStorageGroup([$this->get('imageID')]);
+        return parent::save();
+    }
     /**
      * Returns the image object
      *

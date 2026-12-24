@@ -30,6 +30,7 @@ use FOG\Service\RemotePull;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 
 /**
@@ -270,6 +271,53 @@ final class RouteImages extends FOGBase
         Audit::record(WimImport::auditRow((int)$id, (string)(new Image((int)$id))->get('name'), $index));
 
         return $body;
+    }
+    /**
+     * Makes a new image of one index of that file (#3571). The answer is 201.
+     *
+     * The route asks for image.create. This also reads the file of the owner,
+     * so image.edit is asked here.
+     *
+     * @param int $id the image that holds the file
+     *
+     * @return array
+     */
+    public static function imageWimEdition($id)
+    {
+        try {
+            Authorization::assertPermission('image.edit');
+        } catch (\Exception $e) {
+            throw RouteProblem::caught($e);
+        }
+        Authorization::assertApiObjectScope('image', (int)$id);
+        // Before the body: the answer of an image out of scope.
+        if (!(new Image((int)$id))->isValid()) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_NOT_FOUND,
+                Problem::notFound('image')
+            );
+        }
+        $body = RouteRequest::_requestObject();
+        $name = $body->name ?? null;
+        $index = $body->index ?? null;
+        if (!is_string($name) || !is_int($index) || $index < 1) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'imagewim.bad_request',
+                is_string($name)
+                    ? _('index must be a whole number, 1 or more.')
+                    : _('An image name is required')
+            );
+        }
+        // As the page does (ImageManagement::createwimeditionPost()).
+        try {
+            $newID = WimEdition::create((int)$id, $name, $index);
+        } catch (\Exception $e) {
+            throw self::_refusal('imagewim', $e);
+        }
+        Audit::record(WimEdition::auditRow($newID, trim($name), $index));
+
+        return ['id' => $newID];
     }
     /**
      * Asks for one archived generation to be restored as a new image.
@@ -634,7 +682,8 @@ final class RouteImages extends FOGBase
      * fragment GET /image/list applies (Authorization::scopedObjectWhere()).
      * Core does not scope images by site; a plugin's listener can narrow
      * them (ADR 0055, D2). A WIM image is left out for a caller that does not
-     * name that engine (_transferKnowsWim()).
+     * name that engine (_transferKnowsWim()). An edition is never listed: it
+     * has no files of its own (#3571).
      *
      * @return array
      */
@@ -644,7 +693,7 @@ final class RouteImages extends FOGBase
         // Only an image whose Allow remote pull box is ticked is listed, in
         // the query. The scope is the fragment GET /image/list applies; it
         // folds in a plugin's API_SCOPE_WHERE and API_SCOPE_IDS.
-        $where = ' WHERE `imageAllowRemotePull` = 1';
+        $where = ' WHERE `imageAllowRemotePull` = 1 AND `imageWimSourceID` IS NULL';
         if (!self::_transferKnowsWim()) {
             $where .= " AND `imageEngine` <> 'wim'";
         }
@@ -724,11 +773,12 @@ final class RouteImages extends FOGBase
         $id = (int)$id;
         $image = ContentToken::rows(
             'SELECT `imageGeneration`, `imageEngine`, `imageWimIndex`, `imageWimAppliedBytes` '
-            . 'FROM `images` WHERE `imageID` = :id AND `imageAllowRemotePull` = 1',
+            . 'FROM `images` WHERE `imageID` = :id AND `imageAllowRemotePull` = 1 '
+            . 'AND `imageWimSourceID` IS NULL',
             [':id' => $id]
         )[0] ?? null;
-        // A missing image, one without the Allow remote pull box and one
-        // outside the caller's scope answer alike.
+        // A missing image, one without the Allow remote pull box, an edition
+        // (#3571) and one outside the caller's scope answer alike.
         if (null === $image || !Authorization::objectInScope('image', $id)) {
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,

@@ -16,6 +16,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Db\SchemaReconciler;
+use FOG\Util\WimEdition;
 
 /** Host policy for the generic row engine. */
 class HostSnapshot extends FOGBase
@@ -262,6 +263,8 @@ class HostSnapshot extends FOGBase
         }
         if (!Authorization::objectInScope($node, $id)
             || ('site' === $node && !self::_siteInScope($id))
+            // A host gets an edition only with its owner in scope too (#3571).
+            || ('image' === $node && !WimEdition::mayGive((int)$id))
         ) {
             $report['skipped'][] = ['type' => $node, 'id' => $id, 'reason' => 'scope'];
             return false;

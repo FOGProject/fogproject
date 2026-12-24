@@ -37,6 +37,9 @@ namespace FOG\Audit;
  * the estate total, which is why the estate total is its own query rather
  * than the sum of the chart.
  *
+ * AN EDITION OF A WIM FILE IS NOT AN IMAGE HERE (#3571). It has no files and
+ * no storage group: its owner holds the one copy, and the owner is counted.
+ *
  * THE WINDOW IS AS-OF, matching Fleet and Hardware. Size is a state. The
  * range selects images ADDED inside it, which is the growth half.
  *
@@ -89,6 +92,7 @@ class StorageStats extends WindowedStats
         return "SELECT `imageName` AS `label`,
                        `imageServerSize` AS `c`
                   FROM `images`
+                 WHERE `imageWimSourceID` IS NULL
                  ORDER BY `imageServerSize` DESC
                  LIMIT " . self::TOP_IMAGES;
     }
@@ -103,6 +107,7 @@ class StorageStats extends WindowedStats
         return "SELECT " . self::daySlot('`imageDateTime`') . " AS `d`, COUNT(*) AS `c`
                   FROM `images`
                  WHERE `imageDateTime` BETWEEN :start AND :end
+                   AND `imageWimSourceID` IS NULL
                  GROUP BY " . self::daySlot('`imageDateTime`');
     }
 
@@ -134,7 +139,8 @@ class StorageStats extends WindowedStats
                        SUM($never
                            OR `imageLastDeploy` < :staleBefore) AS `stale`,
                        SUM(`imageDateTime` BETWEEN :start AND :end) AS `added`
-                  FROM `images`";
+                  FROM `images`
+                 WHERE `imageWimSourceID` IS NULL";
     }
 
     /**
@@ -172,6 +178,7 @@ class StorageStats extends WindowedStats
                   FROM `images`
                   LEFT OUTER JOIN `imageGroupAssoc`
                          ON `imageGroupAssoc`.`igaImageID` = `images`.`imageID`
+                 WHERE `images`.`imageWimSourceID` IS NULL
                  GROUP BY `images`.`imageID`
                  ORDER BY `images`.`imageServerSize` DESC
                  LIMIT " . (self::MAX_ROWS + 1);

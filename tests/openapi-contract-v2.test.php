@@ -80,6 +80,7 @@ const V2W_REFUSED = [
     'POST /agent-enrollments/{id}/actions/approve' => 'The fixture has no request that an agent signed. The 409 of one with no host is walked, and tests/api-v2-secrets.test.php approves one.',
     'POST /images/{id}/actions/read-wim' => 'The file is on a storage node, and this rig has none. The 409 of a Partclone image is walked, and tests/wim-import-db.test.php reads a file.',
     'POST /images/{id}/actions/import-wim' => 'As read-wim.',
+    'POST /images/{id}/actions/create-wim-edition' => 'As read-wim. tests/wim-edition-routes.test.php creates one.',
     'POST /plugins/{id}/actions/install' =>'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
 /**
@@ -509,7 +510,10 @@ $actions = static function () use ($send, $note) {
     if (202 !== $asked['status'] || !in_array('pending', array_column($pending['array']['data'], 'state'), true)) {
         $note('the verify answered ' . $asked['status'] . ' ' . $asked['body']);
     }
-    foreach (['read-wim' => null, 'import-wim' => ['index' => 1]] as $action => $body) {
+    foreach ([
+        'read-wim' => null, 'import-wim' => ['index' => 1],
+        'create-wim-edition' => ['name' => 'an edition', 'index' => 1]
+    ] as $action => $body) {
         $refused = yield from $send('POST', "/images/{id}/actions/$action", 1, '', $body);
         if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
             $note("$action of a Partclone image answered " . $refused['status'] . ' ' . $refused['body']);
@@ -524,6 +528,12 @@ $actions = static function () use ($send, $note) {
     $refused = yield from $send('POST', '/images/{id}/actions/import-wim', 1, '', ['index' => 1, 'fileId' => 5]);
     if (422 !== $refused['status'] || ['fileId'] !== array_column($refused['array']['errors'] ?? [], 'field')) {
         $note('import-wim with a number as the fileId answered ' . $refused['status'] . ' ' . $refused['body']);
+    }
+    foreach (['no name' => ['index' => 1], 'a number' => ['name' => 7, 'index' => 1]] as $what => $body) {
+        $refused = yield from $send('POST', '/images/{id}/actions/create-wim-edition', 1, '', $body);
+        if (422 !== $refused['status'] || ['name'] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+            $note("create-wim-edition with $what as the name answered " . $refused['status'] . ' ' . $refused['body']);
+        }
     }
     $made = yield from $send('POST', '/plugins/{id}/actions/install', 1);
     if (409 !== $made['status']) {
