@@ -637,6 +637,9 @@ CheckRun 'local boot: hostinfo.php is asked to choose the node (no taskinfo)' `
     'hostinfo taskinfo=; report warning; wpeutil reboot' @('-Boot', 'local', '-NoContent', '-ShowInfo')
 CheckRun 'PXE boot: hostinfo.php keeps the boot menu node (taskinfo=1)' `
     'hostinfo taskinfo=1; report error; cmd.exe' @('-NoContent', '-ShowInfo')
+$rootUpdate = 'registry SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot DisableRootAutoUpdate=1; request getversion.php; report error; cmd.exe'
+CheckRun 'the root certificate update is off before the first request' $rootUpdate @('-NoContent', '-ShowStart')
+CheckRun 'a registry write that fails does not stop the script' $rootUpdate @('-NoContent', '-ShowStart', '-NoRegistry')
 CheckRun 'local boot, task canceled before the check-in: the loop ends, warning, restart' `
     'post service/Pre_Stage1.php taskid=9; post service/Pre_Stage1.php taskid=9; report warning; wpeutil reboot' `
     @('-Boot', 'local', '-CheckIn', 'none,none')

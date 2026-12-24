@@ -2585,6 +2585,30 @@ function Test-FogFastStartup {
 
 # ------------------------------------------------------------------- main
 
+<#
+.SYNOPSIS
+Writes one DWORD under HKLM, and makes the keys that are missing.
+#>
+function Set-FogRegistryDword {
+    param([string]$Key, [string]$Name, [int]$Value)
+    [Microsoft.Win32.Registry]::SetValue("HKEY_LOCAL_MACHINE\$Key", $Name, $Value, [Microsoft.Win32.RegistryValueKind]::DWord)
+}
+
+<#
+.SYNOPSIS
+Stops the download of Microsoft's root certificate list, which Windows does
+inside a request to FOG; some first requests took 15 seconds. WinPE runs from
+RAM, so the value is gone at the next boot. A failure is logged, never fatal.
+#>
+function Disable-FogRootUpdate {
+    # Trust does not change: $script:FogPinCallback checks the pin of every request, and the root store decides nothing.
+    try {
+        Set-FogRegistryDword 'SOFTWARE\Policies\Microsoft\SystemCertificates\AuthRoot' 'DisableRootAutoUpdate' 1
+    } catch {
+        Write-FogLog "  Could not turn off the root certificate update: $($_.Exception.GetBaseException().Message)"
+    }
+}
+
 function Invoke-FogMain {
     $null = New-Item -ItemType File -Force -Path $script:FogLog
     Write-FogLog "FOG WinPE script, protocol $script:FogProtocol, PowerShell $($PSVersionTable.PSVersion)"
@@ -2604,6 +2628,7 @@ function Invoke-FogMain {
     }
     $script:FogPin = [string]$ini['pin']
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    Disable-FogRootUpdate
     Wait-FogNetwork
     $script:FogMacs = Get-FogMacList
     $resolve = {
