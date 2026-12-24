@@ -51,6 +51,18 @@ $check(
     implode("\n", $spaced)
 );
 
+// The Remote FOG Servers cards are drawn in the browser, and their click
+// handlers find the buttons by class.
+$remote = (string)file_get_contents(
+    "$web/management/js/fog/remoteserver/fog.remoteserver.list.js"
+);
+foreach (['show-groups', 'pull-firmware', 'edit', 'test-run'] as $name) {
+    $check(
+        "Remote FOG Servers: $name floats right and keeps its handler class",
+        false !== strpos($remote, "class=\"btn btn-secondary float-end remoteserver-$name\"")
+    );
+}
+
 $css = (string)file_get_contents("$web/management/css/fog-default-ui.min.css");
 $check(
     'the built stylesheet joins the run and skips a hidden button and an empty group',
