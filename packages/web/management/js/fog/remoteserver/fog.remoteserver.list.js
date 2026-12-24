@@ -146,7 +146,7 @@
       options += '<option value="' + e(site.id) + '"' + (Number(site.id) === config.site ? ' selected' : '')
         + '>' + e(site.name) + '</option>';
     });
-    return '<details class="mt-3"><summary>' + e(t('schedule-title')) + '</summary>'
+    return '<details class="remoteserver-schedule-details mt-3"><summary>' + e(t('schedule-title')) + '</summary>'
       + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
       + '<form class="remoteserver-schedule">'
@@ -171,7 +171,8 @@
     event.preventDefault();
     var form = $(this);
     var data = form.serializeArray();
-    data.push({name: 'id', value: form.closest('.remoteserver-card').attr('data-id')});
+    var card = form.closest('.remoteserver-card');
+    data.push({name: 'id', value: card.attr('data-id')});
     var body = {};
     data.forEach(function(field) {
       body[field.name] = field.value;
@@ -180,10 +181,25 @@
     post('saveapplyschedule', body, function(err) {
       button.prop('disabled', false);
       if (!err) {
-        reloadCards();
+        refreshSchedule(card);
       }
     });
   });
+
+  function refreshSchedule(card) {
+    get('getRemoteServerList', function(err, response) {
+      if (err) {
+        return;
+      }
+      var config = (response.data || []).find(function(s) {
+        return Number(s.id) === Number(card.data('id'));
+      });
+      if (config) {
+        var old = card.find('.remoteserver-schedule-details');
+        old.replaceWith($(scheduleSection(config)).prop('open', old.prop('open')));
+      }
+    });
+  }
 
   function bindingSection(s) {
     if (!t('may-bind-host')) {
@@ -643,6 +659,7 @@
     }, function(err, response) {
       btn.prop('disabled', false);
       if (!err) {
+        refreshSchedule(card);
         $.each(response.details || [], function(i, line) {
           $('<li>').text(line).appendTo(result);
         });

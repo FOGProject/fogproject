@@ -35,7 +35,7 @@ $source = str_repeat('b', 32);
 $pdo->prepare('INSERT INTO peerExportIdentity VALUES (1,?)')->execute([str_repeat('a', 32)]);
 $pdo->exec("INSERT INTO remoteServers (rsID,rsName,rsURL,rsPin,rsTokenCipher,rsEnabled)
     VALUES (3,'Example peer','https://source.example.test/fog','fixture-pin','fixture-cipher',1)");
-$peer = $pdo->query('SELECT * FROM remoteServers WHERE rsID=3')->fetch(PDO::FETCH_ASSOC);
+$peer = $pdo->query('SELECT * FROM remoteServers WHERE rsID=3')->fetch(\PDO::FETCH_ASSOC);
 $wire = [
     V2PeerExport::pathOf('host') => [['id' => 11, 'name' => 'chosen'], ['id' => 12, 'name' => 'excluded']],
     V2PeerExport::pathOf('group') => [['id' => 21, 'name' => 'chosen-group'], ['id' => 22, 'name' => 'excluded-group']],
@@ -65,14 +65,14 @@ $t->check('default is off, 15 minutes and requires manual Apply',
 try {
     RemoteApplySchedule::configure(3, true, $config);
     $t->check('cannot enable a new pairing', false);
-} catch (RuntimeException $error) {
+} catch (\RuntimeException $error) {
     $t->check('cannot enable a new pairing', $error->getCode() === 409);
 }
 foreach ([4, 1441] as $minutes) {
     try {
         RemoteApplySchedule::configure(3, false, ['interval' => $minutes] + $config);
         $t->check("reject interval $minutes", false);
-    } catch (RuntimeException $error) {
+    } catch (\RuntimeException $error) {
         $t->check("reject interval $minutes", $error->getCode() === 400);
     }
 }
@@ -110,7 +110,7 @@ RemoteApplySchedule::runDue($reader);
 $t->check('unchanged repeat stays quiet in audit', 1 === $audit() && $status()['summary']['updated'] === 0);
 $due();
 RemoteApplySchedule::runDue(static function (): string {
-    throw new RuntimeException('fixture outage', 503);
+    throw new \RuntimeException('fixture outage', 503);
 });
 $t->check('transient transport error retries while keeping local data',
     $status()['enabled'] && $status()['status'] === 'retry' && !RemoteApplySchedule::hasDue() && $audit() === 1);
@@ -118,9 +118,36 @@ $due();
 RemoteApplySchedule::runDue($reader);
 $t->check('the same schedule recovers after the outage', $status()['status'] === 'success' && $audit() === 1);
 $due();
+$wire[V2PeerExport::pathOf('group')][0]['name'] = 'rollback-group';
+$wire[V2PeerExport::pathOf('host')][0]['name'] = 'rollback-host';
+$pdo->exec("DELETE FROM rolePermissions WHERE rpRoleID=1");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName)
+    VALUES (1,'remoteserver.edit'),(1,'host.create'),(1,'host.view'),(1,'group.edit'),(1,'group.view')");
+RemoteApplySchedule::runDue($reader);
+$t->check('a late write denial rolls back earlier group changes and pauses the schedule',
+    !$status()['enabled'] && $status()['status'] === 'permission' && $audit() === 1
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM `groups` WHERE groupName='chosen-group'")->fetchColumn());
+$pdo->exec('DELETE FROM rolePermissions WHERE rpRoleID=1');
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
+Authorization::resetCache();
+RemoteApplySchedule::configure(3, true, $config);
+$due();
+$changed = false;
+RemoteApplySchedule::runDue(static function (array $row, string $path) use (&$changed, $reader, $config): string {
+    if (!$changed) {
+        $changed = true;
+        RemoteApplySchedule::configure(3, false, $config);
+    }
+    return $reader($row, $path);
+});
+$t->check('editing a profile during the read fences the old worker out of Apply and status updates',
+    $changed && !$status()['enabled'] && $status()['status'] === 'off' && $audit() === 1
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM hosts WHERE hostName='chosen-update'")->fetchColumn());
+RemoteApplySchedule::configure(3, true, $config);
+$due();
 $pdo->exec("UPDATE rolePermissions SET rpName='remoteserver.edit' WHERE rpRoleID=1");
 RemoteApplySchedule::runDue(static function (): string {
-    throw new LogicException('read must not run when permissions have been revoked');
+    throw new \LogicException('read must not run when permissions have been revoked');
 });
 $t->check('revoked permissions pause the schedule without data writes',
     !$status()['enabled'] && $status()['status'] === 'permission' && $audit() === 1);
@@ -130,7 +157,7 @@ RemoteApplySchedule::configure(3, true, $config);
 $due();
 $pdo->exec('UPDATE users SET uDisabled=1 WHERE uId=1');
 RemoteApplySchedule::runDue(static function (): string {
-    throw new LogicException('read must not run for a disabled user');
+    throw new \LogicException('read must not run for a disabled user');
 });
 $t->check('disabling the executing user pauses the schedule', !$status()['enabled'] && $status()['status'] === 'permission');
 $pdo->exec('UPDATE users SET uDisabled=0 WHERE uId=1');
@@ -138,7 +165,7 @@ RemoteApplySchedule::configure(3, true, $config);
 $due();
 $pdo->exec("UPDATE remoteServers SET rsPendingPin='new-fixture-pin' WHERE rsID=3");
 RemoteApplySchedule::runDue(static function (): string {
-    throw new LogicException('read must not run after a pending pin change');
+    throw new \LogicException('read must not run after a pending pin change');
 });
 $t->check('scheduled Apply cannot confirm a changed certificate', !$status()['enabled'] && !$status()['ready']
     && $status()['status'] === 'pairing' && $audit() === 1);

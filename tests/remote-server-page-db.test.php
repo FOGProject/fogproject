@@ -1589,6 +1589,7 @@ $pdo->prepare(
 )->execute(['apply fixture', RSP_URL, RSP_PIN_A, RemoteSecret::encrypt(RPF_API_TOKEN)]);
 $sourceId = str_repeat('b', 32);
 $requested = [];
+$schedule = ['id' => 23, 'interval' => 15, 'site' => 0, 'hosts' => '0', 'groups' => '1', 'enabled' => '1'];
 ImagePull::$fetcher = static function ($url, $options, $receive) use (&$requested, $sourceId) {
     $path = (string)parse_url($url, PHP_URL_PATH);
     $requested[$path] = $options[CURLOPT_PINNEDPUBLICKEY] ?? null;
@@ -1603,7 +1604,11 @@ ImagePull::$fetcher = static function ($url, $options, $receive) use (&$requeste
 $setPerms(['remoteserver.view']);
 list($denied) = $call('applyexportPost', ['id' => 23]);
 $t->check('apply denies a viewer before contacting the source', 403 === $denied && [] === $requested);
+list($denied) = $call('saveapplyschedulePost', $schedule);
+$t->check('a viewer cannot create a schedule', 403 === $denied);
 $setPerms(['remoteserver.edit', 'group.create']);
+list($premature) = $call('saveapplyschedulePost', $schedule);
+$t->check('a schedule cannot be enabled before manual Apply', 409 === $premature && [] === $requested);
 list($status, $body) = $call('applyexportPost', ['id' => 23]);
 $t->check(
     'apply reads all five exports with the confirmed pin and binds the imported group',
@@ -1613,5 +1618,10 @@ $t->check(
     && 'imported' === $pdo->query("SELECT groupExportOrigin FROM `groups` WHERE groupName = 'apply fixture group'")->fetchColumn()
     && $sourceId === $pdo->query('SELECT rapServerID FROM remoteApplyPeers WHERE rapRemoteID = 23')->fetchColumn()
 );
+list($badGroups) = $call('saveapplyschedulePost', $schedule + ['groupsids' => '81, nope']);
+list($saved) = $call('saveapplyschedulePost', $schedule + ['groupsids' => '81, 81']);
+$t->check('the schedule page validates group IDs and accepts a previously applied pairing',
+    400 === $badGroups && 202 === $saved
+    && 1 === (int)$pdo->query('SELECT rasEnabled FROM remoteApplySchedules WHERE rasRemoteID=23')->fetchColumn());
 
 $t->finish();
