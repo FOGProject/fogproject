@@ -4276,6 +4276,10 @@ msgid "Command"
 msgstr "コマンド"
 
 #, fuzzy
+msgid "Commit"
+msgstr "コマンド"
+
+#, fuzzy
 msgid "Common name"
 msgstr "コモンネーム（CN）"
 
@@ -8893,6 +8897,10 @@ msgstr "インストール済み"
 
 msgid "Installed Date"
 msgstr "インストール日"
+
+#, fuzzy
+msgid "Installed FOG version"
+msgstr "インストール済みプラグイン"
 
 msgid "Installed Plugins"
 msgstr "インストール済みプラグイン"

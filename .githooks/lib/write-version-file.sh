@@ -123,6 +123,11 @@ case "$version$channel" in
     *\'*) exit 0 ;;
 esac
 
+# The exact commit, for a bug report: the count orders builds, and this says
+# which code one is. Both are empty when git cannot answer.
+commit=$(git rev-parse --verify --quiet HEAD) || commit=""
+commit_time=$(git log -1 --format=%ct HEAD 2>/dev/null) || commit_time=""
+
 # Written in the same `define('FOG_VERSION', '...');` shape that
 # src/Base/System.php uses, deliberately: bin/installfog.sh,
 # bin/updatefog.sh and lib/common/utils.sh all read the version by awking
@@ -142,5 +147,7 @@ cat > "$tmp" <<PHP
 
 define('FOG_VERSION', '$version');
 define('FOG_CHANNEL', '$channel');
+define('FOG_COMMIT', '$commit');
+define('FOG_COMMIT_TIME', '$commit_time');
 PHP
 mv -f "$tmp" "$out"

@@ -4292,6 +4292,10 @@ msgid "Command"
 msgstr "Polecenie"
 
 #, fuzzy
+msgid "Commit"
+msgstr "Polecenie"
+
+#, fuzzy
 msgid "Common name"
 msgstr "Nazwa pospolita (CN)"
 
@@ -8883,6 +8887,10 @@ msgstr "Zainstalowane"
 
 msgid "Installed Date"
 msgstr "Data instalacji"
+
+#, fuzzy
+msgid "Installed FOG version"
+msgstr "Zainstalowane wtyczki"
 
 msgid "Installed Plugins"
 msgstr "Zainstalowane wtyczki"
