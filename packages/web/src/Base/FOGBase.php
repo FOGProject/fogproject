@@ -551,6 +551,17 @@ abstract class FOGBase
      */
     public static $requestMacs = [];
     /**
+     * Every valid MAC address the request posted, before any filter (#3599).
+     *
+     * requestMacs drops filtered, ignored and pending addresses. A boot token
+     * is matched against these, and a hostless task takes the first one when
+     * the filter leaves none. The check for a registered machine reads them
+     * too (#3584). Lower case, colon separated.
+     *
+     * @var array
+     */
+    public static $postedMacs = [];
+    /**
      * Initializes the FOG System if needed.
      *
      * @return void
@@ -1104,6 +1115,17 @@ abstract class FOGBase
         $mac = self::stripAndDecodeMac($mac);
         // Trim the mac list.
         $mac = trim($mac);
+        // The posted list, before parseMacList() drops any of it (#3599).
+        $posted = [];
+        foreach (explode('|', $mac) as $one) {
+            $one = trim($one);
+            if (!preg_match(MACAddress::PATTERN, $one)) {
+                continue;
+            }
+            $hex = strtolower(str_replace([':', '-', '.'], '', $one));
+            $posted[] = implode(':', str_split($hex, 2));
+        }
+        self::$postedMacs = array_values(array_unique($posted));
         // Parsing the macs
         $MACs = self::parseMacList(
             $mac,

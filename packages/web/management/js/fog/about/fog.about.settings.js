@@ -24,6 +24,22 @@
     });
   }
 
+  // Each category badge counts the settings that apply now (#3385). The
+  // server counts the setting rows, so the email test rows, outside the
+  // fieldset, stay out. A category with none left shows its line instead.
+  function countSettings() {
+    $('#settings-content .settings-panel').each(function() {
+      var cat = $(this).attr('data-cat'),
+        count = $(this).find('fieldset .settings-row').filter(function() {
+          return !$(this).closest('.settings-when.d-none').length;
+        }).length;
+      $('#settings-nav a').filter(function() {
+        return $(this).attr('data-cat') === cat;
+      }).find('.badge').text(count);
+      $(this).find('.settings-empty-note').toggleClass('d-none', count !== 0);
+    });
+  }
+
   function isMobile() {
     return window.matchMedia
       && window.matchMedia('(max-width: 767px)').matches;
@@ -50,7 +66,8 @@
     }
     activeCat = cat;
     $('.settings-layout').removeClass('searching');
-    $('.settings-panel').each(function() {
+    // A search leaves d-none on each panel with no match.
+    $('.settings-panel').removeClass('d-none').each(function() {
       $(this).toggleClass('active', $(this).attr('data-cat') === cat);
     });
     $('.settings-noresults').addClass('d-none');
@@ -271,9 +288,12 @@
         );
       }
     });
-    $('#settings-content .input-group,#settings-content .form-control').css({
-      width: '100%'
-    });
+    // Not a field inside an input group: at full width it drops to a new line,
+    // below its eye button.
+    $('#settings-content .input-group,#settings-content .form-control')
+      .not('.input-group > .form-control').css({
+        width: '100%'
+      });
     Common.iCheck('#settings-content :input');
 
     $('#settings-content .resettoken').off('click.fogset')
@@ -344,9 +364,19 @@
         if (e.target.checked) { return; }
         saveCheckbox(this, 0);
       });
+
+    FogConditionalFields.apply();
+    countSettings();
   }
 
   // Persistent handlers (chrome that survives body reloads).
+  // A refused save does not reload the body, so the rows and the badges are
+  // worked out on the change too. off() first: the script runs again on an
+  // AJAX page change.
+  $('#settings-content').off('change.fogcount').on('change.fogcount', function() {
+    FogConditionalFields.apply();
+    countSettings();
+  });
   $('#settings-content').on('click', '#fog-web-logo-remove', function() {
     var button = this;
     $.apiCall(method, saveAction, {FOG_WEB_LOGO: 'remove'}, function(err) {

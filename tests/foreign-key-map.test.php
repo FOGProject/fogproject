@@ -499,6 +499,10 @@ $expected = [
     'hardwareModelBundleAssoc.hmbaModelID',
     'hardwareModelBundleAssoc.hmbaBundleID',
     'hardwareModelBundleAssoc.hmbaOSID',
+    // The images of a hardware model (named step gh3584-hardware-model-images,
+    // #3584). A row goes with its model or its image (`junction`, CASCADE).
+    'hardwareModelImageAssoc.hmiaModelID',
+    'hardwareModelImageAssoc.hmiaImageID',
     // A file delete that Recently Deleted holds (named step
     // gh3158-held-file-deletes, #3158). SET NULL: the entry going releases it.
     'fileDeleteQueue.fdqHoldDoID',

@@ -26,6 +26,20 @@ use FOG\Router\RouteRead;
  */
 class RowSnapshot extends FOGBase
 {
+    /**
+     * The join rows that say what a hardware model holds: the class whose
+     * canChange() gates them, the column of the held thing and the column of
+     * the model (#3584).
+     */
+    const MODEL_HELD = [
+        'hardwareModelImageAssoc' => [
+            HardwareModelImageAssociation::class, 'hmiaImageID', 'hmiaModelID'
+        ],
+        'hardwareModelBundleAssoc' => [
+            HardwareModelBundleAssociation::class, 'hmbaBundleID', 'hmbaModelID'
+        ]
+    ];
+
     /** Encodes the current format. */
     public static function encode($table, array $row, array $tables, array $omitted = [])
     {
@@ -740,12 +754,31 @@ class RowSnapshot extends FOGBase
         }
         self::_insertRestored($table, $row, $entry, $pluginKeys);
         $restored = [$table => [$row]];
+        $mayHold = [];
         foreach (self::_order(array_keys($tables), $table, $relations) as $child) {
             foreach ($tables[$child] as $dependent) {
                 $reason = self::_dependentReason($child, $dependent, $edges[$child], $tables, $restored, $relations, $live);
                 if (null !== $reason) {
                     $report['skipped'][] = $reason;
                     continue;
+                }
+                // What a hardware model holds deploys to every machine of the
+                // model. A caller who may not change it gets the object back
+                // without these rows (#3584).
+                if (isset(self::MODEL_HELD[$child])) {
+                    list($holder, $column, $modelColumn) = self::MODEL_HELD[$child];
+                    if (!isset($mayHold[$child])) {
+                        $mayHold[$child] = $holder::canChange();
+                    }
+                    if (!$mayHold[$child]) {
+                        $report['skipped'][] = [
+                            'type' => self::_label($child),
+                            'id' => (int)($dependent[$column] ?? 0),
+                            'model' => (int)($dependent[$modelColumn] ?? 0),
+                            'reason' => 'permission'
+                        ];
+                        continue;
+                    }
                 }
                 self::_insertRestored($child, $dependent, null, $pluginKeys);
                 $restored[$child][] = $dependent;

@@ -308,6 +308,12 @@ $t->check(
     [' * Image img: node3 pulls over HTTPS, no FTP push']
         === array_values(preg_grep('/pulls over HTTPS/', \FOGTest\Svc::$out))
 );
+// A push that began before node 3 could pull is still running then. It must
+// stop, or it writes into the folder that holds the pulled, verified copy.
+$t->check(
+    'node 3 pulls: a push to it that still runs is stopped, and no other push',
+    [['node', 'Image:img', 2]] === $svc->stopped
+);
 // The box is on but the node is registered by host name: the real
 // pullEligible() says no, so the node is not a pulling id and keeps its FTP
 // push. Node 7 of the eligibility fixture stands for target 3 here.

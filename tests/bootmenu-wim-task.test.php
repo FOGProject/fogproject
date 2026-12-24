@@ -18,7 +18,7 @@
  *    no flagged media, or only incomplete flagged media, refuses; another
  *    host, a pending host, a hostless task, a firmware-first task, a debug
  *    task, a disabled image and an unknown engine refuse; a multicast WIM
- *    task refuses;
+ *    task refuses; a task that asks for the target disk boots WinPE (#3575);
  *  - the transport guard, one refusal for each precondition: an http web
  *    address with no pin, a node without "Serve images over HTTPS", a capture
  *    node without "Accept captures over HTTPS", an FTP path that is not the
@@ -244,11 +244,13 @@ $check('a boot PIN (token) task refuses', $refused($render($token, $ipxe), $host
 $ff = $deploy;
 $ff['host']['task']['firmwareFirst'] = 1;
 $check('a firmware-first task refuses', $refused($render($ff, $ipxe), 'WIM tasks do not support firmware-first deploys.'));
-// The creation rule refuses it (#3029 U5); a task stored another way is
-// refused at boot with the same text.
-$ds = $deploy;
-$ds['host']['task']['diskselect'] = 1;
-$check('a target-disk menu task refuses', $refused($render($ds, $ipxe), 'WIM tasks do not support choosing the target disk at the client; set the Host Primary Disk to a serial or WWN.'));
+// The WinPE script asks for the target disk (#3575). It reads the mode from
+// hostinfo.php, so the boot lines are the ones of any WIM deploy.
+foreach ([1, 2] as $mode) {
+    $ds = $deploy;
+    $ds['host']['task']['diskselect'] = $mode;
+    $check("a target-disk menu task (mode $mode) boots WinPE", false !== strpos($render($ds, $ipxe), $block(5)));
+}
 $debug = $deploy;
 $debug['host']['task']['typeID'] = 15;
 $debug['host']['task']['tasktype']['id'] = 15;

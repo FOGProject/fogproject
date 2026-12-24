@@ -3431,9 +3431,9 @@ class OpenAPI extends FOGBase
                         . 'created without it uses partclone. A wim image '
                         . 'is captured and deployed through WinPE: only a '
                         . 'unicast deploy or capture of a registered host, '
-                        . 'with no target-disk menu and no firmware-first '
-                        . 'step; any other task for it is refused with a '
-                        . '400. A wim image cannot allow remote pull.'
+                        . 'with no firmware-first step; any other task for '
+                        . 'it is refused with a 400. A wim image cannot '
+                        . 'allow remote pull.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [
@@ -3444,6 +3444,16 @@ class OpenAPI extends FOGBase
                         . 'other value is refused with a 400. An image '
                         . 'created without it uses max. The next capture '
                         . 'uses a changed value. A partclone image ignores '
+                        . 'it.'
+                ],
+                'cleanbootentries' => [
+                    'description' => 'Whether FOS removes dead UEFI boot '
+                        . 'entries after a deploy of this image (1) or not '
+                        . '(0). An entry is dead when this deploy removed its '
+                        . 'partition, or when its boot file is missing from '
+                        . 'the disk. An entry that an earlier deploy left '
+                        . 'stays. An image created without it uses 0. A wim '
+                        . 'image and a deploy of only some partitions ignore '
                         . 'it.'
                 ]
             ],
@@ -5929,6 +5939,24 @@ class OpenAPI extends FOGBase
                 . 'An edit checks the stored path and pathtype too, so an edit of a row whose image or snapin is gone needs full access. '
                 . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
                 . 'The files stay on a node while an image or a snapin there uses them, and the row is still completed.');
+        }
+        if ('hardwaremodelimageassociation' === $class) {
+            return ' ' . _('The caller must also hold image.edit and must not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('hardwaremodelbundleassociation' === $class) {
+            return ' ' . _('The caller must also hold bundle.edit and must not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if (in_array(
+            $class,
+            ['hardwaremodelrule', 'hardwaremanufactureralias', 'hardwaremanufacturer'],
+            true
+        )) {
+            return ' ' . _('A write that changes which machines match a model that holds images also needs hardwaremodel.edit and image.edit. '
+                . 'For a model that holds bundles it needs hardwaremodel.edit and bundle.edit. '
+                . 'The caller must also not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
         }
         if (!in_array(
             $class,

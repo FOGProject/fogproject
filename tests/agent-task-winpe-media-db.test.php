@@ -11,7 +11,7 @@
  * WHAT THIS DRIVES. The real State::desired() against real tables:
  *   - a WIM deploy and a WIM capture on a Windows seat carry the stored
  *     hashes and sizes, the hashes of the script and winpeshl.ini on disk,
- *     and the fog.ini values;
+ *     and the fog.ini values; so does a deploy with a target-disk menu;
  *   - a script file changed on disk is seen by the next call; a missing or
  *     empty one, a web address with no https and a missing pin leave no key;
  *   - a MAC ignored for imaging leaves no key;
@@ -193,6 +193,9 @@ $first = $desired();
 $t->check('a WIM deploy carries the stored media', $block($stored) === ($first['task']['winpe'] ?? null));
 $task(TaskType::CAPTURE, 1);
 $t->check('a WIM capture carries the stored media', $block($stored) === ($desired()['task']['winpe'] ?? null));
+// The WinPE script asks for the target disk itself (#3575).
+$task(TaskType::DEPLOY, 1, ['taskDiskSelect' => 1]);
+$t->check('a WIM deploy with a target-disk menu carries the stored media', $block($stored) === ($desired()['task']['winpe'] ?? null));
 
 // --- no key ----------------------------------------------------------------------
 $task(TaskType::DEPLOY, 2);
@@ -202,7 +205,6 @@ $t->check('a Linux seat has no winpe key', $bare($desired('linux')));
 $task(TaskType::MULTICAST, 1);
 $t->check('a multicast WIM task has no winpe key', $bare($desired()));
 foreach ([
-    'a target-disk menu' => ['taskDiskSelect' => 1],
     'a firmware-first step' => ['taskFirmwareFirst' => 1],
     'a boot PIN task' => ['taskTokenHash' => str_repeat('a', 64)]
 ] as $label => $extra) {

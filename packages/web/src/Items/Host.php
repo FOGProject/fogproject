@@ -1896,8 +1896,9 @@ class Host extends FOGController
      *                                $imageID to a host as well, and a host
      *                                has always ignored it. Ignored for
      *                                anything but a unicast Deploy.
-     * @param bool|int $diskSelect    the task asks FOS to let the person at
-     *                                the client choose the target disk.
+     * @param bool|int $diskSelect    the task asks FOS or the WinPE script
+     *                                to let the person at the client choose
+     *                                the target disk.
      *                                0 (or false) is off. 1 (or true)
      *                                always asks, the web Deploy tick
      *                                (#2419): refused for anything but a
@@ -2182,14 +2183,13 @@ class Host extends FOGController
                     throw new DeployRefused(_('Image is not valid'));
                 }
                 if (null === $archiveGeneration && null === $multicastGeneration && !$archivedJoin) {
-                    // A WIM image needs a registered host, no target-disk menu
-                    // and no firmware-first step (#3029 U5).
+                    // A WIM image needs a registered host and no
+                    // firmware-first step (#3029 U5).
                     ImagingEngine::assertTaskAllowed(
                         $Image,
                         (int)$TaskType->id,
                         (bool)$TaskType->isMulticast,
                         !$this->get('pending'),
-                        $diskSelectMode,
                         $firmwareFirst && TaskType::DEPLOY == $TaskType->id
                     );
                 }

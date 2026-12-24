@@ -250,6 +250,12 @@ class RecycleBinManagement extends FOGPage
                 'missing' => _('Bundle #%d was not restored: it no longer exists.'),
                 'scope' => _('Bundle #%d was not restored: it is outside your sites.'),
                 'assigned' => _('Bundle #%d was not restored: it already holds this printer.')
+            ],
+            'hardwaremodelimageassociation' => [
+                'permission' => _('Image #%1$d of hardware model #%2$d was not restored: you cannot change the images of a hardware model.')
+            ],
+            'hardwaremodelbundleassociation' => [
+                'permission' => _('Bundle #%1$d of hardware model #%2$d was not restored: you cannot change what a hardware model grants.')
             ]
         ];
         $defaultOffText = [
@@ -271,7 +277,7 @@ class RecycleBinManagement extends FOGPage
                 continue;
             }
             $skipped[] = $format
-                ? sprintf($format, $item['id'])
+                ? sprintf($format, $item['id'], $item['model'] ?? 0)
                 : sprintf(_('The %1$s dependency #%2$d was unavailable.'), $item['type'], $item['id']);
         }
         // The generic engine (#3158): parents it cleared, rows it could not
