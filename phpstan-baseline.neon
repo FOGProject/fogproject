@@ -4423,12 +4423,6 @@ parameters:
 			path: packages/web/src/Service/FileDeleter.php
 
 		-
-			message: '#^Variable \$filepath might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
-			path: packages/web/src/Service/FileDeleter.php
-
-		-
 			message: '#^Cannot call method getID\(\) on int\.$#'
 			identifier: method.nonObject
 			count: 1
