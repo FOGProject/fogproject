@@ -66,10 +66,13 @@ $pdo->exec(
 );
 $pdo->exec("INSERT INTO remoteImages (riRemoteServerID, riRemoteImageID, riLocalImageID, riAuto, riPullRequested)"
     . " VALUES (1, 7, 9, 1, 1)");
+$pdo->exec("INSERT INTO remoteApplyPeers VALUES (1, '" . str_repeat('c', 32) . "')");
+$pdo->exec("INSERT INTO remoteApplyObjects VALUES ('" . str_repeat('c', 32) . "', 'host', 7, 2, '{}', '{}', 0)");
 
 $checksums = static function () use ($pdo): array {
     return $pdo->query(
         'CHECKSUM TABLE peerExportIdentity, hosts, `groups`, deletedObjects, remoteServers, remoteImages,'
+        . ' remoteApplyPeers, remoteApplyObjects,'
         . ' apiTokens, oauthClients, users, globalSettings'
     )->fetchAll(\PDO::FETCH_KEY_PAIR);
 };
@@ -113,6 +116,9 @@ $t->check('the copied pairing has no confirmed pin, credential, or automatic pul
     1 === (int)$pdo->query("SELECT COUNT(*) FROM remoteServers WHERE rsEnabled = 0 AND rsPin = ''"
         . " AND rsPendingPin = '' AND rsTokenCipher IS NULL AND rsPeerApprovalPull = 0 AND rsPeerApprovalTokenID IS NULL")->fetchColumn()
     && 1 === (int)$pdo->query('SELECT COUNT(*) FROM remoteImages WHERE riAuto = 0 AND riPullRequested = 0 AND riWasEnabled = 1')->fetchColumn());
+$t->check('the clone holds no server ID and no binding of a peer',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyPeers')->fetchColumn()
+    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM remoteApplyObjects')->fetchColumn());
 $after = $checksums();
 $t->check('repeating the command with the former server ID leaves the clone alone', $refused($pdo, $oldId) && $after === $checksums());
 if (preg_match('/(?:^mysql:|;)unix_socket=([^;]+)/', (string)getenv('FOG_TEST_DSN'), $match)) {
