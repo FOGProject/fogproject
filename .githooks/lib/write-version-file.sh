@@ -1,7 +1,8 @@
 #!/usr/bin/env sh
 #
 # Writes packages/web/commons/version.php -- the GENERATED, GITIGNORED file
-# that carries FOG_VERSION and FOG_CHANNEL for a tree checked out from git.
+# that carries FOG_VERSION and FOG_CHANNEL for a tree checked out from git --
+# and commons/commit.php, the commit of that tree.
 #
 # WHY THIS FILE EXISTS AT ALL
 #
@@ -34,8 +35,9 @@
 # still reports a truthful -- if less precise -- version.
 #
 # FAILS OPEN, ALWAYS. A version string is not worth blocking a commit, a
-# checkout or an install over. Every error path here exits 0 having written
-# nothing, which lands the tree on the fallback above.
+# checkout or an install over. Every error path here exits 0 with no
+# version.php, which lands the tree on the fallback above. commit.php is
+# separate: it is there whenever git can name the commit.
 
 set -e
 
@@ -64,11 +66,10 @@ fi
 
 # A shallow clone (git clone --depth 1) has a truncated commit graph, so any
 # count taken from it is wrong: a dev-branch build 1.6.1.1002 counted 1.6.1.1
-# (GH-2563). Write nothing, and leave the old file out too, so System.php's
-# release fallback applies. Checked before fog-version.sh runs, so nothing is
+# (GH-2563). Write no version.php, so System.php's release
+# fallback applies. Checked before fog-version.sh runs, so nothing is
 # fetched into the clone.
 if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
-    rm -f "$out"
     exit 0
 fi
 

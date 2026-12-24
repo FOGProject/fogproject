@@ -1,4 +1,18 @@
 (function($) {
+  // A version as VersionLabel::html() writes it: the label, then the date and a
+  // link to the commit when they are known. The values can come from another
+  // server, so the commit is checked before it goes into a link.
+  var commitLabel = $('#fogversion').attr('data-commit-label') || 'Commit';
+  function versionHtml(label, commit, date) {
+    var html = esc(label);
+    if (!/^[0-9a-f]{40}$/.test(commit || '')) {
+      return html;
+    }
+    return html + (date ? ' &middot; ' + esc(date) : '') + ' &middot; ' + esc(commitLabel)
+      + ' <a href="https://github.com/FOGProject/fogproject/commit/' + commit
+      + '" target="_blank" rel="noopener noreferrer"><code>' + commit.substr(0, 10) + '</code></a>';
+  }
+
   // FOG Version information gathering.
   var vers = $('.placehere').attr('vers');
   $.ajax({
@@ -20,21 +34,6 @@
    */
   function esc(v) {
     return $('<div>').text(v === null || v === undefined ? '' : v).html();
-  }
-
-  // The node's version as VersionLabel::html() writes it. The values come from
-  // the node, so the commit is checked before it goes into a link. A node on an
-  // older release sends node_vers alone.
-  function nodeVersion(data) {
-    var build = data.node_build || {},
-      html = esc(data.node_label || data.node_vers);
-    if (!/^[0-9a-f]{40}$/.test(build.commit || '')) {
-      return html;
-    }
-    return html + ' &middot; ' + esc(build.date) + ' &middot; ' + esc(data.commit_lang)
-      + ' <a href="https://github.com/FOGProject/fogproject/commit/' + build.commit
-      + '" target="_blank" rel="noopener noreferrer"><code>'
-      + build.commit.substr(0, 10) + '</code></a>';
   }
 
   function bootFileTable(data) {
@@ -119,7 +118,8 @@
             + '</h4>'
             + '</div>'
             + '<div class="card-body">'
-            + nodeVersion(data)
+            // A node on an older release sends node_vers alone.
+            + versionHtml(data.node_label || data.node_vers, (data.node_build || {}).commit, (data.node_build || {}).date)
             + '</div>'
             + '</div>'
             + '<div class="card">'

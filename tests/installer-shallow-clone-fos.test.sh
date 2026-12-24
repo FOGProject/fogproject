@@ -11,7 +11,7 @@
 # (1.6.1.1 for build 1.6.1.1002). With nothing written, the installer read the
 # release constant (1.6.1) from System.php, and downloadfiles() took that for a
 # release: it fetched the FOS release tagged 1.6.1 instead of Latest. Now the
-# generator writes nothing for any shallow clone, and the installer marks the
+# generator writes no version.php for any shallow clone, and the installer marks the
 # checkout as unreleased.
 #
 # The installer also runs as root on a clone another user owns. With no

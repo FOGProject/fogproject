@@ -172,7 +172,7 @@ class FOGConfigurationPage extends FOGPage
         $renderNodes = ob_get_clean();
 
         // Main Grouping
-        echo '<div id="fogversion">';
+        echo '<div id="fogversion" data-commit-label="' . \Initiator::e(_('Commit')) . '">';
 
         // FOG Version Information. fog.about.home.js adds the version check
         // via the .placehere hook (it reads the vers attribute).

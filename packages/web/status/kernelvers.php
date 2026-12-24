@@ -237,7 +237,6 @@ $send_vars = [
     'node_vers' => FOG_VERSION,
     'node_label' => VersionLabel::label(FOG_VERSION, FOG_CHANNEL),
     'node_build' => VersionLabel::build((string)FOG_COMMIT, (string)FOG_COMMIT_TIME),
-    'commit_lang' => _('Commit'),
     'node_version_lang' => _('Node Version'),
     'boot_files_lang' => _('Boot Files'),
     'file_lang' => _('File'),
