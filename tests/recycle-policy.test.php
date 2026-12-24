@@ -102,10 +102,34 @@ foreach (RecyclePolicy::YIELDS as $yTable => $yield) {
 }
 $t->check('A: unit 5b: every column a restore writes or yields exists', $columnsOk);
 $t->check(
-    'A: D9: a table with an unresolved polymorphic column is not kept; bundleItems has a resolver',
-    RecyclePolicy::unresolvedPoly('ldapUserGrant') && RecyclePolicy::unresolvedPoly('oidcUserGrant')
-    && RecyclePolicy::unresolvedPoly('syncStates') && !RecyclePolicy::unresolvedPoly('bundleItems')
+    'A: D9: a table with an unresolved polymorphic column is not kept; bundleItems and the user grants have a resolver',
+    RecyclePolicy::unresolvedPoly('syncStates') && !RecyclePolicy::unresolvedPoly('bundleItems')
+    && !RecyclePolicy::unresolvedPoly('ldapUserGrant') && !RecyclePolicy::unresolvedPoly('oidcUserGrant')
     && !RecyclePolicy::unresolvedPoly('roleUserAssoc')
+);
+// A resolver for a column that is not declared 'poly' would never be read.
+$poly = [];
+foreach (require $root . '/packages/web/commons/schema-constraints.php' as $relation) {
+    if ('poly' === ($relation['class'] ?? '')) {
+        $poly[] = $relation['child'] . '.' . $relation['column'];
+    }
+}
+$resolved = [];
+foreach (RecyclePolicy::OWNERS as $ownerTable => $owner) {
+    $resolved[] = $ownerTable . '.' . $owner[0];
+}
+$t->check(
+    'A: D9: each resolver reads a column that is declared polymorphic: ' . implode(', ', array_diff($resolved, $poly)),
+    [] === array_diff($resolved, $poly)
+);
+$t->check(
+    'A: each plugin table with a resolver says what a row records, and no core table does',
+    array_keys(RecyclePolicy::PLUGIN_RECORDS) === array_values(array_filter(
+        array_keys(RecyclePolicy::OWNERS),
+        static function ($ownerTable) {
+            return !RecyclePolicy::isCoreTable($ownerTable);
+        }
+    ))
 );
 $registry = RecyclePolicy::registry();
 // Each held type names columns that exist: its path column on its own
