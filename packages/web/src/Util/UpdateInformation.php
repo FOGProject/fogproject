@@ -29,6 +29,11 @@ class UpdateInformation
 {
     private const CACHE_TTL = 900;
     private const API = 'https://api.github.com/repos/FOGProject/fogproject/';
+    /**
+     * Where the Beta count starts, the 1.6.0 release commit. The same value as
+     * beta_base in .githooks/lib/fog-version.sh, which says why it never moves.
+     */
+    public const BETA_BASE = 'e445a422e9512ffe1a8e8ab57490dde1165f7de5';
     private const RELEASE_FORMAT = '/\A[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(?:\.[0-9]{1,8})?\z/';
 
     /**
@@ -161,7 +166,7 @@ class UpdateInformation
         if (!preg_match('/\Aworking-([0-9]+\.[0-9]+)\z/', $branch, $series)) {
             return '';
         }
-        $comparison = self::_compareRefs($fetch, 'master', $branch);
+        $comparison = self::_compareRefs($fetch, self::BETA_BASE, $branch);
         return $comparison === null ? '' : $series[1] . '.0-beta.' . $comparison['ahead_by'];
     }
 
