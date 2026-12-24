@@ -263,7 +263,7 @@ $t->check(
 );
 $t->check(
     'Update is the one primary, and Test send sits left of it (first emitted lands rightmost)',
-    1 === preg_match("/'webhook-edit-update',\s*_\('Update'\),\s*'btn btn-primary float-end'\s*\);\s*echo self::makeButton\(\s*'webhook-edit-test',\s*_\('Test send'\),\s*'btn btn-secondary float-end me-2'/", $whPhp)
+    1 === preg_match("/'webhook-edit-update',\s*_\('Update'\),\s*'btn btn-primary float-end'\s*\);\s*echo self::makeButton\(\s*'webhook-edit-test',\s*_\('Test send'\),\s*'btn btn-secondary float-end'/", $whPhp)
 );
 $t->check(
     'Rotate secret is a button on the Secret tab, behind a confirm modal',

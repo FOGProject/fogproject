@@ -135,7 +135,7 @@
     // Bare floats: the primary is emitted first and lands rightmost.
     return '<button class="btn btn-primary float-end remoteserver-show-images">'
       + e(t('show-images')) + '</button>'
-      + '<button class="btn btn-secondary float-end me-2 remoteserver-show-groups">'
+      + '<button class="btn btn-secondary float-end remoteserver-show-groups">'
       + e(t('show-groups')) + '</button>';
   }
 
@@ -200,12 +200,12 @@
         // Bare floats in a block footer: the first emitted lands rightmost.
         + stateButton(s)
         + (s.canPullFirmware
-          ? '<button class="btn btn-secondary float-end me-2 remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
+          ? '<button class="btn btn-secondary float-end remoteserver-pull-firmware">' + e(t('pull-firmware')) + '</button>'
           : '')
         + (t('may-edit')
-          ? '<button class="btn btn-secondary float-end me-2 remoteserver-edit">' + e(t('edit')) + '</button>'
+          ? '<button class="btn btn-secondary float-end remoteserver-edit">' + e(t('edit')) + '</button>'
           : '')
-        + '<button class="btn btn-secondary float-end me-2 remoteserver-test-run">' + e(t('test')) + '</button>'
+        + '<button class="btn btn-secondary float-end remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
     root.html(html);

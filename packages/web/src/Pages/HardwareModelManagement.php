@@ -1457,7 +1457,7 @@ class HardwareModelManagement extends FOGPage
             . ($canAssign ? self::makeButton(
                 'hardwaremodel-assign',
                 _('Assign model to selected'),
-                'btn btn-secondary float-end me-2'
+                'btn btn-secondary float-end'
             ) : '')
             . self::_applyButton(),
             'display table table-bordered table-striped',
