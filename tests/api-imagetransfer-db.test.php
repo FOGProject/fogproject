@@ -20,6 +20,8 @@
  *    exactly `wim` (#3577); any other value is a 409
  *    imagetransfer.engine_unsupported with no contentTransfers row, and the
  *    box, the permission and the scope refuse it as they refuse any image;
+ *  - an edition of a WIM file (#3571) is never listed or granted, and its owner
+ *    is;
  *  - the default transferAllowed seam of content.php, run against the
  *    database: it holds for a live token, and it fails once the token is
  *    disabled, expired, narrowed or gone.
@@ -593,5 +595,30 @@ list(, $got) = $listed('?engines=partclone,wim');
 $t->check('WIM box off: not listed', !isset($got[6]));
 $t->check('WIM: no refusal stored a token row', $before === count($rows()));
 $t->check('WIM: the API saves the image with the box on, got ' . json_encode($got = $put(1)), [200, 1] === $got);
+
+// Image 7 is an edition of image 6 (#3571). Its row has all that an offered
+// image has, which no code of FOG writes: it is still never offered.
+$image->execute([7, 'wim-edition-img', 'wim-edition-00000000000000a7', 3, 1]);
+$pdo->exec(
+    "UPDATE `images` SET `imageEngine` = 'wim', `imageWimIndex` = 1, `imageWimAppliedBytes` = 1000, `imageOSID` = 1 WHERE `imageID` = 7"
+);
+$assoc->execute([7]);
+$verified->execute([7, 5, 3, 'verified']);
+$manifest->execute([7, 3, 'image.wim', 6000, str_repeat('9', 64)]);
+list(, $got) = $listed('?engines=partclone,wim');
+$t->check('WIM edition: the same row is offered when it has no owner', isset($got[7]) && true === $got[7]['transferable']);
+$pdo->exec('UPDATE `images` SET `imageWimSourceID` = 6 WHERE `imageID` = 7');
+list($status, $got) = $listed('?engines=partclone,wim');
+$t->check(
+    'WIM edition: the list has the owner and not its edition, got ' . json_encode(array_keys((array)$got)),
+    200 === $status && [1, 2, 3, 5, 6] === array_keys((array)$got) && true === $got[6]['transferable']
+);
+$before = count($rows());
+$missing = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/99?engines=partclone,wim');
+$r = $as('fog_it_pull', 'POST', '/fog/api/v1/imagetransfer/7?engines=partclone,wim');
+$t->check(
+    'WIM edition: the grant is the 404 of a missing image and stores no token row, got ' . $r['status'],
+    404 === $r['status'] && $missing['body'] === $r['body'] && $before === count($rows())
+);
 
 $t->finish();

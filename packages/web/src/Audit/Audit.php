@@ -224,6 +224,9 @@ class Audit extends FOGBase
     // page or at the API. The subject is the image; the text names the index.
     // Reading the list of editions writes no row.
     const IMAGE_WIM_IMPORTED = 'image.wim.imported';
+    // An administrator makes a new image from the WIM file of another image
+    // (#3571). The subject is the new image; the text names the index.
+    const IMAGE_WIM_EDITION_CREATED = 'image.wim.edition.created';
     // An administrator settles a landing that never confirmed (#2961): the
     // branch copy is confirmed as the newest, or the primary copy is used
     // again. The subject is the image; the text names the group.

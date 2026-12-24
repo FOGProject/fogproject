@@ -65,7 +65,7 @@ foreach (array_keys($in + $out) as $name) {
 foreach (['oauthtoken', 'agenttokenmint', 'imagepin', 'multicastsessionpin', 'imagetransfergrant', 'webhookcreate', 'webhookrotate'] as $secret) {
     $t->check("'$secret' answers a secret and is never replayed", isset($out[$secret]) && !isset($in[$secret]));
 }
-foreach (['join', 'classimport', 'snapinCreateWithFile', 'imagerestore', 'imagewimimport', 'networkleaseimport'] as $named) {
+foreach (['join', 'classimport', 'snapinCreateWithFile', 'imagerestore', 'imagewimimport', 'imagewimedition', 'networkleaseimport'] as $named) {
     $t->check("the brief's '$named' reads the key", isset($in[$named]));
 }
 $t->check('the dispatcher reads the list', 1 === preg_match('/IDEMPOTENT_POST_ROUTES\s*\)\s*\)\s*\{\s*(?:self|Route\w*)::_idempotencyBegin\(\);/', $src));

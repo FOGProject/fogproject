@@ -687,6 +687,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\TokenIssueForm' => __DIR__ . '/../..' . '/src/Util/TokenIssueForm.php',
         'FOG\\Util\\UpdateInformation' => __DIR__ . '/../..' . '/src/Util/UpdateInformation.php',
         'FOG\\Util\\WebLogo' => __DIR__ . '/../..' . '/src/Util/WebLogo.php',
+        'FOG\\Util\\WimEdition' => __DIR__ . '/../..' . '/src/Util/WimEdition.php',
         'FOG\\Util\\WimFile' => __DIR__ . '/../..' . '/src/Util/WimFile.php',
         'FOG\\Util\\WimImport' => __DIR__ . '/../..' . '/src/Util/WimImport.php',
         'FOG\\Util\\WinpeSshTransport' => __DIR__ . '/../..' . '/src/Util/WinpeSshTransport.php',

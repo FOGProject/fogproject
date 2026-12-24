@@ -429,6 +429,10 @@ function cfxOverrides($table)
             'imageWimAppliedBytes' => static function ($k) {
                 return 0;
             },
+            // No row is an edition: an edition refuses most writes.
+            'imageWimSourceID' => static function ($k) {
+                return null;
+            },
         ],
         'hosts' => [
             'hostName' => static function ($k) {

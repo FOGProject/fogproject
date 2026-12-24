@@ -17,6 +17,7 @@ use FOG\Base\FOGBase;
 use FOG\Base\HookManager;
 use FOG\Items\Setting;
 use FOG\Router\Route;
+use FOG\Router\RouteFieldPolicy;
 
 /**
  * Decides whether a field's VALUE may be written down.
@@ -385,11 +386,32 @@ class Redaction extends FOGBase
         // static arrays only (no autoload re-entry).
         if (self::isSensitive($class, $field)
             || self::_isSensitiveSettingValue($class, $field)
+            || self::_isScopedField($class, $field)
         ) {
             return ['old' => null, 'new' => null, 'redacted' => 1];
         }
 
         return ['old' => $old, 'new' => $new, 'redacted' => 0];
+    }
+    /**
+     * Whether this field has the ID of a row that a reader may not see.
+     *
+     * An API reply hides such an ID from a user without that row in scope
+     * (RouteFieldPolicy::SCOPED_FIELDS, #3571). An audit row has many readers
+     * and none of them asks that, so the ID is not written.
+     *
+     * @param mixed  $class object or class name
+     * @param string $field friendly key
+     *
+     * @return bool
+     */
+    private static function _isScopedField($class, $field)
+    {
+        return in_array(
+            strtolower(trim((string)$field)),
+            array_map('strtolower', RouteFieldPolicy::SCOPED_FIELDS[self::_key($class)] ?? []),
+            true
+        );
     }
     /**
      * Whether this is the value field of a sensitive Setting row.

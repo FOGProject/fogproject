@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\TokenIssueForm;
 use FOG\Webhook\EventBody;
@@ -278,6 +279,8 @@ final class V2OpenAPI extends FOGBase
             Authorization::tokenScopeFor($route['route']),
             // V2PeerExport::read() asks for it: a membership names a host.
             'peerExport' === $route['op'] && 'groupassociation' === $route['class'] ? 'host.view' : null,
+            // RouteImages::imageWimEdition() asks for it: it reads the file.
+            'createWimEdition' === $route['op'] ? 'image.edit' : null,
         ];
         $needed = array_values(array_unique(array_filter($needed)));
         $security = [['bearerAuth' => []]];
@@ -375,6 +378,7 @@ final class V2OpenAPI extends FOGBase
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
             'importWim' => 'ImageWimImport',
+            'createWimEdition' => 'ImageWimEditionCreate',
         ];
         if (isset($bodies[$op])) {
             $operation['requestBody'] = [
@@ -455,6 +459,7 @@ final class V2OpenAPI extends FOGBase
             'verify' => 'Check every copy of an image.',
             'readWim' => 'List the editions of the WIM file in the folder of an image.',
             'importWim' => 'Import one index of the WIM file in the folder of an image.',
+            'createWimEdition' => 'Make another image from the WIM file of an image.',
             'install' => 'Install a plugin.',
             'rotateSecret' => 'Make a new signing secret for a webhook.',
             'approve' => 'Approve the sign-up of an agent.',
@@ -595,6 +600,10 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'importWim':
                 $out = ['202' => ['description' => 'The index is imported. A storage node verifies the file later.', 'content' => $ref('ImageWimImported')]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'createWimEdition':
+                $out = ['201' => ['description' => 'The new image.', 'content' => $ref('ImageWimEditionCreated')]];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'install':
@@ -1428,6 +1437,17 @@ final class V2OpenAPI extends FOGBase
                     'generation' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The new generation of the image.'],
                 ],
                 ['index', 'name', 'appliedBytes', 'generation']
+            ),
+            'ImageWimEditionCreate' => self::_object(
+                [
+                    'name' => $text + ['description' => 'The name of the new image.', 'minLength' => 1, 'maxLength' => ImageGenerations::NAME_MAX, 'example' => 'Win11 Pro'],
+                    'index' => ['type' => 'integer', 'minimum' => 1, 'description' => 'An index of the file.', 'example' => 6],
+                ],
+                ['name', 'index']
+            ),
+            'ImageWimEditionCreated' => self::_object(
+                ['id' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The id of the new image.']],
+                ['id']
             ),
             'OpenApiDocument' => ['type' => 'object', 'description' => 'An OpenAPI 3.1 document.'],
             'SnapinFilesUpload' => self::_object(

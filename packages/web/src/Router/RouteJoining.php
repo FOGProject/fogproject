@@ -233,6 +233,7 @@ final class RouteJoining extends FOGBase
                 $classVars,
                 $vars
             );
+            RouteEntityWrite::_assertNewHostsOfEdition($copy, $classname, $vars);
             // A MAC another host owns refuses the whole bulk edit with 409,
             // before the first object is written (#2763).
             if ('host' === $classname && isset($vars->macs)) {

@@ -982,9 +982,9 @@ $t->check(
     false !== strpos(methodBody($imgSrc, 'requestpin'), 'HTTP_METHOD_NOT_ALLOWED')
 );
 $t->check(
-    'the tab is gated on task.task',
+    'the tab is gated on task.task, and an edition (#3571) has none',
     1 === preg_match(
-        "/if \(Authorization::can\('task.task'\)\) \{\s*\\\$tabData\[\] = \[\s*'name' => _\('Boot PIN'\),\s*'id' => 'image-bootpin'/",
+        "/if \(!\\\$isEdition && Authorization::can\('task.task'\)\) \{\s*\\\$tabData\[\] = \[\s*'name' => _\('Boot PIN'\),\s*'id' => 'image-bootpin'/",
         methodBody($imgSrc, 'edit')
     )
 );
