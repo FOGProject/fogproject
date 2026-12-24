@@ -163,12 +163,21 @@ final class NetworkOverview
     /**
      * The flag of a table of rows with a state: failed, else in progress.
      *
-     * @param array $rows each with a state
+     * A row that is off does not flag. Turning it off makes it pending, and
+     * the daemon reads only the rows that are on, so it would stay in progress.
+     *
+     * @param array $rows each with a state and enabled
      *
      * @return array level and reason
      */
     private static function _rowsFlag(array $rows): array
     {
+        $rows = array_filter(
+            $rows,
+            function ($row) {
+                return !empty($row['enabled'] ?? true);
+            }
+        );
         $failed = self::_inState($rows, ['failed']);
         if ($failed > 0) {
             return self::_flag('danger', 'failed', $failed);

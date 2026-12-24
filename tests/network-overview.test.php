@@ -133,6 +133,10 @@ foreach (['reservations' => 'netreservations', 'scopes' => 'netscopes'] as $key 
         && ['code' => 'in_progress', 'count' => 1] === $reason([$key => [$row('applied'), $row('pending')]], $sub)
     );
     $t->check(
+        "$key: a pending row that is off does not flag",
+        'ok' === $level([$key => [$row('applied'), ['enabled' => false] + $row('pending')]], $sub)
+    );
+    $t->check(
         "$key: failed is danger and beats pending",
         'danger' === $level([$key => [$row('pending'), $row('failed'), $row('failed')]], $sub)
         && ['code' => 'failed', 'count' => 2] === $reason([$key => [$row('pending'), $row('failed'), $row('failed')]], $sub)
