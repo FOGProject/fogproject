@@ -762,7 +762,7 @@ foreach (V2Routes::all() as $route) {
     foreach (\FOG\Router\V2Entity::fields($route['class']) as $def) {
         $stored += [$def['key'] => null];
     }
-    $row = \FOG\Router\V2Entity::rows($route['class'], [$stored])[0];
+    $row = \FOG\Router\V2Entity::rows($route['class'], [$stored], null, [1 => '"tag"'])[0];
     $diff = array_diff(array_keys($schemas[$noun]['properties']), array_keys($row));
     if ($diff) {
         $missing[] = $noun . ':' . implode('/', $diff);

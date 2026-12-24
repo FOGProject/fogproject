@@ -457,7 +457,8 @@ $t->check("the raced host has an id of this run: $raced", $raced >= 100000);
 $old = "UPDATE `hosts` SET `hostKernel` = 'OLDK', `hostInit` = 'OLDI', `hostDesc` = 'OLDD' WHERE `hostID` = $raced";
 $mixed = $stale = $failed = [];
 $pdo->exec($old);
-$put = ['kernel' => 'NEWK'] + (array)$call('GET', "/hosts/$raced")['json'];
+// With no etag: a tag in the body is an If-Match, and this PUT has none.
+$put = ['kernel' => 'NEWK'] + array_diff_key((array)$call('GET', "/hosts/$raced")['json'], ['etag' => 1]);
 for ($skip = 0; $skip < 6; $skip++) {
     $pdo->exec($old);
     $r = $call('PUT', "/hosts/$raced", $put, $rival("UPDATE `hosts` SET `hostInit` = `hostKernel`, `hostDesc` = 'RIVAL' WHERE `hostID` = $raced", '/FROM\s+`hosts`/i', $skip));
@@ -495,6 +496,27 @@ $t->check('and so is the tag', ($r['headers']['etag'] ?? 'a') === ($call('GET', 
 $refused('a host keeps one MAC', $call('PATCH', $host, ['macs' => []]), 422, 'validation.invalid');
 $mine = $r['headers']['etag'] ?? '';
 $call('PATCH', $host, ['snapinIds' => []]);
+$refused('and the old tag in the body answers the same', $call('PATCH', $host, ['description' => 'x', 'etag' => $mine]), 412, 'request.precondition_failed');
+$refused('in a PUT too', $call('PUT', $host, ['etag' => $mine] + $call('GET', $host)['json']), 412, 'request.precondition_failed');
+$now = $call('GET', $host)['json']['etag'];
+$listed = $call('GET', '/hosts?filter[id]=' . basename($host))['json']['data'][0]['etag'] ?? '';
+$t->check('a list row has the same tag', '' !== $now && $now === $listed);
+$some = $call('GET', '/hosts?fields=name,etag&filter[id]=' . basename($host))['json']['data'][0] ?? [];
+$t->check('fields can name it', ['id', 'name', 'etag'] === array_keys($some) && $now === $some['etag']);
+$refused('no weak tag matches', $call('PATCH', $host, ['description' => 'x'], ['HTTP_IF_MATCH' => 'W/' . $now]), 412, 'request.precondition_failed');
+$t->check('nor for a delete', 412 === $call('DELETE', $host, null, ['HTTP_IF_MATCH' => 'W/' . $now])['status']);
+$r = $call('PATCH', $host, ['description' => 'by the body', 'etag' => $now]);
+$t->check('the current tag in the body writes: ' . $r['body'], 200 === $r['status'] && 'by the body' === $r['json']['description'] && $now !== $r['json']['etag']);
+$refused('a tag that is not text is refused', $call('PATCH', $host, ['etag' => 5]), 422, 'validation.invalid');
+$refused('a create takes no tag', $call('POST', '/hosts', ['name' => 'v2-tagged', 'macs' => ['00:00:5e:00:53:7f'], 'etag' => $now]), 422, 'validation.invalid');
+$weak = 'W/' . $call('GET', $host)['json']['etag'];
+$t->check('If-None-Match still takes a weak tag', 304 === $call('GET', $host, null, ['HTTP_IF_NONE_MATCH' => $weak])['status']);
+$v1 = static function ($tag) use ($db, $host) {
+    return wsafeRequest(__FILE__, $db, 'PUT', '/fog/api/v1/host/' . basename($host), '{"description":"v1"}', ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER, 'HTTP_IF_MATCH' => $tag], false);
+};
+$tagOfV1 = wsafeRequest(__FILE__, $db, 'GET', '/fog/api/v1/host/' . basename($host), '', ['HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER], false);
+$t->check('v1 has no etag field', !isset(json_decode($tagOfV1['body'], true)['etag']));
+$t->check('and v1 still matches a weak tag', 200 === $v1('W/' . $tagOfV1['headers']['etag'])['status']);
 $refused('a changed list changes the tag', $call('PATCH', $host, ['description' => 'x'], ['HTTP_IF_MATCH' => $mine]), 412, 'request.precondition_failed');
 $taken = (string)$one('SELECT `hmMAC` FROM `hostMAC` WHERE `hmHostID` = 1 LIMIT 1');
 $r = $call('PATCH', $host, ['macs' => ['00:00:5e:00:53:03', $taken]]);
@@ -659,7 +681,7 @@ foreach (['paused' => true, 'events' => ['no.such'], 'url' => 'http://127.0.0.1/
 $pdo->exec('UPDATE `webhookEndpoints` SET `wepApiVersion` = DEFAULT WHERE `wepID` = 1');
 $r = $call('GET', '/webhooks/1', null, $mayEdit);
 $t->check('a webhook with the default is v1: ' . $r['body'], 'v1' === ($r['json']['apiVersion'] ?? null));
-$whole = $r['json'];
+$whole = array_diff_key($r['json'], ['etag' => 1]);
 $r = $call('PATCH', '/webhooks/1', ['apiVersion' => 'v2'], $mayEdit);
 $t->check('a PATCH sets v2: ' . $r['body'], 200 === $r['status'] && 'v2' === ($r['json']['apiVersion'] ?? null) && 'v2' === $one('SELECT `wepApiVersion` FROM `webhookEndpoints` WHERE `wepID` = 1'));
 $t->check('a PATCH of another field keeps it', 'v2' === ($call('PATCH', '/webhooks/1', ['name' => 'v2 hook 2'], $mayEdit)['json']['apiVersion'] ?? null));

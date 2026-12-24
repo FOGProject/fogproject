@@ -544,7 +544,7 @@ final class V2OpenAPI extends FOGBase
             '403' => 'The role, the token scope or the network does not allow it, or the request is plain HTTP.',
             '404' => 'No such object, or it is outside the caller\'s sites.',
             '409' => 'It conflicts with the stored state.',
-            '412' => 'The object changed since the If-Match tag was read.',
+            '412' => 'The object changed since the tag was read, or the If-Match is not a strong tag (W/"..." never matches).',
             '422' => 'A field or a query parameter is not valid. `errors` names each one.',
             '429' => 'Too many requests.',
             '500' => 'An internal error. The body holds the request id, not the cause.',
@@ -1490,7 +1490,7 @@ final class V2OpenAPI extends FOGBase
                 'Idempotency-Key',
                 'Makes a retry safe: the same key and request answers the first answer again for 24 hours.'
             ),
-            'IfMatch' => $header('If-Match', 'The ETag of the version to change. Another version answers 412.'),
+            'IfMatch' => $header('If-Match', 'The `etag` field of the version to change, as it is in the body. Another version answers 412, and so does a weak tag. A web server can change the ETag header when it compresses an answer, so do not send that one.'),
             'IfNoneMatch' => $header('If-None-Match', 'The ETag a client holds. The same version answers 304.'),
         ];
     }
@@ -1506,7 +1506,7 @@ final class V2OpenAPI extends FOGBase
         };
 
         return [
-            'ETag' => $header('The version of the object.'),
+            'ETag' => $header('The version of the object. A web server can change it when it compresses the answer: the `etag` field of the body is the one to send in If-Match.'),
             'Location' => $header('The path of the new object.'),
             'CacheControl' => $header('`no-store`: the answer holds a secret.'),
             'RequestId' => $header('The id of this request, for support.'),

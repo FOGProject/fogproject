@@ -20,6 +20,9 @@
  *   PATCH        If-Match: that tag -> 200
  *   PATCH        If-Match: the same, now stale, tag -> 412, nothing changed
  *   GET          If-None-Match: the current tag -> 304
+ *   v2 GET       the etag field of the body is the unaltered tag
+ *   v2 PATCH     If-Match: the altered header -> 412 (strong compare)
+ *   v2 PATCH     If-Match: the etag field -> 200
  *
  * Needs FOG_TEST_DSN (mysql:host=...;port=...), php-cgi, nginx and Apache
  * (httpd or apache2). A missing server SKIPs that leg locally and FAILS when
@@ -85,6 +88,7 @@ $http = static function ($method, $url, array $headers = [], $body = '') {
             'Accept-Encoding: gzip',
             'fog-api-token: ' . base64_encode('servertoken'),
             'fog-user-token: ' . base64_encode('usertoken'),
+            'Authorization: Bearer ' . WSAFE_BEARER,
             'Content-Type: application/json',
             'Connection: close',
         ])) . "\r\n",
@@ -195,6 +199,8 @@ http {
             fastcgi_param SERVER_NAME $server_name;
             fastcgi_param SERVER_PORT $server_port;
             fastcgi_param REDIRECT_STATUS 200;
+            # v2 takes a credential over TLS only.
+            fastcgi_param HTTPS on;
         }
     }
 }
@@ -225,6 +231,7 @@ ProxyPass "/fog/" "fcgi://127.0.0.1:@BACKEND@/"
 ProxyFCGIBackendType GENERIC
 ProxyFCGISetEnvIf "true" SCRIPT_FILENAME "@SCRIPT@"
 ProxyFCGISetEnvIf "true" REDIRECT_STATUS "200"
+ProxyFCGISetEnvIf "true" HTTPS "on"
 AddOutputFilterByType DEFLATE application/json application/problem+json
 CONF
         , ['@DIR@' => $dir, '@LOAD@' => $load, '@PORT@' => $port, '@BACKEND@' => $backend, '@SCRIPT@' => __FILE__]);
@@ -298,6 +305,17 @@ foreach ($configs as $server => $configure) {
         $current = (string)$http('GET', $url)['headers']['etag'];
         $r = $http('GET', $url, ['If-None-Match: ' . $current]);
         $checkWhy("$server: GET with the current ETag in If-None-Match answers 304", 304 === $r['status'], 'status ' . $r['status']);
+
+        // v2 compares strongly. The body has the tag that no server alters.
+        $v2 = 'http://127.0.0.1:' . $port . '/fog/api/v2/operating-systems/1';
+        $r = $http('GET', $v2);
+        $field = (string)(json_decode((string)gzdecode($r['body']), true)['etag'] ?? '');
+        $header = (string)($r['headers']['etag'] ?? '');
+        $checkWhy("$server: the v2 body has the unaltered tag", 1 === preg_match('#^"[0-9a-f]{32}"$#', $field) && $field !== $header, "$field and $header, status " . $r['status'] . ' ' . substr((string)@gzdecode($r['body']) ?: $r['body'], 0, 600));
+        $r = $http('PATCH', $v2, ['If-Match: ' . $header], '{"name":"weak-' . $server . '"}');
+        $checkWhy("$server: v2 refuses the altered header with 412", 412 === $r['status'] && 'via-' . $server === $name(), 'status ' . $r['status']);
+        $r = $http('PATCH', $v2, ['If-Match: ' . $field], '{"name":"v2-' . $server . '"}');
+        $checkWhy("$server: v2 takes the etag field", 200 === $r['status'] && 'v2-' . $server === $name(), 'status ' . $r['status']);
     } finally {
         $stop($front);
         $stop($backend);

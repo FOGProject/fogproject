@@ -374,7 +374,7 @@ Each rule breaks a v1 client, so none of them can go into v1.
 | Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |
 | Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
 | `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it |
-| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too |
+| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too. `If-Match` compares strongly, see **The entity tag in the body** |
 | Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
 | Request id | `FOG-Request-Id` on every answer. An inbound `traceparent` or `X-Request-Id` is echoed as on v1 |
 
@@ -419,6 +419,34 @@ and a hidden row reads as one that does not exist.
 
 **Explicit `null`.** `null` clears a nullable field. v1 ignores it. On any other
 field, a password or a list included, `null` is a 422 before any other check.
+
+### The entity tag in the body
+
+Decided by the maintainer on 2026-12-24. It replaces, for v2 only, the
+2026-12-21 rule (#3238) that `If-Match` takes a tag a web server altered.
+
+| | v1 and the unversioned routes | v2 |
+|---|---|---|
+| `If-Match` | `W/"x"`, `"x-gzip"` and `"x-br"` match `"x"`. Frozen | Strong comparison (RFC 9110 section 13.1.1): only `"x"` matches |
+| `If-None-Match` | Weak comparison | Weak comparison, as the RFC says |
+| `etag` in the body | None | On every object that has a `GET`, list rows included |
+
+The installer turns compression on for JSON. nginx then makes the ETag header
+weak (`W/"x"`), and Apache's `mod_deflate` puts `-gzip` inside the quotes.
+Neither passes a strong comparison. So the body holds the same strong tag in
+`etag` (Google AIP-154), and a client sends that value in `If-Match`. No web
+server changes a body.
+
+- Compression stays on. The body field works through it, and to turn it off
+  would make every large list slower for a problem that is solved.
+- `etag` in the body of a `PUT` or a `PATCH` works as an `If-Match`: an old
+  one is a 412. So a client that sends back what it read is safe with no
+  header.
+- A boot PIN and an agent token have no `etag`, because no `GET` gives their
+  tag.
+- The tag is read before the row it is shown with. A change between the two
+  gives an old tag, and a write with it is refused. The other order would hide
+  the change.
 
 ### Names
 

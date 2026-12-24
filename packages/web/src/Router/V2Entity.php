@@ -237,6 +237,11 @@ final class V2Entity extends FOGBase
         ],
     ];
     /**
+     * The field that holds the entity tag of the object: the value of the ETag
+     * header, quotes included, before a web server changes it.
+     */
+    const TAG_FIELD = 'etag';
+    /**
      * The field tables built so far, by class.
      *
      * @var array
@@ -337,6 +342,24 @@ final class V2Entity extends FOGBase
             $fields[self::_name($class, $key)] = [
                 'key' => $key, 'definition' => '', 'mode' => self::READ_ONLY, 'schema' => $schema, 'computed' => true,
                 'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
+            ];
+        }
+        // Only where If-Match is read (V2Routes::hasTag()).
+        if (V2Routes::hasTag($class)) {
+            if (isset($fields[self::TAG_FIELD])) {
+                // Only a plugin model can get here, as above.
+                error_log(sprintf('FOG API v2: the field %s of %s is not shown. The entity tag has that name.', self::TAG_FIELD, $class));
+            }
+            $fields[self::TAG_FIELD] = [
+                'key' => self::TAG_FIELD, 'definition' => '', 'mode' => self::READ_ONLY,
+                'schema' => [
+                    'type' => 'string',
+                    'description' => 'The entity tag of the object, with its double quotes. Send it as it is in If-Match. '
+                        . 'It is the ETag header before a web server changes it for a compressed answer. '
+                        . 'In the body of a PUT or a PATCH it works as an If-Match.',
+                    'example' => '"9f2c1d5e7a8b4c3d9f2c1d5e7a8b4c3d"',
+                ],
+                'computed' => true, 'flag' => false, 'names' => null, 'nullable' => false, 'parent' => null, 'required' => false,
             ];
         }
 
@@ -578,10 +601,12 @@ final class V2Entity extends FOGBase
      * @param string     $class The lowercased class.
      * @param array      $rows  The rows, keyed by the model's field names.
      * @param array|null $only  The v2 names to answer, or null for all.
+     * @param array      $tags  What tags() answered. A row that is not in it
+     *                          has no tag field.
      *
      * @return array A list of objects, in the order of the rows.
      */
-    public static function rows($class, array $rows, $only = null)
+    public static function rows($class, array $rows, $only = null, array $tags = [])
     {
         $ctx = RoutePrefixShim::_v1Context();
         $lists = self::_relatedValues($class, array_column($rows, 'id'), $only);
@@ -596,6 +621,12 @@ final class V2Entity extends FOGBase
                 if (self::WRITE_ONLY === $field['mode']
                     || (null !== $only && !in_array($name, $only, true))
                 ) {
+                    continue;
+                }
+                if (self::TAG_FIELD === $name) {
+                    if (isset($tags[(int)$row['id']])) {
+                        $object[$name] = $tags[(int)$row['id']];
+                    }
                     continue;
                 }
                 $stored = $row[$field['key']] ?? null;
@@ -811,10 +842,11 @@ final class V2Entity extends FOGBase
      *
      * @param string $class  The lowercased class.
      * @param object     $entity The loaded object.
+     * @param array      $tags   What tags() answered, or nothing for no tag field.
      *
      * @return array
      */
-    public static function one($class, $entity)
+    public static function one($class, $entity, array $tags = [])
     {
         // Every column: a computed value can read one that is not shown.
         $row = [];
@@ -822,7 +854,7 @@ final class V2Entity extends FOGBase
             $row[$key] = $entity->get($key);
         }
 
-        return self::rows($class, [$row])[0];
+        return self::rows($class, [$row], null, $tags)[0];
     }
     /**
      * The related values of many objects, with one query for each list.
@@ -881,34 +913,81 @@ final class V2Entity extends FOGBase
         return $out;
     }
     /**
-     * The entity tag of an object, with its related lists.
+     * The entity tags of stored objects, with their related lists.
      *
-     * The v1 tag covers the stored row. The v2 body also holds the lists, so
-     * a changed list must change the tag. A computed value can change while the
-     * row stays the same (an image verification expires), so it is covered too.
+     * Made from the stored rows and not from loaded models, so a page of a
+     * list costs one query more. The v2 body also holds the lists, so a changed
+     * list must change the tag. A computed value can change while the row stays
+     * the same (an image verification expires), so it is covered too.
      *
-     * @param string $tag    The v1 tag, with its quotes.
-     * @param string $class  The lowercased class.
-     * @param object $entity The loaded object.
+     * Read the tags before the body they go with. A change between the two then
+     * gives an old tag, which If-Match refuses. The other order hides it.
      *
-     * @return string The tag with its quotes.
+     * @param string $class The lowercased class.
+     * @param array  $ids   The object ids.
+     *
+     * @return array id => the tag with its quotes. An id with no row is not
+     *               there.
      */
-    public static function tag($tag, $class, $entity)
+    public static function tags($class, array $ids)
     {
-        $parts = [$tag, self::_relatedValues($class, [(int)$entity->get('id')])];
-        if (isset(V2Service::SHOWN[$class])) {
-            $parts[] = self::one($class, $entity);
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if (!count($ids)) {
+            return [];
+        }
+        $vars = RouteRead::_classVars($class);
+        $select = [];
+        foreach ((array)$vars['databaseFields'] as $key => $column) {
+            $select[] = sprintf('`%s` AS `%s`', $column, $key);
+        }
+        $rows = self::$DB->link()->query(
+            sprintf(
+                'SELECT %s FROM `%s` WHERE `%s` IN (%s)',
+                implode(', ', $select),
+                $vars['databaseTable'],
+                $vars['databaseFields']['id'],
+                implode(', ', $ids)
+            )
+        )->fetchAll(\PDO::FETCH_ASSOC);
+        $lists = self::_relatedValues($class, $ids);
+        $shown = isset(V2Service::SHOWN[$class]) ? self::rows($class, $rows) : [];
+        $out = [];
+        foreach ($rows as $i => $row) {
+            $id = (int)$row['id'];
+            $parts = [$row, []];
+            foreach ($lists as $name => $byOwner) {
+                $parts[1][$name] = $byOwner[$id] ?? [];
+            }
+            if (isset($shown[$i])) {
+                $parts[] = $shown[$i];
+            }
+            $out[$id] = '"' . substr(
+                hash_hmac(
+                    'sha256',
+                    (string)json_encode($parts, JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+                    ETag::key()
+                ),
+                0,
+                32
+            ) . '"';
         }
 
-        return '"' . substr(
-            hash_hmac(
-                'sha256',
-                (string)json_encode($parts, JSON_INVALID_UTF8_SUBSTITUTE),
-                ETag::key()
-            ),
-            0,
-            32
-        ) . '"';
+        return $out;
+    }
+    /**
+     * The answer that shows one stored object, with its tag.
+     *
+     * @param string $class The lowercased class.
+     * @param int    $id    The id.
+     *
+     * @return array
+     */
+    public static function answer($class, $id)
+    {
+        // The tag first: see tags().
+        $tags = V2Routes::hasTag($class) ? self::tags($class, [$id]) : [];
+
+        return self::one($class, RouteRead::_newEntity($class, $id), $tags);
     }
     /**
      * Turns a request body into the body the write services read.

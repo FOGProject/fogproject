@@ -47,6 +47,13 @@ use FOG\Util\StoredSecret;
  *
  * A request without If-Match takes no lock and behaves as it always did.
  *
+ * TWO COMPARES FOR If-Match (ADR 0050). /api/v2 compares strongly, as RFC 9110
+ * section 13.1.1 says: a weak tag, or one with a suffix, never matches. v1 and
+ * the unversioned routes are frozen, so they keep accepting a tag that a web
+ * server changed when it compressed the answer (#3238). nginx makes W/"x" of
+ * the header, and Apache makes "x-gzip". So each v2 body also holds the tag,
+ * in `etag`: no web server changes a body. A v2 client sends that value.
+ *
  * The lock belongs to the database connection. Route::sendResponse() ends the
  * request with exit(), which skips a `finally` block, but the connection
  * closes at the end of the request and MySQL then frees the lock. unlock() is
@@ -175,14 +182,15 @@ class ETag extends FOGBase
      * would refuse every client that accepts gzip. FOG's tag comes from the
      * stored row, not the response bytes (see forEntity()), so an altered
      * copy still names the same version, and If-Match and If-None-Match
-     * compare the same way.
+     * compare the same way on v1. An If-Match on v2 is $strong.
      *
      * @param string $header The If-Match or If-None-Match header value.
      * @param string $tag    The current tag, with its quotes.
+     * @param bool   $strong Whether only the unchanged tag matches.
      *
      * @return bool
      */
-    public static function matches($header, $tag)
+    public static function matches($header, $tag, $strong = false)
     {
         $header = trim((string)$header);
         if ('' === $header) {
@@ -193,6 +201,12 @@ class ETag extends FOGBase
         }
         foreach (explode(',', $header) as $part) {
             $part = trim($part);
+            if ($strong) {
+                if ($part === $tag) {
+                    return true;
+                }
+                continue;
+            }
             if (0 === strpos($part, 'W/')) {
                 $part = substr($part, 2);
             }

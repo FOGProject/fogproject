@@ -162,14 +162,17 @@ final class RouteEntityWrite extends FOGBase
      */
     private static function _entityTag($entity, $classname)
     {
-        $tag = ETag::forEntity(
+        if (ApiVersion::isV2()) {
+            $id = (int)$entity->get('id');
+
+            // A row that is gone has no tag. "" is one that nothing holds.
+            return V2Entity::tags($classname, [$id])[$id] ?? '""';
+        }
+
+        return ETag::forEntity(
             $entity,
             array_keys((array)RouteRead::_classVars($classname)['databaseFields'])
         );
-
-        return ApiVersion::isV2()
-            ? V2Entity::tag($tag, $classname, $entity)
-            : $tag;
     }
     /**
      * Records the ETag of the object the request is about to answer with, and
@@ -223,13 +226,15 @@ final class RouteEntityWrite extends FOGBase
     public static function _requirePrecondition($entity, $classname, $ifMatch)
     {
         $tag = self::_entityTag($entity, $classname);
-        if (ETag::matches($ifMatch, $tag)) {
+        if (ETag::matches($ifMatch, $tag, ApiVersion::isV2())) {
             return;
         }
         throw RouteProblem::coded(
             HTTPResponseCodes::HTTP_PRECONDITION_FAILED,
             'request.precondition_failed',
-            _('The object changed since you read it. Read it again and retry the change.'),
+            ApiVersion::isV2()
+                ? _('The object changed since you read it, or the If-Match is not a strong tag. Read it again and send the value of its etag field.')
+                : _('The object changed since you read it. Read it again and retry the change.'),
             ['ETag: ' . $tag]
         );
     }
