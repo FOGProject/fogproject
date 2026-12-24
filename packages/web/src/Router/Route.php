@@ -1604,6 +1604,27 @@ class Route extends FOGBase
         return [1, $webrootbase . $rest];
     }
     /**
+     * The answer while FOG_API_ENABLED is off: a 308 to the management page,
+     * and the end of the request. Both switch gates in the constructor give
+     * it.
+     *
+     * @return void
+     */
+    private static function _redirectApiDisabled()
+    {
+        header(
+            sprintf(
+                'Location: %s://%s%smanagement/index.php',
+                self::$httpproto,
+                self::$httphost,
+                self::$_webrootbase
+            ),
+            true,
+            308
+        );
+        exit;
+    }
+    /**
      * Initialize element.
      *
      * @return void
@@ -1768,17 +1789,7 @@ class Route extends FOGBase
             && !$isAgentRoute
             && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
         ) {
-            header(
-                sprintf(
-                    'Location: %s://%s%smanagement/index.php',
-                    self::$httpproto,
-                    self::$httphost,
-                    $webrootbase
-                ),
-                true,
-                308
-            );
-            exit;
+            self::_redirectApiDisabled();
         }
         /**
          * DatabaseManager lets a plugin route through while a schema update is
@@ -1959,6 +1970,27 @@ class Route extends FOGBase
             // Authenticated by certificate: the token and session tests
             // below are for humans and API tokens and would only 401 it.
             $isunauth = true;
+        }
+        /**
+         * The API switch gate near the top lets an AJAX request through, for
+         * the web interface, which reads the API with its browser session.
+         * X-Requested-With is set by the client, so with the API off a
+         * request with no session must not reach a token or password sign-in
+         * through it. A route that needs no sign-in (and a bound agent) tests
+         * no credential, so it keeps its answer whatever the request carries,
+         * such as Basic auth for a proxy. The token endpoint is such a route
+         * but is itself a sign-in, so it is refused whatever the request
+         * presents. A request with no credential keeps its answer, which the
+         * web interface relies on when a session ends. Refused before
+         * RateLimit and every credential test: nothing is looked up or
+         * counted.
+         */
+        if (!self::$_enabled
+            && !$sessionAuthed
+            && (!$isunauth || self::$_oauthTokenPath)
+            && (self::$_oauthTokenPath || self::_presentsApiCredential())
+        ) {
+            self::_redirectApiDisabled();
         }
         /**
          * Rate limits (see RateLimit). Not for /agent/v1/* (certificate
