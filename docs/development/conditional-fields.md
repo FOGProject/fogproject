@@ -57,11 +57,18 @@ The rules:
 - A hidden field keeps its value and still posts it. The script never clears
   a field. It takes `required` off a hidden field, and puts it back when the
   field shows.
-- The script owns `required` and the row's `d-none` on a field with a rule,
-  and `disabled` on a field with an enable rule. A `required` or `disabled`
-  that the page rendered comes back when the rule allows it. A page script
-  that sets one of them loses it at the next change. Put the condition in the
-  rule instead.
+- The script owns the row's or section's `d-none`. A page script that sets it
+  loses it at the next pass. Put the condition in the rule instead.
+- The script does not own `required` or `disabled`. It remembers what it wrote
+  last. When a field differs from that, the page or a plugin set it since, and
+  that is now the page's own state. The rule still applies on top: a field
+  whose rule does not hold stays disabled, and a field in a hidden section is
+  not required. The page's own state comes back when the rule allows it. A
+  write that equals what the script wrote cannot be seen.
+- In a section whose rule hides it, a field that is always required there needs
+  no require rule. Give it `required` once.
+- After `setContainerDisable(false)` the rules run, so an unlock does not leave
+  a rule-disabled field enabled.
 - A rule reads the controller's value, not whether the controller shows. If B
   depends on A, and C depends on B, name both A and B in the rule of C.
 - When a controller is not on the page, the field shows and the rule does not
@@ -72,6 +79,30 @@ page. It evaluates a form when the page loads, when any field changes, when a
 form resets, and when a form arrives later by AJAX or in a modal. A page has
 nothing to call. A script that sets a controller must trigger `change`, as it
 must for any other handler.
+
+A `change` is applied at once. Typing (`input`) and new nodes are applied once
+at the next animation frame. A click, a key press, a submit and
+`processForm()` run a waiting pass first. A script that reads a form in the
+same turn as it built it calls `FogConditionalFields.apply()`.
+
+## Keep a field on the screen while it holds a value
+
+Sometimes the server refuses a value in a field that no longer applies. Do not
+clear the value for the user, and do not disable the field: a disabled field
+does not post, so the save would drop the value and say nothing. Show the
+field when it applies, or while it still holds a value, with an OR set that
+names the field itself:
+
+```php
+self::fieldWhen([
+    ['submenu' => 'unchecked'],
+    ['winpe' => ['not' => ['']]]
+])
+```
+
+The value posts, the server refuses it with its own message, and the field is
+there to fix. The iPXE default choice and WinPE media do this, and so does a
+Network Settings field that the server may refuse.
 
 ## In the model
 

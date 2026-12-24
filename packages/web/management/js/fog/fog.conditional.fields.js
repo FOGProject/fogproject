@@ -110,14 +110,69 @@
     var FIELDS = '[data-show-when], [data-require-when], [data-enable-when]',
         CONTROL = /^(?:input|select|textarea|button)$/i;
 
-    // The controller of a field: in the field's own form first, then in the
-    // document. A create form fetched into a modal has its ids prefixed
+    // Each element's rules, parsed once: element -> attribute -> {json, sets}.
+    // A changed attribute is parsed again. sets is null for a rule that cannot
+    // be read.
+    var parsed = new WeakMap(),
+        // What one pass has already looked up: the controller values by form,
+        // and each element's answers. A pass changes no value, so they hold.
+        forms,
+        answers,
+        // The pass that is waiting for the next animation frame, 0 for none.
+        frame = 0,
+        nextFrame = window.requestAnimationFrame
+            || function (run) { return window.setTimeout(run, 16); },
+        dropFrame = window.requestAnimationFrame
+            ? window.cancelAnimationFrame : window.clearTimeout;
+
+    function report(element, attribute, json) {
+        console.error(attribute + ' on #' + element.id + ' is not a valid rule: ' + json);
+    }
+
+    function ruleOf(element, attribute) {
+        var json = element.getAttribute(attribute),
+            all,
+            entry;
+        if (!json) {
+            return null;
+        }
+        all = parsed.get(element);
+        if (!all) {
+            all = {};
+            parsed.set(element, all);
+        }
+        entry = all[attribute];
+        if (!entry || entry.json !== json) {
+            entry = all[attribute] = {json: json, sets: null};
+            try {
+                entry.sets = [].concat(JSON.parse(json));
+            } catch (e) {
+                report(element, attribute, json);
+            }
+        }
+        return entry;
+    }
+
+    // The value of a field's controller: in the field's own form first, then
+    // in the document. A create form fetched into a modal has its ids prefixed
     // (wireCreateModal() in fog.common.js), and the form carries the prefix.
-    function controller(field, id) {
-        var form = $(field).closest('form'),
-            realId = (form.attr('data-id-prefix') || '') + id;
-        return form.find('#' + $.escapeSelector(realId))[0]
-            || document.getElementById(realId);
+    // undefined when the controller is not on the page.
+    function valueFor(field, id) {
+        var form = field.closest('form') || document,
+            values = forms.get(form),
+            realId,
+            el;
+        if (!values) {
+            values = {};
+            forms.set(form, values);
+        }
+        if (!(id in values)) {
+            realId = ((form !== document && form.getAttribute('data-id-prefix')) || '') + id;
+            el = (form !== document && $(form).find('#' + $.escapeSelector(realId))[0])
+                || document.getElementById(realId);
+            values[id] = el ? FogConditionalFields.controllerValue(el) : undefined;
+        }
+        return values[id];
     }
 
     // Does the rule in this attribute hold? otherwise is the answer when the
@@ -126,64 +181,101 @@
     // A rule that cannot be read gets the same answer, and a console line, so
     // that it does not stop the other fields of the page.
     function holds(field, attribute, otherwise) {
-        var json = field.getAttribute(attribute),
+        var rule = ruleOf(field, attribute),
             values = {},
-            rules,
             found;
-        if (!json) {
+        if (!rule || !rule.sets) {
             return otherwise;
         }
         try {
-            rules = JSON.parse(json);
-            found = [].concat(rules).every(function (set) {
+            found = rule.sets.every(function (set) {
                 return Object.keys(set).every(function (id) {
-                    var el = controller(field, id);
-                    if (el) {
-                        values[id] = FogConditionalFields.controllerValue(el);
-                    }
-                    return !!el;
+                    values[id] = valueFor(field, id);
+                    return values[id] !== undefined;
                 });
             });
-            return found ? FogConditionalFields.evaluate(rules, values) : otherwise;
+            return found ? FogConditionalFields.evaluate(rule.sets, values) : otherwise;
         } catch (e) {
-            console.error(attribute + ' on #' + field.id + ' is not a valid rule: ' + json);
+            report(field, attribute, rule.json);
+            rule.sets = null;
             return otherwise;
         }
     }
 
     // Does the rule hold on the element and on each section around it?
     function holdsUp(element, attribute) {
-        for (; element && element.getAttribute; element = element.parentNode) {
-            if (!holds(element, attribute, true)) {
-                return false;
-            }
+        var known, answer;
+        if (!element || !element.getAttribute) {
+            return true;
         }
-        return true;
+        known = answers.get(element);
+        if (!known) {
+            known = {};
+            answers.set(element, known);
+        }
+        answer = known[attribute];
+        if (answer === undefined) {
+            answer = known[attribute] = holds(element, attribute, true)
+                && holdsUp(element.parentNode, attribute);
+        }
+        return answer;
+    }
+
+    // The page, or a plugin, owns a control's state until this script changes
+    // it. The record keeps what the page said (own) and what this script wrote
+    // last (wrote). A control that differs from wrote was set by somebody else
+    // since, so that is the page's state now.
+    function record(field, key, current) {
+        var state = field.data(key);
+        if (!state) {
+            state = {};
+            field.data(key, state);
+        }
+        if (state.wrote !== current) {
+            state.own = current;
+        }
+        return state;
+    }
+
+    function setRequired(field, shown) {
+        var state = record(field, 'fogRequired', !!field.prop('required'));
+        state.wrote = shown && (state.own || holds(field[0], 'data-require-when', false));
+        field.prop('required', state.wrote);
     }
 
     // Disables a control while its enable rule does not hold, and gives back
     // the page's own disabled state when it does. While a submit has the form
     // locked (setContainerDisable), the answer goes into the lock's record.
-    function enable(field, enabled) {
+    function setEnabled(field, enabled) {
         var locked = field.data('fogLockDepth') > 0,
-            own = field.data('fogDisabled');
-        if (own === undefined) {
-            own = !!(locked ? field.data('fogPriorDisabled') : field.prop('disabled'));
-            field.data('fogDisabled', own);
-        }
+            current = !!(locked ? field.data('fogPriorDisabled') : field.prop('disabled')),
+            state = record(field, 'fogDisabled', current);
+        state.wrote = state.own || !enabled;
         if (locked) {
-            field.data('fogPriorDisabled', own || !enabled);
-        } else if (field.prop('disabled') !== (own || !enabled)) {
-            field.prop('disabled', own || !enabled);
+            field.data('fogPriorDisabled', state.wrote);
+        } else if (current !== state.wrote) {
+            field.prop('disabled', state.wrote);
         }
     }
 
+    // One pass over every field of the page, at once. A pass that was waiting
+    // is done by this one.
     function apply() {
-        var fields = $(FIELDS),
-            controls = fields.filter(function () {
-                return CONTROL.test(this.tagName);
-            }),
-            sections = fields.not(controls);
+        var fields, controls, sections;
+        if (frame) {
+            dropFrame.call(window, frame);
+            frame = 0;
+        }
+        fields = $(FIELDS);
+        if (!fields.length) {
+            return;
+        }
+        forms = new Map();
+        answers = new Map();
+        controls = fields.filter(function () {
+            return CONTROL.test(this.tagName);
+        });
+        sections = fields.not(controls);
         fields.filter('[data-show-when]').each(function () {
             // One row of FOGPage::formFields() is one form group. Any other
             // element is a section, and hides by itself.
@@ -191,29 +283,41 @@
             target.toggleClass('d-none', !holds(this, 'data-show-when', true));
         });
         controls.add(sections.find(':input')).each(function () {
-            var field = $(this),
-                required = field.data('fogRequired');
-            // What the page itself said, before this script changed it.
-            if (required === undefined) {
-                required = field.prop('required');
-                field.data('fogRequired', required);
-            }
-            field.prop(
-                'required',
-                holdsUp(this, 'data-show-when')
-                    && (required || holds(this, 'data-require-when', false))
-            );
-            if (field.closest('[data-enable-when]').length) {
-                enable(field, holdsUp(this, 'data-enable-when'));
+            var field = $(this);
+            setRequired(field, holdsUp(this, 'data-show-when'));
+            if (this.closest('[data-enable-when]')) {
+                setEnabled(field, holdsUp(this, 'data-enable-when'));
             }
         });
     }
-    // For a script that must have the rules applied at once, and for tests.
+    // For events that come in bursts: one pass at the next frame.
+    function schedule() {
+        if (!frame) {
+            frame = nextFrame.call(window, function () {
+                frame = 0;
+                apply();
+            });
+        }
+    }
+    // Runs a waiting pass now, so that what reads the form sees its end state.
+    function flush() {
+        if (frame) {
+            apply();
+        }
+    }
+    // For a script that must have the rules applied at once, or must read a
+    // form's end state.
     FogConditionalFields.apply = apply;
+    FogConditionalFields.flush = flush;
 
     // Delegated: forms arrive by AJAX and in modals. 'input' follows a text or
     // a date controller while it is typed.
-    $(document).on('change input', apply);
+    $(document).on('input', schedule).on('change', apply);
+    // Before anything reads the form. Capture, so no handler of the page runs
+    // first.
+    ['submit', 'click', 'keydown'].forEach(function (type) {
+        document.addEventListener(type, flush, true);
+    });
     // A reset fires no change, and fires before the fields take their old
     // values.
     $(document).on('reset', function () {
@@ -225,8 +329,8 @@
         // load, a create modal, a tab a plugin fills. apply() adds no node,
         // so it cannot trigger itself.
         new MutationObserver(function () {
-            if (document.querySelector(FIELDS)) {
-                apply();
+            if (!frame && document.querySelector(FIELDS)) {
+                schedule();
             }
         }).observe(document.body, {childList: true, subtree: true});
     });

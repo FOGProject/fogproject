@@ -3040,6 +3040,24 @@ $.registerOrderList = function(opts) {
   load();
   return {load: load};
 };
+// "API Only Account" hides and disables the password fields: that is the rule
+// on each field (fog.conditional.fields.js). What the rule does not do is
+// clear them, so that re-ticking the box cannot bring back a half-typed
+// password, or leave an error against a row nobody can see.
+//
+// Here and not in the user page's own script: the create-and-associate modal
+// shows the same form on other pages. The fields are matched by name, which
+// the modal's id prefix does not change.
+$(document).on('change', 'input[name="apionly"]', function() {
+  if (!$(this).is(':checked')) {
+    return;
+  }
+  $(this).closest('form').find('[name="password"], [name="password_name"]')
+    .val('')
+    .removeClass('is-invalid')
+    // validateForm() inserts the message directly after the input.
+    .next('span.invalid-feedback').remove();
+});
 // -----------------------------------------------------------------------
 // wireCreateModal(slug, opts) - the machinery behind the "Create New X" button
 // and modal that renderAssocCreate() adds to a tab, so the thing being
@@ -3142,8 +3160,13 @@ function wireCreateModal(slug, opts) {
             newId = slug + '-create-' + oldId;
           form.find('label[for="' + oldId + '"]').attr('for', newId);
           el.attr('id', newId);
+          // A boot-file picker names the input it writes into by its id.
+          form.find('[data-target="' + oldId + '"]').attr('data-target', newId);
         });
         holder.html(form);
+        if (window.FogConditionalFields) {
+          window.FogConditionalFields.apply();
+        }
         // Before the keypress/focus wiring below, because an initializer can
         // change which fields are even visible -- the printer one hides every
         // type section but the selected one -- and focusing a hidden field or
@@ -5381,6 +5404,11 @@ $.fn.initPrinterFormUI = function(opts) {
   printercopy.on('change', function() {
     copyFromExisting($(this).val());
   });
+  // The type sections follow their rules at once: a create modal focuses a
+  // visible field next.
+  if (window.FogConditionalFields) {
+    window.FogConditionalFields.apply();
+  }
   return this;
 };
 /**
@@ -5408,6 +5436,10 @@ $.fn.mirror = function(selector, regex, replace) {
 $.fn.processForm = function(cb, input) {
   if (undefined === input) {
     input = ':input';
+  }
+  // A conditional field's rules may still be waiting for their frame.
+  if (window.FogConditionalFields) {
+    window.FogConditionalFields.flush();
   }
   var form = $(this),
     opts = new FormData(form[0]),
@@ -7541,6 +7573,11 @@ $.fn.setContainerDisable = function(disabled) {
     el.prop('disabled', el.data('fogPriorDisabled'));
     el.removeData('fogPriorDisabled').removeData('fogLockDepth');
   });
+  // An unlock with no record enables everything, so the conditional fields'
+  // rules take their controls back.
+  if (!disabled && window.FogConditionalFields) {
+    window.FogConditionalFields.apply();
+  }
 };
 $.fn.setLoading = function(loading) {
   if(loading !== false) {

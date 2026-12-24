@@ -32,9 +32,10 @@
  *     fieldWhen() rule; the shared script also drops `required` on a hidden
  *     field, and tests/conditional-fields-js.test.sh pins that). Dropping
  *     `disabled` posts '' and defeats 3; dropping the hide leaves the
- *     question the user actually asked. fog.user.add.js clears the values.
+ *     question the user actually asked. fog.common.js clears the values, for
+ *     the page and for the create modal alike.
  *  6. FOG_BCACHE_VER moved, or the browser keeps the old fog.common.js and
- *     the old fog.user.add.js and every one of these fixes is invisible.
+ *     every one of these fixes is invisible.
  *
  * Usage: php tests/apionly-password-and-validation.test.php
  * Exit status 0 = pass, 1 = fail.
@@ -48,7 +49,6 @@ $t = new FogChecks();
 
 $web = dirname(__DIR__) . '/packages/web';
 $commonSrc = file_get_contents($web . '/management/js/fog/fog.common.js');
-$addJsSrc = file_get_contents($web . '/management/js/fog/user/fog.user.add.js');
 $pageSrc = file_get_contents($web . '/src/Pages/UserManagement.php');
 $sysSrc = file_get_contents($web . '/src/Base/System.php');
 
@@ -61,7 +61,6 @@ $strip = function ($src) {
     return preg_replace('#(^|\s)//[^\n]*#', '$1', $src);
 };
 $common = $strip($commonSrc);
-$addJs = $strip($addJsSrc);
 $page = $strip($pageSrc);
 
 // ---------------------------------------------------------------------------
@@ -147,29 +146,37 @@ $t->check(
     )
     && 3 === substr_count($page, '$passwordWhen')
 );
+// By name, so the create modal's id prefix does not matter. Behavior is run
+// in tests/conditional-fields-pages-js.test.sh.
+$clearAt = strpos($common, "\$(document).on('change', 'input[name=\"apionly\"]'");
+$clear = false === $clearAt ? '' : substr($common, $clearAt, 400);
 $t->check(
     'the toggle listens for a change on the API-only box',
-    (bool)preg_match(
-        "/\\\$\(document\)\.on\('change', '#apionly'/",
-        $addJs
-    )
+    false !== $clearAt
 );
 $t->check(
-    'it targets both password fields',
-    false !== strpos($addJs, "$('#password, #password_name')")
+    'it targets both password fields of the same form',
+    false !== strpos($clear, "closest('form').find('[name=\"password\"], [name=\"password_name\"]')")
 );
 $t->check(
     'it clears any value left behind',
-    false !== strpos($addJs, ".val('')")
+    false !== strpos($clear, ".val('')")
 );
 $t->check(
     'it clears a stale invalid marker rather than hiding an error',
-    false !== strpos($addJs, ".removeClass('is-invalid')")
-    && false !== strpos($addJs, ".next('span.invalid-feedback').remove()")
+    false !== strpos($clear, ".removeClass('is-invalid')")
+    && false !== strpos($clear, ".next('span.invalid-feedback').remove()")
 );
 $t->check(
-    'it runs once on load, so a re-rendered ticked box starts consistent',
-    (bool)preg_match("/\}\)\.trigger\('change'\);/", $addJs)
+    'the shared rule hides the row renderAddForm() actually emits',
+    false !== strpos(
+        file_get_contents($web . '/management/js/fog/fog.conditional.fields.js'),
+        "\$(this).closest('.row')"
+    )
+    && false !== strpos(
+        file_get_contents($web . '/src/Base/FOGPage.php'),
+        '<div class="row mb-3">'
+    )
 );
 $t->check(
     'the note explaining where the credential comes from shows when ticked',

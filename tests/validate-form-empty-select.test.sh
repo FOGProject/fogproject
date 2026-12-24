@@ -102,8 +102,10 @@ if (!vSrc || !pSrc) {
 // eslint-disable-next-line no-new-func
 const validateForm = new Function('$', 'return (' + vSrc + ');')($);
 // eslint-disable-next-line no-new-func
-const processForm = new Function('$', 'FormData', 'return (' + pSrc + ');')(
-  $, function () {}
+// window: processForm() asks it for the conditional fields script, which this
+// check does not load.
+const processForm = new Function('$', 'FormData', 'window', 'return (' + pSrc + ');')(
+  $, function () {}, {}
 );
 
 // 1. A form holding an empty select (no options, so .val() is null).
