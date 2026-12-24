@@ -43,6 +43,7 @@ use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimImport;
 
 /**
  * Image management page
@@ -1489,6 +1490,18 @@ class ImageManagement extends FOGPage
             }
         ];
 
+        // WIM File (#3574). Both of its buttons need image.edit, so a viewer
+        // has no use for the tab.
+        if (ImagingEngine::WIM === $this->obj->get('engine') && Authorization::can('image.edit')) {
+            $tabData[] = [
+                'name' => _('WIM File'),
+                'id' => 'image-wimfile',
+                'generator' => function () {
+                    $this->imageWimFile();
+                }
+            ];
+        }
+
         // Associations
         $tabData[] = [
             'tabs' => [
@@ -1555,6 +1568,80 @@ class ImageManagement extends FOGPage
             }
         ];
         $this->renderEditTabs($tabData, $this->obj);
+    }
+    /**
+     * Creates the WIM File tab: where to copy an image.wim, and the buttons
+     * that read it and import one index of it (#3574).
+     *
+     * The tab holds no form. fog.image.edit.js draws the editions and binds
+     * the clicks; the Content Security Policy refuses an inline handler.
+     *
+     * @return void
+     */
+    public function imageWimFile()
+    {
+        $index = WimImport::importedIndex($this->obj);
+        $i18n = [
+            'uses' => _('This image uses index %d of the imported file.'),
+            'none' => _('This image has no imported file.')
+        ];
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">';
+        echo _('WIM File');
+        echo '</h4>';
+        echo '</div>';
+        echo '<div class="card-body table-responsive">';
+        try {
+            $place = WimImport::place((int)$this->obj->get('id'));
+            echo '<p>';
+            echo _('Storage Node') . ': <strong>' . \Initiator::e($place['nodeName']) . '</strong><br/>';
+            echo _('Folder') . ': <code>' . \Initiator::e($place['folder']) . '</code>';
+            echo '</p>';
+        } catch (\Exception $e) {
+            echo '<p class="text-danger">' . \Initiator::e($e->getMessage()) . '</p>';
+        }
+        echo '<p id="image-wim-status">';
+        echo \Initiator::e($index > 0 ? sprintf($i18n['uses'], $index) : $i18n['none']);
+        echo '</p>';
+        echo '<p>';
+        echo _('Copy the file to this folder as image.wim, then click Read file.');
+        echo '</p>';
+        // Hidden until a file is read.
+        echo '<table id="image-wim-table" '
+            . 'class="table table-sm table-striped mb-0 d-none" data-i18n="'
+            . \Initiator::e((string)json_encode($i18n))
+            . '">';
+        echo '<thead><tr><th></th>';
+        foreach (
+            [
+                _('Index'),
+                _('Name'),
+                _('Edition'),
+                _('Architecture'),
+                _('Size')
+            ] as $heading
+        ) {
+            echo '<th>' . \Initiator::e($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody></tbody></table>';
+        echo '</div>';
+        // Both float right in a block footer, so the first is the rightmost.
+        echo '<div class="card-footer">';
+        echo self::makeButton(
+            'image-wim-import',
+            _('Import'),
+            'btn btn-primary float-end',
+            'type="button" disabled'
+        );
+        echo self::makeButton(
+            'image-wim-read',
+            _('Read file'),
+            'btn btn-secondary float-end',
+            'type="button"'
+        );
+        echo '</div>';
+        echo '</div>';
     }
     /**
      * Creates the boot PIN tab: one button that requests a PIN for this
@@ -2040,6 +2127,92 @@ class ImageManagement extends FOGPage
         echo '<thead></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * Dispatch anchor for sub=readwim, as verifyimage().
+     *
+     * @return void
+     */
+    public function readwim()
+    {
+        $this->_postOnly(_('Read WIM File Failed'));
+    }
+    /**
+     * Dispatch anchor for sub=importwim, as verifyimage().
+     *
+     * @return void
+     */
+    public function importwim()
+    {
+        $this->_postOnly(_('Import WIM File Failed'));
+    }
+    /**
+     * Reads the editions of the image.wim in the image's folder (#3574).
+     *
+     * The route-level permission is image.edit: it opens an SSH session to
+     * the storage node.
+     *
+     * @return void
+     */
+    public function readwimPost()
+    {
+        $this->_generationSub(
+            _('Read WIM File Failed'),
+            function ($Image, $id) {
+                $body = WimImport::read($id);
+                foreach ($body['editions'] as &$edition) {
+                    $edition['size'] = self::formatByteSize($edition['appliedBytes']);
+                }
+                unset($edition);
+                // The title and msg are what $.notifyFromAPI reads.
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    $body + ['title' => _('Read WIM File'), 'msg' => _('Select the index to import.')]
+                ];
+            }
+        );
+    }
+    /**
+     * Imports one index of that file.
+     *
+     * The route-level permission is image.edit.
+     *
+     * @return void
+     */
+    public function importwimPost()
+    {
+        $this->_generationSub(
+            _('Import WIM File Failed'),
+            function ($Image, $id) {
+                $index = $this->_postedWimIndex();
+                if ($index < 1) {
+                    throw new \Exception(
+                        _('index must be a whole number, 1 or more.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $body = WimImport::import($id, $index);
+                // As RouteImages::imageWimImport() does.
+                Audit::record(WimImport::auditRow($id, (string)$Image->get('name'), $index));
+                return [
+                    HTTPResponseCodes::HTTP_ACCEPTED,
+                    $body + [
+                        'title' => _('Import WIM File'),
+                        'msg' => _('Image imported. It can be deployed after the storage node has verified it.')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * The index an Import click posts. A method of its own so a test can
+     * post one without a web server, as _postedImageID() is.
+     *
+     * @return int 0 when it is no whole number
+     */
+    protected function _postedWimIndex()
+    {
+        return (int)filter_input(INPUT_POST, 'index', FILTER_VALIDATE_INT);
     }
     /**
      * Dispatch anchor for sub=verifyimage. A GET never does the work.

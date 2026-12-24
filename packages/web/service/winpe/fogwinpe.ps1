@@ -758,6 +758,41 @@ function Get-FogWimCompress {
 
 <#
 .SYNOPSIS
+The index that a deploy applies. Value is the hostinfo wimindex. A missing
+value (an older server) is 1, the index of a capture. 0 means that the
+value is not an index, and the deploy must stop (#3574).
+#>
+function Get-FogWimIndex {
+    param([string]$Value)
+    if ('' -eq $Value) {
+        return 1
+    }
+    if ($Value -match '\A[1-9][0-9]{0,3}\z') {
+        return [int]$Value
+    }
+    return 0
+}
+
+<#
+.SYNOPSIS
+The applied size of an imported WIM file. Value is the hostinfo
+wimappliedbytes. 0, also for a missing value, means a FOG capture, which
+has its size in image.json. -1 means that the value is not a size, and the
+deploy must stop (#3574).
+#>
+function Get-FogImportedBytes {
+    param([string]$Value)
+    if ('' -eq $Value -or '0' -eq $Value) {
+        return [long]0
+    }
+    if ($Value -match '\A[1-9][0-9]{0,17}\z') {
+        return [long]$Value
+    }
+    return [long]-1
+}
+
+<#
+.SYNOPSIS
 The DISM /ConfigFile text that leaves the capture's own folders out, and
 the folder where the FOG agent stages WinPE (#3388).
 #>
@@ -796,11 +831,12 @@ The content manifest, checked (the integrity guard). Returns
 The SHA-256 of the body must equal fogcontentmanifest from hostinfo.php,
 so a node cannot serve other files or hashes. Every name must be one the
 upload endpoint accepts (ContentEndpoint::NAME_PATTERN, not .part), every
-size whole and every hash 64 hex. A WIM image holds image.wim and
-image.json. Any miss stops the deploy before the disk is touched.
+size whole and every hash 64 hex. A FOG capture holds image.wim and
+image.json. An imported file (Imported) needs image.wim only (#3574). Any
+miss stops the deploy before the disk is touched.
 #>
 function Test-FogManifest {
-    param([byte[]]$Body, [string]$ExpectedSha256)
+    param([byte[]]$Body, [string]$ExpectedSha256, [bool]$Imported = $false)
     $fail = @{ Files = $null; Error = '' }
     if ([string]$ExpectedSha256 -notmatch '\A[0-9a-fA-F]{64}\z') {
         $fail.Error = 'The server gave no manifest hash; the disk was not changed.'
@@ -831,7 +867,9 @@ function Test-FogManifest {
         }
         $files[$name] = @{ Size = $size; Sha256 = $sha }
     }
-    foreach ($need in 'image.wim', 'image.json') {
+    $needs = @('image.wim')
+    if (-not $Imported) { $needs += 'image.json' }
+    foreach ($need in $needs) {
         if (-not $files.ContainsKey($need)) {
             $fail.Error = "The image has no $need; it is not a WIM image. The disk was not changed."
             return $fail
@@ -1478,13 +1516,67 @@ function Invoke-FogDism {
 
 <#
 .SYNOPSIS
+The URL of one file of the image on the node.
+#>
+function Get-FogContentFileUrl {
+    param([string]$Name)
+    return $script:FogInfo['fogcontenturl'] + '?op=file&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid']) + '&path=' + [Uri]::EscapeDataString($Name)
+}
+
+<#
+.SYNOPSIS
+Stops the task when the node cannot send a file. It reads one byte.
+.DESCRIPTION
+The deploy calls it just before it clears the disk. The manifest says that
+the node has the file, not that its web server can read it now (#3574).
+#>
+function Assert-FogContentFile {
+    param([string]$Name)
+    $url = Get-FogContentFileUrl $Name
+    for ($try = 1; ; $try++) {
+        $code = 0
+        $read = $false
+        $why = 'the answer was empty'
+        $req = New-FogRequest $url 'GET' ([string]$script:FogInfo['fogcontentpin']) 60
+        $req.Headers['Authorization'] = 'Bearer ' + $script:FogInfo['fogcontenttoken']
+        $req.AddRange(0, 0)
+        try {
+            $resp = $req.GetResponse()
+            $code = [int]$resp.StatusCode
+            $read = $resp.GetResponseStream().ReadByte() -ge 0
+        } catch [Net.WebException] {
+            $why = $_.Exception.Message
+            if ($null -ne $_.Exception.Response) {
+                $code = [int]$_.Exception.Response.StatusCode
+            }
+        } catch {
+            $why = $_.Exception.Message
+        } finally {
+            # Not Close(): that reads the rest of a 200 answer, the whole file.
+            $req.Abort()
+        }
+        if (0 -ne $code -and @(200, 206) -notcontains $code) {
+            Stop-FogTask "The storage node cannot send $Name (HTTP $code). The disk was not changed."
+        }
+        if ($read) { return }
+        try { Assert-FogPinSeen $req } catch { Stop-FogTask "$($_.Exception.Message) The disk was not changed." }
+        if ($try -ge 3) {
+            Stop-FogTask "Could not read $Name from the storage node. The disk was not changed."
+        }
+        Write-FogLog "  $Name check failed ($why); retrying"
+        Start-Sleep -Seconds (5 * $try)
+    }
+}
+
+<#
+.SYNOPSIS
 GETs one file from the node into Path, checking its size and SHA-256
 against the manifest as it arrives. Resumes with Range after a failure
 when the server sends Accept-Ranges: bytes, else starts the file again.
 #>
 function Save-FogContentFile {
     param([string]$Name, [hashtable]$Want, [string]$Path, [switch]$Progress)
-    $url = $script:FogInfo['fogcontenturl'] + '?op=file&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid']) + '&path=' + [Uri]::EscapeDataString($Name)
+    $url = Get-FogContentFileUrl $Name
     $pin = [string]$script:FogInfo['fogcontentpin']
     $size = [long]$Want.Size
     $sha = [Security.Cryptography.SHA256]::Create()
@@ -1563,6 +1655,7 @@ function Save-FogContentFile {
 }
 
 function Get-FogManifestFiles {
+    param([bool]$Imported = $false)
     $url = $script:FogInfo['fogcontenturl'] + '?op=manifest&imageid=' + [Uri]::EscapeDataString($script:FogInfo['imgid'])
     # The raw bytes, not Get-FogAnswer's text: their SHA-256 is checked.
     for ($try = 1; ; $try++) {
@@ -1593,7 +1686,7 @@ function Get-FogManifestFiles {
     } finally {
         $resp.Close()
     }
-    $m = Test-FogManifest $body ([string]$script:FogInfo['fogcontentmanifest'])
+    $m = Test-FogManifest $body ([string]$script:FogInfo['fogcontentmanifest']) $Imported
     if ('' -ne $m.Error) { Stop-FogTask $m.Error }
     return $m.Files
 }
@@ -1601,19 +1694,32 @@ function Get-FogManifestFiles {
 # ----------------------------------------------------------------- deploy
 
 function Invoke-FogDeploy {
-    $files = Get-FogManifestFiles
-    Save-FogContentFile 'image.json' $files['image.json'] 'X:\fog-image.json'
-    $parsed = ConvertFrom-FogImageJson ([IO.File]::ReadAllText('X:\fog-image.json'))
-    if ('' -ne $parsed.Error) { Stop-FogTask $parsed.Error }
-    if ([long]$files['image.wim'].Size -ne $parsed.Image.WimBytes) {
-        Stop-FogTask 'image.json and the manifest disagree on the size of image.wim; the disk was not changed.'
+    $index = Get-FogWimIndex ([string]$script:FogInfo['wimindex'])
+    $imported = Get-FogImportedBytes ([string]$script:FogInfo['wimappliedbytes'])
+    if (0 -eq $index -or -1 -eq $imported) {
+        Stop-FogTask 'The server sent WIM values that the script does not read; the disk was not changed.'
+    }
+    $files = Get-FogManifestFiles ($imported -gt 0)
+    if ($imported -gt 0) {
+        # An image.json here is from an old capture, not from this file.
+        $image = @{ WimBytes = [long]$files['image.wim'].Size; AppliedBytes = $imported }
+    } else {
+        # A capture has one index.
+        $index = 1
+        Save-FogContentFile 'image.json' $files['image.json'] 'X:\fog-image.json'
+        $parsed = ConvertFrom-FogImageJson ([IO.File]::ReadAllText('X:\fog-image.json'))
+        if ('' -ne $parsed.Error) { Stop-FogTask $parsed.Error }
+        $image = $parsed.Image
+        if ([long]$files['image.wim'].Size -ne $image.WimBytes) {
+            Stop-FogTask 'image.json and the manifest disagree on the size of image.wim; the disk was not changed.'
+        }
     }
     $firmware = Get-FogFirmware
     $pick = Select-FogDisk @(Get-Disk) ([string]$script:FogInfo['fdrive'])
     if ('' -ne $pick.Error) { Stop-FogTask $pick.Error }
     $disk = $pick.Disk
     Write-FogLog "Target: disk $($disk.Number) $($disk.FriendlyName), $($disk.Size) bytes, $($disk.BusType), $firmware"
-    $plan = Get-FogDeployPlan $firmware ([long]$disk.Size) $parsed.Image
+    $plan = Get-FogDeployPlan $firmware ([long]$disk.Size) $image
     if ('' -ne $plan.Error) { Stop-FogTask $plan.Error }
     foreach ($letter in 'S', 'T', 'W') {
         if (Test-Path -LiteralPath "${letter}:\") {
@@ -1621,6 +1727,7 @@ function Invoke-FogDeploy {
         }
     }
     Wait-FogDebug
+    Assert-FogContentFile 'image.wim'
     # Re-read the disk just before clean: a disk that appeared or changed
     # since the choice stops the deploy.
     $again = $null
@@ -1633,11 +1740,11 @@ function Invoke-FogDeploy {
     Invoke-FogDiskpart (New-FogDiskpartScript ([int]$disk.Number) $firmware $plan.StagingMiB) 'partition the disk'
     Write-FogLog 'Downloading image.wim.'
     Save-FogContentFile 'image.wim' $files['image.wim'] 'T:\image.wim' -Progress
-    Send-FogProgress $parsed.Image.WimBytes $parsed.Image.WimBytes -Force
+    Send-FogProgress $image.WimBytes $image.WimBytes -Force
     Write-FogLog 'Applying image.wim.'
     $script:FogStarted = [DateTime]::UtcNow
-    Invoke-FogDism @('/Apply-Image', '/ImageFile:T:\image.wim', '/Index:1', '/ApplyDir:W:\') $parsed.Image.AppliedBytes 0 'apply the image'
-    Send-FogProgress $parsed.Image.AppliedBytes $parsed.Image.AppliedBytes -Force
+    Invoke-FogDism @('/Apply-Image', '/ImageFile:T:\image.wim', "/Index:$index", '/ApplyDir:W:\') $image.AppliedBytes 0 'apply the image'
+    Send-FogProgress $image.AppliedBytes $image.AppliedBytes -Force
     Write-FogLog 'Writing the boot files.'
     $out = Invoke-FogNative bcdboot.exe @('W:\Windows', '/s', 'S:', '/f', $firmware)
     if (0 -ne $LASTEXITCODE) {

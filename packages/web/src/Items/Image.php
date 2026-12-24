@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGController;
 use FOG\Exception\ImageProtected;
 use FOG\Managers\HostManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\RemoteImageManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -113,7 +114,12 @@ class Image extends FOGController
         'engine' => 'imageEngine',
         // The DISM /Compress level of a WIM capture (#3384): one of
         // ImagingEngine::WIM_COMPRESS_LEVELS. A Partclone image ignores it.
-        'wimCompress' => 'imageWimCompress'
+        'wimCompress' => 'imageWimCompress',
+        // #3574: the index and the applied size of an imported WIM file.
+        // wimAppliedBytes 0 means a FOG capture. WimImport writes both, so
+        // Route::$serverOwnedFields refuses them from a client.
+        'wimIndex' => 'imageWimIndex',
+        'wimAppliedBytes' => 'imageWimAppliedBytes'
     ];
     /**
      * The required fields
@@ -379,6 +385,55 @@ class Image extends FOGController
         }));
     }
     /**
+     * Raises the generation of a WIM image that gets another path (#3574).
+     *
+     * A verified copy belongs to the files of the old folder. With the
+     * generation unchanged, it lets the image deploy from the new folder
+     * before those files are checked, and the disk is erased before the
+     * WinPE script finds a bad one. The next full verify pass makes the
+     * image deployable again. An image that has no generation to verify
+     * keeps its 0.
+     *
+     * An imported index belongs to the old file too, so it goes: the image
+     * needs a new import.
+     *
+     * The stored row decides, locked until the save is done. An import can
+     * commit after this image was loaded, and its index must not stay with
+     * the new path. Call it in the transaction of the save.
+     *
+     * @return void
+     */
+    private function _leaveWimFolder(): void
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `imageGeneration` AS `generation`, `imageWimIndex` AS `wimIndex`,'
+            . ' `imageWimAppliedBytes` AS `wimAppliedBytes` FROM `images` WHERE `imageID` = ? FOR UPDATE'
+        );
+        $query->execute([(int)$this->get('id')]);
+        $stored = $query->fetch(\PDO::FETCH_ASSOC);
+        $query->closeCursor();
+        if (!$stored) {
+            return;
+        }
+        // save() writes only what differs from the row as it was loaded, and
+        // from what an edit page showed. No user edits these three, so what
+        // the page showed says nothing about them.
+        $this->original = array_merge($this->original, $stored);
+        $this->editBaseline = array_diff_key($this->editBaseline, $stored);
+        $generation = max((int)$stored['generation'], (int)$this->get('generation'));
+        $imported = (int)$stored['wimAppliedBytes'] > 0;
+        // A restored image has a manifest at generation 0.
+        if (!$imported
+            && $generation < 1
+            && !(new ImageManifestFileManager())->hasGeneration((int)$this->get('id'), $generation)
+        ) {
+            return;
+        }
+        $this->set('wimIndex', 1)
+            ->set('wimAppliedBytes', 0)
+            ->set('generation', $generation + 1);
+    }
+    /**
      * Refuses a path inside the folder of another image, or around it (#3531).
      *
      * A capture or a delete of the outer image takes its whole folder, so the
@@ -584,10 +639,34 @@ class Image extends FOGController
                 );
             }
         }
+        if ((int)$this->get('id') > 0
+            && ImagingEngine::WIM === $this->get('engine')
+            && in_array('path', $changed, true)
+            // An old edit page posts the path that it showed. It is not
+            // written, so the image keeps its folder.
+            && !$this->editUntouched('path')
+        ) {
+            try {
+                $saved = self::$DB->transaction(function () {
+                    $this->_leaveWimFolder();
+                    return parent::save();
+                });
+            } catch (\PDOException $e) {
+                // As parent::save() answers one. A caller with a transaction
+                // of its own must roll it back.
+                if (self::$DB->hasActiveTransaction()) {
+                    throw $e;
+                }
+                self::logFault('Image path change: ' . $e->getMessage());
+                $saved = false;
+            }
+        } else {
+            $saved = parent::save();
+        }
         // Propagate a failed write rather than reporting success; the
         // association work below has no row to attach to either. See
         // tests/save-propagates-failure.test.php.
-        if (!parent::save()) {
+        if (!$saved) {
             return false;
         }
         // isDirty(), not isPopulated(): isPopulated() is also true when

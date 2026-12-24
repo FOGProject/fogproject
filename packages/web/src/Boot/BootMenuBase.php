@@ -72,6 +72,7 @@ abstract class BootMenuBase extends FOGBase
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
+        'wimindex', 'wimappliedbytes',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1323,9 +1324,14 @@ abstract class BootMenuBase extends FOGBase
                     );
                 }
                 // The DISM /Compress level, for the WinPE script only
-                // (#3384). FOS never gets it: its kernel line is unchanged.
+                // (#3384), and the index to apply (#3574). FOS never gets
+                // them: its kernel line is unchanged.
                 if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
+                    $wimindex = (int)$Image->get('wimIndex');
+                    // Only an imported file has a size here. Without the
+                    // key, the script reads the image.json of a capture.
+                    $wimappliedbytes = (int)$Image->get('wimAppliedBytes');
                 }
             } else {
                 // These setup so postinit scripts can operate.
@@ -1445,6 +1451,14 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'wimcompress=' . (isset($wimcompress) ? $wimcompress : ''),
                 'active' => isset($wimcompress) && '' !== $wimcompress,
+            ],
+            [
+                'value' => 'wimindex=' . (isset($wimindex) ? $wimindex : ''),
+                'active' => isset($wimindex),
+            ],
+            [
+                'value' => 'wimappliedbytes=' . (isset($wimappliedbytes) ? $wimappliedbytes : ''),
+                'active' => isset($wimappliedbytes) && $wimappliedbytes > 0,
             ],
             [
                 'value' => 'shutdown=1',

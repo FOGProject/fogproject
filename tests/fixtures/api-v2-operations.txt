@@ -328,6 +328,8 @@ POST /image-partition-types ImagePartitionType_Create
 POST /image-restores ImageRestore_Create
 POST /image-types ImageType_Create
 POST /images Image_Create
+POST /images/{id}/actions/import-wim Image_ImportWim
+POST /images/{id}/actions/read-wim Image_ReadWim
 POST /images/{id}/actions/verify Image_Verify
 POST /inventories Inventory_Create
 POST /ipxe-entries IpxeEntry_Create

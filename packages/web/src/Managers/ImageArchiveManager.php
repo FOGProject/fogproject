@@ -89,6 +89,8 @@ class ImageArchiveManager extends FOGManagerController
      * A NULL compress, format, osID or archID is stored as JSON null. Format 0
      * is Partclone Gzip, so 0 is a real value and stays 0. archID is the
      * architecture a deploy of this generation is checked against (#3402).
+     * wimIndex and wimAppliedBytes belong to the WIM file (#3574), so a
+     * restore of this generation needs its own two values.
      *
      * @return array<string, int|string|null>
      */
@@ -105,7 +107,37 @@ class ImageArchiveManager extends FOGManagerController
             'osID' => $nullable($image->get('osID')),
             'engine' => (string)$image->get('engine'),
             'archID' => $nullable($image->get('archID')),
+            'wimIndex' => (int)$image->get('wimIndex'),
+            'wimAppliedBytes' => (int)$image->get('wimAppliedBytes'),
         ];
+    }
+
+    /**
+     * The recorded capture settings of an archived generation.
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The archived generation.
+     * @param int $nodeID     The node that holds the archive.
+     *
+     * @throws \JsonException When the recorded text is damaged.
+     *
+     * @return mixed the decoded JSON, an array when it is right; [] when none
+     *               was recorded, and false when the node has no such archive
+     */
+    private function _archivedSettings(int $imageID, int $generation, int $nodeID)
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `iaCaptureSettings` FROM `imageArchive`'
+            . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
+        );
+        $query->execute([$imageID, $generation, $nodeID]);
+        $recorded = $query->fetch(\PDO::FETCH_NUM);
+        // Unbuffered: an open cursor fails the next read of the caller.
+        $query->closeCursor();
+        if (false === $recorded) {
+            return false;
+        }
+        return null === $recorded[0] ? [] : json_decode((string)$recorded[0], true, 512, JSON_THROW_ON_ERROR);
     }
 
     /**
@@ -124,20 +156,10 @@ class ImageArchiveManager extends FOGManagerController
      */
     public function generationArchName(Image $image, int $generation, int $nodeID): string
     {
-        $query = self::$DB->link()->prepare(
-            'SELECT `iaCaptureSettings` FROM `imageArchive`'
-            . " WHERE `iaImageID` = ? AND `iaGeneration` = ? AND `iaNodeID` = ? AND `iaState` = 'archived'"
-        );
-        $query->execute([(int)$image->get('id'), $generation, $nodeID]);
-        $recorded = $query->fetch(\PDO::FETCH_NUM);
-        // Unbuffered: an open cursor fails the architecture read below.
-        $query->closeCursor();
-        if (false === $recorded) {
+        $settings = $this->_archivedSettings((int)$image->get('id'), $generation, $nodeID);
+        if (false === $settings) {
             throw new DeployRefused(_('The archive generation is unavailable on the serving node'));
         }
-        $settings = null === $recorded[0]
-            ? []
-            : json_decode((string)$recorded[0], true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($settings)) {
             throw new DeployRefused(_('The archived generation is unavailable for native multicast'));
         }
@@ -174,6 +196,30 @@ class ImageArchiveManager extends FOGManagerController
             );
         }
         return $name;
+    }
+
+    /**
+     * The WIM values of an archived generation (#3574).
+     *
+     * They belong to the archived file, so the values of the current image
+     * can be wrong for it. A generation with no recorded values is a FOG
+     * capture: index 1, and no applied size.
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The archived generation.
+     * @param int $nodeID     The node that holds the archive.
+     *
+     * @return int[] [wimIndex, wimAppliedBytes]
+     */
+    public function generationWim(int $imageID, int $generation, int $nodeID): array
+    {
+        try {
+            $settings = $this->_archivedSettings($imageID, $generation, $nodeID);
+        } catch (\JsonException $e) {
+            // An old row can hold ''. No import wrote it.
+            $settings = [];
+        }
+        return [(int)($settings['wimIndex'] ?? 1), (int)($settings['wimAppliedBytes'] ?? 0)];
     }
 
     /**

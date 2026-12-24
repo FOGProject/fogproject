@@ -213,6 +213,10 @@ class Audit extends FOGBase
     const IMAGE_GENERATION_DELETE_REQUESTED = 'image.generation.delete.requested';
     // The same, for a protect, an unprotect or a label (S5).
     const IMAGE_GENERATION_UPDATE_REQUESTED = 'image.generation.update.requested';
+    // An administrator imports one index of a WIM file (#3574), at the web
+    // page or at the API. The subject is the image; the text names the index.
+    // Reading the list of editions writes no row.
+    const IMAGE_WIM_IMPORTED = 'image.wim.imported';
     // An administrator settles a landing that never confirmed (#2961): the
     // branch copy is confirmed as the newest, or the primary copy is used
     // again. The subject is the image; the text names the group.

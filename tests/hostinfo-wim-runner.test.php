@@ -257,6 +257,27 @@ foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $t
     );
 }
 
+// ----- the index and the applied size of a WIM file (#3574)
+
+$imported = ['wimIndex' => 6, 'wimAppliedBytes' => 20000000000];
+list($fields) = wimHostinfo(PARITY_DEPLOY, 'wim', $winpe, [], $imported);
+$t->check(
+    'an imported file sends its index and its applied size',
+    '6' === (string)($fields['wimindex'] ?? '') && '20000000000' === (string)($fields['wimappliedbytes'] ?? '')
+);
+foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $type) {
+    list($fields) = wimHostinfo($type, 'wim', $winpe, [], ['wimIndex' => 1, 'wimAppliedBytes' => 0]);
+    $t->check(
+        "a WIM $name of a captured image sends wimindex=1 and no wimappliedbytes",
+        '1' === (string)($fields['wimindex'] ?? '') && !array_key_exists('wimappliedbytes', $fields)
+    );
+    list($fields) = wimHostinfo($type, 'partclone', [], [], $imported);
+    $t->check(
+        "a Partclone $name sends neither",
+        is_array($fields) && !array_key_exists('wimindex', $fields) && !array_key_exists('wimappliedbytes', $fields)
+    );
+}
+
 // ----- the token mint is engine-blind: admission is the only gate
 
 foreach (['ContentToken', 'UploadToken', 'ReportToken'] as $class) {

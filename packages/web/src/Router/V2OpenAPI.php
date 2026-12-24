@@ -302,6 +302,7 @@ final class V2OpenAPI extends FOGBase
             'patch' => $name . 'Patch',
             'startTask' => $name . 'TaskStart',
             'removeAgentSeat' => 'AgentSeatRemoval',
+            'importWim' => 'ImageWimImport',
         ];
         if (isset($bodies[$op])) {
             $operation['requestBody'] = [
@@ -380,6 +381,8 @@ final class V2OpenAPI extends FOGBase
             'test' => 'Send a test event.',
             'redeliver' => 'Send a delivery again.',
             'verify' => 'Check every copy of an image.',
+            'readWim' => 'List the editions of the WIM file in the folder of an image.',
+            'importWim' => 'Import one index of the WIM file in the folder of an image.',
             'install' => 'Install a plugin.',
             'rotateSecret' => 'Make a new signing secret for a webhook.',
             'approve' => 'Approve the sign-up of an agent.',
@@ -512,6 +515,14 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'verify':
                 $out = ['202' => ['description' => 'The storage nodes check their copies later.']];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'readWim':
+                $out = ['200' => ['description' => 'The file and its editions.', 'content' => $ref('ImageWimFile')]];
+                array_push($errors, '400', '404', '409');
+                break;
+            case 'importWim':
+                $out = ['202' => ['description' => 'The index is imported. A storage node verifies the file later.', 'content' => $ref('ImageWimImported')]];
                 array_push($errors, '400', '404', '409');
                 break;
             case 'install':
@@ -1292,6 +1303,40 @@ final class V2OpenAPI extends FOGBase
                     ],
                 ],
                 ['id', 'hostId', 'state']
+            ),
+            'ImageWimFile' => self::_object(
+                [
+                    'folder' => $text + ['description' => 'The folder of the image on the storage node.'],
+                    'nodeName' => $text + ['description' => 'The storage node that holds the file.'],
+                    'fileBytes' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The size of image.wim.'],
+                    'index' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The index that the image deploys. 0: the image has no imported file.'],
+                    'editions' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImageWimEdition']],
+                ],
+                ['folder', 'nodeName', 'fileBytes', 'index', 'editions']
+            ),
+            'ImageWimEdition' => self::_object(
+                [
+                    'index' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The number to import.'],
+                    'name' => $text + ['description' => 'The name in the file. Empty when it has none.'],
+                    'edition' => $text + ['description' => 'The Windows edition id, for example `Professional`.'],
+                    'architecture' => $text + ['description' => '`i386`, `x86_64` or `arm64`. Empty when the file names another one.'],
+                    'appliedBytes' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The size on the disk after a deploy.'],
+                    'refusal' => $text + ['description' => 'Why this index cannot be imported. Empty when it can.'],
+                ],
+                ['index', 'name', 'edition', 'architecture', 'appliedBytes', 'refusal']
+            ),
+            'ImageWimImport' => self::_object(
+                ['index' => ['type' => 'integer', 'minimum' => 1, 'description' => 'An index of the file.', 'example' => 6]],
+                ['index']
+            ),
+            'ImageWimImported' => self::_object(
+                [
+                    'index' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The index that the image deploys now.'],
+                    'name' => $text + ['description' => 'Its name in the file.'],
+                    'appliedBytes' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The size on the disk after a deploy.'],
+                    'generation' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The new generation of the image.'],
+                ],
+                ['index', 'name', 'appliedBytes', 'generation']
             ),
             'OpenApiDocument' => ['type' => 'object', 'description' => 'An OpenAPI 3.1 document.'],
             'SnapinFilesUpload' => self::_object(

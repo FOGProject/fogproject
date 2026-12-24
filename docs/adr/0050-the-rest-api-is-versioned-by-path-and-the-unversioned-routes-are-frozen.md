@@ -68,6 +68,8 @@ route that is not in it.
 | `POST /image/{id}/generations/{gen}/restore` | `POST /image-restores` with `sourceImageId` and `generation`. A restore is a row, so it is a resource and not an action |
 | `GET /image/{id}/integrity` | `/image-verifications?filter[imageId]=`. A node with no row was never verified |
 | `POST /image/{id}/verify` | `POST /images/{id}/actions/verify` |
+| `GET /image/{id}/wim` | `POST /images/{id}/actions/read-wim`. It reads a file on a storage node, and the server stores no answer, so it is an action and not a resource |
+| `POST /image/{id}/wim` | `POST /images/{id}/actions/import-wim` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
 | `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract |
