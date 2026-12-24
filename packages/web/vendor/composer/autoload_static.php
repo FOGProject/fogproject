@@ -613,6 +613,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\SyncPathRules' => __DIR__ . '/../..' . '/src/Util/SyncPathRules.php',
         'FOG\\Util\\Timer' => __DIR__ . '/../..' . '/src/Util/Timer.php',
         'FOG\\Util\\TokenIssueForm' => __DIR__ . '/../..' . '/src/Util/TokenIssueForm.php',
+        'FOG\\Util\\UploadLimit' => __DIR__ . '/../..' . '/src/Util/UploadLimit.php',
         'FOG\\Util\\WinpeSshTransport' => __DIR__ . '/../..' . '/src/Util/WinpeSshTransport.php',
         'FOG\\Util\\WinpeStore' => __DIR__ . '/../..' . '/src/Util/WinpeStore.php',
         'FOG\\Util\\WinpeTransport' => __DIR__ . '/../..' . '/src/Util/WinpeTransport.php',

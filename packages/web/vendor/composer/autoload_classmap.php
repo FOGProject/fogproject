@@ -576,6 +576,7 @@ return array(
     'FOG\\Util\\SyncPathRules' => $baseDir . '/src/Util/SyncPathRules.php',
     'FOG\\Util\\Timer' => $baseDir . '/src/Util/Timer.php',
     'FOG\\Util\\TokenIssueForm' => $baseDir . '/src/Util/TokenIssueForm.php',
+    'FOG\\Util\\UploadLimit' => $baseDir . '/src/Util/UploadLimit.php',
     'FOG\\Util\\WinpeSshTransport' => $baseDir . '/src/Util/WinpeSshTransport.php',
     'FOG\\Util\\WinpeStore' => $baseDir . '/src/Util/WinpeStore.php',
     'FOG\\Util\\WinpeTransport' => $baseDir . '/src/Util/WinpeTransport.php',

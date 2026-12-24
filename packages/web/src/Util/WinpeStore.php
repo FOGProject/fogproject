@@ -279,6 +279,15 @@ final class WinpeStore
             if (UPLOAD_ERR_NO_FILE === $error) {
                 continue;
             }
+            if (UPLOAD_ERR_INI_SIZE === $error) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini.'),
+                        self::label($key),
+                        ini_get('upload_max_filesize')
+                    )
+                );
+            }
             if (UPLOAD_ERR_OK !== $error) {
                 throw new \InvalidArgumentException(
                     sprintf(
