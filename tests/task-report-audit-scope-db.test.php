@@ -583,4 +583,13 @@ $t->check('each model that names an owner has a rule for its audit rows, not so:
 $got = $run('member', $page(TaskManagement::class, 'getActiveTasks') + ['where' => ['task', "%s IN (SELECT `taskID` FROM `tasks` WHERE `taskName` LIKE 'n%%')"]]);
 $t->check('a plugin fragment with a percent sign narrows the active tasks' . $tail($got), [1, 14, 15] === $got['ids'] && 3 === (int)$got['whole']);
 
+// The tabs find a task by the id of its state and type: a plugin can rename both.
+$pdo->exec("UPDATE `taskStates` SET `tsName` = CONCAT('renamed ', `tsID`)");
+$pdo->exec("UPDATE `taskTypes` SET `ttName` = CONCAT('renamed ', `ttID`)");
+foreach (['the active tasks', 'the multicast tasks'] as $name) {
+    list($request, $all) = $lists[$name];
+    $got = $run('admin', $request);
+    $t->check("$name after a rename, got " . json_encode($got['ids']) . $tail($got), $all === $got['ids']);
+}
+
 $t->finish();
