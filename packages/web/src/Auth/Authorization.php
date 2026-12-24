@@ -526,6 +526,9 @@ class Authorization extends FOGBase
             // record is a line of the dnsmasq configuration that root writes,
             // so the POST takes network.dns, and reading stays settings.view.
             'netdnsrecords' => ['GET' => 'settings.view', 'POST' => 'network.dns'],
+            // The update log download on the version page (#3667). It only
+            // reads, so both verbs take what the page itself takes.
+            'updatelog' => 'settings.view',
             /**
              * The Local files tab's actions. Viewing the tab is reading
              * server configuration and stays on settings.view through

@@ -15,6 +15,7 @@ namespace FOG\Items;
 
 use FOG\Base\FOGController;
 use FOG\Managers\TaskLogManager;
+use FOG\Util\WimEdition;
 
 /**
  * Task log class.
@@ -228,7 +229,7 @@ class TaskLog extends FOGController
         if ($Task->isImagingTask()) {
             $storageGroupID = (int)$Task->get('storagegroupID');
             $storageNodeID = (int)$Task->get('storagenodeID');
-            $Image = $Task->getImage();
+            $Image = WimEdition::shownImage($Task);
             // A multicast task made before the task carried its image has
             // taskImageID 0; its session knows the image (#2402). Such a run
             // used to log an empty image name, so the dashboard and the
@@ -389,8 +390,9 @@ class TaskLog extends FOGController
             . "ON `hosts`.`hostID` = `tasks`.`taskHostID` "
             . "LEFT OUTER JOIN `taskTypes` "
             . "ON `taskTypes`.`ttID` = `tasks`.`taskTypeID` "
+            // As recordState(): the edition that the task applied (#3571).
             . "LEFT OUTER JOIN `images` "
-            . "ON `images`.`imageID` = `tasks`.`taskImageID` "
+            . "ON `images`.`imageID` = " . WimEdition::SHOWN_IMAGE_SQL . " "
             // A multicast task whose own image is gone or 0 takes its
             // session's image, as recordState() does (#2402).
             . "LEFT OUTER JOIN `multicastSessions` "

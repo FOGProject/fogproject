@@ -836,6 +836,7 @@ register_shutdown_function(
                     . "use FOG\\Base\\FOGBase as FOGCore;\n"
                     . "use FOG\\Boot\\BootMenuBase;\n"
                     . "use FOG\\Boot\\WinpeConfig;\n"
+                    . "use FOG\\Exception\\DeployRefused;\n"
                     . "use FOG\\Items\\MulticastSession;\n"
                     . "use FOG\\Net\\ContentToken;\n"
                     . "use FOG\\Net\\FirmwareCache;\n"
@@ -848,6 +849,7 @@ register_shutdown_function(
                     . "use FOG\\Util\\DeployPolicy;\n"
                     . "use FOG\\Util\\FirmwareApproval;\n"
                     . "use FOG\\Util\\ImagingEngine;\n"
+                    . "use FOG\\Util\\WimEdition;\n"
                     . substr($source, $admitFrom, $admitTo - $admitFrom)
                     . $initBlock
                     . $mergeBlock

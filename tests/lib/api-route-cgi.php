@@ -148,6 +148,8 @@ function apiRouteChild()
     }
     if (!defined('FOG_CHANNEL')) {
         define('FOG_CHANNEL', 'snapshot');
+        define('FOG_COMMIT', '');
+        define('FOG_COMMIT_TIME', '');
     }
     // php-cgi answers NULL to filter_input(INPUT_SERVER); see the shim.
     require_once __DIR__ . '/problem-server-shim.php';

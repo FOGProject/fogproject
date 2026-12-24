@@ -203,6 +203,15 @@ final class RouteTasking extends FOGBase
                     [($task->imageID ?? null) ?: null]
                 );
             }
+            // An edition has no archived generation, which has its own checks.
+            if (null === $generation) {
+                RouteEntityWrite::_assertDeployInScope(
+                    $class,
+                    $task->taskTypeID,
+                    $task->imageID ?? 0,
+                    $class instanceof Group ? $class->targetHostIDs() : []
+                );
+            }
         } catch (\Exception $e) {
             throw RouteProblem::caught($e);
         }
@@ -316,12 +325,7 @@ final class RouteTasking extends FOGBase
             // Nothing was created. Only a group gets here:
             // Host::createImagePackage() makes its own refusal, a 400, or a
             // 422 on v2.
-            throw RouteProblem::message(
-                $e->getMessage(),
-                ApiVersion::isV2()
-                    ? HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY
-                    : HTTPResponseCodes::HTTP_BAD_REQUEST
-            );
+            throw self::_groupImageRefusal($e);
         } catch (\Exception $e) {
             // An archived refusal is a 400. Host::createImagePackage() gives
             // its own that code; a group's can have none.
@@ -331,6 +335,15 @@ final class RouteTasking extends FOGBase
                         ? $e
                         : new DeployRefused($e->getMessage(), HTTPResponseCodes::HTTP_BAD_REQUEST, $e)
                 );
+            }
+            // As ImageProtected above, and for a group only too: the engine,
+            // the deploy policy or an edition (#3571) refused the image. The
+            // engine throws an \InvalidArgumentException with the code 400.
+            if ($e instanceof DeployRefused
+                || ($e instanceof \InvalidArgumentException
+                && HTTPResponseCodes::HTTP_BAD_REQUEST === $e->getCode())
+            ) {
+                throw self::_groupImageRefusal($e);
             }
             // The multicast port lock stayed busy (#2892). Nothing was
             // created and the same request can succeed: answer it the way
@@ -615,6 +628,22 @@ final class RouteTasking extends FOGBase
         foreach ($Host->sessionsByName($TaskType, (string)($task->taskName ?? '')) as $session) {
             RouteEntityWrite::_assertSessionInScope((int)$session->get('id'));
         }
+    }
+    /**
+     * The answer to a group task whose image is refused: 400, or 422 on v2.
+     *
+     * @param \Exception $e the refusal
+     *
+     * @return RouteProblem
+     */
+    private static function _groupImageRefusal(\Exception $e): RouteProblem
+    {
+        return RouteProblem::message(
+            $e->getMessage(),
+            ApiVersion::isV2()
+                ? HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY
+                : HTTPResponseCodes::HTTP_BAD_REQUEST
+        );
     }
     /**
      * Refuses a group task that names a live archived session to join.

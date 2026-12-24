@@ -73,13 +73,15 @@ class System
         if (!defined('FOG_CHANNEL')) {
             define('FOG_CHANNEL', 'Stable');
         }
-        // The installed commit and its Unix time. Only the generated file
-        // knows them, so a source archive or a shallow clone has neither.
-        if (!defined('FOG_COMMIT')) {
-            define('FOG_COMMIT', '');
+        // The installed commit and its Unix time. A git checkout, a shallow
+        // clone included, has them in the generated commit.php. git archive
+        // (a GitHub download) fills them into archive-commit.php.
+        $commit = dirname(__DIR__, 2) . '/commons/commit.php';
+        if (is_readable($commit)) {
+            include_once $commit;
         }
-        if (!defined('FOG_COMMIT_TIME')) {
-            define('FOG_COMMIT_TIME', '');
+        if (!defined('FOG_COMMIT')) {
+            include_once dirname(__DIR__, 2) . '/commons/archive-commit.php';
         }
         // FROZEN at 570 (#2894). This is the positional cutoff: the number of
         // steps in commons/schema.php, and no step is added there on any
@@ -132,7 +134,7 @@ class System
         // installer reads this to pick which release to download, so a given
         // FOG release ships a known set of plugins rather than whatever the
         // default branch held on the day someone installed.
-        define('FOG_PLUGINS_VERSION', 'v1.6.49');
+        define('FOG_PLUGINS_VERSION', 'v1.6.50');
         // The udpcast source lives in FOGProject/udpcast. The installer
         // builds udp-sender from this release (configureUDPCast).
         define('FOG_UDPCAST_VERSION', 'v20250223-fog.1');

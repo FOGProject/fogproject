@@ -655,6 +655,9 @@ abstract class FOGManagerController extends FOGBase
             if (isset($column['order'])) {
                 return $column['order'];
             }
+            if (isset($column['shown'])) {
+                return $column['shown'];
+            }
             if (isset($column['db'])) {
                 return $column['db'];
             }
@@ -718,12 +721,14 @@ abstract class FOGManagerController extends FOGBase
      *                   `name` for an enum (its text, not its position), or
      *                   `blank` for another text. In all three a NULL sorts
      *                   as an empty text, because no keyset can compare it.
+     *                   `shown` is optional: SQL that stands for the column
+     *                   (RouteFieldPolicy::SHOWN_SQL), written in PHP only.
      *
      * @return string
      */
     public static function sortExpression(array $key)
     {
-        $column = '`' . $key['table'] . '`.`' . $key['column'] . '`';
+        $column = $key['shown'] ?? '`' . $key['table'] . '`.`' . $key['column'] . '`';
         switch ($key['as'] ?? '') {
             case 'text':
                 return 'COALESCE(LEFT(' . $column . ', ' . self::SORT_TEXT_LENGTH . "), '')";
@@ -1070,7 +1075,8 @@ abstract class FOGManagerController extends FOGBase
      */
     private static function _searchTarget($column)
     {
-        $plain = '`' . $column['db'] . '`';
+        // 'shown' is SQL written in PHP, as 'order' is: see selectList().
+        $plain = $column['shown'] ?? '`' . $column['db'] . '`';
         $hide = $column['searchHide'] ?? null;
         if (!is_array($hide) || empty($hide['keys']) || empty($hide['keyColumn'])) {
             return $plain;
@@ -1909,7 +1915,7 @@ abstract class FOGManagerController extends FOGBase
         // Build the actual string itself.
         $sql_query = sprintf(
             $sqlstr,
-            implode('`,`', self::pluck($columns, 'db')),
+            self::selectList($columns, $primaryKey),
             $table,
             $rowWhere,
             $order,
@@ -2120,6 +2126,34 @@ abstract class FOGManagerController extends FOGBase
             $out[] = $a[$i][$prop];
         }
         return $out;
+    }
+    /**
+     * The columns of the row query, for the '`%s`' of its template.
+     *
+     * A column with 'shown' is selected as that SQL under the name of its own
+     * column, so a formatter, a cursor and a hook read the shown value and
+     * never the stored one (RouteFieldPolicy::SHOWN_SQL). The template quotes
+     * the list as names, so the primary key, once more, closes the quote
+     * before the SQL.
+     *
+     * @param array  $columns    Column information array
+     * @param string $primaryKey The primary key of the table
+     *
+     * @return string
+     */
+    protected static function selectList($columns, $primaryKey)
+    {
+        $columns = array_map(
+            static function ($column) use ($primaryKey) {
+                if (isset($column['db'], $column['shown'])) {
+                    $column['db'] = $primaryKey . '`,' . $column['shown']
+                        . ' AS `' . $column['db'];
+                }
+                return $column;
+            },
+            (array)$columns
+        );
+        return implode('`,`', self::pluck($columns, 'db'));
     }
     /**
      * Return a string from an array or a string

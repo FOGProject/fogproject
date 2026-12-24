@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Base\FOGPage;
 use FOG\Items\WinpeMedia;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\UploadLimit;
 use FOG\Util\WinpeStore;
 
 /**
@@ -271,12 +272,13 @@ class WinpeManagement extends FOGPage
                 )
                 . '</p>'
         ];
+        $maxSize = UploadLimit::maxSizeNote();
         foreach (WinpeStore::KEYS as $key) {
             $field = WinpeStore::FIELDS[$key];
             $fields[self::makeLabel(
                 $labelClass,
                 $field,
-                WinpeStore::label($key)
+                WinpeStore::label($key) . $maxSize
             )] = self::makeInput(
                 'form-control',
                 $field,

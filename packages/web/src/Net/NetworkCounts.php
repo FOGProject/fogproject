@@ -177,6 +177,10 @@ final class NetworkCounts
             ];
         }
         foreach ($scopes as $r) {
+            // A site with no network holds no address to count (#3688).
+            if (!NetworkScopes::hasNetwork($r)) {
+                continue;
+            }
             $rows[] = [
                 'key' => 'scope' . (int)$r['id'],
                 'network' => $r['network'],

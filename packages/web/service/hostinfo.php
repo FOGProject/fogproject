@@ -15,6 +15,7 @@ use FOG\Agent\DirectoryJoin;
 use FOG\Base\FOGCore;
 use FOG\Boot\BootMenuBase;
 use FOG\Boot\WinpeConfig;
+use FOG\Exception\DeployRefused;
 use FOG\Items\MulticastSession;
 use FOG\Net\ContentToken;
 use FOG\Net\FirmwareCache;
@@ -27,6 +28,7 @@ use FOG\Util\DebugSshKeys;
 use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 
 /**
  * Hostinfo returns the host information
@@ -127,8 +129,17 @@ try {
             ArchiveUnicast::assertRunner($runner);
         } elseif (!$TaskType->isMulticast()) {
             ImagingEngine::assertAllowed($Image, false, $runner);
+            // The file of a task of an edition can change after the task was
+            // made (#3571).
+            $reason = WimEdition::taskRefusal($Task, $Image);
+            if ('' !== $reason) {
+                throw new DeployRefused($reason);
+            }
         }
     }
+    // The image that a person sees for this task: the edition (#3571).
+    // Everything else in this reply is for the file.
+    $ShownImage = WimEdition::isTask($Task) ? WimEdition::shownImage($Task) : null;
     if ($TaskType->isInitNeededTasking()) {
         if ($TaskType->isMulticast()) {
             $ids = Route::getList(
@@ -486,8 +497,8 @@ try {
         'hostadou' => str_replace(';', '', FOGCore::$Host->get('ADOU')),
         'hostadpass' => trim($pass),
         'hostproductkey' => trim($productKey),
-        'imagename' => $Image->get('name'),
-        'imagedesc' => $Image->get('description'),
+        'imagename' => ($ShownImage ?? $Image)->get('name'),
+        'imagedesc' => ($ShownImage ?? $Image)->get('description'),
         'imageosid' => $osid,
         'imagepath' => $img,
         'primaryuser' => $Inventory->get('primaryUser'),

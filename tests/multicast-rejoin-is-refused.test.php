@@ -717,6 +717,7 @@ require_once __DIR__ . '/lib/stub-buckets.php';
 require_once dirname(__DIR__) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/ImagingEngine.php';
+require_once dirname(__DIR__) . '/packages/web/src/Util/WimEdition.php';
 require_once dirname(__DIR__) . '/packages/web/src/Util/DeployPolicy.php';
 // checkIn() asks it whether the task is held (#2457). It asks
 // FirmwareApproval whether a deploy carries the firmware first flag.

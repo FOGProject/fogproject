@@ -130,7 +130,9 @@ fi
 # their version. An explicit --fos-channel release still wins (downloadfiles()).
 unreleasedCheckout=0
 if [[ -e ../.git && ! -f ../packages/web/commons/version.php ]]; then
-    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)"
+    # A git that refuses the clone still leaves the branch in .git/HEAD.
+    sourceBranch="$(repoGit "$fogRepoDir" branch --show-current 2>/dev/null)" ||
+        sourceBranch="$(sed -n 's#^ref: refs/heads/##p' ../.git/HEAD 2>/dev/null)"
     [[ -n $sourceBranch && $sourceBranch != master ]] && unreleasedCheckout=1
 fi
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1

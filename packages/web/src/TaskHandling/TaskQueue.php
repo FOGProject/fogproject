@@ -31,6 +31,7 @@ use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\UploadToken;
@@ -44,6 +45,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
+use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 use FOG\Webhook\Outbox;
 use FOG\Util\ImagingEngine;
@@ -785,27 +787,8 @@ class TaskQueue extends TaskingElement
             // HOST_CHECKIN listeners are about a host. A hostless task has
             // none, and the empty Host would hand them nothing to read.
             if (self::$Host->isValid()) {
-                // The Secure Boot state FOS read before it checked in
-                // (#3176). Here, where the task starts, for the reason the
-                // audit row above is here: a host waiting in the queue polls
-                // this method and would write on every poll. Every FOS
-                // check-in (Pre_Stage1.php, mc_checkin.php) ends here, so one
-                // write covers every task type. An older FOS sends none, and
-                // the last observation stays.
-                // Advisory only (ADR 0029).
-                $sbState = SecureBootState::fromFosReport(
-                    filter_input(INPUT_POST, 'sbstate')
-                );
-                if (SecureBootState::UNKNOWN !== $sbState) {
-                    (new HostManager())->update(
-                        ['id' => (int)self::$Host->get('id')],
-                        '',
-                        [
-                            'sbstate' => $sbState,
-                            'sbstatetime' => self::niceDate()->format('Y-m-d H:i:s'),
-                        ]
-                    );
-                }
+                // Report once the task starts, so queue polls do not write.
+                SecureBootState::recordFosObservation(self::$Host);
                 self::$EventManager->notify(
                     'HOST_CHECKIN',
                     ['Host' => &self::$Host]
@@ -1078,7 +1061,7 @@ class TaskQueue extends TaskingElement
         );
         $Inventory = self::$Host->get('inventory');
         $mac = self::$Host->get('mac')->__toString();
-        $ImageName = $this->Task->getImage()->get('name');
+        $ImageName = WimEdition::shownImage($this->Task)->get('name');
         $ImageStartTime = self::niceDate($this->Task->get('checkInTime'))->format('Y-m-d H:i:s');
         $ImageEndTime = self::niceDate()->format('Y-m-d H:i:s');
         $duration = self::diff($ImageStartTime, $ImageEndTime);
@@ -2704,6 +2687,16 @@ class TaskQueue extends TaskingElement
                             $this->Image
                                 ->set('deployed', $deployedAt)
                                 ->save();
+                            // The edition went out too (#3571). Only this
+                            // field: a save could write old values back.
+                            $editionID = (int)$this->Task->get('wimEditionID');
+                            if ($editionID > 0) {
+                                (new ImageManager())->update(
+                                    ['id' => $editionID],
+                                    '',
+                                    ['deployed' => $deployedAt]
+                                );
+                            }
                         }
                     );
                 }
@@ -2916,15 +2909,19 @@ class TaskQueue extends TaskingElement
         if (!$this->imagingTask) {
             return;
         }
+        // A person reads the message, so it names the edition (#3571).
+        $Image = WimEdition::isTask($this->Task)
+            ? WimEdition::shownImage($this->Task)
+            : $this->Image;
         $data = [
             // "<MAC> (unregistered)" for a hostless task: it has no host name.
             'HostName' => BootToken::label($this->Task, self::$Host),
             'Host' => self::$Host,
             'Task' => $this->Task,
-            'Image' => $this->Image,
+            'Image' => $Image,
             'ImageName' => (
-                $this->Image && $this->Image->isValid() ?
-                $this->Image->get('name') :
+                $Image && $Image->isValid() ?
+                $Image->get('name') :
                 ''
             ),
             'TaskType' => $this->Task->getTaskTypeText()

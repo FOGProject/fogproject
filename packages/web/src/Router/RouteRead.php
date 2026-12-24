@@ -39,6 +39,7 @@ use FOG\Managers\PXEMenuOptionsManager;
 use FOG\Net\Ping;
 use FOG\Util\FOGCron;
 use FOG\Util\StoredSecret;
+use FOG\Util\WimEdition;
 
 /**
  * The read core of the API: lists, single entities, ids, names and counts.
@@ -499,9 +500,13 @@ final class RouteRead extends FOGBase
                     $tmpcolumns['firmwareBySetting'],
                     $tmpcolumns['firmwareStage']
                 );
+                // The edition of a WIM file (#3571).
+                $tmpcolumns = array_diff_key($tmpcolumns, WimEdition::TASK_FIELDS);
             }
 
-            $classVars = self::_classVars($class);
+            // A list shows and filters the shown value, also for a caller in
+            // PHP. getIds() is the read of a stored one.
+            $classVars = RouteFieldPolicy::withShownSql($classname, self::_classVars($class));
 
             // ?sort= and ?fields= of the dispatched list route only, and
             // checked here, before the first query is built or run.
@@ -517,6 +522,12 @@ final class RouteRead extends FOGBase
                 $querySort = RouteQuery::_requestSort($class);
                 RoutePrefixShim::_armFields($scope, $class, 'list');
                 $cursorRaw = RouteRequest::queryParam('cursor');
+            }
+
+            foreach ((array)$querySort as $si => $sortKey) {
+                if (isset($classVars['shownSql'][$sortKey['key']])) {
+                    $querySort[$si]['shown'] = $classVars['shownSql'][$sortKey['key']];
+                }
             }
 
             // Operator maps (a[gte]=x) are compiled apart from the plain
@@ -567,6 +578,7 @@ final class RouteRead extends FOGBase
             if ('setting' === $classname) {
                 $columns = RouteFieldPolicy::_hideSensitiveValueSearch($columns, $classVars);
             }
+            $columns = RouteFieldPolicy::_showColumns($columns, $classVars);
             // The v1 shaping of the dispatched list only, as ?fields= above.
             if ((($ownerScope && 'list' === $scope->queryRoute()) || $v1Listing)
                 && !$scope->countOnly
@@ -2482,18 +2494,28 @@ final class RouteRead extends FOGBase
                     ];
                     break;
                 case 'task':
+                    // The edition of a task of one, never the image that
+                    // holds its WIM file (#3571). The host that is loaded
+                    // with a task has the image of the task too: the query
+                    // joins the images table once.
+                    $shownImage = WimEdition::shownImage($class);
+                    $taskHost = $class->get('host');
+                    if (WimEdition::isTask($class) && is_object($taskHost)) {
+                        $taskHost = (clone $taskHost)->set('imagename', $shownImage);
+                    }
                     $serialExtras = [
+                        'imageID' => RouteFieldPolicy::shownValue($classname, $class, 'imageID'),
                         'image' => self::embed(
                             $scope,
                             $classname,
                             'image',
-                            $class->get('image')
+                            $shownImage
                         ),
                         'host' => self::embed(
                             $scope,
                             $classname,
                             'host',
-                            $class->get('host'),
+                            $taskHost,
                             true
                         ),
                         'type' => self::embed(
@@ -2973,6 +2995,9 @@ final class RouteRead extends FOGBase
         // asked for. Only the /ids route reads them from the body. GH-2203.
         $fromRequest = !$scope->isInternalRead();
         $vars = $fromRequest ? RouteRequest::_requestBody() : null;
+        if ($fromRequest) {
+            $classVars = RouteFieldPolicy::withShownSql($classname, $classVars);
+        }
 
         if (empty($orderby)) {
             $orderby = 'name';
@@ -3168,9 +3193,17 @@ final class RouteRead extends FOGBase
         if ($dropSensitive) {
             $selectCols[] = $classVars['databaseFields']['name'];
         }
-        $sql = 'SELECT `'
-            . implode('`,`', array_unique($selectCols))
-            . '` FROM `'
+        $select = [];
+        foreach (array_unique($selectCols) as $column) {
+            $select[$column] = '`' . $column . '`';
+        }
+        // The request reads another value than the column holds.
+        foreach (array_intersect_key($classVars['shownSql'] ?? [], $realFields) as $field => $shown) {
+            $select[$realFields[$field]] = $shown . ' AS `' . $realFields[$field] . '`';
+        }
+        $sql = 'SELECT '
+            . implode(',', $select)
+            . ' FROM `'
             . $classVars['databaseTable']
             . '`';
 
@@ -4180,6 +4213,9 @@ final class RouteRead extends FOGBase
         $data = [];
         $classname = strtolower($class);
         $classVars = self::_classVars($class);
+        if (!$scope->isInternalRead()) {
+            $classVars = RouteFieldPolicy::withShownSql($classname, $classVars);
+        }
 
         // Scorecard row 40: a class with no `name` field answers
         // {"data": []}, as it always did, but without reading the

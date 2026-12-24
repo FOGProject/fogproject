@@ -49,6 +49,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
+use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
@@ -570,6 +571,85 @@ final class RouteEntityWrite extends FOGBase
         }
     }
     /**
+     * Refuses a unicast deploy of an edition when the edition, or the image
+     * that holds its WIM file, is outside the caller's scope (#3571).
+     *
+     * An image that is not an edition is not checked here.
+     *
+     * @param Host|Group $target  What the task is for.
+     * @param mixed      $typeID  The task type.
+     * @param mixed      $imageID The image that a group task names.
+     * @param int[]      $hostIDs The members that a group task is for.
+     *
+     * @throws \Exception 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    public static function _assertDeployInScope($target, $typeID, $imageID = 0, array $hostIDs = [])
+    {
+        if (!WimEdition::isUnicastDeploy(new TaskType((int)$typeID))) {
+            return;
+        }
+        if ($target instanceof Host) {
+            $imageIDs = [$target->get('imageID')];
+        } elseif ((int)$imageID > 0) {
+            $imageIDs = [$imageID];
+        } else {
+            // An empty list of IDs is no filter.
+            $imageIDs = $hostIDs ? Route::getIds('host', ['id' => $hostIDs], 'imageID') : [];
+        }
+        self::_assertReferencesInScope('image', WimEdition::scopeImageIDs($imageIDs));
+    }
+    /**
+     * _assertDeployInScope() for a scheduled task, when a write gives it a
+     * new image, target or type.
+     *
+     * The schedule runs later with no account, so the account that saves it
+     * is checked. A group schedule runs on every member.
+     *
+     * @param object $class     The entity, after the body is applied.
+     * @param string $classname The lowercased class name.
+     * @param array  $before    _scheduledKey() before that; [] on a create.
+     *
+     * @throws \Exception 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    public static function _assertScheduledDeployInScope($class, $classname, array $before = [])
+    {
+        if ('scheduledtask' !== $classname) {
+            return;
+        }
+        $isGroup = $class->isGroupBased();
+        // The flag is read as bool: 'y' is on, but (int)'y' is 0.
+        $new = [] === $before || (bool)$before['isGroupTask'] !== $isGroup;
+        foreach (['taskTypeID', 'hostID', 'imageID'] as $field) {
+            $new = $new || (int)$before[$field] !== (int)$class->get($field);
+        }
+        if (!$new) {
+            return;
+        }
+        self::_assertDeployInScope(
+            $isGroup ? $class->getGroup() : $class->getHost(),
+            $class->get('taskTypeID'),
+            $class->get('imageID'),
+            $isGroup ? $class->getGroup()->memberHostIDs() : []
+        );
+    }
+    /**
+     * Does an edit send another value than the stored one?
+     *
+     * @param mixed $sent   The sent value; null when it is absent.
+     * @param mixed $stored The stored value.
+     *
+     * @return bool
+     */
+    private static function _isOtherValue($sent, $stored)
+    {
+        return null !== $sent
+            && !(is_scalar($sent) && (string)$sent === (string)$stored);
+    }
+    /**
      * Refuses an edit that would point a field at an object outside the
      * caller's scope (#2295).
      *
@@ -577,7 +657,8 @@ final class RouteEntityWrite extends FOGBase
      * changes, or when the node it names changes: flipping a scheduled
      * task's isGroupTask turns the stored hostID from a group id into a
      * host id without sending hostID at all. Re-sending a stored value is
-     * not a new reference.
+     * not a new reference. For the task of an edition (#3571) that is the
+     * edition, which a read shows: the image that it stores is a new one.
      *
      * @param object $class     The loaded object being edited.
      * @param string $classname The lowercased class name.
@@ -608,17 +689,28 @@ final class RouteEntityWrite extends FOGBase
                 }
             }
         }
+        // Another host for the task of an edition gives that host the file, so
+        // it needs both images, as a new task does (#3571). A new image is
+        // checked below in their place.
+        if ('task' === $classname
+            && WimEdition::isTask($class)
+            && self::_isOtherValue($vars->hostID ?? null, $class->get('hostID'))
+            && !self::_isOtherValue($vars->imageID ?? null, WimEdition::shownImageID($class))
+        ) {
+            self::_assertReferencesInScope('image', [$class->get('imageID'), $class->get('wimEditionID')]);
+        }
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {
             $node = self::_referenceNode($classname, $key, $vars, $class);
             if (null === $node) {
                 continue;
             }
+            $shown = RouteFieldPolicy::shownValue($classname, $class, $key);
             $val = property_exists($vars, $key)
                 ? $vars->$key
-                : $class->get($key);
+                : $shown;
             if (is_scalar($val)
-                && (string)$val === (string)$class->get($key)
+                && (string)$val === (string)$shown
                 && $node === self::_referenceNode($classname, $key, $stored, $class)
             ) {
                 continue;
@@ -829,6 +921,18 @@ final class RouteEntityWrite extends FOGBase
                 RouteFieldPolicy::_refuseServerOwned($class, $key, $vars->$key, $columnVars);
                 unset($key);
                 continue;
+            }
+            // The task of an edition (#3571): its edition sent back changes
+            // nothing. Every other image makes it a task of that image, also
+            // the one that it stores, which save() sees as unchanged.
+            if ('task' === $classname && 'imageID' === $key && WimEdition::isTask($class)) {
+                if (is_scalar($vars->$key)
+                    && (string)$vars->$key === (string)WimEdition::shownImageID($class)
+                ) {
+                    unset($key);
+                    continue;
+                }
+                $class->clearEdition();
             }
             $class->set($key, $vars->$key);
             unset($key);
@@ -1888,6 +1992,7 @@ final class RouteEntityWrite extends FOGBase
      * @param array  $before    _captureKey() before that; [] on a create
      *
      * @throws ImageProtected code 400
+     * @throws \FOG\Exception\DeployRefused code 400, for the task of an edition
      *
      * @return void
      */
@@ -1901,6 +2006,11 @@ final class RouteEntityWrite extends FOGBase
         }
         $scheduled = 'scheduledtask' === $classname;
         $type = new TaskType((int)$class->get($scheduled ? 'taskTypeID' : 'typeID'));
+        if (!$scheduled) {
+            // Before the check of the image: the task of an edition stores
+            // another image, and the caller may not see that one (#3571).
+            WimEdition::assertTaskType($class, $type);
+        }
         if (!$type->isCapture() || ($scheduled && $class->isGroupBased())) {
             return;
         }
@@ -2689,7 +2799,7 @@ final class RouteEntityWrite extends FOGBase
             }
             $val = $vars->$key;
             if (is_scalar($val)
-                && (string)$val === (string)$class->get($key)
+                && (string)$val === (string)RouteFieldPolicy::shownValue($classname, $class, $key)
             ) {
                 continue;
             }
@@ -2827,6 +2937,7 @@ final class RouteEntityWrite extends FOGBase
                         $classVars,
                         $schedBefore
                     );
+                    self::_assertScheduledDeployInScope($class, $classname, $schedBefore);
                     self::_assertGroupGrantRowInScope(
                         $class,
                         $classname,
@@ -3918,6 +4029,7 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertFirmwarePolicyOf($class, $classname, '');
                     self::_assertScheduledMulticastOneGroup($class, $classname);
                     self::_assertScheduledGroupInScope($class, $classname);
+                    self::_assertScheduledDeployInScope($class, $classname);
                     self::_assertGroupGrantRowInScope($class, $classname);
                     self::_assertBundleItemGrantInScope($class, $classname);
                     self::_assertGroupBundleGrantInScope($class, $classname);
@@ -4006,6 +4118,24 @@ final class RouteEntityWrite extends FOGBase
         );
     }
     /**
+     * Answers 413 when PHP dropped the body of an upload over post_max_size,
+     * so the handler does not report that no file was sent (#3662).
+     *
+     * @throws RouteProblem
+     *
+     * @return void
+     */
+    private static function _refuseDroppedUpload()
+    {
+        $limit = (string)ini_get('post_max_size');
+        if (UploadLimit::postDropped($_SERVER, $_POST, $_FILES, $limit)) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
+                json_encode(['error' => UploadLimit::tooLargeMessage($limit)])
+            );
+        }
+    }
+    /**
      * Creates a Snapin from a multipart/form-data POST that includes
      * the snapin file. The UI's snapin add flow accepts an uploaded
      * file; the generic JSON `create` endpoint does not, so this is
@@ -4022,6 +4152,7 @@ final class RouteEntityWrite extends FOGBase
     public static function createSnapinWithFile()
     {
         try {
+            self::_refuseDroppedUpload();
             if (empty($_FILES['snapinfile']['name'])
                 || (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
             ) {
@@ -4079,6 +4210,7 @@ final class RouteEntityWrite extends FOGBase
     public static function uploadSnapinFiles($id)
     {
         try {
+            self::_refuseDroppedUpload();
             $StorageGroup = new StorageGroup((int)$id);
             if (!$StorageGroup->isValid()) {
                 throw new RouteProblem(

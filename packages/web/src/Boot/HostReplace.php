@@ -24,6 +24,7 @@ use FOG\Items\Host;
 use FOG\Items\Inventory;
 use FOG\Items\TaskType;
 use FOG\Items\User;
+use FOG\Util\WimEdition;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -670,13 +671,19 @@ class HostReplace extends FOGBase
         return count($rows) ? (string)$rows[0]['hwmName'] : '';
     }
     /**
-     * Whether the account may queue a deploy. A trust check.
+     * Whether the account may queue a deploy of this image. A trust check.
+     *
+     * An image that uses the WIM file of another image needs both images in
+     * the scope of the account (#3571).
+     *
+     * @param int $imageID The image of the host.
      *
      * @return bool
      */
-    private function _mayDeploy(): bool
+    private function _mayDeploy($imageID): bool
     {
-        return Authorization::canTaskType(TaskType::DEPLOY, (int)$this->_uid);
+        return Authorization::canTaskType(TaskType::DEPLOY, (int)$this->_uid)
+            && WimEdition::mayGive((int)$imageID, (int)$this->_uid);
     }
     /**
      * When the host was replaced, as stored, for service/inventory.php. A
@@ -750,7 +757,7 @@ class HostReplace extends FOGBase
         }
         $deploy = 1;
         $note = '';
-        if (!$this->_mayDeploy()) {
+        if (!$this->_mayDeploy($imageID)) {
             $deploy = 0;
             $note = 'that account may not deploy';
         } elseif (!$image->isValid()) {
@@ -826,12 +833,13 @@ class HostReplace extends FOGBase
         }
         $done = '';
         if ($doimage) {
-            if (!$this->_mayDeploy()) {
+            $Host = new Host($hostID);
+            if (!$this->_mayDeploy($Host->get('imageID'))) {
                 $done = 'Done, without imaging: that account may not deploy.';
             } else {
                 try {
                     Registration::queueDeploy(
-                        new Host($hostID),
+                        $Host,
                         $this->_username,
                         'Replace Host Deploy'
                     );

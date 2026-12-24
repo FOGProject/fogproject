@@ -2892,6 +2892,13 @@ class OpenAPI extends FOGBase
                 . 'none. A limited user never makes a session of all sites.'
             );
         }
+        // #3571: the column can hold another image.
+        if ('task' === $class && isset($properties['imageID'])) {
+            $properties['imageID']['description'] = _(
+                'The image that was deployed, also when it uses the WIM file '
+                . 'of another image.'
+            );
+        }
         if (in_array($class, Route::SITE_CREATE_CLASSES, true)) {
             $properties['siteID'] = self::_newObjectSiteSchema();
         }
@@ -7949,8 +7956,8 @@ class OpenAPI extends FOGBase
                     _('Make another image from a WIM file'),
                     _('Makes a new image of one index of the imported '
                         . 'image.wim of this image. The new image has no '
-                        . 'files and no storage group of its own, and FOG '
-                        . 'cannot run a task with it yet. When the file of '
+                        . 'files and no storage group of its own, so only a '
+                        . 'unicast deploy can use it. When the file of '
                         . 'this image changes, choose the index of the new '
                         . 'image again with `POST /image/{id}/wim`. Needs '
                         . 'image.create and image.edit.'),
@@ -9495,6 +9502,8 @@ class OpenAPI extends FOGBase
                                 'properties' => [
                                     'version' => $string,
                                     'channel' => $string,
+                                    'commit' => $string,
+                                    'commitTime' => $string,
                                     'hasBuild' => ['type' => 'boolean'],
                                     'files' => ['type' => 'array', 'items' => [
                                         'type' => 'object',
@@ -10052,7 +10061,7 @@ class OpenAPI extends FOGBase
                         . 'had landed.'),
                     'content' => self::_problemContent()
                 ]
-            ],
+            ] + self::_uploadTooLargeResponse(),
             [],
             [
                 'required' => true,
@@ -10152,6 +10161,22 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The 413 of the two upload routes (#3662). v1 only: the unversioned
+     * document gains no status code (ADR 0050).
+     *
+     * @return array
+     */
+    private static function _uploadTooLargeResponse()
+    {
+        return self::$_v1 ? [
+            '413' => [
+                'description' => _('The upload is larger than post_max_size in php.ini. Nothing is written.'),
+                'content' => self::_problemContent()
+            ]
+        ] : [];
+    }
+
+    /**
      * POST /storagegroup/{id}/uploadsnapinfiles.
      *
      * @return array
@@ -10187,7 +10212,7 @@ class OpenAPI extends FOGBase
                         . 'reachable master node.'),
                     'content' => self::_problemContent()
                 ]
-            ],
+            ] + self::_uploadTooLargeResponse(),
             [],
             [
                 'required' => true,

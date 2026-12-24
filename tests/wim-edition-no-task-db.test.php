@@ -1,22 +1,22 @@
 <?php
 /**
- * Several images from one WIM file: no task runs with an edition (#3571).
+ * Several images from one WIM file: only a unicast deploy runs with an edition
+ * (#3571).
  *
- * THE RISK. An edition has no files yet that a task could use. A task that
- * reaches a computer erases its disk first. So each way to make a task, a
- * schedule or a boot PIN with an edition is refused by name, and the refusal
- * writes no row and cancels no task.
+ * THE RISK. An edition has no files of its own. A capture would need them, a
+ * multicast has no WIM engine, and a task that names the edition itself would
+ * erase the disk of a computer and then find no file. So each other way to make
+ * a task, a schedule or a boot PIN with an edition is refused by name, and the
+ * refusal writes no row and cancels no task. The unicast deploys are in
+ * wim-edition-tasks-db.
  *
  *  1. The rule: ImagingEngine and Image::assertCapturable().
  *  2. A host and a group, by the model.
  *  3. The API: a task of a host and of a group, a direct write and a direct
  *     edit of a task, a schedule and a boot PIN.
  *  4. A schedule, and a schedule that runs.
- *  5. The computer: quick registration, Replace Host, iPXE Deploy Image and a
- *     boot PIN.
+ *  5. The computer: one that is not registered, and a boot PIN.
  *  6. No reader and no task writes a storage group row for an edition.
- *
- * FOG_TEST_SERIAL: a host replacement holds a server-wide GET_LOCK.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: wsafeSetup() names it with getmypid().
@@ -36,22 +36,7 @@ require_once __DIR__ . '/lib/wim-edition-rig.php';
 function apiRouteRigHook()
 {
     wedRig();
-    wntOnline();
-}
-
-/**
- * A storage node that always answers the online probe.
- *
- * @return void
- */
-function wntOnline()
-{
-    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class extends \FOG\Net\FOGURLRequests {
-        public function isAvailable($urls, $timeout = 30, $port = -1, $machineurl = '')
-        {
-            return [true];
-        }
-    });
+    wedOnline();
 }
 
 if ('1' === (string)getenv('SNAP_CHILD')) {
@@ -67,7 +52,6 @@ require_once __DIR__ . '/lib/edit-field-db.php';
 require_once __DIR__ . '/lib/filter-input-fixture.php';
 require_once __DIR__ . '/lib/boot-filter-input-fixture.php';
 
-use FOG\Boot\HostReplace;
 use FOG\Boot\IpxeBootMenu;
 use FOG\Boot\Registration;
 use FOG\Items\BootPin;
@@ -93,7 +77,7 @@ foreach (['FOG_VERSION' => '1.6.0-snapshot', 'FOG_CHANNEL' => 'snapshot'] as $na
 }
 efdBind($pdo, $database);
 wedRig();
-wntOnline();
+wedOnline();
 $root = wedRoot();
 $pdo->exec("SET SESSION sql_mode = ''");
 wedLookups($pdo);
@@ -104,7 +88,7 @@ $pdo->exec(
 // A refusal is an exception here, as it is for each caller in the product.
 FogTestHarness::setStatic('Route', '_rethrowDepth', 1);
 
-const WNT_TEXT = 'Image Win11 Pro uses the WIM file of another image. FOG cannot run a task with it yet.';
+const WNT_TEXT = 'Image Win11 Pro uses the WIM file of another image, so only a unicast deploy can use it.';
 const WNT_MULTICAST = 'WIM images do not support multicast.';
 
 // Host 1 has the Partclone image. Hosts 2 and 3 have the edition. Host 4 has
@@ -185,11 +169,9 @@ $t->check('assertCapturable() allows the owner: ' . json_encode($got), null === 
 
 // ----------------------------------------------------- 2. a host and a group
 
-foreach ([1 => 'Deploy', 17 => 'Deploy without snapins', 2 => 'Capture'] as $id => $name) {
-    $refused("host, $name", static function () use ($type, $id) {
-        return (new Host(2))->createImagePackage($type($id), 'Task');
-    });
-}
+$refused('host, Capture', static function () use ($type) {
+    return (new Host(2))->createImagePackage($type(2), 'Task');
+});
 // It is also asked to cancel the queued snapins of the host.
 $refused('host, Capture that cancels the queued snapins', static function () use ($type) {
     return (new Host(2))->createImagePackage($type(2), 'Task', false, false, false, false, 't', '', false, false, false, false, 0, 0, true);
@@ -197,10 +179,6 @@ $refused('host, Capture that cancels the queued snapins', static function () use
 $refused('host, Multicast', static function () use ($type) {
     return (new Host(2))->createImagePackage($type(8), 'Task');
 }, WNT_MULTICAST);
-// A picked image: the host has the owner, and the task names the edition.
-$refused('host, a picked image', static function () use ($type) {
-    return (new Host(4))->createImagePackage($type(1), 'Task', false, false, false, false, 't', '', false, false, false, false, 0, 0, false, NodeAddress::FAMILY_AUTO, 0, 2);
-});
 $group = static function ($typeID, $groupID = 1, $imageID = 0, array $replace = [9]) use ($type) {
     return static function () use ($type, $typeID, $groupID, $imageID, $replace) {
         return (new Group($groupID))->createImagePackage(
@@ -226,14 +204,8 @@ $group = static function ($typeID, $groupID = 1, $imageID = 0, array $replace = 
     };
 };
 // Group 1 has a host with another image, and its queued task is to be replaced.
-foreach ([1 => 'Deploy', 17 => 'Deploy without snapins', 2 => 'Capture'] as $id => $name) {
-    $refused("group with mixed images, $name", $group($id));
-}
-$refused('group, a picked image', $group(1, 2, 2));
+$refused('group with mixed images, Capture', $group(2));
 $refused('group, Multicast of a picked image', $group(8, 2, 2), WNT_MULTICAST);
-$refused('list of hosts, Deploy', static function () use ($type) {
-    return (new Group())->set('name', 'x')->set('hosts', [2, 3])->createImagePackage($type(1), 'Task');
-});
 // The same calls make a task with another image, so the refusals above say something.
 $seed();
 $got = wedAsk($group(1, 2));
@@ -254,29 +226,22 @@ $t->check('a host with an edition can deploy another picked image: ' . $tasks() 
 $http = static function ($method, $uri, $body = []) use ($database) {
     $env = ['HTTPS' => 'on', 'HTTP_AUTHORIZATION' => 'Bearer ' . WSAFE_BEARER];
     $r = wsafeRequest(__FILE__, $database, $method, $uri, (string)json_encode($body), $env, false);
-    return [$r['status'], $r['body'], $r['log']];
+    return [$r['status'], $r['body']];
 };
-// $status is 0 when the code is not the point: a refused group task gives a
-// 500 for each engine refusal, with the text in the log only.
 $refusedHttp = static function ($method, $uri, array $body, $status = 400, $text = WNT_TEXT) use ($t, $seed, $world, $http) {
     $seed();
     $before = $world();
-    list($code, $answer, $log) = $http($method, $uri, $body);
+    list($code, $answer) = $http($method, $uri, $body);
     $t->check(
         "$method $uri " . json_encode($body) . ": refused with its text, got $code " . substr($answer, 0, 300),
-        $status ? $status === $code && false !== strpos($answer, $text) : $code >= 400 && false !== strpos($answer . $log, $text)
+        $status === $code && false !== strpos($answer, $text)
     );
     $t->check("$method $uri " . json_encode($body) . ': no row is written and no task is canceled', $before === $world());
 };
 foreach (['/fog', '/fog/api/v1'] as $base) {
-    foreach ([1, 17, 2] as $id) {
-        $refusedHttp('POST', "$base/host/2/task", ['taskTypeID' => $id, 'cancelSnapins' => true]);
-    }
+    $refusedHttp('POST', "$base/host/2/task", ['taskTypeID' => 2, 'cancelSnapins' => true]);
     $refusedHttp('POST', "$base/host/2/task", ['taskTypeID' => 8], 400, WNT_MULTICAST);
-    foreach ([1, 2] as $id) {
-        $refusedHttp('POST', "$base/group/1/task", ['taskTypeID' => $id, 'conflicts' => 'replace', 'cancelSnapins' => true], 0);
-    }
-    $refusedHttp('POST', "$base/group/2/task", ['taskTypeID' => 1, 'imageID' => 2, 'conflicts' => 'replace'], 0);
+    $refusedHttp('POST', "$base/group/1/task", ['taskTypeID' => 2, 'conflicts' => 'replace', 'cancelSnapins' => true]);
     // A direct write of a task, and an edit that gives a task another image.
     $new = ['name' => 'direct', 'typeID' => 1, 'stateID' => 1, 'storagegroupID' => 1, 'storagenodeID' => 1];
     // The API creates no task with any image; the model is in part 4.
@@ -289,17 +254,16 @@ foreach (['/fog', '/fog/api/v1'] as $base) {
     // A schedule.
     $plan = [
         'name' => 's', 'type' => 'C', 'minute' => '0', 'hour' => '1', 'dayOfMonth' => '*', 'month' => '*', 'dayOfWeek' => '*',
-        'isGroupTask' => 0, 'taskTypeID' => 1, 'hostID' => 2
+        'isGroupTask' => 0, 'taskTypeID' => 2, 'hostID' => 2
     ];
     $refusedHttp('POST', "$base/scheduledtask", $plan);
-    $refusedHttp('POST', "$base/scheduledtask", ['taskTypeID' => 2] + $plan);
     $refusedHttp('POST', "$base/scheduledtask", ['isGroupTask' => 1, 'hostID' => 1] + $plan);
     $refusedHttp('POST', "$base/scheduledtask", ['taskTypeID' => 8] + $plan, 400, WNT_MULTICAST);
     // A boot PIN.
     $refusedHttp('POST', "$base/image/2/pin", ['minutes' => 60]);
 }
-$refusedHttp('POST', '/fog/api/v2/hosts/2/tasks', ['taskTypeId' => 1], 422);
-$refusedHttp('POST', '/fog/api/v2/groups/1/tasks', ['taskTypeId' => 1, 'conflicts' => 'replace'], 0);
+$refusedHttp('POST', '/fog/api/v2/hosts/2/tasks', ['taskTypeId' => 2], 422);
+$refusedHttp('POST', '/fog/api/v2/groups/1/tasks', ['taskTypeId' => 2, 'conflicts' => 'replace'], 422);
 // An archived generation skips the rule above. An edition has no archive.
 foreach (['/fog/host/2/task' => 'taskTypeID', '/fog/api/v1/host/2/task' => 'taskTypeID', '/fog/api/v2/hosts/2/tasks' => 'taskTypeId'] as $uri => $field) {
     foreach ([0, 3, 4] as $generation) {
@@ -327,14 +291,13 @@ $schedule = static function (array $fields) {
         return $Task->save() ? 'saved' : 'not saved';
     };
 };
-$refused('a schedule of a host', $schedule(['taskTypeID' => 1, 'hostID' => 2, 'isGroupTask' => 0]));
-$refused('a schedule of a group', $schedule(['taskTypeID' => 1, 'hostID' => 1, 'isGroupTask' => 1]));
+$refused('a schedule of a group', $schedule(['taskTypeID' => 2, 'hostID' => 1, 'isGroupTask' => 1]));
 $refused('a schedule, Capture', $schedule(['taskTypeID' => 2, 'hostID' => 2, 'isGroupTask' => 0]));
 $refused('a schedule, Multicast', $schedule(['taskTypeID' => 8, 'hostID' => 2, 'isGroupTask' => 0]), WNT_MULTICAST);
 // Group 3 has no hosts, so only the picked image can be judged. Image 1 is a
 // WIM image, image 3 a Partclone image.
 $empty = ['hostID' => 3, 'isGroupTask' => 1];
-$refused('a schedule of a group with no hosts', $schedule(['taskTypeID' => 1, 'imageID' => 2] + $empty));
+$refused('a multicast schedule of an edition, no hosts', $schedule(['taskTypeID' => 8, 'imageID' => 2] + $empty), WNT_MULTICAST);
 $refused('a multicast schedule of a WIM image, no hosts', $schedule(['taskTypeID' => 8, 'imageID' => 1] + $empty), WNT_MULTICAST);
 foreach ([
     'Partclone, Deploy' => [1, 3], 'Partclone, Multicast' => [8, 3], 'the owner, Deploy' => [1, 1], 'no picked image' => [1, null],
@@ -365,15 +328,15 @@ $stored = static function (array $row, array $changes) use ($seed, $pdo, $one) {
 $got = $stored([8, 1, '1'], ['name' => 'new', 'imageID' => 1]);
 $t->check('no hosts: an edit that keeps the image and the type is saved as before: ' . json_encode($got), ['saved', 'new:8:1:1'] === $got);
 foreach ([
-    'another image' => [[1, 3, '1'], ['imageID' => 2], WNT_TEXT, 'old:1:3:1'],
-    'an imaging type' => [[10, 2, '1'], ['taskTypeID' => 1], WNT_TEXT, 'old:10:2:1'],
-    'Multicast' => [[1, 1, '1'], ['taskTypeID' => 8], WNT_MULTICAST, 'old:1:1:1'],
-    'active again' => [[1, 2, '0'], ['isActive' => 1], WNT_TEXT, 'old:1:2:0'],
-    'active again, as text' => [[1, 2, '0'], ['isActive' => 'y'], WNT_TEXT, 'old:1:2:0'],
-    'a group, as text' => [[1, 2, '1', '0'], ['isGroupTask' => 'y'], WNT_TEXT, 'old:1:2:1'],
-] as $what => list($row, $changes, $text, $left)) {
+    'another image' => [[8, 3, '1'], ['imageID' => 2], 'old:8:3:1'],
+    'an imaging type' => [[10, 2, '1'], ['taskTypeID' => 8], 'old:10:2:1'],
+    'Multicast' => [[1, 1, '1'], ['taskTypeID' => 8], 'old:1:1:1'],
+    'active again' => [[8, 2, '0'], ['isActive' => 1], 'old:8:2:0'],
+    'active again, as text' => [[8, 2, '0'], ['isActive' => 'y'], 'old:8:2:0'],
+    'a group, as text' => [[8, 2, '1', '0'], ['isGroupTask' => 'y'], 'old:8:2:1'],
+] as $what => list($row, $changes, $left)) {
     $got = $stored($row, $changes);
-    $t->check("no hosts: an edit to $what is refused: " . json_encode($got), ["400 $text", $left] === $got);
+    $t->check("no hosts: an edit to $what is refused: " . json_encode($got), ['400 ' . WNT_MULTICAST, $left] === $got);
 }
 $refused('a direct write of a task', static function () {
     return (new Task())->set('typeID', 1)->set('hostID', 3)->set('imageID', 2)->set('stateID', 1)->save();
@@ -404,8 +367,8 @@ $run = static function () use ($log) {
 $seed();
 $pdo->exec(
     'INSERT INTO `scheduledTasks` (`stID`, `stName`, `stType`, `stTaskTypeID`, `stMinute`, `stHour`, `stDOM`, `stMonth`, `stDOW`,'
-    . " `stIsGroup`, `stGroupHostID`, `stActive`) VALUES (1, 'edition', 'C', 1, '*', '*', '*', '*', '*', '0', 2, '1'),"
-    . " (2, 'mixed', 'C', 1, '*', '*', '*', '*', '*', '1', 1, '1'), (3, 'owner', 'C', 1, '*', '*', '*', '*', '*', '0', 4, '1')"
+    . " `stIsGroup`, `stGroupHostID`, `stActive`) VALUES (1, 'edition', 'C', 2, '*', '*', '*', '*', '*', '0', 2, '1'),"
+    . " (2, 'mixed', 'C', 2, '*', '*', '*', '*', '*', '1', 1, '1'), (3, 'owner', 'C', 1, '*', '*', '*', '*', '*', '0', 4, '1')"
 );
 $text = $run();
 $t->check('a schedule that runs is refused, and the log says why', 1 === substr_count($text, 'Skipping scheduled task 1: ' . WNT_TEXT));
@@ -415,9 +378,6 @@ $t->check('the queued tasks stay', '1,1' === $one('SELECT `taskStateID` FROM `ta
 
 // --------------------------------------------------------- 5. the computer
 
-$refused('quick registration', static function () {
-    Registration::queueDeploy(new Host(3), 'tester');
-});
 $seed();
 $got = wedAsk(static function () {
     Registration::queueDeploy(new Host(4), 'tester');
@@ -441,49 +401,10 @@ $boot = new class extends IpxeBootMenu {
 $seed();
 $before = $world();
 $boot->falseTasking(false, new Image(2));
-$t->check("iPXE Deploy Image is refused: {$boot->reason}", WNT_TEXT === $boot->reason && $before === $world());
+$t->check("a computer that is not registered cannot deploy it: {$boot->reason}", WNT_TEXT === $boot->reason && $before === $world());
 $refused('a boot PIN', static function () {
     return BootPin::issueForImage(2, 1, 60);
 });
-
-// Replace Host, through the whole request.
-$ip = '198.18.' . mt_rand(0, 255) . '.' . mt_rand(1, 254);
-register_shutdown_function(static function () use ($ip) {
-    @unlink(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fog_auth_ratelimit_' . md5($ip));
-});
-$login = bin2hex(random_bytes(8));
-$pdo->prepare('UPDATE `users` SET `uPass` = ? WHERE `uId` = 1')->execute([password_hash($login, PASSWORD_DEFAULT)]);
-$pdo->exec("REPLACE INTO `globalSettings` (`settingKey`, `settingValue`) VALUES ('FOG_REGISTRATION_ENABLED', '1'), ('FOG_HOST_IDENTIFY_SMBIOS', 'off')");
-\FOG\Base\FOGBase::clearSettingsCache();
-$_SERVER['REQUEST_METHOD'] = 'POST';
-$replace = static function ($action, $host, array $more = []) use ($ip, $login, $one) {
-    $name = $one("SELECT `uName` FROM `users` WHERE `uId` = 1");
-    $post = array_map('base64_encode', ['username' => $name, 'password' => $login, 'host' => $host, 'mac' => '02:00:00:00:92:f1'] + $more);
-    $GLOBALS['filter_input_fixture'] = [INPUT_POST => ['action' => $action] + $post, INPUT_GET => [], INPUT_SERVER => ['REMOTE_ADDR' => $ip]];
-    \FOG\Base\FOGBase::$requestMacs = [];
-    ob_start();
-    try {
-        (new \ReflectionClass(HostReplace::class))->newInstanceWithoutConstructor()->handle();
-    } finally {
-        $body = (string)ob_get_clean();
-    }
-    return $body;
-};
-foreach (['h3' => [WNT_TEXT, '', 3], 'h4' => ['Done, with imaging', '4:1:1', 4]] as $host => list($outcome, $made, $hostID)) {
-    $seed();
-    $before = $world();
-    $body = $replace('preview', $host);
-    $t->check("Replace Host, preview of $host: " . json_encode($body), 0 === strpos($body, "#!ok\nhost=$host\n") && $before === $world());
-    $macs = preg_match('/^macs=(.*)$/m', $body, $m) ? $m[1] : '';
-    $body = $replace('commit', $host, ['expectmacs' => $macs, 'doimage' => '1']);
-    $t->check("Replace Host, commit of $host: " . json_encode($body), "#!ok\n$outcome" === $body);
-    $t->check(
-        "Replace Host, commit of $host: the computer is replaced, and its task is '$made': " . $tasks(),
-        $made === $tasks() && '02:00:00:00:92:f1' === $one("SELECT `hmMAC` FROM `hostMAC` WHERE `hmHostID` = $hostID")
-    );
-    $t->check("Replace Host of $host: no storage group row for the edition", 0 === wedGroupRows($pdo));
-}
-$GLOBALS['filter_input_fixture'] = [];
 
 // --------------------------------------------------- 6. no storage group row
 

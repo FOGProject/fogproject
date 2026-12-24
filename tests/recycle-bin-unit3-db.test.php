@@ -362,6 +362,19 @@ $t->check(
     && false !== strpos($r['body'], 'The boot menu entry was made again')
     && 1 === $audits('regprofile.deleted', 701) && 1 === $audits('regprofile.restored', 701)
 );
+// The scope lost its network while the profile was deleted (#3688). A scope
+// with no network has no registration profile, so it does not point back.
+$scopeWas = $rows('networkScopes', 'nsID=7101')[0];
+$api('regprofile', 701);
+$pdo->exec('UPDATE networkScopes SET nsNetwork=NULL, nsPrefix=NULL WHERE nsID=7101');
+$status('regprofile 701: restore, its scope has no network now', 200, $page('restore', 'remitems[]=' . $entry('regprofile', 701)));
+$t->check(
+    'regprofile 701: it is back, and a scope with no network does not point back to it',
+    1 === $count('SELECT COUNT(*) FROM regProfiles WHERE rpID=701')
+    && 1 === $count('SELECT COUNT(*) FROM networkScopes WHERE nsID=7101 AND nsRegProfileID IS NULL')
+);
+$pdo->prepare('UPDATE networkScopes SET nsNetwork=?, nsPrefix=?, nsRegProfileID=701 WHERE nsID=7101')
+    ->execute([$scopeWas['nsNetwork'], $scopeWas['nsPrefix']]);
 // A profile that does not manage its entry gets none.
 $roundTrip('regprofile', 702, ['regProfiles' => 'rpID=702']);
 $t->check('regprofile 702: no menu entry is made for it', 0 === $count("SELECT COUNT(*) FROM pxeMenu WHERE pxeName='fog.reg.u3plain'"));

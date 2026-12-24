@@ -443,4 +443,78 @@ $t->check(
 list($plan12) = $import($clear);
 $t->check('E a file with no storageGroup key clears the group', 1 === $plan12['counts']['change'] && null === $groupOf());
 
+// ---- F: a site with no network (#3688) -----------------------------------------
+$codesOf = function (array $plan, $section) {
+    $out = [];
+    foreach ($plan['sections'][$section] as $item) {
+        foreach ($item['errors'] as $e) {
+            $out[] = $e['field'] . ':' . $e['code'];
+        }
+    }
+    return $out;
+};
+$doc = function (array $scopes, array $limits = []) {
+    return ['format' => 'fog-network-profile', 'version' => 1, 'scopes' => $scopes, 'menuLimits' => $limits];
+};
+$siteDoc = function ($name, array $over = []) {
+    return $over + ['name' => $name, 'description' => '', 'family' => 'v4', 'vlan' => null,
+        'network' => null, 'prefix' => null, 'enabled' => false, 'regProfile' => null, 'storageNodes' => ['siteb-node']];
+};
+list($plan13, $res13) = $import($doc([$siteDoc('Site 1'), $siteDoc('Site 2', ['storageNodes' => []])]));
+$t->check(
+    'F a site with no network and no nodes is refused, one with a node is Add',
+    ['storageNodes:site_needs_nodes'] === $codesOf($plan13, 'scopes') && 1 === $plan13['counts']['add'] && [] === $res13['failed']
+);
+list(, $res14) = $import($doc([$siteDoc('Site 2', ['storageNodes' => [], 'storageGroup' => 'siteb'])]));
+$siteRows = $pdo->query("SELECT * FROM `networkScopes` WHERE `nsName` LIKE 'Site _' ORDER BY `nsName`")->fetchAll();
+$t->check(
+    'F two sites with no network are stored: NULL network, NULL prefix, disabled',
+    [] === $res14['failed'] && 2 === count($siteRows)
+    && [null, null] === array_column($siteRows, 'nsNetwork') && [null, null] === array_column($siteRows, 'nsPrefix')
+    && [0, 0] === array_map('intval', array_column($siteRows, 'nsEnabled'))
+);
+$exported = array_column($export()['scopes'], null, 'name');
+$t->check(
+    'F the export writes null for the network and the prefix',
+    array_key_exists('network', $exported['Site 1']) && null === $exported['Site 1']['network'] && null === $exported['Site 1']['prefix']
+);
+$sites = json_decode(json_encode($doc([$exported['Site 1'], $exported['Site 2']])), true);
+list($plan15) = $import($sites);
+$t->check('F the exported sites import back as Same', 2 === $plan15['counts']['same'] && 0 === $plan15['counts']['change'] + $plan15['counts']['refused']);
+$pdo->exec("DELETE FROM `networkScopes` WHERE `nsName` LIKE 'Site _'");
+list($plan16, $res16) = $import($sites);
+$again = array_column($export()['scopes'], null, 'name');
+$t->check(
+    'F export, delete, import, export again: equal',
+    2 === $plan16['counts']['add'] && [] === $res16['failed']
+    && [$exported['Site 1'], $exported['Site 2']] === [$again['Site 1'], $again['Site 2']]
+);
+list($plan17) = $import($doc([], [['menu' => 'Boot B', 'scope' => 'Site 1']]));
+$t->check(
+    'F a menu limit that names such a site is Refused and not stored',
+    ['scope:no_network'] === $codesOf($plan17, 'menuLimits')
+    && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `pxeMenuScopes` JOIN `networkScopes` ON `nsID` = `pmsScopeID` WHERE `nsNetwork` IS NULL")->fetchColumn()
+);
+$refusedByWriter = false;
+try {
+    (new NetworkProfileDbWriter(1))->addMenuLimit(3, 'Site 1');
+} catch (\Exception $e) {
+    $refusedByWriter = 'The scope has no network.' === $e->getMessage();
+}
+$t->check('F the writer refuses such a menu limit too', $refusedByWriter);
+list($plan18) = $import($doc([$siteDoc('Site 3', ['regProfile' => 'Lab Registration'])]));
+$t->check('F a registration profile on such a site is Refused', ['regProfile:profile_no_network'] === $codesOf($plan18, 'scopes'));
+list($plan19) = $import($doc([$siteDoc('Site 3', ['network' => '10.88.0.0'])]));
+list($plan20) = $import($doc([$siteDoc('Site 3', ['prefix' => 24])]));
+$t->check(
+    'F a file with only one of network and prefix is Refused on the other one',
+    ['prefix:invalid'] === $codesOf($plan19, 'scopes') && ['network:invalid'] === $codesOf($plan20, 'scopes')
+);
+list($plan21) = $import($doc([$siteDoc('Site 3', ['rangeStart' => '10.88.0.10', 'rangeEnd' => '10.88.0.20'])]));
+$t->check(
+    'F a scope with a range and no network is Refused',
+    1 === $plan21['counts']['refused']
+    && 0 === (int)$pdo->query("SELECT COUNT(*) FROM `networkScopes` WHERE `nsName` = 'Site 3'")->fetchColumn()
+);
+
 $t->finish();

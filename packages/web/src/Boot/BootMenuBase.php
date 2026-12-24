@@ -33,6 +33,7 @@ use FOG\Util\ArchiveUnicast;
 use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 
 /**
  * Transport-agnostic half of the FOG boot menu
@@ -306,7 +307,10 @@ abstract class BootMenuBase extends FOGBase
                             return;
                         }
                     } elseif (!$archived && !$archiveMulticast) {
-                        $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast());
+                        // A task of an edition is a WIM task (#3571). FOS must
+                        // not run it when its image has another engine now.
+                        $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast())
+                            ?: WimEdition::taskRefusal($Task, $Image);
                         if ('' !== $reason) {
                             $this->_printDeployRefused($reason);
                             return;
@@ -1357,10 +1361,12 @@ abstract class BootMenuBase extends FOGBase
                 // line is unchanged.
                 if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
-                    $wimindex = (int)$Image->get('wimIndex');
-                    // Only an imported file has a size here. Without the
-                    // key, the script reads the image.json of a capture.
-                    $wimappliedbytes = (int)$Image->get('wimAppliedBytes');
+                    // The task of an edition has its own index and size
+                    // (#3571). Only an imported file has a size here. Without
+                    // the key, the script reads the image.json of a capture.
+                    $wimValues = WimEdition::isTask($Task) ? $Task : $Image;
+                    $wimindex = (int)$wimValues->get('wimIndex');
+                    $wimappliedbytes = (int)$wimValues->get('wimAppliedBytes');
                     $wimrecovery = 1 === (int)$Image->get('wimRecovery');
                 }
             } else {

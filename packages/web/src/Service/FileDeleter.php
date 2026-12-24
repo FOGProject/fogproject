@@ -33,6 +33,16 @@ use FOG\Router\Route;
 class FileDeleter extends FOGService
 {
     /**
+     * What deleteOnNode() answers: it deleted the path, the path was already
+     * gone, something still uses it, or the delete or a check of it failed.
+     *
+     * @var string
+     */
+    public const DELETED = 'deleted';
+    public const GONE = 'gone';
+    public const USED = 'used';
+    public const FAILED = 'failed';
+    /**
      * Is the host lookup/ping enabled
      *
      * @var int
@@ -192,36 +202,46 @@ class FileDeleter extends FOGService
      * stays, whatever path it has now. So does a folder that an image has as
      * its own path.
      *
-     * @param object $filedelete  the queue row
-     * @param object $StorageNode the node; the session to it is open
-     * @param string $deleteFile  the absolute path of the image folder
-     * @param array  $binNeeds    what the items in Recently Deleted need, as
-     *                            the main check read it in this pass
+     * @param int    $storagegroupID the node's group
+     * @param object $StorageNode    the node; the session to it is open
+     * @param string $deleteFile     the absolute path of the image folder
+     * @param array  $binNeeds       what the items in Recently Deleted need, as
+     *                               the main check read it in this pass
+     * @param int    $exceptImageID  an image whose own copies go too, 0 for none
+     * @param bool   $touched        set to true before the first delete
      *
-     * @return bool false when one is still there or that cannot be told: the
-     *              row stays queued
+     * @return array{result: string, text: string, retry: bool, touched: bool}|null the first
+     *         one that is still there or cannot be told: the row stays queued.
+     *         null when there is none
      */
-    private function _deleteKept($filedelete, $StorageNode, $deleteFile, array &$binNeeds)
-    {
+    private static function _deleteKept(
+        int $storagegroupID,
+        $StorageNode,
+        $deleteFile,
+        array &$binNeeds,
+        int $exceptImageID,
+        bool &$touched
+    ): ?array {
         $deleteFile = rtrim($deleteFile, '/');
         $slash = (int)strrpos($deleteFile, '/');
         $parent = substr($deleteFile, 0, $slash);
         $names = self::$FOGSSH->listDir($parent);
         if (null === $names) {
             if (self::$FOGSSH->isGone($parent)) {
-                return true;
+                return null;
             }
-            self::outall(
+            return self::_outcome(
+                self::FAILED,
                 sprintf(
                     _('Cannot list %1$s on %2$s, so FOG cannot tell whether older copies of the image are there. Will retry on the next cycle.'),
                     $parent,
                     $StorageNode->name
-                )
+                ),
+                true
             );
-            return false;
         }
         $root = rtrim((string)$StorageNode->ftppath, '/') . '/';
-        $done = true;
+        $left = null;
         foreach ($names as $name) {
             if (null === Image::keptName((string)$name, substr($deleteFile, $slash + 1))) {
                 continue;
@@ -229,9 +249,11 @@ class FileDeleter extends FOGService
             $copy = $parent . '/' . $name;
             $where = [
                 substr($copy, strlen($root)),
-                (int)$filedelete->storagegroupID,
+                $storagegroupID,
                 (string)$StorageNode->ip,
-                (string)$StorageNode->ftppath
+                (string)$StorageNode->ftppath,
+                true,
+                $exceptImageID
             ];
             try {
                 $other = Image::folderUsedAt(...$where);
@@ -243,19 +265,22 @@ class FileDeleter extends FOGService
                 }
             } catch (\Throwable $e) {
                 // Fail closed: no check, no delete.
-                self::outall(
+                $outcome = self::_outcome(
+                    self::FAILED,
                     sprintf(
                         _('Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s'),
                         $copy,
                         $StorageNode->name,
                         $e->getMessage()
-                    )
+                    ),
+                    true
                 );
-                $done = false;
+                $left = $left ?? $outcome;
                 continue;
             }
             if (null !== $other) {
-                self::outall(
+                $outcome = self::_outcome(
+                    self::USED,
                     sprintf(
                         null !== $binned
                             ? _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it.')
@@ -264,41 +289,46 @@ class FileDeleter extends FOGService
                         $StorageNode->name,
                         $other['name'],
                         $other['id']
-                    )
+                    ),
+                    null !== $binned
                 );
                 // As for the image folder itself: tried again (#3158).
-                $done = $done && null === $binned;
+                $left = $left ?? (null !== $binned ? $outcome : null);
                 continue;
             }
-            $gone = self::$FOGSSH->delete($copy);
-            self::outall(
+            $gone = self::_delete($copy, $touched);
+            $outcome = self::_outcome(
+                $gone ? self::DELETED : self::FAILED,
                 sprintf(
                     $gone
                         ? _('Older copy of the image removed from %1$s: %2$s')
                         : _('Failed to remove an older copy of the image from %1$s: %2$s. Will retry on the next cycle.'),
                     $StorageNode->name,
                     $copy
-                )
+                ),
+                !$gone
             );
-            $done = $done && $gone;
+            $left = $left ?? ($gone ? null : $outcome);
         }
-        return $done;
+        return $left;
     }
     /**
      * Says why an image folder must stay: it holds a kept copy of an image
      * that still exists (Image::keptCopyInside(), #3531).
      *
-     * @param object $StorageNode the node, with the SSH session open
-     * @param string $queued      the path of the queue row
-     * @param string $deleteFile  the full path of the folder
+     * @param object $StorageNode   the node, with the SSH session open
+     * @param string $queued        the path of the queue row
+     * @param string $deleteFile    the full path of the folder
+     * @param int    $exceptImageID an image whose own copies do not count, 0
+     *                              for none
      *
      * @return array|null ['text' => the log line, 'retry' => bool, true when
      *                    the folder could not be read]; null to delete it
      */
-    private function _copyInside($StorageNode, $queued, $deleteFile)
+    private static function _copyInside($StorageNode, $queued, $deleteFile, int $exceptImageID)
     {
         try {
-            $copy = Image::keptCopyInside(self::$FOGSSH, $deleteFile);
+            $copy = Image::keptCopyInside(self::$FOGSSH, $deleteFile, $exceptImageID);
         } catch (\Throwable $e) {
             // Fail closed: no check, no delete.
             return [
@@ -463,241 +493,14 @@ class FileDeleter extends FOGService
                 // A node that still holds the file keeps the row queued (#3007).
                 $unfinished = false;
                 foreach ($StorageNodes as $StorageNode) {
-                    switch ($filedelete->pathtype) {
-                        case 'Image':
-                        case 'image':
-                            $filepath = $StorageNode->ftppath;
-                            break;
-                        case 'Snapin':
-                        case 'snapin':
-                            $filepath = $StorageNode->snapinpath;
-                            break;
-                    }
-                    $filepath = rtrim(
-                        $filepath,
-                        DS
+                    $outcome = self::deleteOnNode(
+                        (string)$filedelete->pathtype,
+                        (string)$filedelete->path,
+                        (int)$filedelete->storagegroupID,
+                        $StorageNode,
+                        $binNeeds
                     );
-                    $queued = str_replace('\\', '/', trim((string)$filedelete->path));
-                    // \.\.? matches a path component that is exactly
-                    // '.' or exactly '..'. The bare '.' case was the
-                    // gap: a snapin row could be persisted with
-                    // file='.' (snapinfileexist took any value), and
-                    // deleting it queued the snapin directory itself
-                    // for a root-level recursive delete on every
-                    // enabled node in the group (035 / 2.3.1).
-                    // Ordinary dotted names (pkg.tar.gz) are unaffected
-                    // -- the component must be only dots and bounded
-                    // by '/' or the string ends.
-                    if ($queued === ''
-                        || preg_match('#^/#', $queued)
-                        || preg_match('#(^|/)\\.\\.?(/|$)#', $queued)
-                    ) {
-                        self::outall(_('Skipping unsafe queued delete path'));
-                        continue;
-                    }
-                    // Another snapin may name this file on this node (#2949),
-                    // or another image use this folder. Deleting it would
-                    // leave that one with no file. The queue row carries no
-                    // object id, so every row counts as another one. The row
-                    // is still completed below: skipping is the answer.
-                    $isSnapin = 'snapin' === strtolower((string)$filedelete->pathtype);
-                    $live = static function () use ($isSnapin, $queued, $filedelete, $StorageNode) {
-                        return $isSnapin
-                            ? Snapin::fileNamedByOtherAt(
-                                $queued,
-                                0,
-                                (int)$filedelete->storagegroupID,
-                                (string)$StorageNode->ip,
-                                trim((string)$StorageNode->snapinpath, '/')
-                            )
-                            : Image::folderUsedAt(
-                                $queued,
-                                (int)$filedelete->storagegroupID,
-                                (string)$StorageNode->ip,
-                                (string)$StorageNode->ftppath
-                            );
-                    };
-                    try {
-                        $other = $live();
-                        // One in Recently Deleted may need the files too.
-                        $binned = null !== $other ? null : RecycleBin::itemNeedingAt(
-                            $isSnapin ? 'snapin' : 'image',
-                            $queued,
-                            (int)$filedelete->storagegroupID,
-                            (string)$StorageNode->ip,
-                            (string)($isSnapin ? $StorageNode->snapinpath : $StorageNode->ftppath),
-                            $binNeeds
-                        );
-                        // Again: a restore between the two reads is in neither.
-                        $other = $other ?? $binned ?? $live();
-                    } catch (\Throwable $e) {
-                        // Fail closed: no check, no delete.
-                        self::outall(
-                            sprintf(
-                                $isSnapin
-                                    ? _('Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s')
-                                    : _('Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s'),
-                                $queued,
-                                $StorageNode->name,
-                                $e->getMessage()
-                            )
-                        );
-                        // The row is tried again (#3158).
-                        $unfinished = true;
-                        continue;
-                    }
-                    if (null !== $binned) {
-                        self::outall(
-                            sprintf(
-                                $isSnapin
-                                    ? _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) in Recently Deleted still needs it.')
-                                    : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it.'),
-                                $queued,
-                                $StorageNode->name,
-                                $binned['name'],
-                                $binned['id']
-                            )
-                        );
-                        // The row waits: a purge of that entry lets it
-                        // delete, and a restore ends it.
-                        $unfinished = true;
-                        continue;
-                    }
-                    if (null !== $other) {
-                        self::outall(
-                            sprintf(
-                                $isSnapin
-                                    ? _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.')
-                                    : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
-                                $queued,
-                                $StorageNode->name,
-                                $other['name'],
-                                $other['id']
-                            )
-                        );
-                        continue;
-                    }
-                    $deleteFile = rtrim($filepath, DS) . DS . ltrim($queued, '/');
-                    $ip = $StorageNode->ip;
-                    $user = $StorageNode->user;
-                    $pass = $StorageNode->pass;
-                    self::$FOGSSH->username = $user;
-                    self::$FOGSSH->password = $pass;
-                    self::$FOGSSH->host = $ip;
-                    // A router row, not a StorageNode: resolve the node's
-                    // own SSH port here.
-                    $port = StorageNode::resolveSshPort(
-                        $StorageNode->sshport ?? 0
-                    );
-                    try {
-                        if (!self::$FOGSSH->connect('', $port)) {
-                            self::outall(
-                                sprintf(
-                                    "%s: %s.\n\t - %s.",
-                                    _('Failed to SSH to Storage Node Named'),
-                                    $StorageNode->name,
-                                    _('Will retry on the next cycle')
-                                )
-                            );
-                            $unfinished = true;
-                            continue;
-                        } elseif (self::$FOGSSH->isGone($deleteFile)) {
-                            // isGone(), not exists(): exists() follows a link, so
-                            // a dangling one read as absent and was never removed
-                            // (#2613). A dropped session is not "gone" either: the
-                            // delete below fails, and the row is retried (#3494).
-                            self::outall(
-                                sprintf(
-                                    "%s: %s.\n\t - %s: %s.\n\t - %s.",
-                                    _('Nothing to do on Storage Node Named'),
-                                    $StorageNode->name,
-                                    _('File Path did not exist, but should have been'),
-                                    $deleteFile,
-                                    _('Skipping as there is nothing to do')
-                                )
-                            );
-                            // The file is gone on this node: so are its hashes.
-                            // A snapin is keyed by the realpath of snapinpath, so
-                            // a symlinked snapinpath keeps its rows (out of scope).
-                            FileHashCache::forgetUnder(
-                                $StorageNode->id,
-                                $deleteFile
-                            );
-                        } elseif (!$isSnapin
-                            && null !== ($inside = $this->_copyInside($StorageNode, $queued, $deleteFile))
-                        ) {
-                            self::outall($inside['text']);
-                            $unfinished = $unfinished || $inside['retry'];
-                        } elseif (!self::$FOGSSH->delete($deleteFile)) {
-                            // This branch was unreachable until FOGSSH::delete()
-                            // started answering with a bool: it returned $this,
-                            // which is always truthy, so every failed removal was
-                            // reported below as a successful one and the path was
-                            // dequeued regardless.
-                            self::outall(
-                                sprintf(
-                                    "%s: %s.\n\t -  %s: %s.\n\t - %s.",
-                                    _('Failed to remove File Path from Storage Node Named'),
-                                    $StorageNode->name,
-                                    _('File Path to delete was'),
-                                    $deleteFile,
-                                    _('Will retry on the next cycle')
-                                )
-                            );
-                            // delete() could not prove it gone, and it is not
-                            // seen either. This can stay so (a parent folder that
-                            // cannot be listed), so an admin must be able to tell
-                            // it from a refused delete and cancel the row (#3494).
-                            if (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
-                                self::outall(
-                                    sprintf(
-                                        "\t - %s: %s.",
-                                        _('Cannot tell whether the path is gone'),
-                                        $deleteFile
-                                    )
-                                );
-                            }
-                            $unfinished = true;
-                        } else {
-                            self::outall(
-                                sprintf(
-                                    "%s: %s.\n\t - %s: %s.",
-                                    _('File Path successfully removed from Storage Node Named'),
-                                    $StorageNode->name,
-                                    _('File Path removed was'),
-                                    $deleteFile
-                                )
-                            );
-                            FileHashCache::forgetUnder(
-                                $StorageNode->id,
-                                $deleteFile
-                            );
-                        }
-                        if (!$isSnapin && !$this->_deleteKept($filedelete, $StorageNode, $deleteFile, $binNeeds)) {
-                            $unfinished = true;
-                        }
-                        if (!self::$FOGSSH->disconnect()) {
-                            continue;
-                        }
-                    } catch (\Throwable $e) {
-                        // One node that fails (SSH answers, SFTP does not)
-                        // must not end the pass: the next pass takes this row
-                        // first again, so no row after it would ever be done
-                        // (#3651).
-                        self::outall(
-                            sprintf(
-                                "%s: %s.\n\t - %s\n\t - %s.",
-                                _('Failed to remove File Path from Storage Node Named'),
-                                $StorageNode->name,
-                                $e->getMessage(),
-                                _('Will retry on the next cycle')
-                            )
-                        );
-                        // Close the session, or the next node would get the
-                        // SFTP handle of this one.
-                        self::$FOGSSH->disconnect();
-                        $unfinished = true;
-                    }
+                    $unfinished = $unfinished || $outcome['retry'];
                 }
                 if ($unfinished) {
                     // The next cycle retries. A node already cleaned answers
@@ -723,6 +526,375 @@ class FileDeleter extends FOGService
         } catch (\Exception $e) {
             self::outall($e->getMessage());
         }
+    }
+    /**
+     * Writes a log line and makes the answer of deleteOnNode() from it.
+     *
+     * @param string $result one of the constants above
+     * @param string $text   the log line
+     * @param bool   $retry  whether a later pass must try again
+     *
+     * @return array{result: string, text: string, retry: bool, touched: bool}
+     *         touched is false: deleteOnNode() sets it at its end
+     */
+    private static function _outcome(string $result, string $text, bool $retry): array
+    {
+        self::outall($text);
+        return ['result' => $result, 'text' => $text, 'retry' => $retry, 'touched' => false];
+    }
+    /**
+     * Deletes a path on the node of the open session, and notes first that it
+     * did: a delete that fails or throws can have removed a part.
+     *
+     * @param string $path    the absolute path
+     * @param bool   $touched set to true
+     *
+     * @return bool what FOGSSH::delete() says
+     */
+    private static function _delete(string $path, bool &$touched): bool
+    {
+        $touched = true;
+        return (bool)self::$FOGSSH->delete($path);
+    }
+    /**
+     * Deletes an image folder or a snapin file on one node, when nothing else
+     * uses it. For an image also the copies that captures kept beside it. The
+     * file hashes of what is gone go too.
+     *
+     * It needs no queue row and no running service. The caller decides which
+     * node, and what the answer means for its own work.
+     *
+     * USED and FAILED can come after a delete: a folder that went only in
+     * part, or a kept copy that stays when the folder is gone. Read 'touched'
+     * to know whether this call can have removed files. It says nothing of an
+     * earlier call: the next one answers GONE with 'touched' false, and the
+     * files are missing all the same. A caller that must know this later
+     * stores "delete started" before it calls.
+     *
+     * It takes no lock. A caller that deletes the files of a live image must
+     * hold StorageNode::lockImageFiles() for the whole call.
+     *
+     * It uses the shared $FOGSSH: a session that the caller has open there is
+     * replaced, and it is closed when this returns.
+     *
+     * @param string $pathtype       Image or Snapin
+     * @param string $path           the path, relative to the node's folder
+     * @param int    $storagegroupID the node's group
+     * @param object $StorageNode    the node, a row of the storagenode list
+     * @param array  $binNeeds       what the items in Recently Deleted need;
+     *                               pass the same array for each call of a pass
+     * @param int    $exceptImageID  an image that does not count as a user of
+     *                               the folder, and whose own kept copies go
+     *                               with it. For a live image that loses its
+     *                               files. 0 for none
+     *
+     * @return array{result: string, text: string, retry: bool, touched: bool}
+     *         result: DELETED or GONE (it was not there) only when nothing is
+     *         left to delete; USED or FAILED otherwise.
+     *         text: the log line, which says why.
+     *         retry: true when the queue must try the row again.
+     *         touched: true from just before the first delete of anything on
+     *         the node in this call, so data can be gone whatever the result
+     *         is.
+     */
+    public static function deleteOnNode(
+        string $pathtype,
+        string $path,
+        int $storagegroupID,
+        $StorageNode,
+        array &$binNeeds,
+        int $exceptImageID = 0
+    ): array {
+        switch ($pathtype) {
+            case 'Image':
+            case 'image':
+                $folder = (string)$StorageNode->ftppath;
+                break;
+            case 'Snapin':
+            case 'snapin':
+                $folder = (string)$StorageNode->snapinpath;
+                break;
+            default:
+                // An unknown type has no folder on the node (#3643).
+                return self::_outcome(self::FAILED, _('Skipping unsafe queued delete path'), false);
+        }
+        $filepath = rtrim(
+            $folder,
+            DS
+        );
+        $queued = str_replace('\\', '/', trim($path));
+        // \.\.? matches a path component that is exactly
+        // '.' or exactly '..'. The bare '.' case was the
+        // gap: a snapin row could be persisted with
+        // file='.' (snapinfileexist took any value), and
+        // deleting it queued the snapin directory itself
+        // for a root-level recursive delete on every
+        // enabled node in the group (035 / 2.3.1).
+        // Ordinary dotted names (pkg.tar.gz) are unaffected
+        // -- the component must be only dots and bounded
+        // by '/' or the string ends.
+        $unsafe = $queued === ''
+            || preg_match('#^/#', $queued)
+            || preg_match('#(^|/)\\.\\.?(/|$)#', $queued);
+        $isSnapin = 'snapin' === strtolower($pathtype);
+        if (!$unsafe && !$isSnapin) {
+            try {
+                // A queue row can name a kept copy: a user with full access
+                // can queue one, and an old image can have such a path. The
+                // folder of a live image cannot be one.
+                Image::assertNotReserved($queued, $exceptImageID > 0);
+            } catch (\InvalidArgumentException $e) {
+                $unsafe = true;
+            }
+        }
+        if ($unsafe) {
+            return self::_outcome(self::FAILED, _('Skipping unsafe queued delete path'), false);
+        }
+        // A node that holds only images can have no snapin folder. The image
+        // folder is a required field.
+        if ($isSnapin && '' === trim($folder)) {
+            return self::_outcome(
+                self::GONE,
+                sprintf(_('Nothing to delete on %s: the storage node has no snapin folder.'), $StorageNode->name),
+                false
+            );
+        }
+        // The fault is in the node, not in the row: tried again when an admin
+        // corrects the node. '/' is right for a chrooted SFTP user.
+        if ('' === trim($folder) || in_array('..', StorageNode::pathParts($folder), true)) {
+            return self::_outcome(
+                self::FAILED,
+                sprintf(
+                    _('Not deleting %1$s on %2$s: the folder "%3$s" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle.'),
+                    $queued,
+                    $StorageNode->name,
+                    $folder
+                ),
+                true
+            );
+        }
+        // Another snapin may name this file on this node (#2949),
+        // or another image use this folder. Deleting it would
+        // leave that one with no file. The queue row carries no
+        // object id, so every row counts as another one. The row
+        // is still completed: skipping is the answer.
+        $live = static function () use ($isSnapin, $queued, $storagegroupID, $StorageNode, $exceptImageID) {
+            return $isSnapin
+                ? Snapin::fileNamedByOtherAt(
+                    $queued,
+                    0,
+                    $storagegroupID,
+                    (string)$StorageNode->ip,
+                    trim((string)$StorageNode->snapinpath, '/')
+                )
+                : Image::folderUsedAt(
+                    $queued,
+                    $storagegroupID,
+                    (string)$StorageNode->ip,
+                    (string)$StorageNode->ftppath,
+                    true,
+                    $exceptImageID
+                );
+        };
+        try {
+            $other = $live();
+            // One in Recently Deleted may need the files too.
+            $binned = null !== $other ? null : RecycleBin::itemNeedingAt(
+                $isSnapin ? 'snapin' : 'image',
+                $queued,
+                $storagegroupID,
+                (string)$StorageNode->ip,
+                (string)($isSnapin ? $StorageNode->snapinpath : $StorageNode->ftppath),
+                $binNeeds
+            );
+            // Again: a restore between the two reads is in neither.
+            $other = $other ?? $binned ?? $live();
+        } catch (\Throwable $e) {
+            // Fail closed: no check, no delete. The row is tried
+            // again (#3158).
+            return self::_outcome(
+                self::FAILED,
+                sprintf(
+                    $isSnapin
+                        ? _('Not deleting snapin file %1$s on %2$s: could not check whether another snapin names it: %3$s')
+                        : _('Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s'),
+                    $queued,
+                    $StorageNode->name,
+                    $e->getMessage()
+                ),
+                true
+            );
+        }
+        if (null !== $binned) {
+            // The row waits: a purge of that entry lets it
+            // delete, and a restore ends it.
+            return self::_outcome(
+                self::USED,
+                sprintf(
+                    $isSnapin
+                        ? _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) in Recently Deleted still needs it.')
+                        : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) in Recently Deleted still needs it.'),
+                    $queued,
+                    $StorageNode->name,
+                    $binned['name'],
+                    $binned['id']
+                ),
+                true
+            );
+        }
+        if (null !== $other) {
+            return self::_outcome(
+                self::USED,
+                sprintf(
+                    $isSnapin
+                        ? _('Not deleting snapin file %1$s on %2$s: snapin %3$s (id %4$d) still names it.')
+                        : _('Not deleting image folder %1$s on %2$s: image %3$s (id %4$d) still uses it.'),
+                    $queued,
+                    $StorageNode->name,
+                    $other['name'],
+                    $other['id']
+                ),
+                false
+            );
+        }
+        $deleteFile = rtrim($filepath, DS) . DS . ltrim($queued, '/');
+        $ip = $StorageNode->ip;
+        $user = $StorageNode->user;
+        $pass = $StorageNode->pass;
+        self::$FOGSSH->username = $user;
+        self::$FOGSSH->password = $pass;
+        self::$FOGSSH->host = $ip;
+        // A router row, not a StorageNode: resolve the node's
+        // own SSH port here.
+        $port = StorageNode::resolveSshPort(
+            $StorageNode->sshport ?? 0
+        );
+        $touched = false;
+        try {
+            if (!self::$FOGSSH->connect('', $port)) {
+                return self::_outcome(
+                    self::FAILED,
+                    sprintf(
+                        "%s: %s.\n\t - %s.",
+                        _('Failed to SSH to Storage Node Named'),
+                        $StorageNode->name,
+                        _('Will retry on the next cycle')
+                    ),
+                    true
+                );
+            } elseif (self::$FOGSSH->isGone($deleteFile)) {
+                // isGone(), not exists(): exists() follows a link, so
+                // a dangling one read as absent and was never removed
+                // (#2613). A dropped session is not "gone" either: the
+                // delete below fails, and the row is retried (#3494).
+                $outcome = self::_outcome(
+                    self::GONE,
+                    sprintf(
+                        "%s: %s.\n\t - %s: %s.\n\t - %s.",
+                        _('Nothing to do on Storage Node Named'),
+                        $StorageNode->name,
+                        _('File Path did not exist, but should have been'),
+                        $deleteFile,
+                        _('Skipping as there is nothing to do')
+                    ),
+                    false
+                );
+                // The file is gone on this node: so are its hashes.
+                // A snapin is keyed by the realpath of snapinpath, so
+                // a symlinked snapinpath keeps its rows (out of scope).
+                FileHashCache::forgetUnder(
+                    $StorageNode->id,
+                    $deleteFile
+                );
+            } elseif (!$isSnapin
+                && null !== ($inside = self::_copyInside($StorageNode, $queued, $deleteFile, $exceptImageID))
+            ) {
+                $outcome = self::_outcome(
+                    $inside['retry'] ? self::FAILED : self::USED,
+                    $inside['text'],
+                    $inside['retry']
+                );
+            } elseif (!self::_delete($deleteFile, $touched)) {
+                // This branch was unreachable until FOGSSH::delete()
+                // started answering with a bool: it returned $this,
+                // which is always truthy, so every failed removal was
+                // reported below as a successful one and the path was
+                // dequeued regardless.
+                $outcome = self::_outcome(
+                    self::FAILED,
+                    sprintf(
+                        "%s: %s.\n\t -  %s: %s.\n\t - %s.",
+                        _('Failed to remove File Path from Storage Node Named'),
+                        $StorageNode->name,
+                        _('File Path to delete was'),
+                        $deleteFile,
+                        _('Will retry on the next cycle')
+                    ),
+                    true
+                );
+                // delete() could not prove it gone, and it is not
+                // seen either. This can stay so (a parent folder that
+                // cannot be listed), so an admin must be able to tell
+                // it from a refused delete and cancel the row (#3494).
+                if (false === @self::$FOGSSH->sftp_lstat($deleteFile)) {
+                    self::outall(
+                        sprintf(
+                            "\t - %s: %s.",
+                            _('Cannot tell whether the path is gone'),
+                            $deleteFile
+                        )
+                    );
+                }
+            } else {
+                $outcome = self::_outcome(
+                    self::DELETED,
+                    sprintf(
+                        "%s: %s.\n\t - %s: %s.",
+                        _('File Path successfully removed from Storage Node Named'),
+                        $StorageNode->name,
+                        _('File Path removed was'),
+                        $deleteFile
+                    ),
+                    false
+                );
+                FileHashCache::forgetUnder(
+                    $StorageNode->id,
+                    $deleteFile
+                );
+            }
+            $stays = in_array($outcome['result'], [self::USED, self::FAILED], true);
+            // The image of $exceptImageID is live: while its folder stays, so
+            // do its kept copies.
+            $kept = $isSnapin || ($stays && $exceptImageID > 0)
+                ? null
+                : self::_deleteKept($storagegroupID, $StorageNode, $deleteFile, $binNeeds, $exceptImageID, $touched);
+            if (null !== $kept) {
+                // The folder's own reason comes first, when it has one.
+                $outcome = $stays ? ['retry' => true] + $outcome : $kept;
+            }
+            self::$FOGSSH->disconnect();
+        } catch (\Throwable $e) {
+            // One node that fails (SSH answers, SFTP does not)
+            // must not end the pass: the next pass takes this row
+            // first again, so no row after it would ever be done
+            // (#3651).
+            $outcome = self::_outcome(
+                self::FAILED,
+                sprintf(
+                    "%s: %s.\n\t - %s\n\t - %s.",
+                    _('Failed to remove File Path from Storage Node Named'),
+                    $StorageNode->name,
+                    $e->getMessage(),
+                    _('Will retry on the next cycle')
+                ),
+                true
+            );
+            // Close the session, or the next node would get the
+            // SFTP handle of this one.
+            self::$FOGSSH->disconnect();
+        }
+        $outcome['touched'] = $touched;
+        return $outcome;
     }
     /**
      * Runs the service

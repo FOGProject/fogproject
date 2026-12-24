@@ -980,15 +980,19 @@ class Registration extends FOGBase
         // Full registration deploys as the account that signed in, so it
         // needs the Deploy task type (GH-1878). Quick registration has no
         // account: the administrator turned it on in settings.
-        if (!$quickReg) {
-            if (!Authorization::canTaskType(
+        // An image that uses the WIM file of another image also needs both
+        // images in the scope of a signed-in account (#3571).
+        if ((!$quickReg
+            && !Authorization::canTaskType(
                 TaskType::DEPLOY,
                 (int)$registrant->get('id')
-            )) {
-                throw new \Exception(
-                    _('Done, without imaging: that account may not deploy.')
-                );
-            }
+            ))
+            || ($registrant->isValid()
+            && !WimEdition::mayGive((int)self::$Host->get('imageID'), (int)$registrant->get('id')))
+        ) {
+            throw new \Exception(
+                _('Done, without imaging: that account may not deploy.')
+            );
         }
         // Quick registration needs no account. Without a sign-in the task's
         // creator is the server itself -- the machine actor, not the `fog`
@@ -1002,7 +1006,8 @@ class Registration extends FOGBase
      * Queue the deploy task of a host that was just registered or replaced.
      *
      * Not a trust check: it authorizes nothing. The caller has already
-     * proved the login and the Deploy task type permission.
+     * proved the login, the Deploy task type permission and, for an edition
+     * (#3571), the scope on both images.
      *
      * @param Host   $Host     the host to image
      * @param string $username the task's creator

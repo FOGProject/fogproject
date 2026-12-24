@@ -935,6 +935,9 @@ final class RouteQuery extends FOGBase
                 // Not a declared field: match nothing rather than drop it.
                 return '1=0';
             }
+            // Another value than the column holds: RouteFieldPolicy::SHOWN_SQL.
+            $target = $classVars['shownSql'][$key]
+                ?? sprintf('`%s`.`%s`', $classVars['databaseTable'], $column);
             foreach ($map as $op => $operand) {
                 // Only V2Handler makes these two: _assertFilterOperators()
                 // refuses them in a v1 request. One v2 value can have more
@@ -945,9 +948,8 @@ final class RouteQuery extends FOGBase
                         $marks[] = FOGManagerController::bind($local, $text, \PDO::PARAM_STR);
                     }
                     $parts[] = sprintf(
-                        "IFNULL(`%s`.`%s`, '') %s (%s)",
-                        $classVars['databaseTable'],
-                        $column,
+                        "IFNULL(%s, '') %s (%s)",
+                        $target,
                         'in' === $op ? 'IN' : 'NOT IN',
                         implode(', ', $marks)
                     );
@@ -966,9 +968,8 @@ final class RouteQuery extends FOGBase
                     );
                 }
                 $parts[] = sprintf(
-                    '`%s`.`%s` %s %s',
-                    $classVars['databaseTable'],
-                    $column,
+                    '%s %s %s',
+                    $target,
                     self::$_filterOps[$op],
                     FOGManagerController::bind($local, $operand, \PDO::PARAM_STR)
                 );
@@ -1821,14 +1822,14 @@ final class RouteQuery extends FOGBase
                 $where = '';
                 $paramIdx = 0;
                 foreach ($whereItems as $key => &$field) {
+                    // Another value than the column holds:
+                    // RouteFieldPolicy::SHOWN_SQL.
+                    $target = $classVars['shownSql'][$key]
+                        ?? '`' . $classVars['databaseFields'][$key] . '`';
                     if (!$where) {
-                        $where = (!$retWhere ? ' WHERE `' : ' `')
-                            . $classVars['databaseFields'][$key]
-                            . '`';
+                        $where = (!$retWhere ? ' WHERE ' : ' ') . $target;
                     } else {
-                        $where .= ' ' . $operator . ' `'
-                            . $classVars['databaseFields'][$key]
-                            . '`';
+                        $where .= ' ' . $operator . ' ' . $target;
                     }
                     if (is_array($field)) {
                         if ($retWhere) {

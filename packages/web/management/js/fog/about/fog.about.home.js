@@ -1,4 +1,18 @@
 (function($) {
+  // A version as VersionLabel::html() writes it: the label, then the date and a
+  // link to the commit when they are known. The values can come from another
+  // server, so the commit is checked before it goes into a link.
+  var commitLabel = $('#fogversion').attr('data-commit-label') || 'Commit';
+  function versionHtml(label, commit, date) {
+    var html = esc(label);
+    if (!/^[0-9a-f]{40}$/.test(commit || '')) {
+      return html;
+    }
+    return html + (date ? ' &middot; ' + esc(date) : '') + ' &middot; ' + esc(commitLabel)
+      + ' <a href="https://github.com/FOGProject/fogproject/commit/' + commit
+      + '" target="_blank" rel="noopener noreferrer"><code>' + commit.substr(0, 10) + '</code></a>';
+  }
+
   var updates = $('#fog-update-information'),
     published = $.Deferred(),
     channels = [];
@@ -13,7 +27,7 @@
       data.rows.forEach(function(row) {
         $('<tr>')
           .append($('<th scope="row">').text(row.channel))
-          .append($('<td>').text(row.version))
+          .append($('<td>').html(versionHtml(row.version, row.commit)))
           .append($('<td>').text(row.status))
           .appendTo(body);
       });
@@ -40,8 +54,7 @@
     if (!versions) {
       return;
     }
-    var installed = versions.version + (versions.channel ? ' (' + versions.channel + ')' : '');
-    row.find('.peer-version').text(installed);
+    row.find('.peer-version').html(versionHtml(versions.label, versions.build.commit, versions.build.date));
     row.find('.peer-time').text(data.checkedAt || unavailable);
     if (versions.files.length) {
       var files = $('<ul class="list-unstyled mb-0">');
@@ -59,9 +72,9 @@
       var updatesFound = comparable.filter(function(release) {
         return release.key > versions.key;
       });
-      row.find('.peer-updates').text(updatesFound.length
-        ? updatesFound.map(function(release) { return release.channel + ' ' + release.version; }).join(', ')
-        : comparable.length ? peers.attr('data-no-update') : unavailable);
+      row.find('.peer-updates').html(updatesFound.length
+        ? updatesFound.map(function(release) { return versionHtml(release.version, release.commit); }).join('<br>')
+        : esc(comparable.length ? peers.attr('data-no-update') : unavailable));
     });
   }
 
@@ -88,6 +101,28 @@
   for (var worker = 0; worker < 3 && pending.length; worker++) {
     loadPeer();
   }
+
+  $('#fog-update-log-copy').on('click', async function() {
+    var field = document.getElementById('fog-update-log'),
+      status = $('#fog-update-log-copy-status'),
+      copied = false;
+
+    status.text('');
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(field.value);
+        copied = true;
+      } else {
+        // The Clipboard API is unavailable on an HTTP management page.
+        field.focus();
+        field.select();
+        copied = document.execCommand('copy');
+      }
+    } catch (e) {
+      copied = false;
+    }
+    status.text(this.getAttribute(copied ? 'data-copied' : 'data-copy-failed'));
+  });
 
   /**
    * Escape a value from the node before putting it in the page.
@@ -181,7 +216,8 @@
             + '</h4>'
             + '</div>'
             + '<div class="card-body">'
-            + esc(data.node_vers)
+            // A node on an older release sends node_vers alone.
+            + versionHtml(data.node_label || data.node_vers, (data.node_build || {}).commit, (data.node_build || {}).date)
             + '</div>'
             + '</div>'
             + '<div class="card">'
