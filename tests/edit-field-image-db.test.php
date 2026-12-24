@@ -512,6 +512,21 @@ $t->check(
     "create: a complete post still saves (got status $status, $error)",
     201 === $status && 2 === $count()
 );
+// The folder counts, not the text (#3629).
+foreach (['efnew/', '//efnew'] as $path) {
+    list($status, $error) = efiAdd(['image' => 'efsecond', 'path' => $path] + $new);
+    $t->check(
+        "create: $path, the folder of another image, is a 400 and adds no row (got status $status, $error)",
+        400 === $status && 'The path requested is already in use by another image!' === $error && 2 === $count()
+    );
+}
+foreach (['dev', 'dev/', '/postdownloadscripts'] as $path) {
+    list($status, $error) = efiAdd(['image' => 'efsecond', 'path' => $path] + $new);
+    $t->check(
+        "create: $path, a reserved folder, is a 400 and adds no row (got status $status, $error)",
+        400 === $status && 'Please choose a different filename/path as this is reserved' === $error && 2 === $count()
+    );
+}
 efiSeed($pdo, true);
 list($status, $error) = efiAdd(['engine' => 'wim', 'wimCompress' => 'max', 'allowRemotePull' => 'on'] + $new);
 $t->check(

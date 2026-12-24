@@ -20,6 +20,7 @@ use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Util\FirmwareAfterDeploy;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
 /**
@@ -256,7 +257,7 @@ class TaskError extends FOGBase
                 );
                 return;
             }
-            $Image = $Task->getImage();
+            $Image = WimEdition::shownImage($Task);
             // A notification, unlike a host hook, fires for a hostless task
             // too (forum 18086): HostName carries "<MAC> (unregistered)",
             // the same as TaskQueue::_notifyImagingOutcome() sends on a

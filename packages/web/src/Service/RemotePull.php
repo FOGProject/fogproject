@@ -14,6 +14,7 @@ namespace FOG\Service;
 
 use FOG\Base\FOGBase;
 use FOG\Boot\FosTlsPin;
+use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
@@ -677,11 +678,7 @@ class RemotePull extends FOGBase
         if ('' !== $root && file_exists(rtrim($root, '/') . '/' . $path)) {
             return _('A folder with this path exists on the storage node already.');
         }
-        $taken = self::rows(
-            'SELECT `imageID` FROM `images` WHERE `imagePath` = :p AND `imageID` <> :id LIMIT 1',
-            [':p' => $path, ':id' => $ownerID]
-        );
-        if ([] !== $taken) {
+        if (Image::pathInUse($path, $ownerID)) {
             return _('The path requested is already in use by another image!');
         }
         return \FOG\Util\SyncPathRules::overlapReason(

@@ -332,11 +332,13 @@ class Image extends FOGController
             'SELECT `hostID` FROM `hosts` WHERE `hostImage` IN ('
             . $idMarks . ') UNION SELECT `h`.`hostID` FROM `tasks` `t` '
             . 'INNER JOIN `hosts` `h` ON `h`.`hostID` = `t`.`taskHostID` '
-            . 'WHERE `t`.`taskImageID` IN (' . $idMarks . ') '
+            . 'WHERE (`t`.`taskImageID` IN (' . $idMarks . ') '
+            // The task of an edition names the image that holds the file.
+            . 'OR `t`.`taskWimEditionID` IN (' . $idMarks . ')) '
             . 'AND `t`.`taskStateID` IN ('
             . implode(',', array_fill(0, count($states), '?')) . ')'
         );
-        $rows->execute(array_merge($ids, $ids, $states));
+        $rows->execute(array_merge($ids, $ids, $ids, $states));
         $hosts = array_unique(
             array_map('intval', $rows->fetchAll(\PDO::FETCH_COLUMN))
         );
@@ -395,6 +397,31 @@ class Image extends FOGController
             return !array_key_exists($field, $stored)
                 || (string)$stored[$field] !== (string)$this->get($field);
         }));
+    }
+    /**
+     * True when another image has the folder that a path names (#3629).
+     *
+     * It compares the folders, not the text: `win`, `win/` and `/win` are one
+     * folder. So every writer of a path has the same answer.
+     *
+     * @param string $path     the path
+     * @param int    $exceptID an image that may have the folder
+     *
+     * @throws \PDOException when the read fails, so the caller refuses
+     *
+     * @return bool
+     */
+    public static function pathInUse(string $path, int $exceptID = 0): bool
+    {
+        $mine = StorageNode::plainPath($path);
+        $query = self::$DB->link()->prepare('SELECT `imagePath` FROM `images` WHERE `imageID` <> ?');
+        $query->execute([$exceptID]);
+        foreach ($query->fetchAll(\PDO::FETCH_COLUMN) as $other) {
+            if ($mine === StorageNode::plainPath((string)$other)) {
+                return true;
+            }
+        }
+        return false;
     }
     /**
      * Is a task of this image queued or in progress?
@@ -500,12 +527,13 @@ class Image extends FOGController
             ->set('generation', $generation + 1);
     }
     /**
-     * Refuses a path inside the folder of another image, or around it (#3531).
+     * Refuses the folder of another image, and a path inside it (#3531) or
+     * around it.
      *
      * A capture or a delete of the outer image takes its whole folder, so the
      * files of the inner one would go with it. Every image counts, whatever
      * its storage groups are: a group can be added later, and that checks no
-     * path. Two images with the same path are not refused here.
+     * path.
      *
      * A path with no folder name is the image store, so it is around every
      * image, also when there is no other one yet (#3549).
@@ -516,7 +544,7 @@ class Image extends FOGController
      *
      * @return void
      */
-    private function _assertPathNotNested(string $path)
+    private function _assertPathFree(string $path)
     {
         $mine = StorageNode::plainPath($path);
         if ('' === $mine) {
@@ -525,6 +553,12 @@ class Image extends FOGController
                     _('The image path "%s" names no folder, so it is the whole image store. A capture or a delete of this image would remove the files of every image. Use a folder name.'),
                     $path
                 ),
+                400
+            );
+        }
+        if (self::pathInUse($path, (int)$this->get('id'))) {
+            throw new \InvalidArgumentException(
+                _('The path requested is already in use by another image!'),
                 400
             );
         }
@@ -671,7 +705,7 @@ class Image extends FOGController
             if (null !== $why) {
                 throw new \InvalidArgumentException($why, 400);
             }
-            $this->_assertPathNotNested($path);
+            $this->_assertPathFree($path);
         }
         // The keep number is NULL (inherit), or a whole number 0 to 100. The
         // REST PUT and PATCH and the edit page save through here, so they
@@ -844,7 +878,7 @@ class Image extends FOGController
     {
         if (WimEdition::isEdition($this)) {
             throw new ImageProtected(
-                WimEdition::taskRefusal($this),
+                WimEdition::filesRefusal($this),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }

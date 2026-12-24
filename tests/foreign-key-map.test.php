@@ -552,6 +552,9 @@ $expected = [
     // The multicast session a task was created for (schema 491, #2259).
     // `work` and SET NULL: a deleted session must not delete the task.
     'tasks.taskMulticastSessionID',
+    // The edition that a task deploys (#3571). `work` and SET NULL: a deleted
+    // image must not delete the task.
+    'tasks.taskWimEditionID',
     'agentWake.awTargetID',
     'agentWake.awSenderID',
     'hostFactState.hfsHostID',

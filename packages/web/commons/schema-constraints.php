@@ -694,4 +694,9 @@ return [
     // RouteEntityDelete refuses the delete before the database does. The
     // column is new and NULL, so there is nothing to sweep.
     ['child' => 'images', 'column' => 'imageWimSourceID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'config', 'action' => 'RESTRICT', 'enabled' => true, 'group' => 30],
+    // The edition that a deploy task applies (gh3571-wim-edition-tasks,
+    // #3571). `work` and SET NULL: a finished task stays when its edition is
+    // deleted. taskWimIndex still says that it was a task of an edition. The
+    // column is new and NULL, so there is nothing to sweep.
+    ['child' => 'tasks', 'column' => 'taskWimEditionID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'work', 'action' => 'SET NULL', 'enabled' => true, 'group' => 31],
 ];
