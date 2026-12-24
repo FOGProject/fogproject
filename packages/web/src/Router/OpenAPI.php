@@ -3431,9 +3431,9 @@ class OpenAPI extends FOGBase
                         . 'created without it uses partclone. A wim image '
                         . 'is captured and deployed through WinPE: only a '
                         . 'unicast deploy or capture of a registered host, '
-                        . 'with no target-disk menu and no firmware-first '
-                        . 'step; any other task for it is refused with a '
-                        . '400. A wim image cannot allow remote pull.'
+                        . 'with no firmware-first step; any other task for '
+                        . 'it is refused with a 400. A wim image cannot '
+                        . 'allow remote pull.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [
@@ -3444,6 +3444,16 @@ class OpenAPI extends FOGBase
                         . 'other value is refused with a 400. An image '
                         . 'created without it uses max. The next capture '
                         . 'uses a changed value. A partclone image ignores '
+                        . 'it.'
+                ],
+                'cleanbootentries' => [
+                    'description' => 'Whether FOS removes dead UEFI boot '
+                        . 'entries after a deploy of this image (1) or not '
+                        . '(0). An entry is dead when this deploy removed its '
+                        . 'partition, or when its boot file is missing from '
+                        . 'the disk. An entry that an earlier deploy left '
+                        . 'stays. An image created without it uses 0. A wim '
+                        . 'image and a deploy of only some partitions ignore '
                         . 'it.'
                 ]
             ],

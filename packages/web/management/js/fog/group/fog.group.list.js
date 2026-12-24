@@ -1,5 +1,15 @@
 (function($) {
+    // Deploy, Multi-Cast and Queue Task on the ticked groups. The server draws
+    // them disabled (GroupManagement::queueTaskActions()), and only for a user
+    // who may start them.
+    var queueTask = $('#queueTask'),
+        queueTaskModal = $('#queueTaskModal'),
+        quickTasks = $('.btn-actionbox .quicktask');
+
     var table = $.registerListPage({
+        onSelect: function(selected) {
+            quickTasks.add(queueTask).prop('disabled', selected.count() === 0);
+        },
         order: [
             [0, 'asc']
         ],
@@ -64,4 +74,42 @@
         ]
     });
     $.registerPeerOriginConfirmation(table);
+
+    // Opens the group task form: the edit page's own for one group, and the
+    // same form for the set for two or more. The ids of the set are the ones
+    // ticked now, when the form opens.
+    function openTaskForm(type, name) {
+        var groups = $.getSelectedIds(table);
+        if (groups.length < 1) {
+            return;
+        }
+        $.openGroupTaskForm(
+            name,
+            $.groupTaskFormUrl(groups, type),
+            groups.length > 1 ? groups.join(',') : ''
+        );
+    }
+
+    // A created tasking clears the ticks, as on the host list.
+    $('#task-modal').on('fog:groupTasked', function() {
+        table.rows({selected: true}).deselect();
+    });
+
+    quickTasks.on('click', function(e) {
+        e.preventDefault();
+        openTaskForm($(this).attr('data-type'), $(this).attr('data-name'));
+    });
+    queueTask.on('click', function() {
+        queueTaskModal.modal('show');
+    });
+    // The picker closes first, so the two modals never stack.
+    $('.queuetaskitem').on('click', function(e) {
+        e.preventDefault();
+        var type = $(this).attr('data-type'),
+            name = $(this).attr('data-name');
+        queueTaskModal.one('hidden.bs.modal', function() {
+            openTaskForm(type, name);
+        });
+        $.hideModal(queueTaskModal);
+    });
 })(jQuery);

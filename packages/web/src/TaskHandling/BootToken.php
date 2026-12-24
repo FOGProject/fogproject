@@ -524,14 +524,17 @@ class BootToken extends FOGBase
             return null;
         }
         try {
-            // Parses the MACs into self::$requestMacs and does not throw for
+            // Parses the MACs into self::$postedMacs and does not throw for
             // an unregistered machine. The host it may find is discarded
             // below when the token wins.
             self::getHostItem(false, false, true);
         } catch (\Exception $e) {
             return null;
         }
-        $Task = self::taskFor(self::$requestMacs, $raw);
+        // What the machine sent, not requestMacs: the pending filter or an
+        // ignore flag can drop the address of the task (#3599). The token and
+        // the address of the task must still match.
+        $Task = self::taskFor(self::$postedMacs, $raw);
         if ($Task->isValid()) {
             self::$Host = new Host();
             return $Task;

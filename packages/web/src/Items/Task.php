@@ -120,8 +120,10 @@ class Task extends TaskType
         // firmwareFirst (#3147). Never '1' without that flag. Server-owned.
         'firmwareBySetting' => 'taskFirmwareBySetting',
         // FirmwareApproval::STAGE_* of a multicast deploy with firmwareFirst
-        // (#3147), 0 before the firmware step and on every other task.
-        // Server-owned: only TaskQueue::checkIn() sets it.
+        // (#3147), or STAGE_AFTER_DEPLOY on the Firmware Update task that
+        // follows a deploy. 0 before the firmware step and on every other
+        // task. Server-owned: only TaskQueue::checkIn() and
+        // FirmwareAfterDeploy::mark() set it.
         'firmwareStage' => 'taskFirmwareStage'
     ];
     /**
@@ -934,7 +936,6 @@ class Task extends TaskType
             || isset($this->dirty['hostID'])
             // The WIM creation rule reads these too (#3029 U5), so an edit
             // of a stored task cannot add what creation refuses.
-            || isset($this->dirty['diskselect'])
             || isset($this->dirty['firmwareFirst'])
             || isset($this->dirty['tokenHash'])
         ) {
@@ -960,14 +961,13 @@ class Task extends TaskType
                 } else {
                     // A WIM task needs a registered host, not a hostless or
                     // boot PIN task (#3029 U5), and the WinPE script has no
-                    // target-disk menu and no firmware-first step.
+                    // firmware-first step.
                     ImagingEngine::assertTaskAllowed(
                         new Image($imageID),
                         (int)$type->get('id'),
                         (bool)$type->isMulticast(),
                         $Host && $Host->isValid() && !$Host->get('pending')
                             && '' === trim((string)$this->get('tokenHash')),
-                        (int)$this->get('diskselect'),
                         (bool)$this->get('firmwareFirst')
                     );
                 }

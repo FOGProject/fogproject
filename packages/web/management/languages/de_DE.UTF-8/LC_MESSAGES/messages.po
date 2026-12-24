@@ -63,6 +63,12 @@ msgstr "Host ist nicht gültig"
 msgid "%1$d changed, %2$d unchanged, %3$d with no match, %4$d ambiguous."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$d file cannot be copied to %2$s"
+msgid_plural "%1$d files cannot be copied to %2$s"
+msgstr[0] "%1$d Datei auf %2$s noch ohne vollständige Hashprüfung"
+msgstr[1] "%1$d Dateien auf %2$s noch ohne vollständige Hashprüfung"
+
 #, php-format
 msgid "%1$d file could not be hashed. It is unreadable, or it changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again."
 msgid_plural "%1$d files could not be hashed. They are unreadable, or they changed in the last %2$d seconds. If the image was just captured or replicated, wait %2$d seconds and verify again."
@@ -74,6 +80,12 @@ msgid "%1$d file not yet confirmed by a full hash on %2$s"
 msgid_plural "%1$d files not yet confirmed by a full hash on %2$s"
 msgstr[0] "%1$d Datei auf %2$s noch ohne vollständige Hashprüfung"
 msgstr[1] "%1$d Dateien auf %2$s noch ohne vollständige Hashprüfung"
+
+#, php-format
+msgid "%1$d file on this node could not be read, so it is not copied to %2$s"
+msgid_plural "%1$d files on this node could not be read, so they are not copied to %2$s"
+msgstr[0] ""
+msgstr[1] ""
 
 #, php-format
 msgid "%1$d host already had a task and was left out: %2$s."
@@ -267,11 +279,27 @@ msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: FTP cannot carry the name %2$s, so the file is not copied"
+msgstr ""
+
+#, php-format
 msgid "%1$s: a capture into storage group %2$s is pending; not copying to %3$s"
 msgstr ""
 
 #, php-format
 msgid "%1$s: a part of the folder on this node could not be read; no file that exists only on %2$s is deleted in this pass"
+msgstr ""
+
+#, php-format
+msgid "%1$s: cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied in this pass: could not check whether the folder of another image is inside its folder: %2$s"
+msgstr ""
+
+#, php-format
+msgid "%1$s: nothing is deleted or copied on %2$s in this pass: %3$s"
 msgstr ""
 
 #, php-format
@@ -308,6 +336,18 @@ msgstr ""
 
 #, php-format
 msgid "%1$s: the source or a pending capture changed; not copying to %2$s now"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the storage account cannot read %2$s on this node, so it is skipped; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: the transfer leaves out %2$s; a copy on %3$s stays as it is"
+msgstr ""
+
+#, php-format
+msgid "%1$s: these folders inside its folder belong to other images, so they are left out: %2$s"
 msgstr ""
 
 #, php-format
@@ -380,6 +420,20 @@ msgid_plural "%d hosts image much more slowly than the others, or have a failing
 msgstr[0] "Bei %d Host ist das Imaging deutlich langsamer als bei den übrigen oder der Datenträger fällt aus. Der langsamste Host bestimmt die Geschwindigkeit der Multicast-Sitzung."
 msgstr[1] "Bei %d Hosts ist das Imaging deutlich langsamer als bei den übrigen oder die Datenträger fallen aus. Der langsamste Host bestimmt die Geschwindigkeit der Multicast-Sitzung."
 
+#. translators: %d is a number of hosts
+#, fuzzy, php-format
+msgid "%d host in these groups already has a task"
+msgid_plural "%d hosts in these groups already have a task"
+msgstr[0] "Keine Hosts für Aufgaben (Task) verfügbar"
+msgstr[1] "Keine Hosts für Aufgaben (Task) verfügbar"
+
+#. translators: %d is a number of hosts
+#, fuzzy, php-format
+msgid "%d host in this group already has a task"
+msgid_plural "%d hosts in this group already have a task"
+msgstr[0] "Keine Hosts für Aufgaben (Task) verfügbar"
+msgstr[1] "Keine Hosts für Aufgaben (Task) verfügbar"
+
 #, php-format
 msgid "%d host outside your sites uses these images."
 msgid_plural "%d hosts outside your sites use these images."
@@ -398,10 +452,6 @@ msgstr ""
 
 #, php-format
 msgid "%d host(s) could not leave their location, so Location still decides for them."
-msgstr ""
-
-#, php-format
-msgid "%d hosts in this group already have a task"
 msgstr ""
 
 #. translators: %d is a host count
@@ -524,6 +574,13 @@ msgid "%d runtime row was left out."
 msgid_plural "%d runtime rows were left out."
 msgstr[0] "%d Laufzeitdatensatz wurde ausgelassen."
 msgstr[1] "%d Laufzeitdatensätze wurden ausgelassen."
+
+#. translators: %d is a number of groups
+#, fuzzy, php-format
+msgid "%d selected group"
+msgid_plural "%d selected groups"
+msgstr[0] "Auswahl als Gruppen hinzufügen"
+msgstr[1] "Auswahl als Gruppen hinzufügen"
 
 #. translators: %d is a number of hosts
 #, php-format
@@ -788,6 +845,10 @@ msgid "%s is now %s."
 msgstr ""
 
 #, php-format
+msgid "%s is part of FOG, and the boot menu uses it."
+msgstr ""
+
+#, php-format
 msgid "%s is set by the server; the imported value was ignored"
 msgstr ""
 
@@ -909,6 +970,10 @@ msgstr "Task gestartet"
 msgid "%s: cleanup started"
 msgstr "hat begonnen"
 
+#, php-format
+msgid "%s: not replicated: its image path names no folder of its own in the image store. Nothing is deleted or copied. Change the image path to a folder name."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s: preparation failed"
 msgstr "Standort hinzufügen fehlgeschlagen"
@@ -924,6 +989,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "%s: run did not return a list"
 msgstr "Suche DN hat keine Ergebnisse zurückgegeben"
+
+#, fuzzy, php-format
+msgid "%s: the archive generation is unavailable on the multicast sender"
+msgstr "Die archivierte Bereitstellungsquelle ist auf diesem Knoten nicht verfügbar"
 
 #, php-format
 msgid "%s: the copy on this node failed verification; it is not replicated until it verifies"
@@ -1285,6 +1354,13 @@ msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
 msgid "A group already exists with this name!"
 msgstr "Eine Gruppe mit diesem Namen ist bereits vorhanden!"
 
+msgid "A group cannot join an archived multicast session by name"
+msgstr ""
+
+#, fuzzy
+msgid "A group deploy of an archived generation must name the image"
+msgstr "Eine archivierte Generation als neues Image wiederherstellen"
+
 #, fuzzy
 msgid "A group in the list does not exist."
 msgstr "Diese Methode ist nicht vorhanden"
@@ -1309,6 +1385,9 @@ msgstr ""
 #, fuzzy
 msgid "A host already exists with this name!"
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden!"
+
+msgid "A host deploy, or a Multi-Cast task of a host or a group. Select an archived generation of the image the task deploys. A group must name that image in `imageID`. A multicast needs a capture manifest for it, and always starts a new session. Omit for Current."
+msgstr ""
 
 msgid "A host directory row is not created here. The server writes these rows from FOG Client reports and directory rejoins."
 msgstr ""
@@ -1460,6 +1539,10 @@ msgstr ""
 msgid "A multicast address cannot be a storage node address"
 msgstr ""
 
+#, fuzzy
+msgid "A multicast session outside your sites"
+msgstr "läuft nicht mehr"
+
 msgid "A multicast session streams from one storage group, so each group below needs its own session."
 msgstr ""
 
@@ -1504,6 +1587,10 @@ msgstr "Klassenname muss eine Zeichenfolge sein."
 
 msgid "A parameter was sent more than once."
 msgstr ""
+
+#, fuzzy
+msgid "A part of the folder on this node could not be read"
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "A partial update: only the fields sent change. A new URL is checked again by the URL guard. On 1.x PUT is also a partial update. That is a known deviation from RFC 9110, and PATCH is the verb to use for it."
 msgstr ""
@@ -1578,6 +1665,9 @@ msgstr "Eine Rolle mit diesem Namen ist bereits vorhanden!"
 #, fuzzy
 msgid "A provider already exists with this name!"
 msgstr "Ein Drucker mit diesem Namen ist bereits vorhanden!"
+
+msgid "A record from another server cannot be confirmed as local."
+msgstr ""
 
 #, fuzzy
 msgid "A record of this type has this name already."
@@ -1701,6 +1791,10 @@ msgstr ""
 #, fuzzy
 msgid "A secret with this name exists. Use Replace value."
 msgstr "Ein Host mit diesem Namen ist bereits vorhanden."
+
+#, fuzzy
+msgid "A selected group does not exist"
+msgstr "Diese Methode ist nicht vorhanden"
 
 #, fuzzy
 msgid "A selected host does not exist."
@@ -1855,6 +1949,10 @@ msgstr "Laden fehlgeschlagen: %s"
 
 msgid "A task failed, or can never run, or a hostless task never reported. `data.stateID` says which state it moved to."
 msgstr ""
+
+#, fuzzy
+msgid "A task for several groups cannot be scheduled"
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "A task is not created here. Start one with POST /api/v1/{host,group}/{id}/task."
 msgstr ""
@@ -2454,6 +2552,9 @@ msgstr "Erweitert"
 msgid "Advanced Tasks"
 msgstr "Erweitert"
 
+msgid "After every deploy"
+msgstr ""
+
 msgid "After the change applies, click Confirm. If you do not, the server undoes the change by itself."
 msgstr ""
 
@@ -2651,6 +2752,10 @@ msgstr "Alle Rechte vorbehalten."
 
 msgid "All selected hosts must be registered and still share the selected image"
 msgstr "Alle ausgewählten Hosts müssen registriert sein und weiterhin dasselbe ausgewählte Image verwenden"
+
+#, fuzzy
+msgid "All sites"
+msgstr "Alle Hosts"
 
 #, fuzzy
 msgid "All statuses"
@@ -2856,6 +2961,9 @@ msgstr ""
 msgid "An archived generation needs the native FOS deployment runner"
 msgstr ""
 
+msgid "An archived multicast session has taken that name. Join it by its name or use another name."
+msgstr ""
+
 msgid "An assigned group reaches hosts outside your sites."
 msgstr ""
 
@@ -2976,6 +3084,9 @@ msgstr ""
 msgid "An ou already exists with this name!"
 msgstr "Eine Gruppe mit diesem Namen ist bereits vorhanden!"
 
+msgid "An unattended PIN deploys the current image"
+msgstr ""
+
 msgid "An unpaged list of ids and names."
 msgstr ""
 
@@ -3002,6 +3113,10 @@ msgid "Another DHCP server"
 msgstr "Bitte geben Sie einen gültigen Hostnamen ein"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
+msgstr ""
+
+#, php-format
+msgid "Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
@@ -3037,6 +3152,10 @@ msgstr ""
 
 msgid "Another schema update is running on this database. Wait for it to finish."
 msgstr ""
+
+#, fuzzy
+msgid "Another server"
+msgstr "Bitte geben Sie einen gültigen Hostnamen ein"
 
 #, fuzzy
 msgid "Another snapin entry already uses this package id."
@@ -3287,8 +3406,8 @@ msgstr "Die Archivdatei wurde während des Lesens geändert"
 msgid "Archive file does not match the expected one"
 msgstr "Die Archivdatei stimmt nicht mit der erwarteten Datei überein"
 
-#, php-format
-msgid "Archive folder cannot be claimed on %s; the archive stays off there (does the storage support hard links?)"
+#, fuzzy, php-format
+msgid "Archive folder cannot be claimed on %s; the line before this one says why. Replaced copies wait there until it is claimed."
 msgstr "Das Archivverzeichnis auf %s konnte nicht für diesen Server reserviert werden. Die Archivierung bleibt dort deaktiviert. Unterstützt der Speicher Hardlinks?"
 
 #, php-format
@@ -3309,6 +3428,10 @@ msgstr "Das Archivverzeichnis ist für einen anderen FOG-Server reserviert (%1$s
 #, php-format
 msgid "Archive folder claimed on %s"
 msgstr "Archivverzeichnis auf %s reserviert"
+
+#, fuzzy
+msgid "Archive found no file in the folder"
+msgstr "Das Archivverzeichnis konnte nicht gelöscht werden"
 
 msgid "Archive has a recipe that is not expected"
 msgstr "Das Archiv enthält eine unerwartete Rekonstruktionsanleitung"
@@ -3334,6 +3457,10 @@ msgstr "Das Verzeichnis mit der Rekonstruktionsanleitung fehlt oder wurde abgele
 
 msgid "Archive recipe is missing"
 msgstr "Die Rekonstruktionsanleitung des Archivs fehlt"
+
+#, fuzzy
+msgid "Archive refuses a special file"
+msgstr "Die Archivdatei konnte nicht gelesen werden"
 
 msgid "Archive restore folder is missing or not rebuilt"
 msgstr "Das Wiederherstellungsverzeichnis fehlt oder wurde noch nicht rekonstruiert"
@@ -3384,7 +3511,8 @@ msgstr "Archivbereinigung für %s fehlgeschlagen"
 msgid "Archive sweep freed %d bytes"
 msgstr "Die Archivbereinigung hat %d Byte freigegeben"
 
-msgid "Archive sweep skipped: the archives of images in Recently Deleted cannot be read"
+#, fuzzy
+msgid "Archive sweep skipped: the lists of archives to keep cannot be read"
 msgstr "Archivbereinigung übersprungen: Die Archive der Images unter „Kürzlich gelöscht“ können nicht gelesen werden"
 
 #, php-format
@@ -3406,6 +3534,18 @@ msgstr "Archiviert"
 msgid "Archived Generations"
 msgstr "Archivierte Generationen"
 
+#, fuzzy
+msgid "Archived PXE deployment must start on the main server"
+msgstr "Vorbereitung der Bereitstellung aus dem Archiv abgebrochen"
+
+#, fuzzy
+msgid "Archived deployment could not identify this boot client"
+msgstr "Für die archivierte Bereitstellungsquelle sind keine Client-Plätze verfügbar"
+
+#, fuzzy
+msgid "Archived deployment from PXE is disabled"
+msgstr "Die archivierte Bereitstellungsquelle ist nicht verfügbar"
+
 #, php-format
 msgid "Archived deployment source %d"
 msgstr "Archivierte Bereitstellungsquelle %d"
@@ -3419,8 +3559,16 @@ msgstr "Die archivierte Bereitstellungsquelle ist nicht verfügbar"
 msgid "Archived deployment source is unavailable for this task"
 msgstr "Die archivierte Bereitstellungsquelle ist für diesen Auftrag nicht verfügbar"
 
+#, fuzzy
+msgid "Archived deployment source is unavailable on the multicast sender"
+msgstr "Die archivierte Bereitstellungsquelle ist auf diesem Knoten nicht verfügbar"
+
 msgid "Archived deployment source is unavailable on this node"
 msgstr "Die archivierte Bereitstellungsquelle ist auf diesem Knoten nicht verfügbar"
+
+#, fuzzy
+msgid "Archived deployment storage is unavailable"
+msgstr "Die archivierte Bereitstellungsquelle ist nicht verfügbar"
 
 #, php-format
 msgid "Archived generation %1$d of image ID %2$d on %3$s: %4$d bytes stored"
@@ -3433,6 +3581,9 @@ msgstr "Archivierte Generation %d"
 #, php-format
 msgid "Archived generation %d (settings not recorded)"
 msgstr "Archivierte Generation %d (Einstellungen nicht aufgezeichnet)"
+
+msgid "Archived multicast requires an immediate task"
+msgstr ""
 
 msgid "Area"
 msgstr ""
@@ -3654,6 +3805,9 @@ msgstr "BIOS-Version"
 msgid "BIOS boot file"
 msgstr "Boot-Optionen:"
 
+msgid "Back"
+msgstr ""
+
 msgid "Backend"
 msgstr ""
 
@@ -3698,6 +3852,10 @@ msgstr ""
 #, fuzzy
 msgid "Bearer API Tokens"
 msgstr "API-Zugangstoken"
+
+#, fuzzy
+msgid "Before every deploy"
+msgstr "wurde abgeschlossen"
 
 msgid "Before the first recorded save"
 msgstr ""
@@ -4176,6 +4334,10 @@ msgid "Cannot filter setting ids on: value"
 msgstr ""
 
 #, php-format
+msgid "Cannot list %1$s on %2$s, so FOG cannot tell whether older copies of the image are there. Will retry on the next cycle."
+msgstr ""
+
+#, php-format
 msgid "Cannot move the MAC address while %s has an active task. Cancel or finish the task first."
 msgstr ""
 
@@ -4204,6 +4366,10 @@ msgstr ""
 
 #, php-format
 msgid "Cannot read %s over SFTP, keeping its last known value"
+msgstr ""
+
+#, php-format
+msgid "Cannot read %s, so it is not listed."
 msgstr ""
 
 #, fuzzy
@@ -4237,6 +4403,9 @@ msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 #, fuzzy
 msgid "Cannot task pending hosts"
 msgstr "Es können keine Tasks auf ausstehende Hosts ausgeführt werden!"
+
+msgid "Cannot tell whether the path is gone"
+msgstr ""
 
 #, fuzzy
 msgid "Cannot write"
@@ -4493,6 +4662,10 @@ msgstr ""
 msgid "Checked against"
 msgstr "Speicherknotenname"
 
+#, fuzzy
+msgid "Checked against: capture manifest"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
 msgid "Checked at generation {checked}. The image is now at generation {current}."
 msgstr ""
 
@@ -4560,6 +4733,17 @@ msgstr "Schnittstelle"
 #, fuzzy
 msgid "Choose a profile file."
 msgstr "Schnittstelle"
+
+#, fuzzy
+msgid "Choose a site for the session."
+msgstr "Neueste Version"
+
+msgid "Choose a site. You belong to more than one."
+msgstr ""
+
+#, fuzzy
+msgid "Choose a storage group to pull into."
+msgstr "bildet ab zu einer Speichergruppe"
 
 #, fuzzy
 msgid "Choose a storage group."
@@ -5020,6 +5204,10 @@ msgstr "Bestätigen Sie, dass Sie einen neuen Kernel herunterladen möchten"
 msgid "Confirmed"
 msgstr "Bestätigt"
 
+#, php-format
+msgid "Confirmed %d records for export."
+msgstr ""
+
 msgid "Confirmed by"
 msgstr "Bestätigt von"
 
@@ -5059,6 +5247,10 @@ msgstr ""
 #, fuzzy
 msgid "Copy already running"
 msgstr "läuft bereits mit PID"
+
+#, php-format
+msgid "Copy archived, but its history entry is marked broken: %s"
+msgstr ""
 
 msgid "Copy failed: select the text and copy it"
 msgstr ""
@@ -5573,6 +5765,10 @@ msgstr "Einen Auftrag vom Typ %1$s für %2$s anlegen?"
 msgid "Create a %s"
 msgstr "Neue %s erstellen"
 
+#, fuzzy
+msgid "Create a new archived multicast session to retry this deployment"
+msgstr "Neue Multicast-Sitzung für %d Host angelegt."
+
 msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
 msgstr ""
 
@@ -5708,6 +5904,10 @@ msgstr "Aktuelle Datensätze"
 
 msgid "Current directory observation does not match this host"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Current generation %d"
+msgstr "Host-Registrierung"
 
 msgid "Custom"
 msgstr ""
@@ -6190,7 +6390,7 @@ msgstr "Image per PIN bereitstellen"
 msgid "Deploy after registration"
 msgstr "Nach der Registrierung bereitstellen"
 
-msgid "Deploy only. 1 installs the approved firmware before the image. Needs the Firmware Update permission, tasktype.30, or the answer is 403. Any value other than 0 or 1 answers 400, as does a task type other than Deploy."
+msgid "Deploy only. 1 installs the approved firmware before the image. Needs the Firmware Update permission, tasktype.30, or the answer is 403. Any value other than 0 or 1 answers 400, as does a task type other than Deploy. With the setting FOG_FIRMWARE_WITH_DEPLOY on before, a Deploy of an image that is not WIM does this without asking, but it does not wait for the firmware window or limit. A 1 waits. The setting does the same for a Deploy - No Snapins task and for a Multicast task, where the host updates before it joins its session."
 msgstr ""
 
 msgid "Deprecated: a request that uses it gets a `Deprecation` header and a `Link` to the migration page. FOG_API_REFUSE_LEGACY_AUTH (off by default) refuses it with 401 `auth.legacy_refused`. Use bearerAuth or an OAuth client instead."
@@ -6692,7 +6892,7 @@ msgstr ""
 msgid "Effective: %1$s. The global setting is %2$s; the stricter of the two applies."
 msgstr ""
 
-msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
+msgid "Either half may be sent, or both. ABSENT IS NOT EMPTY: a body with no \"shares\" key leaves the share list alone, while one carrying empty lists means \"shared with nobody\" and clears it. The whole list is replaced rather than added to: inside \"shares\", a missing users, groups or roles clears that list, so send back the ids that the GET gave to keep them. A share with a user or group outside your sites always stays, and you cannot add one. Sharing needs no permission -- it can only add one named entry to the picker of somebody you could already name -- but editing a GLOBAL filter requires savedfilter.edit."
 msgstr ""
 
 msgid "Email"
@@ -6922,6 +7122,9 @@ msgid "Every file was uploaded."
 msgstr "Keine Datei wurde hochgeladen"
 
 msgid "Every filter the CALLING user may see on that grid: their own, every global one, and any shared with them by name, through a user group, or through a role. There is no user in the path and no way to name one. mayShareGlobally reports whether the caller holds savedfilter.create, so a client can omit the \"everyone\" option rather than offer it and fail on save."
+msgstr ""
+
+msgid "Every host in these groups receives this image. Each host keeps its own assigned image."
 msgstr ""
 
 msgid "Every host in this group receives this image. Each host keeps its own assigned image."
@@ -7164,6 +7367,10 @@ msgid "Export iPXE Menu Items"
 msgstr "iPXE Menüeinstellungen"
 
 #, fuzzy
+msgid "Export origin"
+msgstr "Standorte exportieren"
+
+#, fuzzy
 msgid "Export the database"
 msgstr "Datenbank importieren"
 
@@ -7281,6 +7488,14 @@ msgstr "FOG-Versionsinformationen"
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "Es gibt keine Snapins auf diesem Server."
 
+#, fuzzy, php-format
+msgid "FOG cannot record the file name %s"
+msgstr "Tmp-Datei konnte nicht gelesen werden."
+
+#, php-format
+msgid "FOG cannot record the file name %s, so it cannot verify this image. Rename or remove the file, and verify again."
+msgstr ""
+
 msgid "FOG cannot store this subject."
 msgstr ""
 
@@ -7313,6 +7528,9 @@ msgid "FOG does not serve DNS on this server. Turn on \"FOG DNS (dnsmasq)\" in t
 msgstr ""
 
 msgid "FOG has no network settings for this server. Re-run the installer."
+msgstr ""
+
+msgid "FOG has no recorded checksums for this archived generation on its storage node, so it cannot deploy it. Restore the generation as a new image, and deploy that image."
 msgstr ""
 
 #, fuzzy
@@ -7585,6 +7803,10 @@ msgstr "Starten fehlgeschlagen"
 msgid "Failed to issue a boot token"
 msgstr "Tmp-Datei konnte nicht gelesen werden."
 
+#, fuzzy
+msgid "Failed to join the multicast session"
+msgstr "Fehler beim Erstellen eines Tasks"
+
 msgid "Failed to mark the media incomplete before replacing its files."
 msgstr ""
 
@@ -7635,6 +7857,10 @@ msgstr "Verbindung nicht möglich"
 #, fuzzy
 msgid "Failed to remove File Path from Storage Node Named"
 msgstr "Zerstören des Speicherknotens fehlgeschlagen"
+
+#, php-format
+msgid "Failed to remove an older copy of the image from %1$s: %2$s. Will retry on the next cycle."
+msgstr ""
 
 #, fuzzy
 msgid "Failed to remove hosts"
@@ -7917,6 +8143,18 @@ msgstr "Firmware-Abruf fehlgeschlagen"
 msgid "Firmware transfer or SHA-256 verification failed for %s."
 msgstr "Die Firmware-Übertragung oder die SHA-256-Prüfung für %s ist fehlgeschlagen."
 
+#, fuzzy
+msgid "Firmware update after deploy"
+msgstr "wurde abgeschlossen"
+
+#, fuzzy, php-format
+msgid "Firmware updates cannot start now. They are scheduled for %s (server time)."
+msgstr "Firmware-Updates starten nur zwischen %s und %s (Serverzeit)"
+
+#, php-format
+msgid "Firmware updates cannot start now. This host already has a scheduled Firmware Update for %s (server time)."
+msgstr ""
+
 #, php-format
 msgid "Firmware updates start only between %s and %s (server time)"
 msgstr "Firmware-Updates starten nur zwischen %s und %s (Serverzeit)"
@@ -8164,6 +8402,14 @@ msgstr ""
 msgid "Generation"
 msgstr "Host-Registrierung"
 
+#, php-format
+msgid "Generation %1$d - %2$s - %3$s bytes - Verified during preparation"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Generation %1$d of image ID %2$d on %3$s was archived after all: its history entry is pending again"
+msgstr "Das Archiv der Generation %1$d des Images mit der ID %2$d auf %3$s ist beschädigt: Das Zwischenverzeichnis fehlt"
+
 #, fuzzy, php-format
 msgid "Generation %d updated."
 msgstr "Host-Registrierung"
@@ -8320,6 +8566,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Group #%d was not restored: it no longer exists."
 msgstr "läuft nicht mehr"
+
+#, php-format
+msgid "Group %d (not visible to you)"
+msgstr ""
 
 #, php-format
 msgid "Group %s holds the newest copy"
@@ -8967,9 +9217,6 @@ msgstr "Hostname"
 msgid "Host token is currently in use"
 msgstr "Das Host-Token wird bereits verwendet"
 
-msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
-msgstr "Nur für Unicast-Aufträge an einzelne Hosts. Wählen Sie eine archivierte Generation des zugewiesenen Images. Leer lassen, um die aktuelle Generation zu verwenden."
-
 msgid "Host update failed!"
 msgstr "Host konnte nicht aktualisiert werden!"
 
@@ -9346,6 +9593,22 @@ msgstr "Image %1$s: Abruf fehlgeschlagen: %2$s"
 #, php-format
 msgid "Image %1$s: pulled over HTTPS, %2$d fetched, %3$d kept"
 msgstr "Image %1$s: per HTTPS abgerufen, %2$d Dateien geladen, %3$d beibehalten"
+
+#, php-format
+msgid "Image %1$s: these folders inside its folder belong to other images, so they are left out: %2$s"
+msgstr ""
+
+#, php-format
+msgid "Image %1$s: waiting, could not check whether the folder of another image is inside its folder: %2$s"
+msgstr ""
+
+#, php-format
+msgid "Image %d (not visible to you)"
+msgstr ""
+
+#, php-format
+msgid "Image %s could not be read after its capture waited. It may be deleted. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgstr ""
 
 #, php-format
 msgid "Image %s for session %s is missing or invalid; skipping"
@@ -9839,6 +10102,9 @@ msgstr ""
 msgid "Import the leases of an external DHCP server"
 msgstr ""
 
+msgid "Imported records are not shared until you confirm that they belong to this server."
+msgstr ""
+
 #, fuzzy
 msgid "Imported root"
 msgstr "Berichte importieren"
@@ -10195,6 +10461,10 @@ msgstr "Ungültiger Host"
 msgid "Invalid exit code received; defaulted to 1"
 msgstr ""
 
+#, fuzzy
+msgid "Invalid group selected"
+msgstr "Ausgewählte löschen"
+
 msgid "Invalid hostname; must be 1-15 of these characters: "
 msgstr ""
 
@@ -10238,6 +10508,10 @@ msgid "Invalid product key supplied"
 msgstr "Ungültiger Token übergeben"
 
 #, fuzzy
+msgid "Invalid record ID."
+msgstr "Ungültige Klasse"
+
+#, fuzzy
 msgid "Invalid request."
 msgstr "%s ist erforderlich"
 
@@ -10272,6 +10546,10 @@ msgstr "Ungültige Task-ID"
 #, fuzzy
 msgid "Invalid task id sent"
 msgstr "Ungültige Task-ID gesendet"
+
+#, fuzzy
+msgid "Invalid tasking type passed"
+msgstr "Ungültiger Token übergeben"
 
 #, fuzzy
 msgid "Invalid tasking!"
@@ -10379,6 +10657,9 @@ msgid "It has ended, so its state cannot change."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 msgid "It has ended, so its state cannot change. Create a new task instead."
+msgstr ""
+
+msgid "It is in no site. You cannot see it until an administrator puts it in a site that you are in."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -10884,6 +11165,9 @@ msgstr ""
 msgid "Leave blank to keep the current password"
 msgstr ""
 
+msgid "Leave empty or enter 0 for unlimited image pulls."
+msgstr ""
+
 msgid "Leave empty unless this node is its own FOG server"
 msgstr ""
 
@@ -11253,7 +11537,7 @@ msgstr "Zeige"
 msgid "Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission."
 msgstr "Listet das lokale Metadatenpaar und die CAB-Dateien auf oder liefert eine Datei anhand ihres Namens. Erfordert HTTPS und die bestehende Kopplungsberechtigung."
 
-msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a capture manifest, else `ingest` (the checksums recorded when it was archived). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no capture manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
+msgid "Lists the older generations of the image that the archive tier keeps as chunks, and the requests to restore them. `state` is pending, archived, deleting or broken. `checked` is `manifest` when the generation has a recorded manifest, from Image Verify or from the archive, else `ingest` (only the checksums in the archive). `restoreSize` is the free space a restore needs on the storage node: the manifest sizes plus a margin of 1 GiB or 5%, whichever is more; empty with no recorded manifest. A restore `state` is queued, running, placing, done or failed. Needs image.view."
 msgstr ""
 
 msgid "Lists the releases of the FOS project on GitHub (api.github.com), not the init images installed on this server. The server needs outbound access to GitHub. Each row carries id, date, created (the date as a Unix timestamp), version, type, arch, download and tag_name."
@@ -11940,6 +12224,9 @@ msgstr "Verbindung nicht möglich"
 msgid "More than %s rows match this range. Everything below covers the first %s only -- narrow the dates for exact figures."
 msgstr ""
 
+msgid "More than one multicast session has that name and they do not send the same image or generation"
+msgstr ""
+
 msgid "More than one non-Windows agent seat; no seat owns the directory."
 msgstr ""
 
@@ -12012,6 +12299,10 @@ msgstr "IP-Adressfamilie für Multicast"
 
 msgid "Multicast Image"
 msgstr "Multicast-Image"
+
+#, fuzzy
+msgid "Multicast Session Fail"
+msgstr "Multicast-Sitzungen"
 
 msgid "Multicast Sessions"
 msgstr "Multicast-Sitzungen"
@@ -12430,9 +12721,6 @@ msgstr "(empfohlen)"
 msgid "No data found"
 msgstr "Nicht gefunden"
 
-msgid "No data returned"
-msgstr "Keine Daten zurückgegeben"
-
 #, fuzzy
 msgid "No data to insert"
 msgstr "Keine Daten zum Einfügen"
@@ -12531,6 +12819,10 @@ msgstr "Es gibt keine Gruppe namens „%s“, aus der Hosts entfernt werden kön
 
 msgid "No groups are being created or selected"
 msgstr "Es werden keine Gruppen angelegt oder ausgewählt"
+
+#, fuzzy
+msgid "No groups are selected"
+msgstr "Keine Hosts für Aufgaben (Task) verfügbar"
 
 #, fuzzy
 msgid "No host can be retried."
@@ -13207,6 +13499,10 @@ msgstr "(empfohlen)"
 msgid "Not confirmed. MokManager was opened for this certificate, and nothing reported the result. Run the Enroll Secure Boot task to verify it, or set Enrolled Via to mok after you confirm it."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
+msgstr "Image-Verzeichnis %1$s auf %2$s bleibt erhalten: Das Image %3$s (ID %4$d) unter „Kürzlich gelöscht“ benötigt es noch."
+
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: could not check whether another image uses it: %3$s"
 msgstr ""
@@ -13707,6 +14003,10 @@ msgid "Old key must be a string"
 msgstr "Alter Schlüsselname muss eine Zeichenfolge sein."
 
 #, php-format
+msgid "Older copy of the image removed from %1$s: %2$s"
+msgstr ""
+
+#, php-format
 msgid "Older than %d days"
 msgstr ""
 
@@ -13787,6 +14087,10 @@ msgstr ""
 #, fuzzy
 msgid "One or more macs are associated with a host"
 msgstr "Eine oder mehrere MACs sind mit einem Host verknüpft"
+
+#, fuzzy
+msgid "One or more records are unavailable."
+msgstr "Der Firmware-Cache ist belegt oder nicht verfügbar."
 
 msgid "One page, in the shape of every list."
 msgstr ""
@@ -14044,6 +14348,9 @@ msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
+msgstr ""
+
+msgid "Optional. The site of the new object. Only a create reads it: an edit ignores it, and no response has it. A user who is limited to sites may name one of their own. Without it, the server uses the site of a limited user who has just one. Otherwise the object is in no site, and a limited user cannot see it."
 msgstr ""
 
 msgid "Optional. When set, it replaces the lifetime above."
@@ -14588,6 +14895,10 @@ msgid "Please select a printer level!"
 msgstr "Wählen Sie ein gültiges Abbild"
 
 #, fuzzy
+msgid "Please select a site"
+msgstr "Wählen Sie ein gültiges Abbild"
+
+#, fuzzy
 msgid "Please select a software level!"
 msgstr "Wählen Sie ein gültiges Abbild"
 
@@ -14613,6 +14924,10 @@ msgstr "Wählen Sie ein gültiges Abbild"
 
 #, fuzzy
 msgid "Please select a valid printer type."
+msgstr "Wählen Sie ein gültiges Abbild"
+
+#, fuzzy
+msgid "Please select a valid site"
 msgstr "Wählen Sie ein gültiges Abbild"
 
 #, fuzzy
@@ -15283,6 +15598,10 @@ msgid "Queue a task against a %s"
 msgstr ""
 
 #, fuzzy
+msgid "Queue task on selected groups"
+msgstr "Ausgewählte löschen"
+
+#, fuzzy
 msgid "Queue task on selected hosts"
 msgstr "Ausgewählte löschen"
 
@@ -15435,6 +15754,14 @@ msgstr ""
 msgid "Receive"
 msgstr "Erhalten"
 
+#, fuzzy
+msgid "Receive Bandwidth (Kbps)"
+msgstr "Replikationsbandbreite"
+
+#, fuzzy
+msgid "Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps."
+msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
+
 msgid "Received, in megabits per second, rounded to 2 places."
 msgstr ""
 
@@ -15489,6 +15816,10 @@ msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 
 msgid "Recorded operation result (history)"
 msgstr ""
+
+#, fuzzy, php-format
+msgid "Recorded the checksums of archived generation %1$d of image ID %2$d on %3$s"
+msgstr "Archivierte Generation %1$d des Images mit der ID %2$d auf %3$s gelöscht"
 
 msgid "Recorded; outcome present for an item report."
 msgstr ""
@@ -15882,6 +16213,14 @@ msgstr ""
 #, fuzzy
 msgid "Replace value"
 msgstr "Regelwert"
+
+#, php-format
+msgid "Replaced copy kept, it can belong to another FOG server: %s"
+msgstr ""
+
+#, php-format
+msgid "Replaced copy kept, no history entry names it: %s"
+msgstr ""
 
 msgid "Replacing the root itself -- so that FOG's anchor becomes an intermediate of yours -- is a migration rather than a setting. It changes the certificate every registered fog-client pins, so every one of them stops authenticating until it is re-pinned. That is not something a web form should be able to do in one click, so it is not on this page."
 msgstr ""
@@ -17071,11 +17410,20 @@ msgstr "Wählen Sie ein gültiges Abbild"
 msgid "Select a sync item or snapin to see where it is copied."
 msgstr "Wählen Sie ein gültiges Abbild"
 
-msgid "Select a valid archive generation for a host unicast deploy"
+#, fuzzy
+msgid "Select a valid archive generation for a host deploy or a group multicast deploy"
+msgstr "Wählen Sie für die Unicast-Bereitstellung an einen Host eine gültige archivierte Generation aus"
+
+#, fuzzy
+msgid "Select a valid archive generation for a new multicast session"
 msgstr "Wählen Sie für die Unicast-Bereitstellung an einen Host eine gültige archivierte Generation aus"
 
 msgid "Select a valid archive generation for an instant unicast deploy"
 msgstr "Wählen Sie für die sofortige Unicast-Bereitstellung eine gültige archivierte Generation aus"
+
+#, fuzzy
+msgid "Select a valid archived generation for multicast"
+msgstr "Wählen Sie für die Unicast-Bereitstellung an einen Host eine gültige archivierte Generation aus"
 
 msgid "Select a valid image"
 msgstr "Wählen Sie ein gültiges Image"
@@ -17100,6 +17448,14 @@ msgstr "Wählen Sie einen Eintrag der installierten Software und ein Softwarepak
 
 msgid "Select at least one item to restore."
 msgstr "Wählen Sie mindestens einen Eintrag zur Wiederherstellung aus."
+
+#, fuzzy
+msgid "Select at least one record."
+msgstr "Wählen Sie mindestens einen Eintrag zur Wiederherstellung aus."
+
+#, fuzzy
+msgid "Select image generation"
+msgstr "Image-Generation"
 
 #, fuzzy
 msgid "Select one client to rotate."
@@ -17386,6 +17742,18 @@ msgstr ""
 msgid "Session"
 msgstr "Sitzungsname"
 
+#, php-format
+msgid "Session %1$d (%2$s) cannot start: %3$s"
+msgstr ""
+
+#, fuzzy, php-format
+msgid "Session %1$d (%2$s) could not be canceled"
+msgstr "wurde abgebrochen"
+
+#, php-format
+msgid "Session %1$d (%2$s): the archived generation could not be prepared; canceling the session"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Session %d"
 msgstr "Sitzungsname"
@@ -17432,6 +17800,10 @@ msgstr "Sitzungsname"
 #, fuzzy
 msgid "Session Shutdown"
 msgstr "Herunterfahren"
+
+#, fuzzy
+msgid "Session Site"
+msgstr "Sitzungsname"
 
 #, fuzzy
 msgid "Session Timeout"
@@ -19079,6 +19451,10 @@ msgstr "Auftrag abgeschlossen. Die U-Boot-TFTP-Datei wurde nicht entfernt"
 msgid "Task completed; the completion email was not sent"
 msgstr "Auftrag abgeschlossen. Die Abschluss-E-Mail wurde nicht gesendet"
 
+#, fuzzy
+msgid "Task completed; the firmware update after it was not queued"
+msgstr "Auftrag abgeschlossen. Die Dauer der Image-Bereitstellung wurde nicht aktualisiert"
+
 msgid "Task completed; the image deploy time was not updated"
 msgstr "Auftrag abgeschlossen. Die Dauer der Image-Bereitstellung wurde nicht aktualisiert"
 
@@ -19271,6 +19647,10 @@ msgid "That image is not enabled."
 msgstr "Abbild ist nicht aktiv"
 
 #, fuzzy
+msgid "That image is not in a site this account manages."
+msgstr "Abbild ist nicht aktiv"
+
+#, fuzzy
 msgid "That installed software record is no longer available for this host."
 msgstr "Es gibt keine Images auf diesem Server."
 
@@ -19298,6 +19678,10 @@ msgstr "Abbild ist nicht aktiv"
 msgid "That multicast session can no longer be joined."
 msgstr "läuft nicht mehr"
 
+#, fuzzy
+msgid "That multicast session does not send the image of this host"
+msgstr "läuft nicht mehr"
+
 msgid "That name is too long"
 msgstr ""
 
@@ -19307,6 +19691,14 @@ msgstr "Dieser Drucker liegt nicht mehr unter „Kürzlich gelöscht“."
 #, fuzzy
 msgid "That script type is not valid."
 msgstr "Task-Typ ist nicht gültig"
+
+#, fuzzy
+msgid "That session belongs to another site"
+msgstr "Snapins einer Speichergruppe zu"
+
+#, fuzzy
+msgid "That session can no longer be joined"
+msgstr "läuft nicht mehr"
 
 #, fuzzy
 msgid "That session has already started"
@@ -19730,6 +20122,10 @@ msgstr ""
 msgid "The architecture of the machine this image was captured from."
 msgstr ""
 
+#, php-format
+msgid "The architecture recorded with this generation (ID %d) cannot be read"
+msgstr ""
+
 msgid "The archive contains a link."
 msgstr ""
 
@@ -19746,6 +20142,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The archive did not extract as expected."
 msgstr ""
+
+#, fuzzy
+msgid "The archive generation is unavailable on the serving node"
+msgstr "Die archivierte Bereitstellungsquelle ist auf diesem Knoten nicht verfügbar"
 
 #, fuzzy, php-format
 msgid "The archive has no %s."
@@ -19765,17 +20165,45 @@ msgstr "da innerhalb diese Speichergruppe einer aktiviert ist"
 msgid "The archive must hold exactly one plugin directory."
 msgstr ""
 
+#, fuzzy
+msgid "The archived boot task is no longer available for this client"
+msgstr "Es gibt keine Images auf diesem Server."
+
 msgid "The archived deployment manifest is too large"
 msgstr "Das Manifest für die Bereitstellung aus dem Archiv ist zu groß"
 
 msgid "The archived deployment storage is unavailable"
 msgstr "Der Speicher für die Bereitstellung aus dem Archiv ist nicht verfügbar"
 
+#, fuzzy
+msgid "The archived generation changed while its checksums were read"
+msgstr "Das Image oder die Generation wurde während der Anfrage geändert. Es wurde nichts wiederhergestellt."
+
 msgid "The archived generation does not support native unicast deployment"
 msgstr "Die archivierte Generation unterstützt keine native Unicast-Bereitstellung"
 
+#, fuzzy
+msgid "The archived generation has no capture manifest"
+msgstr "Die archivierte Generation ist nicht mehr vorhanden"
+
 msgid "The archived generation is gone"
 msgstr "Die archivierte Generation ist nicht mehr vorhanden"
+
+#, fuzzy
+msgid "The archived generation is incompatible with this client architecture"
+msgstr "Die archivierte Generation unterstützt keine native Unicast-Bereitstellung"
+
+#, fuzzy
+msgid "The archived generation is unavailable for native multicast"
+msgstr "Die archivierte Generation unterstützt keine native Unicast-Bereitstellung"
+
+#, fuzzy
+msgid "The archived multicast image tree is unavailable"
+msgstr "Der Speicher für die Bereitstellung aus dem Archiv ist nicht verfügbar"
+
+#, fuzzy
+msgid "The archived multicast session is unavailable for this host"
+msgstr "Die archivierte Bereitstellungsquelle ist für diesen Auftrag nicht verfügbar"
 
 #, fuzzy
 msgid "The bearer token expired."
@@ -19977,6 +20405,10 @@ msgstr "wurde abgebrochen"
 #, fuzzy
 msgid "The change failed. See the server log."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy, php-format
+msgid "The checksums of archived generation %1$d of image ID %2$d on %3$s are not recorded: %4$s"
+msgstr "Archivierte Generation %1$d des Images mit der ID %2$d auf %3$s: %4$d Byte gespeichert"
 
 msgid "The client credentials grant (RFC 6749 section 4.4). A client is created on the API tab of an API-only user. Its token acts with that user's roles, limited to the scopes asked for. The token is an ordinary Bearer token: send it as `Authorization: Bearer`."
 msgstr ""
@@ -20337,6 +20769,26 @@ msgstr ""
 msgid "The folder %s cannot be listed."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
+#, fuzzy, php-format
+msgid "The folder %s cannot be read."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, php-format
+msgid "The folder name of the image is too long to keep a second replaced copy beside it, and %s is there. Nothing was moved. Shorten the image path, or set Generations to keep to 0. A shorter path is for new captures only: FOG does not move the existing folder."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s contains %2$s, a kept copy of image %3$s, so this capture would remove that copy. Nothing was moved or deleted. Move the copy out of that folder, or change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s contains the folder of image %2$s, so a capture of %1$s would remove the files of %2$s. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
+#, php-format
+msgid "The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own."
+msgstr ""
+
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
@@ -20566,6 +21018,9 @@ msgstr ""
 msgid "The image does not exist."
 msgstr "Diese Methode ist nicht vorhanden"
 
+msgid "The image file on this node is a symlink, and a symlink is not copied."
+msgstr ""
+
 msgid "The image folder cannot be read on this node."
 msgstr "Das Image-Verzeichnis kann auf diesem Knoten nicht gelesen werden."
 
@@ -20601,11 +21056,27 @@ msgid "The image or the generation changed while the request ran. Nothing was re
 msgstr "Das Image oder die Generation wurde während der Anfrage geändert. Es wurde nichts wiederhergestellt."
 
 #, php-format
+msgid "The image path \"%s\" names no folder, so it is the whole image store. A capture or a delete of this image would remove the files of every image. Use a folder name."
+msgstr ""
+
+#, php-format
+msgid "The image path %1$s contains %2$s, the folder of image %3$s. A capture or a delete of this image would remove the files of that one. Use another path."
+msgstr ""
+
+#, php-format
+msgid "The image path %1$s is inside %2$s, the folder of image %3$s. A capture or a delete of that image would remove the files of this one. Use a path outside that folder."
+msgstr ""
+
+#, php-format
 msgid "The image path %s has a . or .. folder. Use a path without them."
 msgstr ""
 
 #, fuzzy, php-format
 msgid "The image path %s has a control character."
+msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, fuzzy, php-format
+msgid "The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
 
 msgid "The image path .chunks is reserved for the chunk index"
@@ -20699,6 +21170,9 @@ msgstr ""
 msgid "The imported root CA has been removed."
 msgstr ""
 
+msgid "The imported users are in no site. You cannot see them until an administrator puts them in a site that you are in."
+msgstr ""
+
 #, fuzzy
 msgid "The installed file does not match the main server's SHA-256"
 msgstr "Diese Methode ist nicht vorhanden"
@@ -20763,6 +21237,10 @@ msgid "The landing is not stuck any more. Nothing changed."
 msgstr ""
 
 msgid "The language FOG is shown to you in, on every sign-in. This changes only what you see."
+msgstr ""
+
+#, php-format
+msgid "The last folder name of the image path %1$s is too long. Use %2$d bytes or fewer, so FOG can give a name to the replaced copies of the image."
 msgstr ""
 
 msgid "The leaf followed by the agent CA, PEM."
@@ -20894,6 +21372,9 @@ msgstr "Private Schlüssel nicht lesbar"
 msgid "The manifest names a path that is not safe"
 msgstr "Diese Methode ist nicht vorhanden"
 
+msgid "The manifest names no file of this image, only files of other images or of kept copies inside its folder"
+msgstr ""
+
 #, fuzzy
 msgid "The manifest path is not a safe CDN path"
 msgstr "Diese Methode ist nicht vorhanden"
@@ -20969,6 +21450,13 @@ msgstr "Dieser Host ist bereits vorhanden."
 #, fuzzy
 msgid "The most scopes are already defined."
 msgstr "Dieser Host ist bereits vorhanden."
+
+#, fuzzy
+msgid "The multicast sender is unavailable"
+msgstr "Aktualisierung der Speichergruppe fehlgeschlagen"
+
+msgid "The multicast session started before this computer joined it. The disk is not changed. Start a new deploy for this computer."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The name %s is already in row #%d of the file."
@@ -21064,6 +21552,9 @@ msgstr ""
 
 #, php-format
 msgid "The networks of registration profile %s decide where this entry shows."
+msgstr ""
+
+msgid "The new groups are in no site. You cannot see them until an administrator puts them in a site that you are in."
 msgstr ""
 
 #, fuzzy
@@ -21301,9 +21792,16 @@ msgstr ""
 msgid "The path is empty."
 msgstr "der ja leer ist,"
 
+msgid "The path is too long, so its files cannot be queued for deletion. Delete the item without its files, then remove them on the storage node."
+msgstr ""
+
 #, fuzzy
 msgid "The path of a built-in sync item cannot be changed."
 msgstr " | Datei oder Pfad ist nicht erreichbar"
+
+#, php-format
+msgid "The path of image %s changed while its capture waited. This upload is kept in the capture folder, and nothing was moved or deleted. The next try uses the new path."
+msgstr ""
 
 msgid "The path requested is already in use by another image!"
 msgstr ""
@@ -21547,6 +22045,10 @@ msgid "The request is too large"
 msgstr "Task-Typ ist nicht gültig"
 
 #, fuzzy
+msgid "The request names no action."
+msgstr "Task-Typ ist nicht gültig"
+
+#, fuzzy
 msgid "The request was refused"
 msgstr "Keine Datei wurde hochgeladen"
 
@@ -21752,6 +22254,10 @@ msgstr "wurde abgebrochen"
 msgid "The secret was rotated. The old one works for 24 hours."
 msgstr ""
 
+#, fuzzy
+msgid "The selected archive generation is unavailable"
+msgstr "Die archivierte Generation ist nicht mehr vorhanden"
+
 msgid "The selected item will be deleted permanently."
 msgstr "Der ausgewählte Eintrag wird endgültig gelöscht."
 
@@ -21796,6 +22302,14 @@ msgstr ""
 
 #, fuzzy
 msgid "The server could not be deleted."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "The server could not create the task. The reason is in the server log."
+msgstr "Es gibt keine Snapins auf diesem Server."
+
+#, fuzzy
+msgid "The server could not start the archived deployment."
 msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 #, php-format
@@ -21884,6 +22398,13 @@ msgstr ""
 #, fuzzy
 msgid "The site of the same name as on the source"
 msgstr "Es gibt keine Gruppen auf diesem Server."
+
+msgid "The site of the session, null for all sites. Only a host of that site, or of no site, may join. A create may name it; an edit cannot change it. A user who is limited to sites may name one of their own. Without it, a create takes their only site, and is refused (400) when they have several or none. A limited user never makes a session of all sites."
+msgstr ""
+
+#, fuzzy
+msgid "The sites of the hosts could not be read. Try again."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "The size of the partition a capture reads."
 msgstr ""
@@ -22161,6 +22682,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The target must be a host record on this page, or the name of the FOG server. dnsmasq answers an alias only for a name it holds itself."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The target of the symlink %s cannot be read."
+msgstr "Auf das Speicherverzeichnis %s kann nicht zugegriffen werden."
+
 msgid "The task finishes on the client with nobody at the keyboard"
 msgstr ""
 
@@ -22338,6 +22863,10 @@ msgstr ""
 msgid "The version of the stored object: a quoted 32 character hex string made from the stored row, not from the response body. Send it back in `If-Match` on a PUT or a DELETE to change the object only if nobody changed it since, or in `If-None-Match` on a GET to get a 304 when it has not changed."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The waiting copy of generation %1$d of image ID %2$d on %3$s is there again: its history entry is pending again"
+msgstr "Archivierung der Generation %1$d des Images mit der ID %2$d auf %3$s fehlgeschlagen. Der nächste Durchlauf versucht es erneut"
+
 msgid "The web address is the source server's FOG web root. FOG reads the key of its web certificate and shows its pin. You compare that pin with \"TLS pin for remote FOG servers\" on the Certificates page of the source, then confirm it. Only then can you save a token. The storage group must have its master node on this machine."
 msgstr ""
 
@@ -22489,6 +23018,10 @@ msgstr "Es gibt nichts zu replizieren"
 msgid "There you can download utilities such as FOG Prep"
 msgstr "Dort können Sie Tools wie FOG Prep, "
 
+#, fuzzy
+msgid "These belong to this server"
+msgstr "Es gibt keine Gruppen auf diesem Server."
+
 msgid "These binaries are staged on every install, HTTPS included. An HTTPS web interface has no bearing on netboot, which has its own protocol setting. HTTPS netboot only needs a rebuilt iPXE when the certificate comes from a private CA -- a publicly-issued one on an FQDN needs no rebuild and keeps the signed shim."
 msgstr ""
 
@@ -22614,6 +23147,10 @@ msgid "This database ran schema steps this version does not know: %s. Update FOG
 msgstr ""
 
 msgid "This deletes the power management schedules held by the hosts that are in this group right now. It does NOT touch this group's grants, and it also removes schedules those hosts were given individually."
+msgstr ""
+
+#, php-format
+msgid "This deploy skips the firmware updates: %s"
 msgstr ""
 
 msgid "This directory does not advertise support for nested group chaining, so the chain strategy would match nothing. Use the expand strategy instead."
@@ -23140,6 +23677,10 @@ msgstr ""
 msgid "This section allows you to update"
 msgstr "In diesem Abschnitt können Sie den Linux-Kernel"
 
+#, fuzzy
+msgid "This server"
+msgstr "IP(s) dieses Servers"
+
 msgid "This server becomes the platform owner, so Microsoft's published CA certificates are enrolled alongside FOG's own. That is not optional: Microsoft signs the shim in FOG's own Secure Boot PXE chain, so a database without it would stop this server from booting the very clients it enrolled, as well as breaking Windows."
 msgstr ""
 
@@ -23618,6 +24159,14 @@ msgid "UTC, with a Z."
 msgstr ""
 
 #, fuzzy
+msgid "Unable to cancel task"
+msgstr "Fehler beim Aktualisieren des Tasks"
+
+#, fuzzy
+msgid "Unable to confirm export ownership."
+msgstr "Verbindung nicht möglich"
+
+#, fuzzy
 msgid "Unable to connect to SSH"
 msgstr "Verbindung nicht möglich"
 
@@ -23636,6 +24185,10 @@ msgstr "Verbindung nicht möglich"
 #, fuzzy
 msgid "Unable to create association"
 msgstr "Fehler beim Erstellen der Sitzung"
+
+#, fuzzy
+msgid "Unable to delete an older kept copy of the image"
+msgstr "Die Generationen dieses Images konnten nicht geladen werden."
 
 #, fuzzy
 msgid "Unable to determine the suspected true host"
@@ -23834,6 +24387,9 @@ msgstr "Nicht verfügbar"
 #, fuzzy
 msgid "Unavailable types"
 msgstr "Nicht verfügbar"
+
+msgid "Unavailable: multicast needs a capture manifest"
+msgstr ""
 
 msgid "Uncategorized"
 msgstr ""
@@ -24194,6 +24750,10 @@ msgstr "Erweiterte Anmeldung erforderlich"
 #, php-format
 msgid "Updated %1$d field(s) on %2$d host(s)."
 msgstr ""
+
+#, fuzzy
+msgid "Updating firmware"
+msgstr "Primäre Gruppe aktualisieren"
 
 msgid "Updating firmware first needs an instant task"
 msgstr ""
@@ -24693,11 +25253,26 @@ msgstr "Standortverwaltung"
 msgid "WOL Broadcasts"
 msgstr "WOLBroadcasts"
 
+msgid "Wait for the firmware update window"
+msgstr ""
+
 #, fuzzy
 msgid "Wait time has changed to"
 msgstr "Wartezeit wurde geändert auf"
 
 msgid "Waiting"
+msgstr ""
+
+#, php-format
+msgid "Waiting copy kept, its history entry is marked broken: %s"
+msgstr ""
+
+#, php-format
+msgid "Waiting copy of another node left alone, its time is not that of its history entry: %s"
+msgstr ""
+
+#, php-format
+msgid "Waiting copy of node ID %1$d is in this archive folder, node ID %2$d takes it: %3$s"
 msgstr ""
 
 msgid "Waiting for WIM image verification"
@@ -25216,6 +25791,9 @@ msgstr "Keine Verbindung zur Datenbank"
 msgid "You cannot queue a file delete for a type of object you cannot delete."
 msgstr ""
 
+msgid "You cannot reserve an address for this MAC."
+msgstr ""
+
 msgid "You cannot rotate or enable a client that holds more than you do."
 msgstr ""
 
@@ -25463,6 +26041,9 @@ msgstr ""
 msgid "Your FOG database schema is not up to date, either because you have updated or because this is a new FOG installation. If this is an upgrade, a database backup is stored on your FOG server, by default under %s. If anything goes wrong, this backup lets you return to the previous install."
 msgstr ""
 
+msgid "Your account has no site, so it cannot make a multicast session."
+msgstr ""
+
 #, php-format
 msgid "Your database connection appears to be invalid. FOG is unable to communicate with the database. Please check your credentials in %s. Also confirm that the database service is running and that its filesystem has enough free space."
 msgstr ""
@@ -25478,6 +26059,10 @@ msgstr ""
 
 msgid "Your session has ended. Sign in again."
 msgstr "Ihre Sitzung ist beendet. Melden Sie sich erneut an."
+
+#, fuzzy
+msgid "Your sites could not be read. Try again."
+msgstr "Temporäre Datei konnte nicht gelesen werden."
 
 msgid "Your stored preferences"
 msgstr ""
@@ -25668,10 +26253,6 @@ msgstr "Es gibt"
 msgid "cannot read %s"
 msgstr "Route kann nicht nochmal neu definiert werden"
 
-#, fuzzy
-msgid "capture manifest"
-msgstr "Export vollständig"
-
 msgid "captured before FOG tracked this, or by a FOS build whose partition dump predates the sector-size field. It will be set the next time this image is captured."
 msgstr ""
 
@@ -25705,6 +26286,10 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 #, fuzzy
 msgid "could not be killed"
 msgstr "Temporäre Datei konnte nicht gelesen werden."
+
+#, fuzzy
+msgid "could not be started; canceling task"
+msgstr "wurde abgebrochen"
 
 #, fuzzy
 msgid "curl_init failed"
@@ -25815,10 +26400,6 @@ msgstr "fehlgeschlagen"
 
 #, fuzzy, php-format
 msgid "failed to execute, %s"
-msgstr "Löschen der Imagedateien fehlgeschlagen"
-
-#, fuzzy
-msgid "failed to execute, image file"
 msgstr "Löschen der Imagedateien fehlgeschlagen"
 
 msgid "failed to execute, port must be even and numeric"
@@ -26021,6 +26602,10 @@ msgstr "Image"
 msgid "image %1$s (ID %2$d) on node %3$s"
 msgstr "Dieser Host ist bereits vorhanden."
 
+#, php-format
+msgid "image %1$s: the path %2$s is missing, and the max wait of the session is over"
+msgstr ""
+
 msgid "image file found, file"
 msgstr ""
 
@@ -26125,6 +26710,9 @@ msgstr "ist offen"
 #, fuzzy
 msgid "is there one enabled"
 msgstr "gibt es eine aktivierte"
+
+msgid "it is not known which files the storage account can read on this node"
+msgstr ""
 
 msgid "item"
 msgstr ""
@@ -26239,6 +26827,10 @@ msgstr ""
 msgid "must be off or required"
 msgstr "Ein Name ist erforderlich!"
 
+#, fuzzy
+msgid "must be off, before or after"
+msgstr "Ein Name ist erforderlich!"
+
 msgid "must be off, pinned or latest"
 msgstr ""
 
@@ -26268,10 +26860,6 @@ msgstr ""
 msgid "never reported"
 msgstr "Inventar"
 
-#, fuzzy
-msgid "no capture manifest"
-msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
-
 msgid "no enabled master node answered the probe"
 msgstr ""
 
@@ -26292,6 +26880,10 @@ msgstr ""
 msgid "no reason was reported"
 msgstr ""
 
+#, fuzzy
+msgid "no recorded manifest"
+msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
+
 msgid "no response from server"
 msgstr ""
 
@@ -26308,10 +26900,6 @@ msgstr "Knoten enthalten dieses Image"
 
 msgid "not built yet"
 msgstr ""
-
-#, fuzzy
-msgid "not found on this node"
-msgstr "auf diesem Knoten nicht gefunden"
 
 #, fuzzy
 msgid "not in the certificate"
@@ -26445,6 +27033,10 @@ msgid "recorded before or near the time this server moved to UTC; it can be in %
 msgstr ""
 
 #, fuzzy
+msgid "recorded manifest"
+msgstr "Export vollständig"
+
+#, fuzzy
 msgid "regMenu must be a whole number."
 msgstr "Neuer Schlüsselname muss eine Zeichenfolge sein."
 
@@ -26521,6 +27113,10 @@ msgstr ""
 #, fuzzy
 msgid "settings"
 msgstr "Einstellungen"
+
+#, fuzzy
+msgid "settings not recorded"
+msgstr "wurde abgebrochen"
 
 msgid "shares is null unless you own the filter: being shared WITH one does not entitle you to see who else it went to. A filter that does not exist and one belonging to somebody else both answer 404, deliberately, so an id cannot be used to probe for other people's filters."
 msgstr ""
@@ -26681,6 +27277,9 @@ msgid "this %s"
 msgstr "%s ist erforderlich"
 
 msgid "this account has no role, so it has no access to any management page. Ask an administrator to assign it a role."
+msgstr ""
+
+msgid "this computer did not start them before it joined the session. Its FOS version is too old for this, or its firmware check-in failed"
 msgstr ""
 
 msgid "this filesystem does not carry extended attributes"
@@ -27471,6 +28070,9 @@ msgstr[1] "{count} Probleme"
 #~ msgid "Host Update Site Fail"
 #~ msgstr "Host-Update fehlgeschlagen"
 
+#~ msgid "Host unicast only. Select an archived generation of the assigned image. Omit for Current."
+#~ msgstr "Nur für Unicast-Aufträge an einzelne Hosts. Wählen Sie eine archivierte Generation des zugewiesenen Images. Leer lassen, um die aktuelle Generation zu verwenden."
+
 #, fuzzy
 #~ msgid "Hostext Create Fail"
 #~ msgstr "Host erstellen fehlgeschlagen"
@@ -27693,6 +28295,9 @@ msgstr[1] "{count} Probleme"
 
 #~ msgid "No Host found for MAC Address"
 #~ msgstr "Kein Host mit dieser MAC-Adresse gefunden"
+
+#~ msgid "No data returned"
+#~ msgstr "Keine Daten zurückgegeben"
 
 #, fuzzy
 #~ msgid "No directory group feeds this user group."
@@ -28011,16 +28616,8 @@ msgstr[1] "{count} Probleme"
 #~ msgstr "Keine FOGPage-Klasse für diesen Knoten gefunden"
 
 #, fuzzy
-#~ msgid "The permissions of the role could not be read."
-#~ msgstr "Temporäre Datei konnte nicht gelesen werden."
-
-#, fuzzy
 #~ msgid "The request is dismissed."
 #~ msgstr "Task-Typ ist nicht gültig"
-
-#, fuzzy
-#~ msgid "The script could not be written to a temporary file on this server."
-#~ msgstr "Es gibt keine Snapins auf diesem Server."
 
 #~ msgid "The storage groups associated storage node is not valid"
 #~ msgstr "Der einer/mehrere Speichergruppen zugeordnete Speicherknoten ist ungültig"
@@ -28038,10 +28635,6 @@ msgstr[1] "{count} Probleme"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Mit diesem Host sind keine Snapins verknüpft"
-
-#, fuzzy
-#~ msgid "This FOG server"
-#~ msgstr "IP(s) dieses Servers"
 
 #, fuzzy
 #~ msgid "This host"
@@ -28236,6 +28829,10 @@ msgstr[1] "{count} Probleme"
 #~ msgstr "entweder weil Sie aktualisiert haben"
 
 #, fuzzy
+#~ msgid "failed to execute, image file"
+#~ msgstr "Löschen der Imagedateien fehlgeschlagen"
+
+#, fuzzy
 #~ msgid "has been successfully destroyed"
 #~ msgstr "wurde erfolgreich zerstört"
 
@@ -28301,6 +28898,10 @@ msgstr[1] "{count} Probleme"
 
 #, fuzzy
 #~ msgid "not found on disk"
+#~ msgstr "auf diesem Knoten nicht gefunden"
+
+#, fuzzy
+#~ msgid "not found on this node"
 #~ msgstr "auf diesem Knoten nicht gefunden"
 
 #, fuzzy

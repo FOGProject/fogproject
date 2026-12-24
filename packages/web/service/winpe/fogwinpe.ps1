@@ -22,7 +22,8 @@
 # report token, and the read token or the upload token), then the
 # service/Pre_Stage1.php check-in. A deploy reads image.json and image.wim
 # from the node over HTTPS, checks every hash, partitions with diskpart,
-# applies with dism and writes boot files with bcdboot. A capture checks
+# applies with dism and writes boot files with bcdboot. A deploy with
+# diskselect= asks for the target disk at the computer (#3575). A capture checks
 # for BitLocker and hibernation, captures the Windows volume with dism and
 # uploads image.wim and image.json. Then the Post_Stage3.php (deploy) or
 # Post_Stage2.php (capture) checkout, and a reboot or a shutdown.
@@ -353,10 +354,22 @@ function Test-FogRemovableDisk {
 
 <#
 .SYNOPSIS
+The disks a task may use, by Number: with a size, not read-only, not the
+WinPE boot disk. Wrap the call in @(): one disk or none is not an array.
+#>
+function Get-FogDiskPool {
+    param([object[]]$Disks)
+    return @($Disks | Where-Object {
+            $null -ne $_ -and [long]$_.Size -gt 0 -and -not $_.IsReadOnly -and -not $_.IsBoot
+        } | Sort-Object { [int]$_.Number })
+}
+
+<#
+.SYNOPSIS
 The disk a deploy writes, or why there is none (FOS getHardDisk(), mapped
 to Get-Disk). Returns @{ Disk; Error }.
 .DESCRIPTION
-The pool: disks with a size, not read-only, not the WinPE boot disk.
+The pool: Get-FogDiskPool.
 Host Primary Disk (fdrive) names a serial or a WWN, matched against
 SerialNumber and UniqueId; a Linux device path cannot be mapped to a
 Windows disk, so it stops, as does a spec that matches no disk or more
@@ -366,9 +379,7 @@ first removable disk only when there is no internal one (FOS parity, #778).
 function Select-FogDisk {
     param([object[]]$Disks, [string]$Fdrive)
     $none = @{ Disk = $null; Error = '' }
-    $pool = @($Disks | Where-Object {
-            $null -ne $_ -and [long]$_.Size -gt 0 -and -not $_.IsReadOnly -and -not $_.IsBoot
-        } | Sort-Object { [int]$_.Number })
+    $pool = @(Get-FogDiskPool $Disks)
     $spec = ([string]$Fdrive).Trim()
     if ('' -ne $spec) {
         if ($spec -match '(^|,)\s*/dev/') {
@@ -422,6 +433,95 @@ function Test-FogSameDisk {
         }
     }
     return $true
+}
+
+<#
+.SYNOPSIS
+Whether a deploy asks for the target disk at the computer (#3575). Mode is
+hostinfo.php's diskselect: 1 always asks; multi asks only with no Host
+Primary Disk and two or more disks. Any other value never asks.
+#>
+function Test-FogAskDisk {
+    param([string]$Mode, [object[]]$Pool, [string]$Fdrive)
+    if ($Mode -ceq '1') {
+        return $true
+    }
+    return $Mode -ceq 'multi' -and '' -eq $Fdrive.Trim() -and @($Pool).Count -ge 2
+}
+
+<#
+.SYNOPSIS
+Asks which disk of the pool a deploy writes, with the rules of FOS
+selectTargetDisk(). Returns @{ Disk; Error }.
+.DESCRIPTION
+Pool comes from Get-FogDiskPool. Read is a script block that takes a prompt
+and returns one line, or $null on a timeout; it throws when there is no
+console. The menu numbers run from 1 and are not Windows disk numbers. Every
+way out but a valid choice gives an Error, because nobody confirmed the
+erase.
+#>
+function Select-FogDiskByMenu {
+    param([object[]]$Pool, [scriptblock]$Read, [string]$ImageName)
+    $menu = @($Pool | Where-Object { $null -ne $_ -and -not (Test-FogRemovableDisk $_) }) +
+        @($Pool | Where-Object { Test-FogRemovableDisk $_ })
+    if ($menu.Count -lt 1) {
+        return Select-FogDisk @() ''
+    }
+    # The WinPE console font may have no other characters. -creplace: without
+    # case, the range also covers characters such as the Kelvin sign.
+    $printable = { param([string]$text) $text.Trim() -creplace '[^ -~]', '?' }
+    Write-Host "Choose the disk for image $(& $printable $ImageName):"
+    for ($i = 0; $i -lt $menu.Count; $i++) {
+        $d = $menu[$i]
+        $size = ([double]$d.Size / $script:GiB).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture)
+        $serial = & $printable $d.SerialNumber
+        if ('' -eq $serial) { $serial = & $printable $d.UniqueId }
+        if ('' -eq $serial) { $serial = '-' }
+        $label = ([string]$d.BusType).Trim().ToUpperInvariant()
+        if ('USB' -eq $label) {
+            $label = 'External USB'
+        } elseif (Test-FogRemovableDisk $d) {
+            $label = 'Removable'
+        } elseif ('' -eq $label) {
+            $label = '-'
+        }
+        Write-Host "  $($i + 1)) Disk $($d.Number)  $size GiB  $(& $printable $d.FriendlyName)  S/N $serial  [$label]"
+    }
+    Write-Host 'WARNING: Everything on the selected disk will be erased.'
+    $noInput = @{ Disk = $null; Error = 'The target disk menu has no keyboard input. No disk was changed.' }
+    for ($try = 1; ; $try++) {
+        try {
+            $line = & $Read 'Type the number of the disk, or c to cancel (5 minute timeout): '
+        } catch {
+            return $noInput
+        }
+        if ($null -eq $line) {
+            return @{ Disk = $null; Error = 'No target disk was selected in 5 minutes. No disk was changed.' }
+        }
+        $answer = ([string]$line).Trim()
+        if ('c' -eq $answer) {
+            return @{ Disk = $null; Error = 'The target disk selection was canceled. No disk was changed.' }
+        }
+        if ($answer -match '\A[1-9][0-9]{0,2}\z' -and [int]$answer -le $menu.Count) {
+            break
+        }
+        if ($try -ge 3) {
+            return @{ Disk = $null; Error = 'Three wrong answers at the target disk menu. No disk was changed.' }
+        }
+        Write-Host "Invalid selection: '$answer'"
+    }
+    $disk = $menu[[int]$answer - 1]
+    if (Test-FogRemovableDisk $disk) {
+        try {
+            $line = & $Read 'This is an external/removable disk. Type yes to deploy to it: '
+        } catch {
+            return $noInput
+        }
+        if (([string]$line).Trim() -cne 'yes') {
+            return @{ Disk = $null; Error = 'The deploy to the external disk was not confirmed. No disk was changed.' }
+        }
+    }
+    return @{ Disk = $disk; Error = '' }
 }
 
 <#
@@ -1210,8 +1310,9 @@ function Stop-FogTask {
         exit 1
     }
     Write-Host 'The task failed. A command prompt is open; X:\fogwinpe.log has the full log.'
-    Write-Host 'Close it to restart the machine.'
-    Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
+    Write-Host 'Type exit to restart the machine.'
+    # Same window: a new one opens on top of the reason above.
+    Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait -NoNewWindow
     exit 1
 }
 
@@ -1356,8 +1457,8 @@ function Wait-FogDebug {
     if ('yes' -eq [string]$script:FogInfo['isdebug']) {
         Write-Host ''
         Write-Host 'Debug task: a command prompt is open before the first disk write.'
-        Write-Host 'Close it to continue the task.'
-        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
+        Write-Host 'Type exit to continue the task. Do not close the window: that ends the script.'
+        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait -NoNewWindow
     }
 }
 
@@ -1600,6 +1701,60 @@ function Get-FogManifestFiles {
 
 # ----------------------------------------------------------------- deploy
 
+<#
+.SYNOPSIS
+Writes a prompt and reads one line from the keyboard, or $null after
+Seconds. Throws when there is no console.
+#>
+function Read-FogLine {
+    param([string]$Prompt, [int]$Seconds)
+    Write-Host $Prompt -NoNewline
+    # An earlier key press must not answer this prompt.
+    while ([Console]::KeyAvailable) {
+        [void][Console]::ReadKey($true)
+    }
+    $line = ''
+    # A Stopwatch, not the clock: WinPE can set the clock at any time.
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt $Seconds) {
+        if (-not [Console]::KeyAvailable) {
+            Start-Sleep -Milliseconds 50
+            continue
+        }
+        $key = [Console]::ReadKey($true)
+        if ([ConsoleKey]::Enter -eq $key.Key) {
+            Write-Host ''
+            return $line
+        }
+        if ([ConsoleKey]::Backspace -eq $key.Key) {
+            if ($line.Length -gt 0) {
+                $line = $line.Substring(0, $line.Length - 1)
+                Write-Host "`b `b" -NoNewline
+            }
+        } elseif (-not [char]::IsControl($key.KeyChar)) {
+            $line += $key.KeyChar
+            Write-Host $key.KeyChar -NoNewline
+        }
+    }
+    Write-Host ''
+    return $null
+}
+
+<#
+.SYNOPSIS
+The disk this deploy writes: the person at the computer chooses it when the
+task asks for that, else Select-FogDisk does. Returns @{ Disk; Error }.
+#>
+function Get-FogDeployDisk {
+    $disks = @(Get-Disk)
+    $pool = @(Get-FogDiskPool $disks)
+    $fdrive = [string]$script:FogInfo['fdrive']
+    if (Test-FogAskDisk ([string]$script:FogInfo['diskselect']) $pool $fdrive) {
+        return Select-FogDiskByMenu $pool { param([string]$prompt) Read-FogLine $prompt 300 } ([string]$script:FogInfo['imagename'])
+    }
+    return Select-FogDisk $disks $fdrive
+}
+
 function Invoke-FogDeploy {
     $files = Get-FogManifestFiles
     Save-FogContentFile 'image.json' $files['image.json'] 'X:\fog-image.json'
@@ -1609,7 +1764,7 @@ function Invoke-FogDeploy {
         Stop-FogTask 'image.json and the manifest disagree on the size of image.wim; the disk was not changed.'
     }
     $firmware = Get-FogFirmware
-    $pick = Select-FogDisk @(Get-Disk) ([string]$script:FogInfo['fdrive'])
+    $pick = Get-FogDeployDisk
     if ('' -ne $pick.Error) { Stop-FogTask $pick.Error }
     $disk = $pick.Disk
     Write-FogLog "Target: disk $($disk.Number) $($disk.FriendlyName), $($disk.Size) bytes, $($disk.BusType), $firmware"

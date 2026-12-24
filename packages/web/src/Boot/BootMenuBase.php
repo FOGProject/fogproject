@@ -71,7 +71,8 @@ abstract class BootMenuBase extends FOGBase
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
-        'diskselect', 'fwfirst', 'captureautorepair', 'wimcompress',
+        'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
+        'cleanbootentries',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1169,6 +1170,27 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * The kernel argument that tells FOS to remove dead UEFI boot entries
+     * after a deploy (#3567).
+     *
+     * Off sends nothing, so the line of an image without the option does not
+     * change. FOS never deploys a WIM image, so its stored value is ignored.
+     * The caller makes sure that the task is a deploy.
+     *
+     * @param Image $Image the image
+     *
+     * @return array one element for flattenKernelArgs()
+     */
+    protected static function cleanBootEntriesArg($Image): array
+    {
+        return [
+            'value' => 'cleanbootentries=1',
+            'active' => 1 === (int)$Image->get('cleanBootEntries')
+                && ImagingEngine::WIM !== $Image->get('engine'),
+        ];
+    }
+
+    /**
      * Compute the task variables of a tasked host's kernel line.
      *
      * getTasking() chooses the storage node and group, runs the hooks and
@@ -1561,15 +1583,18 @@ abstract class BootMenuBase extends FOGBase
                 'value' => 'bitlockerbypass=1',
                 'active' => $Task->get('bypassbitlocker') > 0
             ],
-            // #2419: FOS shows a target-disk menu on a Deploy that sets this.
-            // Mode 2, the boot-menu Deploy Image (#2640), sends multi: FOS
-            // asks only when several disks qualify. An older FOS ignores it.
+            // #2419: FOS or the WinPE script (#3575) shows a target-disk menu
+            // on a Deploy that sets this. Mode 2, the boot-menu Deploy Image
+            // (#2640), sends multi: it asks only when several disks qualify.
+            // An older FOS ignores it.
             [
                 'value' => 'diskselect='
                     . (2 === (int)$Task->get('diskselect') ? 'multi' : '1'),
                 'active' => $TaskType->isDeploy()
                     && $Task->get('diskselect') > 0,
             ],
+            // isDeploy() first: a task that is not imaging can have no image.
+            $TaskType->isDeploy() ? self::cleanBootEntriesArg($Image) : '',
             // #2457, phase 4: FOS installs the approved firmware updates
             // before it deploys. A Firmware Update task never carries it. A
             // multicast host does it before it joins its session (#3147), and
@@ -1578,6 +1603,12 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'fwfirst=' . ($TaskType->isMulticast() ? 'mc' : '1'),
                 'active' => FirmwareApproval::isFirmwareFirst($Task),
+            ],
+            // #3147: this Firmware Update follows a deploy, so FOS does not
+            // wait 300 s for a key at its end.
+            [
+                'value' => 'fwafter=1',
+                'active' => FirmwareApproval::isAfterDeploy($Task),
             ],
             // ADR 0023 (fos): FOS reads service/hostinfo.php for the
             // task settings only when it sees this argument. The hostless

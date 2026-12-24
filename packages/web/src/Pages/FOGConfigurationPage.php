@@ -2516,6 +2516,7 @@ class FOGConfigurationPage extends FOGPage
         $checkbox = [
             'FOG_REGISTRATION_ENABLED' => true,
             'FOG_REGISTRATION_SB_SETUP' => true,
+            'FOG_REGISTRATION_SB_CONFIRM_REBOOT' => true,
             'FOG_PXE_MENU_HIDDEN' => true,
             'FOG_QUICKREG_AUTOPOP' => true,
             'FOG_CLIENT_AUTOUPDATE' => true,
@@ -4260,18 +4261,22 @@ class FOGConfigurationPage extends FOGPage
         echo $this->_renderSettings();
         echo '</div>';
         echo '<div class="card-footer">';
-        if (self::mayPost('about', 'cacheFlushPost')) {
-            echo '<button type="button" id="settings-cache-flush" '
-                . 'class="btn btn-warning">'
-                . _('Flush Settings Cache')
-                . '</button> ';
-        }
+        // The primary is emitted first, so it lands rightmost. The wrapper
+        // contains the floats, so the cache numbers start below them.
+        echo '<div class="clearfix">';
         if (self::mayPost('about', 'cacheRefreshPost')) {
             echo '<button type="button" id="settings-cache-refresh" '
-                . 'class="btn btn-primary">'
+                . 'class="btn btn-primary float-end">'
                 . _('Refresh Settings Cache')
                 . '</button>';
         }
+        if (self::mayPost('about', 'cacheFlushPost')) {
+            echo '<button type="button" id="settings-cache-flush" '
+                . 'class="btn btn-warning float-end">'
+                . _('Flush Settings Cache')
+                . '</button>';
+        }
+        echo '</div>';
         // Read-only cache snapshot for this request. On the web tier static
         // state is reset per request, so these counts reflect the work done to
         // render this page (boot, auth, routing, plugins); reload to re-sample.

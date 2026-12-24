@@ -1616,6 +1616,12 @@ class FOGBase
      */
     public static $requestMacs = [];
     /**
+     * Every address the request posted, before any filter (#3599).
+     *
+     * @var array
+     */
+    public static $postedMacs = [];
+    /**
      * The address the request came from, as FOGBase reads it from
      * REMOTE_ADDR. A scenario sets it; unset, it is null, like a CLI run.
      *

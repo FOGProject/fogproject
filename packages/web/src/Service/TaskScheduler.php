@@ -25,6 +25,7 @@ use FOG\Items\Task;
 use FOG\Managers\GroupPowerManagementManager;
 use FOG\Managers\TaskManager;
 use FOG\Router\Route;
+use FOG\Util\FirmwareAfterDeploy;
 
 /**
  * Handles scheduled tasks and performs other "ondemand" related tasks.
@@ -453,6 +454,10 @@ class TaskScheduler extends FOGService
                             $Item->get('name')
                         )
                     );
+                    // FOS does not wait for a key after this one (#3147).
+                    if (FirmwareAfterDeploy::madeSchedule($Task)) {
+                        FirmwareAfterDeploy::mark((int)$Item->get('id'));
+                    }
                     // An automatic split is never silent (#2466).
                     $slowCount = Group::speedSplitCounts($made)['slow'];
                     if ($slowCount > 0) {

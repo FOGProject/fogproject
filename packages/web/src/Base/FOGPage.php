@@ -33,6 +33,7 @@ use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Pages\ImageManagement;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
@@ -2057,6 +2058,12 @@ abstract class FOGPage extends FOGBase
             unset($menu['unassigned']);
         }
 
+        // Multicast Image goes for a user whom Tasks > Active Multicast Tasks
+        // serves in full; its old URL sends them there.
+        if ('image' === $node && ImageManagement::tasksTabReplacesPage()) {
+            unset($menu['multicast']);
+        }
+
         $menu = self::pruneEmptyMenuSections($menu);
 
         // A lone "List All X" is not a sub-menu. It expands the parent to
@@ -2908,15 +2915,17 @@ abstract class FOGPage extends FOGBase
                 BootPin::humanMinutes($max)
             )
         ];
+        // "Expires at" replaces the number and the unit.
+        $lifetime = self::fieldWhen([], [], [$prefix . '-expires-at' => '']);
         return '<div id="' . $prefix . '-request"' . self::dataAttributes($data) . '>'
             . '<label for="' . $prefix . '-amount">'
             . _('Lifetime')
             . '</label>'
             . '<div class="input-group">'
             . '<input type="number" class="form-control" id="'
-            . $prefix . '-amount" min="0" step="any"/>'
+            . $prefix . '-amount" min="0" step="any"' . $lifetime . '/>'
             . '<select class="form-select" id="' . $prefix . '-unit" '
-            . 'aria-label="' . \Initiator::e(_('Unit')) . '">'
+            . 'aria-label="' . \Initiator::e(_('Unit')) . '"' . $lifetime . '>'
             . $options
             . '</select>'
             . '</div>'
@@ -3015,8 +3024,9 @@ abstract class FOGPage extends FOGBase
                     // half of the toolbar -- Queue Task, Add to group, Add
                     // all bring something new into existence. Two floated
                     // buttons stack in emission order, so emitting it after
-                    // Delete puts it to Delete's right; ms-2 is the gap the
-                    // btn-group gives its own children for free.
+                    // Delete puts it to Delete's right. No margin class: the
+                    // stylesheet joins the run ("Joined button rows" in
+                    // fog-default-ui.scss).
                     if (method_exists($this, 'massEditActions')
                         && $may('massedit')
                     ) {
@@ -3035,7 +3045,7 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= self::makeButton(
                             'confirmExportOrigin',
                             _('These belong to this server'),
-                            'btn btn-secondary float-start ms-2',
+                            'btn btn-secondary float-start',
                             'disabled'
                         );
                     }
@@ -3614,6 +3624,13 @@ abstract class FOGPage extends FOGBase
         $ADOU = trim($ADOU);
         $ADOU = str_replace(';', '', $ADOU);
         $optFound = $ADOU;
+        // The domain fields show only while joining is on. They still post,
+        // and nothing requires them: a plugin or a later edit can supply a
+        // value, and a stored row may join with one of them empty. Group mode
+        // has a tri-state select instead of the checkbox, so it has no rule.
+        $adWhen = $groupShared
+            ? ''
+            : self::fieldWhen(['adEnabled' => 'checked']);
         if (count($OUs ?: []) > 1) {
             $listed = array_map(
                 static function ($OU) {
@@ -3624,6 +3641,7 @@ abstract class FOGPage extends FOGBase
             ob_start();
             echo '<select class="form-control" id="adOU" name="ou"'
                 . $declare('ADOU')
+                . $adWhen
                 . '>';
             echo '<option value="">- '
                 . _('Please select an option')
@@ -3669,7 +3687,7 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $declare('ADOU')
+                $declare('ADOU') . $adWhen
             );
         }
 
@@ -3728,7 +3746,7 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $declare('ADDomain')
+                $declare('ADDomain') . $adWhen
             ),
             self::makeLabel(
                 $labelClass,
@@ -3753,7 +3771,7 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $declare('ADUser')
+                $declare('ADUser') . $adWhen
             ),
             self::makeLabel(
                 $labelClass,
@@ -3771,7 +3789,7 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $declare()
+                $declare() . $adWhen
             )
             . '</div>'
         ];
@@ -7254,13 +7272,13 @@ abstract class FOGPage extends FOGBase
                                 Snapin::parseRerunLimit($rowVals[$lc])
                             );
                         } elseif ($Item instanceof Image
-                            && in_array($field, ['engine', 'wimCompress'], true)
+                            && in_array($field, ['engine', 'wimCompress', 'cleanBootEntries'], true)
                             && '' === trim((string)$rowVals[$lc])
                         ) {
                             // A file from before the column, or a blank
                             // cell: the image keeps the default (partclone,
-                            // max). Setting '' would fail the row in
-                            // Image::save().
+                            // max, 0). Setting '' would fail the row in
+                            // Image::save(), or in the database.
                             continue;
                         } else {
                             $Item->set($field, $rowVals[$lc]);

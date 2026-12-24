@@ -199,9 +199,14 @@ trait FOGPageRender
      *     self::fieldWhen(['engine' => ['wim']])
      *
      * Each key is the id of a controller, each value the list of the values
-     * that match. All the keys must match. A checkbox is 'checked' or
-     * 'unchecked'. A controller that is not a form control states its value
-     * in data-value.
+     * that match, ['not' => values] or ['min' => number]. All the keys must
+     * match. A list of such rule sets means that any one may match. A
+     * checkbox is 'checked' or 'unchecked'. A controller that is not a form
+     * control states its value in data-value.
+     *
+     * While $enableWhen does not hold, the field is disabled and does not
+     * post. On an element that is not a form control, a show rule toggles
+     * that element and an enable rule disables the controls inside it.
      *
      * The browser rule is a convenience: a direct POST and the API skip it.
      * The model enforces its own with $databaseFieldsRequiredWhen.
@@ -212,19 +217,44 @@ trait FOGPageRender
      * @param array $showWhen    controller id => values that show the field;
      *                           [] always shows it
      * @param array $requireWhen controller id => values that require it
+     * @param array $enableWhen  controller id => values that enable it
      *
      * @return string
      */
-    public static function fieldWhen(array $showWhen, array $requireWhen = [])
-    {
+    public static function fieldWhen(
+        array $showWhen,
+        array $requireWhen = [],
+        array $enableWhen = []
+    ) {
+        $text = static function ($values) {
+            return array_map('strval', array_values((array)$values));
+        };
+        $ruleSet = static function (array $set) use ($text) {
+            foreach ($set as $controller => $values) {
+                if (is_array($values) && isset($values['not'])) {
+                    $set[$controller] = ['not' => $text($values['not'])];
+                } elseif (is_array($values) && isset($values['min'])) {
+                    $set[$controller] = ['min' => $values['min']];
+                } else {
+                    $set[$controller] = $text($values);
+                }
+            }
+            return $set;
+        };
         $extra = '';
-        foreach (['show' => $showWhen, 'require' => $requireWhen] as $kind => $rules) {
+        $kinds = [
+            'show' => $showWhen,
+            'require' => $requireWhen,
+            'enable' => $enableWhen
+        ];
+        foreach ($kinds as $kind => $rules) {
             if (count($rules) < 1) {
                 continue;
             }
-            foreach ($rules as $controller => $values) {
-                $rules[$controller] = array_map('strval', array_values((array)$values));
-            }
+            // A list of rule sets means OR.
+            $rules = array_keys($rules) === range(0, count($rules) - 1)
+                ? array_map($ruleSet, $rules)
+                : $ruleSet($rules);
             // The JSON_HEX flags leave no quote, & or < in a value, so the
             // single-quoted attribute needs no other escaping.
             $extra .= ' data-' . $kind . "-when='"
@@ -1684,6 +1714,93 @@ trait FOGPageRender
         echo '</div>';
 
         return ob_get_clean();
+    }
+
+    /**
+     * The one-click task buttons of a list, for the actionbox below the rows.
+     *
+     * The host list and the group list both use it. Every button starts
+     * disabled; the list's script enables it for the ticked rows.
+     *
+     * @param string $permission what the create behind the buttons needs,
+     *                           'host.task' or 'group.task'
+     * @param int[]  $typeIds    TaskType ids, in the order they should appear
+     *
+     * @return string '' when the user may not task
+     */
+    protected static function quickTaskButtons($permission, array $typeIds)
+    {
+        // A user without it would be shown buttons that can only be refused.
+        if (!Authorization::can($permission)) {
+            return '';
+        }
+
+        $items = '';
+        foreach ($typeIds as $typeId) {
+            $TaskType = new TaskType($typeId);
+            // A server whose taskTypes row was deleted simply loses that
+            // button, the same way the accordion loses the entry.
+            if (!$TaskType->isValid()) {
+                continue;
+            }
+            // Nor a type the role may not start (GH-1878).
+            if (!Authorization::canTaskType($typeId)) {
+                continue;
+            }
+            // get(), not ->prop. These are FOGController instances built
+            // by getClass(); the class has no __get, so a property read
+            // answers null and the button label comes out blank -- which is
+            // exactly what the first cut of this did. The accordion above
+            // reads properties because ITS objects come from
+            // Route::getList(), which hands back plain decoded objects.
+            // Outline green, not solid. These sit touching Queue Task (solid
+            // btn-success) in one btn-group, and four touching solid greens
+            // read as one wide button. Outline keeps them in the tasking
+            // color family while each one-click task reads as its own
+            // button. Queue Task stays solid: gray would put it against the
+            // gray Edit groups beside it, the case its own comment avoids.
+            $items .= self::makeButton(
+                'quicktask-' . (int)$TaskType->get('id'),
+                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
+                . '"></i> ' . \Initiator::e($TaskType->get('name')),
+                'btn btn-outline-success quicktask',
+                ' type="button" disabled="disabled"'
+                . ' data-type="' . (int)$TaskType->get('id') . '"'
+                . ' data-access="' . \Initiator::e($TaskType->get('access'))
+                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
+            );
+        }
+
+        return $items;
+    }
+
+    /**
+     * The Queue Task modal of a list: the title, the body and a Cancel button.
+     *
+     * @param string $title  the heading, already translated
+     * @param string $body   the task picker, and whatever follows it
+     * @param string $commit a button beside Cancel, for a list that submits
+     *                       from this modal
+     *
+     * @return string
+     */
+    protected static function queueTaskModal($title, $body, $commit = '')
+    {
+        return self::makeModal(
+            'queueTaskModal',
+            '<h4 class="card-title">' . $title . '</h4>',
+            $body,
+            self::makeButton(
+                'queueTaskClose',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . $commit,
+            '',
+            'success',
+            'modal-lg'
+        );
     }
 
     /**

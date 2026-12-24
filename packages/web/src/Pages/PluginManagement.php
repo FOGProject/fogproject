@@ -154,10 +154,10 @@ class PluginManagement extends FOGPage
             . '../management/index.php?node=plugin&sub=forget'
             . '" ';
 
-        // Upload, then Activate/Deactivate, in that emission order: inside a
-        // float-end cluster the buttons run left to right, so the supporting
-        // action is emitted first and "Activate selected" stays the one
-        // primary on this side. Secondary, not primary, for the same reason.
+        // Appended after Activate/Deactivate below: of two float-end siblings
+        // the first emitted lands rightmost, so "Activate selected" stays the
+        // rightmost and the one primary on this side. Secondary, not primary,
+        // for the same reason.
         //
         // The button is rendered whenever the caller may upload, which takes
         // full access (Plugin::stageArchive()) -- not only when uploads are
@@ -165,9 +165,10 @@ class PluginManagement extends FOGPage
         // rather than left looking for a button that is not there. The modal
         // body says which half is missing.
         $uploadModal = '';
+        $uploadButton = '';
         $buttons = '';
         if (Authorization::can('*')) {
-            $buttons .= self::makeButton(
+            $uploadButton = self::makeButton(
                 'plugin-upload',
                 _('Upload plugin'),
                 'btn btn-secondary float-end',
@@ -199,7 +200,6 @@ class PluginManagement extends FOGPage
         // Every button below posts to a sub that takes the edit right.
         if (self::mayPost('plugin', 'activate')) {
             // Activate/Deactivate Plugins
-            $buttons .= '<div class="btn-group float-end">';
             $buttons .= self::makeSplitButton(
                 'activate',
                 _('Activate selected'),
@@ -214,10 +214,8 @@ class PluginManagement extends FOGPage
                 'primary',
                 $activate
             );
-            $buttons .= '</div>';
 
             // Install/Uninstall Plugins
-            $buttons .= '<div class="btn-group float-start">';
             $buttons .= self::makeSplitButton(
                 'install',
                 _('Install selected'),
@@ -242,8 +240,8 @@ class PluginManagement extends FOGPage
                 'success',
                 $install
             );
-            $buttons .= '</div>';
         }
+        $buttons .= $uploadButton;
 
         echo '<div class="card card-primary card-outline">';
         echo '<div id="plugins" class="">';

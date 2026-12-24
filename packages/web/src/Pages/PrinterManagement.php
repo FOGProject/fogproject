@@ -268,9 +268,7 @@ class PrinterManagement extends FOGPage
             'PRINTER_NETWORK_FIELDS',
             ['fields' => &$fields]
         );
-        $printerNetwork = '<div class="printer-type-section network d-none">'
-            . self::formFields($fields)
-            . '</div>';
+        $printerNetwork = self::_typeSection('network', 'Network', $fields);
         unset($fields);
 
         // iPrint
@@ -314,9 +312,7 @@ class PrinterManagement extends FOGPage
             'PRINTER_IPRINT_FIELDS',
             ['fields' => &$fields]
         );
-        $printeriPrint = '<div class="printer-type-section iprint d-none">'
-            . self::formFields($fields)
-            . '</div>';
+        $printeriPrint = self::_typeSection('iprint', 'iPrint', $fields);
         unset($fields);
 
         // CUPS
@@ -377,9 +373,7 @@ class PrinterManagement extends FOGPage
             'PRINTER_CUPS_FIELDS',
             ['fields' => &$fields]
         );
-        $printerCups = '<div class="printer-type-section cups d-none">'
-            . self::formFields($fields)
-            . '</div>';
+        $printerCups = self::_typeSection('cups', 'Cups', $fields);
         unset($fields);
 
         // Local (TCP/IP port printer) — needs somewhere to print to, so the
@@ -475,9 +469,7 @@ class PrinterManagement extends FOGPage
             'PRINTER_LOCAL_FIELDS',
             ['fields' => &$fields]
         );
-        $printerLocal = '<div class="printer-type-section local d-none">'
-            . self::formFields($fields)
-            . '</div>';
+        $printerLocal = self::_typeSection('local', 'Local', $fields);
         unset($fields);
 
         return $printerCommon
@@ -485,6 +477,24 @@ class PrinterManagement extends FOGPage
             . $printeriPrint
             . $printerCups
             . $printerLocal;
+    }
+    /**
+     * The fields of one printer type. The sections share field names, so a
+     * section of another type is disabled and does not post.
+     *
+     * @param string $class  the section's class
+     * @param string $type   the printer type that shows it
+     * @param array  $fields the fields
+     *
+     * @return string
+     */
+    private static function _typeSection($class, $type, $fields)
+    {
+        $when = ['printertype' => $type];
+        return '<div class="printer-type-section ' . $class . ' d-none"'
+            . self::fieldWhen($when, [], $when) . '>'
+            . self::formFields($fields)
+            . '</div>';
     }
     /**
      * Normalizes a submitted printer type to its canonical form, rejecting

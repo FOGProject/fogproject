@@ -361,7 +361,7 @@ $checks->check(
     false !== strpos($menu->boot, 'img=.chunks/fog-archived-unicast-test/deploy/' . $id)
     && false !== strpos($menu->boot, 'fogtoken=' . $raw)
     && false !== strpos($menu->boot, 'fdrive=wwn-0x1234')
-    && false !== strpos($menu->boot, 'capone=1') && false === strpos($menu->boot, 'taskinfo=1')
+    && false !== strpos($menu->boot, 'hostless=1') && false === strpos($menu->boot, 'taskinfo=1')
     && false === strpos($menu->boot, 'shutdownforced=1')
 );
 $checkRefusal('hostless deploy refuses an archive with no capture manifest', static function () use ($issueArchive): string {

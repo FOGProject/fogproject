@@ -4712,14 +4712,15 @@ configureFTP() {
 # fewer (_domainItem). Anything else fails: the value lands in an iPXE script,
 # so no space, "$", quote, brace, uppercase or non-ASCII letter may pass.
 # A value of digits and dots must be a real IPv4 address, so 999.1.1.1 fails
-# rather than passing as a host name. Never evaluates the value.
+# rather than passing as a host name. No part may start with a zero: some
+# readers take 010 as octal 8. Never evaluates the value.
 _validIpxeNtpServer() {
     # The C locale keeps every range and class below to ASCII.
     local LC_ALL=C
     local v="$1"
     [[ -n $v ]] || return 1
     if [[ $v =~ ^[0-9.]+$ ]]; then
-        _ip4Item "$v"
+        [[ ! $v =~ (^|\.)0[0-9] ]] && _ip4Item "$v"
     else
         _domainItem "$v"
     fi
@@ -13114,6 +13115,9 @@ writeUpdateFile() {
         local key="$1" val
         case "$key" in
             FOG_installed) printf 'FOG_installed=%s\n' "${FOG_installed:-1}"; return ;;
+            # Unset means nobody answered the installer's question yet (#3179).
+            # A -y run must not save that as an empty answer, so write no line.
+            BOOT_ipxe_ntp_server) [[ -n ${BOOT_ipxe_ntp_server+x} ]] || return 0; val="${!key}" ;;
             *) val="${!key}" ;;
         esac
         printf "%s='%s'\n" "$key" "${val//\'/\'\\\'\'}"

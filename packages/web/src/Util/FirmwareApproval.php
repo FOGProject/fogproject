@@ -161,6 +161,13 @@ class FirmwareApproval extends FOGBase
      */
     const STAGE_JOINED = 2;
     /**
+     * Task field firmwareStage: the Firmware Update task that FOG made after
+     * a deploy (#3147). Nobody waits at its screen.
+     *
+     * @var int
+     */
+    const STAGE_AFTER_DEPLOY = 3;
+    /**
      * The globalSettings key that puts firmware on every deploy (#3147).
      *
      * @var string
@@ -270,6 +277,19 @@ class FirmwareApproval extends FOGBase
         return $task
             && in_array((int)$task->get('typeID'), self::FIRST_TYPES, true)
             && '1' === (string)$task->get('firmwareFirst');
+    }
+    /**
+     * Whether a task is a Firmware Update that follows a deploy.
+     *
+     * @param object|null $task the host's task
+     *
+     * @return bool
+     */
+    public static function isAfterDeploy($task): bool
+    {
+        return $task
+            && self::FIRMWARE_UPDATE_TASK === (int)$task->get('typeID')
+            && self::STAGE_AFTER_DEPLOY === (int)$task->get('firmwareStage');
     }
     /**
      * Whether a task runs firmware updates: a Firmware Update task (ttID 30)
