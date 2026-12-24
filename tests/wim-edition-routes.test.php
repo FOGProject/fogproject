@@ -150,6 +150,16 @@ $audits = static function () use ($pdo) {
         . " FROM `auditLog` WHERE `alType` LIKE 'image.wim.%' ORDER BY `alID`"
     )->fetchAll(\PDO::FETCH_COLUMN);
 };
+// [old, new, redacted] of each audited change of one field of an image.
+$changed = static function ($imageID, $field) use ($pdo) {
+    $query = $pdo->prepare(
+        "SELECT `acOldValue`, `acNewValue`, `acRedacted` FROM `auditChange` WHERE `acSubjectType` = 'image' AND `acSubjectID` = ? AND `acField` = ?"
+    );
+    $query->execute([$imageID, $field]);
+    return array_map(static function (array $row) {
+        return [(string)$row[0], (string)$row[1], (int)$row[2]];
+    }, $query->fetchAll(\PDO::FETCH_NUM));
+};
 $issue = $pdo->prepare('INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (1, ?, ?, 1, ?)');
 $scopes = [
     'create' => ['image.view', 'image.create'],
@@ -260,6 +270,12 @@ foreach ($creates as $api => $format) {
         ) && 0 === wedGroupRows($pdo)
     );
     $t->check("$api writes one audit row: " . json_encode($audits()), ["image.wim.edition.created|image|$id|Win11 Education|image.create|allowed|index 5"] === $audits());
+    // A reader of the audit log may see the edition and not its owner.
+    $t->check(
+        "$api: the audit log says that the owner was set, and not which image it is: " . json_encode($changed($id, 'wimSourceID')),
+        [['', '', 1]] === $changed($id, 'wimSourceID')
+    );
+    $t->check("$api: another field keeps its value: " . json_encode($changed($id, 'wimIndex')), [['', '5', 0]] === $changed($id, 'wimIndex'));
 
     $seed();
     $before = $world();

@@ -1715,7 +1715,8 @@ class Group extends FOGController
      * and host state is judged here, by the same rule a single host gets
      * (ImagingEngine::taskRefusal()). A WIM image needs a registered host,
      * so a pending member refuses a group task that would give it a WIM
-     * image (#3029 U5). A scheduled group task asks the same (#3029 U5).
+     * image (#3029 U5). A scheduled group task asks the same (#3029 U5). With
+     * no host, the picked image is judged for a registered host.
      *
      * @param array  $hostIDs       the hosts the task rows are for
      * @param object $TaskType      the tasktype getter's object or a TaskType
@@ -1730,15 +1731,26 @@ class Group extends FOGController
         int $chosenImageID,
         bool $firmwareFirst = false
     ): void {
-        if (count($hostIDs) < 1) {
-            return;
-        }
         $typeID = (int)($TaskType instanceof TaskType
             ? $TaskType->get('id') : $TaskType->id);
         $multicast = (bool)($TaskType instanceof TaskType
             ? $TaskType->isMulticast() : $TaskType->isMulticast);
         // The firmware-first flag is stored for a Deploy only.
         $firmwareFirst = $firmwareFirst && TaskType::DEPLOY === $typeID;
+        if (count($hostIDs) < 1) {
+            // No host to judge, but a picked image can be one that no host
+            // may run (#3592). A host that joins later can be registered.
+            if ($chosenImageID > 0) {
+                ImagingEngine::assertTaskAllowed(
+                    new Image($chosenImageID),
+                    $typeID,
+                    $multicast,
+                    true,
+                    $firmwareFirst
+                );
+            }
+            return;
+        }
         $seen = [];
         foreach ((array)Route::getIds(
             'host',

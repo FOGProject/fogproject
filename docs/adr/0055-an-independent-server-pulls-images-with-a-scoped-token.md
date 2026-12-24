@@ -614,6 +614,7 @@ each request.
 | The **Allow remote pull** box (list, grant, `transferAllowed`) | Narrows: an image without the box is refused. Nothing new passes. |
 | `Image::save()` (amended 2026-12-24, #3577) | A WIM image can have the **Allow remote pull** box ticked. Before, the save refused it. |
 | `RouteImages::imageTransferList()` and `imageTransferGrant()` (amended 2026-12-24, #3577) | Narrows: a WIM image needs `wim` in `engines`. Nothing new passes. |
+| `RouteImages::imageTransferList()` and `imageTransferGrant()` (amended 2026-12-24, #3592) | Narrows: an edition, an image that uses the WIM file of another image, is not listed. Its grant is the 404 of a missing image. Nothing new passes. |
 | The image save path (UI and API), amended 2026-12-14 | Nothing new passes. It now refuses `isEnabled = 1` on a linked image while `riState` is `moving` or `riLastSuccess` is NULL. |
 | `Authorization` registry, `remoteserver` node, with its sub map (amended 2026-12-14) | A new node, deny by default and seeded to no role. `*` holders have it. A user needs it for every sub of the Remote FOG Servers page. The maintainer approved it on 2026-12-14 ("yes, add the remoteserver permission"). |
 | `RemoteServerManagement::pick()` (amended 2026-12-14) | Narrows: Pick needs `image.create` as well as `remoteserver.edit`. Approved with the node on 2026-12-14. |

@@ -108,8 +108,8 @@ const WNT_TEXT = 'Image Win11 Pro uses the WIM file of another image. FOG cannot
 const WNT_MULTICAST = 'WIM images do not support multicast.';
 
 // Host 1 has the Partclone image. Hosts 2 and 3 have the edition. Host 4 has
-// the owner. Group 1 has hosts 1 and 2, group 2 has host 1. Host 1 has a
-// queued deploy, host 2 a queued snapin task.
+// the owner. Group 1 has hosts 1 and 2, group 2 has host 1, group 3 has no
+// hosts. Host 1 has a queued deploy, host 2 a queued snapin task.
 $seed = static function () use ($pdo, $root) {
     wedSeed($pdo, $root);
     $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`) VALUES (1, 'h1', 3), (2, 'h2', 2), (3, 'h3', 2), (4, 'h4', 1)");
@@ -117,7 +117,7 @@ $seed = static function () use ($pdo, $root) {
         'INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`, `hmPending`) VALUES'
         . " (1, '02:00:00:00:92:01', 1, 0), (2, '02:00:00:00:92:02', 1, 0), (3, '02:00:00:00:92:03', 1, 0), (4, '02:00:00:00:92:04', 1, 0)"
     );
-    $pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'mixed'), (2, 'plain')");
+    $pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'mixed'), (2, 'plain'), (3, 'empty')");
     $pdo->exec('INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 1), (2, 1), (1, 2)');
     $pdo->exec(
         'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`, `taskNFSMemberID`)'
@@ -331,6 +331,48 @@ $refused('a schedule of a host', $schedule(['taskTypeID' => 1, 'hostID' => 2, 'i
 $refused('a schedule of a group', $schedule(['taskTypeID' => 1, 'hostID' => 1, 'isGroupTask' => 1]));
 $refused('a schedule, Capture', $schedule(['taskTypeID' => 2, 'hostID' => 2, 'isGroupTask' => 0]));
 $refused('a schedule, Multicast', $schedule(['taskTypeID' => 8, 'hostID' => 2, 'isGroupTask' => 0]), WNT_MULTICAST);
+// Group 3 has no hosts, so only the picked image can be judged. Image 1 is a
+// WIM image, image 3 a Partclone image.
+$empty = ['hostID' => 3, 'isGroupTask' => 1];
+$refused('a schedule of a group with no hosts', $schedule(['taskTypeID' => 1, 'imageID' => 2] + $empty));
+$refused('a multicast schedule of a WIM image, no hosts', $schedule(['taskTypeID' => 8, 'imageID' => 1] + $empty), WNT_MULTICAST);
+foreach ([
+    'Partclone, Deploy' => [1, 3], 'Partclone, Multicast' => [8, 3], 'the owner, Deploy' => [1, 1], 'no picked image' => [1, null],
+] as $what => list($typeID, $imageID)) {
+    $seed();
+    $got = wedAsk($schedule(['taskTypeID' => $typeID, 'imageID' => $imageID] + $empty));
+    $t->check(
+        "a schedule of a group with no hosts, $what: saved as before " . json_encode($got),
+        'saved' === $got && "$typeID:" . (int)$imageID === $one("SELECT CONCAT_WS(':', `stTaskTypeID`, COALESCE(`stImageID`, 0)) FROM `scheduledTasks`")
+    );
+}
+// A schedule from before this check.
+$stored = static function (array $row, array $changes) use ($seed, $pdo, $one) {
+    $seed();
+    $pdo->prepare(
+        'INSERT INTO `scheduledTasks` (`stID`, `stName`, `stType`, `stMinute`, `stHour`, `stDOM`, `stMonth`, `stDOW`, `stIsGroup`,'
+        . " `stGroupHostID`, `stTaskTypeID`, `stImageID`, `stActive`) VALUES (5, 'old', 'C', '0', '1', '*', '*', '*', '1', 3, ?, ?, ?)"
+    )->execute($row);
+    $got = wedAsk(static function () use ($changes) {
+        $Task = new ScheduledTask(5);
+        foreach ($changes as $name => $value) {
+            $Task->set($name, $value);
+        }
+        return $Task->save() ? 'saved' : 'not saved';
+    });
+    return [$got, $one("SELECT CONCAT_WS(':', `stName`, `stTaskTypeID`, `stImageID`, `stActive`) FROM `scheduledTasks` WHERE `stID` = 5")];
+};
+$got = $stored([8, 1, '1'], ['name' => 'new', 'imageID' => 1]);
+$t->check('no hosts: an edit that keeps the image and the type is saved as before: ' . json_encode($got), ['saved', 'new:8:1:1'] === $got);
+foreach ([
+    'another image' => [[1, 3, '1'], ['imageID' => 2], WNT_TEXT, 'old:1:3:1'],
+    'an imaging type' => [[10, 2, '1'], ['taskTypeID' => 1], WNT_TEXT, 'old:10:2:1'],
+    'Multicast' => [[1, 1, '1'], ['taskTypeID' => 8], WNT_MULTICAST, 'old:1:1:1'],
+    'active again' => [[1, 2, '0'], ['isActive' => 1], WNT_TEXT, 'old:1:2:0'],
+] as $what => list($row, $changes, $text, $left)) {
+    $got = $stored($row, $changes);
+    $t->check("no hosts: an edit to $what is refused: " . json_encode($got), ["400 $text", $left] === $got);
+}
 $refused('a direct write of a task', static function () {
     return (new Task())->set('typeID', 1)->set('hostID', 3)->set('imageID', 2)->set('stateID', 1)->save();
 });
