@@ -4530,6 +4530,10 @@ msgid "Command"
 msgstr "Befehl"
 
 #, fuzzy
+msgid "Commit"
+msgstr "Befehl"
+
+#, fuzzy
 msgid "Common name"
 msgstr "Domänen-Benutzername"
 
@@ -9582,6 +9586,10 @@ msgstr "Installierte Plugins"
 
 #, fuzzy
 msgid "Installed Date"
+msgstr "Installierte Plugins"
+
+#, fuzzy
+msgid "Installed FOG version"
 msgstr "Installierte Plugins"
 
 msgid "Installed Plugins"

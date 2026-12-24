@@ -4540,6 +4540,9 @@ msgstr ""
 msgid "Command"
 msgstr ""
 
+msgid "Commit"
+msgstr ""
+
 #, fuzzy
 msgid "Common name"
 msgstr "Nombre de dominio usuario"
@@ -9621,6 +9624,10 @@ msgstr "Instalador inteligente (recomendado)"
 #, fuzzy
 msgid "Installed Date"
 msgstr "Instalador inteligente (recomendado)"
+
+#, fuzzy
+msgid "Installed FOG version"
+msgstr "Versión de la CPU"
 
 msgid "Installed Plugins"
 msgstr ""
