@@ -11,7 +11,7 @@
 # (1.6.1.1 for build 1.6.1.1002). With nothing written, the installer read the
 # release constant (1.6.1) from System.php, and downloadfiles() took that for a
 # release: it fetched the FOS release tagged 1.6.1 instead of Latest. Now the
-# generator writes nothing for any shallow clone, and the installer marks the
+# generator writes no version.php for any shallow clone, and the installer marks the
 # checkout as unreleased.
 #
 # The installer also runs as root on a clone another user owns. With no
@@ -142,6 +142,11 @@ printf "<?php\ndefine('FOG_VERSION', '1.6.1.1');\n" > "$tmp/shallow-dev/packages
 expect "shallow dev-branch clone with a stale version.php" \
     "$(chain "$tmp/shallow-dev")" "1.6.1 1 releases/latest"
 
+# It still names its commit, which a truncated graph does not change.
+expect "the commit of a shallow clone" \
+    "$(awk -F\' '/FOG_COMMIT\x27/{print $4}' "$tmp/shallow-dev/packages/web/commons/commit.php")" \
+    "$(git -C "$fx" rev-parse dev-branch)"
+
 # 2. An explicit fos channel wins over the unreleased default.
 expect "shallow dev-branch clone, --fos-channel release" \
     "$(chain "$tmp/shallow-dev" release)" "1.6.1 1 releases/tags/1.6.1"
@@ -175,6 +180,22 @@ expect "full dev-branch clone owned by another user" \
     "$(as_root_on_alices_clone "$tmp/full-dev")" "1.6.1.2 0 releases/latest"
 expect "shallow dev-branch clone owned by another user" \
     "$(as_root_on_alices_clone "$tmp/shallow-dev-offline")" "1.6.1 1 releases/latest"
+
+# 4b. git refuses the clone and nothing can run as its owner (#3660). The old
+# version.php is gone then, so .git/HEAD says that this is not a release.
+printf "<?php\ndefine('FOG_VERSION', '1.6.1.2');\n" > "$tmp/full-dev/packages/web/commons/version.php"
+git_refuses() {
+    (
+        git() { return 128; }
+        mkdir -p "$tmp/nogit"
+        printf '#!/bin/sh\nexit 128\n' > "$tmp/nogit/git"
+        chmod +x "$tmp/nogit/git"
+        PATH="$tmp/nogit:$PATH"
+        chain "$@"
+    )
+}
+expect "full dev-branch clone that git refuses" \
+    "$(git_refuses "$tmp/full-dev")" "1.6.1 1 releases/latest"
 
 # 5. Release trees keep the FOS release of their tag: a shallow clone of
 # master (the release pin), a shallow clone of the release tag (detached HEAD),

@@ -11867,6 +11867,7 @@ msgstr "Correspond au certificat actuel de ce serveur"
 msgid "Max Clients"
 msgstr "Nombre maximal de clients"
 
+#, fuzzy
 msgid "Max Size"
 msgstr "Taille maximale"
 
@@ -20410,6 +20411,10 @@ msgid "The file could not be deleted."
 msgstr "L'archive n'a pas pu être extraite."
 
 #, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr ""
+
+#, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
 
@@ -20424,6 +20429,10 @@ msgstr "L'agent utilise un protocole que ce serveur ne prend pas en charge."
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "Cet élément ne fait pas partie des lignes actives de cet hôte."
+
+#, fuzzy, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr "L'archive est plus volumineuse que la limite %s."
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -22727,6 +22736,13 @@ msgstr "Le fichier téléversé n'a pas été reçu."
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr "Échec du téléversement (erreur %s). Le fichier dépasse peut-être la limite post_max_size, actuellement fixée à %s."
 
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
 msgstr "La liste des logiciels signalés est plus longue que ce que le serveur peut accepter."
@@ -24719,6 +24735,10 @@ msgstr "Mise à niveau"
 msgid "Upload"
 msgstr "Téléverser"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "Échec du téléchargement"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr "Téléversez un certificat et sa clé, ou un fichier PKCS#12 contenant les deux."
 
@@ -24739,9 +24759,6 @@ msgstr "Téléverser les fichiers du snapin dans un groupe de stockage"
 
 msgid "Upload the certificate your CA issued from the request"
 msgstr "Téléversez le certificat émis par votre autorité de certification à partir de la demande."
-
-msgid "Uploaded file too large."
-msgstr "Fichier téléversé trop volumineux."
 
 msgid "Uptime"
 msgstr "Durée de fonctionnement"
@@ -28623,6 +28640,9 @@ msgstr[1] "Problème"
 
 #~ msgid "Upload Reports"
 #~ msgstr "Téléverser les rapports"
+
+#~ msgid "Uploaded file too large."
+#~ msgstr "Fichier téléversé trop volumineux."
 
 #~ msgid "Use extreme caution with this setting"
 #~ msgstr "Utilisez ce paramètre avec la plus grande prudence."

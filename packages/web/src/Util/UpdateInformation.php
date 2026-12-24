@@ -77,6 +77,36 @@ class UpdateInformation
     }
 
     /**
+     * The newest commit of each update channel.
+     *
+     * The page shows no build number, so the commit says which build a channel
+     * offers. One request lists every branch.
+     *
+     * @param callable $fetch HTTPS text lookup
+     *
+     * @return array<string, string> Channel to commit; a channel can be absent
+     */
+    public static function channelCommits(callable $fetch): array
+    {
+        $body = $fetch(self::API . 'git/matching-refs/heads/');
+        $refs = is_string($body) ? json_decode($body, true) : null;
+        $heads = [];
+        foreach (is_array($refs) ? $refs : [] as $ref) {
+            $sha = $ref['object']['sha'] ?? null;
+            if (is_string($ref['ref'] ?? null) && is_string($sha) && preg_match('/\A[0-9a-f]{40}\z/', $sha)) {
+                $heads[$ref['ref']] = $sha;
+            }
+        }
+        $beta = preg_grep('/\Arefs\/heads\/working-[0-9]+\.[0-9]+\z/', array_keys($heads));
+        rsort($beta, SORT_NATURAL);
+        return array_filter([
+            'Stable' => $heads['refs/heads/stable'] ?? '',
+            'Patches' => $heads['refs/heads/dev-branch'] ?? '',
+            'Beta' => $heads[$beta[0] ?? ''] ?? '',
+        ]);
+    }
+
+    /**
      * Return a cached value, or load it and cache it when it is usable.
      *
      * The cache is a JSON file in FOG_CACHE_DIR, which is world-writable, so
@@ -356,6 +386,8 @@ class UpdateInformation
         return [
             'version' => FOG_VERSION,
             'channel' => FOG_CHANNEL,
+            'commit' => FOG_COMMIT,
+            'commitTime' => FOG_COMMIT_TIME,
             'hasBuild' => self::hasLocalBuild(),
             'files' => $files,
         ];
@@ -392,6 +424,12 @@ class UpdateInformation
         return [
             'version' => $version,
             'channel' => $channel,
+            'label' => VersionLabel::label($version, $channel),
+            // Both empty for a server on a release that does not send them.
+            'build' => VersionLabel::build(
+                self::_peerText($data['commit'] ?? null, 40),
+                self::_peerText($data['commitTime'] ?? null, 11)
+            ),
             'key' => ($data['hasBuild'] ?? null) === true ? self::comparisonKey($version, $channel) : null,
             'files' => $files,
         ];

@@ -139,6 +139,9 @@ class FOGCore extends FOGBase
             'usedmem' => self::formatByteSize($usedmem),
             'freemem' => self::formatByteSize($freemem),
             'fogversion' => FOG_VERSION,
+            'fogchannel' => FOG_CHANNEL,
+            'fogcommit' => FOG_COMMIT,
+            'fogcommittime' => FOG_COMMIT_TIME,
         ];
         $hdtotal = 0;
         $hdused = 0;
