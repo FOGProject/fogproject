@@ -11228,7 +11228,8 @@ msgstr ""
 msgid "Max Clients"
 msgstr "Max Clients"
 
-msgid "Max Size"
+#, fuzzy, php-format
+msgid "Max Size: %1$s"
 msgstr "Max Size"
 
 msgid "Max reboot re-runs"
@@ -19360,6 +19361,10 @@ msgid "The file could not be deleted."
 msgstr "Could not read temp file"
 
 #, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr ""
+
+#, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
 
@@ -19373,6 +19378,10 @@ msgstr ""
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "No Active Task found for Host"
+
+#, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -21121,6 +21130,13 @@ msgstr ""
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr ""
 
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
 msgstr "Image is protected and cannot be deleted"
@@ -22847,6 +22863,10 @@ msgstr ""
 msgid "Upload"
 msgstr "Upload Reports"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "Download Failed"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr ""
 
@@ -22867,9 +22887,6 @@ msgid "Upload snapin files to a storage group"
 msgstr "Snapin Storage Group"
 
 msgid "Upload the certificate your CA issued from the request"
-msgstr ""
-
-msgid "Uploaded file too large."
 msgstr ""
 
 msgid "Uptime"

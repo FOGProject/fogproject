@@ -10383,7 +10383,8 @@ msgstr "このサーバーの現在の証明書と一致します"
 msgid "Max Clients"
 msgstr "最大クライアント数"
 
-msgid "Max Size"
+#, fuzzy, php-format
+msgid "Max Size: %1$s"
 msgstr "最大サイズ"
 
 msgid "Max reboot re-runs"
@@ -17977,6 +17978,10 @@ msgstr "空です"
 msgid "The file could not be deleted."
 msgstr "アーカイブを展開できませんでした。"
 
+#, fuzzy, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr "スナップインファイルが大きすぎます。php.ini の post_max_size を増やしてください。"
+
 #, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
@@ -17992,6 +17997,10 @@ msgstr "このエージェントは、サーバーが対応していない通信
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+#, fuzzy, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr "アーカイブのサイズが上限の %s を超えています。"
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -19728,6 +19737,13 @@ msgstr "アップロードデータが届きませんでした。"
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr "アップロードに失敗しました（エラー %s）。ファイルが post_max_size の設定値（現在 %s）を超えている可能性があります。"
 
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
@@ -21399,6 +21415,10 @@ msgstr "アップグレード済み"
 msgid "Upload"
 msgstr "アップロード"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "ダウンロードに失敗しました"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr "証明書と秘密鍵、または両方を含む PKCS#12 ファイルをアップロード"
 
@@ -21419,9 +21439,6 @@ msgstr "スナップインファイルをストレージグループへアップ
 
 msgid "Upload the certificate your CA issued from the request"
 msgstr "署名要求に基づいて CA が発行した証明書をアップロード"
-
-msgid "Uploaded file too large."
-msgstr "アップロードしたファイルが大きすぎます。"
 
 msgid "Uptime"
 msgstr "稼働時間"
@@ -25781,9 +25798,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Snapin Task is invalid"
 #~ msgstr "スナップインタスクが無効です"
 
-#~ msgid "Snapin file is too big, increase post_max_size in php.ini."
-#~ msgstr "スナップインファイルが大きすぎます。php.ini の post_max_size を増やしてください。"
-
 #~ msgid "Snapin is invalid"
 #~ msgstr "スナップインが無効です"
 
@@ -26164,6 +26178,9 @@ msgstr[0] "数値ではありません"
 #, php-format
 #~ msgid "Upload failed for \"%s\" (error code %d)"
 #~ msgstr "\"%s\" のアップロードに失敗しました（エラーコード: %d）"
+
+#~ msgid "Uploaded file too large."
+#~ msgstr "アップロードしたファイルが大きすぎます。"
 
 #~ msgid "Use extreme caution with this setting"
 #~ msgstr "この設定は十分注意して使用してください"
