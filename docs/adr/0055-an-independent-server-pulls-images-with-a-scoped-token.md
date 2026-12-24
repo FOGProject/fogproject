@@ -303,7 +303,7 @@ manifest comparison is what catches a changed file.
 |---|---|
 | A local image already has the same name, and no `remoteImages` row links it | Refused at pick time: Conflict. The admin renames one of the two. |
 | A reference (an OS, an image type) does not exist locally | Refused at pick time: Conflict, with the missing name. |
-| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. |
+| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. FOG checks this until the first file moves, also when a pull resumes. A picked image that was captured before its first pull is a Conflict too (#3635). |
 | The source no longer offers the image (404, 403, or 409) | The local image stays as it is. State: Gone at source. Nothing is deleted. If this happens during a pull, the image stays disabled (D9). |
 | An image with no `remoteImages` row | The pull never reads, writes or removes it. |
 
@@ -352,16 +352,24 @@ works in three phases, in the shared child (`FOGSyncReplicator/imagepull.php`):
 
 For the remote pull, the parent answers `move` through `beforeMove()`:
 
-- If `riState` is not `moving`, FOG records the image's `isEnabled` value in
-  `riWasEnabled` and sets `isEnabled = 0` and `riState = moving`. A resume
-  never overwrites `riWasEnabled`. `Host::createImagePackage()` then refuses a
-  deploy with "Image is not enabled".
-- Then FOG checks for an active task on the image (a task or a multicast
-  session). If one exists, it puts `isEnabled` back to the value it read, sets
-  `riState` back to `pulling` with the message "Waiting: a task uses this
-  image", and waits for the next pass. The disable comes first, so no task can
-  be created between the check and the disable. A first pull reads `0`, so a
-  wait leaves the empty image disabled.
+- FOG takes the lock of the image and the lock of its folder, and holds both
+  until the pull ends. A capture holds them while its files land. If one is
+  busy, the pull waits for the next pass (#3635).
+- FOG sets `isEnabled = 0`. `Host::createImagePackage()` then refuses a deploy
+  with "Image is not enabled". The disable comes before the checks, so no task
+  can be created between a check and the disable.
+- FOG checks for an active task on the image (a task or a multicast session).
+  If one exists, the pull waits with the message "Waiting: a task uses this
+  image".
+- FOG compares the local copy with the last pull again (D7), because a capture
+  can end during the download. A difference is a Conflict. A pull that is
+  already `moving` skips this check: its folder holds files of two generations,
+  and only the pull can repair it.
+- After a wait or a Conflict, `isEnabled` goes back to the value that FOG read.
+  A first pull reads `0`, so the empty image stays disabled.
+  A pull that is already `moving` stays disabled.
+- Only after every check does FOG set `riState = moving` and record the value
+  in `riWasEnabled`. A resume never overwrites `riWasEnabled`.
 - It sets the local master's verification row to `pulling`, so the Integrity
   tab says why.
 - While `riState` is `moving`, or the image was never pulled, the image edit
@@ -517,7 +525,7 @@ manifest whose hash differs from the grant and expects the image to fail.
 | `RemotePull::urlAllowed()`, `UrlGuard::addressClass()` | Narrows: https, no userinfo, no loopback, link-local or unspecified address. |
 | `ImagePullRemoteSource::checkManifest()` | The manifest body must match the SHA-256 in the grant. |
 | `RemotePull::localPathAllowed()`, `RemotePull::conflict()`, `RemotePull::localMaster()` | Narrow: a safe local folder, no overwrite of local work, a target on this machine. |
-| `ImagePullRemoteSource::beforeMove()` | Disables the image, checks for tasks, and restores. |
+| `ImagePullRemoteSource::beforeMove()` | Locks the image files, disables the image, checks for tasks and for a local change (D7), and restores. |
 | The child's `_staged()` (amended 2026-12-14) | Accepts a staged file when its sidecar path and size match the manifest and its SHA-256 matches. |
 
 ## Paths around the checks

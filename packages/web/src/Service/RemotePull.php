@@ -262,13 +262,23 @@ class RemotePull extends FOGBase
         return null;
     }
     /**
+     * Why a pull stops for a new local generation.
+     *
+     * @return string
+     */
+    public static function changedReason(): string
+    {
+        return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+    }
+    /**
      * Whether a new generation would overwrite local work.
      *
      * A linked image that has pulled before has a generation and a manifest
      * hash on record. When the local generation or the local manifest differs
      * from them, the image was captured, replaced or changed since, and a
-     * pull would overwrite that work. Only when starting a new generation: a
-     * pull in progress is not asked.
+     * pull would overwrite that work. An image that never pulled starts at
+     * generation 0. Asked until the first file moves: after that the folder
+     * holds files of two generations, and only the pull can repair it.
      *
      * @param array       $link            The remoteImages row.
      * @param int         $localGeneration The local image's generation.
@@ -279,12 +289,13 @@ class RemotePull extends FOGBase
      */
     public static function conflict(array $link, int $localGeneration, ?string $localManifest): ?string
     {
-        // Never pulled: there is no earlier result to differ from.
+        // Never pulled: no manifest is on record to compare with.
         if (null === $link['riLastSuccess']) {
-            return null;
+            return $localGeneration === (int)$link['riLocalGeneration'] ? null
+                : _('The local image was captured before its first pull. Accept the source copy to replace it.');
         }
         if ($localGeneration !== (int)$link['riLocalGeneration']) {
-            return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+            return self::changedReason();
         }
         if (null === $localManifest || !hash_equals((string)$link['riManifestSha256'], hash('sha256', $localManifest))) {
             return _('The files of the local copy changed since the last pull. Accept the source copy to replace it.');
@@ -670,7 +681,7 @@ class RemotePull extends FOGBase
      *
      * @return string|null
      */
-    protected function localManifest(int $imageID, int $generation): ?string
+    public function localManifest(int $imageID, int $generation): ?string
     {
         return ContentEndpoint::manifestBody(
             $imageID,
@@ -942,7 +953,8 @@ class RemotePull extends FOGBase
             $this->_message($linkID, _('The source has no verified copy of this image now.'));
             return;
         }
-        if (!$resume) {
+        // A pull that waited can resume after a local capture.
+        if (RemoteImage::STATE_MOVING !== $state) {
             $localGeneration = self::imageGeneration($localID);
             $reason = self::conflict($link, $localGeneration, $this->localManifest($localID, $localGeneration));
             if (null !== $reason) {
@@ -1000,7 +1012,12 @@ class RemotePull extends FOGBase
             ]
         );
         $link['riState'] = RemoteImage::STATE_MOVING === $state ? RemoteImage::STATE_MOVING : RemoteImage::STATE_PULLING;
-        $this->_puller->pullImage($target, $this->source($srv, $link, $grant, $target), $localID);
+        $source = $this->source($srv, $link, $grant, $target);
+        try {
+            $this->_puller->pullImage($target, $source, $localID);
+        } finally {
+            $source->release();
+        }
     }
     /**
      * Fills a missing capture time for the copy left by the last pull.

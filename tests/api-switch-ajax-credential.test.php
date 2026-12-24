@@ -332,6 +332,11 @@ foreach (['nothing' => [], 'Basic' => $credentials['Basic']] as $label => $crede
 // first gate, which refuses that spelling to a request that is not AJAX.
 list($code, , $body) = apiAjaxChild('0', $credentials['Basic'], '/fog/api/v1/ext/demo/start');
 $t->check("off: the /api/v1 spelling of a public plugin path with Basic is served (got $code $body)", 200 === $code);
+// RateLimit::_prune() runs on a random request, so its statement says nothing
+// about the credential.
+$withoutPrune = static function ($sql) {
+    return array_values(preg_grep('/^DELETE FROM `apiRateLimits`/', (array)json_decode($sql, true), PREG_GREP_INVERT));
+};
 // A route that needs no sign-in answers the same with a credential it never
 // reads (Basic for a proxy) as without one: same status, same statements.
 foreach (['/fog/system/status', '/fog/system/info', '/fog/bandwidth/eth0'] as $path) {
@@ -343,7 +348,7 @@ foreach (['/fog/system/status', '/fog/system/info', '/fog/bandwidth/eth0'] as $p
                 "off: $uri with $label keeps its answer (got $code, without $plain)",
                 200 === $plain && $code === $plain
             );
-            $t->check("off: $uri with $label tests no credential ($sql)", '' !== $sql && $sql === $plainSql);
+            $t->check("off: $uri with $label tests no credential ($sql)", [] !== $withoutPrune($sql) && $withoutPrune($sql) === $withoutPrune($plainSql));
         }
     }
 }
