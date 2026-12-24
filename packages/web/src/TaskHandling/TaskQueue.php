@@ -102,7 +102,7 @@ class TaskQueue extends TaskingElement
             } catch (\Exception $e) {
                 return;
             }
-            $done = BootToken::completedTask(self::$requestMacs, $token);
+            $done = BootToken::completedTask(self::$postedMacs, $token);
             if (null !== $done) {
                 self::_sendShutdownHeader($done);
                 echo '##';

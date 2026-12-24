@@ -51,6 +51,7 @@ function v1GoldenOverrides()
             'imageProtect' => '0',
             'imageEngine' => 'partclone',
             'imageWimCompress' => 'max',
+            'imageCleanBootEntries' => '0',
             'imageWimIndex' => '1',
             'imageWimAppliedBytes' => '0',
         ],
