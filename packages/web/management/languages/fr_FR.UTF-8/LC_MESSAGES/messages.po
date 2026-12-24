@@ -12041,6 +12041,9 @@ msgstr "Aucun élément à purger selon la durée de conservation"
 msgid "Nothing to send"
 msgstr "Aucun élément à purger selon la durée de conservation"
 
+msgid "Nothing was canceled. The request has no cancelconfirm field."
+msgstr ""
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 

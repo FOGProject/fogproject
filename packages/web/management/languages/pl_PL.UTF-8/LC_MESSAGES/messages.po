@@ -11998,6 +11998,9 @@ msgstr "Nie ma zmian do zapisania."
 msgid "Nothing to send"
 msgstr "Nie ma zmian do zapisania."
 
+msgid "Nothing was canceled. The request has no cancelconfirm field."
+msgstr ""
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 
