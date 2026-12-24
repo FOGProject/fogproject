@@ -244,7 +244,8 @@ final class RouteImages extends FOGBase
     public static function imageWimImport($id)
     {
         Authorization::assertApiObjectScope('image', (int)$id);
-        $index = RouteRequest::_requestObject()->index ?? null;
+        $given = RouteRequest::_requestObject();
+        $index = $given->index ?? null;
         if (!is_int($index) || $index < 1) {
             throw RouteProblem::coded(
                 HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -252,9 +253,17 @@ final class RouteImages extends FOGBase
                 _('index must be a whole number, 1 or more.')
             );
         }
+        // Optional: a client that does not send it gets no check of the file.
+        if (property_exists($given, 'fileId') && !is_string($given->fileId)) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'imagewim.bad_request',
+                _('fileId must be the text that the read of the file gave.')
+            );
+        }
         // As the page does (ImageManagement::importwimPost()).
         try {
-            $body = WimImport::import((int)$id, $index);
+            $body = WimImport::import((int)$id, $index, $given->fileId ?? null);
         } catch (\Exception $e) {
             throw self::_refusal('imagewim', $e);
         }

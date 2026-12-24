@@ -7843,6 +7843,10 @@ class OpenAPI extends FOGBase
                                     'folder' => ['type' => 'string'],
                                     'nodeName' => ['type' => 'string'],
                                     'fileBytes' => ['type' => 'integer'],
+                                    'fileId' => [
+                                        'type' => 'string',
+                                        'description' => _('Identifies the file that was read. Send it with the import. Do not parse it.')
+                                    ],
                                     'index' => ['type' => 'integer'],
                                     'editions' => [
                                         'type' => 'array',
@@ -7908,6 +7912,12 @@ class OpenAPI extends FOGBase
                                     'type' => 'integer',
                                     'minimum' => 1,
                                     'description' => _('An index of the file, from `GET /image/{id}/wim`.')
+                                ],
+                                'fileId' => [
+                                    'type' => 'string',
+                                    'description' => _('The `fileId` of the `GET /image/{id}/wim` answer. '
+                                        . 'Recommended: the import is then refused with 409 when the folder or '
+                                        . 'the file changed after the read.')
                                 ]
                             ]
                         ]]]
