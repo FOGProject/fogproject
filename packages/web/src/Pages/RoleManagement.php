@@ -391,7 +391,10 @@ class RoleManagement extends FOGPage
         echo '</div>';
         echo '<div class="table-responsive">';
         echo '<table class="table table-sm table-striped align-middle" '
-            . 'id="role-perm-table">';
+            . 'id="role-perm-table"'
+            // Display only while the administrator box is on: disabled boxes
+            // do not post, so the POST carries allperm alone.
+            . self::fieldWhen([], [], ['role-perm-all' => 'unchecked']) . '>';
         echo '<thead><tr>';
         echo '<th>' . _('Area') . '</th>';
         foreach ($actions as $action) {
@@ -664,7 +667,8 @@ class RoleManagement extends FOGPage
         echo '</div>';
         echo '<div class="table-responsive">';
         echo '<table class="table table-sm table-striped align-middle" '
-            . 'id="role-tasktype-table">';
+            . 'id="role-tasktype-table"'
+            . self::fieldWhen([], [], ['role-tasktype-all' => 'unchecked']) . '>';
         echo '<thead><tr>';
         echo '<th class="text-center">' . _('Allowed') . '</th>';
         echo '<th>' . _('Task Type') . '</th>';
