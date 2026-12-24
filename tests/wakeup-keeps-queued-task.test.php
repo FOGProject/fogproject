@@ -96,6 +96,8 @@ $fixture = [
     ],
     'hostMAC' => [$macRow],
     'taskTypes' => [
+        row('TaskType', ['ttID' => 1, 'ttName' => 'Deploy', 'ttIcon' => 'd.png',
+            'ttType' => 'fog', 'ttIsAccess' => 'both']),
         row('TaskType', ['ttID' => 12, 'ttName' => 'All Snapins', 'ttIcon' => 's.png',
             'ttType' => 'snapin', 'ttIsAccess' => 'both']),
         row('TaskType', ['ttID' => 14, 'ttName' => 'Wake-up', 'ttIcon' => 'w.png',
@@ -230,7 +232,7 @@ wakeCheck('wake-up with no task throws nothing (got: ' . $error . ')', '' === $e
 wakeCheck('wake-up with no task inserts its own task row', count(writesTo($inserts, 'tasks')) >= 1, $fails, $checks);
 
 // 2. A host with a queued All Snapins task (id 77): that task is untouched.
-$GLOBALS['activeTasks'] = [array_merge($fixture['taskTypes'][0],
+$GLOBALS['activeTasks'] = [array_merge($fixture['taskTypes'][1],
     row('Task', ['taskID' => 77, 'taskHostID' => 1,
     'taskTypeID' => 12, 'taskStateID' => 1]))];
 $error = wakeHost($wakeup);
@@ -247,7 +249,7 @@ $GLOBALS['activeTasks'] = [];
 
 // 3. Group Wake-up (WOL on): no task row is written at all.
 $Group = (new Group())->set('name', 'selection')->set('hosts', [1]);
-$GLOBALS['activeTasks'] = [array_merge($fixture['taskTypes'][0],
+$GLOBALS['activeTasks'] = [array_merge($fixture['taskTypes'][1],
     row('Task', ['taskID' => 77, 'taskHostID' => 1,
     'taskTypeID' => 12, 'taskStateID' => 1]))];
 $inserts = [];
@@ -261,9 +263,31 @@ try {
 } catch (\Exception $e) {
     $error = $e->getMessage();
 }
-// The group refuses a host that holds an active task ("No hosts available to
-// task"); either way it writes nothing to the tasks table.
 wakeCheck('group wake-up writes no task row and updates none', 0 === count(writesTo($inserts, 'tasks')) && 0 === count(writesTo($updates, 'tasks')), $fails, $checks);
+
+// 4. Every member holds a queued Deploy (id 78). A Wake-up still runs (#3583);
+//    a second Deploy is still refused.
+$GLOBALS['activeTasks'] = [array_merge($fixture['taskTypes'][0],
+    row('Task', ['taskID' => 78, 'taskHostID' => 1,
+    'taskTypeID' => 1, 'taskStateID' => 1]))];
+$groupTask = function ($taskType) use ($Group) {
+    try {
+        $Group->createImagePackage(
+            $taskType, 'Busy', false, false, false, true, 'tester', '',
+            false, true
+        );
+    } catch (\Exception $e) {
+        return $e->getMessage();
+    }
+    return '';
+};
+$inserts = [];
+$updates = [];
+$error = $groupTask($wakeup);
+wakeCheck('group wake-up of a busy group is not refused (got: ' . $error . ')', '' === $error, $fails, $checks);
+wakeCheck('group wake-up of a busy group writes no task', 0 === count(writesTo($inserts, 'tasks')) && 0 === count(writesTo($updates, 'tasks')), $fails, $checks);
+$error = $groupTask(taskTypeObject(1));
+wakeCheck('group deploy of a busy group is refused (got: ' . $error . ')', 'No hosts available to task' === $error, $fails, $checks);
 $GLOBALS['activeTasks'] = [];
 
 $GLOBALS['reported'] = true;
