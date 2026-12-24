@@ -1411,9 +1411,6 @@ msgstr "Wyłączenie wpisu kończy zarządzanie pakietem, ale nie usuwa pakietu.
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
-msgid "A dmi field must be set!"
-msgstr "Pole DMI musi być ustawione!"
-
 msgid "A domain already exists with this name!"
 msgstr "Domena o tej nazwie już istnieje!"
 
@@ -2448,9 +2445,6 @@ msgstr "Nie udało się dodać: rozgłaszanie!"
 #, fuzzy
 msgid "Add bundle failed!"
 msgstr "Nie udało się dodać: moduł!"
-
-msgid "Add capone failed!"
-msgstr "Nie udało się dodać Capone!"
 
 msgid "Add domain failed!"
 msgstr "Nie udało się dodać: domena!"
@@ -4526,30 +4520,6 @@ msgstr "Nie można zapisać danych"
 msgid "Capability"
 msgstr "Możliwość"
 
-msgid "Capone"
-msgstr "Capone"
-
-msgid "Capone Create Fail"
-msgstr "Nie udało się utworzyć Capone"
-
-msgid "Capone Create Success"
-msgstr "Utworzono Capone"
-
-msgid "Capone Deploy"
-msgstr "Wdrażanie Capone"
-
-msgid "Capone Management"
-msgstr "Zarządzanie Capone"
-
-msgid "Capone Update Fail"
-msgstr "Aktualizacja Capone nie powiodła się"
-
-msgid "Capone Update Success"
-msgstr "Zaktualizowano Capone"
-
-msgid "Capone added!"
-msgstr "Dodano Capone!"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4565,15 +4535,6 @@ msgstr "Usuń powiązanie"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Utwórz nowy"
-
-msgid "Capone schema"
-msgstr "Schemat Capone"
-
-msgid "Capone update failed!"
-msgstr "Aktualizacja Capone nie powiodła się!"
-
-msgid "Capone updated!"
-msgstr "Zaktualizowano Capone!"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -5749,9 +5710,6 @@ msgstr "Utwórz nowe rozgłaszanie"
 msgid "Create New Bundle"
 msgstr "Utwórz nowy moduł"
 
-msgid "Create New Capone"
-msgstr "Utwórz nowy Capone"
-
 msgid "Create New Domain"
 msgstr "Utwórz nową domenę"
 
@@ -6131,9 +6089,6 @@ msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
-
-msgid "DMI Field"
-msgstr "Pole DMI"
 
 msgid "DNF Log"
 msgstr "Dziennik DNF"
@@ -6939,12 +6894,6 @@ msgstr ""
 msgid "Edit"
 msgstr "Edytuj"
 
-msgid "Edit Capone"
-msgstr "Edytuj Capone"
-
-msgid "Edit Capone ID"
-msgstr "Edytuj Capone ID"
-
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "Adres MAC"
@@ -6973,12 +6922,6 @@ msgstr "Ten serwer FOG"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "Edycja %d wybranych komputerów. Żadne pole nie zostanie zmienione, jeśli tego nie wybierzesz."
-
-msgid "Editing Capone ID"
-msgstr "Edycja Capone ID"
-
-msgid "Editing Global Capone Settings"
-msgstr "Edycja globalnych ustawień Capone"
 
 msgid "Editing Global LDAP Settings"
 msgstr "Edycja globalnych ustawień LDAP"
@@ -7332,9 +7275,6 @@ msgstr "Eksportuj %s"
 
 msgid "Export Broadcasts"
 msgstr "Eksportuj rozgłoszenia"
-
-msgid "Export Capones"
-msgstr "Eksportuj Capone"
 
 msgid "Export Complete"
 msgstr "Eksport zakończony"
@@ -8404,6 +8344,10 @@ msgstr "dostęp"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "Numer seryjny"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr "Pełna instrukcja krok po kroku dla tej metody i rejestracji bezpośrednio z menu PXE, bez pamięci USB, znajduje się w poradniku Secure Boot:"
@@ -10071,9 +10015,6 @@ msgstr "Importuj rozgłoszenia"
 msgid "Import CSV or JSON"
 msgstr "Importuj CSV"
 
-msgid "Import Capones"
-msgstr "Importuj Capone"
-
 msgid "Import Database"
 msgstr "Importuj bazę danych"
 
@@ -10864,9 +10805,6 @@ msgstr "Klucz musi być łańcuchem znaków lub indeksem"
 msgid "Key must be an array of keys or a string."
 msgstr "Klucz musi być tablicą kluczy lub łańcuchem znaków."
 
-msgid "Key to match"
-msgstr "Klucz do dopasowania"
-
 msgid "Keys cached"
 msgstr "Klucze w pamięci podręcznej"
 
@@ -11367,10 +11305,6 @@ msgstr "Lista wszystkich: komputery"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Lista wszystkich: moduły"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Lista wszystkich: pakiety"
 
 #, fuzzy
 msgid "List All Domains"
@@ -13508,6 +13442,10 @@ msgid "Not converted:"
 msgstr "Nie zapisano"
 
 #, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
 msgstr ""
 
@@ -13806,6 +13744,10 @@ msgstr "Brak przeterminowanych danych do usunięcia"
 msgid "Nothing to check against"
 msgstr "Brak przeterminowanych danych do usunięcia"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 msgid "Nothing to do on Storage Node Named"
 msgstr "Brak zadań do wykonania na węźle magazynu o nazwie"
 
@@ -13822,6 +13764,9 @@ msgstr "Nie ma zmian do zapisania."
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -15647,9 +15592,6 @@ msgstr "Uruchom ponownie"
 msgid "Reboot After Deploy"
 msgstr "Uruchom ponownie po wdrożeniu"
 
-msgid "Reboot after deploy"
-msgstr "Uruchom ponownie po wdrożeniu"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -17062,9 +17004,6 @@ msgstr "DN wyszukiwania"
 
 msgid "Search DN did not return any results"
 msgstr "Wyszukiwanie DN nie zwróciło wyników"
-
-msgid "Search Key"
-msgstr "Klucz wyszukiwania"
 
 msgid "Search Method"
 msgstr "Metoda wyszukiwania"
@@ -20901,9 +20840,6 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 msgid "The image OS does not exist."
 msgstr "Obraz nie istnieje."
 
-msgid "The image associated does not have a valid OS!"
-msgstr "Powiązany obraz nie ma poprawnego systemu operacyjnego!"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -24480,12 +24416,6 @@ msgstr "Nie można usunąć chronionych elementów"
 msgid "Unable to set LDAP role mapping."
 msgstr "Nie można ustawić mapowania ról LDAP."
 
-msgid "Unable to set action field"
-msgstr "Nie można ustawić pola działania"
-
-msgid "Unable to set dmi field"
-msgstr "Nie można ustawić pola DMI"
-
 msgid "Unable to set ldap ports."
 msgstr "Nie można ustawić portów LDAP."
 
@@ -27589,6 +27519,9 @@ msgstr[2] "Problem"
 #~ msgid "%s is required"
 #~ msgstr "Wymagane jest pole %s"
 
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Pole DMI musi być ustawione!"
+
 #, fuzzy
 #~ msgid "A host was created."
 #~ msgstr "Zadanie nie powiodło się"
@@ -27612,6 +27545,9 @@ msgstr[2] "Problem"
 #, fuzzy
 #~ msgid "Add a manufacturer"
 #~ msgstr "Producent obudowy"
+
+#~ msgid "Add capone failed!"
+#~ msgstr "Nie udało się dodać Capone!"
 
 #~ msgid "Advanced"
 #~ msgstr "Zaawansowane"
@@ -27657,6 +27593,39 @@ msgstr[2] "Problem"
 #~ msgid "Authentication missing or invalid."
 #~ msgstr "Brak uwierzytelnienia lub jest ono nieprawidłowe."
 
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Nie udało się utworzyć Capone"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Utworzono Capone"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Wdrażanie Capone"
+
+#~ msgid "Capone Management"
+#~ msgstr "Zarządzanie Capone"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Aktualizacja Capone nie powiodła się"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Zaktualizowano Capone"
+
+#~ msgid "Capone added!"
+#~ msgstr "Dodano Capone!"
+
+#~ msgid "Capone schema"
+#~ msgstr "Schemat Capone"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "Aktualizacja Capone nie powiodła się!"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Zaktualizowano Capone!"
+
 #~ msgid "Change the name and params on the profile."
 #~ msgstr "Zmień nazwę i parametry profilu."
 
@@ -27690,12 +27659,18 @@ msgstr[2] "Problem"
 #~ msgid "Could not create a temporary file."
 #~ msgstr "Nie udało się utworzyć pliku tymczasowego."
 
+#~ msgid "Create New Capone"
+#~ msgstr "Utwórz nowy Capone"
+
 #, fuzzy
 #~ msgid "Create host"
 #~ msgstr "Dodaj nowy komputer"
 
 #~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
 #~ msgstr "Wieloplatformowe, bezpieczniejsze, szybsze i znacznie mniej obciążające serwer — szczególnie przy dużej liczbie komputerów"
+
+#~ msgid "DMI Field"
+#~ msgstr "Pole DMI"
 
 #~ msgid "Day of month value is not valid"
 #~ msgstr "Wartość dnia miesiąca jest nieprawidłowa"
@@ -27719,9 +27694,21 @@ msgstr[2] "Problem"
 #~ msgid "Display"
 #~ msgstr "Wyświetlanie"
 
+#~ msgid "Edit Capone"
+#~ msgstr "Edytuj Capone"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Edytuj Capone ID"
+
 #, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Opis lokalizacji"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Edycja Capone ID"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Edycja globalnych ustawień Capone"
 
 #~ msgid "Equipment Loan"
 #~ msgstr "Wypożyczenie sprzętu"
@@ -27737,6 +27724,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Expires after (minutes)"
 #~ msgstr "Wygasa po (minuty)"
+
+#~ msgid "Export Capones"
+#~ msgstr "Eksportuj Capone"
 
 #~ msgid "Export Configuration"
 #~ msgstr "Eksportuj konfigurację"
@@ -27842,6 +27832,9 @@ msgstr[2] "Problem"
 #~ msgid "Image is not compatible with this host"
 #~ msgstr "Obraz nie jest zgodny z tym komputerem"
 
+#~ msgid "Import Capones"
+#~ msgstr "Importuj Capone"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Importuj konfigurację"
 
@@ -27863,6 +27856,9 @@ msgstr[2] "Problem"
 #~ msgid "It operates by getting the max bandwidth setting of the node"
 #~ msgstr "Działa przez pobranie maksymalnego limitu przepustowości węzła"
 
+#~ msgid "Key to match"
+#~ msgstr "Klucz do dopasowania"
+
 #~ msgid "Kill"
 #~ msgstr "Przerwij"
 
@@ -27881,6 +27877,10 @@ msgstr[2] "Problem"
 
 #~ msgid "List"
 #~ msgstr "Lista"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Lista wszystkich: pakiety"
 
 #~ msgid "Log contents."
 #~ msgstr "Zawartość dziennika."
@@ -27988,6 +27988,9 @@ msgstr[2] "Problem"
 #~ msgid "RESOURCES"
 #~ msgstr "ZASOBY"
 
+#~ msgid "Reboot after deploy"
+#~ msgstr "Uruchom ponownie po wdrożeniu"
+
 #, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Błąd usuwania"
@@ -28033,6 +28036,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "Zaplanowana data jest w przeszłości"
+
+#~ msgid "Search Key"
+#~ msgstr "Klucz wyszukiwania"
 
 #~ msgid "Server Shell"
 #~ msgstr "Powłoka serwera"
@@ -28132,6 +28138,9 @@ msgstr[2] "Problem"
 #~ msgid "The form was out of date; please try again"
 #~ msgstr "Logowanie trwało zbyt długo; rozpocznij ponownie"
 
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "Powiązany obraz nie ma poprawnego systemu operacyjnego!"
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
 
@@ -28181,6 +28190,12 @@ msgstr[2] "Problem"
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
 #~ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#~ msgid "Unable to set action field"
+#~ msgstr "Nie można ustawić pola działania"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "Nie można ustawić pola DMI"
 
 #~ msgid "Unauthenticated."
 #~ msgstr "Nie wymaga uwierzytelniania."

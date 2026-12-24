@@ -1321,9 +1321,6 @@ msgstr "無効にした項目は管理対象から外れますが、パッケー
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
-msgid "A dmi field must be set!"
-msgstr "DMI フィールドを設定する必要があります！"
-
 msgid "A domain already exists with this name!"
 msgstr "この名前のドメインは既に存在します！"
 
@@ -2364,9 +2361,6 @@ msgstr "ブロードキャストの追加に失敗しました！"
 #, fuzzy
 msgid "Add bundle failed!"
 msgstr "モジュールの追加に失敗しました！"
-
-msgid "Add capone failed!"
-msgstr "Capone の追加に失敗しました！"
 
 msgid "Add domain failed!"
 msgstr "ドメインの追加に失敗しました！"
@@ -4465,30 +4459,6 @@ msgstr "書き込めません"
 msgid "Capability"
 msgstr "機能"
 
-msgid "Capone"
-msgstr "Capone"
-
-msgid "Capone Create Fail"
-msgstr "Capone の作成に失敗しました"
-
-msgid "Capone Create Success"
-msgstr "Capone を作成しました"
-
-msgid "Capone Deploy"
-msgstr "Capone 展開"
-
-msgid "Capone Management"
-msgstr "Capone 管理"
-
-msgid "Capone Update Fail"
-msgstr "Capone の更新に失敗しました"
-
-msgid "Capone Update Success"
-msgstr "Capone を更新しました"
-
-msgid "Capone added!"
-msgstr "Capone を追加しました！"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4504,15 +4474,6 @@ msgstr "削除 "
 #, fuzzy
 msgid "Capone rules"
 msgstr "ルールを作成しますか？"
-
-msgid "Capone schema"
-msgstr "Capone スキーマ"
-
-msgid "Capone update failed!"
-msgstr "Capone の更新に失敗しました！"
-
-msgid "Capone updated!"
-msgstr "Capone を更新しました！"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -5695,9 +5656,6 @@ msgstr "新しいブロードキャストを作成"
 msgid "Create New Bundle"
 msgstr "新しいモジュールを作成"
 
-msgid "Create New Capone"
-msgstr "新しい Capone を作成"
-
 msgid "Create New Domain"
 msgstr "新しいドメインを作成"
 
@@ -6074,9 +6032,6 @@ msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
-
-msgid "DMI Field"
-msgstr "DMI フィールド"
 
 msgid "DNF Log"
 msgstr "DNF ログ"
@@ -6886,12 +6841,6 @@ msgstr ""
 msgid "Edit"
 msgstr "編集"
 
-msgid "Edit Capone"
-msgstr "Capone を編集"
-
-msgid "Edit Capone ID"
-msgstr "Capone ID を編集"
-
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC アドレス"
@@ -6920,12 +6869,6 @@ msgstr "また、サーバーへの負荷も大幅に軽減されます"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "選択した %d 台のホストを編集中です。変更を指定しなかったフィールドは、そのまま維持されます。"
-
-msgid "Editing Capone ID"
-msgstr "Capone ID を編集中"
-
-msgid "Editing Global Capone Settings"
-msgstr "Capone の全体設定を編集"
 
 msgid "Editing Global LDAP Settings"
 msgstr "LDAP の全体設定を編集"
@@ -7280,9 +7223,6 @@ msgstr "%s をエクスポート"
 
 msgid "Export Broadcasts"
 msgstr "ブロードキャストをエクスポート"
-
-msgid "Export Capones"
-msgstr "Capone をエクスポート"
 
 msgid "Export Complete"
 msgstr "エクスポートが完了しました"
@@ -8365,6 +8305,10 @@ msgstr "アクセス"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "シリアル番号"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr "この方法と、USB メモリを使わずに PXE ブートメニューから直接登録する方法についての詳しい手順は、Secure Boot ガイドを参照してください:"
@@ -10038,9 +9982,6 @@ msgstr "ブロードキャストをインポート"
 msgid "Import CSV or JSON"
 msgstr "CSV をインポート"
 
-msgid "Import Capones"
-msgstr "Capone をインポート"
-
 msgid "Import Database"
 msgstr "データベースをインポート"
 
@@ -10830,9 +10771,6 @@ msgstr "キーは文字列またはインデックスで指定してください
 msgid "Key must be an array of keys or a string."
 msgstr "キーはキーの配列または文字列で指定してください。"
 
-msgid "Key to match"
-msgstr "照合するキー"
-
 msgid "Keys cached"
 msgstr "キャッシュ済みキー"
 
@@ -11340,10 +11278,6 @@ msgstr "すべてのホストを一覧表示"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "すべてのモジュールを一覧表示"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "すべてのスナップインを一覧表示"
 
 #, fuzzy
 msgid "List All Domains"
@@ -13503,6 +13437,10 @@ msgid "Not converted:"
 msgstr "未記録"
 
 #, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
 msgstr ""
 
@@ -13803,6 +13741,10 @@ msgstr "期限切れによる削除対象はありません"
 msgid "Nothing to check against"
 msgstr "期限切れによる削除対象はありません"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 msgid "Nothing to do on Storage Node Named"
 msgstr "指定されたストレージノードで実行する処理はありません"
 
@@ -13820,6 +13762,9 @@ msgstr "期限切れによる削除対象はありません"
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -15656,9 +15601,6 @@ msgstr "再起動"
 msgid "Reboot After Deploy"
 msgstr "展開後に再起動"
 
-msgid "Reboot after deploy"
-msgstr "展開後に再起動"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -17093,9 +17035,6 @@ msgstr "検索 DN"
 
 msgid "Search DN did not return any results"
 msgstr "検索 DN から結果が返されませんでした"
-
-msgid "Search Key"
-msgstr "検索キー"
 
 msgid "Search Method"
 msgstr "検索方法"
@@ -20941,9 +20880,6 @@ msgstr "インポート済みのルート CA 証明書を削除しました。"
 msgid "The image OS does not exist."
 msgstr "ファイルが存在しません"
 
-msgid "The image associated does not have a valid OS!"
-msgstr "関連付けられたイメージに有効な OS が設定されていません！"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -24518,12 +24454,6 @@ msgstr "保護された項目を削除できません"
 msgid "Unable to set LDAP role mapping."
 msgstr "LDAP のロールマッピングを設定できません。"
 
-msgid "Unable to set action field"
-msgstr "操作フィールドを設定できません"
-
-msgid "Unable to set dmi field"
-msgstr "dmi フィールドを設定できません"
-
 msgid "Unable to set ldap ports."
 msgstr "LDAP ポートを設定できません。"
 
@@ -27676,6 +27606,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "<p>Version 1.5.5"
 #~ msgstr "<p>バージョン 1.5.5"
 
+#~ msgid "A dmi field must be set!"
+#~ msgstr "DMI フィールドを設定する必要があります！"
+
 #~ msgid "A filter must be specified"
 #~ msgstr "フィルターを指定してください"
 
@@ -27765,6 +27698,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Add any custom text you would like"
 #~ msgstr "任意のカスタムテキストを入力してください"
+
+#~ msgid "Add capone failed!"
+#~ msgstr "Capone の追加に失敗しました！"
 
 #, php-format
 #~ msgid "Add new role"
@@ -27913,6 +27849,39 @@ msgstr[0] "数値ではありません"
 #~ msgid "Cannot view from browser"
 #~ msgstr "ブラウザーから表示できません"
 
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Capone の作成に失敗しました"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Capone を作成しました"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Capone 展開"
+
+#~ msgid "Capone Management"
+#~ msgstr "Capone 管理"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Capone の更新に失敗しました"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Capone を更新しました"
+
+#~ msgid "Capone added!"
+#~ msgstr "Capone を追加しました！"
+
+#~ msgid "Capone schema"
+#~ msgstr "Capone スキーマ"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "Capone の更新に失敗しました！"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Capone を更新しました！"
+
 #~ msgid "Channel not found"
 #~ msgstr "チャンネルが見つかりません"
 
@@ -27985,6 +27954,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Could not read snapin file"
 #~ msgstr "スナップインファイルを読み取れませんでした"
 
+#~ msgid "Create New Capone"
+#~ msgstr "新しい Capone を作成"
+
 #, fuzzy
 #~ msgid "Create host"
 #~ msgstr "新しいホストを作成"
@@ -28003,6 +27975,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Currently imported"
 #~ msgstr "現在インポート済み"
+
+#~ msgid "DMI Field"
+#~ msgstr "DMI フィールド"
 
 #~ msgid "DMI Key"
 #~ msgstr "DMI キー"
@@ -28091,6 +28066,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "ESC is defaulted"
 #~ msgstr "ESC が既定です"
 
+#~ msgid "Edit Capone"
+#~ msgstr "Capone を編集"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Capone ID を編集"
+
 #~ msgid "Edit Image"
 #~ msgstr "イメージを編集"
 
@@ -28103,6 +28084,12 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Editable"
 #~ msgstr "編集可能"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Capone ID を編集中"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Capone の全体設定を編集"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -28188,6 +28175,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Export CSV"
 #~ msgstr "CSV をエクスポート"
+
+#~ msgid "Export Capones"
+#~ msgstr "Capone をエクスポート"
 
 #~ msgid "Export Checksums"
 #~ msgstr "チェックサムをエクスポート"
@@ -28714,6 +28704,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Import CSV?"
 #~ msgstr "CSV をインポートしますか？"
 
+#~ msgid "Import Capones"
+#~ msgstr "Capone をインポート"
+
 #~ msgid "Import Configuration"
 #~ msgstr "構成をインポート"
 
@@ -28849,6 +28842,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Key must be a string"
 #~ msgstr "キーは文字列で指定してください"
 
+#~ msgid "Key to match"
+#~ msgstr "照合するキー"
+
 #~ msgid "Kill"
 #~ msgstr "強制終了"
 
@@ -28888,6 +28884,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "List"
 #~ msgstr "一覧"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "すべてのスナップインを一覧表示"
 
 #, php-format
 #~ msgid "List all roles"
@@ -29392,6 +29392,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "RESOURCES"
 #~ msgstr "リソース"
 
+#~ msgid "Reboot after deploy"
+#~ msgstr "展開後に再起動"
+
 #~ msgid "Rebranding element has been successfully updated!"
 #~ msgstr "ブランド表示の設定を更新しました！"
 
@@ -29524,6 +29527,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Screen Width"
 #~ msgstr "画面の幅（ピクセル）"
+
+#~ msgid "Search Key"
+#~ msgstr "検索キー"
 
 #~ msgid "Search pattern"
 #~ msgstr "検索パターン"
@@ -29790,6 +29796,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "この証明書が識別するホストと、このサーバーが提供する機能。"
 
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "関連付けられたイメージに有効な OS が設定されていません！"
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
 
@@ -29948,6 +29957,12 @@ msgstr[0] "数値ではありません"
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
 #~ msgstr "ネストされたグループの階層数を設定できません。"
+
+#~ msgid "Unable to set action field"
+#~ msgstr "操作フィールドを設定できません"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "dmi フィールドを設定できません"
 
 #~ msgid "Unable to set user filter."
 #~ msgstr "ユーザーフィルターを設定できません。"
