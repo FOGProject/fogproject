@@ -94,6 +94,7 @@ class PXEMenuOptionsManager extends FOGManagerController
     public static function regText($id)
     {
         self::_regText();
-        return self::$_regVals[$id];
+        // The API stores any number. One with no label reads as blank.
+        return self::$_regVals[$id] ?? '';
     }
 }

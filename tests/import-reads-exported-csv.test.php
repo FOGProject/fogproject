@@ -219,7 +219,7 @@ if (getenv('FOG_TEST_DSN')) {
     // A headerless file from before the engine column: every field in order
     // up to archiveKeep, then the associations cell, and no engine cell.
     $imageKeys = array_keys((new \ReflectionClass(\FOG\Items\Image::class))->getDefaultProperties()['databaseFields']);
-    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine', 'wimCompress']));
+    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine', 'wimCompress', 'cleanBootEntries']));
     $old = array_fill_keys($imageKeys, '');
     $old['name'] = 'impeng4';
     $old['path'] = '/images/impeng4';
@@ -254,6 +254,23 @@ if (getenv('FOG_TEST_DSN')) {
             $want === $r
         );
     }
+    // The boot entry cleanup (#3567): a blank cell is off, and so is a file
+    // from before the column.
+    foreach (['' => '0', '0' => '0', '1' => '1'] as $cell => $want) {
+        $name = 'impclean' . $cell;
+        $r = $importImage(
+            'name,path,osID,imageTypeID,cleanBootEntries',
+            "$name,/images/$name,1,1,$cell",
+            $name,
+            'imageCleanBootEntries'
+        );
+        $t->check(
+            "a cleanBootEntries cell of '$cell' imports as $want, got " . json_encode($r),
+            null !== $r && $want === (string)$r
+        );
+    }
+    $r = $pdo->query("SELECT `imageCleanBootEntries` FROM `images` WHERE `imageName` = 'impeng1'")->fetchColumn();
+    $t->check('an image file with no cleanBootEntries column imports as 0, got ' . json_encode($r), '0' === (string)$r);
 } else {
     echo "SKIP image engine import rows: FOG_TEST_DSN not set\n";
 }

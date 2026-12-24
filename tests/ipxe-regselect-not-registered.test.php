@@ -43,5 +43,22 @@ $t->check(
             '<option value="2" selected>'
         )
 );
+// The API can store a number that has no label. The menu list then read an
+// array key that does not exist, and PHP wrote a warning for each row.
+$warnings = [];
+set_error_handler(function ($level, $message) use (&$warnings) {
+    $warnings[] = $message;
+    return true;
+});
+$label = \FOG\Managers\PXEMenuOptionsManager::regText(99);
+restore_error_handler();
+$t->check(
+    'a number with no label reads as blank, with no warning',
+    '' === $label && [] === $warnings
+);
+$t->check(
+    'a known number still has its label',
+    'All Hosts' === \FOG\Managers\PXEMenuOptionsManager::regText(2)
+);
 
 $t->finish();
