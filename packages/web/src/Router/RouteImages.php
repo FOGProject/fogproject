@@ -29,6 +29,7 @@ use FOG\Net\ContentToken;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
 use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 
@@ -656,13 +657,32 @@ final class RouteImages extends FOGBase
         return ['reason' => 'no_serving_node'];
     }
     /**
+     * Whether the caller of an image transfer route can pull a WIM image.
+     *
+     * The pulling server names its imaging engines in the `engines` query
+     * parameter, `partclone,wim` (#3577). An older one names none, and it
+     * would store a WIM image as a Partclone image. So only the exact name
+     * `wim` counts. A Partclone image never needs the parameter.
+     *
+     * @return bool
+     */
+    private static function _transferKnowsWim(): bool
+    {
+        return in_array(
+            ImagingEngine::WIM,
+            explode(',', (string)RouteRequest::queryParam('engines')),
+            true
+        );
+    }
+    /**
      * GET /imagetransfer: the images the caller may pull (ADR 0055, D3).
      *
      * v1 only, Bearer only. The images are the ones whose Allow remote pull
      * box is ticked and that the acting user's object scope allows, by the
      * fragment GET /image/list applies (Authorization::scopedObjectWhere()).
      * Core does not scope images by site; a plugin's listener can narrow
-     * them (ADR 0055, D2).
+     * them (ADR 0055, D2). A WIM image is left out for a caller that does not
+     * name that engine (_transferKnowsWim()).
      *
      * @return array
      */
@@ -673,6 +693,9 @@ final class RouteImages extends FOGBase
         // the query. The scope is the fragment GET /image/list applies; it
         // folds in a plugin's API_SCOPE_WHERE and API_SCOPE_IDS.
         $where = ' WHERE `imageAllowRemotePull` = 1';
+        if (!self::_transferKnowsWim()) {
+            $where .= " AND `imageEngine` <> 'wim'";
+        }
         $scope = Authorization::scopedObjectWhere('image', '`imageID`');
         if (null !== $scope && '' !== $scope) {
             $where .= ' AND (' . $scope . ')';
@@ -735,7 +758,8 @@ final class RouteImages extends FOGBase
      * v1 only, Bearer only. The grant names one node, the generation, the
      * sha256 of the manifest that node serves, the node's URL and pin, and a
      * transfer token. Only the token's sha256 is stored, with the API token
-     * that minted it. The answer is never cached.
+     * that minted it. The answer is never cached. A WIM image is a 409 for a
+     * caller that does not name that engine (_transferKnowsWim()).
      *
      * @param int $id The image.
      *
@@ -747,8 +771,8 @@ final class RouteImages extends FOGBase
         self::_requireImageTransfer();
         $id = (int)$id;
         $image = ContentToken::rows(
-            'SELECT `imageGeneration` FROM `images` WHERE `imageID` = :id '
-            . 'AND `imageAllowRemotePull` = 1',
+            'SELECT `imageGeneration`, `imageEngine`, `imageWimIndex`, `imageWimAppliedBytes` '
+            . 'FROM `images` WHERE `imageID` = :id AND `imageAllowRemotePull` = 1',
             [':id' => $id]
         )[0] ?? null;
         // A missing image, one without the Allow remote pull box and one
@@ -757,6 +781,15 @@ final class RouteImages extends FOGBase
             throw new RouteProblem(
                 HTTPResponseCodes::HTTP_NOT_FOUND,
                 Problem::notFound('image')
+            );
+        }
+        // After the 404, so an image the caller may not reach says nothing
+        // about its engine. Before the token row, so none is stored.
+        if (ImagingEngine::WIM === $image['imageEngine'] && !self::_transferKnowsWim()) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_CONFLICT,
+                'imagetransfer.engine_unsupported',
+                _('This image uses an imaging engine that the pulling server did not name.')
             );
         }
         $generation = (int)$image['imageGeneration'];
@@ -787,6 +820,11 @@ final class RouteImages extends FOGBase
                 Problem::notFound('image')
             );
         }
+        // The export leaves these two out: no client may write them. The
+        // puller needs them (#3577). They are from the query that read the
+        // generation, so they belong to its files.
+        $row['wimIndex'] = (int)$image['imageWimIndex'];
+        $row['wimAppliedBytes'] = (int)$image['imageWimAppliedBytes'];
         // 64 hex characters, as the task token is. Only the hash is stored.
         $token = bin2hex(random_bytes(32));
         // The storage zone is the clock APIToken uses for atExpires, so

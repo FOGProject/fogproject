@@ -590,14 +590,6 @@ class Image extends FOGController
             ImagingEngine::assertWimRecovery($this->data['wimRecovery']);
             $this->set('wimRecovery', (int)$this->data['wimRecovery']);
         }
-        if (ImagingEngine::WIM === $this->get('engine')
-            && (int)$this->get('allowRemotePull') === 1
-        ) {
-            throw new \InvalidArgumentException(
-                _('WIM images cannot be offered for remote pull yet.'),
-                400
-            );
-        }
         $changed = $this->_changedFields(['name', 'path', 'archiveKeep']);
         // The name goes into the transfer log name that the lftp script
         // holds, and lftp splits that script at a newline. So a new or a

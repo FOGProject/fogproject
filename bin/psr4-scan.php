@@ -228,9 +228,8 @@ const TABLE = [
     // the REST routes and the image page. It extends only FOGBase, which no
     // RULES ancestry rule places. Util: no entity, no page.
     'ImageGenerations' => 'Util',
-    // Import of an existing WIM file (#3574): the header parser, the lock on
-    // an image folder, and the import. All static, no page, no row.
-    'ImageFolderLock' => 'Util',
+    // Import of an existing WIM file (#3574): the header parser and the
+    // import. All static, no page, no row.
     'WimFile' => 'Util',
     'WimImport' => 'Util',
     // Several images from one WIM file (#3571). All static, as WimImport.

@@ -403,18 +403,33 @@ foreach (['DMI', 'REGEX', 'SHUTDOWN'] as $suffix) {
     );
 }
 
-// The shutdown setting.
-$rig->seed([['T580', 901]]);
+// The shutdown setting. It reaches each new model, and no model that was
+// there before.
+$flags = static function () use ($pdo) {
+    return array_map(
+        'intval',
+        $pdo->query('SELECT `hwmName`, `hwmShutdown` FROM `hardwareModels` ORDER BY `hwmName`')
+            ->fetchAll(\PDO::FETCH_KEY_PAIR)
+    );
+};
+foreach (['off' => '0', 'empty' => ''] as $label => $setting) {
+    $rig->seed([['T580', 901], ['T590', 901]], 'system-product-name', ['1', '1'], $setting);
+    $err = $rig->runStep();
+    $t->check(
+        "setting $label: no new model shuts down, and no word on it: " . (string)$err . json_encode($flags()),
+        ['T580' => 0, 'T590' => 0] === $flags() && $rig->says('2 of 2 ') && !$rig->says('shut the machine down')
+    );
+}
+$rig->seed([['T580', 901], ['T590', 901]], 'system-product-name', ['1', '1'], '1');
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmName`) VALUES ('Own')");
 $err = $rig->runStep();
 $t->check(
-    'no word on the shutdown when it was off: ' . (string)$err,
-    $rig->says('1 of 1 ') && !$rig->says('shut the machine down')
+    'setting on: each new model shuts down, a model of before does not: ' . (string)$err . json_encode($flags()),
+    ['Own' => 0, 'T580' => 1, 'T590' => 1] === $flags()
 );
-$rig->seed([['T580', 901]], 'system-product-name', ['1', '1'], '1');
-$err = $rig->runStep();
 $t->check(
-    'the report says that the shutdown is gone: ' . (string)$err,
-    $rig->says('1 of 1 ', 'shut the machine down') && 'allowed' === $rig->report()[1]
+    'and the report says so',
+    $rig->says('2 of 2 ', 'shut the machine down', '"Shut down after deploy" is on') && 'allowed' === $rig->report()[1]
 );
 
 // No rules: no report.

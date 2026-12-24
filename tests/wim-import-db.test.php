@@ -647,7 +647,8 @@ $t->check('an image with the same path on a group of another node does not count
 
 // ------------------------------------------------------- 3. two at once
 
-$busy = "409 Another capture or import is changing the folder $folder. Try again.";
+$busy = '409 A capture, a WIM import or a remote pull is changing the files of the image Win11 Pro. Try again.';
+$changed = '409 The image Win11 Pro changed during the import. Nothing was imported. Try again.';
 foreach ([1, 2, 3] as $state) {
     $seed();
     $pdo->exec(
@@ -690,6 +691,55 @@ $t->check('and frees its lock', $free());
 $import(6);
 $t->check('a refusal frees it too', $free());
 
+// A pull of this image into another storage group has the lock of the image,
+// and the lock of a folder on another node (#3577).
+$imageLock = 'fog_landing_' . md5($pdo->query('SELECT DATABASE()')->fetchColumn() . '|image|1');
+$lockImage = static function () use ($other, $imageLock) {
+    return 1 === (int)$other->query('SELECT GET_LOCK(' . $other->quote($imageLock) . ', 0)')->fetchColumn();
+};
+$unlockImage = static function () use ($other, $imageLock) {
+    $other->query('SELECT RELEASE_LOCK(' . $other->quote($imageLock) . ')')->fetchAll();
+};
+$seed();
+$t->check('the test holds the lock of the image', $lockImage());
+$before = $world();
+$got = $import();
+$t->check(
+    'a pull of the image on another node refuses the import as busy: ' . json_encode($got),
+    $busy === $got && 0 === WidSsh::$connects && $before === $world()
+);
+$t->check('and the refused import keeps no folder lock', $free());
+$unlockImage();
+// The other order: while the import reads the file, that pull cannot have
+// the image.
+$seed();
+$taken = null;
+WidSsh::$onRead = static function () use ($lockImage, $unlockImage, &$taken) {
+    $taken = $lockImage();
+    if ($taken) {
+        $unlockImage();
+    }
+};
+$got = $import();
+$t->check('an import holds the lock of the image, so a pull on another node waits', is_array($got) && false === $taken);
+$t->check('and frees it', $lockImage());
+$unlockImage();
+
+// A picked image that never pulled has no generation on its link. An imported
+// file is local content, so the first pull must not replace it (#3577).
+$seed();
+$pdo->exec('UPDATE `images` SET `imageGeneration` = 0 WHERE `imageID` = 1');
+$link = ['riLastSuccess' => null, 'riLocalGeneration' => null];
+$generationNow = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT `imageGeneration` FROM `images` WHERE `imageID` = 1')->fetchColumn();
+};
+$t->check('a picked image with no file is no conflict', null === \FOG\Service\RemotePull::conflict($link, $generationNow(), null));
+$import();
+$t->check(
+    'after a real import, the first pull is a conflict',
+    1 === $generationNow() && null !== \FOG\Service\RemotePull::conflict($link, $generationNow(), null)
+);
+
 // The path changes while the import waits for the lock.
 $seed();
 $proc = proc_open(
@@ -703,7 +753,7 @@ array_map('fclose', $pipes);
 proc_close($proc);
 $t->check(
     'a path that changes during the wait refuses, and nothing is imported: ' . json_encode([$got, $row()]),
-    $busy === $got && [1, 0, 4, 'other'] === $row() && 0 === WidSsh::$connects
+    $changed === $got && [1, 0, 4, 'other'] === $row() && 0 === WidSsh::$connects
 );
 // And while the file is read: an edit of the image takes no folder lock.
 $seed();
@@ -711,7 +761,7 @@ WidSsh::$onRead = $sql("UPDATE `images` SET `imagePath` = 'other' WHERE `imageID
 $got = $import();
 $t->check(
     'a path that changes during the read refuses, and the new path stays: ' . json_encode([$got, $row()]),
-    $busy === $got && [1, 0, 4, 'other'] === $row()
+    $changed === $got && [1, 0, 4, 'other'] === $row()
 );
 
 // The other order: an edit that loaded the image before the import, and

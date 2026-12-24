@@ -56,6 +56,15 @@
  *  - child -> daemon at the end: {"done": true} after the moves and the
  *    deletes, or {"failed": message}.
  *
+ * A job can have "wim": {"index", "appliedBytes", "file", "capture",
+ * "captureMax", "classes"}. The child then reads the file that will be live
+ * before "ready". It sends {"badwim": {"why"}} instead, and nothing moves,
+ * when the file does not serve the pull: it cannot be read, or has no such
+ * index ("why" is then ''). With appliedBytes above 0 (an imported file), also
+ * when FOG cannot deploy the edition, or when its applied size differs ("why"
+ * is then '' and "bytes" is the size in the file). "ready" carries "capture",
+ * the text of the capture file in base64.
+ *
  * End of input where a file frame is due ends the job with no reply: the
  * daemon paused the pull or stopped it. Input that ends inside a frame
  * removes that frame's temporary file, keeps the others and exits 3; the
@@ -607,13 +616,39 @@ class ImagePullChild
             $staged[$path] = true;
             $this->_send(['wrote' => $path] + $wrote);
         }
-        // Every file is staged. The daemon decides when the move starts.
-        $this->_send(
-            ['ready' => [
-                'staged' => count($staged),
-                'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
-            ]]
-        );
+        // Every file is staged. A WIM image must hold the index that the
+        // source named, before anything moves (#3577). The temporary folder
+        // stays: a half-moved image is retried, and the sweep of the daemon
+        // empties it for a failed one.
+        $ready = [
+            'staged' => count($staged),
+            'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
+        ];
+        $wim = $job['wim'] ?? null;
+        if (is_array($wim)) {
+            // The file that will be live after the move: the staged one, or
+            // the one that is there and right.
+            $at = function (string $path) use ($staged, $tmp, $realFolder): string {
+                return isset($staged[$path]) ? self::_stagePath($tmp, $path, '.ok') : $realFolder . '/' . $path;
+            };
+            $file = (string)($wim['file'] ?? '');
+            $bad = isset($manifest[$file])
+                ? $this->_wimRefusal($wim, $at($file))
+                : ['why' => 'the source sent no ' . $file];
+            if (null !== $bad) {
+                $this->_send(['badwim' => $bad]);
+                return 0;
+            }
+            // '' is no text of a capture: absent, too long or unreadable.
+            $capture = (string)($wim['capture'] ?? '');
+            $max = (int)($wim['captureMax'] ?? 0);
+            $ready['capture'] = base64_encode(
+                isset($manifest[$capture]) && $manifest[$capture]['size'] <= $max
+                    ? (string)@file_get_contents($at($capture), false, null, 0, $max)
+                    : ''
+            );
+        }
+        $this->_send(['ready' => $ready]);
         $line = fgets($this->_in);
         $answer = false === $line ? null : json_decode($line, true);
         if (!is_array($answer) || true !== ($answer['move'] ?? null)) {
@@ -628,6 +663,70 @@ class ImagePullChild
         $this->_remove($tmp);
         $this->_send(['done' => true]);
         return 0;
+    }
+    /**
+     * Why a WIM file does not serve this pull. WimImport reads the editions
+     * of an imported file with the same parser.
+     *
+     * @param array  $wim  index, appliedBytes and classes: the daemon's
+     *                     HTTPResponseCodes.php and WimFile.php, loaded as the
+     *                     chunker is.
+     * @param string $path The file.
+     *
+     * @return array|null the badwim message: why is the reason; '' when the
+     *                    file has no such index, or, with bytes, when the
+     *                    edition has another applied size. Null when the file
+     *                    serves the pull.
+     */
+    private function _wimRefusal(array $wim, string $path): ?array
+    {
+        $classes = [
+            \FOG\Router\HTTPResponseCodes::class => '/src/Router/HTTPResponseCodes.php',
+            \FOG\Util\WimFile::class => '/src/Util/WimFile.php'
+        ];
+        $files = array_values((array)($wim['classes'] ?? []));
+        foreach (array_keys($classes) as $i => $class) {
+            if (!$this->_loadClass($class, (string)($files[$i] ?? ''), $classes[$class])) {
+                return ['why' => 'the WIM reader is not installed'];
+            }
+        }
+        clearstatcache(true, $path);
+        $st = @lstat($path);
+        $fh = false !== $st && 0100000 === ($st['mode'] & 0170000) ? @fopen($path, 'rb') : false;
+        if (false === $fh) {
+            return ['why' => 'it cannot be read'];
+        }
+        try {
+            $editions = \FOG\Util\WimFile::parse(
+                static function (int $offset, int $length) use ($fh): string {
+                    $data = 0 === fseek($fh, $offset) ? stream_get_contents($fh, $length) : false;
+                    if (false === $data || strlen($data) !== $length) {
+                        throw new \RuntimeException('it cannot be read');
+                    }
+                    return $data;
+                },
+                (int)$st['size']
+            );
+        } catch (\Exception $e) {
+            return ['why' => $e->getMessage()];
+        } finally {
+            fclose($fh);
+        }
+        $index = (int)($wim['index'] ?? 0);
+        $edition = array_column($editions, null, 'index')[$index] ?? null;
+        if (null === $edition) {
+            return ['why' => ''];
+        }
+        // An imported file is deployed at this index, with this size. A FOG
+        // capture (0) takes both from its own image.json.
+        $applied = (int)($wim['appliedBytes'] ?? 0);
+        if ($applied < 1) {
+            return null;
+        }
+        if ('' !== $edition['refusal']) {
+            return ['why' => $edition['refusal']];
+        }
+        return $applied === $edition['appliedBytes'] ? null : ['why' => '', 'bytes' => $edition['appliedBytes']];
     }
     /**
      * The path of a staged file or of its sidecar.
@@ -1244,18 +1343,33 @@ class ImagePullChild
      */
     private function _loadChunker(string $classFile): bool
     {
-        if (!class_exists(\FOG\Util\ImageChunker::class, false)) {
-            $suffix = '/src/Util/ImageChunker.php';
-            if ('/' !== substr($classFile, 0, 1)
-                || $suffix !== substr($classFile, -strlen($suffix))
-                || is_link($classFile)
-                || !is_file($classFile)
-            ) {
-                return false;
-            }
-            require $classFile;
+        return $this->_loadClass(\FOG\Util\ImageChunker::class, $classFile, '/src/Util/ImageChunker.php')
+            && \FOG\Util\ImageChunker::isSupported();
+    }
+    /**
+     * Loads one installed class file that the daemon names: the file it is
+     * said to be, by its path, and not a link. Nothing else is loaded.
+     *
+     * @param string $class     The class.
+     * @param string $classFile The absolute path.
+     * @param string $suffix    How the path of this class ends.
+     *
+     * @return bool whether the class is there
+     */
+    private function _loadClass(string $class, string $classFile, string $suffix): bool
+    {
+        if (class_exists($class, false)) {
+            return true;
         }
-        return \FOG\Util\ImageChunker::isSupported();
+        if ('/' !== substr($classFile, 0, 1)
+            || $suffix !== substr($classFile, -strlen($suffix))
+            || is_link($classFile)
+            || !is_file($classFile)
+        ) {
+            return false;
+        }
+        require $classFile;
+        return true;
     }
     /**
      * The folders chunks may come from, in the daemon's order, each checked

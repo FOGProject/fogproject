@@ -1695,10 +1695,9 @@ class TaskQueue extends TaskingElement
      * limit.
      *
      * checkout() calls this before the commit, so a wait or a refusal leaves
-     * the task as it was. A remote pull takes both locks too, and WimImport
-     * takes the one of the folder. Nobody has a transaction open then, so this
-     * cannot wait in a circle with a row lock. MySQL frees it when the request
-     * dies.
+     * the task as it was. A remote pull and a WIM import take both locks too.
+     * Nobody has a transaction open then, so this cannot wait in a circle
+     * with a row lock. MySQL frees it when the request dies.
      *
      * @throws \Exception when the lock does not come in time, or the database
      *                    cannot lock
