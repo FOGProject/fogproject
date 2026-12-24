@@ -2608,7 +2608,7 @@ msgid "Another VLAN change is not finished. Wait until it is confirmed or undone
 msgstr ""
 
 #, php-format
-msgid "Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
@@ -8290,11 +8290,11 @@ msgid "Image %s: no longer eligible, pull stopped"
 msgstr ""
 
 #, php-format
-msgid "Image %s: pull paused, continues next cycle"
+msgid "Image %s: not replaced, a task uses it or it changed on this server"
 msgstr ""
 
 #, php-format
-msgid "Image %s: waiting, a task uses the image"
+msgid "Image %s: pull paused, continues next cycle"
 msgstr ""
 
 msgid "Image Associated"
@@ -18413,6 +18413,9 @@ msgid "The local copy was changed since the last pull. Accept the source copy to
 msgstr ""
 
 msgid "The local domain needs FOG DNS to be on."
+msgstr ""
+
+msgid "The local image was captured before its first pull. Accept the source copy to replace it."
 msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
