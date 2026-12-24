@@ -18998,12 +18998,12 @@ msgstr "Línea"
 msgid "Sign in to"
 msgstr "Línea"
 
+#, fuzzy
+msgid "Sign in to (optional)"
+msgstr "Línea"
+
 msgid "Sign in to start your session"
 msgstr ""
-
-#, fuzzy
-msgid "Sign in to..."
-msgstr "snapin replicador"
 
 #, php-format
 msgid "Sign in with %s"
@@ -29882,6 +29882,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Session timeout"
 #~ msgstr "Nombre de sesión"
+
+#, fuzzy
+#~ msgid "Sign in to..."
+#~ msgstr "snapin replicador"
 
 #, fuzzy
 #~ msgid "Site Association"

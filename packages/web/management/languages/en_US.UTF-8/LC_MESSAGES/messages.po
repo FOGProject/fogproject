@@ -18929,12 +18929,12 @@ msgstr "Signed"
 msgid "Sign in to"
 msgstr "Signed"
 
+#, fuzzy
+msgid "Sign in to (optional)"
+msgstr "Signed"
+
 msgid "Sign in to start your session"
 msgstr ""
-
-#, fuzzy
-msgid "Sign in to..."
-msgstr "Snapin Run With"
 
 #, php-format
 msgid "Sign in with %s"
@@ -29811,6 +29811,10 @@ msgstr[1] "Not a number"
 
 #~ msgid "Session timeout"
 #~ msgstr "Session timeout"
+
+#, fuzzy
+#~ msgid "Sign in to..."
+#~ msgstr "Snapin Run With"
 
 #, fuzzy
 #~ msgid "Site Association"

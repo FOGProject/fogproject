@@ -48,9 +48,10 @@ class User extends FOGController
      */
     const SIGN_IN_KEEPS_ACCOUNT = true;
     /**
-     * The choice "This FOG server" on the sign-in form. No directory is asked.
+     * The choice "This FOG server" on the sign-in form.
      *
-     * The colon keeps it apart from every domain: SIGN_IN_DOMAIN refuses it.
+     * USER_LOGGING_IN fires with it, so a plugin can still refuse the sign-in.
+     * A directory plugin must not ask its directory then. The colon keeps it apart from every domain: SIGN_IN_DOMAIN refuses it.
      *
      * @var string
      */
@@ -565,14 +566,15 @@ class User extends FOGController
             : false;
     }
     /**
-     * Refuses a sign-in with a domain that no plugin vouched for.
+     * Refuses, and records, a sign-in with a domain that no plugin vouched for.
      *
      * A person who chose a domain means the account of that directory. So
      * the typed name must not lead to a local account with the same name, and
      * the password is not compared with one. A plugin can vouch only for an
      * account of a directory, as in every other sign-in.
      *
-     * The refusal does the work of a wrong password, and gives no reason.
+     * The refusal writes the audit row and does the work of a wrong password.
+     * It gives no reason.
      *
      * @param string|false $domain        the result of _signInDomain()
      * @param string       $username      the name that was attempted
@@ -580,9 +582,9 @@ class User extends FOGController
      * @param mixed        $account       the account that a plugin gave
      * @param mixed        $authenticated whether a plugin vouched for it
      *
-     * @return bool
+     * @return bool true when the sign-in is refused and recorded
      */
-    private static function _refusesDomain($domain, $username, $password, $account, $authenticated)
+    private static function _refuseUnvouchedDomain($domain, $username, $password, $account, $authenticated)
     {
         if ('' === $domain || self::SIGN_IN_LOCAL === $domain) {
             return false;
@@ -607,12 +609,14 @@ class User extends FOGController
      * the role's job. That prompt is gone too: delete now asks for
      * confirmation, not a password.
      *
-     * @param string      $username the username to test
-     * @param string      $password the password to test
-     * @param bool        $remember Are we remembering user?
-     * @param string|null $domain   the domain that the person chose on the
-     *                              sign-in form, SIGN_IN_LOCAL for this FOG
-     *                              server, null or '' for no choice
+     * @param string            $username the username to test
+     * @param string            $password the password to test
+     * @param bool              $remember Are we remembering user?
+     * @param string|false|null $domain   the domain that the person chose on
+     *                                    the sign-in form, SIGN_IN_LOCAL for
+     *                                    this FOG server, null or '' for no
+     *                                    choice. false, as every other value,
+     *                                    is refused
      *
      * @return bool
      */
@@ -642,8 +646,8 @@ class User extends FOGController
         // of a local account.
         $authenticated = false;
         $domain = self::_signInDomain($domain);
-        // Only then may a directory get the password.
-        if (false !== $domain && self::SIGN_IN_LOCAL !== $domain) {
+        // A malformed domain is refused below, and no plugin gets the password.
+        if (false !== $domain) {
             // asSignIn(): a directory plugin stores the roles the directory
             // grants here. An account still signed in does not judge them.
             Authorization::asSignIn(
@@ -661,7 +665,12 @@ class User extends FOGController
                 }
             );
         }
-        if (self::_refusesDomain($domain, $username, $password, $tmpUser, $authenticated)) {
+        // On this FOG server only the local password counts. A plugin can
+        // refuse the sign-in, and cannot vouch for it.
+        if (self::SIGN_IN_LOCAL === $domain) {
+            $authenticated = false;
+        }
+        if (self::_refuseUnvouchedDomain($domain, $username, $password, $tmpUser, $authenticated)) {
             return false;
         }
         $typeIsValid = true;
@@ -1089,10 +1098,10 @@ class User extends FOGController
      * caller expects. Kept whole so third-party callers keep working; the
      * two halves are available separately above.
      *
-     * @param string      $username the username
-     * @param string      $password the password
-     * @param bool        $remember Are we remembering user?
-     * @param string|null $domain   as for passwordValidate()
+     * @param string            $username the username
+     * @param string            $password the password
+     * @param bool              $remember Are we remembering user?
+     * @param string|false|null $domain   as for passwordValidate()
      *
      * @return object
      */

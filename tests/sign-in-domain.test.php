@@ -5,7 +5,8 @@
  * WHAT A CHOICE MEANS. A person who chooses a domain means the account of that
  * directory. So a local account with the same name never answers, whatever the
  * password is: only a plugin that vouches for an account of a directory does.
- * A person who chooses "This FOG server" sends the password to no directory.
+ * A person who chooses "This FOG server" means a local account: a plugin can
+ * refuse the sign-in then, and cannot vouch for it.
  * With no choice, a sign-in is what it was before the list.
  *
  * WHAT IS CHECKED.
@@ -13,8 +14,8 @@
  *    plugin was asked and with what, one password check, one audit row
  *    without a reason;
  *  - attemptLogin() hands the choice on;
- *  - loginPost() in a child process: the answer to the browser, and an array
- *    that is refused before any check;
+ *  - loginPost() in a child process: the answer to the browser, also for an
+ *    array;
  *  - the list: 0, 1 and 2 domains, hostile names, a plugin that fails.
  *
  * password_verify() and filter_input() have no namespace in the sources, so
@@ -141,8 +142,16 @@ namespace {
                 $arguments['user'] = null;
                 $arguments['authenticated'] = true;
                 break;
+            case 'vouch for a local account':
+                $arguments['user'] = new User(10);
+                $arguments['authenticated'] = true;
+                break;
             case 'right':
-                if ('given' === ($GLOBALS['mode'] ?? '')) {
+                if ('refuse' === ($GLOBALS['mode'] ?? '')) {
+                    $arguments['user'] = new User(-1);
+                } elseif ('throw' === ($GLOBALS['mode'] ?? '')) {
+                    throw new \Exception('too many attempts');
+                } elseif ('given' === ($GLOBALS['mode'] ?? '')) {
                     // An account, and nobody says who the person is.
                     $arguments['user'] = new User(11);
                 } elseif ('local' === ($GLOBALS['mode'] ?? '')) {
@@ -253,12 +262,29 @@ namespace {
      * This FOG server.
      */
     foreach ([':local', ':LOCAL', ' :local '] as $local) {
-        $is("'$local' and the right password", [10, 0, 1, 0], $signIn('kim', 'right', $local));
-        $is("'$local' and a wrong password", $notAsked, $signIn('kim', 'wrong', $local));
-        $is("'$local' and an account of a directory", $notAsked, $signIn('lee', 'right', $local));
-        $is("'$local' and the password of a directory", $notAsked, $signIn('lee', 'vouch', $local));
-        $is("'$local' and an unknown name", $notAsked, $signIn('nobody', 'right', $local));
+        $is("'$local' and the right password", [10, 1, 1, 0], $signIn('kim', 'right', $local));
+        $t->check("'$local': the plugin gets it in one spelling", ':local' === $asked[0]['domain']);
+        $is("'$local' and a wrong password", $refused, $signIn('kim', 'wrong', $local));
+        $is("'$local' and an account of a directory", $refused, $signIn('lee', 'right', $local));
+        $is("'$local' and an unknown name", $refused, $signIn('nobody', 'right', $local));
+        // A plugin cannot vouch here.
+        $is("'$local' and a plugin that vouches for an account of a directory", $refused, $signIn('lee', 'vouch', $local));
+        $is("'$local', the same for the name of a local account", $refused, $signIn('kim', 'vouch', $local));
+        $is("'$local' and a plugin that vouches for a local account", $refused, $signIn('kim', 'vouch for a local account', $local));
+        // A plugin can refuse, for example after too many attempts.
+        $mode = 'refuse';
+        $is("'$local', the right password and a plugin that refuses", $refused, $signIn('kim', 'right', $local));
+        $mode = 'throw';
+        $text = '';
+        try {
+            $signIn('kim', 'right', $local);
+        } catch (\Exception $e) {
+            $text = $e->getMessage();
+        }
+        $t->check("'$local', the right password and a plugin that throws", 'too many attempts' === $text);
+        $mode = '';
     }
+    $is('no choice and a plugin that vouches for a local account', $refused, $signIn('kim', 'vouch for a local account'));
 
     /*
      * A value that the form never has.
@@ -309,7 +335,7 @@ namespace {
         return [$user->isValid(), array_column($asked, 'domain')];
     };
     $is('attemptLogin() hands the domain on', [false, ['example1']], $attempt('right', false, 'example1'));
-    $is('attemptLogin() hands :local on', [false, []], $attempt('wrong', false, ':local'));
+    $is('attemptLogin() hands :local on', [false, [':local']],$attempt('wrong', false, ':local'));
     $is('attemptLogin() without a domain', [false, ['']], $attempt('wrong'));
 
     /*
@@ -332,12 +358,11 @@ namespace {
         [
             'a domain and the right local password' => [['domain' => 'example1'], [403, 1, 1, 1]],
             'a value that no form has' => [['domain' => ':remote'], [403, 0, 1, 1]],
-            'this server and an account of a directory' => [['domain' => ':local', 'uname' => 'lee'], [403, 0, 1, 1]],
+            'this server and an account of a directory' => [['domain' => ':local', 'uname' => 'lee'], [403, 1, 1, 1]],
             'no choice and a wrong password' => [['domain' => '', 'upass' => 'wrong'], [403, 1, 1, 1]],
             'no list and a wrong password' => [['upass' => 'wrong'], [403, 1, 1, 1]],
-            // Nothing was checked, so there is nothing to record.
-            'an array' => [['domain' => ['example1']], [403, 0, 0, 0]],
-            'an array with the choice of this server' => [['domain' => [':local']], [403, 0, 0, 0]]
+            'an array' => [['domain' => ['example1']], [403, 0, 1, 1]],
+            'an array with the choice of this server' => [['domain' => [':local']], [403, 0, 1, 1]]
         ] as $label => list($fields, $did)
     ) {
         $is("the form, $label", ['Invalid Login', $did], $post($fields));
@@ -374,7 +399,7 @@ namespace {
         }
         return $options;
     };
-    $both = ['' => 'Sign in to...', 'example1' => 'example1', 'example2' => 'example2', ':local' => 'This FOG server'];
+    $both = ['' => 'Sign in to (optional)', 'example1' => 'example1', 'example2' => 'example2', ':local' => 'This FOG server'];
     $t->check('two domains, in order', $both === $list(['example2', 'example1']));
     $t->check('one domain: no list', null === $list(['example1']));
     $t->check('no domain: no list', null === $list([]));

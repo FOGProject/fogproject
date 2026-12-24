@@ -16437,10 +16437,10 @@ msgstr ""
 msgid "Sign in to"
 msgstr ""
 
-msgid "Sign in to start your session"
+msgid "Sign in to (optional)"
 msgstr ""
 
-msgid "Sign in to..."
+msgid "Sign in to start your session"
 msgstr ""
 
 #, php-format

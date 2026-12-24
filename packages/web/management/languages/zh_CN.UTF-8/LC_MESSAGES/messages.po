@@ -18917,12 +18917,12 @@ msgstr "签"
 msgid "Sign in to"
 msgstr "签"
 
+#, fuzzy
+msgid "Sign in to (optional)"
+msgstr "签"
+
 msgid "Sign in to start your session"
 msgstr ""
-
-#, fuzzy
-msgid "Sign in to..."
-msgstr "管理单元运行方式"
 
 #, php-format
 msgid "Sign in with %s"
@@ -29800,6 +29800,10 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Session timeout"
 #~ msgstr "会话超时"
+
+#, fuzzy
+#~ msgid "Sign in to..."
+#~ msgstr "管理单元运行方式"
 
 #, fuzzy
 #~ msgid "Site Association"

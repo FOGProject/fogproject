@@ -18937,12 +18937,12 @@ msgstr "Unterschrift"
 msgid "Sign in to"
 msgstr "Unterschrift"
 
+#, fuzzy
+msgid "Sign in to (optional)"
+msgstr "Unterschrift"
+
 msgid "Sign in to start your session"
 msgstr ""
-
-#, fuzzy
-msgid "Sign in to..."
-msgstr "Snapin läuft mit"
 
 #, php-format
 msgid "Sign in with %s"
@@ -29894,6 +29894,10 @@ msgstr[1] "Keine Zahl"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Sollte etwas schief gehen,"
+
+#, fuzzy
+#~ msgid "Sign in to..."
+#~ msgstr "Snapin läuft mit"
 
 #, fuzzy
 #~ msgid "Site Association"

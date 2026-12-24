@@ -5460,10 +5460,10 @@ abstract class FOGBase
     /**
      * Attempts to login
      *
-     * @param string      $username the username to attempt
-     * @param string      $password the password to attempt
-     * @param bool        $remember Are we remembering user?
-     * @param string|null $domain   as for User::passwordValidate()
+     * @param string            $username the username to attempt
+     * @param string            $password the password to attempt
+     * @param bool              $remember Are we remembering user?
+     * @param string|false|null $domain   as for User::passwordValidate()
      *
      * @return object
      */

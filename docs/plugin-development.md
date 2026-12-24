@@ -889,10 +889,16 @@ With two or more names, the form shows a "Sign in to" list with the names and
 "This FOG server". A name has letters, digits, dots and hyphens, 64 characters
 or fewer. Core drops every other value.
 
-`USER_LOGGING_IN` gets the choice as `domain`, and `''` when there is none.
-With a domain, core accepts only an account of a directory that your plugin put
-in `user` with `authenticated` set to true. It never compares a local password.
-With "This FOG server", core does not fire the event.
+`USER_LOGGING_IN` gets the choice as `domain`, in lower case, and `''` when
+there is none. With a domain, core accepts only an account of a directory that
+your plugin put in `user` with `authenticated` set to true. It never compares a
+local password.
+
+"This FOG server" is the domain `:local` (`User::SIGN_IN_LOCAL`). The event
+fires, so a plugin that refuses sign-ins still can. A directory plugin must not
+ask its directory: return, and leave `user` and `authenticated` alone. Core
+ignores `authenticated` then, refuses an account of a directory, and compares
+the local password.
 
 ### Turning a proven identity into a session — `establishSession($source)`
 

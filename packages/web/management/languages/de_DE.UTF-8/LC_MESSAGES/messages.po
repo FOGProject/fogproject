@@ -18493,12 +18493,12 @@ msgstr "Anmelden"
 msgid "Sign in to"
 msgstr "Mit %s anmelden"
 
+#, fuzzy
+msgid "Sign in to (optional)"
+msgstr "Mit %s anmelden"
+
 msgid "Sign in to start your session"
 msgstr "Melden Sie sich an, um Ihre Sitzung zu starten"
-
-#, fuzzy
-msgid "Sign in to..."
-msgstr "Mit %s anmelden"
 
 #, php-format
 msgid "Sign in with %s"
@@ -29265,6 +29265,10 @@ msgstr[1] "{count} Probleme"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Sollte etwas schief gehen,"
+
+#, fuzzy
+#~ msgid "Sign in to..."
+#~ msgstr "Mit %s anmelden"
 
 #, fuzzy
 #~ msgid "Site Association"

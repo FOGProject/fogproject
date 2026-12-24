@@ -17735,12 +17735,12 @@ msgstr "サインイン"
 msgid "Sign in to"
 msgstr "%s でサインイン"
 
+#, fuzzy
+msgid "Sign in to (optional)"
+msgstr "%s でサインイン"
+
 msgid "Sign in to start your session"
 msgstr "サインインしてセッションを開始してください"
-
-#, fuzzy
-msgid "Sign in to..."
-msgstr "%s でサインイン"
 
 #, php-format
 msgid "Sign in with %s"
@@ -29221,6 +29221,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Shutdown after install"
 #~ msgstr "インストール後にシャットダウン"
+
+#, fuzzy
+#~ msgid "Sign in to..."
+#~ msgstr "%s でサインイン"
 
 #~ msgid "Site Association"
 #~ msgstr "サイトの関連付け"

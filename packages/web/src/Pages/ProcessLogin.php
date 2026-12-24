@@ -62,12 +62,9 @@ class ProcessLogin extends FOGPage
             $uname = filter_input(INPUT_POST, 'uname');
             $upass = filter_input(INPUT_POST, 'upass');
             $rememberme = isset($_POST['remember-me']);
-            // null without the list. The form never posts an array, which
-            // reads as false.
+            // null without the list. An array reads as false, and
+            // passwordValidate() refuses it.
             $domain = filter_input(INPUT_POST, 'domain');
-            if (false === $domain) {
-                throw new \Exception(_('Invalid Login'));
-            }
             $type = self::$FOGUser->get('type');
             self::$HookManager->processEvent(
                 'USER_TYPE_HOOK',
@@ -331,7 +328,7 @@ class ProcessLogin extends FOGPage
             return '';
         }
         sort($names, SORT_STRING);
-        $options = '<option value="">' . \Initiator::e(_('Sign in to...')) . '</option>';
+        $options = '<option value="">' . \Initiator::e(_('Sign in to (optional)')) . '</option>';
         foreach ($names as $name) {
             $options .= '<option value="' . \Initiator::e($name) . '">' . \Initiator::e($name) . '</option>';
         }
