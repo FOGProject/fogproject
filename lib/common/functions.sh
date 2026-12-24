@@ -19151,8 +19151,11 @@ _warnUnrecognizedPlugins() {
                 echo "  The retired capone plugin was in the old web tree."
                 echo "  1.9 replaces it with Deploy by Hardware Model on the boot menu: put"
                 echo "  images on a hardware model."
+                echo "  If the plugin is active, the database update converts its rules to"
+                echo "  hardware models. The Audit Log then says what it did not convert."
+                echo "  Your old rules stay in the capone database table."
                 echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
-                echo "  activate it. Your old rules are still in the capone database table."
+                echo "  activate it."
                 ;;
         esac
         echo

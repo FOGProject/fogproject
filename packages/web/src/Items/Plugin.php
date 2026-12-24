@@ -493,7 +493,9 @@ class Plugin extends FOGController
                 return _(
                     'was retired in FOG 1.9. "Deploy by Hardware Model" on '
                     . 'the boot menu replaces it: put images on a hardware '
-                    . 'model.'
+                    . 'model. The upgrade to FOG 1.9 converts the rules of an '
+                    . 'active Capone, and the Audit Log says what it did not '
+                    . 'convert.'
                 );
             case 'persistentgroups':
                 return _(

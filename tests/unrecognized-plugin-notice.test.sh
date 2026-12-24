@@ -413,6 +413,12 @@ if [[ ! -d $capone_old && $out == *"Deploy by Hardware Model"* ]]; then
 else
     bad "capone was not handled as retired, got: $out"
 fi
+# The notice prints before the database update, so it promises nothing done.
+if [[ $out == *"If the plugin is active, the database update converts"* && $out == *"Audit Log"* ]]; then
+    ok "the capone notice says when the rules are converted, and where the report is"
+else
+    bad "the capone notice does not say what happens to the rules, got: $out"
+fi
 retiredpluginsstripped=""
 
 echo

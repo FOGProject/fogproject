@@ -78,6 +78,11 @@ $t->check(
     && false !== strpos($capone, 'hardware model.')
 );
 $t->check(
+    'the reason says that only an active Capone is converted, and where the report is',
+    false !== strpos($capone, 'converts the rules of an active Capone')
+    && false !== strpos($capone, 'Audit Log')
+);
+$t->check(
     'persistentgroups keeps its own reason',
     $reason !== $capone
     && false !== strpos($reason, 'FOG 1.6')
