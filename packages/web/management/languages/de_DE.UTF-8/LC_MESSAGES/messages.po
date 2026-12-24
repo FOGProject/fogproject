@@ -11892,9 +11892,6 @@ msgstr "(empfohlen)"
 msgid "No data found"
 msgstr "Nicht gefunden"
 
-msgid "No data returned"
-msgstr "Keine Daten zurückgegeben"
-
 #, fuzzy
 msgid "No data to insert"
 msgstr "Keine Daten zum Einfügen"
@@ -26096,6 +26093,9 @@ msgstr[1] "Keine Zahl"
 
 #~ msgid "No Host found for MAC Address"
 #~ msgstr "Kein Host mit dieser MAC-Adresse gefunden"
+
+#~ msgid "No data returned"
+#~ msgstr "Keine Daten zurückgegeben"
 
 #, fuzzy
 #~ msgid "No directory group feeds this user group."

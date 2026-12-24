@@ -11883,9 +11883,6 @@ msgstr ""
 msgid "No data found"
 msgstr "未找到"
 
-msgid "No data returned"
-msgstr "无数据返回"
-
 #, fuzzy
 msgid "No data to insert"
 msgstr "无数据返回"
@@ -26020,6 +26017,9 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "No Host found for MAC Address"
 #~ msgstr "找不到主机MAC地址"
+
+#~ msgid "No data returned"
+#~ msgstr "无数据返回"
 
 #, fuzzy
 #~ msgid "No directory group feeds this user group."
