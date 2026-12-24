@@ -1770,7 +1770,8 @@ class ImageManagement extends FOGPage
         }
 
         // WIM imaging readiness (#3670).
-        if ($this->_hasWimReadiness()) {
+        $hasReadiness = $this->_hasWimReadiness();
+        if ($hasReadiness) {
             $tabData[] = [
                 'name' => _('WIM imaging readiness'),
                 'id' => 'image-wimreadiness',
@@ -1856,7 +1857,7 @@ class ImageManagement extends FOGPage
         if (self::mayCreateSession()) {
             echo self::sessionCreateDialog();
         }
-        if ($this->_hasWimReadiness()) {
+        if ($hasReadiness) {
             $this->wimReadinessDialog();
         }
     }

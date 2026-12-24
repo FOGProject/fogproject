@@ -80,7 +80,7 @@ function wrwPin($letter)
  *
  * Image 1 is Partclone. Image 2 is WIM in group 1. Image 3 is WIM in groups 1
  * and 2, and 1 is its primary group. Image 4 is an edition of image 2, which
- * has an imported file; it is in no group.
+ * has an imported file. Image 4 is in no group.
  *
  * @param \PDO $pdo the connection
  *

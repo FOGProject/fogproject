@@ -134,6 +134,7 @@ trait WimReadinessPage
                 } elseif ((null === $image || !WimEdition::isEdition($image))
                     && !in_array(true, array_column($all, 'capture'), true)
                 ) {
+                    // Not for an edition: FOG never captures one.
                     $html .= self::_wimNodesLine(
                         WimReadiness::MISSING,
                         _('No enabled storage node takes captures.')

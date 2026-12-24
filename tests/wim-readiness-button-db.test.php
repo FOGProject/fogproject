@@ -248,6 +248,11 @@ wrwUser(['image.view', 'image.edit', 'storagenode.view', 'storagenode.edit']);
 $got = $press($plan('image', 2), 'image', 2);
 $t->check('button of an image: only its nodes, and nothing is turned off: ' . wrwSwitches($pdo), 202 === $got[0] && '11,11,00,00,01' === wrwSwitches($pdo));
 
+// An edition: the nodes of its owner. FOG never captures it.
+wrwSeed($pdo);
+$got = $press($plan('image', 4), 'image', 4);
+$t->check('button of an edition: serveHttps only: ' . wrwSwitches($pdo), 202 === $got[0] && '10,10,00,00,11' === wrwSwitches($pdo));
+
 // --------------------------------------------------------------- 5. an error
 
 foreach ([
