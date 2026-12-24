@@ -247,6 +247,32 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         return [] !== $rows;
     }
     /**
+     * Only a link that may replace the local files goes over them (#3647).
+     *
+     * @return bool
+     */
+    public function keepsLocalFiles(): bool
+    {
+        return !RemotePull::mayReplace($this->_link);
+    }
+    /**
+     * Files were put in the folder before the first pull: a Conflict.
+     *
+     * @return void
+     */
+    public function foundLocalFiles(): void
+    {
+        RemotePull::set(
+            'remoteImages',
+            'riID',
+            (int)$this->_link['riID'],
+            [
+                'riState' => RemoteImage::STATE_CONFLICT,
+                'riMessage' => RemotePull::occupiedReason()
+            ]
+        );
+    }
+    /**
      * The gate of the move: lock the files, disable the image, then look for
      * a task and for a local capture.
      *

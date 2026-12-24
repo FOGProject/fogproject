@@ -24,6 +24,8 @@
  *    image nobody pulls go;
  *  - the folder of another local image inside the pulled one stays as it is,
  *    and the new local manifest does not name its files (#3549);
+ *  - a first pull into a folder that holds files no pull put there: conflict,
+ *    and the files stay until an admin accepts the source copy (#3647);
  *  - Image::save() refuses isEnabled = 1 while the link is moving and before
  *    the first pull ever finished (decision 7).
  *
@@ -587,6 +589,7 @@ $pdo->exec(
     . "riManifestSha256 = NULL, riLastSuccess = NULL, riWasEnabled = 1"
 );
 $pdo->exec('UPDATE images SET imageEnabled = 0, imageGeneration = 0 WHERE imageID = 10');
+array_map('unlink', glob($root . '/win11/*'));
 $world->generation = 2;
 $world->files = $gen2;
 RpfSource::forget();
@@ -792,6 +795,169 @@ $t->check(
         "SELECT imfPath FROM imageManifestFiles WHERE imfImageID = 10 AND imfGeneration = $generation ORDER BY imfPath"
     )->fetchAll(\PDO::FETCH_COLUMN)
 );
+
+// ---------------------------------------------------------------------------
+// Files that were put in the folder before the first pull (#3647). Image 11
+// keeps its folder win11/lab inside this one.
+// ---------------------------------------------------------------------------
+$wipe = function (string $dir) use (&$wipe): void {
+    if (is_link($dir) || !is_dir($dir)) {
+        @unlink($dir);
+        return;
+    }
+    foreach (array_diff((array)scandir($dir), ['.', '..']) as $name) {
+        $wipe($dir . '/' . $name);
+    }
+    rmdir($dir);
+};
+// The state after a pick. $files are in the folder; [] is an empty folder and
+// null is no folder. The next $pass() is the first pull.
+$beforeFirstPull = function (?array $files) use ($pdo, $root, $world, $gen2, $wipe, $clearStaging, $reset): void {
+    $wipe($root . '/win11');
+    if (null !== $files) {
+        mkdir($root . '/win11');
+        foreach ($files as $path => $bytes) {
+            file_put_contents($root . '/win11/' . $path, $bytes);
+        }
+    }
+    $clearStaging();
+    $reset();
+    $pdo->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10');
+    $pdo->exec('UPDATE images SET imageEnabled = 0, imageGeneration = 0 WHERE imageID = 10');
+    $pdo->exec(
+        "UPDATE remoteImages SET riState = 'new', riPullRequested = 1, riRemoteGeneration = NULL, "
+        . "riLocalGeneration = NULL, riManifestSha256 = '', riLastSuccess = NULL"
+    );
+    $world->generation = 2;
+    $world->files = $gen2;
+    $world->fileCount = 0;
+    $world->cutAfterFiles = null;
+};
+// What RemoteServerManagement::acceptPost() writes at generation 0
+// (tests/remote-server-page-db.test.php pins it).
+$accept = function () use ($pdo): void {
+    $pdo->exec("UPDATE remoteImages SET riLocalGeneration = 0, riManifestSha256 = '', riState = 'idle', riPullRequested = 1, riMessage = ''");
+};
+$pulled = function () use ($link, $root, $gen2, $enabled): bool {
+    return 'idle' === $link()['riState'] && $gen2 === rpfLive($root . '/win11') && 1 === $enabled();
+};
+$hand = ['A.img' => 'copied by hand', 'mine.txt' => 'an extra file'];
+$beforeFirstPull($hand);
+$log = $pass();
+$t->check(
+    'hand-copied files before the first pull: conflict, they stay, the extra file too, no file is fetched, the image stays disabled: ' . $log,
+    'conflict' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'The image folder holds files')
+    && $hand === rpfLive($root . '/win11') && 0 === $world->fileCount && 0 === $enabled()
+);
+$pass();
+$t->check(
+    'the next pass leaves that conflict alone and asks for no grant',
+    'conflict' === $link()['riState'] && ['list'] === $kinds() && $hand === rpfLive($root . '/win11')
+);
+$world->transferable = false;
+$pass();
+$world->transferable = true;
+$pass();
+$t->check(
+    'after a source error has replaced the reason, the next pass writes it again',
+    'conflict' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'The image folder holds files')
+);
+$accept();
+$pass();
+$t->check('after Accept the first pull replaces the hand-copied files', $pulled());
+$beforeFirstPull(['mine.txt' => 'an extra file']);
+$pass();
+$t->check('an extra file alone is a conflict and stays', 'conflict' === $link()['riState'] && ['mine.txt' => 'an extra file'] === rpfLive($root . '/win11'));
+$beforeFirstPull($gen2);
+$pass();
+$t->check('hand-copied files that match the source are a conflict too', 'conflict' === $link()['riState'] && $gen2 === rpfLive($root . '/win11'));
+// The listing deletes a symlink where the manifest names a file.
+$beforeFirstPull([]);
+symlink('/nowhere', $root . '/win11/A.img');
+$pass();
+$t->check('a symlink in the folder is a conflict and stays', 'conflict' === $link()['riState'] && is_link($root . '/win11/A.img'));
+$beforeFirstPull(null);
+mkdir($root . '/elsewhere');
+file_put_contents($root . '/elsewhere/A.img', 'behind a link');
+symlink($root . '/elsewhere', $root . '/win11');
+// Out of this folder: a link with another image behind it is refused earlier.
+$pdo->exec("UPDATE images SET imagePath = 'inner' WHERE imageID = 11");
+$pass();
+$pdo->exec("UPDATE images SET imagePath = 'win11/lab' WHERE imageID = 11");
+$t->check('a symlink to a folder with files, in place of the image folder, is a conflict and stays', 'conflict' === $link()['riState'] && is_link($root . '/win11'));
+$beforeFirstPull(null);
+$pass();
+$t->check('no folder: the first pull runs', $pulled());
+$beforeFirstPull([]);
+mkdir($root . '/win11/empty');
+$pass();
+$t->check('an empty folder, with an empty folder in it: the first pull runs', $pulled());
+$beforeFirstPull([]);
+mkdir($root . '/win11/lab');
+file_put_contents($root . '/win11/lab/i.img', 'INNER');
+$pass();
+$t->check(
+    'the files of another image in its own folder inside this one are no conflict, and stay',
+    'idle' === $link()['riState'] && $gen2 + ['lab/i.img' => 'INNER'] === rpfLive($root . '/win11')
+);
+// root reads every folder, so this case needs another account.
+if (0 !== posix_geteuid()) {
+    $beforeFirstPull([]);
+    mkdir($root . '/win11/closed');
+    file_put_contents($root . '/win11/closed/a', 'a');
+    chmod($root . '/win11/closed', 0);
+    $pass();
+    chmod($root . '/win11/closed', 0755);
+    $t->check(
+        'a folder that cannot be read: the pull fails and says so, and nothing changes: ' . $link()['riMessage'],
+        'failed' === $link()['riState'] && false !== strpos((string)$link()['riMessage'], 'cannot be read')
+        && ['closed/a' => 'a'] === rpfLive($root . '/win11')
+    );
+    // The closed folder sorts first; the file after it still counts.
+    file_put_contents($root . '/win11/z.img', 'z');
+    chmod($root . '/win11/closed', 0);
+    $pdo->exec("UPDATE remoteImages SET riPullRequested = 1");
+    $pass();
+    $t->check('a folder that cannot be read beside a file: conflict', 'conflict' === $link()['riState'] && is_file($root . '/win11/z.img'));
+    $accept();
+    $pass();
+    chmod($root . '/win11/closed', 0755);
+    $t->check(
+        'and after Accept the pull runs; the closed folder stays',
+        'idle' === $link()['riState'] && $gen2 + ['closed/a' => 'a'] === rpfLive($root . '/win11')
+    );
+}
+// The files arrive while the pull fetches.
+$beforeFirstPull([]);
+$world->onRequest = function ($kind) use ($root) {
+    if ('file' === $kind) {
+        file_put_contents($root . '/win11/mine.txt', 'late');
+    }
+};
+$pass();
+$world->onRequest = null;
+$t->check(
+    'files that arrive during the first pull: conflict, and nothing moves',
+    'conflict' === $link()['riState'] && ['mine.txt' => 'late'] === rpfLive($root . '/win11') && 0 === $enabled()
+);
+// Cut while it fetches: only the temporary folder has files.
+$beforeFirstPull([]);
+$world->cutAfterFiles = 1;
+$pass();
+$world->cutAfterFiles = null;
+$t->check('a first pull that the network cuts is pulling', 'pulling' === $link()['riState'] && [] === rpfLive($root . '/win11'));
+$pass();
+$t->check('and the next pass finishes it', $pulled());
+// Killed after the first moved file: the files are the pull's own.
+$beforeFirstPull([]);
+$launcher = $ctx['work'] . '/launch.php';
+rpfWriteLauncher($launcher);
+RpfPull::$command = [PHP_BINARY, $launcher, RpfPull::$script, '-', 'kill'];
+$pass();
+RpfPull::$command = null;
+$t->check('a first pull that stops half way is moving, with one file in place', 'moving' === $link()['riState'] && 1 === count(rpfLive($root . '/win11')));
+$pass();
+$t->check('and the next pass finishes it: its own files are no conflict', $pulled());
 
 ImagePull::$fetcher = null;
 $t->finish();

@@ -709,7 +709,8 @@ class ImagePull extends FOGBase
                             'foreign' => Image::foreignPatterns($nested),
                             'cached' => (object)$cached,
                             'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
-                            'class' => $this->chunkerClassFile()
+                            'class' => $this->chunkerClassFile(),
+                            'vacant' => $src->keepsLocalFiles()
                         ]
                     ],
                     JSON_UNESCAPED_SLASHES
@@ -731,6 +732,9 @@ class ImagePull extends FOGBase
                 }
                 if (isset($msg['failed'])) {
                     return $this->_failed($src, $name, $generation, (string)$msg['failed'], $started);
+                }
+                if (isset($msg['occupied'])) {
+                    return $this->_occupied($src, $name);
                 }
                 if (isset($msg['nospace']) && is_array($msg['nospace'])) {
                     // The child kept the staged files and exits 0; no
@@ -843,6 +847,9 @@ class ImagePull extends FOGBase
                 $this->_endChild();
                 return $this->_failed($src, $name, $generation, (string)$msg['failed'], $started);
             }
+            if (isset($msg['occupied'])) {
+                return $this->_occupied($src, $name);
+            }
             if (!isset($msg['ready']) || !is_array($msg['ready'])) {
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
             }
@@ -916,6 +923,22 @@ class ImagePull extends FOGBase
             )
         );
         return 'done';
+    }
+    /**
+     * Ends a pull whose image folder holds files that are not the source's to
+     * replace (#3647). The child has changed nothing in the folder.
+     *
+     * @param ImagePullSource $src  The source.
+     * @param string          $name The image name, for the log.
+     *
+     * @return string waiting
+     */
+    private function _occupied(ImagePullSource $src, string $name): string
+    {
+        $this->_endChild();
+        $src->foundLocalFiles();
+        $this->_line(sprintf(_('Image %s: not replaced, its folder holds files that no pull put there'), $name));
+        return 'waiting';
     }
     /**
      * Starts the child once more to remove every <ftppath>/.fog-pull/<id>

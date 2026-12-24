@@ -795,7 +795,8 @@ class RemoteServerManagement extends FOGPage
                 ['rows' => [ContentToken::class, 'rows']]
             );
             // Before its first pull the image is disabled, so nothing can verify
-            // it, and conflict() compares the generation only.
+            // it, and conflict() compares the generation only. The recorded
+            // generation also lets mayReplace() pass (#3647).
             if (null === $manifest && null !== $link['riLastSuccess']) {
                 throw new \Exception(
                     _('The local copy has no verified file list. Verify the image first.'),

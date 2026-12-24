@@ -7853,6 +7853,10 @@ msgid "Image %s: not replaced, a task uses it or it changed on this server"
 msgstr ""
 
 #, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
+msgstr ""
+
+#, php-format
 msgid "Image %s: pull paused, continues next cycle"
 msgstr ""
 
@@ -17014,6 +17018,9 @@ msgid "The image file on this node is a symlink, and a symlink is not copied."
 msgstr ""
 
 msgid "The image folder cannot be read on this node."
+msgstr ""
+
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
 msgstr ""
 
 msgid "The image folder holds no files."
