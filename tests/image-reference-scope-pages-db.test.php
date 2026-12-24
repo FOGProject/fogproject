@@ -524,7 +524,7 @@ foreach (['pullnowPost' => 202, 'setautoPost' => 202, 'acceptPost' => 409, 'unli
     ] as $who => list($link, $perms, $expected)) {
         irpSeed($pdo, null);
         if ('acceptPost' === $method) {
-            $pdo->exec("UPDATE `remoteImages` SET `riState` = 'conflict'");
+            $pdo->exec("UPDATE `remoteImages` SET `riState` = 'conflict', `riLastSuccess` = '2026-01-01 00:00:00'");
         }
         $before = $one($row);
         $r = $post(

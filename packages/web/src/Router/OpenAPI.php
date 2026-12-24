@@ -3435,6 +3435,13 @@ class OpenAPI extends FOGBase
                         . 'needs the firmware.approve permission as well as '
                         . 'hardwaremodel.edit (or .create); without it the '
                         . 'write is refused with a 403.'
+                ],
+                // Shut down after deploy (#3584). The column gives the type.
+                'shutdown' => [
+                    'description' => 'Shut down after deploy. It applies to '
+                        . 'Deploy by Hardware Model on the boot menu only, '
+                        . 'not to the tasks of registered hosts. A value '
+                        . 'other than on or off is refused with a 400.'
                 ]
             ],
             // The imaging engine of an image (#3029). The column is a plain
