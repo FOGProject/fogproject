@@ -1415,15 +1415,16 @@ class PDODB extends DatabaseManager
      */
     public function get($field = '')
     {
+        // A single-row fetch returns false when no row matches. Query and
+        // fetch already report failures. Calling sqlerror() here can read
+        // the logging settings and overwrite the shared result (#3146).
+        if (self::$_link && self::$_result === false) {
+            return false;
+        }
         try {
             if (!self::$_link) {
                 throw new \Exception(
                     _('No connection to the database')
-                );
-            }
-            if (self::$_result === false) {
-                throw new \Exception(
-                    _('No data returned')
                 );
             }
             if (self::$_result === true) {
