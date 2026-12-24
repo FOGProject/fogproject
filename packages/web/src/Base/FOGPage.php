@@ -2915,15 +2915,17 @@ abstract class FOGPage extends FOGBase
                 BootPin::humanMinutes($max)
             )
         ];
+        // "Expires at" replaces the number and the unit.
+        $lifetime = self::fieldWhen([], [], [$prefix . '-expires-at' => '']);
         return '<div id="' . $prefix . '-request"' . self::dataAttributes($data) . '>'
             . '<label for="' . $prefix . '-amount">'
             . _('Lifetime')
             . '</label>'
             . '<div class="input-group">'
             . '<input type="number" class="form-control" id="'
-            . $prefix . '-amount" min="0" step="any"/>'
+            . $prefix . '-amount" min="0" step="any"' . $lifetime . '/>'
             . '<select class="form-select" id="' . $prefix . '-unit" '
-            . 'aria-label="' . \Initiator::e(_('Unit')) . '">'
+            . 'aria-label="' . \Initiator::e(_('Unit')) . '"' . $lifetime . '>'
             . $options
             . '</select>'
             . '</div>'
@@ -3622,6 +3624,13 @@ abstract class FOGPage extends FOGBase
         $ADOU = trim($ADOU);
         $ADOU = str_replace(';', '', $ADOU);
         $optFound = $ADOU;
+        // The domain fields show only while joining is on. They still post,
+        // and nothing requires them: a plugin or a later edit can supply a
+        // value, and a stored row may join with one of them empty. Group mode
+        // has a tri-state select instead of the checkbox, so it has no rule.
+        $adWhen = $groupShared
+            ? ''
+            : self::fieldWhen(['adEnabled' => 'checked']);
         if (count($OUs ?: []) > 1) {
             $listed = array_map(
                 static function ($OU) {
@@ -3632,6 +3641,7 @@ abstract class FOGPage extends FOGBase
             ob_start();
             echo '<select class="form-control" id="adOU" name="ou"'
                 . $declare('ADOU')
+                . $adWhen
                 . '>';
             echo '<option value="">- '
                 . _('Please select an option')
@@ -3677,7 +3687,7 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $declare('ADOU')
+                $declare('ADOU') . $adWhen
             );
         }
 
@@ -3736,7 +3746,7 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $declare('ADDomain')
+                $declare('ADDomain') . $adWhen
             ),
             self::makeLabel(
                 $labelClass,
@@ -3761,7 +3771,7 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $declare('ADUser')
+                $declare('ADUser') . $adWhen
             ),
             self::makeLabel(
                 $labelClass,
@@ -3779,7 +3789,7 @@ abstract class FOGPage extends FOGBase
                 false,
                 -1,
                 -1,
-                $declare()
+                $declare() . $adWhen
             )
             . '</div>'
         ];

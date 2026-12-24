@@ -206,8 +206,6 @@
                 Number(form.data('maxMinutes'))
             ),
             shown = FogBootPinLifetime.describe(result, form.data());
-        // "Expires at" replaces the number and the unit.
-        $('#image-boot-pin-amount, #image-boot-pin-unit').prop('disabled', expiresAt !== '');
         $('#image-boot-pin-preview').text(shown.text).toggleClass('text-danger', shown.error);
         showUnattendedWarning(result);
         $('#image-boot-pin-submit').prop('disabled', shown.error || pinBusy);
@@ -252,7 +250,7 @@
     function showPinRequestState() {
         $('#image-boot-pin-amount').val('');
         $('#image-boot-pin-unit').val('minutes');
-        $('#image-boot-pin-expires-at').val('');
+        $('#image-boot-pin-expires-at').val('').trigger('change');
         // Unticked on every open: unattended is chosen per PIN.
         $('#image-boot-pin-unattended').prop('checked', false);
         $('#image-boot-pin-value').val('');

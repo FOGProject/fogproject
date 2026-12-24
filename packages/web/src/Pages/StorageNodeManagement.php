@@ -1264,6 +1264,9 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $acceptUpload . self::fogField('acceptUpload')
+                . self::fieldWhen(
+                    ['serveHttps' => 'checked', 'tlsPin' => ['not' => ['']]]
+                )
             ),
             self::makeLabel(
                 $labelClass,
@@ -1281,6 +1284,7 @@ class StorageNodeManagement extends FOGPage
                 -1,
                 -1,
                 $pullHttps . self::fogField('pullHttps')
+                . self::fieldWhen(['isMaster' => 'unchecked'])
             ),
             // Shown so an admin can see whether the node can be offered
             // HTTPS at all. Disabled, so the browser never posts it: only

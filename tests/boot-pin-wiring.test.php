@@ -1267,7 +1267,8 @@ foreach ([
         "{$m[1]} modal has the Lifetime number, empty, and no minutes-only box",
         1 === preg_match(
             '/<label for="' . $p . '-amount">Lifetime<\/label><div class="input-group">'
-            . '<input type="number" class="form-control" id="' . $p . '-amount" min="0" step="any"\/>/',
+            . '<input type="number" class="form-control" id="' . $p . '-amount" min="0" step="any"'
+            . ' data-enable-when=\'\{"' . $p . '-expires-at":\[""\]\}\'\/>/',
             $html
         )
         && false === strpos($html, 'id="' . $p . '-minutes"')
@@ -1275,7 +1276,8 @@ foreach ([
     $t->check(
         "{$m[1]} modal has the unit select, minutes selected, all six units in order",
         1 === preg_match(
-            '/<select class="form-select" id="' . $p . '-unit" aria-label="Unit">'
+            '/<select class="form-select" id="' . $p . '-unit" aria-label="Unit"'
+            . ' data-enable-when=\'\{"' . $p . '-expires-at":\[""\]\}\'>'
             . '<option value="minutes" selected>Minutes<\/option>'
             . '<option value="hours">Hours<\/option>'
             . '<option value="days">Days<\/option>'
@@ -1503,7 +1505,8 @@ foreach ([[$taskJs, 'boot-pin', 'pinSessionId'], [$imgJs, 'image-boot-pin', 'Com
             '/function showPinRequestState\(\) \{\s*'
             . "\\\$\('#" . preg_quote($j[1], '/') . "-amount'\)\.val\(''\);\s*"
             . "\\\$\('#" . preg_quote($j[1], '/') . "-unit'\)\.val\('minutes'\);\s*"
-            . "\\\$\('#" . preg_quote($j[1], '/') . "-expires-at'\)\.val\(''\);"
+            // change: the amount and unit rules read the Expires at box.
+            . "\\\$\('#" . preg_quote($j[1], '/') . "-expires-at'\)\.val\(''\)\.trigger\('change'\);"
             . "[^}]*?pinBusy = false;"
             . '\s*showPinLifetime\(\);\s*\}/s',
             $j[0]
