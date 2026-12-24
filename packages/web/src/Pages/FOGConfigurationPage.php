@@ -173,11 +173,12 @@ class FOGConfigurationPage extends FOGPage
         // Main Grouping
         echo '<div id="fogversion">';
 
-        // FOG Version Information. Body is filled in by fog.about.home.js via
-        // the .placehere hook (it reads the vers attribute).
+        // FOG Version Information. fog.about.home.js adds the version check
+        // via the .placehere hook (it reads the vers attribute).
         echo $this->_box(
             $this->title,
-            '',
+            '<p><strong>' . _('Installed FOG version') . '</strong> '
+            . \Initiator::e(FOG_VERSION) . $this->_installedCommit() . '</p>',
             [
                 'bodyClass' => 'placehere',
                 'bodyAttrs' => 'vers="' . FOG_VERSION . '"'
@@ -194,6 +195,24 @@ class FOGConfigurationPage extends FOGPage
 
         // End Main Grouping
         echo '</div>';
+    }
+
+    /**
+     * The date and commit of the installed build, for a bug report.
+     *
+     * @return string Empty for an install that did not come from a git checkout
+     */
+    private function _installedCommit()
+    {
+        $commit = (string)FOG_COMMIT;
+        $time = (string)FOG_COMMIT_TIME;
+        if (!preg_match('/\A[0-9a-f]{40}\z/', $commit) || !ctype_digit($time)) {
+            return '';
+        }
+        return ' &middot; ' . gmdate('Y-m-d', (int)$time)
+            . ' &middot; ' . _('Commit')
+            . ' <a href="https://github.com/FOGProject/fogproject/commit/' . $commit
+            . '" target="_blank" rel="noopener noreferrer"><code>' . substr($commit, 0, 10) . '</code></a>';
     }
     /**
      * Ask the PKI helper a question, as root, through sudo.
