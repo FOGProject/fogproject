@@ -141,7 +141,7 @@ $check = static function ($label, array $out, $result, array $deleted, $says = '
     $t->check(
         $label . ' (' . json_encode([$out, $ssh->deleted]) . ')',
         $result === $out['result'] && $deleted === $ssh->deleted
-            && false !== strpos($out['text'], $says) && false !== strpos($out['log'], $out['text'])
+            && ('' === $says || false !== strpos($out['text'], $says)) && false !== strpos($out['log'], $out['text'])
             // On every answer: true when a delete was tried, whatever came of it.
             && ([] !== $ssh->tried) === ($out['touched'] ?? null)
     );
