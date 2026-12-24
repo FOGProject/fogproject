@@ -4049,6 +4049,9 @@ msgstr ""
 msgid "Command"
 msgstr ""
 
+msgid "Commit"
+msgstr ""
+
 msgid "Common name"
 msgstr ""
 
@@ -8376,6 +8379,9 @@ msgid "Installed"
 msgstr ""
 
 msgid "Installed Date"
+msgstr ""
+
+msgid "Installed FOG version"
 msgstr ""
 
 msgid "Installed Plugins"

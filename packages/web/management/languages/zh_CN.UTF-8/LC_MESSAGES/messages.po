@@ -4529,6 +4529,10 @@ msgid "Command"
 msgstr "管理单元命令"
 
 #, fuzzy
+msgid "Commit"
+msgstr "管理单元命令"
+
+#, fuzzy
 msgid "Common name"
 msgstr "域用户名"
 
@@ -9581,6 +9585,10 @@ msgstr "已安装的插件"
 
 #, fuzzy
 msgid "Installed Date"
+msgstr "已安装的插件"
+
+#, fuzzy
+msgid "Installed FOG version"
 msgstr "已安装的插件"
 
 msgid "Installed Plugins"
