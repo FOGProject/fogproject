@@ -3207,9 +3207,13 @@ class IpxeBootMenu extends BootMenuBase
             'menu',
         ];
         $defItem = 'choose target && goto ${target}';
-        /**
-         * Sort a list.
-         */
+        // The menu item and its :label. Never the image path: two images can
+        // have one path, and iPXE goes to the first of two equal labels, so
+        // the second image would deploy the first. A path can also be the
+        // name of another label ("return") or have a space.
+        $label = static function ($Image): string {
+            return 'image' . (int)$Image->id;
+        };
         $imgFind = ['isEnabled' => 1];
         if (!self::getSetting('FOG_IMAGE_LIST_MENU')) {
             if (!self::$Host->isValid()
@@ -3252,10 +3256,10 @@ class IpxeBootMenu extends BootMenuBase
             );
         } else {
             array_map(
-                function ($Image) use (&$Send, &$defItem) {
+                function ($Image) use (&$Send, &$defItem, $label) {
                     $Send['ImageListing'][] = sprintf(
                         'item %s %s (%s)',
-                        $Image->path,
+                        $label($Image),
                         $Image->name,
                         $Image->id
                     );
@@ -3269,7 +3273,7 @@ class IpxeBootMenu extends BootMenuBase
                         $defItem = sprintf(
                             'choose --default %s --timeout %d target && '
                             . 'goto ${target}',
-                            $Image->path,
+                            $label($Image),
                             $this->_timeout
                         );
                     }
@@ -3279,7 +3283,7 @@ class IpxeBootMenu extends BootMenuBase
             $Send['ImageListing'][] = 'item return Return to menu';
             $Send['ImageListing'][] = $defItem;
             array_map(
-                function ($Image) use (&$Send) {
+                function ($Image) use (&$Send, $label) {
                     $Send[sprintf(
                         'pathofimage%s',
                         $Image->name
@@ -3287,7 +3291,7 @@ class IpxeBootMenu extends BootMenuBase
                         [
                             sprintf(
                                 ':%s',
-                                $Image->path
+                                $label($Image)
                             ),
                             sprintf(
                                 'set imageID %d',
