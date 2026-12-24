@@ -40,6 +40,10 @@ use FOG\Service\ImageVerify;
  * admin. A fault has code 500 and no detail. The caller checks the permission
  * and the object scope.
  *
+ * An edition (WimEdition, #3571) has no folder: read() and place() use the
+ * folder of its owner, and import() chooses an index there. This class checks
+ * the object scope of the owner. Out of scope is answered as a missing image.
+ *
  * @category WimImport
  * @package  FOGProject
  * @author   Tom Elliott <tommygunsster@gmail.com>
@@ -91,11 +95,12 @@ class WimImport extends FOGBase
      *
      * @return array ['folder', 'nodeName', 'fileBytes', 'fileId' (for
      *               import()), 'index' (0 when the image has no imported
-     *               file), 'editions' (WimFile::parse())]
+     *               file, or is an edition that is not current), 'editions'
+     *               (WimFile::parse())]
      */
     public static function read(int $imageID): array
     {
-        return self::_guard(static function () use ($imageID) {
+        return self::guard(static function () use ($imageID) {
             return self::_read($imageID);
         });
     }
@@ -110,7 +115,13 @@ class WimImport extends FOGBase
      */
     private static function _read(int $imageID): array
     {
-        $Image = self::_image($imageID);
+        $Image = self::image($imageID);
+        if (WimEdition::isEdition($Image)) {
+            return array_merge(
+                self::_read(WimEdition::requireOwnerID($Image)),
+                ['index' => self::importedIndex($Image)]
+            );
+        }
         $Node = self::_node($imageID);
         $folder = self::_folder($Image, $Node);
         try {
@@ -147,6 +158,23 @@ class WimImport extends FOGBase
         );
     }
     /**
+     * Refuses an index that was selected in another file.
+     *
+     * @param string|null $given The 'fileId' that the caller has. null does
+     *                           not ask.
+     * @param string      $now   The 'fileId' of the file as it is now.
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    public static function assertSameFile(?string $given, string $now): void
+    {
+        if (null !== $given && $given !== $now) {
+            throw self::_refuse(_('The folder or the file changed after Read file. Click Read file again, then select the index.'));
+        }
+    }
+    /**
      * Stores the index to deploy, and marks the node due for a verification.
      *
      * @param int         $imageID The image.
@@ -161,8 +189,10 @@ class WimImport extends FOGBase
      */
     public static function import(int $imageID, int $index, ?string $fileId = null): array
     {
-        return self::_guard(static function () use ($imageID, $index, $fileId) {
-            return self::_lockAndImport($imageID, $index, $fileId);
+        return self::guard(static function () use ($imageID, $index, $fileId) {
+            return WimEdition::isEdition(self::image($imageID))
+                ? WimEdition::choose($imageID, $index, $fileId)
+                : self::_lockAndImport($imageID, $index, $fileId);
         });
     }
     /**
@@ -178,7 +208,7 @@ class WimImport extends FOGBase
      */
     private static function _lockAndImport(int $imageID, int $index, ?string $fileId): array
     {
-        $Image = self::_image($imageID);
+        $Image = self::image($imageID);
         $Node = self::_node($imageID);
         $folder = self::_folder($Image, $Node);
         // The locks of a capture and a pull: a pull of this image into another
@@ -191,7 +221,7 @@ class WimImport extends FOGBase
             // A capture that had the lock can have changed the image, its
             // path or its newest copy.
             $nodeID = (int)$Node->get('id');
-            $Image = self::_image($imageID);
+            $Image = self::image($imageID);
             $Node = self::_node($imageID);
             if ($nodeID !== (int)$Node->get('id') || $folder !== self::_folder($Image, $Node)) {
                 throw self::_changed($Image);
@@ -213,8 +243,11 @@ class WimImport extends FOGBase
      */
     public static function place(int $imageID): array
     {
-        return self::_guard(static function () use ($imageID) {
-            $Image = self::_image($imageID);
+        return self::guard(static function () use ($imageID) {
+            $Image = self::image($imageID);
+            if (WimEdition::isEdition($Image)) {
+                return self::place(WimEdition::requireOwnerID($Image));
+            }
             $Node = self::_node($imageID);
             return [
                 'folder' => self::_folder($Image, $Node),
@@ -227,10 +260,13 @@ class WimImport extends FOGBase
      *
      * @param Image $Image The image.
      *
-     * @return int 0 for a FOG capture
+     * @return int 0 for a FOG capture, and for an edition that is not current
      */
     public static function importedIndex(Image $Image): int
     {
+        if (WimEdition::isEdition($Image) && !WimEdition::isCurrent($Image)) {
+            return 0;
+        }
         return (int)$Image->get('wimAppliedBytes') > 0 ? (int)$Image->get('wimIndex') : 0;
     }
     /**
@@ -320,9 +356,9 @@ class WimImport extends FOGBase
      *
      * @throws \Exception
      *
-     * @return array what the work returns
+     * @return mixed what the work returns
      */
-    private static function _guard(callable $work): array
+    public static function guard(callable $work)
     {
         $refusals = [
             HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -358,7 +394,7 @@ class WimImport extends FOGBase
      *
      * @return Image
      */
-    private static function _image(int $imageID): Image
+    public static function image(int $imageID): Image
     {
         $Image = new Image($imageID);
         // An old row with no path is not valid either, but it is there. The
@@ -497,10 +533,8 @@ class WimImport extends FOGBase
         try {
             self::_connect($Node);
             $found = self::_checkFolder($Node, $folder);
-            if (null !== $fileId && $fileId !== self::_fileId($Node, $folder, $found['file'])) {
-                throw self::_refuse(_('The folder or the file changed after Read file. Click Read file again, then select the index.'));
-            }
-            $edition = self::_edition(self::_editions($Node, $folder, $found['file']), $index);
+            self::assertSameFile($fileId, self::_fileId($Node, $folder, $found['file']));
+            $edition = self::edition(self::_editions($Node, $folder, $found['file']), $index);
             self::_openToWebServer($Node, $folder, $found['folder'], 05, $modes);
             self::_openToWebServer($Node, $folder . '/' . self::FILE, $found['file'], 04, $modes);
             $bytes = (int)self::_ssh($Node, static function () use ($folder) {
@@ -810,7 +844,7 @@ class WimImport extends FOGBase
         return $editions;
     }
     /**
-     * The edition to import.
+     * The edition with this index.
      *
      * @param array[] $editions The editions of the file.
      * @param int     $index    The index.
@@ -819,7 +853,7 @@ class WimImport extends FOGBase
      *
      * @return array
      */
-    private static function _edition(array $editions, int $index): array
+    public static function edition(array $editions, int $index): array
     {
         foreach ($editions as $edition) {
             if ($index !== $edition['index']) {

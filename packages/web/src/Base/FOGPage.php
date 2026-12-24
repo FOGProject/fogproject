@@ -41,6 +41,8 @@ use FOG\Router\Route;
 use FOG\Router\RouteEntityDelete;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\PeerExportOrigin;
+use FOG\Util\UploadLimit;
+use FOG\Util\WimEdition;
 
 /**
  * Presents many defaults for the pages and is
@@ -5302,12 +5304,7 @@ abstract class FOGPage extends FOGBase
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'import',
-                _('Import CSV or JSON')
-                . '<br/>('
-                . _('Max Size')
-                . ': '
-                . ini_get('post_max_size')
-                . ')'
+                _('Import CSV or JSON') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -6457,6 +6454,16 @@ abstract class FOGPage extends FOGBase
         $fileinfo = pathinfo($_FILES['file']['name']);
         $ext = $fileinfo['extension'] ?? '';
         $mime = $_FILES['file']['type'];
+        // Before the type check: PHP gives a refused file no type, and the
+        // bare code told the user nothing (#3662). No file at all is left to
+        // the type check.
+        $error = (int)$_FILES['file']['error'];
+        if (UPLOAD_ERR_OK !== $error && UPLOAD_ERR_NO_FILE !== $error) {
+            $serverFault = true;
+            throw new \Exception(
+                UploadLimit::errorMessage($error, _('Import CSV or JSON'))
+            );
+        }
         // A refusal, not a redirect: the page posts by XHR, and a 308 back to
         // this URL made the browser resend the POST until it gave up, with
         // no message shown.
@@ -6464,10 +6471,6 @@ abstract class FOGPage extends FOGBase
             throw new \Exception(
                 _('Only a CSV or JSON file can be imported.')
             );
-        }
-        if ($_FILES['file']['error'] > 0) {
-            $serverFault = true;
-            throw new \Exception($_FILES['file']['error']);
         }
         $tmpf = pathinfo($_FILES['file']['tmp_name']);
         $file = sprintf(
@@ -7224,6 +7227,14 @@ abstract class FOGPage extends FOGBase
                                     [$raw],
                                     $fkUnresolved
                                 );
+                                // An edition whose owner is out of scope is
+                                // an unresolved name too (#3571).
+                                if ('Host' === $this->childClass
+                                    && 'imageID' === $field
+                                    && !WimEdition::mayGive($fkIds[0] ?? 0)
+                                ) {
+                                    $fkIds = [];
+                                }
                                 if (count($fkIds) > 0) {
                                     $Item->set($field, $fkIds[0]);
                                 } else {

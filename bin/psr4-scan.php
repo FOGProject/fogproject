@@ -171,6 +171,8 @@ const TABLE = [
     'RemoteSyncOverview' => 'Util',
     // Read-only release lookup and comparison shared by the version displays.
     'UpdateInformation' => 'Util',
+    // Reads what root's updater writes, for the version page (#3667).
+    'UpdateStatus' => 'Util',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.
@@ -214,6 +216,8 @@ const TABLE = [
     'WinpeStore' => 'Util',
     'WinpeTransport' => 'Util',
     'WinpeSshTransport' => 'Util',
+    // The PHP upload limits (#3662). Static, extends nothing.
+    'UploadLimit' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
@@ -232,10 +236,13 @@ const TABLE = [
     // import. All static, no page, no row.
     'WimFile' => 'Util',
     'WimImport' => 'Util',
+    // Several images from one WIM file (#3571). All static, as WimImport.
+    'WimEdition' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.
     'TokenIssueForm' => 'Util',
+    'VersionLabel' => 'Util',
     // The reader of a key file under FOG_PKI_DIR/secrets (boot PIN and
     // webhook keys). Static, no parent, so no RULES ancestry rule places it.
     // Util: BootPin and SecretBox both read through it, and neither owns it.

@@ -185,6 +185,23 @@ class ImagePullNodeSource implements ImagePullSource
         return (bool)($this->_seams['eligible'])((int)$this->_node->id, $this->_imageID);
     }
     /**
+     * A node holds copies of the master: the pull replaces what is there.
+     *
+     * @return bool false
+     */
+    public function keepsLocalFiles(): bool
+    {
+        return false;
+    }
+    /**
+     * Never called: keepsLocalFiles() is false.
+     *
+     * @return void
+     */
+    public function foundLocalFiles(): void
+    {
+    }
+    /**
      * A node copies the master's files of the same image, so there is no
      * index from another server to check.
      *

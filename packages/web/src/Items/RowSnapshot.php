@@ -16,9 +16,11 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
 use FOG\Router\RouteRead;
+use FOG\Util\WimEdition;
 
 /**
  * Stores a root and its dependent rows. Callers supply table policies and own
@@ -773,8 +775,19 @@ class RowSnapshot extends FOGBase
         ];
         foreach (self::_parentsOf($table, $row, [], $relations) as $parent) {
             list($ptable, , $value, $relation) = $parent;
-            if (self::_probe($parent, $live) && self::_visible($ptable, $value)) {
+            if (self::_probe($parent, $live) && self::_visible($ptable, $value)
+                // Hosts get the image of a profile. An edition needs its
+                // owner in scope too (#3571).
+                && ('regProfiles' !== $table || 'images' !== $ptable || WimEdition::mayGive((int)$value))
+            ) {
                 continue;
+            }
+            // The ID of the owner is not for a user who may not see it (#3571).
+            if ('images' === $table && 'imageWimSourceID' === $relation['column']) {
+                throw new \RuntimeException(
+                    _('Not restored: the image that holds its WIM file no longer exists or is outside your scope.'),
+                    409
+                );
             }
             if ('SET NULL' !== $relation['action']) {
                 throw new \RuntimeException(
@@ -855,7 +868,11 @@ class RowSnapshot extends FOGBase
                 if (self::_holds($restored[$affected['table']] ?? [], $key, $item['id'])) {
                     continue;
                 }
+                // A scope with no network can not have a registration profile
+                // (#3688). Its network was cleared after the delete.
                 if (!is_array($current) || null !== $current[$column]
+                    || ('nsRegProfileID' === $column
+                    && !NetworkScopes::hasNetwork(['network' => $current['nsNetwork']]))
                     || !self::_visible($affected['table'], $item['id'])
                 ) {
                     $report['notRepointed']++;

@@ -328,7 +328,7 @@ manifest comparison is what catches a changed file.
 | The source image has another imaging engine than the local image (#3577) | No file moves and the state is `failed`. A half-moved image stays `moving`. The admin picks the image again. |
 | The pulled `image.wim` of a WIM image cannot be read, or does not hold the index that the source named. For an imported file, also: FOG cannot deploy that edition, or its applied size is not the one the source named (#3577) | No file moves and the state is `failed`. A half-moved image stays `moving`. |
 | A pulled WIM file was neither captured nor imported (#3577) | The pull ends, and the local copy is Not verified. |
-| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. FOG checks this until the first file moves, also when a pull resumes. A picked image that was captured or imported before its first pull is a Conflict too (#3635). |
+| The linked image has a new local generation, or a manifest that differs from the one pulled | The pull stops: Conflict. The admin either unlinks the image, which keeps it as a local image, or accepts the source's copy, which replaces it. FOG checks this until the first file moves, also when a pull resumes. A picked image that was captured or imported before its first pull is a Conflict too (#3635). So is a first pull into a folder that holds files that no pull put there; an empty folder is not (#3647). |
 | The source no longer offers the image (404, 403, or 409) | The local image stays as it is. State: Gone at source. Nothing is deleted. If this happens during a pull, the image stays disabled (D9). |
 | An image with no `remoteImages` row | The pull never reads, writes or removes it. |
 
@@ -371,6 +371,11 @@ works in three phases, in the shared child (`FOGSyncReplicator/imagepull.php`):
   names the space needed and the space free. There is no fallback to an
   in-place pull. When every file is staged and checked, the child reports
   `ready` and waits for the parent to answer `move`.
+- **Files before the first pull.** Nothing is on record to compare with, so the
+  child looks in the image folder itself: before the listing, and again before
+  `ready`. If the folder holds a file, the child reports `occupied`, changes
+  nothing there, and the link is a Conflict (#3647). The check does not run after
+  **Accept source copy**, and not for a link that is `moving`.
 - **Move.** The child renames each staged file into place, then removes the
   files that the manifest does not name, then removes its staging folder. A
   move is idempotent: a file already moved is `have` on a re-run.
@@ -614,6 +619,7 @@ each request.
 | The **Allow remote pull** box (list, grant, `transferAllowed`) | Narrows: an image without the box is refused. Nothing new passes. |
 | `Image::save()` (amended 2026-12-24, #3577) | A WIM image can have the **Allow remote pull** box ticked. Before, the save refused it. |
 | `RouteImages::imageTransferList()` and `imageTransferGrant()` (amended 2026-12-24, #3577) | Narrows: a WIM image needs `wim` in `engines`. Nothing new passes. |
+| `RouteImages::imageTransferList()` and `imageTransferGrant()` (amended 2026-12-24, #3592) | Narrows: an edition, an image that uses the WIM file of another image, is not listed. Its grant is the 404 of a missing image. Nothing new passes. |
 | The image save path (UI and API), amended 2026-12-14 | Nothing new passes. It now refuses `isEnabled = 1` on a linked image while `riState` is `moving` or `riLastSuccess` is NULL. |
 | `Authorization` registry, `remoteserver` node, with its sub map (amended 2026-12-14) | A new node, deny by default and seeded to no role. `*` holders have it. A user needs it for every sub of the Remote FOG Servers page. The maintainer approved it on 2026-12-14 ("yes, add the remoteserver permission"). |
 | `RemoteServerManagement::pick()` (amended 2026-12-14) | Narrows: Pick needs `image.create` as well as `remoteserver.edit`. Approved with the node on 2026-12-14. |

@@ -35,6 +35,8 @@ define('FOG_BCACHE_VER', 0);
 define('FOG_CACHE_DIR', '');
 define('FOG_CAPTUREIGNOREPAGEHIBER', '');
 define('FOG_CHANNEL', '');
+define('FOG_COMMIT', '');
+define('FOG_COMMIT_TIME', '');
 define('FOG_CLIENT_VERSION', '');
 define('FOG_CSP_NONCE', '');
 define('FOG_JPGRAPH_VERSION', '');

@@ -43,6 +43,7 @@ use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 
 /**
@@ -769,6 +770,10 @@ class ImageManagement extends FOGPage
      */
     public function imageGeneral()
     {
+        if (WimEdition::isEdition($this->obj)) {
+            $this->_editionGeneral();
+            return;
+        }
         $image = (
             filter_input(INPUT_POST, 'image') ?:
             ($this->obj->get('name') ?: '')
@@ -1289,6 +1294,112 @@ class ImageManagement extends FOGPage
         $this->renderGeneralForm('image', $rendered, $buttons);
     }
     /**
+     * imageGeneral() for an edition (#3571): only what an edit can change, and
+     * two lines that say what the image is.
+     *
+     * @return void
+     */
+    private function _editionGeneral()
+    {
+        $labelClass = 'col-sm-3 col-form-label';
+        $checkbox = static function ($class, $name, $on, $field) {
+            return self::makeInput(
+                $class,
+                $name,
+                '',
+                'checkbox',
+                $name,
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                ($on ? 'checked' : '') . self::fogField($field)
+            );
+        };
+        $ownerID = WimEdition::visibleOwnerID($this->obj);
+        $uses = $ownerID > 0
+            ? sprintf(
+                _('Uses the WIM file of image %s.'),
+                (string)(new Image($ownerID))->get('name')
+            )
+            : _('Uses the WIM file of another image.');
+        $fields = [
+            self::makeLabel($labelClass, 'image', _('Image Name')) => self::makeInput(
+                'form-control imagename-input',
+                'image',
+                _('Image Name'),
+                'text',
+                'image',
+                (string)$this->obj->get('name'),
+                true,
+                false,
+                -1,
+                -1,
+                self::fogField('name')
+            ),
+            self::makeLabel($labelClass, 'description', _('Image Description')) => self::makeTextarea(
+                'form-control imagedescription-input',
+                'description',
+                _('Image Description'),
+                'description',
+                (string)$this->obj->get('description'),
+                false,
+                false,
+                self::fogField('description')
+            ),
+            self::makeLabel($labelClass, 'wim-source', _('WIM File')) =>
+                '<p class="form-control-plaintext" id="wim-source">'
+                . \Initiator::e($uses) . '<br/>'
+                . _('FOG cannot run a task with this image yet.')
+                . '</p>',
+            self::makeLabel($labelClass, 'isProtected', _('Image Protected')) => $checkbox(
+                'imageprotected-input',
+                'isProtected',
+                $this->obj->get('protected'),
+                'protected'
+            ),
+            self::makeLabel($labelClass, 'isEnabled', _('Image Enabled')) => $checkbox(
+                'imageenabled-input',
+                'isEnabled',
+                $this->obj->get('isEnabled'),
+                'isEnabled'
+            )
+        ];
+        $buttons = self::makeButton('general-send', _('Update'), 'btn btn-primary float-end')
+            . self::makeButton('general-delete', _('Delete'), 'btn btn-danger float-start');
+        self::$HookManager->processEvent(
+            'IMAGE_GENERAL_FIELDS',
+            [
+                'fields' => &$fields,
+                'buttons' => &$buttons,
+                'Image' => &$this->obj
+            ]
+        );
+        $this->renderGeneralForm('image', self::formFields($fields), $buttons);
+    }
+    /**
+     * imageGeneralPost() for an edition: it reads only the fields that
+     * _editionGeneral() shows.
+     *
+     * @return void
+     */
+    private function _editionGeneralPost()
+    {
+        $name = trim((string)filter_input(INPUT_POST, 'image'));
+        if ('' === $name) {
+            throw new \Exception(_('An image name is required'));
+        }
+        if ($this->obj->get('name') != $name && (new ImageManager())->exists($name)) {
+            throw new \Exception(_('An image with this name already exists!'));
+        }
+        $this->obj
+            ->set('name', $name)
+            ->set('description', trim((string)filter_input(INPUT_POST, 'description')))
+            ->set('protected', (int)isset($_POST['isProtected']))
+            ->set('isEnabled', (int)isset($_POST['isEnabled']));
+    }
+    /**
      * Update the general post
      *
      * @return void
@@ -1296,6 +1407,10 @@ class ImageManagement extends FOGPage
     public function imageGeneralPost()
     {
         self::checkAuthAndCSRF();
+        if (WimEdition::isEdition($this->obj)) {
+            $this->_editionGeneralPost();
+            return;
+        }
         $image = trim(
             (string)filter_input(INPUT_POST, 'image')
         );
@@ -1569,6 +1684,16 @@ class ImageManagement extends FOGPage
      */
     public function imageHostPost()
     {
+        self::checkAuthAndCSRF();
+        // An edition needs its owner in scope too, unless each host has the
+        // image already (#3571). A remove is not checked.
+        $hosts = isset($_POST['confirmadd'])
+            ? self::positiveIntIds(filter_input(INPUT_POST, 'additems', FILTER_DEFAULT, FILTER_REQUIRE_ARRAY))
+            : [];
+        $id = (int)$this->obj->get('id');
+        if (count($hosts) > 0 && Image::isNewFor($id, $hosts)) {
+            Authorization::requirePageObjectScopeMass('image', WimEdition::scopeImageIDs([$id]));
+        }
         $this->assocPost('addHost', 'removeHost');
     }
     /**
@@ -1627,6 +1752,13 @@ class ImageManagement extends FOGPage
             _('OS') => '#os',
             _('Image Type') => '#imagetype'
         ];
+        // An edition (#3571) has no files: no storage group, no check of the
+        // files, no generation and no boot PIN. Its form has the name only.
+        $isEdition = WimEdition::isEdition($this->obj);
+        if ($isEdition) {
+            unset($this->notes[_('Primary Storage Group')]);
+            $this->noteSources = [_('Image') => '#image'];
+        }
         $tabData = [];
 
         $tabData[] = [
@@ -1650,53 +1782,59 @@ class ImageManagement extends FOGPage
         }
 
         // Associations
+        $assocTabs = [
+            [
+                'name' => _('Hosts'),
+                'id' => 'image-host',
+                'generator' => function () {
+                    $this->imageHosts();
+                }
+            ]
+        ];
+        if (!$isEdition) {
+            $assocTabs[] = [
+                'name' => _('Storage Groups'),
+                'id' => 'image-storagegroup',
+                'generator' => function () {
+                    $this->imageStoragegroups();
+                }
+            ];
+        }
         $tabData[] = [
             'tabs' => [
                 'name' => _('Associations'),
-                'tabData' => [
-                    [
-                        'name' => _('Hosts'),
-                        'id' => 'image-host',
-                        'generator' => function () {
-                            $this->imageHosts();
-                        }
-                    ],
-                    [
-                        'name' => _('Storage Groups'),
-                        'id' => 'image-storagegroup',
-                        'generator' => function () {
-                            $this->imageStoragegroups();
-                        }
-                    ]
-                ]
+                'tabData' => $assocTabs
             ]
         ];
 
-        // Integrity (#2429). Read-only for a viewer; the Verify Image button
-        // inside it is drawn only for a user who may edit the image.
-        $tabData[] = [
-            'name' => _('Integrity'),
-            'id' => 'image-integrity',
-            'generator' => function () {
-                $this->imageIntegrity();
-            }
-        ];
+        if (!$isEdition) {
+            // Integrity (#2429). Read-only for a viewer; the Verify Image
+            // button inside it is drawn only for a user who may edit the
+            // image.
+            $tabData[] = [
+                'name' => _('Integrity'),
+                'id' => 'image-integrity',
+                'generator' => function () {
+                    $this->imageIntegrity();
+                }
+            ];
 
-        // Generations (#2331, S4). The archived generations of the image and
-        // their restore requests. The tab reads through the generations sub
-        // (image.view); its Restore and Delete buttons are drawn only for a
-        // user who may create or delete images.
-        $tabData[] = [
-            'name' => _('Generations'),
-            'id' => 'image-generations',
-            'generator' => function () {
-                $this->imageGenerations();
-            }
-        ];
+            // Generations (#2331, S4). The archived generations of the image
+            // and their restore requests. The tab reads through the
+            // generations sub (image.view); its Restore and Delete buttons
+            // are drawn only for a user who may create or delete images.
+            $tabData[] = [
+                'name' => _('Generations'),
+                'id' => 'image-generations',
+                'generator' => function () {
+                    $this->imageGenerations();
+                }
+            ];
+        }
 
         // Boot PIN (#2213). A PIN deploys this image to any host that types
         // it at the iPXE menu, so the tab exists only for a user who may task.
-        if (Authorization::can('task.task')) {
+        if (!$isEdition && Authorization::can('task.task')) {
             $tabData[] = [
                 'name' => _('Boot PIN'),
                 'id' => 'image-bootpin',
@@ -1768,10 +1906,16 @@ class ImageManagement extends FOGPage
         $place = $this->_wimPlace();
         $index = $place['index'];
         $hidden = ' d-none';
+        $isEdition = WimEdition::isEdition($this->obj);
         $i18n = [
             'uses' => _('This image uses index %d of the imported file.'),
-            'none' => _('This image has no imported file.')
+            'none' => $isEdition
+                ? _('Choose the edition again')
+                : _('This image has no imported file.'),
+            'again' => _('Choose the edition again')
         ];
+        // An admin who may not see the owner gets no line about its folder.
+        $showPlace = !$isEdition || WimEdition::visibleOwnerID($this->obj) > 0;
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">';
@@ -1779,19 +1923,23 @@ class ImageManagement extends FOGPage
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body table-responsive">';
-        // Both are drawn: a save of the path can show the other one.
-        echo '<p id="image-wim-place" class="' . ('' === $place['error'] ? '' : $hidden) . '">';
-        echo _('Storage Node') . ': <strong>' . \Initiator::e($place['nodeName']) . '</strong><br/>';
-        echo _('Folder') . ': <code>' . \Initiator::e($place['folder']) . '</code>';
-        echo '</p>';
-        echo '<p id="image-wim-no-place" class="text-danger' . ('' === $place['error'] ? $hidden : '') . '">';
-        echo \Initiator::e($place['error']);
-        echo '</p>';
+        if ($showPlace) {
+            // Both are drawn: a save of the path can show the other one.
+            echo '<p id="image-wim-place" class="' . ('' === $place['error'] ? '' : $hidden) . '">';
+            echo _('Storage Node') . ': <strong>' . \Initiator::e($place['nodeName']) . '</strong><br/>';
+            echo _('Folder') . ': <code>' . \Initiator::e($place['folder']) . '</code>';
+            echo '</p>';
+            echo '<p id="image-wim-no-place" class="text-danger' . ('' === $place['error'] ? $hidden : '') . '">';
+            echo \Initiator::e($place['error']);
+            echo '</p>';
+        }
         echo '<p id="image-wim-status">';
         echo \Initiator::e($index > 0 ? sprintf($i18n['uses'], $index) : $i18n['none']);
         echo '</p>';
         echo '<p>';
-        echo _('Copy the file to this folder as image.wim, then click Read file.');
+        echo $isEdition
+            ? _('Click Read file, then select an edition.')
+            : _('Copy the file to this folder as image.wim, then click Read file.');
         echo '</p>';
         // Why the last Read file or Import was refused. It stays, so that a
         // command in it can be copied.
@@ -1814,15 +1962,27 @@ class ImageManagement extends FOGPage
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
         echo '</tr></thead><tbody></tbody></table>';
+        $mayCreate = !$isEdition && $index > 0 && Authorization::can('image.create');
+        if (!$isEdition) {
+            $this->_wimEditions($mayCreate);
+        }
         echo '</div>';
-        // Both float right in a block footer, so the first is the rightmost.
+        // All float right in a block footer, so the first is the rightmost.
         echo '<div class="card-footer">';
         echo self::makeButton(
             'image-wim-import',
-            _('Import'),
+            $isEdition ? _('Use this edition') : _('Import'),
             'btn btn-primary float-end',
             'type="button" disabled'
         );
+        if ($mayCreate) {
+            echo self::makeButton(
+                'image-wim-new',
+                _('New image from this edition'),
+                'btn btn-secondary float-end',
+                'type="button" disabled'
+            );
+        }
         echo self::makeButton(
             'image-wim-read',
             _('Read file'),
@@ -1830,6 +1990,78 @@ class ImageManagement extends FOGPage
             'type="button"'
         );
         echo '</div>';
+        echo '</div>';
+    }
+    /**
+     * The part of the WIM File tab with the other images of this file
+     * (#3571): the name of a new one, and the list of those that exist.
+     *
+     * fog.image.edit.js adds a row for a new image, so the list is there but
+     * hidden when it is empty.
+     *
+     * @param bool $mayCreate Whether the user can make a new image now.
+     *
+     * @return void
+     */
+    private function _wimEditions($mayCreate)
+    {
+        $visible = [];
+        $hidden = 0;
+        foreach (WimEdition::editionsOf($this->obj) as $edition) {
+            if (Authorization::objectInScope('image', $edition['id'])) {
+                $visible[] = $edition;
+            } else {
+                $hidden++;
+            }
+        }
+        if ($mayCreate) {
+            echo '<div class="mt-3">';
+            echo '<p>';
+            echo _('FOG cannot run a task with these images yet. You can make them now and deploy them after a later update.');
+            echo '</p>';
+            echo self::makeLabel('form-label', 'image-wim-name', _('Name of the new image'));
+            echo self::makeInput(
+                'form-control',
+                'image-wim-name',
+                _('Name of the new image'),
+                'text',
+                'image-wim-name',
+                '',
+                false,
+                false,
+                -1,
+                ImageGenerations::NAME_MAX
+            );
+            echo '</div>';
+        }
+        echo '<div id="image-wim-editions" class="mt-3'
+            . (count($visible) + $hidden > 0 ? '' : ' d-none') . '">';
+        echo '<p>';
+        echo _('After an import, choose the edition of each of these images again.');
+        echo '</p>';
+        echo '<table class="table table-sm table-striped mb-0">';
+        echo '<thead><tr><th>' . _('Name') . '</th><th>' . _('Index') . '</th><th></th></tr></thead>';
+        echo '<tbody>';
+        foreach ($visible as $edition) {
+            echo '<tr><td><a href="?node=image&sub=edit&id=' . $edition['id'] . '">'
+                . \Initiator::e($edition['name']) . '</a></td>';
+            echo '<td>' . $edition['index'] . '</td>';
+            echo '<td class="image-wim-again">'
+                . ($edition['current'] ? '' : _('Choose the edition again')) . '</td></tr>';
+        }
+        echo '</tbody></table>';
+        if ($hidden > 0) {
+            echo '<p class="mt-2 mb-0">';
+            printf(
+                ngettext(
+                    '%d image outside your scope uses this file too.',
+                    '%d images outside your scope use this file too.',
+                    $hidden
+                ),
+                $hidden
+            );
+            echo '</p>';
+        }
         echo '</div>';
     }
     /**
@@ -2373,13 +2605,7 @@ class ImageManagement extends FOGPage
         $this->_generationSub(
             _('Import WIM File Failed'),
             function ($Image, $id) {
-                $index = $this->_postedWimIndex();
-                if ($index < 1) {
-                    throw new \Exception(
-                        _('index must be a whole number, 1 or more.'),
-                        HTTPResponseCodes::HTTP_BAD_REQUEST
-                    );
-                }
+                $index = $this->_requiredWimIndex();
                 // The index is of the file that the tab showed.
                 $body = WimImport::import($id, $index, $this->_postedWimFileId());
                 // As RouteImages::imageWimImport() does.
@@ -2388,11 +2614,74 @@ class ImageManagement extends FOGPage
                     HTTPResponseCodes::HTTP_ACCEPTED,
                     $body + [
                         'title' => _('Import WIM File'),
-                        'msg' => _('Image imported. It can be deployed after the storage node has verified it.')
+                        'msg' => WimEdition::isEdition($Image)
+                            ? _('Image updated!')
+                            : _('Image imported. It can be deployed after the storage node has verified it.')
                     ]
                 ];
             }
         );
+    }
+    /**
+     * Dispatch anchor for sub=createwimedition, as verifyimage().
+     *
+     * @return void
+     */
+    public function createwimedition()
+    {
+        $this->_postOnly(_('Image Create Fail'));
+    }
+    /**
+     * Makes a new image of one index of the file of this image (#3571).
+     *
+     * The route-level permission is image.create. This also reads the file of
+     * the owner, so image.edit is asked here, as
+     * RouteImages::imageWimEdition() does.
+     *
+     * @return void
+     */
+    public function createwimeditionPost()
+    {
+        $this->_generationSub(
+            _('Image Create Fail'),
+            function ($Image, $id) {
+                Authorization::assertPermission('image.edit');
+                $index = $this->_requiredWimIndex();
+                $name = trim($this->_postedWimName());
+                // As importwimPost(): the index is of the file that the tab
+                // showed.
+                $newID = WimEdition::create($id, $name, $index, $this->_postedWimFileId());
+                Audit::record(WimEdition::auditRow($newID, $name, $index));
+                return [
+                    HTTPResponseCodes::HTTP_CREATED,
+                    [
+                        'id' => $newID,
+                        'name' => $name,
+                        'index' => $index,
+                        'title' => _('Image Create Success'),
+                        'msg' => _('Image added!')
+                    ]
+                ];
+            }
+        );
+    }
+    /**
+     * The posted index, or a refusal.
+     *
+     * @throws \Exception code 400
+     *
+     * @return int
+     */
+    private function _requiredWimIndex()
+    {
+        $index = $this->_postedWimIndex();
+        if ($index < 1) {
+            throw new \Exception(
+                _('index must be a whole number, 1 or more.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return $index;
     }
     /**
      * The index an Import click posts. A method of its own so a test can
@@ -2405,8 +2694,18 @@ class ImageManagement extends FOGPage
         return (int)filter_input(INPUT_POST, 'index', FILTER_VALIDATE_INT);
     }
     /**
-     * The fileId of the Read file answer, as an Import click posts it. A
-     * method of its own, as _postedWimIndex() is.
+     * The name of the new image. A method of its own, as _postedWimIndex().
+     *
+     * @return string
+     */
+    protected function _postedWimName()
+    {
+        return (string)filter_input(INPUT_POST, 'name');
+    }
+    /**
+     * The fileId of the Read file answer, as a click on Import or on New
+     * image from this edition posts it. A method of its own, as
+     * _postedWimIndex() is.
      *
      * @return string '' when it is missing, which matches no file
      */

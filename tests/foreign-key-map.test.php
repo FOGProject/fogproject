@@ -316,6 +316,10 @@ $expected = [
     'images.imageOSID',
     'images.imageTypeID',
     'images.imagePartitionTypeID',
+    // The image that holds the WIM file of an edition (named step
+    // gh3571-wim-editions, #3571). `config` and RESTRICT: an edition without
+    // its owner has no file.
+    'images.imageWimSourceID',
     'scheduledTasks.stTaskTypeID',
     'scheduledTasks.stImageID',
     'fileDeleteQueue.fdqStorageGroupID',

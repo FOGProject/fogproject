@@ -123,6 +123,12 @@ msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
 msgstr[1] ""
 
+#, php-format
+msgid "%1$d image uses the WIM file of image %2$s. Delete it first."
+msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
+msgstr[0] ""
+msgstr[1] ""
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -507,6 +513,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, fuzzy, php-format
+msgid "%d image outside your scope uses this file too."
+msgid_plural "%d images outside your scope use this file too."
+msgstr[0] "An image already exists with this name!"
+msgstr[1] "An image already exists with this name!"
+
+#, fuzzy, php-format
 msgid "%d item waits while its image or snapin is in Recently Deleted."
 msgid_plural "%d items wait while their image or snapin is in Recently Deleted."
 msgstr[0] "There are no images on this server."
@@ -746,6 +758,10 @@ msgstr "Master Node"
 msgid "%s (master node, disabled)"
 msgstr "No hash available"
 
+#, php-format
+msgid "%s (no network)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s (unavailable type)"
 msgstr "Not Available"
@@ -976,6 +992,10 @@ msgstr "No file was uploaded"
 #, fuzzy, php-format
 msgid "%s takes true or false."
 msgstr "has failed to save"
+
+#, php-format
+msgid "%s to %s"
+msgstr ""
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1909,6 +1929,16 @@ msgstr ""
 msgid "A site already exists with this name!"
 msgstr "An image already exists with this name!"
 
+msgid "A site with no network cannot have a registration profile."
+msgstr ""
+
+msgid "A site with no network cannot limit a menu entry. Remove it from the networks."
+msgstr ""
+
+#, fuzzy
+msgid "A site with no network needs site storage nodes or a storage group."
+msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
+
 msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
 msgstr ""
 
@@ -2698,6 +2728,9 @@ msgid "Advanced Tasks"
 msgstr "Advanced"
 
 msgid "After a deploy of the whole image, FOS removes a UEFI boot entry when this deploy removed its partition, or when its boot file is missing from the disk. It keeps every other entry, such as one that an earlier deploy left. It does nothing on a computer that starts in BIOS mode."
+msgstr ""
+
+msgid "After an import, choose the edition of each of these images again."
 msgstr ""
 
 msgid "After every deploy"
@@ -3985,6 +4018,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "Auto"
+
 #, php-format
 msgid "Automatic, by language (%s)"
 msgstr ""
@@ -5066,6 +5103,10 @@ msgid "Choose site storage nodes or a storage group, not both."
 msgstr "Could not find a Storage Node Is there one enabled within this Storage Group"
 
 #, fuzzy
+msgid "Choose the edition again"
+msgstr " | This is not the primary group"
+
+#, fuzzy
 msgid "Choose the networks from the list."
 msgstr " | This is not the primary group"
 
@@ -5269,6 +5310,10 @@ msgid "Click Here"
 msgstr "Click Here"
 
 #, fuzzy
+msgid "Click Read file, then select an edition."
+msgstr "Please select an option"
+
+#, fuzzy
 msgid "Client Authentication Failures"
 msgstr "Error contacting server"
 
@@ -5373,6 +5418,10 @@ msgstr ""
 
 #, fuzzy
 msgid "Command"
+msgstr "Snapin Command"
+
+#, fuzzy
+msgid "Commit"
 msgstr "Snapin Command"
 
 #, fuzzy
@@ -6411,6 +6460,9 @@ msgstr ""
 
 msgid "Daily"
 msgstr "Daily"
+
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
 
 msgid "Dark"
 msgstr ""
@@ -7937,8 +7989,18 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
+msgstr ""
+
+msgid "FOG cannot run a task with this image yet."
+msgstr ""
+
 msgid "FOG cannot store this subject."
 msgstr ""
+
+#, fuzzy
+msgid "FOG channel"
+msgstr "Kernel"
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
@@ -8679,6 +8741,9 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
+msgstr ""
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
@@ -10212,6 +10277,10 @@ msgid "Image %s has no verified copy on any storage node (policy Require Verifie
 msgstr ""
 
 #, php-format
+msgid "Image %s is pulled from another FOG server, so it cannot use the WIM file of another image."
+msgstr ""
+
+#, php-format
 msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
 msgstr ""
 
@@ -10224,11 +10293,31 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot be pulled from another FOG server."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot have a storage group."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change."
+msgstr ""
+
+#, php-format
 msgid "Image %s: no longer eligible or changed on this server, pull stopped"
 msgstr ""
 
 #, php-format
 msgid "Image %s: not replaced, a task uses it or it changed on this server"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
 msgstr ""
 
 #, php-format
@@ -10462,6 +10551,9 @@ msgstr ""
 #, fuzzy
 msgid "Image replication is turned off."
 msgstr "Snapin Replicator"
+
+msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
+msgstr ""
 
 #, fuzzy
 msgid "Image to deploy"
@@ -10829,6 +10921,10 @@ msgstr ""
 
 #, php-format
 msgid "Index %d has no Windows installation that FOG can deploy."
+msgstr ""
+
+#, php-format
+msgid "Index %d is for another processor architecture than this image."
 msgstr ""
 
 #, fuzzy
@@ -11775,12 +11871,20 @@ msgid "Last ring"
 msgstr "Images"
 
 #, fuzzy
+msgid "Last run"
+msgstr "Host Created"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "Host Created"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "Host Created"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "has been successfully updated"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -11841,6 +11945,9 @@ msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
+msgstr ""
+
+msgid "Leave empty for a site that hosts are pinned to by hand."
 msgstr ""
 
 msgid "Leave empty or enter 0 for unlimited image pulls."
@@ -12538,6 +12645,9 @@ msgstr ""
 msgid "Make and model"
 msgstr "Update Printer"
 
+msgid "Make another image from a WIM file"
+msgstr ""
+
 #, fuzzy
 msgid "Make default"
 msgstr "Update Printer"
@@ -12545,6 +12655,9 @@ msgstr "Update Printer"
 #, fuzzy
 msgid "Make primary"
 msgstr "Primary MAC"
+
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
+msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
 msgstr ""
@@ -12708,6 +12821,7 @@ msgstr ""
 msgid "Max Clients"
 msgstr "Max Clients"
 
+#, fuzzy
 msgid "Max Size"
 msgstr "Max Size"
 
@@ -12794,6 +12908,9 @@ msgstr "Printer updated!"
 #, fuzzy
 msgid "Menu cloned!"
 msgstr "Printer updated!"
+
+msgid "Menu entries are limited to this network. Remove it from those entries first, then clear it here."
+msgstr ""
 
 #, fuzzy
 msgid "Menu limits"
@@ -13120,6 +13237,10 @@ msgstr ""
 msgid "Name for the new kernel"
 msgstr "Update Printer"
 
+#, fuzzy
+msgid "Name of the new image"
+msgstr "Update Printer"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -13290,6 +13411,10 @@ msgid "New image"
 msgstr "Image"
 
 #, fuzzy
+msgid "New image from this edition"
+msgstr "Task type is not valid"
+
+#, fuzzy
 msgid "New key must be a string"
 msgstr "Event must be a string"
 
@@ -13344,6 +13469,10 @@ msgstr ""
 #, fuzzy
 msgid "Next problem"
 msgstr "Not a number"
+
+#, fuzzy
+msgid "Next window"
+msgstr "Windows 7"
 
 #, fuzzy
 msgid "No"
@@ -13680,6 +13809,10 @@ msgid "No imaging run in the last %d days."
 msgstr "Imaging Over the last 30 days"
 
 #, fuzzy
+msgid "No information"
+msgstr "Information"
+
+#, fuzzy
 msgid "No inventory"
 msgstr "Inventory"
 
@@ -13736,6 +13869,10 @@ msgstr "IP Address"
 
 msgid "No need to sync"
 msgstr ""
+
+#, fuzzy
+msgid "No network"
+msgstr "Network Printer"
 
 msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
@@ -13996,6 +14133,10 @@ msgstr "An image already exists with this name!"
 #, fuzzy
 msgid "No storage node with that id."
 msgstr "No valid class sent"
+
+#, fuzzy
+msgid "No storage nodes"
+msgstr "Storage Node"
 
 #, fuzzy
 msgid "No storage nodes assigned to this storage group"
@@ -14476,6 +14617,10 @@ msgid "Not restored: restore its parent menu %1$s first (%2$s)."
 msgstr ""
 
 #, php-format
+msgid "Not restored: scope(s) %1$s have no network (%2$s)."
+msgstr ""
+
+#, php-format
 msgid "Not restored: the %s plugin that owns this item is not installed."
 msgstr ""
 
@@ -14484,6 +14629,9 @@ msgid "Not restored: the WinPE media of %s no longer exists."
 msgstr ""
 
 msgid "Not restored: the boot menu entry of the profile could not be made."
+msgstr ""
+
+msgid "Not restored: the image that holds its WIM file no longer exists or is outside your scope."
 msgstr ""
 
 msgid "Not restored: the saved id or a saved unique value is already in use."
@@ -17930,6 +18078,9 @@ msgstr "Printer update failed!"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "Schedule"
+
 #, fuzzy
 msgid "Schedule Crontab Style"
 msgstr "Scheduler"
@@ -19203,6 +19354,9 @@ msgid "Size or hash does not match the manifest"
 msgstr "Method does not exist"
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
+msgstr ""
+
+msgid "Skipped"
 msgstr ""
 
 #, php-format
@@ -21141,6 +21295,9 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr "There are no groups on this server."
 
+msgid "The WIM file changed while FOG read it. Try again."
+msgstr ""
+
 #, fuzzy
 msgid "The WinPE media does not exist."
 msgstr "Method does not exist"
@@ -21810,6 +21967,10 @@ msgid "The file could not be deleted."
 msgstr "Could not read temp file"
 
 #, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr ""
+
+#, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
 
@@ -21823,6 +21984,10 @@ msgstr ""
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "No Active Task found for Host"
+
+#, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -22208,6 +22373,9 @@ msgstr ""
 msgid "The image folder cannot be read on this node."
 msgstr " | File or path cannot be reached"
 
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
+msgstr ""
+
 #, fuzzy
 msgid "The image folder holds no files."
 msgstr "Method does not exist"
@@ -22313,6 +22481,10 @@ msgstr ""
 
 msgid "The image storage group assigned is not valid"
 msgstr "The image storage group assigned is not valid"
+
+#, fuzzy, php-format
+msgid "The image that holds the WIM file of %s has no imported file."
+msgstr "No Active Task found for Host"
 
 #, fuzzy
 msgid "The image verification schedule is due"
@@ -22735,6 +22907,9 @@ msgstr "has failed to save"
 msgid "The name is not allowed for a user name."
 msgstr ""
 
+msgid "The name is used, or the file is not the one that was imported and verified."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
@@ -22772,6 +22947,10 @@ msgstr "Please enter a valid hostname"
 
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
 msgstr ""
+
+#, fuzzy
+msgid "The name of the new image."
+msgstr "Images"
 
 #, fuzzy, php-format
 msgid "The named schema steps file cannot be used: %s"
@@ -22814,6 +22993,10 @@ msgstr "Could not read temp file"
 
 msgid "The new image or the source image is gone"
 msgstr ""
+
+#, fuzzy
+msgid "The new image."
+msgstr "Images"
 
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
@@ -24150,6 +24333,13 @@ msgstr ""
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr ""
 
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
 msgstr "Image is protected and cannot be deleted"
@@ -24758,6 +24948,9 @@ msgstr ""
 msgid "This image uses index %d of the imported file."
 msgstr "No Active Task found for Host"
 
+msgid "This image uses the WIM file of another image. Create the edition from that image."
+msgstr ""
+
 msgid "This installation process may take a few minutes"
 msgstr ""
 
@@ -25067,7 +25260,16 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "Method does not exist"
 
+msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
+msgstr ""
+
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
+
+msgid "This scope has no network, so it cannot limit a menu entry."
 msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
@@ -25363,6 +25565,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -26179,6 +26385,10 @@ msgid "Update firmware first"
 msgstr "Update Primary Group"
 
 #, fuzzy
+msgid "Update log"
+msgstr "Update"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "An image name is required!"
 
@@ -26204,6 +26414,10 @@ msgstr ""
 msgid "Upload"
 msgstr "Upload Reports"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "Download Failed"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr ""
 
@@ -26224,9 +26438,6 @@ msgid "Upload snapin files to a storage group"
 msgstr "Snapin Storage Group"
 
 msgid "Upload the certificate your CA issued from the request"
-msgstr ""
-
-msgid "Uploaded file too large."
 msgstr ""
 
 msgid "Uptime"
@@ -26300,6 +26511,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Use the server default (now: %s)"
 msgstr "General Information"
+
+#, fuzzy
+msgid "Use this edition"
+msgstr "CPU Version"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
 msgstr ""
@@ -26508,6 +26723,14 @@ msgstr ""
 msgid "Uses left"
 msgstr ""
 
+#, fuzzy
+msgid "Uses the WIM file of another image."
+msgstr "Images"
+
+#, php-format
+msgid "Uses the WIM file of image %s."
+msgstr ""
+
 msgid "Using the group match function"
 msgstr ""
 
@@ -26592,6 +26815,12 @@ msgstr "Version"
 msgid "Version %s"
 msgstr "Version"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "No hash available"
@@ -26599,6 +26828,10 @@ msgstr "No hash available"
 #, fuzzy
 msgid "Version information and paging bounds."
 msgstr "FOG Version Information"
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "has been successfully updated"
 
 #, fuzzy
 msgid "Version policy"
@@ -28125,6 +28358,9 @@ msgid "image.wim is not a WIM file."
 msgstr "Image is not enabled"
 
 msgid "image.wim is not complete. Wait until the copy is done, or copy it again."
+msgstr ""
+
+msgid "image.wim is not the file that was imported and verified. Import it and wait for the verification."
 msgstr ""
 
 msgid "imageID (with hosts)"
@@ -29944,9 +30180,6 @@ msgstr[1] "Not a number"
 #~ msgid "Save Changes"
 #~ msgstr "Save Changes"
 
-#~ msgid "Schedule"
-#~ msgstr "Schedule"
-
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "Scheduled date is in the past"
 
@@ -30283,9 +30516,6 @@ msgstr[1] "Not a number"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "has been successfully updated"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "has been successfully updated"
-
 #, fuzzy
 #~ msgid "has failed to destroy"
 #~ msgstr "has failed to be destroyed"
@@ -30355,7 +30585,3 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "username"
 #~ msgstr "Username"
-
-#, fuzzy
-#~ msgid "window"
-#~ msgstr "Windows 7"

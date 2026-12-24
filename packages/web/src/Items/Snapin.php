@@ -20,6 +20,7 @@ use FOG\Exception\UploadException;
 use FOG\Managers\SnapinManager;
 use FOG\Router\Route;
 use FOG\Util\SyncPathRules;
+use FOG\Util\UploadLimit;
 
 /**
  * The snapin object.
@@ -442,6 +443,13 @@ class Snapin extends FOGController
         }
         if ($uploadfile) {
             $snapinfile = $uploadfile;
+            // Before the name is used or a node is asked (#3662).
+            $error = (int)($files['snapinfile']['error'] ?? UPLOAD_ERR_OK);
+            if (UPLOAD_ERR_OK !== $error) {
+                throw new \InvalidArgumentException(
+                    UploadLimit::errorMessage($error, _('Snapin File'))
+                );
+            }
         }
         $isEnabled = (int)isset($post['isEnabled']);
         $toReplicate = (int)isset($post['toReplicate']);
@@ -488,11 +496,6 @@ class Snapin extends FOGController
             if (self::fileNamedAtLocation($snapinfile, $storagegroup, $StorageNode)) {
                 throw new DuplicateKey('snapins', 'sFilePath', ['sFilePath'], ['file']);
             }
-        }
-        if ($uploadfile && (int)($files['snapinfile']['error'] ?? 0) > 0) {
-            throw new \InvalidArgumentException(
-                (new UploadException((int)$files['snapinfile']['error']))->getMessage()
-            );
         }
         $src = sprintf(
             '%s/%s',

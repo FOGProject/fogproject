@@ -38,7 +38,11 @@ use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
+use FOG\Util\UpdateStatus;
+use FOG\Util\UploadLimit;
+use FOG\Util\VersionLabel;
 use FOG\Util\WebLogo;
+use FOG\Util\WimEdition;
 
 /**
  * The FOG Configuration Page display.
@@ -57,6 +61,12 @@ class FOGConfigurationPage extends FOGPage
      * @var string
      */
     const EMAIL_CATEGORY = 'FOG Email Settings';
+    /**
+     * The largest database dump an import accepts, as an ini size.
+     *
+     * @var string
+     */
+    const DB_IMPORT_MAX = '10M';
     /**
      * The settings the retired iPXE Menu Configuration page saved (#3040).
      * settingsPost() fires PXEMENU_POST when a save includes one of them, so
@@ -175,11 +185,13 @@ class FOGConfigurationPage extends FOGPage
         $renderNodes = ob_get_clean();
 
         // Main Grouping
-        echo '<div id="fogversion">';
+        echo '<div id="fogversion" data-commit-label="' . \Initiator::e(_('Commit')) . '">';
 
         echo $this->_box($this->title, $this->_localVersionPanel());
 
         echo $this->_box(_('Installed FOS boot files'), $this->_installedFosTable());
+
+        echo $this->_box(_('Automatic updates'), (new UpdateStatus())->panel());
 
         if (Authorization::can('remoteserver.view')) {
             $peers = RemotePull::rows('SELECT `rsID`, `rsName` FROM `remoteServers` ORDER BY `rsName`');
@@ -197,6 +209,17 @@ class FOGConfigurationPage extends FOGPage
         // End Main Grouping
         echo '</div>';
     }
+
+    /**
+     * Download the log of the last automatic update.
+     *
+     * @return void
+     */
+    public function updatelog()
+    {
+        (new UpdateStatus())->download();
+    }
+
     /**
      * The installed FOG version and the asynchronous channel summary.
      *
@@ -205,6 +228,9 @@ class FOGConfigurationPage extends FOGPage
     private function _localVersionPanel()
     {
         return '<p><strong>' . _('Installed FOG version') . '</strong> '
+            . VersionLabel::installedHtml() . '</p>'
+            // Advisories name a fixed build by this number.
+            . '<p class="text-body-secondary">' . _('Full build number') . ' '
             . \Initiator::e(FOG_VERSION) . '</p>'
             . '<div id="fog-update-information" aria-live="polite">'
             . '<p class="fog-update-loading">' . _('Checking available versions…') . '</p>'
@@ -3765,7 +3791,7 @@ class FOGConfigurationPage extends FOGPage
                 // the range check, whose list a plugin can shorten. The column
                 // of the name compares without case.
                 if ('FOG_QUICKREG_IMG_ID' === strtoupper($name)) {
-                    Authorization::requirePageObjectScope('image', (int)($set ?? 0));
+                    WimEdition::requirePageMayGive((int)($set ?? 0));
                 } elseif ('FOG_QUICKREG_GROUP_ASSOC' === strtoupper($name)) {
                     Authorization::requirePageObjectScope('group', (int)($set ?? 0));
                 }
@@ -4995,6 +5021,9 @@ class FOGConfigurationPage extends FOGPage
                 $labelClass,
                 'import',
                 _('Import Database')
+                . UploadLimit::maxSizeNote(
+                    UploadLimit::cappedFileSize(self::DB_IMPORT_MAX)
+                )
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -5161,9 +5190,16 @@ class FOGConfigurationPage extends FOGPage
                     throw new UploadException($_FILES['dbFile']['error']);
                 }
 
-                // Basic size sanity (e.g., 10 MB cap; adjust as you like)
-                if (!isset($_FILES['dbFile']['size']) || $_FILES['dbFile']['size'] > (10 * 1024 * 1024)) {
-                    throw new \Exception(_('Uploaded file too large.'));
+                // Basic size sanity
+                if (!isset($_FILES['dbFile']['size'])
+                    || $_FILES['dbFile']['size'] > UploadLimit::bytes(self::DB_IMPORT_MAX)
+                ) {
+                    throw new \Exception(
+                        sprintf(
+                            _('The file is larger than the %1$s limit for a database import.'),
+                            self::DB_IMPORT_MAX
+                        )
+                    );
                 }
 
                 // Must be an uploaded file

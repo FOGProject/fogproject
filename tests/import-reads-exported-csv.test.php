@@ -219,7 +219,10 @@ if (getenv('FOG_TEST_DSN')) {
     // A headerless file from before the engine column: every field in order
     // up to archiveKeep, then the associations cell, and no engine cell.
     $imageKeys = array_keys((new \ReflectionClass(\FOG\Items\Image::class))->getDefaultProperties()['databaseFields']);
-    $imageKeys = array_values(array_diff($imageKeys, ['id', 'engine', 'wimCompress', 'cleanBootEntries', 'wimIndex', 'wimAppliedBytes', 'wimRecovery']));
+    $imageKeys = array_values(array_diff(
+        $imageKeys,
+        ['id', 'engine', 'wimCompress', 'cleanBootEntries', 'wimIndex', 'wimAppliedBytes', 'wimRecovery', 'wimSourceID']
+    ));
     $old = array_fill_keys($imageKeys, '');
     $old['name'] = 'impeng4';
     $old['path'] = '/images/impeng4';

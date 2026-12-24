@@ -49,6 +49,8 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
+use FOG\Util\UploadLimit;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
 /**
@@ -62,6 +64,11 @@ use FOG\Webhook\Outbox;
  */
 final class RouteEntityWrite extends FOGBase
 {
+    /**
+     * The classes whose image a host gets: the host, and the two sources of a
+     * quick registration (#3571). See _assertEditionInScope().
+     */
+    private const GIVES_IMAGE = ['host', 'regprofile', 'setting'];
     /**
      * Starts the Idempotency-Key protocol for the request, when it is a REST
      * request that sent the header.
@@ -504,6 +511,64 @@ final class RouteEntityWrite extends FOGBase
             return;
         }
         self::_assertReferencesInScope('image', [$image]);
+        self::_assertEditionInScope($image);
+    }
+    /**
+     * Refuses an edition for a host when the image that holds its WIM file is
+     * outside the caller's scope (#3571).
+     *
+     * The answer is that of an image out of scope. An image that is not an
+     * edition is not checked here.
+     *
+     * @param mixed $imageID The image that a host would get.
+     *
+     * @throws \Exception 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    private static function _assertEditionInScope($imageID)
+    {
+        self::_assertReferencesInScope('image', WimEdition::scopeImageIDs([$imageID]));
+    }
+    /**
+     * Refuses a field that names an object outside the caller's scope, and an
+     * edition for a host as _assertEditionInScope().
+     *
+     * @param string $classname The lowercased class of the field.
+     * @param string $node      The class that the field names.
+     * @param mixed  $val       The new value.
+     *
+     * @throws \Exception 400 or 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    private static function _assertFieldInScope($classname, $node, $val)
+    {
+        self::_assertReferencesInScope($node, [$val]);
+        if ('image' === $node && in_array($classname, self::GIVES_IMAGE, true)) {
+            self::_assertEditionInScope($val);
+        }
+    }
+    /**
+     * _assertEditionInScope() for an image body whose hosts list gives the
+     * image to a host that does not have it.
+     *
+     * @param object $class     The loaded object being edited.
+     * @param string $classname The lowercased class name.
+     * @param object $vars      The decoded request body.
+     *
+     * @throws \Exception 404, as _assertReferencesInScope().
+     *
+     * @return void
+     */
+    public static function _assertNewHostsOfEdition($class, $classname, $vars)
+    {
+        if ('image' === $classname
+            && isset($vars->hosts)
+            && count(array_diff((array)$vars->hosts, (array)$class->get('hosts'))) > 0
+        ) {
+            self::_assertEditionInScope($class->get('id'));
+        }
     }
     /**
      * Refuses an edit that would point a field at an object outside the
@@ -559,7 +624,7 @@ final class RouteEntityWrite extends FOGBase
             ) {
                 continue;
             }
-            self::_assertReferencesInScope($node, [$val]);
+            self::_assertFieldInScope($classname, $node, $val);
         }
         // After the scope check above (#3392).
         $bad = [];
@@ -619,6 +684,7 @@ final class RouteEntityWrite extends FOGBase
                 array_diff((array)$vars->hosts, (array)$class->get('hosts'))
             );
         }
+        self::_assertNewHostsOfEdition($class, $classname, $vars);
         if ('group' === $classname) {
             self::_assertGroupImageInScope(
                 $vars,
@@ -3199,7 +3265,7 @@ final class RouteEntityWrite extends FOGBase
             // see (#2295).
             $node = self::_referenceNode($classname, $key, $vars);
             if (null !== $node) {
-                self::_assertReferencesInScope($node, [$val]);
+                self::_assertFieldInScope($classname, $node, $val);
             }
             if ($key === (Route::HOST_HOP_FIELDS[$classname][0] ?? null)) {
                 self::_assertHopInScope($classname, $val);
@@ -3941,6 +4007,24 @@ final class RouteEntityWrite extends FOGBase
         );
     }
     /**
+     * Answers 413 when PHP dropped the body of an upload over post_max_size,
+     * so the handler does not report that no file was sent (#3662).
+     *
+     * @throws RouteProblem
+     *
+     * @return void
+     */
+    private static function _refuseDroppedUpload()
+    {
+        $limit = (string)ini_get('post_max_size');
+        if (UploadLimit::postDropped($_SERVER, $_POST, $_FILES, $limit)) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
+                json_encode(['error' => UploadLimit::tooLargeMessage($limit)])
+            );
+        }
+    }
+    /**
      * Creates a Snapin from a multipart/form-data POST that includes
      * the snapin file. The UI's snapin add flow accepts an uploaded
      * file; the generic JSON `create` endpoint does not, so this is
@@ -3957,6 +4041,7 @@ final class RouteEntityWrite extends FOGBase
     public static function createSnapinWithFile()
     {
         try {
+            self::_refuseDroppedUpload();
             if (empty($_FILES['snapinfile']['name'])
                 || (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
             ) {
@@ -4014,6 +4099,7 @@ final class RouteEntityWrite extends FOGBase
     public static function uploadSnapinFiles($id)
     {
         try {
+            self::_refuseDroppedUpload();
             $StorageGroup = new StorageGroup((int)$id);
             if (!$StorageGroup->isValid()) {
                 throw new RouteProblem(

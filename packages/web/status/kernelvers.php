@@ -13,6 +13,7 @@
 
 use FOG\Base\FOGCore;
 use FOG\Base\FOGPage;
+use FOG\Util\VersionLabel;
 
 /**
  * Reports the boot files this node actually holds.
@@ -177,7 +178,7 @@ if (isset($_POST['ko'])) {
     echo '</h4>';
     echo '</div>';
     echo '<div class="card-body">';
-    echo $e(FOG_VERSION);
+    echo VersionLabel::installedHtml();
     echo '</div>';
     echo '</div>';
     echo '<div class="card">';
@@ -234,6 +235,8 @@ if (isset($_POST['ko'])) {
 }
 $send_vars = [
     'node_vers' => FOG_VERSION,
+    'node_label' => VersionLabel::label(FOG_VERSION, FOG_CHANNEL),
+    'node_build' => VersionLabel::build((string)FOG_COMMIT, (string)FOG_COMMIT_TIME),
     'node_version_lang' => _('Node Version'),
     'boot_files_lang' => _('Boot Files'),
     'file_lang' => _('File'),

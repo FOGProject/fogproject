@@ -20,6 +20,7 @@ use FOG\Exception\WebhookProblem;
 use FOG\Items\BootPin;
 use FOG\Items\Plugin;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\WimEdition;
 use FOG\Webhook\Endpoints;
 use FOG\Webhook\EventBody;
 
@@ -745,6 +746,30 @@ final class V2Service extends FOGBase
                 });
 
                 return [HTTPResponseCodes::HTTP_ACCEPTED, $body, []];
+            case 'createWimEdition':
+                $given = RouteRequest::_requestObject();
+                $errors = self::_closedBody($given, ['name' => 'string', 'index' => 'integer']);
+                foreach (['name', 'index'] as $field) {
+                    if (!property_exists($given, $field)) {
+                        $errors[] = V2Entity::fieldError($field, 'validation.required', _('This field is required.'));
+                    }
+                }
+                $refusal = is_string($given->name ?? null) ? WimEdition::nameRefusal($given->name) : '';
+                if ('' !== $refusal) {
+                    $errors[] = V2Entity::fieldError('name', 'validation.invalid', $refusal);
+                }
+                if (count($errors)) {
+                    throw V2Entity::refuse($errors);
+                }
+                RouteRequest::useBody($given);
+                // The name is checked, so a 400 is about the index.
+                $body = self::_asField('index', HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {
+                    return self::_asConflict(HTTPResponseCodes::HTTP_CONFLICT, static function () use ($id) {
+                        return RouteImages::imageWimEdition($id);
+                    });
+                });
+
+                return [HTTPResponseCodes::HTTP_CREATED, $body, []];
             case 'install':
                 // The request is right: the state of the plugin refuses it.
                 self::_asConflict(HTTPResponseCodes::HTTP_BAD_REQUEST, static function () use ($id) {

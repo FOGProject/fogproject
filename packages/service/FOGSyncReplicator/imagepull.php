@@ -15,13 +15,19 @@
  *
  *  - daemon -> child, once: {"job": {"image", "root", "folder", "manifest",
  *    "nested": [folders], "foreign": [patterns], "cached",
- *    "sources": [{"folder"}], "class"}} or {"sweep": {"root", "keep"}}.
+ *    "sources": [{"folder"}], "class", "vacant"}} or {"sweep": {"root",
+ *    "keep"}}.
  *    "sources" are the image folders chunks may come from, this image first.
  *    "class" is the installed ImageChunker.php. "nested" are the folders of
  *    other images in this image's folder, relative to it and in lower case.
  *    "foreign" are the patterns of those folders and of the copies that a
  *    capture kept (Image::foreignPatterns()). Nothing that matches is deleted
- *    or counted. The daemon leaves such files out of "manifest";
+ *    or counted. The daemon leaves such files out of "manifest". "vacant" is
+ *    true when the job may replace no file that is in the image folder;
+ *  - child -> daemon, only for a "vacant" job: {"occupied": true} when the
+ *    image folder holds a file (#3647). It comes before the first reply below
+ *    or in place of "ready". Nothing in the image folder has changed, the
+ *    temporary folder stays, and the child exits 0;
  *  - child -> daemon, for each manifest file: {"have": path, "size",
  *    "mtime", "ctime", "sha256"} (live and right), {"staged": path} (checked
  *    in the temporary folder, not live) or {"need": path}, with {"hashing":
@@ -491,6 +497,14 @@ class ImagePullChild
                 )
             );
         }
+        // Before the listing: that already deletes a symlink on its way.
+        $vacant = true === ($job['vacant'] ?? null);
+        if ($vacant && false !== $before) {
+            $end = $this->_stopForFiles('', $before);
+            if (null !== $end) {
+                return $end;
+            }
+        }
         $folderAbs = $this->_ensureDirs($realRoot, $folder);
         clearstatcache();
         $realFolder = null === $folderAbs ? false : realpath($folderAbs);
@@ -615,6 +629,13 @@ class ImagePullChild
             unset($needs[$path]);
             $staged[$path] = true;
             $this->_send(['wrote' => $path] + $wrote);
+        }
+        // The files can also arrive while the pull fetches.
+        if ($vacant) {
+            $end = $this->_stopForFiles($tmp, $realFolder);
+            if (null !== $end) {
+                return $end;
+            }
         }
         // Every file is staged. A WIM image must hold the index that the
         // source named, before anything moves (#3577). The temporary folder
@@ -1973,6 +1994,90 @@ class ImagePullChild
         }
     }
     /**
+     * Whether a path is in the folder of another image or in a copy that a
+     * capture kept (#3549).
+     *
+     * @param string $rel A path, relative to the image folder.
+     *
+     * @return bool
+     */
+    private function _isForeign(string $rel): bool
+    {
+        // Without letter case, see _isAboveNested().
+        $plain = mb_strtolower($rel, 'UTF-8');
+        foreach ($this->_foreign as $pattern) {
+            if (1 === preg_match('/^' . $pattern . '$/Di', $plain)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * Ends a "vacant" job when the image folder holds a file (#3647).
+     *
+     * @param string $tmp    The temporary folder of the image, or ''.
+     * @param string $folder The real image folder.
+     *
+     * @return int|null The exit status when the job ends; null to go on
+     */
+    private function _stopForFiles(string $tmp, string $folder): ?int
+    {
+        clearstatcache();
+        $holds = $this->_holdsFiles($folder, '');
+        if (null === $holds) {
+            return $this->_fail($tmp, 'The image folder, or a folder in it, cannot be read');
+        }
+        if ($holds) {
+            $this->_send(['occupied' => true]);
+            return 0;
+        }
+        return null;
+    }
+    /**
+     * Whether a folder holds a file that a pull would replace or delete: all
+     * but folders and what _deleteExtra() leaves alone. Its dry mode is not
+     * enough here: that reads a folder it cannot open as empty.
+     *
+     * @param string $folder The real image folder.
+     * @param string $rel    The folder below it now, '' for the top.
+     *
+     * @return bool|null null when no file is found and a folder cannot be read
+     */
+    private function _holdsFiles(string $folder, string $rel): ?bool
+    {
+        $dir = '' === $rel ? $folder : $folder . '/' . $rel;
+        $names = @scandir($dir);
+        if (false === $names) {
+            return null;
+        }
+        $found = false;
+        foreach ($names as $name) {
+            if ('.' === $name || '..' === $name) {
+                continue;
+            }
+            $child = '' === $rel ? $name : $rel . '/' . $name;
+            $st = @lstat($folder . '/' . $child);
+            if (false === $st) {
+                // Gone since the scan, or this account may not look.
+                $found = is_executable($dir) ? $found : null;
+                continue;
+            }
+            if ($this->_isForeign($child)) {
+                continue;
+            }
+            $type = $st['mode'] & 0170000;
+            if (0120000 === $type && $this->_isAboveNested($child)) {
+                continue;
+            }
+            $holds = 0040000 === $type ? $this->_holdsFiles($folder, $child) : true;
+            if (true === $holds) {
+                return true;
+            }
+            $found = null === $holds ? null : $found;
+        }
+        return $found;
+    }
+    /**
      * Deletes every file below a folder that the manifest does not name, and
      * every folder that holds no manifest path, once it is empty. A symlink
      * is deleted, never followed.
@@ -2003,12 +2108,8 @@ class ImagePullChild
             if (false === $st) {
                 continue;
             }
-            // Without letter case, see _isAboveNested().
-            $plain = mb_strtolower($child, 'UTF-8');
-            foreach ($this->_foreign as $pattern) {
-                if (1 === preg_match('/^' . $pattern . '$/Di', $plain)) {
-                    continue 2;
-                }
+            if ($this->_isForeign($child)) {
+                continue;
             }
             if (0120000 === ($st['mode'] & 0170000) && $this->_isAboveNested($child)) {
                 continue;

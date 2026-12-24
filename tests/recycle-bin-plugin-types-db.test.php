@@ -1255,6 +1255,9 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
 
     // The most links a copy keeps, near the size limit and far over it. The
     // memory limit of a request is 128 MB: each request stays below 100 MB.
+    // A database that takes only small statements (max_allowed_packet) cannot
+    // store that copy. Then the links are left out, and the notes say so.
+    $small = (int)$pdo->query('SELECT @@max_allowed_packet')->fetchColumn() < RecyclePolicy::MAX_LINK_COPY_BYTES;
     foreach ('oidc' === $type ? [['x', 140, true], ['é', 1000, false]] : [] as list($char, $length, $keeps)) {
         $fresh();
         $pdo->exec('INSERT INTO users (uId,uName,uPass,uAPIToken,uAuthSource)'
@@ -1265,11 +1268,14 @@ foreach ($kinds as $type => list($ptable, $pkey, $table, $owner, $external, $use
         $label = "$type, " . RecyclePolicy::MAX_KEPT_LINKS . " links with names of $length characters";
         $drop($label, $type, 911, ['BIN_QUESTIONS' => $counted]);
         $peak = [(int)explode(' ', file_get_contents($counted))[1]];
-        $back($label, $type, 911, ['BIN_QUESTIONS' => $counted]);
+        $body = $back($label, $type, 911, ['BIN_QUESTIONS' => $counted]);
         $peak[] = (int)explode(' ', file_get_contents($counted))[1];
-        $t->check("$label: the memory of the delete and the restore: " . json_encode($peak),
-            max($peak) < 100 * 1048576
-            && ($keeps ? RecyclePolicy::MAX_KEPT_LINKS : 0) === $count("SELECT COUNT(*) FROM `$table`"));
+        $t->check("$label: the memory of the delete and the restore: " . json_encode($peak), max($peak) < 100 * 1048576);
+        $keeps = $keeps && !$small;
+        $kept = $count("SELECT COUNT(*) FROM `$table`");
+        $t->check("$label: $kept links are back, and the notes name the others",
+            ($keeps ? RecyclePolicy::MAX_KEPT_LINKS : 0) === $kept
+            && $keeps === (false === strpos($body, RecyclePolicy::MAX_KEPT_LINKS . ' sign-in IDs were not in the saved copy')));
         $pdo->exec('DELETE FROM users WHERE uId>=1000');
     }
 
@@ -1366,7 +1372,8 @@ $pdo->exec("INSERT IGNORE INTO imageTypes (imageTypeID,imageTypeName) VALUES (1,
 $pdo->exec("INSERT IGNORE INTO imagePartitionTypes (imagePartitionTypeID,imagePartitionTypeName) VALUES (1,'u6-part')");
 $pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID) VALUES (931,'u6-race','u6race',1,1)");
 foreach ([['deletedObjects', 'DELETE', 1213, 1, 200], ['deletedObjects', 'DELETE', 1020, 1, 200], ['webhookEvents', 'INSERT', 1213, 1, 200],
-    ['deletedObjects', 'DELETE', 1213, 2, 409], ['deletedObjects', 'DELETE', 1020, 2, 409], ['deletedObjects', 'DELETE', 1205, 1, 500]
+    ['deletedObjects', 'DELETE', 1213, 3, 200],
+    ['deletedObjects', 'DELETE', 1213, 4, 409], ['deletedObjects', 'DELETE', 1020, 4, 409], ['deletedObjects', 'DELETE', 1205, 1, 500]
 ] as list($table, $when, $code, $times, $want)) {
     $label = "race: $code on $table, $times time(s)";
     if (!$entry('image', 931)) {

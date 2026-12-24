@@ -357,6 +357,33 @@ class RemotePull extends FOGBase
         return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
     }
     /**
+     * Why the first pull stops for files in the image folder (#3647).
+     *
+     * @return string
+     */
+    public static function occupiedReason(): string
+    {
+        return _('The image folder holds files that no pull put there. Accept the source copy to replace them.');
+    }
+    /**
+     * Whether a pull may replace files that are in the image folder (#3647).
+     *
+     * Before its first pull a link has put no file there, so the files are
+     * somebody else's. It may replace them when it is moving (a pull stopped
+     * half way and they are its own), or when an admin accepted the source
+     * copy: that records the local generation, which is NULL until then.
+     *
+     * @param array $link The remoteImages row.
+     *
+     * @return bool
+     */
+    public static function mayReplace(array $link): bool
+    {
+        return null !== $link['riLastSuccess']
+            || null !== $link['riLocalGeneration']
+            || RemoteImage::STATE_MOVING === (string)$link['riState'];
+    }
+    /**
      * Whether a new generation would overwrite local work.
      *
      * A linked image that has pulled before has a generation and a manifest
@@ -1124,6 +1151,13 @@ class RemotePull extends FOGBase
             $reason = self::conflict($link, $localGeneration, $this->localManifest($localID, $localGeneration));
             if (null !== $reason) {
                 self::set('remoteImages', 'riID', $linkID, ['riState' => RemoteImage::STATE_CONFLICT, 'riMessage' => $reason]);
+                return;
+            }
+            // Files in the folder stopped the first pull. It waits for Accept
+            // and does not ask the source for a grant at each pass (#3647).
+            // The reason is written again: a source error can replace it.
+            if (RemoteImage::STATE_CONFLICT === $state && !self::mayReplace($link)) {
+                $this->_message($linkID, self::occupiedReason());
                 return;
             }
         }

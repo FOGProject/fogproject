@@ -111,6 +111,11 @@ msgid "%1$d host already had a task and was left out: %2$s."
 msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
 
+#, php-format
+msgid "%1$d image uses the WIM file of image %2$s. Delete it first."
+msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
+msgstr[0] ""
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -484,6 +489,11 @@ msgid_plural "%d images of this server pull each new generation, and no chunk in
 msgstr[0] ""
 
 #, fuzzy, php-format
+msgid "%d image outside your scope uses this file too."
+msgid_plural "%d images outside your scope use this file too."
+msgstr[0] "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy, php-format
 msgid "%d item waits while its image or snapin is in Recently Deleted."
 msgid_plural "%d items wait while their image or snapin is in Recently Deleted."
 msgstr[0] "アップロードしたデータは既に利用できません。"
@@ -695,6 +705,10 @@ msgstr "マスターノード"
 #, fuzzy, php-format
 msgid "%s (master node, disabled)"
 msgstr "利用可能なマスターノードがありません"
+
+#, php-format
+msgid "%s (no network)"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "%s (unavailable type)"
@@ -926,6 +940,10 @@ msgstr "フィルターを更新しました。"
 #, fuzzy, php-format
 msgid "%s takes true or false."
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, php-format
+msgid "%s to %s"
+msgstr ""
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1831,6 +1849,16 @@ msgstr "%s の証明書署名要求をダウンロードできます。CA で署
 msgid "A site already exists with this name!"
 msgstr "この名前のサイトは既に存在します！"
 
+msgid "A site with no network cannot have a registration profile."
+msgstr ""
+
+msgid "A site with no network cannot limit a menu entry. Remove it from the networks."
+msgstr ""
+
+#, fuzzy
+msgid "A site with no network needs site storage nodes or a storage group."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
 msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
 msgstr ""
 
@@ -2545,6 +2573,9 @@ msgid "Advanced Tasks"
 msgstr "詳細タスク"
 
 msgid "After a deploy of the whole image, FOS removes a UEFI boot entry when this deploy removed its partition, or when its boot file is missing from the disk. It keeps every other entry, such as one that an earlier deploy left. It does nothing on a computer that starts in BIOS mode."
+msgstr ""
+
+msgid "After an import, choose the edition of each of these images again."
 msgstr ""
 
 msgid "After every deploy"
@@ -3788,6 +3819,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "自動登録（セットアップ/カスタムモード）"
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "自動的に"
+
 #, fuzzy, php-format
 msgid "Automatic, by language (%s)"
 msgstr "自動的に"
@@ -4809,6 +4844,10 @@ msgid "Choose site storage nodes or a storage group, not both."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 #, fuzzy
+msgid "Choose the edition again"
+msgstr "このノードはこのグループのマスターではありません"
+
+#, fuzzy
 msgid "Choose the networks from the list."
 msgstr "このノードはこのグループのマスターではありません"
 
@@ -5009,6 +5048,10 @@ msgid "Click Here"
 msgstr "ここをクリック"
 
 #, fuzzy
+msgid "Click Read file, then select an edition."
+msgstr "オプションを選択してください"
+
+#, fuzzy
 msgid "Client Authentication Failures"
 msgstr "認証できません"
 
@@ -5107,6 +5150,10 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr "コマンド"
+
+#, fuzzy
+msgid "Commit"
 msgstr "コマンド"
 
 #, fuzzy
@@ -6073,6 +6120,9 @@ msgstr ""
 
 msgid "Daily"
 msgstr "毎日"
+
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
 
 msgid "Dark"
 msgstr "ダーク"
@@ -7484,8 +7534,19 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
+msgstr ""
+
+#, fuzzy
+msgid "FOG cannot run a task with this image yet."
+msgstr "イメージが有効ではないためタスクを作成できません"
+
 msgid "FOG cannot store this subject."
 msgstr ""
+
+#, fuzzy
+msgid "FOG channel"
+msgstr "チャンネル"
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
@@ -8184,6 +8245,9 @@ msgstr "Live USB を使用して登録する場合は、3 つのファイルす�
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
+msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
 msgstr ""
@@ -9594,6 +9658,10 @@ msgid "Image %s has no verified copy on any storage node (policy Require Verifie
 msgstr ""
 
 #, php-format
+msgid "Image %s is pulled from another FOG server, so it cannot use the WIM file of another image."
+msgstr ""
+
+#, php-format
 msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
 msgstr ""
 
@@ -9606,11 +9674,31 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot be pulled from another FOG server."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot have a storage group."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change."
+msgstr ""
+
+#, php-format
 msgid "Image %s: no longer eligible or changed on this server, pull stopped"
 msgstr ""
 
 #, php-format
 msgid "Image %s: not replaced, a task uses it or it changed on this server"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
 msgstr ""
 
 #, php-format
@@ -9817,6 +9905,9 @@ msgstr ""
 #, fuzzy
 msgid "Image replication is turned off."
 msgstr "スナップインレプリケーション"
+
+msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
+msgstr ""
 
 #, fuzzy
 msgid "Image to deploy"
@@ -10145,6 +10236,10 @@ msgstr ""
 
 #, php-format
 msgid "Index %d has no Windows installation that FOG can deploy."
+msgstr ""
+
+#, php-format
+msgid "Index %d is for another processor architecture than this image."
 msgstr ""
 
 #, fuzzy
@@ -10992,12 +11087,20 @@ msgid "Last ring"
 msgstr "前回の更新リング"
 
 #, fuzzy
+msgid "Last run"
+msgstr "最終 Ping 実行日時"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "最終確認日時"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "最終イベント"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "更新されました"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -11062,6 +11165,9 @@ msgstr "サービス起動時。"
 
 msgid "Leave blank to keep the current password"
 msgstr "現在のパスワードを維持する場合は空欄にしてください"
+
+msgid "Leave empty for a site that hosts are pinned to by hand."
+msgstr ""
 
 msgid "Leave empty or enter 0 for unlimited image pulls."
 msgstr ""
@@ -11700,11 +11806,17 @@ msgstr "この値はサーバーが管理します。変更せずにそのまま
 msgid "Make and model"
 msgstr "メーカーとモデル"
 
+msgid "Make another image from a WIM file"
+msgstr ""
+
 msgid "Make default"
 msgstr "既定に設定"
 
 msgid "Make primary"
 msgstr "プライマリに設定"
+
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
+msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
 msgstr ""
@@ -11855,6 +11967,7 @@ msgstr "このサーバーの現在の証明書と一致します"
 msgid "Max Clients"
 msgstr "最大クライアント数"
 
+#, fuzzy
 msgid "Max Size"
 msgstr "最大サイズ"
 
@@ -11934,6 +12047,9 @@ msgstr "メニューを追加しました！"
 #, fuzzy
 msgid "Menu cloned!"
 msgstr "メニューを追加しました！"
+
+msgid "Menu entries are limited to this network. Remove it from those entries first, then clear it here."
+msgstr ""
 
 #, fuzzy
 msgid "Menu limits"
@@ -12228,6 +12344,10 @@ msgstr ""
 msgid "Name for the new kernel"
 msgstr "既定のカーネルを使用"
 
+#, fuzzy
+msgid "Name of the new image"
+msgstr "既定のカーネルを使用"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -12388,6 +12508,10 @@ msgstr "アドレス"
 msgid "New image"
 msgstr "イメージ"
 
+#, fuzzy
+msgid "New image from this edition"
+msgstr "ファイル本体。"
+
 msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
 
@@ -12442,6 +12566,10 @@ msgstr ""
 #, fuzzy
 msgid "Next problem"
 msgstr "数値ではありません"
+
+#, fuzzy
+msgid "Next window"
+msgstr "期間"
 
 msgid "No"
 msgstr "いいえ"
@@ -12762,6 +12890,10 @@ msgstr "このグループにマスターとして関連付けられたイメー
 msgid "No imaging run in the last %d days."
 msgstr "イメージ処理の対象期間: 過去 "
 
+#, fuzzy
+msgid "No information"
+msgstr "情報"
+
 msgid "No inventory"
 msgstr "インベントリ情報がありません"
 
@@ -12816,6 +12948,10 @@ msgstr "自宅住所"
 
 msgid "No need to sync"
 msgstr "同期は不要です"
+
+#, fuzzy
+msgid "No network"
+msgstr "ネットワークプリンター"
 
 msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
@@ -13066,6 +13202,10 @@ msgstr "この名前のメニュー項目は既に存在します！"
 #, fuzzy
 msgid "No storage node with that id."
 msgstr "指定した ID のプラグインは存在しません。"
+
+#, fuzzy
+msgid "No storage nodes"
+msgstr "ストレージノード"
 
 msgid "No storage nodes assigned to this storage group"
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
@@ -13531,6 +13671,10 @@ msgid "Not restored: restore its parent menu %1$s first (%2$s)."
 msgstr ""
 
 #, php-format
+msgid "Not restored: scope(s) %1$s have no network (%2$s)."
+msgstr ""
+
+#, php-format
 msgid "Not restored: the %s plugin that owns this item is not installed."
 msgstr ""
 
@@ -13539,6 +13683,9 @@ msgid "Not restored: the WinPE media of %s no longer exists."
 msgstr ""
 
 msgid "Not restored: the boot menu entry of the profile could not be made."
+msgstr ""
+
+msgid "Not restored: the image that holds its WIM file no longer exists or is outside your scope."
 msgstr ""
 
 msgid "Not restored: the saved id or a saved unique value is already in use."
@@ -16794,6 +16941,9 @@ msgstr "サイトの更新に失敗しました！"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "スケジュール"
+
 msgid "Schedule Crontab Style"
 msgstr "Crontab 形式でスケジュール"
 
@@ -17985,6 +18135,10 @@ msgstr "サイズまたはハッシュ値がマニフェストと一致しませ
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
 msgstr "表示されるサイズは各グループに設定された保存容量であり、現在のノードの使用量ではありません。指定期間内に追加されたイメージが対象となり、その期間の開始以降に展開されていないイメージは「期間内未展開」として判定されます。"
+
+#, fuzzy
+msgid "Skipped"
+msgstr "スキップ済み"
 
 #, php-format
 msgid "Skipped unknown %s: %s"
@@ -19757,6 +19911,9 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr "また、サーバーへの負荷も大幅に軽減されます"
 
+msgid "The WIM file changed while FOG read it. Try again."
+msgstr ""
+
 #, fuzzy
 msgid "The WinPE media does not exist."
 msgstr "ファイルが存在しません"
@@ -20424,6 +20581,10 @@ msgstr ""
 msgid "The file could not be deleted."
 msgstr "アーカイブを展開できませんでした。"
 
+#, fuzzy, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr "スナップインファイルが大きすぎます。php.ini の post_max_size を増やしてください。"
+
 #, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
@@ -20439,6 +20600,10 @@ msgstr "このエージェントは、サーバーが対応していない通信
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+#, fuzzy, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr "アーカイブのサイズが上限の %s を超えています。"
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -20819,6 +20984,9 @@ msgstr ""
 msgid "The image folder cannot be read on this node."
 msgstr "ファイルを読み取れません"
 
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
+msgstr ""
+
 #, fuzzy
 msgid "The image folder holds no files."
 msgstr "ファイルが存在しません"
@@ -20924,6 +21092,10 @@ msgstr ""
 
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
+
+#, fuzzy, php-format
+msgid "The image that holds the WIM file of %s has no imported file."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
 
 #, fuzzy
 msgid "The image verification schedule is due"
@@ -21346,6 +21518,9 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 msgid "The name is not allowed for a user name."
 msgstr ""
 
+msgid "The name is used, or the file is not the one that was imported and verified."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
@@ -21384,6 +21559,10 @@ msgstr "有効な %s 名を入力してください"
 
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
 msgstr ""
+
+#, fuzzy
+msgid "The name of the new image."
+msgstr "イメージ"
 
 #, fuzzy, php-format
 msgid "The named schema steps file cannot be used: %s"
@@ -21426,6 +21605,10 @@ msgstr "レコードを書き込めませんでした。"
 
 msgid "The new image or the source image is gone"
 msgstr ""
+
+#, fuzzy
+msgid "The new image."
+msgstr "イメージ"
 
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
@@ -22762,6 +22945,13 @@ msgstr "アップロードデータが届きませんでした。"
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr "アップロードに失敗しました（エラー %s）。ファイルが post_max_size の設定値（現在 %s）を超えている可能性があります。"
 
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
 msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
@@ -23366,6 +23556,9 @@ msgstr ""
 msgid "This image uses index %d of the imported file."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
 
+msgid "This image uses the WIM file of another image. Create the edition from that image."
+msgstr ""
+
 msgid "This installation process may take a few minutes"
 msgstr "このインストール処理には数分かかる場合があります"
 
@@ -23679,7 +23872,16 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "ファイルが存在しません"
 
+msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
+msgstr ""
+
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
+
+msgid "This scope has no network, so it cannot limit a menu entry."
 msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
@@ -23975,6 +24177,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -24740,6 +24946,10 @@ msgstr "利用不可"
 msgid "Update firmware first"
 msgstr "%s を更新"
 
+#, fuzzy
+msgid "Update log"
+msgstr "更新"
+
 msgid "Update not required"
 msgstr "更新は不要です"
 
@@ -24764,6 +24974,10 @@ msgstr "アップグレード済み"
 msgid "Upload"
 msgstr "アップロード"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "ダウンロードに失敗しました"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr "証明書と秘密鍵、または両方を含む PKCS#12 ファイルをアップロード"
 
@@ -24784,9 +24998,6 @@ msgstr "スナップインファイルをストレージグループへアップ
 
 msgid "Upload the certificate your CA issued from the request"
 msgstr "署名要求に基づいて CA が発行した証明書をアップロード"
-
-msgid "Uploaded file too large."
-msgstr "アップロードしたファイルが大きすぎます。"
 
 msgid "Uptime"
 msgstr "稼働時間"
@@ -24855,6 +25066,10 @@ msgstr "セレクターでエクスポートする項目数を指定してくだ
 #, fuzzy, php-format
 msgid "Use the server default (now: %s)"
 msgstr "サーバーの既定値（%s）"
+
+#, fuzzy
+msgid "Use this edition"
+msgstr "目標エージェントバージョン"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
 msgstr ""
@@ -25027,6 +25242,14 @@ msgstr "使用回数"
 msgid "Uses left"
 msgstr "残り使用回数"
 
+#, fuzzy
+msgid "Uses the WIM file of another image."
+msgstr "イメージ"
+
+#, php-format
+msgid "Uses the WIM file of image %s."
+msgstr ""
+
 msgid "Using the group match function"
 msgstr "グループ照合機能を使用しています"
 
@@ -25112,12 +25335,22 @@ msgstr "バージョン"
 msgid "Version %s"
 msgstr "バージョン"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "ノードは利用できません"
 
 msgid "Version information and paging bounds."
 msgstr "バージョン情報とページング上限。"
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "更新されました"
 
 msgid "Version policy"
 msgstr "バージョンポリシー"
@@ -26570,6 +26803,9 @@ msgid "image.wim is not a WIM file."
 msgstr "イメージが有効ではありません"
 
 msgid "image.wim is not complete. Wait until the copy is done, or copy it again."
+msgstr ""
+
+msgid "image.wim is not the file that was imported and verified. Import it and wait for the verification."
 msgstr ""
 
 msgid "imageID (with hosts)"
@@ -29287,9 +29523,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Save Changes"
 #~ msgstr "変更を保存"
 
-#~ msgid "Schedule"
-#~ msgstr "スケジュール"
-
 #~ msgid "Schedule as debug task"
 #~ msgstr "デバッグタスクとしてスケジュール"
 
@@ -29420,9 +29653,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Snapin Task is invalid"
 #~ msgstr "スナップインタスクが無効です"
-
-#~ msgid "Snapin file is too big, increase post_max_size in php.ini."
-#~ msgstr "スナップインファイルが大きすぎます。php.ini の post_max_size を増やしてください。"
 
 #~ msgid "Snapin is invalid"
 #~ msgstr "スナップインが無効です"
@@ -29807,6 +30037,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Upload failed for \"%s\" (error code %d)"
 #~ msgstr "\"%s\" のアップロードに失敗しました（エラーコード: %d）"
 
+#~ msgid "Uploaded file too large."
+#~ msgstr "アップロードしたファイルが大きすぎます。"
+
 #~ msgid "Use extreme caution with this setting"
 #~ msgstr "この設定は十分注意して使用してください"
 
@@ -30048,9 +30281,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "削除されました"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "更新されました"
-
 #~ msgid "has failed to destroy"
 #~ msgstr "削除に失敗しました"
 
@@ -30265,9 +30495,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "username"
 #~ msgstr "ユーザー名"
-
-#~ msgid "window"
-#~ msgstr "期間"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "次の場所に保存されているすべてのイメージを消去します"
