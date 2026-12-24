@@ -2516,7 +2516,6 @@ class RemoteServerManagement extends FOGPage
                     ),
                     'title' => $title, 'confirmserver' => $result['confirm'],
                 ]));
-                return;
             }
             if ($result['confirmed']) {
                 Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
