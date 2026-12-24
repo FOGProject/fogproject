@@ -1777,6 +1777,7 @@ esac
 # it resolved rather than only what was passed.
 echo " * Web protocol: ${WEB_url_proto}"
 echo " * Netboot (PXE) protocol: ${BOOT_url_proto}"
+echo " * Fallback NTP server for iPXE: ${BOOT_ipxe_ntp_server:-None}"
 echo -n " * Force HTTP->HTTPS redirect: "; [[ ${WEB_https_redirect} == yes ]] && echo "Yes" || echo "No"
 echo -n " * Web certificate chains to a public root: "; [[ ${PKI_web_cert_publicly_trusted} == yes ]] && echo "Yes" || echo "No"
 echo -n " * Rebuild iPXE with your CA: "; [[ ${BOOT_rebuild_ipxe_with_my_ca} == yes ]] && echo "Yes (adds 10-25 min)" || echo "No"
