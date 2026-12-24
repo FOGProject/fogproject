@@ -1870,7 +1870,7 @@ class NetworkManagement extends FOGPage
                 $body .= self::makeButton(
                     'reservationGroup',
                     _('Reserve a group'),
-                    'btn btn-secondary float-end me-2',
+                    'btn btn-secondary float-end',
                     'type="button"'
                 );
             }

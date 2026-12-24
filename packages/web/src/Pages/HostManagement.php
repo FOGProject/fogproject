@@ -3688,18 +3688,10 @@ class HostManagement extends FOGPage
         );
 
         // MAC Address Table
-        $buttons = '<div class="btn-group float-end">';
-        // Secondary, not primary: this sits immediately LEFT of the primary
-        // split button in the same group, and two blues touching read as one
-        // wide button. The split button acts on the selected rows and stays the
-        // primary; adding a new address supports it. Same relationship as
-        // "Create New X" sitting left of "Add selected" on association tabs.
-        $buttons .= self::makeButton(
-            'macaddress-add',
-            _('Add New MAC Address'),
-            'btn btn-secondary'
-        );
-        $buttons .= self::makeSplitButton(
+        // Two float-end siblings, not one group around both: the split button
+        // is a group itself, and the stylesheet joins siblings only. The first
+        // emitted lands rightmost.
+        $buttons = self::makeSplitButton(
             'macaddress-table-update-image',
             _('Mark selected image ignore'),
             [
@@ -3733,7 +3725,16 @@ class HostManagement extends FOGPage
             'primary',
             $props
         );
-        $buttons .= '</div>';
+        // Secondary, not primary: this sits immediately LEFT of the primary
+        // split button, and two blues touching read as one wide button. The
+        // split button acts on the selected rows and stays the primary;
+        // adding a new address supports it. Same relationship as "Create New
+        // X" sitting left of "Add selected" on association tabs.
+        $buttons .= self::makeButton(
+            'macaddress-add',
+            _('Add New MAC Address'),
+            'btn btn-secondary float-end'
+        );
         $buttons .= self::makeButton(
             'macaddress-table-delete',
             _('Delete selected'),
@@ -9634,7 +9635,7 @@ class HostManagement extends FOGPage
         $button = self::makeButton(
             'setHardwareModel',
             _('Set hardware model'),
-            'btn btn-secondary float-start ms-2'
+            'btn btn-secondary float-start'
         );
         $modal = self::makeModal(
             'setHardwareModelModal',
@@ -10226,7 +10227,7 @@ class HostManagement extends FOGPage
         $button = self::makeButton(
             'massEditSelected',
             _('Mass edit'),
-            'btn btn-secondary float-start ms-2'
+            'btn btn-secondary float-start'
         );
 
         $modal = self::makeModal(
