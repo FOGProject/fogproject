@@ -238,9 +238,12 @@ class RemoteServerManagement extends FOGPage
                     'schedule-state-success' => _('Successful'),
                     'schedule-state-review' => _('Completed with items to review'),
                     'schedule-state-retry' => _('Source or database unavailable. A retry is scheduled.'),
-                    'schedule-state-fault' => _('The last run failed. A retry is scheduled, and the schedule pauses after 7 failures.'),
+                    'schedule-state-fault' => sprintf(
+                        _('The last run failed. A retry is scheduled, and the schedule pauses after %d failures.'),
+                        RemoteApplySchedule::MAX_FAILURES
+                    ),
                     'schedule-state-permission' => _('Paused because the user or permissions are unavailable.'),
-                    'schedule-state-pairing' => _('Paused because the pairing changed. Run a manual Apply, then save the schedule again.'),
+                    'schedule-state-pairing' => _('Paused because the pairing changed or the source refused the request. Run a manual Apply, then save the schedule again.'),
                     'schedule-state-group' => _('Paused because a selected group is no longer in the source export.'),
                     'schedule-state-export' => _('Paused because the source export was invalid or incomplete several times.'),
                     'schedule-state-error' => _('Paused because the run failed several times. See fogsyncreplicator.log in the Log Viewer.'),

@@ -23,6 +23,7 @@ The shared Apply rules preserve local conflicts, ownership, and membership links
 |---|---|
 | The user is disabled, deleted or lost a permission or the site | Paused at once |
 | The pairing or the source server ID changed | Paused at once |
+| The source refused the request (HTTP 400, 401, 403, 404 or 409), or its token cannot be read | Paused at once |
 | A selected group is no longer in the export | Paused at once |
 | The source, its name server or the database did not answer | Retried without end, at most one hour apart |
 | Any other failure, such as an export that changed during the read | Retried, and paused after 7 failures in a row |

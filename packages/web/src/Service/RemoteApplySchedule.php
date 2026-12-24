@@ -99,7 +99,12 @@ final class RemoteApplySchedule extends FOGBase
         }
     }
 
-    /** @return int[] The parameters of DUE. */
+    /**
+     * The parameters of DUE: now, and the furthest time a schedule can set (the
+     * longest interval is 86400 seconds; 60 is slack).
+     *
+     * @return int[]
+     */
     private static function dueTimes(): array
     {
         return [time(), time() + 86400 + 60];
@@ -283,8 +288,9 @@ final class RemoteApplySchedule extends FOGBase
     private static function runOne(int $id, callable $workerHeld, callable $peerHeld, ?callable $reader): void
     {
         $row = self::row($id);
+        [$now, $limit] = self::dueTimes();
         if (!$row || !(int)$row['rasEnabled'] || !(int)$row['rsEnabled']
-            || ((int)$row['rasNext'] > self::dueTimes()[0] && (int)$row['rasNext'] <= self::dueTimes()[1])
+            || ((int)$row['rasNext'] > $now && (int)$row['rasNext'] <= $limit)
         ) {
             return;
         }
@@ -350,7 +356,7 @@ final class RemoteApplySchedule extends FOGBase
             $workerHeld();
             $peerHeld();
             if (null !== self::$log) {
-                (self::$log)(sprintf('%s (%s): %s', _('The scheduled Apply failed.'), (string)$row['rsName'], $error->getMessage()));
+                (self::$log)(sprintf(_('The scheduled Apply from %1$s failed: %2$s'), (string)$row['rsName'], $error->getMessage()));
             }
             // PDOException::getCode() is an SQLSTATE string, not a number.
             self::fail($id, $row, $config, $attempt, $error instanceof \PDOException ? 503 : (int)$error->getCode());
@@ -480,7 +486,7 @@ final class RemoteApplySchedule extends FOGBase
                 'permission' => 'remoteserver.edit', 'outcome' => Audit::FAILED,
                 'text' => 'scheduled Apply paused: ' . $status]) && null !== self::$log) {
                 // To stop matters more than the row, so the pause stays.
-                (self::$log)(sprintf('%s (%s): %s', _('The pause could not be audited.'), (string)$row['rsName'], $status));
+                (self::$log)(sprintf(_('The pause of the schedule for %1$s could not be audited: %2$s'), (string)$row['rsName'], $status));
             }
         });
     }

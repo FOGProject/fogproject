@@ -154,7 +154,7 @@
     return '<details class="remoteserver-schedule-details mt-3"><summary>' + e(t('schedule-title')) + '</summary>'
       + '<p class="text-muted">' + status.join(' &middot; ') + '</p>'
       + (!config.ready ? '<p>' + e(t('schedule-first')) + '</p>' : '')
-      + '<form class="remoteserver-schedule">'
+      + '<form class="remoteserver-schedule clearfix">'
       + '<label class="form-check"><input class="form-check-input" type="checkbox" name="enabled" value="1"'
       + (config.enabled ? ' checked' : (config.ready ? '' : ' disabled')) + '> ' + e(t('schedule-enabled')) + '</label>'
       + '<label class="d-block">' + e(t('schedule-interval'))
@@ -169,7 +169,7 @@
       + '<span class="form-text">' + e(t('schedule-group-help')) + '</span></label>'
       + '<label class="d-block">' + e(t('apply-site')) + '<select class="form-select" name="site" required>'
       + options + '</select></label>'
-      + '<button class="btn btn-primary mt-2" type="submit">' + e(t('schedule-save')) + '</button></form></details>';
+      + '<button class="btn btn-primary float-end mt-2" type="submit">' + e(t('schedule-save')) + '</button></form></details>';
   }
 
   root.on('submit', '.remoteserver-schedule', function(event) {
