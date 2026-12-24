@@ -25,6 +25,19 @@ final class RemoteApplySchedule extends FOGBase
 {
     const DEFAULT_MINUTES = 15;
     const CRASH_RETRY = 900;
+    /** This many failures in a row, other than an unreachable source or database, pause the schedule. */
+    const MAX_FAILURES = 7;
+    /**
+     * The next run is due, or is further away than any schedule can set it.
+     * The second case is a clock that was ahead and has been corrected.
+     */
+    const DUE = 'rasEnabled=1 AND rsEnabled=1 AND (rasNext<=? OR rasNext>?)';
+
+    /** @var \FOG\Items\AuditLog|false|null The audit row of the run in progress. */
+    private static $header;
+
+    /** @var callable|null fn(string $line), the log of the worker. */
+    private static $log;
 
     public static function available(): bool
     {
@@ -84,6 +97,12 @@ final class RemoteApplySchedule extends FOGBase
                 // A disconnected session has already released its lock.
             }
         }
+    }
+
+    /** @return int[] The parameters of DUE. */
+    private static function dueTimes(): array
+    {
+        return [time(), time() + 86400 + 60];
     }
 
     private static function proof(array $peer, string $server): string
@@ -146,7 +165,7 @@ final class RemoteApplySchedule extends FOGBase
         }
         $config['groupIds'] = array_values(array_unique($config['groupIds']));
         if ($enabled) {
-            RemoteApply::schedulePermissions($config);
+            RemoteApply::schedulePermissions($config, true);
         }
         $config['user'] = (int)$operator->get('id');
         $config['revision'] = bin2hex(random_bytes(16));
@@ -162,10 +181,12 @@ final class RemoteApplySchedule extends FOGBase
             }
             $config['server'] = $server;
             $config['proof'] = $proof;
-            self::query('INSERT INTO remoteApplySchedules (rasRemoteID,rasEnabled,rasConfig,rasNext,rasStatus) VALUES (?,?,?,?,?)'
+            self::query(
+                'INSERT INTO remoteApplySchedules (rasRemoteID,rasEnabled,rasConfig,rasNext,rasStatus) VALUES (?,?,?,?,?)'
                 . ' ON DUPLICATE KEY UPDATE rasEnabled=VALUES(rasEnabled),rasConfig=VALUES(rasConfig),rasNext=VALUES(rasNext),'
                 . " rasFailures=0,rasStatus=VALUES(rasStatus),rasSummary='{}'",
-                [$id,(int)$enabled,json_encode($config, JSON_THROW_ON_ERROR),time() + 60 * $config['interval'], $enabled ? 'waiting' : 'off']);
+                [$id,(int)$enabled,json_encode($config, JSON_THROW_ON_ERROR),time() + 60 * $config['interval'], $enabled ? 'waiting' : 'off']
+            );
             if (!Audit::record(['type' => 'remote.schedule.configure', 'subjectType' => 'remoteserver',
                 'subjectID' => $id, 'text' => $enabled ? 'scheduled Apply enabled' : 'scheduled Apply disabled'])) {
                 throw new \RuntimeException(_('The schedule change could not be audited.'));
@@ -217,14 +238,18 @@ final class RemoteApplySchedule extends FOGBase
     /** Avoid booting a worker when there is no eligible schedule. */
     public static function hasDue(): bool
     {
+        // The daemon can look before the schema step has run, and a table that
+        // was not there is remembered for the life of the process.
+        DatabaseManager::forgetTableColumns();
         return self::available() && (bool)self::query('SELECT 1 FROM remoteApplySchedules'
-            . ' JOIN remoteServers ON rsID=rasRemoteID WHERE rasEnabled=1 AND rsEnabled=1 AND rasNext<=? LIMIT 1', [time()])
+            . ' JOIN remoteServers ON rsID=rasRemoteID WHERE ' . self::DUE . ' LIMIT 1', self::dueTimes())
             ->fetchColumn();
     }
 
     /** Worker entry point. The optional reader is used by database fixtures. */
-    public static function runDue(?callable $reader = null): void
+    public static function runDue(?callable $reader = null, ?callable $log = null): void
     {
+        self::$log = $log;
         self::mainServer();
         if (!self::available()) {
             return;
@@ -232,7 +257,7 @@ final class RemoteApplySchedule extends FOGBase
         try {
             self::withLock('worker', static function (callable $workerHeld) use ($reader): array {
                 $due = self::query('SELECT rasRemoteID FROM remoteApplySchedules JOIN remoteServers ON rsID=rasRemoteID'
-                    . ' WHERE rasEnabled=1 AND rsEnabled=1 AND rasNext<=? ORDER BY rasNext,rasRemoteID', [time()])
+                    . ' WHERE ' . self::DUE . ' ORDER BY rasNext,rasRemoteID', self::dueTimes())
                     ->fetchAll(\PDO::FETCH_COLUMN);
                 foreach ($due as $id) {
                     try {
@@ -240,7 +265,6 @@ final class RemoteApplySchedule extends FOGBase
                             self::runOne((int)$id, $workerHeld, $peerHeld, $reader);
                             return [];
                         });
-                        break;
                     } catch (\RuntimeException $error) {
                         if ($error->getCode() !== 423) {
                             throw $error;
@@ -259,17 +283,23 @@ final class RemoteApplySchedule extends FOGBase
     private static function runOne(int $id, callable $workerHeld, callable $peerHeld, ?callable $reader): void
     {
         $row = self::row($id);
-        if (!$row || !(int)$row['rasEnabled'] || (int)$row['rasNext'] > time() || !(int)$row['rsEnabled']) {
+        if (!$row || !(int)$row['rasEnabled'] || !(int)$row['rsEnabled']
+            || ((int)$row['rasNext'] > self::dueTimes()[0] && (int)$row['rasNext'] <= self::dueTimes()[1])
+        ) {
             return;
         }
         $config = (array)json_decode((string)$row['rasConfig'], true);
         $attempt = time();
-        if (1 !== self::query("UPDATE remoteApplySchedules SET rasAttempt=?,rasNext=?,rasStatus='running'"
+        if (1 !== self::query(
+            "UPDATE remoteApplySchedules SET rasAttempt=?,rasNext=?,rasStatus='running'"
             . ' WHERE rasRemoteID=? AND rasConfig=? AND rasEnabled=1',
-            [$attempt,$attempt + self::CRASH_RETRY,$id,$row['rasConfig']])->rowCount()) {
+            [$attempt,$attempt + self::CRASH_RETRY,$id,$row['rasConfig']]
+        )->rowCount()) {
             return;
         }
         $oldUser = self::$FOGUser;
+        $oldAudit = Audit::current();
+        self::$header = null;
         try {
             self::assumeUser($config);
             self::assertPair($row, $config);
@@ -277,8 +307,10 @@ final class RemoteApplySchedule extends FOGBase
                 ? self::reader($row)
                 : static fn (string $path): string => $reader($row, $path);
             $snapshot = RemoteApply::fetch($read, $config['server']);
-            $result = RemoteApply::apply(
-                $id, $snapshot, $config['site'],
+            RemoteApply::apply(
+                $id,
+                $snapshot,
+                $config['site'],
                 static function () use ($id, $row, $config, $attempt, $workerHeld, $peerHeld): string {
                     $workerHeld();
                     $peerHeld();
@@ -290,24 +322,40 @@ final class RemoteApplySchedule extends FOGBase
                     }
                     self::assertPair($current, $config);
                     self::assumeUser($config);
+                    if ((string)$current['rsPin'] !== (string)self::query(
+                        'SELECT rapPin FROM remoteApplyPeers WHERE rapRemoteID=?',
+                        [$id]
+                    )->fetchColumn()) {
+                        throw new \RuntimeException(_('Confirm the source certificate using manual Apply.'), 409);
+                    }
+                    // The changed fields attach to this row, as in a manual
+                    // Apply. finish() removes it when nothing changed.
+                    self::$header = Audit::record(['type' => 'remote.schedule.apply', 'subjectType' => 'remoteserver',
+                        'subjectID' => $id, 'subjectLabel' => (string)$row['rsName'], 'authSource' => 'schedule',
+                        'permission' => 'remoteserver.edit', 'text' => 'scheduled Remote FOG Apply']);
+                    if (!self::$header) {
+                        throw new \RuntimeException(_('The scheduled Apply could not be audited.'));
+                    }
                     return (string)$current['rsPin'];
                 },
                 '',
                 $config,
-                static function (array $result, string $server, int $visibilityChanges) use ($row, $id, $config, $workerHeld, $peerHeld): void {
+                static function (array $result, string $server, int $visibilityChanges) use ($id, $config, $workerHeld, $peerHeld): void {
                     $workerHeld();
                     $peerHeld();
-                    self::finish($result, $row, $id, $config, $visibilityChanges);
+                    self::finish($result, $id, $config, $visibilityChanges);
                 }
             );
-            if (isset($result['confirm'])) {
-                throw new \RuntimeException(_('Confirm the source certificate using manual Apply.'), 409);
-            }
-        } catch (\Exception $error) {
+        } catch (\Throwable $error) {
             $workerHeld();
             $peerHeld();
-            self::fail($id, $row, $attempt, $error->getCode());
+            if (null !== self::$log) {
+                (self::$log)(sprintf('%s (%s): %s', _('The scheduled Apply failed.'), (string)$row['rsName'], $error->getMessage()));
+            }
+            // PDOException::getCode() is an SQLSTATE string, not a number.
+            self::fail($id, $row, $config, $attempt, $error instanceof \PDOException ? 503 : (int)$error->getCode());
         } finally {
+            Audit::restoreCurrent($oldAudit);
             self::$FOGUser = $oldUser;
             Authorization::resetCache();
             SiteScope::forgetCaches();
@@ -323,7 +371,15 @@ final class RemoteApplySchedule extends FOGBase
         self::$FOGUser = $user;
         Authorization::resetCache();
         SiteScope::forgetCaches();
-        RemoteApply::schedulePermissions($config);
+        try {
+            RemoteApply::schedulePermissions($config);
+        } catch (\RuntimeException $error) {
+            // A permission read that failed is not a permission that was removed.
+            throw Authorization::permissionsUnreadable((int)$user->get('id'))
+                || SiteScope::sitesUnreadable((int)$user->get('id'))
+                ? new \RuntimeException(_('The permissions of the schedule user could not be read.'), 503, $error)
+                : $error;
+        }
     }
 
     private static function assertPair(array $row, array $config): void
@@ -341,8 +397,12 @@ final class RemoteApplySchedule extends FOGBase
         $url = rtrim((string)$row['rsURL'], '/');
         $checked = RemotePull::urlAllowed($url);
         $token = RemoteSecret::decrypt($row['rsTokenCipher']);
-        if (null === $checked || null === $token) {
+        if (null === $token) {
             throw new \RuntimeException(_('The HTTPS pairing is unavailable.'), 409);
+        }
+        if (null === $checked) {
+            // The usual cause is a name server that does not answer.
+            throw new \RuntimeException(_('The source address could not be resolved.'), 503);
         }
         $options = RemotePull::curlOptions((string)$row['rsPin'], $checked, $token, ['Accept: application/json'])
             + [CURLOPT_TIMEOUT => 15];
@@ -367,31 +427,61 @@ final class RemoteApplySchedule extends FOGBase
         };
     }
 
-    private static function finish(array $result, array $peer, int $id, array $config, int $visibilityChanges): void
+    private static function finish(array $result, int $id, array $config, int $visibilityChanges): void
     {
         $counts = ['created' => $result['created'], 'updated' => $result['updated'], 'conflicts' => count($result['conflicts']),
             'pending' => count($result['pending']), 'missing' => count($result['missing'])];
         $changed = $counts['created'] + $counts['updated'] + $visibilityChanges;
-        if ($changed && !Audit::record(['type' => 'remote.schedule.apply', 'subjectType' => 'remoteserver',
-            'subjectID' => $id, 'subjectLabel' => (string)$peer['rsName'], 'authSource' => 'schedule',
-            'permission' => 'remoteserver.edit', 'affectedCount' => $changed, 'text' => 'scheduled Remote FOG Apply'])) {
-            throw new \RuntimeException(_('The scheduled Apply could not be audited.'));
+        if ($changed) {
+            self::query('UPDATE auditLog SET alAffectedCount=? WHERE alID=?', [$changed, (int)self::$header->get('id')]);
+        } else {
+            // In the transaction that wrote the row, so no reader ever saw it.
+            self::query('DELETE FROM auditLog WHERE alID=?', [(int)self::$header->get('id')]);
         }
         $now = time();
-        self::query('UPDATE remoteApplySchedules SET rasSuccess=?,rasNext=?,rasFailures=0,rasStatus=?,rasSummary=? WHERE rasRemoteID=?',
+        self::query(
+            'UPDATE remoteApplySchedules SET rasSuccess=?,rasNext=?,rasFailures=0,rasStatus=?,rasSummary=? WHERE rasRemoteID=?',
             [$now,$now + 60 * $config['interval'],
                 $counts['conflicts'] || $counts['pending'] || $counts['missing'] ? 'review' : 'success',
-                json_encode($counts, JSON_THROW_ON_ERROR),$id]);
+                json_encode($counts, JSON_THROW_ON_ERROR),$id]
+        );
     }
 
-    private static function fail(int $id, array $row, int $attempt, int $code): void
+    /**
+     * Retry later, or pause for a person. 403, 409 and 410 (a selected group
+     * that is gone) need a decision, so they pause at once. An unreachable
+     * source or database is tried again without end. Any other failure, such
+     * as an export that changed during the read, pauses after MAX_FAILURES.
+     * The two kinds have their own status, and a change of kind starts the
+     * count again. So a long outage does not count toward the pause.
+     */
+    private static function fail(int $id, array $row, array $config, int $attempt, int $code): void
     {
-        $retry = in_array($code, [429,503,504], true);
-        $failures = min(7, (int)$row['rasFailures'] + 1);
+        $kind = in_array($code, [429,503,504], true) ? 'retry' : 'fault';
+        $failures = min(self::MAX_FAILURES, ($kind === $row['rasStatus'] ? (int)$row['rasFailures'] : 0) + 1);
+        $retry = 'retry' === $kind
+            || (!in_array($code, [403,409,410], true) && $failures < self::MAX_FAILURES);
         $next = $retry ? time() + min(3600, 60 * (2 ** $failures)) + random_int(0, 30) : 0;
-        $status = $retry ? 'retry' : (403 === $code ? 'permission' : 'pairing');
-        self::query('UPDATE remoteApplySchedules SET rasEnabled=?,rasNext=?,rasFailures=?,rasStatus=?'
-            . ' WHERE rasRemoteID=? AND rasConfig=? AND rasAttempt=? AND rasEnabled=1',
-            [(int)$retry,$next,$failures,$status,$id,$row['rasConfig'],$attempt]);
+        $status = $retry ? $kind : ([403 => 'permission', 409 => 'pairing', 410 => 'group', 502 => 'export'][$code] ?? 'error');
+        self::$DB->transaction(static function () use ($id, $row, $config, $attempt, $retry, $next, $failures, $status): void {
+            $changed = self::query(
+                'UPDATE remoteApplySchedules SET rasEnabled=?,rasNext=?,rasFailures=?,rasStatus=?'
+                . ' WHERE rasRemoteID=? AND rasConfig=? AND rasAttempt=? AND rasEnabled=1',
+                [(int)$retry,$next,$failures,$status,$id,$row['rasConfig'],$attempt]
+            )->rowCount();
+            if ($retry || 1 !== $changed) {
+                return;
+            }
+            $user = new User((int)($config['user'] ?? 0));
+            // The user can be the reason for the pause, so the row names them itself.
+            if (!Audit::record(['type' => 'remote.schedule.pause', 'subjectType' => 'remoteserver',
+                'subjectID' => $id, 'subjectLabel' => (string)$row['rsName'], 'authSource' => 'schedule',
+                'createdBy' => $user->isValid() ? (string)$user->get('name') : 'user ID ' . (int)($config['user'] ?? 0),
+                'permission' => 'remoteserver.edit', 'outcome' => Audit::FAILED,
+                'text' => 'scheduled Apply paused: ' . $status]) && null !== self::$log) {
+                // To stop matters more than the row, so the pause stays.
+                (self::$log)(sprintf('%s (%s): %s', _('The pause could not be audited.'), (string)$row['rsName'], $status));
+            }
+        });
     }
 }

@@ -120,7 +120,7 @@
     return html;
   }
 
-  /** Release needs no contact with the source, so it stays when the pin or the token is not ready. */
+  /** The settings and the last result of the scheduled Apply. */
   function scheduleSection(s) {
     var config = s.schedule;
     if (!config || !Object.keys(config).length) {
@@ -141,7 +141,12 @@
       }
     });
     var sites = JSON.parse(t('apply-sites') || '[]');
-    var options = '<option value="0">' + e(t('apply-no-site')) + '</option>';
+    // A site that this user cannot choose must not turn into "no site" on save.
+    var known = !config.site || sites.some(function(site) {
+      return Number(site.id) === config.site;
+    });
+    var options = (known ? '' : '<option value="" selected disabled>' + e(t('schedule-choose-site')) + '</option>')
+      + '<option value="0">' + e(t('apply-no-site')) + '</option>';
     sites.forEach(function(site) {
       options += '<option value="' + e(site.id) + '"' + (Number(site.id) === config.site ? ' selected' : '')
         + '>' + e(site.name) + '</option>';
@@ -162,7 +167,7 @@
       + '<label class="d-block">' + e(t('schedule-group-ids'))
       + '<input class="form-control" type="text" name="groupsids" value="' + e(config.groupIds.join(', ')) + '">'
       + '<span class="form-text">' + e(t('schedule-group-help')) + '</span></label>'
-      + '<label class="d-block">' + e(t('apply-site')) + '<select class="form-select" name="site">'
+      + '<label class="d-block">' + e(t('apply-site')) + '<select class="form-select" name="site" required>'
       + options + '</select></label>'
       + '<button class="btn btn-primary mt-2" type="submit">' + e(t('schedule-save')) + '</button></form></details>';
   }
@@ -201,6 +206,7 @@
     });
   }
 
+  /** Release needs no contact with the source, so it stays when the pin or the token is not ready. */
   function bindingSection(s) {
     if (!t('may-bind-host')) {
       return '';

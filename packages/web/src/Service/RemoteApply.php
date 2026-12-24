@@ -432,8 +432,7 @@ final class RemoteApply extends FOGBase
         string $confirmed = '',
         ?array $selection = null,
         ?callable $finished = null
-    ): array
-    {
+    ): array {
         self::authorize('remoteserver', 'edit');
         if (NodeWrites::active()) {
             throw new \RuntimeException(_('Apply must run on the main server.'), 403);
@@ -471,12 +470,11 @@ final class RemoteApply extends FOGBase
             }
             $filtered = null !== $selection && (!$selection['hosts'] || !$selection['groups'] || $selection['groupIds']);
             if ($filtered) {
-                $data = self::select($data, $server, $selection);
-            } else {
-                foreach ($refused as $type => $rows) {
-                    foreach ($rows as $id => $bad) {
-                        self::conflict($summary, $server, $type, $id, $bad['row'], $bad['fields']);
-                    }
+                [$data, $refused] = self::select($data, $refused, $server, $selection);
+            }
+            foreach ($refused as $type => $rows) {
+                foreach ($rows as $id => $bad) {
+                    self::conflict($summary, $server, $type, $id, $bad['row'], $bad['fields']);
                 }
             }
             $macs = [];
@@ -515,19 +513,24 @@ final class RemoteApply extends FOGBase
     }
 
     /**
-     * Select only the rows to write. The original visible IDs remain available
-     * to the Apply service for rebinding and conflict checks.
+     * Select only the rows to write, and the refused rows to report. The
+     * original visible IDs remain available to the Apply service for
+     * rebinding and conflict checks.
+     *
+     * @return array[] The rows, and the refused rows, of the selection.
      */
-    public static function select(array $data, string $server, array $selection): array
+    public static function select(array $data, array $refused, string $server, array $selection): array
     {
-        $groupIds = array_fill_keys($selection['groupIds'], true);
-        if (array_diff_key($groupIds, $data['group'])) {
-            throw new \RuntimeException(_('A selected group is no longer visible in the source export.'), 409);
+        $refused += array_fill_keys(array_keys($data), []);
+        $groups = array_fill_keys($selection['groupIds'], true);
+        // A group that this server cannot store is still visible.
+        if (array_diff_key($groups, $data['group'], $refused['group'])) {
+            throw new \RuntimeException(_('A selected group is no longer visible in the source export.'), 410);
         }
-        if ($groupIds) {
+        if ($groups) {
             $hosts = [];
-            $groups = array_intersect_key($data['group'], $groupIds);
-            $data['groupassociation'] = array_filter($data['groupassociation'],
+            $data['groupassociation'] = array_filter(
+                $data['groupassociation'],
                 static function (array $row) use ($server, $groups, &$hosts): bool {
                     if ($row['group']['serverId'] !== $server || !isset($groups[$row['group']['id']])) {
                         return false;
@@ -536,34 +539,60 @@ final class RemoteApply extends FOGBase
                         $hosts[$row['host']['id']] = true;
                     }
                     return true;
-                });
-            $data['host'] = array_intersect_key($data['host'], $hosts);
-            $data['group'] = $groups;
+                }
+            );
+            $refused['groupassociation'] = array_filter(
+                $refused['groupassociation'],
+                static fn (array $bad): bool => isset($groups[$bad['row']['group']['id'] ?? 0])
+                    && $bad['row']['group']['serverId'] === $server
+            );
+            foreach (['host' => $hosts, 'group' => $groups] as $type => $ids) {
+                $data[$type] = array_intersect_key($data[$type], $ids);
+                $refused[$type] = array_intersect_key($refused[$type], $ids);
+            }
             foreach (['macaddressassociation', 'inventory'] as $type) {
                 $data[$type] = array_filter($data[$type], static fn (array $row): bool => isset($hosts[$row['hostId']]));
+                $refused[$type] = array_filter(
+                    $refused[$type],
+                    static fn (array $bad): bool => isset($hosts[$bad['row']['hostId'] ?? 0])
+                );
             }
         }
-        if (!$selection['hosts']) {
-            $data['host'] = $data['macaddressassociation'] = $data['inventory'] = $data['groupassociation'] = [];
+        $drop = array_merge(
+            $selection['hosts'] ? [] : ['host', 'macaddressassociation', 'inventory', 'groupassociation'],
+            $selection['groups'] ? [] : ['group', 'groupassociation']
+        );
+        foreach ($drop as $type) {
+            $data[$type] = $refused[$type] = [];
         }
-        if (!$selection['groups']) {
-            $data['group'] = $data['groupassociation'] = [];
-        }
-        return $data;
+        return [$data, $refused];
     }
 
-    /** Check whether this user may configure the configured write classes and site. */
-    public static function schedulePermissions(array $config): void
+    /**
+     * Check whether this user may configure the configured write classes and site.
+     *
+     * @param bool $audit Record a refusal. A page view and the worker do not:
+     *                    a page view asks nothing, and the worker writes its
+     *                    own row when it pauses.
+     */
+    public static function schedulePermissions(array $config, bool $audit = false): void
     {
-        self::authorize('remoteserver', 'edit');
+        $needed = ['remoteserver.edit'];
         foreach (['host' => $config['hosts'], 'group' => $config['groups']] as $type => $enabled) {
-            if (!$enabled) {
-                continue;
+            if ($enabled) {
+                $needed[] = Authorization::can("$type.create") ? "$type.create" : "$type.edit";
             }
-            $action = Authorization::can("$type.create") ? 'create' : 'edit';
-            self::authorize($type, $action);
-            if ($config['site'] > 0) {
-                Site::assertCanManage([$config['site']], "$type.$action");
+        }
+        foreach ($needed as $permission) {
+            if ($audit ? Authorization::refuses($permission) : !Authorization::can($permission)) {
+                throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
+            }
+            if ($config['site'] > 0 && 'remoteserver.edit' !== $permission) {
+                if ($audit) {
+                    Site::assertCanManage([$config['site']], $permission);
+                } elseif (!Site::mayManage($config['site'])) {
+                    throw new \RuntimeException(_('Choose a destination site that you can manage.'), 403);
+                }
                 if (!(new Site($config['site']))->isValid()) {
                     throw new \RuntimeException(_('The selected site no longer exists.'), 403);
                 }
@@ -573,12 +602,13 @@ final class RemoteApply extends FOGBase
 
     private static function allows(string $type, string $action, int $id = 0): bool
     {
-        return !Authorization::refuses("$type.$action") && ($id < 1 || Authorization::objectInScope($type, $id));
+        return Authorization::can("$type.$action") && ($id < 1 || Authorization::objectInScope($type, $id));
     }
 
     private static function authorize(string $type, string $action, int $id = 0): void
     {
-        if (!self::allows($type, $action, $id)) {
+        // refuses() records the refusal. allows() only asks, so it does not.
+        if (Authorization::refuses("$type.$action") || !self::allows($type, $action, $id)) {
             throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
         }
     }

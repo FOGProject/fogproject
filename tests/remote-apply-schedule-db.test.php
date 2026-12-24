@@ -9,6 +9,7 @@
  */
 
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGCore;
 use FOG\Db\DatabaseManager;
 use FOG\Items\User;
@@ -59,6 +60,8 @@ $read = static function (string $path) use (&$wire, $source): string {
 };
 $reader = static fn (array $unused, string $path): string => $read($path);
 $config = ['interval' => 15, 'site' => 0, 'hosts' => true, 'groups' => true, 'groupIds' => [21, 21]];
+$pauses = static fn (string $why): int => (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alType='remote.schedule.pause'
+    AND alAuthSource='schedule' AND alCreatedBy='snapshot' AND alText LIKE '%" . $why . "'")->fetchColumn();
 $status = static fn (): array => RemoteApplySchedule::status(3);
 $due = static fn () => $pdo->exec('UPDATE remoteApplySchedules SET rasNext=0 WHERE rasRemoteID=3');
 $audit = static fn (): int => (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alType='remote.schedule.apply'")->fetchColumn();
@@ -109,6 +112,9 @@ $t->check('changed run records the schedule and local operator',
         AND alAuthSource='schedule' AND alCreatedBy='snapshot'")->fetchColumn());
 $due();
 RemoteApplySchedule::runDue($reader);
+$t->check('the changed fields attach to the row of the run', 1 === (int)$pdo->query("SELECT COUNT(*) FROM auditChange
+    JOIN auditLog ON alID=acAuditID WHERE alType='remote.schedule.apply' AND alAffectedCount>0
+    AND acSubjectType='host' AND acField='name'")->fetchColumn());
 $t->check('unchanged repeat stays quiet in audit', 1 === $audit() && $status()['summary']['updated'] === 0);
 $due();
 RemoteApplySchedule::runDue(static function (): string {
@@ -152,7 +158,7 @@ RemoteApplySchedule::runDue(static function (): string {
     throw new \LogicException('read must not run when permissions have been revoked');
 });
 $t->check('revoked permissions pause the schedule without data writes',
-    !$status()['enabled'] && $status()['status'] === 'permission' && $audit() === 1);
+    $pauses('permission') === 2 && !$status()['enabled'] && $status()['status'] === 'permission' && $audit() === 1);
 $pdo->exec("UPDATE rolePermissions SET rpName='*' WHERE rpRoleID=1");
 Authorization::resetCache();
 RemoteApplySchedule::configure(3, true, $config);
@@ -161,7 +167,7 @@ $pdo->exec('UPDATE users SET uDisabled=1 WHERE uId=1');
 RemoteApplySchedule::runDue(static function (): string {
     throw new \LogicException('read must not run for a disabled user');
 });
-$t->check('disabling the executing user pauses the schedule', !$status()['enabled'] && $status()['status'] === 'permission');
+$t->check('disabling the executing user pauses the schedule', $pauses('permission') === 3 && !$status()['enabled'] && $status()['status'] === 'permission');
 $pdo->exec('UPDATE users SET uDisabled=0 WHERE uId=1');
 RemoteApplySchedule::configure(3, true, $config);
 $due();
@@ -171,4 +177,124 @@ RemoteApplySchedule::runDue(static function (): string {
 });
 $t->check('scheduled Apply cannot confirm a changed certificate', !$status()['enabled'] && !$status()['ready']
     && $status()['status'] === 'pairing' && $audit() === 1);
+$t->check('the pause for the pairing is in the audit log', $pauses('pairing') === 1);
+$t->check('the worker leaves no user behind', FogTestHarness::getStatic('FOGBase', 'FOGUser') === $operator);
+$pdo->exec("UPDATE remoteServers SET rsPendingPin='' WHERE rsID=3");
+$arm = static function (array $change = []) use ($config, $due): void {
+    Authorization::resetCache();
+    RemoteApplySchedule::configure(3, true, $change + $config);
+    $due();
+};
+$fails = static function (\Throwable $error): callable {
+    return static function () use ($error): string {
+        throw $error;
+    };
+};
+foreach (['HY000', '40001'] as $state) {
+    $error = new \PDOException('fixture database error');
+    $code = new \ReflectionProperty(\Exception::class, 'code');
+    $code->setAccessible(true);
+    $code->setValue($error, $state);
+    $arm();
+    RemoteApplySchedule::runDue($fails($error));
+    $t->check("a database error ($state) is tried again", $status()['enabled'] && $status()['status'] === 'retry');
+}
+$arm();
+RemoteApplySchedule::runDue($fails(new \TypeError('fixture')));
+$t->check('a PHP error does not leave the schedule running', $status()['status'] === 'fault');
+$arm();
+for ($i = 1; $i <= 7; $i++) {
+    $due();
+    RemoteApplySchedule::runDue($fails(new \RuntimeException('fixture export', 502)));
+    if (6 === $i) {
+        $t->check('an export that changes during the read is tried again', $status()['enabled'] && !$pauses('export'));
+    }
+}
+$t->check('a bad export pauses after 7 failures, with one audit row', !$status()['enabled']
+    && $status()['status'] === 'export' && $pauses('export') === 1);
+$arm();
+for ($i = 0; $i < 9; $i++) {
+    $due();
+    RemoteApplySchedule::runDue($fails(new \RuntimeException('fixture outage', 503)));
+}
+$t->check('an outage never pauses', $status()['enabled'] && $status()['status'] === 'retry');
+$due();
+RemoteApplySchedule::runDue($fails(new \RuntimeException('fixture export', 502)));
+$t->check('an outage does not count toward the pause of a bad export', $status()['enabled'] && $status()['status'] === 'fault');
+$arm();
+$pdo->exec('UPDATE remoteApplySchedules SET rasNext=' . (time() + 30 * 86400));
+RemoteApplySchedule::runDue($reader);
+$t->check('a clock that was ahead does not stop the schedule', $status()['status'] === 'success');
+$pdo->exec('UPDATE remoteApplySchedules SET rasNext=' . (time() + 86400));
+$t->check('a run one day away is not due', !RemoteApplySchedule::hasDue());
+$group = $wire[V2PeerExport::pathOf('group')];
+$wire[V2PeerExport::pathOf('group')] = [['name' => ' refused '] + $group[0]];
+$arm();
+RemoteApplySchedule::runDue($reader);
+$t->check('a selected group that this server cannot store is a conflict, not a lost group',
+    $status()['status'] === 'review' && $status()['summary']['conflicts'] > 0);
+$wire[V2PeerExport::pathOf('group')] = [];
+$wire[V2PeerExport::pathOf('groupassociation')] = [];
+$arm();
+RemoteApplySchedule::runDue($reader);
+$t->check('a selected group that is gone pauses with its own reason', !$status()['enabled']
+    && $status()['status'] === 'group' && $pauses('group') === 1);
+$wire[V2PeerExport::pathOf('group')] = $group;
+// Two peers that are due run in one look, one after the other.
+$pdo->exec("INSERT INTO remoteServers (rsID,rsName,rsURL,rsPin,rsTokenCipher,rsEnabled)
+    VALUES (4,'Second peer','https://second.example.test/fog','fixture-pin','fixture-cipher',1)");
+$pdo->exec("INSERT INTO remoteApplyPeers (rapServerID,rapRemoteID,rapPin) VALUES ('" . str_repeat('c', 32) . "',4,'fixture-pin')");
+$second = $pdo->query('SELECT * FROM remoteServers WHERE rsID=4')->fetch(\PDO::FETCH_ASSOC);
+RemoteApplySchedule::recordManual(4, $second, str_repeat('c', 32));
+RemoteApplySchedule::configure(4, true, ['groupIds' => []] + $config);
+$arm();
+$pdo->exec('UPDATE remoteApplySchedules SET rasNext=0');
+$seen = [];
+RemoteApplySchedule::runDue(static function (array $row) use (&$seen): string {
+    $seen[(int)$row['rsID']] = true;
+    throw new \RuntimeException('fixture outage', 503);
+});
+$t->check('one worker runs every due peer', [3, 4] === array_keys($seen) && !RemoteApplySchedule::hasDue());
+$pdo->exec('DELETE FROM remoteApplySchedules WHERE rasRemoteID=4');
+// The site of the schedule is checked with the current sites of its user.
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (7,'Example site')");
+$arm(['site' => 7]);
+$pdo->exec('DELETE FROM sites WHERE siteID=7');
+RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));
+$t->check('a deleted site pauses the schedule', !$status()['enabled'] && $status()['status'] === 'permission');
+$arm();
+$rows = (int)$pdo->query('SELECT COUNT(*) FROM auditLog')->fetchColumn();
+$pdo->exec("UPDATE rolePermissions SET rpName='remoteserver.edit' WHERE rpRoleID=1");
+Authorization::resetCache();
+$status();
+$t->check('a page view writes no refusal', $rows === (int)$pdo->query('SELECT COUNT(*) FROM auditLog')->fetchColumn());
+$pdo->exec("UPDATE rolePermissions SET rpName='*' WHERE rpRoleID=1");
+// An operator who is limited to one site, and then loses it.
+$pdo->exec("INSERT INTO sites (siteID,siteName) VALUES (8,'Limited site')");
+$pdo->exec("UPDATE rolePermissions SET rpName='remoteserver.edit' WHERE rpRoleID=1");
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'host.create'),(1,'host.edit'),(1,'host.view'),
+    (1,'group.create'),(1,'group.edit'),(1,'group.view')");
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (8,1)');
+SiteScope::forgetCaches();
+$arm(['site' => 8]);
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (9,1)');
+SiteScope::forgetCaches();
+$rows = (int)$pdo->query('SELECT COUNT(*) FROM auditLog')->fetchColumn();
+$t->check('the page still opens for an operator who lost the site, and hides the counts',
+    $status()['enabled'] && [] === $status()['summary']
+    && $rows === (int)$pdo->query('SELECT COUNT(*) FROM auditLog')->fetchColumn());
+RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));
+$t->check('a lost site pauses the schedule with one audit row', !$status()['enabled'] && $status()['status'] === 'permission'
+    && $rows + 1 === (int)$pdo->query('SELECT COUNT(*) FROM auditLog')->fetchColumn());
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('DELETE FROM rolePermissions');
+$pdo->exec("INSERT INTO rolePermissions (rpRoleID,rpName) VALUES (1,'*')");
+SiteScope::forgetCaches();
+$arm();
+$pdo->exec('DELETE FROM users WHERE uId=1');
+RemoteApplySchedule::runDue($fails(new \LogicException('the read must not run')));
+$t->check('a deleted user pauses the schedule, and the audit row has the user ID',
+    'permission' === $pdo->query('SELECT rasStatus FROM remoteApplySchedules WHERE rasRemoteID=3')->fetchColumn()
+    && 1 === (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alType='remote.schedule.pause' AND alCreatedBy='user ID 1'")->fetchColumn());
 $t->finish();

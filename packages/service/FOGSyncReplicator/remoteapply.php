@@ -19,7 +19,9 @@ use FOG\Service\RemoteApplySchedule;
 
 try {
     if (FOGService::isMainServer() && (int)FOGService::getSetting('SYNCREPLICATORGLOBALENABLED') > 0) {
-        RemoteApplySchedule::runDue();
+        RemoteApplySchedule::runDue(null, static function (string $line): void {
+            Service_Log_message(FOG_LOG_DIR . DS . 'fogsyncreplicator.log', 'RemoteApply', $line);
+        });
     }
 } catch (\Throwable $error) {
     Service_Log_message(FOG_LOG_DIR . DS . 'fogsyncreplicator.log', 'RemoteApply', _('The scheduled Remote FOG Apply worker stopped.'));

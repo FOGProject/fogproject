@@ -237,9 +237,14 @@ class RemoteServerManagement extends FOGPage
                     'schedule-state-running' => _('Running'),
                     'schedule-state-success' => _('Successful'),
                     'schedule-state-review' => _('Completed with items to review'),
-                    'schedule-state-retry' => _('Source unavailable. A retry is scheduled.'),
+                    'schedule-state-retry' => _('Source or database unavailable. A retry is scheduled.'),
+                    'schedule-state-fault' => _('The last run failed. A retry is scheduled, and the schedule pauses after 7 failures.'),
                     'schedule-state-permission' => _('Paused because the user or permissions are unavailable.'),
-                    'schedule-state-pairing' => _('Paused for review of the pairing or source export.'),
+                    'schedule-state-pairing' => _('Paused because the pairing changed. Run a manual Apply, then save the schedule again.'),
+                    'schedule-state-group' => _('Paused because a selected group is no longer in the source export.'),
+                    'schedule-state-export' => _('Paused because the source export was invalid or incomplete several times.'),
+                    'schedule-state-error' => _('Paused because the run failed several times. See fogsyncreplicator.log in the Log Viewer.'),
+                    'schedule-choose-site' => _('Choose a site. You cannot manage the site that is set now.'),
                     'may-bind-host' => self::mayPost('remoteserver', 'bindexistinghost') && Authorization::can('host.edit') ? '1' : '',
                     'host-binding' => _('Existing host binding'),
                     'source-host-id' => _('Source host ID'),
@@ -2723,7 +2728,10 @@ class RemoteServerManagement extends FOGPage
                 }, RemoteApply::expected($id));
                 $lockPair = self::_applyPairLock($id, $row);
                 $result = RemoteApply::apply(
-                    $id, $snapshot, $site, static function () use ($held, $lockPair): string {
+                    $id,
+                    $snapshot,
+                    $site,
+                    static function () use ($held, $lockPair): string {
                         $held();
                         return $lockPair();
                     },
