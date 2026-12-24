@@ -686,6 +686,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\Timer' => __DIR__ . '/../..' . '/src/Util/Timer.php',
         'FOG\\Util\\TokenIssueForm' => __DIR__ . '/../..' . '/src/Util/TokenIssueForm.php',
         'FOG\\Util\\UpdateInformation' => __DIR__ . '/../..' . '/src/Util/UpdateInformation.php',
+        'FOG\\Util\\UpdateStatus' => __DIR__ . '/../..' . '/src/Util/UpdateStatus.php',
         'FOG\\Util\\UploadLimit' => __DIR__ . '/../..' . '/src/Util/UploadLimit.php',
         'FOG\\Util\\VersionLabel' => __DIR__ . '/../..' . '/src/Util/VersionLabel.php',
         'FOG\\Util\\WebLogo' => __DIR__ . '/../..' . '/src/Util/WebLogo.php',

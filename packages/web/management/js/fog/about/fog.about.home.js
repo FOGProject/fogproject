@@ -102,6 +102,28 @@
     loadPeer();
   }
 
+  $('#fog-update-log-copy').on('click', async function() {
+    var field = document.getElementById('fog-update-log'),
+      status = $('#fog-update-log-copy-status'),
+      copied = false;
+
+    status.text('');
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(field.value);
+        copied = true;
+      } else {
+        // The Clipboard API is unavailable on an HTTP management page.
+        field.focus();
+        field.select();
+        copied = document.execCommand('copy');
+      }
+    } catch (e) {
+      copied = false;
+    }
+    status.text(this.getAttribute(copied ? 'data-copied' : 'data-copy-failed'));
+  });
+
   /**
    * Escape a value from the node before putting it in the page.
    *

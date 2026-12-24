@@ -649,6 +649,7 @@ return array(
     'FOG\\Util\\Timer' => $baseDir . '/src/Util/Timer.php',
     'FOG\\Util\\TokenIssueForm' => $baseDir . '/src/Util/TokenIssueForm.php',
     'FOG\\Util\\UpdateInformation' => $baseDir . '/src/Util/UpdateInformation.php',
+    'FOG\\Util\\UpdateStatus' => $baseDir . '/src/Util/UpdateStatus.php',
     'FOG\\Util\\UploadLimit' => $baseDir . '/src/Util/UploadLimit.php',
     'FOG\\Util\\VersionLabel' => $baseDir . '/src/Util/VersionLabel.php',
     'FOG\\Util\\WebLogo' => $baseDir . '/src/Util/WebLogo.php',

@@ -394,8 +394,8 @@ retiredpluginsstripped=""
 
 # --- 17. a retired plugin that this release still bundles ------------------
 #
-# capone is retired in core while fog-plugins still ships it for 1.8. Every
-# tree then holds it, so a notice would show on every install.
+# While a release still bundles a retired plugin (capone up to v1.6.49), every
+# tree holds it, so a notice would show on every install.
 reset_old_tree
 capone_old="${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins/capone"
 mkdir -p "$capone_old" "${webdirsrc}/lib/plugins/capone"
