@@ -756,6 +756,30 @@ $t->check(
 
 // ---- the webhooks, the same events as v1.
 $v1 = \FOG\Router\OpenAPI::document(true);
+// A rule's manufacturer may be null (any), and a create still names it (#3584).
+foreach ([
+    'v2' => [$schemas['HardwareModelRuleCreate'], 'manufacturerId', $schemas['HardwareModelRuleSource']],
+    'v1' => [$v1['components']['schemas']['Hardwaremodelrule'], 'manufacturerID', $v1['components']['schemas']['Hardwaremodelrule']['properties']['source']],
+] as $version => list($create, $field, $source)) {
+    $t->check(
+        "$version: the manufacturer of a rule is required and nullable",
+        in_array($field, $create['required'], true) && ['integer', 'null'] === $create['properties'][$field]['type']
+    );
+    $t->check("$version: the document names every source", \FOG\Util\HardwareModelMatcher::SOURCES === $source['enum']);
+}
+$old = \FOG\Router\OpenAPI::document(false)['components']['schemas']['Hardwaremodelrule'];
+$t->check(
+    'unversioned: the document names every source, and the manufacturer of a rule is required and nullable',
+    \FOG\Util\HardwareModelMatcher::SOURCES === $old['properties']['source']['enum']
+        && in_array('manufacturerID', $old['required'], true)
+        && true === ($old['properties']['manufacturerID']['nullable'] ?? null)
+);
+// A cursor sort needs a column that is never null.
+$t->check(
+    'v2: no sort by the manufacturer of a rule, and the others stay',
+    !preg_grep('/manufacturerId/', $schemas['HardwareModelRuleSortField']['enum'])
+        && in_array('modelId', $schemas['HardwareModelRuleSortField']['enum'], true)
+);
 $hooks = $doc['webhooks'] ?? [];
 $t->check('the v2 webhooks are the v1 ones', $wires === array_keys($v1['webhooks']) && $wires === array_keys($hooks));
 $bad = [];

@@ -73,9 +73,9 @@ $t->check('Hardware Report escapes configured headings', strpos(
 $t->check('Hardware Report uses the configured heading for the first tag', strpos($html, '>0</th>') !== false);
 $hostHeader = (new HostManagement())->buildHeaderRow();
 $t->check('host grid escapes the configured headings and keeps stable keys',
-    strpos($hostHeader, 'data-col="hardwareModel"') !== false
-    && preg_match('/data-col="otherTag1"[^>]*>0<\/th>/', $hostHeader) === 1
-    && preg_match('/data-col="otherTag2"[^>]*>Inventár &amp; &quot;B&quot; &lt;b&gt;Nord&lt;\/b&gt;<\/th>/', $hostHeader) === 1);
+    strpos($hostHeader, 'data-host-asset="hardwareModel"') !== false
+    && preg_match('/data-host-asset="otherTag1"[^>]*>0<\/th>/', $hostHeader) === 1
+    && preg_match('/data-host-asset="otherTag2"[^>]*>Inventár &amp; &quot;B&quot; &lt;b&gt;Nord&lt;\/b&gt;<\/th>/', $hostHeader) === 1);
 
 $setSettings([$first => '', $second => '']);
 $html = $renderReport();

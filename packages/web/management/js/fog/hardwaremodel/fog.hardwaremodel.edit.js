@@ -42,6 +42,7 @@ $(function() {
    *   delSub  {String} the sub Remove selected posts the row ids to
    *   fields  {Function} returns the POST body of the commit
    *   reset   {Function} clears the modal's fields before it opens
+   *   check   {Function} optional; returns the text that refuses the commit
    */
   function wireTab(o) {
     var addBtn = $('#' + o.prefix + '-add'),
@@ -58,6 +59,11 @@ $(function() {
       ev.preventDefault();
       // One request per click; re-enabled when the request completes.
       if (commit.prop('disabled')) {
+        return;
+      }
+      var refusal = o.check ? o.check() : '';
+      if (refusal) {
+        $.notify('Error', refusal, 'error');
         return;
       }
       commit.prop('disabled', true);
@@ -132,6 +138,7 @@ $(function() {
       }
     );
 
+    var showWarning = $.registerPlaceholderWarning('hwm-rule');
     wireTab({
       prefix: 'hardwaremodel-rule',
       table: rulesTable,
@@ -139,6 +146,11 @@ $(function() {
       delSub: 'deleterule',
       reset: function() {
         $('#hwm-rule-pattern').val('');
+        showWarning();
+      },
+      // Any manufacturer has the value 0; only the placeholder is empty.
+      check: function() {
+        return $('#hwm-rule-manufacturer').val() ? '' : text(rulesRoot, 'pick-maker');
       },
       fields: function() {
         return {

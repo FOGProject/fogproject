@@ -291,7 +291,10 @@ final class V2Entity extends FOGBase
         $parents = self::_parents($table);
         $shown = V2Service::SHOWN[$class] ?? null;
         $computed = V2Service::computed($class);
-        $needed = V2Service::REQUIRED[$class] ?? (array)($vars['databaseFieldsRequired'] ?? []);
+        $needed = array_merge(
+            V2Service::REQUIRED[$class] ?? (array)($vars['databaseFieldsRequired'] ?? []),
+            RouteFieldPolicy::EXPLICIT_NONE[$class] ?? []
+        );
         $fields = [];
         foreach ((array)$vars['databaseFields'] as $key => $column) {
             if ((null !== $shown && !isset($shown[$key])) || in_array($key, self::HIDDEN[$class] ?? [], true)) {
@@ -1078,6 +1081,13 @@ final class V2Entity extends FOGBase
                 || (self::CREATE_ONLY === $field['mode'] && null !== $entity)
             ) {
                 $errors[] = self::fieldError($name, 'validation.invalid', _('The server sets this field. It cannot be changed.'));
+                continue;
+            }
+            // Required, and "none" is an answer to it.
+            if ((null === $value || 0 === $value)
+                && in_array($field['key'], RouteFieldPolicy::EXPLICIT_NONE[$class] ?? [], true)
+            ) {
+                $vars->{$field['key']} = 0;
                 continue;
             }
             if ($field['required'] && (null === $value || '' === $value)) {

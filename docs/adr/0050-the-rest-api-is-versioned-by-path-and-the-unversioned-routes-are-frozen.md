@@ -36,6 +36,19 @@ the document names the OAuth scopes. v1 and v2: every 401 has a
 `WWW-Authenticate` header, and the rate limit counts a user or an OAuth
 client, not a token. Each is described where the rule stands.
 
+Amended 2026-12-24 (#3584): the hardware model rule changes in the
+unversioned document and in the v1 document. The `source` list gains
+`sysserial` and `caseasset`, so a rule can answer either on both prefixes.
+The list is open: a client must accept a value it does not know.
+`manufacturerID` can answer null, which means any manufacturer. A cursor sort
+on `manufacturerID` is refused, because a cursor needs a column that is never
+null. The named step `gh3584-rule-any-manufacturer` made the column nullable.
+This follows the #3043 precedent: the document states what the route does,
+and the old list would make the frozen document false. No documented key,
+status code or required field changed. An existing rule keeps its values. The
+frozen document test now fails when a captured schema gains `nullable`. The
+fixture was captured again with `--capture`.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.

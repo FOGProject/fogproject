@@ -1,8 +1,8 @@
 <?php
 /**
- * The parameters of the fog.deploymodel menu row (#3584), as the schema step
- * writes them. The step runs against a database that holds nothing and only
- * records the INSERT, so a test renders the real parameters and not a copy.
+ * The parameters of the fog.deploymodel menu row (#3584), as the schema steps
+ * write them. The steps run against a database that holds nothing and only
+ * records the row, so a test renders the real parameters and not a copy.
  *
  * PHP version 7.4+
  *
@@ -14,9 +14,9 @@
  */
 
 /**
- * Runs the step and answers the pxeParams of its menu row.
+ * Runs the steps and answers the pxeParams of their menu row.
  *
- * @return string|null null when the step writes no such row
+ * @return string|null null when the steps write no such row
  */
 function deployModelParams()
 {
@@ -26,7 +26,12 @@ function deployModelParams()
 
         public function query($sql, $flags = [], $binds = [])
         {
-            if (isset($binds[':params'])) {
+            // The later step changes the row only while it holds the stock
+            // text, so a stock text that differs from the first step's is
+            // seen here: the row stays as it was.
+            if (isset($binds[':params'])
+                && (!isset($binds[':stock']) || $binds[':stock'] === $this->params)
+            ) {
                 $this->params = $binds[':params'];
             }
             return $this;
@@ -57,12 +62,12 @@ function deployModelParams()
         }
     };
     $loader::$DB = $db;
-    $step = $loader->load(
-        dirname(__DIR__, 2)
-        . '/packages/web/commons/schema-named/gh3584-hardware-model-images.php'
-    );
-    $statements = $step['run']();
+    $steps = dirname(__DIR__, 2) . '/packages/web/commons/schema-named/';
+    $statements = $loader->load($steps . 'gh3584-hardware-model-images.php')['run']();
     $statements[0]();
+    // The step that adds the serial number and the asset tag.
+    $statements = $loader->load($steps . 'gh3584-rule-any-manufacturer.php')['run']();
+    $statements[1]();
 
     return $db->params;
 }

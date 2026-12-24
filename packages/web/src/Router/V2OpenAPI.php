@@ -927,6 +927,14 @@ final class V2OpenAPI extends FOGBase
                     . 'only site, and is refused (400) when they have several or '
                     . 'none. A limited user never makes a session of all sites.';
             }
+            // Not the v1 text: an edit on v1 ignores a null, v2 takes it.
+            if ('hardwaremodelrule' === $class && 'manufacturerID' === $def['key']) {
+                $schema['description'] = 'The manufacturer whose machines the rule matches. null is any '
+                    . 'manufacturer: the rule is then tried only when no rule of the machine\'s own '
+                    . 'manufacturer matches. To ask for it, a create or an edit sends null or 0. A create '
+                    . 'that leaves the field out or sends an empty string is refused with a 422. A PATCH '
+                    . 'that leaves it out keeps the stored value.';
+            }
             if (in_array($def['key'], $hidden, true)) {
                 $schema['x-fog-sensitive'] = 'masked';
                 $schema['description'] = 'The answer is null when the value is a secret.';
@@ -940,7 +948,10 @@ final class V2OpenAPI extends FOGBase
             ) {
                 $answer['nullable'] = true;
             }
-            if ($def['nullable'] && !$def['required']) {
+            if ($def['nullable']
+                && (!$def['required']
+                || in_array($def['key'], RouteFieldPolicy::EXPLICIT_NONE[$class] ?? [], true))
+            ) {
                 $schema['nullable'] = true;
             }
             if (V2Entity::WRITE_ONLY === $def['mode']) {
