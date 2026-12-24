@@ -17,6 +17,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\BootPin;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\TokenIssueForm;
 use FOG\Webhook\EventBody;
 
 /**
@@ -111,7 +112,8 @@ final class V2OpenAPI extends FOGBase
             . 'its url, delete it and make it again.',
         'bootpin' => 'It makes a PIN that starts one image or joins one multicast session at the boot menu. '
             . 'If the answer is lost and the request had no Idempotency-Key, revoke the PIN on the Boot PINs page of the web interface, or let it end. '
-            . 'No operation lists the PINs.',
+            . 'No operation lists the PINs. The caller also needs the permission of the task type: `tasktype.1` for an '
+            . 'image and `tasktype.8` for a session.',
         'agentenrolltoken' => 'An agent that sends the token at its sign-up needs no approval. If the answer is '
             . 'lost and the request had no Idempotency-Key, find the token in GET /agent-tokens by its name, delete it and make it again.',
     ];
@@ -218,7 +220,8 @@ final class V2OpenAPI extends FOGBase
                             'flows' => [
                                 'clientCredentials' => [
                                     'tokenUrl' => OpenAPI::tokenUrl(),
-                                    'scopes' => new \stdClass(),
+                                    // Never [] in the JSON: it is a map.
+                                    'scopes' => (object)self::_scopes(),
                                 ],
                             ],
                         ],
@@ -229,6 +232,51 @@ final class V2OpenAPI extends FOGBase
                 ],
             ]
         );
+    }
+    /**
+     * Every scope an OAuth client can hold, with what it allows. The list of
+     * the version 1 document and of the web interface (ADR 0054 D8).
+     *
+     * @return array scope => text
+     */
+    private static function _scopes()
+    {
+        $scopes = [];
+        foreach (TokenIssueForm::clientScopeChoices() as $scope) {
+            list($node, $action) = (array)Authorization::splitPermission($scope);
+            $scopes[$scope] = '*' === $action
+                ? 'Every permission of ' . $node . '.'
+                : 'The ' . $scope . ' permission.';
+        }
+
+        return $scopes;
+    }
+    /**
+     * Who can call an operation: a personal token, or an OAuth token with every
+     * scope it names. A client can never hold some permissions (ADR 0054 D3),
+     * so an operation that needs one names the personal token only.
+     *
+     * A personal token that has a scope list needs the same scopes.
+     *
+     * @param array $route An entry of V2Routes::all().
+     *
+     * @return array
+     */
+    private static function _security(array $route)
+    {
+        $needed = [
+            Authorization::resolveApiPermission($route['route'], $route['class']),
+            Authorization::tokenScopeFor($route['route']),
+            // V2PeerExport::read() asks for it: a membership names a host.
+            'peerExport' === $route['op'] && 'groupassociation' === $route['class'] ? 'host.view' : null,
+        ];
+        $needed = array_values(array_unique(array_filter($needed)));
+        $security = [['bearerAuth' => []]];
+        if ([] === array_diff($needed, TokenIssueForm::clientScopeChoices())) {
+            $security[] = ['clientCredentials' => $needed];
+        }
+
+        return $security;
     }
     /**
      * One operation.
@@ -273,6 +321,7 @@ final class V2OpenAPI extends FOGBase
             'operationId' => self::_operationId($route, $name),
             'summary' => self::_summary($op, $route),
             'tags' => [$route['group']],
+            'security' => self::_security($route),
         ];
         if (null !== $permission) {
             $operation['x-fog-permission'] = $permission;

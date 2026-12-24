@@ -107,6 +107,35 @@ $t->check(
     '#/components/schemas/ExtGadgetList' === ($doc['paths']['/ext/gadgets']['get']['responses']['200']['content']['application/json']['schema']['$ref'] ?? '')
     && '#/components/schemas/ExtGadget2List' === ($doc['paths']['/ext/gadget']['get']['responses']['200']['content']['application/json']['schema']['$ref'] ?? '')
 );
+// ---- the scopes: every one a client can hold, and what each operation needs.
+$scopes = (array)$doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['scopes'];
+$t->check('the scheme lists the scopes a client can hold', \FOG\Util\TokenIssueForm::clientScopeChoices() === array_keys($scopes) && count($scopes) > 100 && isset($scopes['host.view'], $scopes['host.*'], $scopes['agent.enroll']));
+$t->check('and says what each one is', [] === array_filter($scopes, static function ($text) {
+    return !is_string($text) || '' === $text;
+}));
+$wrong = $personal = [];
+foreach ($doc['paths'] as $path => $item) {
+    foreach ($item as $verb => $operation) {
+        if (!isset($operation['operationId'])) {
+            continue;
+        }
+        $needed = array_values(array_unique(array_filter([$operation['x-fog-permission'] ?? null, $operation['x-fog-token-scope'] ?? null])));
+        if ('PeerExportGroupMembershipPage' === substr((string)($operation['responses']['200']['content']['application/json']['schema']['$ref'] ?? ''), 21)) {
+            $needed[] = 'host.view';
+        }
+        $open = [] === array_diff($needed, array_keys($scopes));
+        if (!$open) {
+            $personal[] = strtoupper($verb) . ' ' . $path;
+        }
+        if (($operation['security'] ?? null) !== ($open ? [['bearerAuth' => []], ['clientCredentials' => $needed]] : [['bearerAuth' => []]])) {
+            $wrong[] = strtoupper($verb) . ' ' . $path;
+        }
+    }
+}
+$t->check('each operation names its scopes: ' . implode(', ', array_slice($wrong, 0, 5)), [] === $wrong);
+$t->check('no client can call the users: ' . count($personal), in_array('GET /users', $personal, true) && !in_array('GET /hosts', $personal, true));
+$t->check('an agent token needs two', ['host.create', 'agent.enroll'] === ($doc['paths']['/agent-tokens']['post']['security'][1]['clientCredentials'] ?? null));
+
 // ---- the token URL is the absolute one v1 publishes.
 $t->check(
     'tokenUrl is the v1 one',

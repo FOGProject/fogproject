@@ -552,6 +552,11 @@ route table.
   shape. That is correct for v2: a nested read has no row-owner boundary on v1
   either. The site boundary of a site class still applies, because it comes from
   the acting user.
+- **The document names the scopes.** Added 2026-12-24. The `oauth2` scheme lists
+  every scope a client can hold, and each operation names the ones it needs in
+  its `security`. An operation that needs a permission no client can hold
+  (ADR 0054 D3) names the personal token only. A boot PIN also needs the scope
+  of its task type, which depends on the body, so its text says that.
 - **The document is generated.** `V2OpenAPI` builds it from the route table,
   the models and the column types. No v2 path or entity schema is written by
   hand. The one exception is a computed value whose column does not say its
