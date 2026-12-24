@@ -102,7 +102,11 @@ final class HardwareModelAssignment extends FOGBase
         foreach ($rows as $row) {
             $catalog['rules'][] = [
                 'model' => (int)$row['hwrModelID'],
-                'manufacturer' => (int)$row['hwrManufacturerID'],
+                // NULL is any manufacturer. A stray 0 stays 0 and matches
+                // no machine.
+                'manufacturer' => null === $row['hwrManufacturerID']
+                    ? null
+                    : (int)$row['hwrManufacturerID'],
                 'source' => (string)$row['hwrSource'],
                 'mode' => (string)$row['hwrMode'],
                 'pattern' => (string)$row['hwrPattern'],
@@ -129,8 +133,9 @@ final class HardwareModelAssignment extends FOGBase
     /**
      * Sets the model of one host from the inventory strings it just reported.
      *
-     * Nothing changes when the four strings are all blank (an empty read
-     * says nothing about the machine), when the catalog holds no rule, or
+     * Nothing changes when the manufacturer and the model strings are all blank
+     * (an empty read says nothing about the machine) and no rule matches the
+     * serial number or the asset tag, when the catalog holds no rule, or
      * when a person chose the model of the host. A machine that matches no
      * model, or two, is given no model. The write is one UPDATE that names
      * the Manual flag in its WHERE, so a choice a person makes between the
@@ -140,8 +145,8 @@ final class HardwareModelAssignment extends FOGBase
      * Never throws.
      *
      * @param int    $hostID the host that was saved
-     * @param array  $fields the inventory strings: sysman, sysproduct,
-     *                       sysversion and mbproductname
+     * @param array  $fields the inventory strings: sysman and each of
+     *                       HardwareModelMatcher::SOURCES
      * @param string $source the Audit auth source of the caller
      * @param array  $loaded a catalog applyAll() already read, so a run over
      *                       many hosts reads the tables once; empty reads it
@@ -268,7 +273,8 @@ final class HardwareModelAssignment extends FOGBase
         $catalog = self::catalog();
         $rows = self::_all(
             'SELECT `hostID`, `iSysman`, `iSysproduct`, `iSysversion`, '
-            . '`iMbproductname` FROM `hosts` INNER JOIN `inventory` '
+            . '`iMbproductname`, `iSysserial`, `iCaseasset` '
+            . 'FROM `hosts` INNER JOIN `inventory` '
             . 'ON `inventory`.`iHostID` = `hosts`.`hostID` '
             . 'WHERE `hosts`.`hostHardwareModelManual` = 0'
         );
@@ -285,7 +291,9 @@ final class HardwareModelAssignment extends FOGBase
                 'sysman' => (string)$row['iSysman'],
                 'sysproduct' => (string)$row['iSysproduct'],
                 'sysversion' => (string)$row['iSysversion'],
-                'mbproductname' => (string)$row['iMbproductname']
+                'mbproductname' => (string)$row['iMbproductname'],
+                'sysserial' => (string)$row['iSysserial'],
+                'caseasset' => (string)$row['iCaseasset']
             ];
             // forHost() answers UNCHANGED for a host that matched its own
             // model and for one that matched none; the match tells them apart.

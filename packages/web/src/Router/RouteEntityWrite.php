@@ -679,6 +679,7 @@ final class RouteEntityWrite extends FOGBase
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeExplicitNone($classname, $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars);
         // Before any field is set (#2295).
@@ -1172,6 +1173,25 @@ final class RouteEntityWrite extends FOGBase
             );
         }
         $vars->firmwareFirst = $flag;
+    }
+    /**
+     * Turns the null of a RouteFieldPolicy::EXPLICIT_NONE field into 0.
+     *
+     * The field loops skip a null, as if the body left the field out. Here a
+     * null is an answer, and the model reads the 0 the same way.
+     *
+     * @param string $classname the class being written
+     * @param object $vars      the decoded request body
+     *
+     * @return void
+     */
+    private static function _normalizeExplicitNone($classname, $vars)
+    {
+        foreach (RouteFieldPolicy::EXPLICIT_NONE[$classname] ?? [] as $key) {
+            if (property_exists($vars, $key) && null === $vars->{$key}) {
+                $vars->{$key} = 0;
+            }
+        }
     }
     /**
      * The lists of links the generic create and edit paths do not write.
@@ -3122,6 +3142,7 @@ final class RouteEntityWrite extends FOGBase
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeExplicitNone($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars, $problems);
@@ -3630,7 +3651,8 @@ final class RouteEntityWrite extends FOGBase
         $errors = $problems;
         $needed = array_merge(
             (array)$classVars['databaseFieldsRequired'],
-            RouteFieldPolicy::createReferenceFields($classname, $classVars)
+            RouteFieldPolicy::createReferenceFields($classname, $classVars),
+            RouteFieldPolicy::EXPLICIT_NONE[$classname] ?? []
         );
         foreach ($needed as $required) {
             $key = (string)$class->key($required);

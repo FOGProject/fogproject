@@ -20,6 +20,7 @@ use FOG\Items\BootPin;
 use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\HardwareModelMatcher;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoredSecret;
@@ -2773,6 +2774,14 @@ class OpenAPI extends FOGBase
         $required = isset($vars['databaseFieldsRequired'])
             ? array_values((array)$vars['databaseFieldsRequired'])
             : [];
+        // Required on a create, with a 0 or a null that says "none". In the
+        // order of the fields: the unversioned document is frozen.
+        if (isset(RouteFieldPolicy::EXPLICIT_NONE[$class])) {
+            $required = array_values(array_intersect(
+                array_keys($fields),
+                array_merge($required, RouteFieldPolicy::EXPLICIT_NONE[$class])
+            ));
+        }
         $sensitive = self::_sensitiveFields($class);
         // Read through Route for the same reason the sensitive tiers are:
         // a plugin declares its own via API_SERVER_OWNED_FIELDS.
@@ -3461,10 +3470,27 @@ class OpenAPI extends FOGBase
             // strings in the column, so the enum is the only place the
             // document can name the values the model accepts.
             'hardwaremodelrule' => [
+                'manufacturerid' => [
+                    'description' => 'The manufacturer whose machines the '
+                        . 'rule matches. 0 or null is any manufacturer, and '
+                        . 'reads back as null: the rule is then tried only '
+                        . 'when no rule of the machine\'s own manufacturer '
+                        . 'matches. A create that leaves it out or sends an '
+                        . 'empty string is refused with a 400.'
+                ],
+                // The unversioned document is frozen (ADR 0050): its list takes
+                // no new value, so its text names them.
                 'source' => [
-                    'enum' => ['sysproduct', 'sysversion', 'mbproductname'],
+                    'enum' => self::$_v1
+                        ? HardwareModelMatcher::SOURCES
+                        : HardwareModelMatcher::MODEL_SOURCES,
                     'description' => 'The inventory string the pattern is '
                         . 'compared with.'
+                        . (self::$_v1
+                            ? ''
+                            : ' The routes also take and answer sysserial '
+                            . '(the serial number) and caseasset (the asset '
+                            . 'tag).')
                 ],
                 'mode' => [
                     'enum' => ['exact', 'prefix', 'suffix', 'contains'],

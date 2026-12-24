@@ -124,4 +124,15 @@ $t->check('a report with no SMBIOS strings leaves the model alone', 1 === $model
 $report(4, ['sysman' => '', 'sysproduct' => '  ', 'sysversion' => '', 'mbproductname' => '', 'mem' => '8 GiB']);
 $t->check('a report with blank SMBIOS strings leaves the model alone', 1 === $model(4) && 0 === $audits(4));
 
+// A rule of any manufacturer reads the serial number and the asset tag (#3584).
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES '
+    . "(2, NULL, 'sysserial', 'exact', 'ANY-SERIAL'), (3, NULL, 'caseasset', 'exact', 'ANY-ASSET')"
+);
+foreach ([10 => ['sysserial', 'any-serial', 2], 11 => ['caseasset', 'any-asset', 3]] as $id => $h) {
+    $host->execute([$id, 'any-' . $id, null, 0]);
+    $report($id, ['sysman' => 'Nobody', 'sysproduct' => 'X', $h[0] => $h[1]]);
+    $t->check("a rule of any on $h[0] gives the model, got " . var_export($model($id), true), $h[2] === $model($id));
+}
+
 $t->finish();

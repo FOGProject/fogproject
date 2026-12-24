@@ -699,6 +699,17 @@ $t->check(
 
 // ---- the webhooks, the same events as v1.
 $v1 = \FOG\Router\OpenAPI::document(true);
+// A rule's manufacturer may be null (any), and a create still names it (#3584).
+foreach ([
+    'v2' => [$schemas['HardwareModelRuleCreate'], 'manufacturerId', $schemas['HardwareModelRuleSource']],
+    'v1' => [$v1['components']['schemas']['Hardwaremodelrule'], 'manufacturerID', $v1['components']['schemas']['Hardwaremodelrule']['properties']['source']],
+] as $version => list($create, $field, $source)) {
+    $t->check(
+        "$version: the manufacturer of a rule is required and nullable",
+        in_array($field, $create['required'], true) && ['integer', 'null'] === $create['properties'][$field]['type']
+    );
+    $t->check("$version: the document names every source", \FOG\Util\HardwareModelMatcher::SOURCES === $source['enum']);
+}
 $hooks = $doc['webhooks'] ?? [];
 $t->check('the v2 webhooks are the v1 ones', $wires === array_keys($v1['webhooks']) && $wires === array_keys($hooks));
 $bad = [];

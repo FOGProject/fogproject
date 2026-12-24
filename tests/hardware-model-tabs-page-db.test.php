@@ -160,6 +160,48 @@ $t->check(
         && false !== strpos($html, 'id="hardwaremodel-rule-delete-confirm"')
 );
 
+// --- Rules: any manufacturer (#3584) ---------------------------------------------
+$placeholder = '<option value="" selected>';
+$t->check(
+    'rules: Any manufacturer is a choice of its own, and the placeholder stays the default',
+    1 === preg_match('/<select[^>]*id="hwm-rule-manufacturer".*?<\/select>/s', $html, $select)
+        && false !== strpos($select[0], $placeholder)
+        && false !== strpos($select[0], '<option value="0">Any manufacturer</option>')
+);
+$t->check(
+    'rules: the form offers the serial number and the asset tag',
+    false !== strpos($html, '<option value="sysserial">Serial number</option>')
+        && false !== strpos($html, '<option value="caseasset">Asset tag</option>')
+        && false !== strpos($html, 'data-source-sysserial="Serial number"')
+        && false !== strpos($html, 'data-source-caseasset="Asset tag"')
+);
+$anyPost = ['modelID' => 1, 'manufacturerID' => '0', 'source' => 'sysserial', 'mode' => 'exact', 'pattern' => 'any 1'];
+foreach (['an empty manufacturer' => ['manufacturerID' => ''], 'no manufacturer' => ['manufacturerID' => null]] as $label => $over) {
+    $post = array_filter(array_merge($anyPost, $over), static function ($value) {
+        return null !== $value;
+    });
+    list($status, $body) = $run('addrulePost', 1, $post, $full, 'addrule');
+    $t->check("rules: $label is 400 and adds nothing (status $status, " . json_encode($body) . ')', 400 === $status && 4 === count($ids('hardwareModelRules', 'hwrID')));
+}
+list($status) = $run('addrulePost', 1, ['manufacturerID' => '999'] + $anyPost, $full, 'addrule');
+$t->check("rules: a manufacturer that does not exist is 404 (status $status)", 404 === $status && 4 === count($ids('hardwareModelRules', 'hwrID')));
+list($status, $body) = $run('addrulePost', 1, $anyPost, $full, 'addrule');
+$t->check(
+    "rules: Any manufacturer adds a rule with NULL (status $status, " . json_encode($body) . ')',
+    201 === $status && 1 === (int)$pdo->query("SELECT COUNT(*) FROM `hardwareModelRules` WHERE `hwrManufacturerID` IS NULL AND `hwrPattern` = 'ANY 1'")->fetchColumn()
+);
+list($status, $body) = $run('addrulePost', 1, ['modelID' => 2] + $anyPost, $full, 'addrule');
+$t->check("rules: the same rule of any on another model is 409 (status $status, " . json_encode($body) . ')', 409 === $status && 5 === count($ids('hardwareModelRules', 'hwrID')));
+list($status, $body) = $run('getRuleList', 1, [], $full);
+$listed = array_column((array)($body['data'] ?? []), null, 'pattern');
+$t->check(
+    'rules: the grid keeps the rule and names Any manufacturer, got ' . json_encode($body),
+    4 === count($listed) && null === $listed['ANY 1']['manufacturerID']
+        && 'Any manufacturer' === $listed['ANY 1']['manufacturer']
+        && 1 === $listed['A']['manufacturerID'] && 'LENOVO' === $listed['A']['manufacturer']
+);
+$pdo->exec("DELETE FROM `hardwareModelRules` WHERE `hwrPattern` = 'ANY 1'");
+
 // --- Rules: deleterule -----------------------------------------------------------
 list($status, $body) = $run('deleterulePost', 1, ['remitems' => [14]], $full);
 $t->check(

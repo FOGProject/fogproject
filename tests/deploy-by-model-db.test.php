@@ -391,6 +391,41 @@ $t->check(
     1 === count($made) && 951 === (int)$made[0]['taskImageID']
 );
 
+// A rule of any manufacturer, on the serial number and on the asset tag.
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (7, 'Any')");
+$pdo->exec('INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (7, 951)');
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
+    . "VALUES (7, NULL, 'sysserial', 'exact', 'SER 7'), (7, NULL, 'caseasset', 'prefix', 'LAB-')"
+);
+foreach (
+    [
+        'the serial number' => ['sysserial' => 'ser 7'],
+        'the asset tag' => ['caseasset' => 'lab-0042'],
+    ] as $label => $posted
+) {
+    $out = $menu($posted + ['manufacturer' => 'Nobody', 'product' => 'unknown']);
+    $made = $tasks();
+    $rows = $audit();
+    $t->check(
+        "a rule of any manufacturer on $label deploys to an unknown manufacturer " . json_encode($made) . $tail($out),
+        1 === count($made) && 951 === (int)$made[0]['taskImageID']
+    );
+    $t->check(
+        "the audit row holds $label " . json_encode($rows),
+        1 === count($rows) && false !== strpos($rows[0]['alText'], key($posted) . '="' . current($posted) . '"')
+    );
+}
+$out = $menu(['sysserial' => 'ser 7']);
+$made = $tasks();
+$t->check(
+    'a rule of its own manufacturer wins over it ' . json_encode($made) . $tail($out),
+    1 === count($made) && 950 === (int)$made[0]['taskImageID']
+);
+$pdo->exec('DELETE FROM `hardwareModelRules` WHERE `hwrModelID` = 7');
+$pdo->exec('DELETE FROM `hardwareModelImageAssoc` WHERE `hmiaModelID` = 7');
+$pdo->exec('DELETE FROM `hardwareModels` WHERE `hwmID` = 7');
+
 foreach (
     [
         'an image of no model' => [$two + ['imageID' => '953'], 'not one of the images'],
@@ -819,7 +854,7 @@ foreach ([
 }
 $fullEnv = [
     'SNAP_PERMS' => $both['SNAP_PERMS'] . ',image.create,hardwaremodel.create,hardwaremodel.view,'
-    . 'bundle.view,bundle.edit'
+    . 'bundle.view,bundle.create,bundle.edit'
 ];
 $writer = $fullEnv;
 $writerBound = $writer + ['SNAP_BOUND_HOSTS' => '911'];
@@ -885,6 +920,41 @@ $r = $call('POST', 'hardwaremanufacturer', ['name' => 'brand new'], $writerBound
 $t->check('bounded: a new manufacturer is allowed, got ' . $r['status'], $ok($r));
 $r = $call('PUT', 'hardwaremanufacturer/3', ['name' => 'holder'], $writer);
 $t->check('an allowed caller renames it, got ' . $r['status'], $ok($r) && $named('holder'));
+
+// --- A rule of any manufacturer takes the same checks -----------------------------
+$anyRules = static function ($model) use ($held) {
+    return $held('hardwareModelRules', 'hwrModelID = ' . (int)$model . ' AND hwrManufacturerID IS NULL');
+};
+foreach (['0' => 0, 'null' => null] as $label => $none) {
+    $r = $call('POST', 'hardwaremodelrule', ['manufacturerID' => $none] + $rule(30, 'any30'), $writerBound);
+    $t->check("bounded: a rule of any ($label) of a model with images is 403, got " . $r['status'], 403 === $r['status'] && 0 === $anyRules(30));
+    $r = $call('POST', 'hardwaremodelrule', ['manufacturerID' => $none] + $rule(32, 'any32'), $noBundle);
+    $t->check("no bundle.edit: a rule of any ($label) of a model with a bundle is 403, got " . $r['status'], 403 === $r['status'] && 0 === $anyRules(32));
+    // Rule 3001 is a rule of manufacturer 3 on model 30, which holds an image.
+    $r = $call('PUT', 'hardwaremodelrule/3001', ['manufacturerID' => $none], $writerBound);
+    $t->check("bounded: an edit of its rule to any ($label) is 403, got " . $r['status'], 403 === $r['status'] && 0 === $anyRules(30));
+    $r = $call('PUT', 'hardwaremodelrule/join', ['ids' => [3001], 'manufacturerID' => $none], $writerBound);
+    $t->check("bounded: a join edit of its rule to any ($label) is 403, got " . $r['status'], 403 === $r['status'] && 0 === $anyRules(30));
+    $r = $call('PUT', 'hardwaremodelrule/3001', ['manufacturerID' => $none], $writer);
+    $t->check("an allowed caller makes it a rule of any ($label), got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r) && 1 === $anyRules(30));
+    $pdo->exec('UPDATE `hardwareModelRules` SET `hwrManufacturerID` = 3 WHERE `hwrID` = 3001');
+}
+$r = $call('POST', 'hardwaremodelrule', ['manufacturerID' => 0] + $rule(31, 'any31'), $writerBound);
+$t->check('bounded: a rule of any of a model with nothing is allowed, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r) && 1 === $anyRules(31));
+// Model 31 now has a rule of any manufacturer, so what is added to it goes to
+// every machine with that string.
+$grants = 'hardwaremodelbundleassociation';
+$bundles = static function () use ($held) {
+    return $held('hardwareModelBundleAssoc', 'hmbaModelID = 31');
+};
+$r = $call('POST', $class, ['modelID' => 31, 'imageID' => 950], $writerBound);
+$t->check('bounded: an image for a model with a rule of any is 403, got ' . $r['status'], 403 === $r['status'] && 0 === $links(31));
+$r = $call('POST', $grants, ['modelID' => 31, 'bundleID' => 500], $writerBound);
+$t->check('bounded: a bundle for a model with a rule of any is 403, got ' . $r['status'], 403 === $r['status'] && 0 === $bundles());
+$r = $call('POST', $class, ['modelID' => 31, 'imageID' => 950], $writer);
+$t->check('an allowed caller adds the image, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r) && 1 === $links(31));
+$r = $call('POST', $grants, ['modelID' => 31, 'bundleID' => 500], $writer);
+$t->check('an allowed caller adds the bundle, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r) && 1 === $bundles());
 $pdo->exec('DELETE FROM `hardwareModelImageAssoc`');
 $pdo->exec('DELETE FROM `hardwareModelBundleAssoc`');
 
@@ -991,7 +1061,18 @@ list($status, $body) = $page('addrulePost', $post, $perms, true);
 $t->check('page: bounded cannot add a rule: 403, got ' . $status . ' ' . json_encode($body), 403 === $status && 0 === $held('hardwareModelRules', "hwrPattern = 'PAGE'"));
 list($status, $body) = $page('addrulePost', $post, $perms);
 $t->check('page: an allowed caller adds it: 201, got ' . $status . ' ' . json_encode($body), 201 === $status);
-$maker = static function (array $post, array $perms, $bound) {
+$anyPost = ['manufacturerID' => '0', 'pattern' => 'page any'] + $post;
+list($status, $body) = $page('addrulePost', $anyPost, $perms, true);
+$t->check('page: bounded cannot add a rule of any manufacturer: 403, got ' . $status . ' ' . json_encode($body), 403 === $status && 0 === $anyRules(30));
+list($status, $body) = $page('addrulePost', $anyPost, $perms);
+$t->check('page: an allowed caller adds it: 201, got ' . $status . ' ' . json_encode($body), 201 === $status && 1 === $anyRules(30));
+// Model 31 has a rule of any manufacturer.
+$t->check('setup: model 31 has a rule of any manufacturer and no image', 1 === $anyRules(31) && 0 === $links(31));
+list($status) = $page('addimagePost', ['modelID' => 31, 'imageID' => 950], $full, true);
+$t->check("page: bounded cannot add an image to a model with a rule of any: 403, got $status", 403 === $status && 0 === $links(31));
+list($status) = $page('addbundlePost', ['modelID' => 31, 'bundleID' => 500], array_merge($full, ['bundle.view', 'bundle.edit']), true);
+$t->check("page: bounded cannot add a bundle to it: 403, got $status", 403 === $status && 0 === $bundles());
+$maker =static function (array $post, array $perms, $bound) {
     efdRequest('hardwaremanufacturer', '', $post);
     $GLOBALS['sub'] = 'addalias';
     $GLOBALS['id'] = 3;
@@ -1120,5 +1201,44 @@ foreach (['a bounded caller' => true, 'an allowed caller' => false] as $who => $
     $pdo->exec('DELETE FROM `hardwareModelImageAssoc`');
     $pdo->exec('DELETE FROM `hardwareModelBundleAssoc`');
 }
+
+// A restored rule of any manufacturer that a newer one repeats is left out: no
+// unique key stops the pair. The rest of the model comes back.
+$pdo->exec('DELETE FROM `hardwareModelRules`');
+foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $fk) {
+    if ('hardwareModelRules' === $fk['child'] && 'hardwareModels' === $fk['parent']) {
+        $pdo->exec(
+            'ALTER TABLE `hardwareModelRules` ADD CONSTRAINT `fk_hardwareModelRules_hwrModelID` FOREIGN KEY (`' . $fk['column'] . '`) '
+            . 'REFERENCES `hardwareModels` (`hwmID`) ON DELETE ' . $fk['action']
+        );
+    }
+}
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrID`, `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES '
+    . "(4001, 20, NULL, 'sysserial', 'exact', 'REPEATED'), (4002, 20, NULL, 'sysserial', 'exact', 'ALONE'), "
+    . "(4003, 20, 2, 'sysserial', 'exact', 'REPEATED')"
+);
+$pdo->exec('DELETE FROM `deletedObjects`');
+$r = $call('DELETE', 'hardwaremodel/20', null, $fullEnv);
+$t->check('setup: the model and its rules are deleted, got ' . $r['status'], $ok($r) && 0 === $ruleCount());
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrID`, `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
+    . "VALUES (4010, 31, NULL, 'sysserial', 'exact', 'REPEATED')"
+);
+$r = $restore('hardwaremodel', 20, $binPerms, false);
+$t->check(
+    "the model is restored without the repeated rule, got {$r['status']} " . substr($r['body'], 0, 400),
+    200 === $r['status'] && 1 === $held('hardwareModels', 'hwmID = 20') && 0 === $held('hardwareModelRules', 'hwrID = 4001')
+);
+$t->check(
+    'the other rules came back, the rule of any manufacturer as NULL',
+    1 === $held('hardwareModelRules', 'hwrID = 4002 AND hwrManufacturerID IS NULL')
+    && 1 === $held('hardwareModelRules', 'hwrID = 4003 AND hwrManufacturerID = 2')
+);
+$t->check(
+    'the answer names the rule that was left out',
+    false !== strpos($r['body'], 'Rule #4001 of hardware model #20 was not restored')
+    && false === strpos($r['body'], 'Rule #4002') && false === strpos($r['body'], 'Rule #4003')
+);
 
 $t->finish();

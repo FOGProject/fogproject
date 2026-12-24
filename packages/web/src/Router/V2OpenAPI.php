@@ -857,7 +857,10 @@ final class V2OpenAPI extends FOGBase
             ) {
                 $answer['nullable'] = true;
             }
-            if ($def['nullable'] && !$def['required']) {
+            if ($def['nullable']
+                && (!$def['required']
+                || in_array($def['key'], RouteFieldPolicy::EXPLICIT_NONE[$class] ?? [], true))
+            ) {
                 $schema['nullable'] = true;
             }
             if (V2Entity::WRITE_ONLY === $def['mode']) {
