@@ -404,7 +404,7 @@ class ImageGenerations extends FOGBase
                 HTTPResponseCodes::HTTP_CONFLICT
             );
         }
-        if ($manager->exists($path, '', 'path')) {
+        if (Image::pathInUse($path)) {
             throw new \Exception(
                 _('The path requested is already in use by another image!'),
                 HTTPResponseCodes::HTTP_CONFLICT

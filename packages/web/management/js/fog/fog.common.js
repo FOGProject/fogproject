@@ -5524,11 +5524,27 @@ $.fn.initPrinterFormUI = function(opts) {
 $.fn.finishReAuth = function() {
   $.hideModal(this);
 };
+/**
+ * Copies the value of a field to another one while the user types.
+ *
+ * It stops when the user changes the other field, and starts again when that
+ * field is empty. A value that field has at the start stays too (#3629).
+ */
 $.fn.mirror = function(selector, regex, replace) {
   return this.each(function() {
     var start = $(this),
-      mirror = $(selector);
-    start.on('keyup', function() {
+      mirror = $(selector),
+      follow = !mirror.val();
+    // Only the user fires this one: val() below fires no event.
+    mirror.on('input', function() {
+      follow = false;
+    });
+    start.on('input change blur', function() {
+      // Read here too: the reset of a form empties the field with no event.
+      follow = follow || !mirror.val();
+      if (!follow) {
+        return;
+      }
       if (regex) {
         if (typeof replace === 'undefined') {
           replace = '';
