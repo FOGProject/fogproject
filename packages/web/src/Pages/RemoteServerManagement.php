@@ -2498,7 +2498,7 @@ class RemoteServerManagement extends FOGPage
                 $lines[] = sprintf(_('Pending membership: %d'), $item['id']);
             }
             foreach ($result['missing'] as $item) {
-                $lines[] = sprintf('%s: %s %d', _(RemoteApply::MISSING), $item['type'], $item['id']);
+                $lines[] = sprintf('%s: %s %d', _('No longer in the export of this server'), $item['type'], $item['id']);
             }
             self::jsonSend(HTTPResponseCodes::HTTP_ACCEPTED, (string)json_encode([
                 'msg' => $lines[0], 'title' => $title, 'details' => $lines,

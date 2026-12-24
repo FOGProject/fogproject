@@ -1383,12 +1383,11 @@ final class V2OpenAPI extends FOGBase
             foreach (['group', 'host'] as $type) {
                 $reference = 'PeerExportGroupMembership' . ucfirst($type);
                 $schemas[$reference . 'Type'] = ['type' => 'string', 'enum' => [$type]];
-                $schemas[$reference] = self::_object([
+                $fields[$type] = self::_object([
                     'serverId' => $server,
                     'type' => ['$ref' => '#/components/schemas/' . $reference . 'Type'],
                     'id' => ['type' => 'integer', 'minimum' => 1],
                 ], ['serverId', 'type', 'id']);
-                $fields[$type] = ['$ref' => '#/components/schemas/' . $reference];
             }
         }
         $record = 'PeerExport' . $name;

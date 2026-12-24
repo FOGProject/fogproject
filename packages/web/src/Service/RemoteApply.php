@@ -23,7 +23,6 @@ use FOG\Router\V2PeerExport;
 /** A bounded read followed by a single destination transaction. */
 final class RemoteApply extends FOGBase
 {
-    const MISSING = 'No longer in the export of this server';
     const MAX_ROWS = 100000;
     const PAGE_SIZE = 100;
 
