@@ -61,6 +61,12 @@ class WimImport extends FOGBase
      */
     const CAPTURE_FILE = 'image.json';
     /**
+     * The most bytes of it that FOG reads. A capture writes a few hundred.
+     *
+     * @var int
+     */
+    const CAPTURE_MAX = 65536;
+    /**
      * Seconds an import waits for a capture or another import in the folder.
      *
      * @var int
@@ -124,30 +130,34 @@ class WimImport extends FOGBase
     /**
      * Stores the index to deploy, and marks the node due for a verification.
      *
-     * @param int $imageID The image.
-     * @param int $index   The index in the file.
+     * @param int        $imageID The image.
+     * @param int        $index   The index in the file.
+     * @param array|null $read    The 'folder' and 'fileBytes' that read()
+     *                            gave when the index was selected. Another
+     *                            file now is refused. null does not ask.
      *
      * @throws \Exception
      *
      * @return array ['index', 'name', 'appliedBytes', 'generation']
      */
-    public static function import(int $imageID, int $index): array
+    public static function import(int $imageID, int $index, ?array $read = null): array
     {
-        return self::_guard(static function () use ($imageID, $index) {
-            return self::_lockAndImport($imageID, $index);
+        return self::_guard(static function () use ($imageID, $index, $read) {
+            return self::_lockAndImport($imageID, $index, $read);
         });
     }
     /**
      * The body of import().
      *
-     * @param int $imageID The image.
-     * @param int $index   The index in the file.
+     * @param int        $imageID The image.
+     * @param int        $index   The index in the file.
+     * @param array|null $read    As import().
      *
      * @throws \Exception
      *
      * @return array as import()
      */
-    private static function _lockAndImport(int $imageID, int $index): array
+    private static function _lockAndImport(int $imageID, int $index, ?array $read): array
     {
         $Image = self::_image($imageID);
         $Node = self::_node($imageID);
@@ -166,7 +176,7 @@ class WimImport extends FOGBase
                 throw self::_busy($folder);
             }
             self::_checkFree($Image, $Node, $folder);
-            return self::_import($Image, $Node, $folder, $index);
+            return self::_import($Image, $Node, $folder, $index, $read);
         } finally {
             $free();
         }
@@ -216,17 +226,34 @@ class WimImport extends FOGBase
      *
      * A FOG capture always has an image.json beside its image.wim. Without
      * one and with no import on record, a deploy would use index 1 of a file
-     * that nobody checked.
+     * that nobody checked. The image.json of an old capture can stay beside
+     * another image.wim, so its wim_bytes must be the size of this one: the
+     * rule of fogwinpe.ps1 (Invoke-FogDeploy).
      *
-     * @param string $engine       The engine of the image.
-     * @param int    $appliedBytes Its wimAppliedBytes, 0 for no import.
-     * @param array  $files        Its files, relative path => any.
+     * @param string      $engine       The engine of the image.
+     * @param int         $appliedBytes Its wimAppliedBytes, 0 for no import.
+     * @param array       $files        Its files, relative path =>
+     *                                  ['size' => bytes].
+     * @param string|null $capture      The text of its image.json; null when
+     *                                  the caller has only the names, and
+     *                                  then a file with that name is enough.
      *
      * @return bool
      */
-    public static function isUnknown(string $engine, int $appliedBytes, array $files): bool
+    public static function isUnknown(string $engine, int $appliedBytes, array $files, ?string $capture = null): bool
     {
-        return ImagingEngine::WIM === $engine && $appliedBytes < 1 && !isset($files[self::CAPTURE_FILE]);
+        if (ImagingEngine::WIM !== $engine || $appliedBytes > 0) {
+            return false;
+        }
+        if (!isset($files[self::CAPTURE_FILE])) {
+            return true;
+        }
+        if (null === $capture) {
+            return false;
+        }
+        $json = json_decode($capture, true);
+        $bytes = is_array($json) ? ($json['wim_bytes'] ?? null) : null;
+        return !is_int($bytes) || $bytes < 1 || $bytes !== (int)($files[self::FILE]['size'] ?? 0);
     }
     /**
      * Why such a file gets no checksums.
@@ -436,19 +463,25 @@ class WimImport extends FOGBase
      * @param StorageNode $Node   The node.
      * @param string      $folder The folder.
      * @param int         $index  The index in the file.
+     * @param array|null  $read   As import().
      *
      * @throws \Exception
      *
      * @return array as import()
      */
-    private static function _import(Image $Image, StorageNode $Node, string $folder, int $index): array
+    private static function _import(Image $Image, StorageNode $Node, string $folder, int $index, ?array $read): array
     {
         // The modes to put back when the import does not finish.
         $modes = [];
         try {
             self::_connect($Node);
             $found = self::_checkFolder($Node, $folder);
-            $edition = self::_edition(self::_editions($Node, $folder, $found['file']), $index);
+            if (null !== $read
+                && ($folder !== ($read['folder'] ?? null) || (int)$found['file']['size'] !== ($read['fileBytes'] ?? null))
+            ) {
+                throw self::_refuse(_('The folder or the file changed after Read file. Click Read file again, then select the index.'));
+            }
+            $edition =self::_edition(self::_editions($Node, $folder, $found['file']), $index);
             self::_openToWebServer($Node, $folder, $found['folder'], 05, $modes);
             self::_openToWebServer($Node, $folder . '/' . self::FILE, $found['file'], 04, $modes);
             $bytes = (int)self::_ssh($Node, static function () use ($folder) {

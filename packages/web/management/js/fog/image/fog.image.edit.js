@@ -465,7 +465,12 @@
     var wimTable = $('#image-wim-table'),
         wimI18n = wimTable.data('i18n') || {},
         wimRead = $('#image-wim-read'),
-        wimImport = $('#image-wim-import');
+        wimImport = $('#image-wim-import'),
+        // Raised by each call and by a save of another folder: an answer
+        // that is older than that is dropped.
+        wimSeq = 0,
+        // The file that the editions are of. Import sends it back.
+        wimFile = {};
 
     function wimSelected() {
         return parseInt(wimTable.find('input:checked').val(), 10) || 0;
@@ -499,13 +504,15 @@
     // use. The list of editions is of the old folder, so another one clears it.
     function wimPlace(place) {
         var error = place.error || '',
-            folder = $('#image-wim-place code');
-        if (folder.text() !== place.folder) {
+            folder = $('#image-wim-place code'),
+            node = $('#image-wim-place strong');
+        if (folder.text() !== place.folder || node.text() !== place.nodeName) {
+            wimSeq++;
             renderWim({});
             wimImport.prop('disabled', true);
         }
         folder.text(place.folder);
-        $('#image-wim-place strong').text(place.nodeName);
+        node.text(place.nodeName);
         $('#image-wim-place').toggleClass('d-none', error !== '');
         $('#image-wim-no-place').text(error).toggleClass('d-none', error === '');
         wimStatus(place.index);
@@ -519,6 +526,7 @@
 
     // Posts to one sub. Both buttons stay disabled while it runs.
     function wimCall(sub, data, done) {
+        var mySeq = ++wimSeq;
         wimError('');
         wimRead.add(wimImport).prop('disabled', true);
         $.apiCall(
@@ -527,10 +535,12 @@
             // NOT "id", for the reason the boot PIN request gives above.
             $.extend({imageid: Common.id}, data),
             function(err, answer) {
-                if (err && answer) {
-                    wimError(answer.error || '');
+                if (mySeq === wimSeq) {
+                    if (err && answer) {
+                        wimError(answer.error || '');
+                    }
+                    done(err || !answer ? null : answer);
                 }
-                done(err || !answer ? null : answer);
                 wimRead.prop('disabled', false);
                 wimImport.prop('disabled', !wimSelected());
             }
@@ -546,13 +556,14 @@
         wimCall('readwim', {}, function(answer) {
             if (answer) {
                 wimPlace(answer);
+                wimFile = {folder: answer.folder, fileBytes: answer.fileBytes};
             }
             renderWim(answer || {});
         });
     });
     wimImport.on('click', function(e) {
         e.preventDefault();
-        wimCall('importwim', {index: wimSelected()}, function(answer) {
+        wimCall('importwim', $.extend({index: wimSelected()}, wimFile), function(answer) {
             if (answer) {
                 wimStatus(answer.index);
             }

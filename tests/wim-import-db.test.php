@@ -172,12 +172,29 @@ widRig();
 // The fixture rows give only the columns that matter here.
 $pdo->exec("SET SESSION sql_mode = ''");
 
+/**
+ * The image.json of a capture, as New-FogImageJson of fogwinpe.ps1 writes it.
+ *
+ * @param int $bytes the size of its image.wim
+ *
+ * @return string
+ */
+function widJson($bytes)
+{
+    return (string)json_encode([
+        'format' => 1, 'wim_bytes' => $bytes, 'applied_bytes' => 20000000000, 'used_bytes' => 21000000000,
+        'source_firmware' => 'uefi', 'edition' => 'Professional', 'version' => '10.0.26100', 'script_protocol' => 1
+    ]);
+}
+
 /** The real image page. Only the request around it is a stand-in. */
 class WidPage extends \FOG\Pages\ImageManagement
 {
     use EfdPageStub;
     /** @var int the posted index, as filter_input() gives it */
     public static $index = 0;
+    /** @var array the posted folder and size, as filter_input() gives them */
+    public static $file = [];
 
     public function __construct()
     {
@@ -189,6 +206,10 @@ class WidPage extends \FOG\Pages\ImageManagement
     protected function _postedWimIndex()
     {
         return self::$index;
+    }
+    protected function _postedWimFile()
+    {
+        return self::$file;
     }
 }
 
@@ -741,7 +762,7 @@ $capture = static function ($imageID = 1) use ($pdo, $root) {
     );
     mkdir("$root/dev/aabbccddee01", 0777, true);
     file_put_contents("$root/dev/aabbccddee01/image.wim", 'captured');
-    file_put_contents("$root/dev/aabbccddee01/image.json", '{}');
+    file_put_contents("$root/dev/aabbccddee01/image.json", widJson(8));
     FogTestHarness::setStatic('FOGBase', 'Host', new Host(1));
     $_POST['mac'] = 'aa:bb:cc:dd:ee:01';
     $task = new Task(1);
@@ -934,7 +955,8 @@ foreach ([
         $import(2);
     } else {
         // A capture of a WIM has this file too.
-        file_put_contents("$folder/image.json", '{}');
+        clearstatcache();
+        file_put_contents("$folder/image.json", widJson(filesize($file)));
         touch("$folder/image.json", $hourAgo);
         (new ImageArchiveManager())->recordCaptureSettings(new Image(1));
     }
@@ -1167,7 +1189,7 @@ foreach (['unchanged' => false, 'replaced' => true] as $what => $replace) {
 // Captures of an older release: no settings, and nothing changes for them.
 foreach ([
     'Partclone' => ['partclone', ['d1p1.img' => 'part', 'd1.partitions' => 'sfdisk']],
-    'WIM' => ['wim', ['image.wim' => 'captured before', 'image.json' => '{}']],
+    'WIM' => ['wim', ['image.wim' => 'captured before', 'image.json' => widJson(15)]],
 ] as $what => list($engine, $held)) {
     $start();
     $pdo->exec("UPDATE `images` SET `imageEngine` = '$engine', `imageGeneration` = 5 WHERE `imageID` = 1");
@@ -1228,9 +1250,53 @@ $noImport('an import that got another path', "$root/moved");
 $start();
 $pdo->exec('UPDATE `images` SET `imageGeneration` = 0 WHERE `imageID` = 1');
 $noImport('a file that was copied to a new image', $folder);
+// The image.json of an old capture, beside another image.wim: the size in it
+// is of the old file.
+$oldJson = static function ($folder, $what, $manifest) use ($t, $pdo, $verify, $wimUnknown, $contents, $capture, $archiveOne, $restoreOne) {
+    $generation = (int)(new Image(1))->get('generation');
+    $held = $contents($folder);
+    $pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 1');
+    if ($manifest) {
+        (new ImageManifestFileManager())->replace(1, $generation, array_map(static function ($bytes) {
+            return ['size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
+        }, $held));
+    }
+    $pdo->exec("REPLACE INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivGeneration`, `ivState`, `ivRequested`) VALUES (1, 1, 0, 'notverified', 1)");
+    $got = $verify();
+    $t->check(
+        "$what is not verified, and no deploy can use it: " . json_encode($got),
+        ['notverified', $wimUnknown] === [$got[0], $got[1]] && [] === DeployPolicy::verifiedNodeIDs(1, [1])
+    );
+    // The archive and the restore see only the names. The first verification
+    // of the restored image reads the file.
+    $capture();
+    $archiveOne(1, $generation);
+    $pdo->exec("UPDATE `images` SET `imageName` = 'again', `imagePath` = 'again' WHERE `imageID` = 1");
+    $restored = $restoreOne(1, $generation, $held);
+    $t->check(
+        "$what: its restore is refused at the first verification: " . json_encode($restored),
+        ['notverified', $wimUnknown] === [$restored[3][0], $restored[3][1]] && [] === DeployPolicy::verifiedNodeIDs($restored[0], [1])
+    );
+};
+foreach (['' => false, ', with an older manifest' => true] as $and => $manifest) {
+    $start();
+    file_put_contents("$folder/image.json", widJson(8));
+    touch("$folder/image.json", $hourAgo);
+    $import(2);
+    $got = $verify();
+    $t->check('an import over an old capture is verified' . $and . ': ' . json_encode($got), 'verified' === $got[0]);
+    rename($folder, "$root/moved");
+    (new Image(1))->set('path', 'moved')->save();
+    $oldJson("$root/moved", 'an import over an old capture that got another path' . $and, $manifest);
+    $start();
+    $pdo->exec('UPDATE `images` SET `imageGeneration` = 0 WHERE `imageID` = 1');
+    file_put_contents("$folder/image.json", widJson(8));
+    touch("$folder/image.json", $hourAgo);
+    $oldJson($folder, 'a new image on a captured folder with another image.wim' . $and, $manifest);
+}
 // A capture that lost its image.json has failed, and says which file.
 $start();
-file_put_contents("$folder/image.json", '{}');
+file_put_contents("$folder/image.json", widJson(filesize($file)));
 touch("$folder/image.json", $hourAgo);
 $pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 1');
 $got = [$verify()[0]];
@@ -1393,8 +1459,10 @@ $http = static function ($method, $uri, $body = '', $verb = 'edit', $deny = fals
     return [$r['status'], json_decode($r['body'], true) ?: [$r['body'], $r['log']], file_exists($mark)];
 };
 // One page sub, with the same answer.
-$page = static function ($sub, $index = 0, $can = 'edit') {
+$page = static function ($sub, $index = 0, $can = 'edit', ?array $read = null) use ($folder, $file) {
+    clearstatcache();
     WidPage::$index = $index;
+    WidPage::$file = $read ?? ['folder' => $folder, 'fileBytes' => filesize($file)];
     WidSsh::$connects = 0;
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ["image.$can"]]);
     try {
@@ -1521,6 +1589,19 @@ foreach ([0 => [400, 'index must be a whole number, 1 or more.'], 6 => [400, 'im
     $t->check(
         "the page refuses index $index: " . json_encode([$status, $body]),
         $want === [$status, $body['error'] ?? ''] && 'Import WIM File Failed' === $body['title']
+    );
+}
+// The index is of the file that Read file showed. Another one now is refused.
+$size = filesize($file);
+foreach ([
+    'another folder' => ['folder' => "$root/old", 'fileBytes' => $size],
+    'another size' => ['folder' => $folder, 'fileBytes' => $size + 1],
+    'no folder and no size' => ['folder' => null, 'fileBytes' => null],
+] as $what => $read) {
+    list($status, $body) = $page('importwim', 2, 'edit', $read);
+    $t->check(
+        "the page refuses an import after a read of $what: " . json_encode([$status, $body]),
+        [409, 'The folder or the file changed after Read file. Click Read file again, then select the index.'] === [$status, $body['error'] ?? '']
     );
 }
 $t->check('and changes nothing, with no audit row', $before === $world() && [] === $audits());

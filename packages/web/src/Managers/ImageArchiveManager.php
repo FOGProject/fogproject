@@ -329,7 +329,10 @@ class ImageArchiveManager extends FOGManagerController
      * read, and an import with no file on record counts as changed. Its index
      * is then not of this file. The second rule is WimImport::isUnknown(): an
      * import can have lost its settings. Settings that are missing alone say
-     * nothing, because a capture of an older release has none.
+     * nothing, because a capture of an older release has none. Only the names
+     * are at hand here, so an old image.json beside another image.wim passes.
+     * The first verification of the restored image reads it, and so does the
+     * WinPE script before it changes a disk.
      *
      * @param int   $imageID    The image.
      * @param int   $generation The archived generation.
