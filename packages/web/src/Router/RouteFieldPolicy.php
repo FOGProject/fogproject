@@ -21,6 +21,7 @@ use FOG\Auth\Redaction;
 use FOG\Base\FOGBase;
 use FOG\Base\FOGManagerController;
 use FOG\Db\SchemaReconciler;
+use FOG\Util\WimEdition;
 
 /**
  * Which fields a class exposes, accepts on write and hides: the per-class field policy the read and write paths share.
@@ -39,6 +40,15 @@ final class RouteFieldPolicy extends FOGBase
      * filter, search or sort on one: the rows it finds would tell the ID.
      */
     const SCOPED_FIELDS = ['image' => ['wimSourceID']];
+    /**
+     * Fields that a request sees with another value than the column holds, and
+     * the SQL of that value. shownValue() is the same rule for one object.
+     *
+     * The task of an edition stores the image that holds the WIM file, and
+     * shows the edition (#3571). A filter, a search and a sort use this SQL
+     * too: the rows they find on the column would tell the stored image.
+     */
+    const SHOWN_SQL = ['task' => ['imageID' => WimEdition::SHOWN_IMAGE_SQL]];
     /**
      * Memoized union of the core tiers (Route::$sensitiveFields and the
      * tiers beside it) and what plugins declare through
@@ -72,6 +82,62 @@ final class RouteFieldPolicy extends FOGBase
      * @var int|null
      */
     private static $_serverOwnedMapListeners = null;
+    /**
+     * The value of a field that a request sees (SHOWN_SQL).
+     *
+     * An edit compares a sent value with this one, so a reply that is sent
+     * back changes nothing.
+     *
+     * @param string $classname The lowercased class name.
+     * @param object $entity    The loaded object.
+     * @param string $key       The friendly field name.
+     *
+     * @return mixed
+     */
+    public static function shownValue($classname, $entity, $key)
+    {
+        return 'task' === $classname && 'imageID' === $key
+            ? WimEdition::shownImageID($entity)
+            : $entity->get($key);
+    }
+    /**
+     * The class definition for a read that a request asked for: with the SQL
+     * of SHOWN_SQL, which RouteQuery then uses in place of the column.
+     *
+     * @param string $classname The lowercased class name.
+     * @param array  $classVars The class's reflected variables.
+     *
+     * @return array
+     */
+    public static function withShownSql($classname, array $classVars): array
+    {
+        return isset(self::SHOWN_SQL[$classname])
+            ? $classVars + ['shownSql' => self::SHOWN_SQL[$classname]]
+            : $classVars;
+    }
+    /**
+     * Gives each list column of a SHOWN_SQL field its SQL, as 'shown'.
+     *
+     * FOGManagerController then selects, searches and sorts that SQL in place
+     * of the column. Keyed on 'db', so a column that a formatter or a plugin
+     * builds from the same stored field is covered too.
+     *
+     * @param array $columns   The list columns.
+     * @param array $classVars What withShownSql() answered.
+     *
+     * @return array the columns
+     */
+    public static function _showColumns($columns, array $classVars)
+    {
+        foreach ($classVars['shownSql'] ?? [] as $key => $sql) {
+            foreach ($columns as $ci => $col) {
+                if ($classVars['databaseFields'][$key] === ($col['db'] ?? '')) {
+                    $columns[$ci]['shown'] = $sql;
+                }
+            }
+        }
+        return $columns;
+    }
     /**
      * The keys of the sensitive settings, read from the table.
      *

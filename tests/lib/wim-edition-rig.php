@@ -238,3 +238,113 @@ function wedGroupRows(\PDO $pdo)
         'SELECT COUNT(*) FROM `imageGroupAssoc` INNER JOIN `images` ON `imageID` = `igaImageID` WHERE `imageWimSourceID` IS NOT NULL'
     )->fetchColumn();
 }
+
+/**
+ * The lookups of a test that makes tasks. Call it once, after wedLookups().
+ *
+ * @param \PDO $pdo the connection
+ *
+ * @return void
+ */
+function wedTaskLookups(\PDO $pdo)
+{
+    $pdo->exec(
+        'INSERT INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttType`, `ttIsAccess`, `ttInitrd`, `ttKernelArgs`, `ttKernel`, `ttIsAdvanced`)'
+        . " VALUES (12, 'All Snapins', 'i', 'fog', 'both', '', '', '', '1'),"
+        . " (15, 'Deploy - Debug', 'i', 'fog', 'host', '', 'type=down mode=debug', '', '1'),"
+        . " (16, 'Capture - Debug', 'i', 'fog', 'host', '', 'type=up mode=debug', '', '1')"
+    );
+    $pdo->exec(
+        'ALTER TABLE `tasks` ADD CONSTRAINT `fk_tasks_taskWimEditionID` FOREIGN KEY (`taskWimEditionID`)'
+        . ' REFERENCES `images` (`imageID`) ON DELETE SET NULL'
+    );
+}
+
+/**
+ * The world of wedSeed(), with computers, for a test that makes tasks.
+ *
+ *  - image 2, `Win11 Pro`, has index 3 of the file, and image 5, `Win11 Edu`,
+ *    has index 6. The owner has index 1;
+ *  - hosts 1 to 4 have the images 3, 2, 5 and 1;
+ *  - group 1 has hosts 1 and 2, group 2 has host 1, group 3 has no hosts, and
+ *    group 4 has hosts 2, 3 and 4;
+ *  - host 2 has a queued snapin task (8), and host 1 a queued deploy (9).
+ *
+ * @param \PDO   $pdo  the connection
+ * @param string $root the store of node 1
+ *
+ * @return void
+ */
+function wedTaskSeed(\PDO $pdo, $root)
+{
+    foreach (['taskLog', 'sites', 'siteUserMembers', 'siteHostMembers'] as $table) {
+        $pdo->exec("DELETE FROM `$table`");
+    }
+    wedSeed($pdo, $root);
+    $pdo->exec('UPDATE `images` SET `imageWimIndex` = 3 WHERE `imageID` = 2');
+    $pdo->exec(
+        'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`,'
+        . ' `imageEngine`, `imageGeneration`, `imageServerSize`, `imageArchID`, `imageWimIndex`, `imageWimAppliedBytes`,'
+        . ' `imageWimSourceID`, `imageReplicate`, `imageFormat`, `imageCompress`, `imageDateTime`) VALUES'
+        . " (5, 'Win11 Edu', 'wim-edition-00000000000000a5', 1, 1, 1, 'wim', 4, 0, 1, 6, 30000000000, 1, 0, '5', 6, '2026-12-01 10:00:00')"
+    );
+    $pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`, `hostInfoKey`) VALUES"
+        . " (1, 'h1', 3, 'k1'), (2, 'h2', 2, 'k2'), (3, 'h3', 5, 'k3'), (4, 'h4', 1, 'k4')");
+    $pdo->exec(
+        'INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`, `hmPending`) VALUES'
+        . " (1, '02:00:00:00:92:01', 1, 0), (2, '02:00:00:00:92:02', 1, 0), (3, '02:00:00:00:92:03', 1, 0), (4, '02:00:00:00:92:04', 1, 0)"
+    );
+    $pdo->exec("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (1, 'mixed'), (2, 'plain'), (3, 'empty'), (4, 'one file')");
+    $pdo->exec('INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 1), (2, 1), (1, 2), (2, 4), (3, 4), (4, 4)');
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`, `taskNFSMemberID`)'
+        . " VALUES (8, 'snapins', 2, 1, 12, NULL, 1, 1), (9, 'deploy', 1, 1, 1, 3, 1, 1)"
+    );
+}
+
+/**
+ * The rows that a refusal must not write, change or cancel.
+ *
+ * @param \PDO $pdo the connection
+ *
+ * @return array[]
+ */
+function wedTaskRows(\PDO $pdo)
+{
+    $all = [];
+    foreach (['tasks', 'scheduledTasks', 'bootPins', 'snapinJobs', 'snapinTasks', 'imageGroupAssoc', 'hosts', 'taskLog'] as $table) {
+        $all[$table] = $pdo->query("SELECT * FROM `$table` ORDER BY 1")->fetchAll(\PDO::FETCH_ASSOC);
+    }
+    return $all;
+}
+
+/**
+ * The tasks that the seed did not write, as
+ * host:type:image:index:size:generation:edition.
+ *
+ * @param \PDO $pdo the connection
+ *
+ * @return string
+ */
+function wedTasks(\PDO $pdo)
+{
+    return implode(',', $pdo->query(
+        "SELECT CONCAT_WS(':', `taskHostID`, `taskTypeID`, `taskImageID`, `taskWimIndex`, `taskWimAppliedBytes`,"
+        . " `taskWimGeneration`, COALESCE(`taskWimEditionID`, '-')) FROM `tasks` WHERE `taskID` > 9 ORDER BY `taskID`"
+    )->fetchAll(\PDO::FETCH_COLUMN));
+}
+
+/**
+ * A storage node that always answers the online probe.
+ *
+ * @return void
+ */
+function wedOnline()
+{
+    FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new class extends \FOG\Net\FOGURLRequests {
+        public function isAvailable($urls, $timeout = 30, $port = -1, $machineurl = '')
+        {
+            return [true];
+        }
+    });
+}

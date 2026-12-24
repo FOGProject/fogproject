@@ -409,6 +409,20 @@ $imported = $deploy;
 $imported['host']['task']['image'] = ['wimIndex' => 6, 'wimAppliedBytes' => 500] + $imported['host']['task']['image'];
 $out = $render($imported, $ipxe);
 $check('an imported WIM file boots WinPE as a captured one does', false !== strpos($out, 'wimboot') && $out === $render($deploy, $ipxe));
+// A task of one edition of that file (#3571). Its generation is that of the
+// file when the task was made.
+$edition = $deploy;
+$edition['host']['task']['image'] = ['wimIndex' => 1, 'wimAppliedBytes' => 500, 'generation' => 4] + $edition['host']['task']['image'];
+$owner = $render($edition, $ipxe);
+$edition['host']['task'] = ['wimIndex' => 6, 'wimAppliedBytes' => 20000000000, 'wimGeneration' => 4] + $edition['host']['task'];
+$check('a task of an edition boots WinPE as a task of its file does', false !== strpos($owner, 'wimboot') && $owner === $render($edition, $ipxe));
+foreach ([3, 5] as $generation) {
+    $edition['host']['task']['wimGeneration'] = $generation;
+    $check(
+        "the file changed after the task was made ($generation): the boot is refused and nothing is armed",
+        $refused($render($edition, $ipxe), 'The WIM file changed after this task was created. Create the task again.')
+    );
+}
 
 if ($fails) {
     echo "FAIL (" . count($fails) . " of $checks):\n  - " . implode("\n  - ", $fails) . "\n";

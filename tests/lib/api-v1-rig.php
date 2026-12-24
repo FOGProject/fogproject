@@ -256,7 +256,7 @@ function apiRouteRigHook($db)
         // nothing for them otherwise. A configuration read puts a space
         // after its comma and does not match.
         if ($textIds
-            && 1 === preg_match('/^\s*SELECT\s+((?:`\w+`,?)+)\s+FROM\s+`(\w+)`/i', $sql, $m)
+            && 1 === preg_match('/^\s*SELECT\s+((?:`\w+`,?)+)\s+FROM\s+`(\w+)`/i', FogFakePdo::plainColumns($sql), $m)
             && 'hookEvents' !== $m[2]
             && false === strpos($sql, 'COUNT(')
         ) {

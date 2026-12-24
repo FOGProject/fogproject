@@ -17,6 +17,7 @@ use FOG\Base\FOGController;
 use FOG\Util\FOGCron;
 use FOG\Util\ImagingEngine;
 use FOG\Util\Timer;
+use FOG\Util\WimEdition;
 
 /**
  * Scheduled task class.
@@ -142,8 +143,13 @@ class ScheduledTask extends FOGController
             }
         } else {
             $Host = $this->getHost();
+            $Image = new Image((int)$Host->get('imageID'));
+            // The task names the image that holds the file (#3571).
+            if (WimEdition::isUnicastDeploy($type)) {
+                $Image = WimEdition::forTask($Image)['image'];
+            }
             ImagingEngine::assertTaskAllowed(
-                new Image((int)$Host->get('imageID')),
+                $Image,
                 (int)$type->get('id'),
                 (bool)$type->isMulticast(),
                 $Host->isValid() && !$Host->get('pending')

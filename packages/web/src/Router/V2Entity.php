@@ -879,7 +879,7 @@ final class V2Entity extends FOGBase
         // Every column: a computed value can read one that is not shown.
         $row = [];
         foreach (array_keys((array)RouteRead::_classVars($class)['databaseFields']) as $key) {
-            $row[$key] = $entity->get($key);
+            $row[$key] = RouteFieldPolicy::shownValue($class, $entity, $key);
         }
 
         return self::rows($class, [$row], null, $tags)[0];

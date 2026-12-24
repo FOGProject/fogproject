@@ -199,6 +199,19 @@ class FogFakePdo
     }
 
     /**
+     * Writes a column that a SELECT computes as the plain column that it
+     * answers: IF(...) AS `a` becomes `a` (the image of a task, #3571).
+     *
+     * @param string $sql the statement
+     *
+     * @return string
+     */
+    public static function plainColumns($sql)
+    {
+        return (string)preg_replace('/\bIF\([^()]*\) AS (`\w+`)/', '$1', (string)$sql);
+    }
+
+    /**
      * The backticked column names a SELECT asks for.
      *
      * @param string $sql the statement
@@ -207,6 +220,7 @@ class FogFakePdo
      */
     public static function selectedColumns($sql)
     {
+        $sql = self::plainColumns($sql);
         if (!preg_match('/SELECT (.+?) FROM/is', $sql, $m)) {
             return [];
         }
