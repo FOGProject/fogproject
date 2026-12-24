@@ -271,6 +271,22 @@ class UpdateInformation
     }
 
     /**
+     * The command that updates a server to a channel, for the admin to run.
+     *
+     * Stable takes the FOS release of the same version. The other channels
+     * are ahead of the last FOS release, so they take the latest FOS build.
+     *
+     * @param string $channel Stable, Patches or Beta
+     *
+     * @return string
+     */
+    public static function updateCommand(string $channel): string
+    {
+        return './updatefog.sh --channel ' . strtolower($channel)
+            . ' --fos-channel ' . ($channel === 'Stable' ? 'release' : 'latest') . ' -y';
+    }
+
+    /**
      * Resolve the exact FOS tag for the web Release selection.
      *
      * @param string $version Installed FOG version
