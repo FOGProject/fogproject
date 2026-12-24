@@ -22,6 +22,35 @@ strings of another host, and so that host's automatic model. Under ADR 0057
 the other host moves only between the global setting and a stricter model
 policy, never below the global setting.
 
+## Amended 2026-12-24 — a model holds images, and a machine deploys them with no login
+
+The maintainer approved the login-free path on 2026-12-24 (#3584).
+
+An administrator puts images on a hardware model
+(`hardwareModelImageAssoc`). The boot menu entry Deploy by Hardware Model
+takes the four SMBIOS strings of an unregistered or pending machine, matches
+the model with the rules of this ADR, and deploys an image of that model with
+no login.
+
+The limits of the path:
+
+- A registered machine does not see the entry and is refused.
+- The task is the hostless task of the menu's other deploys. No host row is
+  written.
+- The image must be an enabled image of the matched model. A pick from a list
+  posts the strings again, and the server matches again.
+- A change to the images of a model needs `image.edit` and
+  `hardwaremodel.edit`, and a caller bounded to sites is refused.
+- Each start and each refusal writes an audit row with the reported strings.
+
+**Accepted gap: SMBIOS strings can be faked.** The strings are not a
+credential. Anyone who can PXE boot on a network that reaches FOG, and who
+knows or guesses the strings of a model, can deploy an image of that model to
+a machine they control, and so read what the image holds. Put no image on a
+model that must not be handed to any machine on the boot network. A password
+on the menu entry and a network limit on it narrow who can use it. The entry
+is shown only while some model holds an enabled image.
+
 ## Context
 
 An administrator wants to say "these 40 machines are a T580" and act on the

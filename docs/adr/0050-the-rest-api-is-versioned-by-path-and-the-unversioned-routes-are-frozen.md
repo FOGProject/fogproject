@@ -256,6 +256,7 @@ parent writes it.
 | `softwareassociation`, `groupsoftwareassociation` | sequence, state | The resource: no parent has a list |
 | `bundleitem`, `bundleassociation`, `groupbundleassociation` | sequence or type | The resource |
 | `hardwaremodelbundleassociation` | operating system | The resource |
+| `hardwaremodelimageassociation` | none; the parent has no list | The resource |
 | `syncpathassociation` | primary | Read-only, as on v1 |
 | `rolepermission` | The permission is text and not an id | The resource |
 

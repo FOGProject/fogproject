@@ -27,6 +27,7 @@ use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Bundle;
 use FOG\Items\Group;
 use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\HardwareModelImageAssociation;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
@@ -2234,6 +2235,14 @@ final class RouteEntityWrite extends FOGBase
                     $class->get('bundleID'),
                     $class->get('osID')
                 ]
+            );
+            return;
+        }
+        // The images of a hardware model (#3584): the same rule.
+        if ('hardwaremodelimageassociation' === $classname) {
+            HardwareModelImageAssociation::assertChangeable();
+            HardwareModelImageAssociation::assertWholeIds(
+                [$class->get('modelID'), $class->get('imageID')]
             );
             return;
         }
