@@ -23,7 +23,9 @@
  *  - A restored LDAP group names a role that is gone, or comes back
  *    under a server that is gone.
  *  - A restored user comes back with a role that a directory gave, but
- *    without the record of it, so the plugin never takes the role away.
+ *    without the record of it, so the plugin never takes the role away. Or
+ *    a restored role or user group brings its users back without the record,
+ *    or takes the record of a user group for that of a role with the same id.
  *  - A restored provider or LDAP server comes back without the identity
  *    links of its accounts, so nobody can sign in with it; or a link comes
  *    back to a new account that has the old user ID, or a second time.
@@ -127,8 +129,18 @@ function pluginTypesFixtureHooks()
                 $arguments['removeItems']['ldapusergrant'] = ['userID' => $arguments['itemIDs']];
                 $arguments['removeItems']['oidcusergrant'] = ['userID' => $arguments['itemIDs']];
                 break;
+            case 'role':
+            case 'usergroup':
+                // BIN_NO_TYPE: a listener that forgets the type of the target.
+                $given = ['targetType' => $arguments['classname'], 'targetID' => $arguments['itemIDs']];
+                if ('1' === getenv('BIN_NO_TYPE')) {
+                    unset($given['targetType']);
+                }
+                $arguments['removeItems']['ldapusergrant'] = $given;
+                $arguments['removeItems']['oidcusergrant'] = $given;
+                break;
             case 'ldapgroup':
-                $arguments['removeItems']['ldapgrouproleassociation'] = ['ldapgroupID' => $arguments['itemIDs']];
+                $arguments['removeItems']['ldapgrouproleassociation'] =['ldapgroupID' => $arguments['itemIDs']];
                 $arguments['removeItems']['ldapgroupusergroupassociation'] = ['ldapgroupID' => $arguments['itemIDs']];
                 break;
         }
@@ -866,6 +878,90 @@ foreach (['ldapUserGrant' => ['lug', 906], 'oidcUserGrant' => ['oug', 907]] as $
     $pdo->exec('DELETE FROM roles WHERE rID=803');
     $pdo->exec('DELETE FROM userGroups WHERE ugID=803');
 }
+
+// --- A role or a user group that a directory gave, deleted and restored ------
+$linkTables = [
+    'role' => ['roleUserAssoc', 'ruaRoleID', 'ruaUserID'],
+    'usergroup' => ['userGroupMembers', 'ugmGroupID', 'ugmUserID']
+];
+foreach (['ldapUserGrant' => 'lug', 'oidcUserGrant' => 'oug'] as $grantTable => $p) {
+    foreach (['role' => 'usergroup', 'usergroup' => 'role'] as $given => $other) {
+        list($linkTable, $linkTarget, $linkUser) = $linkTables[$given];
+        // The role and the user group have the same id, and user 908 has both.
+        $giveBoth = static function () use ($pdo, $grantTable, $p, $given, $other, $linkTable, $linkTarget, $linkUser) {
+            $pdo->exec('DELETE FROM deletedObjects');
+            // The core link tables have no key in this database.
+            $pdo->exec("DELETE FROM `$linkTable` WHERE `$linkTarget`=805");
+            $pdo->exec('DELETE FROM users WHERE uId IN (908,909)');
+            $pdo->exec('DELETE FROM roles WHERE rID=805');
+            $pdo->exec('DELETE FROM userGroups WHERE ugID=805');
+            $pdo->exec("INSERT INTO roles (rID,rName) VALUES (805,'u6-both')");
+            $pdo->exec("INSERT INTO userGroups (ugID,ugName) VALUES (805,'u6-both')");
+            $pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken) VALUES (908,'u6-both-908','',''),(909,'u6-both-909','','')");
+            $pdo->exec("INSERT INTO `$linkTable` (`$linkTarget`,`$linkUser`) VALUES (805,908)");
+            $pdo->exec("INSERT INTO `$grantTable` ({$p}ID,{$p}UserID,{$p}TargetType,{$p}TargetID) VALUES"
+                . " (961,908,'$given',805),(962,909,'$given',805),(963,908,'$other',805)");
+        };
+        $grantIDs = static function () use ($pdo, $grantTable, $p) {
+            return implode(',', $pdo->query("SELECT {$p}ID FROM `$grantTable` ORDER BY {$p}ID")->fetchAll(\PDO::FETCH_COLUMN));
+        };
+        foreach (['' => '963', '1' => ''] as $noType => $live) {
+            $noType = (string)$noType;
+            $label = "$grantTable, $given" . ('1' === $noType ? ' (the listener names no type)' : '');
+            $giveBoth();
+            $status("$label: delete", 200, $call('deletemass', ['BIN_CLASS' => $given, 'BIN_ID' => '805', 'BIN_NO_TYPE' => $noType]));
+            $copy = json_decode($snapshot($given, 805), true) ?: [];
+            $t->check(
+                "$label: the copy holds the two rows of the $given, and not the row of the $other with the same id: "
+                    . json_encode($copy['tables'][$grantTable] ?? null),
+                ['961', '962'] === array_map('strval', array_column((array)($copy['tables'][$grantTable] ?? []), $p . 'ID'))
+                && $live === $grantIDs()
+                && ('1' === $noType ? 1 : null) === ($copy['unrestorable'][$grantTable] ?? null)
+            );
+            // One user goes while the role or the group is in Recently Deleted.
+            $pdo->exec('DELETE FROM users WHERE uId=909');
+            $r = $call('restore', [], 'remitems[]=' . $entry($given, 805));
+            $status("$label: the restore works with one user gone", 200, $r);
+            $t->check(
+                "$label: the user has the $given and the record of it, and the row of the user who is gone stays out: "
+                    . $grantIDs() . ' ' . substr($r['body'], 0, 300),
+                ('1' === $noType ? '961' : '961,963') === $grantIDs()
+                && 1 === $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}ID=961 AND {$p}UserID=908"
+                    . " AND {$p}TargetType='$given' AND {$p}TargetID=805")
+                && 1 === $count("SELECT COUNT(*) FROM `$linkTable` WHERE `$linkTarget`=805 AND `$linkUser`=908")
+                && false !== strpos($r['body'], 'The user dependency #909 was unavailable.')
+            );
+        }
+        // Both deleted. The copy of the one deleted first holds the link and
+        // the record, so both come back when that one is restored last, and
+        // neither when it is restored first.
+        $ids = ['user' => 908, $given => 805];
+        foreach ([['user', $given], [$given, 'user']] as $deleted) {
+            foreach ([['user', $given], [$given, 'user']] as $restored) {
+                $label = "$grantTable, deleted " . implode(' then ', $deleted) . ', restored ' . implode(' then ', $restored);
+                $giveBoth();
+                foreach ($deleted as $one) {
+                    $status("$label: delete $one", 200, $call('deletemass', ['BIN_CLASS' => $one, 'BIN_ID' => (string)$ids[$one]]));
+                }
+                foreach ($restored as $one) {
+                    $status("$label: restore $one", 200, $call('restore', [], 'remitems[]=' . $entry($one, $ids[$one])));
+                }
+                $want = $deleted[0] === $restored[1] ? 1 : 0;
+                $got = [
+                    $count("SELECT COUNT(*) FROM `$linkTable` WHERE `$linkTarget`=805 AND `$linkUser`=908"),
+                    $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}UserID=908 AND {$p}TargetType='$given'")
+                ];
+                $t->check("$label: the link and the record are both " . ($want ? 'back' : 'left out') . ': ' . json_encode($got), [$want, $want] === $got);
+            }
+        }
+    }
+}
+$pdo->exec('DELETE FROM deletedObjects');
+$pdo->exec('DELETE FROM roleUserAssoc WHERE ruaRoleID=805');
+$pdo->exec('DELETE FROM userGroupMembers WHERE ugmGroupID=805');
+$pdo->exec('DELETE FROM users WHERE uId IN (908,909)');
+$pdo->exec('DELETE FROM roles WHERE rID=805');
+$pdo->exec('DELETE FROM userGroups WHERE ugID=805');
 
 // --- The identity links of a provider or an LDAP server ----------------------
 // Each kind: the type, the provider table, its id column, the link table, its

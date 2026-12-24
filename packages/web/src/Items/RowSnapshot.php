@@ -378,10 +378,10 @@ class RowSnapshot extends FOGBase
      *
      * A map row belongs to the root its owner column names: the filter term
      * whose values are the deleted ids. A runtime or credential row is
-     * counted in `omitted`. A plugin row with no declared key to the root,
-     * or a row with no owner term, cannot be checked on restore (D9): it is
-     * counted in `unrestorable`, and a plugin keeps it through
-     * RECYCLEBIN_CAPTURE.
+     * counted in `omitted`. A plugin row with no declared key to the root
+     * and no resolver that names it (RecyclePolicy::OWNERS), or a row with
+     * no owner term, cannot be checked on restore (D9): it is counted in
+     * `unrestorable`, and a plugin keeps it through RECYCLEBIN_CAPTURE.
      *
      * @param array $entry   the registry entry of the type
      * @param array $pending captureRoot() results by root id
@@ -436,12 +436,17 @@ class RowSnapshot extends FOGBase
                 'id'
             );
             $kind = null;
+            // A plugin row with no declared key can name the root through a
+            // resolver. Then the selector of each row must name this type.
+            $declared = RecyclePolicy::isCoreTable($table) || self::_declares($table, $column, $root);
+            $values = $declared ? [] : RecyclePolicy::ownerValues($table, $column, $entry['class']);
+            $selector = $values ? RecyclePolicy::OWNERS[$table][1] : null;
             if (in_array($class, RecyclePolicy::RUNTIME, true) || in_array($table, $runtime, true)
                 || RecyclePolicy::leftOut($table, $root)
             ) {
                 $kind = 'omitted';
             } elseif (null === $column
-                || (!RecyclePolicy::isCoreTable($table) && !self::_declares($table, $column, $root))
+                || (!$declared && !$values)
                 || RecyclePolicy::unresolvedPoly($table)
             ) {
                 $kind = 'unrestorable';
@@ -480,6 +485,11 @@ class RowSnapshot extends FOGBase
                     // Once: a row the foreign keys already counted, such
                     // as a user's API token, is in the map too.
                     self::_countOnce($table, $dependent, $kind, $pending[$owner]['state']);
+                    continue;
+                }
+                if (null !== $selector && !in_array((string)($dependent[$selector] ?? ''), $values, true)) {
+                    // The same id, but of another type.
+                    self::_countOnce($table, $dependent, 'unrestorable', $pending[$owner]['state']);
                     continue;
                 }
                 $edge = [$column => [$root, $entry['key']]];

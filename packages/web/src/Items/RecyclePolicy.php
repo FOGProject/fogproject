@@ -271,7 +271,8 @@ class RecyclePolicy extends FOGBase
             ]
         ],
         // The roles and groups that a directory gave a user. Without these
-        // rows, a restored user keeps them after the directory takes them away.
+        // rows, a restored user, or a user of a restored role or group, keeps
+        // them after the directory takes them away.
         'ldapUserGrant' => ['lugTargetID', 'lugTargetType', ['role' => 'role', 'usergroup' => 'usergroup']],
         'oidcUserGrant' => ['ougTargetID', 'ougTargetType', ['role' => 'role', 'usergroup' => 'usergroup']]
     ];
@@ -627,6 +628,25 @@ class RecyclePolicy extends FOGBase
             }
         }
         return isset(self::$_poly[$table]);
+    }
+
+    /**
+     * The selector values with which this column names an object of the type
+     * (OWNERS). Two types can use the same id, so a row belongs to the type
+     * only when its selector column holds one of these values.
+     *
+     * @param string $table  the table
+     * @param string $column the column that holds the id
+     * @param string $type   the type
+     *
+     * @return string[] empty when no resolver ties the column to the type
+     */
+    public static function ownerValues($table, $column, $type)
+    {
+        if (!isset(self::OWNERS[$table]) || $column !== self::OWNERS[$table][0]) {
+            return [];
+        }
+        return array_map('strval', array_keys(self::OWNERS[$table][2], $type, true));
     }
 
     /**
