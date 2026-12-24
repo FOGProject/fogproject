@@ -83,6 +83,12 @@ $t->check(
     && false !== strpos($reason, 'FOG 1.6')
     && false === strpos($reason, 'Hardware Model')
 );
+foreach (Plugin::RETIRED as $name) {
+    $t->check(
+        "$name has a reason",
+        '' !== (string)Plugin::retirementReason($name)
+    );
+}
 $t->check(
     'a plugin that is not retired has no reason',
     '' === Plugin::retirementReason('location')
@@ -161,6 +167,15 @@ $t->check(
         '#function _refuseBlocked\(\$plugins\)\s*\{\s*\$blockers = Plugin::activationBlockers#s',
         $page
     )
+);
+
+// The list says it on the row, before anyone tries Activate. The reason holds
+// double quotes, so the tooltip must go through the helper that escapes them.
+$js = (string)file_get_contents($web . '/management/js/fog/plugin/fog.plugin.list.js');
+$t->check(
+    'the plugin list sends the reason, and the badge escapes it',
+    false !== strpos($page, '$row->retired = Plugin::retirementReason((string)$row->name);')
+    && false !== strpos($js, "\$.escapeHtml(row.name + ' ' + row.retired)")
 );
 
 // -------------------------------------------------------------------------
