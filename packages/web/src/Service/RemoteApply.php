@@ -279,6 +279,9 @@ final class RemoteApply extends FOGBase
             if (!hash_equals($comparison['review'], $review) || ($comparison['warning'] && !$acknowledged)) {
                 throw new \RuntimeException(_('Review the two hosts again and acknowledge any identity warning.'), 409);
             }
+            if (!$bound && self::binding($server, 'host', $source)) {
+                self::forgetDeleted($server, $source, $snapshot['collections']);
+            }
             foreach ($shared as $sourceMac => [$localMac, $from, $to]) {
                 $macBinding = self::liveBinding($server, 'macaddressassociation', $sourceMac);
                 $macOwner = self::query("SELECT raoServerID,raoSourceID FROM remoteApplyObjects
@@ -541,8 +544,37 @@ final class RemoteApply extends FOGBase
     private static function liveBinding(string $server, string $type, int $id): array
     {
         $binding = self::binding($server, $type, $id);
-        $row = 'host' === $type ? 'SELECT 1 FROM hosts WHERE hostID = ? FOR UPDATE' : 'SELECT 1 FROM hostMAC WHERE hmID = ? FOR UPDATE';
-        return $binding && self::query($row, [$binding['raoLocalID']])->fetchColumn() ? $binding : [];
+        [$table, $key] = [
+            'host' => ['hosts', 'hostID'],
+            'macaddressassociation' => ['hostMAC', 'hmID'],
+            'inventory' => ['inventory', 'iID'],
+            'groupassociation' => ['groupMembers', 'gmID'],
+        ][$type];
+        return $binding && self::query("SELECT 1 FROM `$table` WHERE `$key` = ? FOR UPDATE", [$binding['raoLocalID']])->fetchColumn()
+            ? $binding : [];
+    }
+
+    /**
+     * The local host of this source host was deleted, and its rows went with
+     * it. Drop their bindings, so that the next Apply adds them to the host
+     * that replaces it. On a host that still exists, such a binding records
+     * that an admin removed the row here, and Apply must keep it.
+     */
+    private static function forgetDeleted(string $server, int $source, array $data): void
+    {
+        foreach (['macaddressassociation', 'inventory', 'groupassociation'] as $type) {
+            foreach ($data[$type] ?? [] as $id => $row) {
+                $own = 'groupassociation' === $type
+                    ? $server === $row['host']['serverId'] && $source === $row['host']['id']
+                    : $source === $row['hostId'];
+                if ($own && !self::liveBinding($server, $type, $id)) {
+                    self::query(
+                        'DELETE FROM remoteApplyObjects WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?',
+                        [$server, $type, $id]
+                    );
+                }
+            }
+        }
     }
 
     /**

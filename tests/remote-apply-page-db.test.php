@@ -251,7 +251,10 @@ $t->check('a pairing that changes during the read cannot bind', 409 === $confirm
 ImagePull::$fetcher = $fetch;
 $pdo->exec("UPDATE remoteServers SET rsPendingPin = '' WHERE rsID = 4");
 // A long read must not hold the session, or every other page of this user waits.
-session_save_path(sys_get_temp_dir());
+$sessions = sys_get_temp_dir() . '/fog-rap-sess-' . getmypid();
+mkdir($sessions, 0700);
+ini_set('session.use_strict_mode', '1');
+session_save_path($sessions);
 @session_start(['use_cookies' => 0, 'cache_limiter' => '']);
 $started = $active();
 $held = false;
@@ -263,10 +266,21 @@ $review = $compare();
 $t->check('the comparison does not hold the session during the read, and keeps its review',
     $started && !$held && $active() && '' !== $review && $review === ($_SESSION['FOG_HOST_BINDING_PREVIEW']['ref'] ?? ''));
 ImagePull::$fetcher = $fetch;
+ImagePull::$fetcher = static function (...$arguments) use ($fetch) {
+    @unlink(session_save_path() . '/sess_' . session_id());
+    return $fetch(...$arguments);
+};
+[$status] = $call('bindexistinghostPost', $one);
+$t->check("a sign-out during the read leaves no session behind ($status)", 409 === $status && !$active());
+ImagePull::$fetcher = $fetch;
+@session_start(['use_cookies' => 0, 'cache_limiter' => '']);
+$review = $compare();
 $status = $confirm($review);
 @session_start(['use_cookies' => 0, 'cache_limiter' => '']);
 $t->check('a review that was used is gone from the stored session', !isset($_SESSION['FOG_HOST_BINDING_PREVIEW']));
 session_destroy();
+array_map('unlink', glob($sessions . '/sess_*') ?: []);
+rmdir($sessions);
 $t->check("a reviewed host is bound ($status)", 202 === $status && [11] === $bound());
 [$status] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11]);
 $t->check("a release needs the confirmation ($status)", 400 === $status && [11] === $bound());

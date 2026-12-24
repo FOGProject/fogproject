@@ -209,14 +209,34 @@ $pdo->prepare('INSERT INTO remoteServers (rsID,rsName,rsURL,rsPin) VALUES (9,?,?
     ->execute(['source', 'https://source.example.test/fog', $pin]);
 $pdo->exec('UPDATE remoteApplyPeers SET rapRemoteID=9');
 $bind($bind()['review'], true);
+$snapshot['collections']['groupassociation'] = [
+    81 => ['host' => ['serverId' => $origin, 'type' => 'host', 'id' => 31]],
+    82 => ['host' => ['serverId' => $origin, 'type' => 'host', 'id' => 32]],
+];
+// Rows that Apply made for host 11, and one of another source host. Their local rows are gone.
+foreach ([['macaddressassociation', 42, 901], ['inventory', 51, 902], ['groupassociation', 81, 903], ['groupassociation', 82, 904]] as $values) {
+    $object->execute(array_merge([$origin], $values));
+}
+$sources = static fn(): array => array_map('intval', $pdo->query('SELECT raoSourceID FROM remoteApplyObjects ORDER BY raoSourceID')
+    ->fetchAll(\PDO::FETCH_COLUMN));
+$review = $bind();
+$bind($review['review'], true);
+$t->check('a bind of the same host keeps the record of a row that was removed here', [31, 41, 42, 51, 81, 82] === $sources());
+$pdo->exec("UPDATE hosts SET hostExportOrigin='local' WHERE hostID=11");
+$review = $bind();
+$bind($review['review'], true);
+$t->check('a new bind of a host that still exists keeps it too', [31, 41, 42, 51, 81, 82] === $sources());
 $pdo->exec('DELETE FROM hosts WHERE hostID=11');
 $pdo->exec('DELETE FROM hostMAC WHERE hmHostID=11');
 $pdo->exec("INSERT INTO hosts (hostID,hostName,hostExportOrigin) VALUES (14,'again','local')");
 $pdo->exec("INSERT INTO hostMAC (hmID,hmHostID,hmMAC,hmPrimary,hmPending) VALUES (24,14,'02:00:00:00:11:01',1,0)");
 $review = $bind('', false, 14);
+$t->check('the comparison changes no binding', [31, 41, 42, 51, 81, 82] === $sources());
 $bind($review['review'], true, 14);
-$t->check('a host that was deleted and registered again can be bound',
-    ['host' => 14, 'macaddressassociation' => 24] === array_map('intval', $binding()));
+$t->check('a host that was deleted and registered again can be bound, and the next Apply can add its other rows',
+    [31, 41, 82] === $sources() && 14 === (int)$pdo->query("SELECT raoLocalID FROM remoteApplyObjects WHERE raoType='host'")->fetchColumn()
+    && 24 === (int)$pdo->query("SELECT raoLocalID FROM remoteApplyObjects WHERE raoType='macaddressassociation'")->fetchColumn());
+$pdo->exec('DELETE FROM remoteApplyObjects WHERE raoSourceID=82');
 $pdo->exec('DELETE FROM hostMAC WHERE hmID=24');
 $pdo->exec("INSERT INTO hostMAC (hmID,hmHostID,hmMAC,hmPrimary,hmPending) VALUES (25,14,'02:00:00:00:11:01',1,0)");
 RemoteApply::releaseHost(9, 14, $pair);

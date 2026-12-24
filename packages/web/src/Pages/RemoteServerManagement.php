@@ -2570,7 +2570,13 @@ class RemoteServerManagement extends FOGPage
             if ('' === $review) {
                 $ref = bin2hex(random_bytes(16));
                 if ($session) {
-                    session_start();
+                    // No new cookie: the user can have signed out during the read.
+                    $id = session_id();
+                    session_start(['use_cookies' => 0]);
+                    if (session_id() !== $id) {
+                        session_destroy();
+                        throw new \RuntimeException(_('Compare the hosts again before binding.'), 409);
+                    }
                 }
                 $_SESSION['FOG_HOST_BINDING_PREVIEW'] = [
                     'selection' => $selection, 'expires' => time() + 600, 'ref' => $ref, 'evidence' => $comparison['review'],
