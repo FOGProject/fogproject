@@ -38,6 +38,7 @@ use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
+use FOG\Util\UploadLimit;
 use FOG\Util\VersionLabel;
 use FOG\Util\WebLogo;
 use FOG\Util\WimEdition;
@@ -59,6 +60,12 @@ class FOGConfigurationPage extends FOGPage
      * @var string
      */
     const EMAIL_CATEGORY = 'FOG Email Settings';
+    /**
+     * The largest database dump an import accepts, as an ini size.
+     *
+     * @var string
+     */
+    const DB_IMPORT_MAX = '10M';
     /**
      * The settings the retired iPXE Menu Configuration page saved (#3040).
      * settingsPost() fires PXEMENU_POST when a save includes one of them, so
@@ -5001,6 +5008,9 @@ class FOGConfigurationPage extends FOGPage
                 $labelClass,
                 'import',
                 _('Import Database')
+                . UploadLimit::maxSizeNote(
+                    UploadLimit::cappedFileSize(self::DB_IMPORT_MAX)
+                )
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -5167,9 +5177,16 @@ class FOGConfigurationPage extends FOGPage
                     throw new UploadException($_FILES['dbFile']['error']);
                 }
 
-                // Basic size sanity (e.g., 10 MB cap; adjust as you like)
-                if (!isset($_FILES['dbFile']['size']) || $_FILES['dbFile']['size'] > (10 * 1024 * 1024)) {
-                    throw new \Exception(_('Uploaded file too large.'));
+                // Basic size sanity
+                if (!isset($_FILES['dbFile']['size'])
+                    || $_FILES['dbFile']['size'] > UploadLimit::bytes(self::DB_IMPORT_MAX)
+                ) {
+                    throw new \Exception(
+                        sprintf(
+                            _('The file is larger than the %1$s limit for a database import.'),
+                            self::DB_IMPORT_MAX
+                        )
+                    );
                 }
 
                 // Must be an uploaded file

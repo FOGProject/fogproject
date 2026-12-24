@@ -19389,6 +19389,120 @@ class Config
     }
 }" > "$dest"
 }
+# The upload size PHP must accept. The web server allows the same (#3662).
+_phpUploadTarget="3000M"
+# A php.ini size in bytes: plain bytes, or a number with K, M or G.
+# Returns 1 for anything else.
+_phpIniBytes() {
+    # A negative size is no limit to PHP, the same as 0.
+    [[ $1 =~ ^-[0-9]+[KkMmGg]?$ ]] && { echo 0; return 0; }
+    [[ $1 =~ ^([0-9]+)([KkMmGg]?)$ ]] || return 1
+    local num=$((10#${BASH_REMATCH[1]}))
+    case ${BASH_REMATCH[2]} in
+        [Kk]) num=$((num * 1024)) ;;
+        [Mm]) num=$((num * 1048576)) ;;
+        [Gg]) num=$((num * 1073741824)) ;;
+    esac
+    echo $num
+}
+# The line of the first [PATH=] or [HOST=] header, or nothing. PHP reads what
+# follows for that path or host only, up to the end of the file: a later plain
+# header does not return to the global part. PHP looks at the first four
+# letters of a longer name, so [PATH /x] and [Hosting] count, and [PATH] and
+# "[ PATH=" do not.
+# sed, not grep: grep prints no line of a file that holds a NUL byte.
+_phpSectionLine() {
+    sed -n "/^[[:space:]]*\[[\"']\{0,1\}[Pp][Aa][Tt][Hh][^]]/{=;q;}; /^[[:space:]]*\[[\"']\{0,1\}[Hh][Oo][Ss][Tt][^]]/{=;q;}" "$1" 2>/dev/null
+}
+# The global part of the ini file $1: the lines before that header. With $2 set
+# the file is an FPM pool file, where [name] is a pool, so all of it counts.
+# sed, not head: BusyBox sed counts a NUL as a line end, and the two must agree.
+_phpIniGlobal() {
+    local header=""
+    [[ -n $2 ]] || header=$(_phpSectionLine "$1")
+    sed -n "${header:+1,${header}}p" "$1" 2>/dev/null | if [[ -n $header ]]; then sed '$d'; else cat; fi
+}
+# True when file $2 sets the key $1, a sed pattern, in its global part. $3 is
+# set for a pool file.
+_phpIniHas() {
+    _phpIniGlobal "$2" "$3" | grep "^[[:space:]]*$1[[:space:]]*=" >/dev/null
+}
+# The last uncommented global value of a key in an ini or FPM pool file, with
+# no comment, quotes or spaces. $1 is the key as a sed pattern, $2 the file, $3
+# is set for a pool file.
+_phpIniValue() {
+    _phpIniGlobal "$2" "$3" | sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
+}
+# The folder this PHP scans for more .ini files. RHEL keeps php.ini in /etc and
+# scans /etc/php.d. The others scan conf.d beside php.ini.
+_phpScanDir() {
+    local dir
+    dir=$(dirname "$1")
+    if [[ $1 == /etc/php.ini || ( -d $dir/php.d && ! -d $dir/conf.d ) ]]; then
+        echo "$dir/php.d"
+    else
+        echo "$dir/conf.d"
+    fi
+}
+# True when the size $1 is large enough. 0 is no limit for both keys.
+_phpUploadEnough() {
+    local bytes
+    bytes=$(_phpIniBytes "$1") || return 1
+    [[ $bytes -eq 0 ]] && return 0
+    [[ $bytes -ge $(_phpIniBytes "$_phpUploadTarget") ]]
+}
+# Raises key $2 in php.ini $1 to the target, or adds it. A value that is
+# already large enough stays. The stock text is not the only low value (#3662).
+_raisePhpUploadLimit() {
+    local ini="$1" key="$2" header range=""
+    # Bytes, not characters: in a UTF-8 locale the .* below stops at a Latin-1
+    # letter and leaves the rest of the line behind the new value.
+    local -x LC_ALL=C
+    header=$(_phpSectionLine "$ini")
+    if ! _phpIniHas "$key" "$ini"; then
+        # A line after a [PATH=] or [HOST=] header is not global.
+        if [[ -n $header ]]; then
+            sed -i "${header}i\\"$'\n'"${key} = ${_phpUploadTarget}" "$ini"
+        else
+            printf '\n%s = %s\n' "$key" "$_phpUploadTarget" >>"$ini"
+        fi
+        return
+    fi
+    _phpUploadEnough "$(_phpIniValue "$key" "$ini")" && return 0
+    [[ -n $header ]] && range="1,$((header - 1))"
+    sed -i "${range}s/^[[:space:]]*${key}[[:space:]]*=.*/${key} = ${_phpUploadTarget}/" "$ini"
+}
+# Warns when the value PHP uses is too low. Edits nothing and never fails the
+# install. $1 php.ini, $2 the FPM pool file, $3 the scan folder. The last file
+# wins: php.ini, then the folder in name order, then the pool file, where
+# php_admin_value beats php_value.
+_warnPhpUploadOverrides() {
+    local ini="$1" pool="$2" scan="$3" file key line value from name found=""
+    local -x LC_ALL=C
+    for key in post_max_size upload_max_filesize; do
+        from=""
+        for file in "$ini" "$scan"/*.ini; do
+            [[ -f $file ]] && _phpIniHas "$key" "$file" || continue
+            value=$(_phpIniValue "$key" "$file")
+            from=$file
+            name=$key
+        done
+        for line in php_value php_admin_value; do
+            [[ -f $pool ]] && _phpIniHas "${line}\\[${key}\\]" "$pool" pool || continue
+            value=$(_phpIniValue "${line}\\[${key}\\]" "$pool" pool)
+            from=$pool
+            name="${line}[${key}]"
+        done
+        # An empty value is no limit to PHP.
+        [[ -n $from && -n $value ]] || continue
+        _phpUploadEnough "$value" || found+="       ${from}: ${name} = ${value}"$'\n'
+    done
+    [[ -z $found ]] && return 0
+    echo " * Warning: PHP uploads are limited below ${_phpUploadTarget} by:"
+    printf '%s' "$found"
+    echo "       Raise or remove these values to upload large files."
+    return 0
+}
 configureHttpd() {
     normalizeWebroot
     # Both customizations trees, before anything below needs either of them.
@@ -19508,8 +19622,8 @@ configureHttpd() {
     if [[ ${FOG_os_id} -eq 3 || ${FOG_os_id} -eq 4 ]]; then
         sed -i 's/^open_basedir\ =/;open_basedir\ =/g' $phpini >>$error_log 2>&1
     fi
-    sed -i 's/post_max_size\ \=\ 8M/post_max_size\ \=\ 3000M/g' $phpini >>$error_log 2>&1
-    sed -i 's/upload_max_filesize\ \=\ 2M/upload_max_filesize\ \=\ 3000M/g' $phpini >>$error_log 2>&1
+    _raisePhpUploadLimit "$phpini" post_max_size >>$error_log 2>&1
+    _raisePhpUploadLimit "$phpini" upload_max_filesize >>$error_log 2>&1
     sed -i 's/.*max_input_vars\ \=.*$/max_input_vars\ \=\ 250000/g' $phpini >>$error_log 2>&1
     errorStat $?
     dots "Testing and removing symbolic links if found"
@@ -19935,6 +20049,8 @@ die();
     fi
     errorStat $?
     createSSLCA
+    # After createSSLCA, which sets $phpfpmconf.
+    _warnPhpUploadOverrides "$phpini" "$phpfpmconf" "$(_phpScanDir "$phpini")"
     # Engine-neutral label: this step runs on nginx installs too (#2564).
     dots "Changing permissions on web server log files"
     chmod +rx $apachelogdir
