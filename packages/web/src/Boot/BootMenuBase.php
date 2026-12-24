@@ -72,6 +72,7 @@ abstract class BootMenuBase extends FOGBase
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
+        'cleanbootentries',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1163,6 +1164,27 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * The kernel argument that tells FOS to remove dead UEFI boot entries
+     * after a deploy (#3567).
+     *
+     * Off sends nothing, so the line of an image without the option does not
+     * change. FOS never deploys a WIM image, so its stored value is ignored.
+     * The caller makes sure that the task is a deploy.
+     *
+     * @param Image $Image the image
+     *
+     * @return array one element for flattenKernelArgs()
+     */
+    protected static function cleanBootEntriesArg($Image): array
+    {
+        return [
+            'value' => 'cleanbootentries=1',
+            'active' => 1 === (int)$Image->get('cleanBootEntries')
+                && ImagingEngine::WIM !== $Image->get('engine'),
+        ];
+    }
+
+    /**
      * Compute the task variables of a tasked host's kernel line.
      *
      * getTasking() chooses the storage node and group, runs the hooks and
@@ -1565,6 +1587,8 @@ abstract class BootMenuBase extends FOGBase
                 'active' => $TaskType->isDeploy()
                     && $Task->get('diskselect') > 0,
             ],
+            // isDeploy() first: a task that is not imaging can have no image.
+            $TaskType->isDeploy() ? self::cleanBootEntriesArg($Image) : '',
             // #2457, phase 4: FOS installs the approved firmware updates
             // before it deploys. A Firmware Update task never carries it. A
             // multicast host does it before it joins its session (#3147), and
