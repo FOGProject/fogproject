@@ -135,6 +135,11 @@ $src = new class implements ImagePullSource {
         return false;
     }
 
+    public function wimIndex(): ?int
+    {
+        return null;
+    }
+
     public function beforeMove(bool $changes): bool
     {
         return false;

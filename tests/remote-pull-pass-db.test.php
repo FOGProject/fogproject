@@ -50,8 +50,11 @@ if (!getenv('FOG_TEST_DSN')) {
 }
 
 require_once __DIR__ . '/lib/remote-pull-fixture.php';
+require_once __DIR__ . '/lib/wim-file.php';
 
 use FOG\Service\ImagePull;
+use FOG\Util\ImageIntegrity;
+use FOG\Util\WimImport;
 
 $ctx = rpfBoot('rppass');
 $t = new FogChecks();
@@ -633,8 +636,30 @@ $wim = function () use ($pdo): array {
         'SELECT imageEngine, imageWimCompress, imageWimIndex, imageWimAppliedBytes, imageGeneration, imageEnabled FROM images WHERE imageID = 10'
     ));
 };
+// The files of a WIM image: a file of $count editions, and for a capture its
+// image.json.
+$wimBytes = function (int $count, string $name = 'Windows'): string {
+    $images = [];
+    for ($i = 1; $i <= $count; $i++) {
+        $images[] = wimImage($i, "$name $i");
+    }
+    return wimFile($images);
+};
+$captureFiles = function (string $wimFile, ?int $bytes = null): array {
+    return ['image.wim' => $wimFile, 'image.json' => json_encode(['format' => 1, 'wim_bytes' => $bytes ?? strlen($wimFile)])];
+};
+$wim2 = ['image.wim' => $wimBytes(6)];
+$wim3 = $captureFiles($wimBytes(1));
+$dropWim = function () use ($root) {
+    @unlink($root . '/win11/image.wim');
+    @unlink($root . '/win11/image.json');
+};
+$verified = function () use ($pdo): array {
+    return rpfRow($pdo, 'SELECT ivState, ivMessage, ivGeneration FROM imageVerifications WHERE ivImageID = 10 AND ivNodeID = 7');
+};
 // The local copy at generation 1, as an earlier pull left it: index 2.
-$localWim = function (string $engine = 'wim') use ($pdo, $restoreLocal, $clearStaging, $reset, $world, $gen2) {
+$localWim = function (string $engine = 'wim') use ($pdo, $restoreLocal, $clearStaging, $reset, $world, $wim2, $dropWim) {
+    $dropWim();
     $restoreLocal();
     $clearStaging();
     $reset();
@@ -643,7 +668,7 @@ $localWim = function (string $engine = 'wim') use ($pdo, $restoreLocal, $clearSt
         . 'imageCaptureSettings = NULL WHERE imageID = 10'
     );
     $world->generation = 2;
-    $world->files = $gen2;
+    $world->files = $wim2;
 };
 $captured = function (int $generation): array {
     $json = (new \FOG\Managers\ImageArchiveManager())->capturedSettings(10, $generation);
@@ -665,15 +690,94 @@ $t->check(
     'WIM: the new generation records its settings, so a restore of it gets the pulled index and size (' . json_encode($captured(2)) . ')',
     ['wim', 6, 20000000000] === $captured(2)
 );
+$t->check('WIM: an imported file is recorded as Verified (' . json_encode($verified()) . ')', 'verified' === $verified()['ivState']);
 // The source imports again, now index 1 of a FOG capture.
 $world->generation = 3;
-$world->files = $gen1;
+$world->files = $wim3;
 $world->imageRow = ['wimCompress' => 'none', 'wimIndex' => 1, 'wimAppliedBytes' => 0] + $wimRow;
 $pass();
 $t->check(
     'WIM: the next generation of the source changes the three values again (' . json_encode($wim()) . ')',
     ['wim', 'none', '1', '0', '3', '1'] === array_values($wim()) && ['wim', 1, 0] === $captured(3) && 'idle' === $link()['riState']
 );
+$t->check(
+    'WIM: a FOG capture with its image.json is recorded as Verified (' . json_encode($verified()) . ')',
+    'verified' === $verified()['ivState'] && 3 === (int)$verified()['ivGeneration']
+);
+
+// A file that was neither captured nor imported is pulled, but it is not
+// Verified: the row is what a verification writes for it.
+$captureRow = ['wimCompress' => 'none', 'wimIndex' => 1, 'wimAppliedBytes' => 0] + $wimRow;
+foreach ([
+    'no image.json' => ['image.wim' => $wimBytes(1)],
+    'the image.json of another image.wim' => $captureFiles($wimBytes(1), 5)
+] as $label => $files) {
+    $localWim();
+    $world->files = $files;
+    $world->imageRow = $captureRow;
+    $pass();
+    $v = $verified();
+    $t->check(
+        "WIM, $label: pulled, and Not verified with the text of an unknown file (" . json_encode($v) . ')',
+        'idle' === $link()['riState'] && 2 === (int)$v['ivGeneration']
+        && ImageIntegrity::NOT_VERIFIED === $v['ivState'] && WimImport::unknownText() === $v['ivMessage']
+    );
+}
+
+// The index of the grant must be in the file that is about to be live.
+$noIndex = 'The pulled image.wim has no index 6. Nothing was changed.';
+$unusable = 'The pulled image.wim cannot be used: ';
+foreach ([
+    'a file without the index' => [['image.wim' => $wimBytes(2)], $noIndex],
+    'a file that is no WIM file' => [['image.wim' => str_repeat('x', 300)], $unusable . 'image.wim is not a WIM file.'],
+    'no image.wim' => [['A.img' => 'x'], $unusable . 'the source sent no image.wim']
+] as $label => list($files, $text)) {
+    $localWim();
+    $world->files = $files;
+    $world->imageRow = $wimRow;
+    $pass();
+    $l = $link();
+    $t->check(
+        "WIM, $label: the link is failed with the text (" . $l['riMessage'] . ')',
+        'failed' === $l['riState'] && $text === $l['riMessage'] && 2 === (int)$l['riPullGeneration']
+    );
+    $t->check(
+        "WIM, $label: the local copy stays as it is, and nothing is staged (" . json_encode($wim()) . ')',
+        $gen1 === rpfLive($root . '/win11') && ['wim', 'max', '2', '7', '1', '1'] === array_values($wim())
+        && [] === (glob($root . '/.fog-pull/*') ?: [])
+    );
+    $pass();
+    $t->check("WIM, $label: the next pass does not ask again", ['list'] === $kinds());
+}
+
+// The file that is there already stays, and the new index is not in it.
+$localWim();
+file_put_contents($root . '/win11/image.wim', $wimBytes(2));
+$world->files = ['image.wim' => $wimBytes(2)];
+$world->imageRow = $wimRow;
+$pass();
+$t->check(
+    'WIM: an unchanged live file is checked too (' . $link()['riMessage'] . ')',
+    $noIndex === $link()['riMessage'] && 0 === $world->fileRequests('image.wim')
+    && '2' === $wim()['imageWimIndex']
+);
+
+// A half-moved image keeps its state and its staged file, so the retries of
+// the next passes do not download it again.
+$localWim();
+$world->files = ['image.wim' => $wimBytes(2)];
+$world->imageRow = $wimRow;
+$pdo->exec("UPDATE remoteImages SET riState = 'moving'");
+$pdo->exec('UPDATE images SET imageEnabled = 0 WHERE imageID = 10');
+$pass();
+$first = $world->fileRequests('image.wim');
+$pass();
+$t->check(
+    'WIM, moving: the refusal keeps the state and the staged file (' . $link()['riMessage'] . ')',
+    'moving' === $link()['riState'] && $noIndex === $link()['riMessage'] && 1 === $first
+    && 0 === $world->fileRequests('image.wim') && $gen1 === rpfLive($root . '/win11')
+);
+$clearStaging();
 // The recovery partition option (#3578) is the choice of this server after
 // the pick, so a pull changes it in neither direction.
 foreach ([[0, '1'], [1, '0']] as list($here, $source)) {
@@ -766,12 +870,13 @@ $pass();
 $world->onRequest = null;
 $t->check(
     'WIM: a renewed grant does not replace the checked image row (' . json_encode($wim()) . ')',
-    2 === count(array_keys($kinds(), 'grant', true)) && 'idle' === $link()['riState'] && $gen2 === rpfLive($root . '/win11')
+    2 === count(array_keys($kinds(), 'grant', true)) && 'idle' === $link()['riState'] && $wim2 === rpfLive($root . '/win11')
     && ['wim', 'fast', '6', '20000000000', '2', '1'] === array_values($wim()) && ['wim', 6, 20000000000] === $captured(2)
 );
 $t->check('WIM: the renewal names the engines too', array_fill(0, 3, 'engines=partclone,wim') === $world->queries);
 $world->imageRow = [];
 $localWim('partclone');
+$dropWim();
 
 // ---------------------------------------------------------------------------
 // The folder of another local image inside the pulled one (#3549).

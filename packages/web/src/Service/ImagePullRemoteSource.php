@@ -22,6 +22,8 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
+use FOG\Util\WimImport;
 
 /**
  * The source of ADR 0055, slice 3b: one grant from another FOG server's
@@ -240,6 +242,20 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         return [] !== $rows;
     }
     /**
+     * The index of the grant's image row, for a WIM image (#3577). The
+     * source says it, so the pulled file is checked for it.
+     *
+     * @return int|null null for a Partclone image
+     */
+    public function wimIndex(): ?int
+    {
+        $image = (array)($this->_grant['image'] ?? []);
+        if (ImagingEngine::WIM !== RemotePull::imageEngine($image)) {
+            return null;
+        }
+        return (int)(RemotePull::imageMetadata($image)['wimIndex'] ?? 0);
+    }
+    /**
      * The gate of the move: disable the image, then look for a task.
      *
      * The order matters. A task that starts after the check but before the
@@ -341,9 +357,13 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * file, at the generation the link already records (a re-run after a
      * crash that came after the commit) can only fill a missing capture time.
      *
+     * A WIM file that was neither captured nor imported is not Verified
+     * (WimImport::isUnknown()): the row is what a verification writes for it.
+     *
      * @param int   $generation The source's generation.
      * @param array $files      path => ['size', 'sha256'].
-     * @param array $stats      started, readAt.
+     * @param array $stats      started, readAt, capture (the text of the
+     *                          pulled image.json, for a WIM image).
      *
      * @return string done, or stopped when the link is gone
      */
@@ -405,12 +425,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 (new ImageVerificationManager())->record(
                     $imageID,
                     (int)$this->_target->id,
-                    ImagePull::verifiedValues(
-                        $local,
-                        (int)$stats['started'],
-                        $this->_pull->clock(),
-                        $stats['readAt'] ?? null
-                    )
+                    $this->_verificationValues($local, $files, $stats)
                 );
                 // The image is enabled as it was only when this pull moved or
                 // removed a file, resumed a move, or is the first pull. A pull
@@ -437,6 +452,40 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             RemotePull::set('remoteImages', 'riID', $linkID, $values);
         });
         return 'done';
+    }
+    /**
+     * The verification row of a finished pull: Verified, or what
+     * ImageVerify writes for a WIM file that was not captured or imported.
+     *
+     * @param int   $generation The local generation.
+     * @param array $files      path => ['size', 'sha256'].
+     * @param array $stats      started, readAt, capture.
+     *
+     * @return array the fields of ImageVerificationManager::record()
+     */
+    private function _verificationValues(int $generation, array $files, array $stats): array
+    {
+        $image = (array)($this->_grant['image'] ?? []);
+        $values = ImagePull::verifiedValues(
+            $generation,
+            (int)$stats['started'],
+            $this->_pull->clock(),
+            $stats['readAt'] ?? null
+        );
+        if (!WimImport::isUnknown(
+            (string)RemotePull::imageEngine($image),
+            (int)(RemotePull::imageMetadata($image)['wimAppliedBytes'] ?? 0),
+            $files,
+            $stats['capture'] ?? null
+        )) {
+            return $values;
+        }
+        // No read of a good copy: lastSuccess and readAt stay as they were.
+        unset($values['lastSuccess'], $values['lastSuccessGeneration'], $values['readAt']);
+        return [
+            'state' => ImageIntegrity::NOT_VERIFIED,
+            'message' => WimImport::unknownText()
+        ] + $values;
     }
     /**
      * Records a pull that failed for good. A pull that was moving stays

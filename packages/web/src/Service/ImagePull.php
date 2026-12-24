@@ -18,9 +18,12 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentToken;
+use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\WimFile;
+use FOG\Util\WimImport;
 
 /**
  * A storage node pulls its group's verified images from its master over
@@ -709,7 +712,8 @@ class ImagePull extends FOGBase
                             'foreign' => Image::foreignPatterns($nested),
                             'cached' => (object)$cached,
                             'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
-                            'class' => $this->chunkerClassFile()
+                            'class' => $this->chunkerClassFile(),
+                            'wim' => $this->_wimJob($src->wimIndex())
                         ]
                     ],
                     JSON_UNESCAPED_SLASHES
@@ -843,9 +847,28 @@ class ImagePull extends FOGBase
                 $this->_endChild();
                 return $this->_failed($src, $name, $generation, (string)$msg['failed'], $started);
             }
+            // The child read the image.wim that is about to be live, and it
+            // does not serve this pull (#3577).
+            if (isset($msg['badwim'])) {
+                $this->_endChild();
+                $why = (string)($msg['badwim']['why'] ?? '');
+                return $this->_failed(
+                    $src,
+                    $name,
+                    $generation,
+                    '' === $why
+                        ? sprintf(_('The pulled image.wim has no index %d. Nothing was changed.'), (int)$src->wimIndex())
+                        : sprintf(_('The pulled image.wim cannot be used: %s'), $why),
+                    $started
+                );
+            }
             if (!isset($msg['ready']) || !is_array($msg['ready'])) {
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
             }
+            // The text of the pulled image.json, for done().
+            $capture = isset($msg['ready']['capture'])
+                ? (string)base64_decode((string)$msg['ready']['capture'])
+                : null;
             if (!$src->eligible()) {
                 $this->_endChild();
                 return $this->_stopped($name);
@@ -901,7 +924,13 @@ class ImagePull extends FOGBase
         $result = $src->done(
             $generation,
             $byPath,
-            ['started' => $started, 'readAt' => $readAt, 'fetched' => $fetched, 'kept' => $kept]
+            [
+                'started' => $started,
+                'readAt' => $readAt,
+                'fetched' => $fetched,
+                'kept' => $kept,
+                'capture' => $capture
+            ]
         );
         if ('done' !== $result) {
             return $this->_stopped($name);
@@ -1088,6 +1117,32 @@ class ImagePull extends FOGBase
         $file = (new \ReflectionClass(ImageChunker::class))->getFileName();
         $real = is_string($file) ? realpath($file) : false;
         return false === $real ? '' : $real;
+    }
+    /**
+     * What the child needs to check a pulled WIM image (#3577): it boots no
+     * FOG, so it gets the names and the two class files of the reader.
+     *
+     * @param int|null $index The index the file must hold.
+     *
+     * @return array|null null when there is nothing to check
+     */
+    private function _wimJob(?int $index): ?array
+    {
+        if (null === $index) {
+            return null;
+        }
+        $classes = [];
+        foreach ([HTTPResponseCodes::class, WimFile::class] as $class) {
+            $real = realpath((string)(new \ReflectionClass($class))->getFileName());
+            $classes[] = false === $real ? '' : $real;
+        }
+        return [
+            'index' => $index,
+            'file' => WimImport::FILE,
+            'capture' => WimImport::CAPTURE_FILE,
+            'captureMax' => WimImport::CAPTURE_MAX,
+            'classes' => $classes
+        ];
     }
     /**
      * The most bytes of a chunk index body taken. A test lowers it.

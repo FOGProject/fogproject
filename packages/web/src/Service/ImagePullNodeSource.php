@@ -185,6 +185,16 @@ class ImagePullNodeSource implements ImagePullSource
         return (bool)($this->_seams['eligible'])((int)$this->_node->id, $this->_imageID);
     }
     /**
+     * A node copies the master's files of the same image, so there is no
+     * index from another server to check.
+     *
+     * @return int|null null
+     */
+    public function wimIndex(): ?int
+    {
+        return null;
+    }
+    /**
      * The step-2 gate (ADR 0055 D8, amended): no disable and no task check.
      * The node's row says the files are moving.
      *

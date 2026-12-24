@@ -56,6 +56,12 @@
  *  - child -> daemon at the end: {"done": true} after the moves and the
  *    deletes, or {"failed": message}.
  *
+ * A job can have "wim": {"index", "file", "capture", "captureMax",
+ * "classes"}. The child then reads the file that will be live before "ready",
+ * and sends {"badwim": {"why"}} instead when it cannot be read or has no such
+ * index ("why" is then ''); nothing moves. "ready" carries "capture", the
+ * text of the capture file in base64.
+ *
  * End of input where a file frame is due ends the job with no reply: the
  * daemon paused the pull or stopped it. Input that ends inside a frame
  * removes that frame's temporary file, keeps the others and exits 3; the
@@ -607,13 +613,39 @@ class ImagePullChild
             $staged[$path] = true;
             $this->_send(['wrote' => $path] + $wrote);
         }
-        // Every file is staged. The daemon decides when the move starts.
-        $this->_send(
-            ['ready' => [
-                'staged' => count($staged),
-                'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
-            ]]
-        );
+        // Every file is staged. A WIM image must hold the index that the
+        // source named, before anything moves (#3577). The temporary folder
+        // stays: a half-moved image is retried, and the sweep of the daemon
+        // empties it for a failed one.
+        $ready = [
+            'staged' => count($staged),
+            'extra' => $this->_deleteExtra($realFolder, '', $manifest, true)
+        ];
+        $wim = $job['wim'] ?? null;
+        if (is_array($wim)) {
+            // The file that will be live after the move: the staged one, or
+            // the one that is there and right.
+            $at = function (string $path) use ($staged, $tmp, $realFolder): string {
+                return isset($staged[$path]) ? self::_stagePath($tmp, $path, '.ok') : $realFolder . '/' . $path;
+            };
+            $file = (string)($wim['file'] ?? '');
+            $why = isset($manifest[$file])
+                ? $this->_wimRefusal($wim, $at($file))
+                : 'the source sent no ' . $file;
+            if (null !== $why) {
+                $this->_send(['badwim' => ['why' => $why]]);
+                return 0;
+            }
+            // '' is no text of a capture: absent, too long or unreadable.
+            $capture = (string)($wim['capture'] ?? '');
+            $max = (int)($wim['captureMax'] ?? 0);
+            $ready['capture'] = base64_encode(
+                isset($manifest[$capture]) && $manifest[$capture]['size'] <= $max
+                    ? (string)@file_get_contents($at($capture), false, null, 0, $max)
+                    : ''
+            );
+        }
+        $this->_send(['ready' => $ready]);
         $line = fgets($this->_in);
         $answer = false === $line ? null : json_decode($line, true);
         if (!is_array($answer) || true !== ($answer['move'] ?? null)) {
@@ -628,6 +660,60 @@ class ImagePullChild
         $this->_remove($tmp);
         $this->_send(['done' => true]);
         return 0;
+    }
+    /**
+     * Why a WIM file does not serve this pull. WimImport reads the editions
+     * of an imported file with the same parser.
+     *
+     * @param array  $wim  index and classes: the daemon's HTTPResponseCodes.php
+     *                     and WimFile.php, loaded as the chunker is.
+     * @param string $path The file.
+     *
+     * @return string|null the reason; '' when the file has no such index;
+     *                     null when it has it
+     */
+    private function _wimRefusal(array $wim, string $path): ?string
+    {
+        $classes = [
+            \FOG\Router\HTTPResponseCodes::class => '/src/Router/HTTPResponseCodes.php',
+            \FOG\Util\WimFile::class => '/src/Util/WimFile.php'
+        ];
+        $files = array_values((array)($wim['classes'] ?? []));
+        foreach (array_keys($classes) as $i => $class) {
+            if (class_exists($class, false)) {
+                continue;
+            }
+            $file = (string)($files[$i] ?? '');
+            if ('/' !== substr($file, 0, 1) || $classes[$class] !== substr($file, -strlen($classes[$class]))
+                || is_link($file) || !is_file($file)
+            ) {
+                return 'the WIM reader is not installed';
+            }
+            require $file;
+        }
+        clearstatcache(true, $path);
+        $st = @lstat($path);
+        $fh = false !== $st && 0100000 === ($st['mode'] & 0170000) ? @fopen($path, 'rb') : false;
+        if (false === $fh) {
+            return 'it cannot be read';
+        }
+        try {
+            $editions = \FOG\Util\WimFile::parse(
+                static function (int $offset, int $length) use ($fh): string {
+                    $data = 0 === fseek($fh, $offset) ? stream_get_contents($fh, $length) : false;
+                    if (false === $data || strlen($data) !== $length) {
+                        throw new \RuntimeException('it cannot be read');
+                    }
+                    return $data;
+                },
+                (int)$st['size']
+            );
+        } catch (\Exception $e) {
+            return $e->getMessage();
+        } finally {
+            fclose($fh);
+        }
+        return in_array((int)($wim['index'] ?? 0), array_column($editions, 'index'), true) ? null : '';
     }
     /**
      * The path of a staged file or of its sidecar.
