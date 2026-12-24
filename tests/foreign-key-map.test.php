@@ -596,6 +596,7 @@ $expected = [
     'ldapUserGrant.lugUserID',
     'ldapIdentity.liServerID',
     'ldapIdentity.liUserID',
+    'ldapPastLink.plUserID',
     // Group 'oidc'
     'OIDCGroups.ogProviderID',
     'oidcIdentity.oiProviderID',
