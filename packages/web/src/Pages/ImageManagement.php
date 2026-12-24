@@ -2384,7 +2384,7 @@ class ImageManagement extends FOGPage
                     );
                 }
                 // The index is of the file that the tab showed.
-                $body = WimImport::import($id, $index, $this->_postedWimFile());
+                $body = WimImport::import($id, $index, $this->_postedWimFileId());
                 // As RouteImages::imageWimImport() does.
                 Audit::record(WimImport::auditRow($id, (string)$Image->get('name'), $index));
                 return [
@@ -2408,17 +2408,14 @@ class ImageManagement extends FOGPage
         return (int)filter_input(INPUT_POST, 'index', FILTER_VALIDATE_INT);
     }
     /**
-     * The file that the Read file answer named, as an Import click posts it.
-     * A method of its own, as _postedWimIndex() is.
+     * The fileId of the Read file answer, as an Import click posts it. A
+     * method of its own, as _postedWimIndex() is.
      *
-     * @return array ['folder', 'fileBytes']; a missing one matches no file
+     * @return string '' when it is missing, which matches no file
      */
-    protected function _postedWimFile()
+    protected function _postedWimFileId()
     {
-        return [
-            'folder' => filter_input(INPUT_POST, 'folder'),
-            'fileBytes' => filter_input(INPUT_POST, 'fileBytes', FILTER_VALIDATE_INT)
-        ];
+        return (string)filter_input(INPUT_POST, 'fileId');
     }
     /**
      * Dispatch anchor for sub=verifyimage. A GET never does the work.

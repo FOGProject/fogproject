@@ -4,7 +4,7 @@
 #  - Read file shows the folder of its answer;
 #  - the reason of a refusal stays until the next Read file or Import;
 #  - an answer from before the save of another path is dropped;
-#  - Import sends the folder and the size of the file that was read.
+#  - Import sends the fileId of the file that was read.
 #
 # Usage: sh tests/wim-file-tab-js.test.sh
 # Exit status 0 = pass or skip, 1 = fail.
@@ -117,11 +117,11 @@ answerOf(1, refused('the old folder'));
 same('a late refusal is dropped too', Object.assign({}, free, { folder: '/images/newer' }), tab());
 click('#image-wim-read');
 const first = read('/images/newer', 2);
-first[1].fileBytes = 77;
+first[1].fileId = 'abc';
 answerOf(2, first);
 click('#image-wim-import');
-same('Import sends the folder and the size of the file that was read',
-    { imageid: 1, index: '2', folder: '/images/newer', fileBytes: 77 }, Object.assign({}, held[3][0], { index: String(held[3][0].index) }));
+same('Import sends the fileId of the file that was read',
+    { imageid: 1, index: '2', fileId: 'abc' },Object.assign({}, held[3][0], { index: String(held[3][0].index) }));
 general.onSuccess(place('/images/last', 0));
 answerOf(3, [null, { index: 2 }]);
 same('a late Import answer is dropped', Object.assign({}, free, { folder: '/images/last' }), tab());

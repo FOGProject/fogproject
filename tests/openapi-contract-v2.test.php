@@ -503,6 +503,10 @@ $actions = static function () use ($send, $note) {
             $note("import-wim with $what as the index answered " . $refused['status'] . ' ' . $refused['body']);
         }
     }
+    $refused = yield from $send('POST', '/images/{id}/actions/import-wim', 1, '', ['index' => 1, 'fileId' => 5]);
+    if (422 !== $refused['status'] || ['fileId'] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+        $note('import-wim with a number as the fileId answered ' . $refused['status'] . ' ' . $refused['body']);
+    }
     $made = yield from $send('POST', '/plugins/{id}/actions/install', 1);
     if (409 !== $made['status']) {
         $note('the install of a plugin with no code answered ' . $made['status'] . ' ' . $made['body']);

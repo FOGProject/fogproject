@@ -193,8 +193,8 @@ class WidPage extends \FOG\Pages\ImageManagement
     use EfdPageStub;
     /** @var int the posted index, as filter_input() gives it */
     public static $index = 0;
-    /** @var array the posted folder and size, as filter_input() gives them */
-    public static $file = [];
+    /** @var string the posted fileId, '' when it is missing */
+    public static $fileId = '';
 
     public function __construct()
     {
@@ -207,9 +207,9 @@ class WidPage extends \FOG\Pages\ImageManagement
     {
         return self::$index;
     }
-    protected function _postedWimFile()
+    protected function _postedWimFileId()
     {
-        return self::$file;
+        return self::$fileId;
     }
 }
 
@@ -1458,11 +1458,11 @@ $http = static function ($method, $uri, $body = '', $verb = 'edit', $deny = fals
     clearstatcache();
     return [$r['status'], json_decode($r['body'], true) ?: [$r['body'], $r['log']], file_exists($mark)];
 };
-// One page sub, with the same answer.
-$page = static function ($sub, $index = 0, $can = 'edit', ?array $read = null) use ($folder, $file) {
+// One page sub, with the same answer. With no $fileId it is of the file now.
+$page = static function ($sub, $index = 0, $can = 'edit', ?string $fileId = null) use ($read) {
     clearstatcache();
     WidPage::$index = $index;
-    WidPage::$file = $read ?? ['folder' => $folder, 'fileBytes' => filesize($file)];
+    WidPage::$fileId = $fileId ?? ('importwim' === $sub ? $read()['fileId'] ?? '' : '');
     WidSsh::$connects = 0;
     FogTestHarness::setStatic('Authorization', '_permCache', [1 => ["image.$can"]]);
     try {
@@ -1489,6 +1489,60 @@ $reads = [
     'v2' => ['POST', '/fog/api/v2/images/1/actions/read-wim'],
 ];
 $rowOf2 = 'image.wim.imported|image|1|Win11 Pro|image.edit|allowed|index 2';
+// What can happen between the read of a file and the import of its index.
+$changedText = 'The folder or the file changed after Read file. Click Read file again, then select the index.';
+$swapped = wimFile(array_merge(
+    [wimImage(1, 'raw', 'Professional', ['display' => 'Windows 11 Pro &amp; more', 'bytes' => 20000000000]), wimImage(2, 'Windows 11 Home', 'Core')],
+    array_slice($editions, 2)
+));
+$changes = [
+    'index 1 and 2 swapped in a file of the same size' => static function () use ($file, $swapped) {
+        file_put_contents($file, $swapped);
+        touch($file, time() + 60);
+    },
+    'the path of a folder with another WIM' => static function () use ($pdo, $root, $swapped) {
+        mkdir("$root/other");
+        file_put_contents("$root/other/image.wim", $swapped);
+        $pdo->exec("UPDATE `images` SET `imagePath` = 'other' WHERE `imageID` = 1");
+    },
+];
+$seed();
+$t->check('the swapped file has the same size', filesize($file) === strlen($swapped));
+foreach ($imports as $api => $call) {
+    // $call puts the text after "index": in the body, so more fields fit.
+    list($method, $uri) = $reads[$api];
+    foreach ($changes as $what => $change) {
+        $seed();
+        $fileId = $http($method, $uri)[1]['fileId'] ?? '';
+        $change();
+        $before = $world();
+        list($status, $body) = $call("2, \"fileId\": \"$fileId\"");
+        $t->check(
+            "$api refuses the fileId of the read after $what, and changes nothing: " . json_encode([$status, $body]),
+            409 === $status && false !== strpos((string)json_encode($body), $changedText) && $before === $world() && [] === $audits()
+        );
+        list($status, $body) = $call('2');
+        $t->check("$api without a fileId imports after $what: " . json_encode([$status, $body]), 202 === $status);
+    }
+    $seed();
+    $before = $world();
+    foreach (['null', '5', 'true', '["a"]', '{}'] as $bad) {
+        list($status, $body, $ssh) = $call("2, \"fileId\": $bad");
+        $t->check(
+            "$api refuses the fileId $bad before an SSH connect: " . json_encode([$status, $body]),
+            ('v2' === $api ? 422 : 400) === $status && !$ssh && false !== strpos((string)json_encode($body), 'fileId')
+        );
+    }
+    list($status, $body) = $call('2, "fileId": ""');
+    $t->check("$api refuses an empty fileId: " . json_encode([$status, $body]), 409 === $status);
+    $t->check("$api: no refused fileId changes anything", $before === $world() && [] === $audits());
+    $fileId = $http($method, $uri)[1]['fileId'] ?? '';
+    list($status, $body) = $call("2, \"fileId\": \"$fileId\"");
+    $t->check(
+        "$api imports with the fileId of the read: " . json_encode([$status, $body]),
+        '' !== $fileId && 202 === $status && [2, 20000000000, 5, 'win11'] === $row()
+    );
+}
 foreach ($imports as $api => $call) {
     $seed();
     list($status, $body) = $call('2');
@@ -1529,7 +1583,7 @@ foreach ($imports as $api => $call) {
     $keys = ['index', 'name', 'edition', 'v2' === $api ? 'architecture' : 'arch', 'appliedBytes', 'refusal'];
     $t->check(
         "$api reads the file with 200: " . json_encode([$status, $body]),
-        200 === $status && ['folder', 'nodeName', 'fileBytes', 'index', 'editions'] === array_slice(array_keys($body), 0, 5)
+        200 === $status && ['folder', 'nodeName', 'fileBytes', 'fileId', 'index', 'editions'] === array_slice(array_keys($body), 0, 6)
             && 5 === count($body['editions']) && $keys === array_keys($body['editions'][0])
     );
     $t->check("$api: a read writes no audit row", [] === $audits() && $before === $world());
@@ -1592,19 +1646,21 @@ foreach ([0 => [400, 'index must be a whole number, 1 or more.'], 6 => [400, 'im
     );
 }
 // The index is of the file that Read file showed. Another one now is refused.
-$size = filesize($file);
-foreach ([
-    'another folder' => ['folder' => "$root/old", 'fileBytes' => $size],
-    'another size' => ['folder' => $folder, 'fileBytes' => $size + 1],
-    'no folder and no size' => ['folder' => null, 'fileBytes' => null],
-] as $what => $read) {
-    list($status, $body) = $page('importwim', 2, 'edit', $read);
+foreach ($changes + ['no fileId' => null] as $what => $change) {
+    $seed();
+    $fileId = '';
+    if (null !== $change) {
+        $fileId = $page('readwim')[1]['fileId'] ?? '';
+        $change();
+    }
+    $before = $world();
+    list($status, $body) = $page('importwim', 2, 'edit', $fileId);
     $t->check(
-        "the page refuses an import after a read of $what: " . json_encode([$status, $body]),
-        [409, 'The folder or the file changed after Read file. Click Read file again, then select the index.'] === [$status, $body['error'] ?? '']
+        "the page refuses an import after $what, and changes nothing: " . json_encode([$status, $body]),
+        [409, $changedText] === [$status, $body['error'] ?? ''] && $before === $world() && [] === $audits()
     );
 }
-$t->check('and changes nothing, with no audit row', $before === $world() && [] === $audits());
+$seed();
 list($status, $body) = $page('readwim');
 $t->check(
     'the page reads the file, with a size as text: ' . json_encode([$status, $body['editions'][1] ?? null]),

@@ -89,8 +89,9 @@ class WimImport extends FOGBase
      *
      * @throws \Exception
      *
-     * @return array ['folder', 'nodeName', 'fileBytes', 'index' (0 when the
-     *               image has no imported file), 'editions' (WimFile::parse())]
+     * @return array ['folder', 'nodeName', 'fileBytes', 'fileId' (for
+     *               import()), 'index' (0 when the image has no imported
+     *               file), 'editions' (WimFile::parse())]
      */
     public static function read(int $imageID): array
     {
@@ -123,41 +124,59 @@ class WimImport extends FOGBase
             'folder' => $folder,
             'nodeName' => (string)$Node->get('name'),
             'fileBytes' => (int)$file['size'],
+            'fileId' => self::_fileId($Node, $folder, $file),
             'index' => self::importedIndex($Image),
             'editions' => $editions
         ];
     }
     /**
+     * Names one state of the file, so import() can refuse another one. A
+     * client sends it back as it is, so what is in it can change.
+     *
+     * @param StorageNode $Node   The node.
+     * @param string      $folder The folder.
+     * @param array       $file   The stat of image.wim.
+     *
+     * @return string
+     */
+    private static function _fileId(StorageNode $Node, string $folder, array $file): string
+    {
+        return hash(
+            'sha256',
+            implode("\0", [(int)$Node->get('id'), $folder, (int)$file['size'], (int)$file['mtime']])
+        );
+    }
+    /**
      * Stores the index to deploy, and marks the node due for a verification.
      *
-     * @param int        $imageID The image.
-     * @param int        $index   The index in the file.
-     * @param array|null $read    The 'folder' and 'fileBytes' that read()
-     *                            gave when the index was selected. Another
-     *                            file now is refused. null does not ask.
+     * @param int         $imageID The image.
+     * @param int         $index   The index in the file.
+     * @param string|null $fileId  The 'fileId' that read() gave when the
+     *                             index was selected. Another file now is
+     *                             refused. null does not ask.
      *
      * @throws \Exception
      *
      * @return array ['index', 'name', 'appliedBytes', 'generation']
      */
-    public static function import(int $imageID, int $index, ?array $read = null): array
+    public static function import(int $imageID, int $index, ?string $fileId = null): array
     {
-        return self::_guard(static function () use ($imageID, $index, $read) {
-            return self::_lockAndImport($imageID, $index, $read);
+        return self::_guard(static function () use ($imageID, $index, $fileId) {
+            return self::_lockAndImport($imageID, $index, $fileId);
         });
     }
     /**
      * The body of import().
      *
-     * @param int        $imageID The image.
-     * @param int        $index   The index in the file.
-     * @param array|null $read    As import().
+     * @param int         $imageID The image.
+     * @param int         $index   The index in the file.
+     * @param string|null $fileId  As import().
      *
      * @throws \Exception
      *
      * @return array as import()
      */
-    private static function _lockAndImport(int $imageID, int $index, ?array $read): array
+    private static function _lockAndImport(int $imageID, int $index, ?string $fileId): array
     {
         $Image = self::_image($imageID);
         $Node = self::_node($imageID);
@@ -176,7 +195,7 @@ class WimImport extends FOGBase
                 throw self::_busy($folder);
             }
             self::_checkFree($Image, $Node, $folder);
-            return self::_import($Image, $Node, $folder, $index, $read);
+            return self::_import($Image, $Node, $folder, $index, $fileId);
         } finally {
             $free();
         }
@@ -463,25 +482,23 @@ class WimImport extends FOGBase
      * @param StorageNode $Node   The node.
      * @param string      $folder The folder.
      * @param int         $index  The index in the file.
-     * @param array|null  $read   As import().
+     * @param string|null $fileId As import().
      *
      * @throws \Exception
      *
      * @return array as import()
      */
-    private static function _import(Image $Image, StorageNode $Node, string $folder, int $index, ?array $read): array
+    private static function _import(Image $Image, StorageNode $Node, string $folder, int $index, ?string $fileId): array
     {
         // The modes to put back when the import does not finish.
         $modes = [];
         try {
             self::_connect($Node);
             $found = self::_checkFolder($Node, $folder);
-            if (null !== $read
-                && ($folder !== ($read['folder'] ?? null) || (int)$found['file']['size'] !== ($read['fileBytes'] ?? null))
-            ) {
+            if (null !== $fileId && $fileId !== self::_fileId($Node, $folder, $found['file'])) {
                 throw self::_refuse(_('The folder or the file changed after Read file. Click Read file again, then select the index.'));
             }
-            $edition =self::_edition(self::_editions($Node, $folder, $found['file']), $index);
+            $edition = self::_edition(self::_editions($Node, $folder, $found['file']), $index);
             self::_openToWebServer($Node, $folder, $found['folder'], 05, $modes);
             self::_openToWebServer($Node, $folder . '/' . self::FILE, $found['file'], 04, $modes);
             $bytes = (int)self::_ssh($Node, static function () use ($folder) {

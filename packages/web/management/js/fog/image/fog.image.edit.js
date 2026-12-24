@@ -470,7 +470,7 @@
         // that is older than that is dropped.
         wimSeq = 0,
         // The file that the editions are of. Import sends it back.
-        wimFile = {};
+        wimFileId = '';
 
     function wimSelected() {
         return parseInt(wimTable.find('input:checked').val(), 10) || 0;
@@ -556,14 +556,14 @@
         wimCall('readwim', {}, function(answer) {
             if (answer) {
                 wimPlace(answer);
-                wimFile = {folder: answer.folder, fileBytes: answer.fileBytes};
+                wimFileId = answer.fileId;
             }
             renderWim(answer || {});
         });
     });
     wimImport.on('click', function(e) {
         e.preventDefault();
-        wimCall('importwim', $.extend({index: wimSelected()}, wimFile), function(answer) {
+        wimCall('importwim', {index: wimSelected(), fileId: wimFileId}, function(answer) {
             if (answer) {
                 wimStatus(answer.index);
             }

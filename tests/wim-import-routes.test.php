@@ -169,6 +169,13 @@ foreach (['unversioned' => false, 'v1' => true] as $which => $versioned) {
         ['get', 'post'] === array_values(array_intersect(array_keys($item), ['get', 'post']))
             && isset($item['get']['responses']['200'], $item['post']['responses']['202'], $item['post']['requestBody'])
     );
+    $answer = $item['get']['responses']['200']['content']['application/json']['schema'] ?? [];
+    $asked = $item['post']['requestBody']['content']['application/json']['schema'] ?? [];
+    $t->check(
+        "the $which document has fileId in the read, and as an optional field of the import",
+        'string' === ($answer['properties']['fileId']['type'] ?? '') && 'string' === ($asked['properties']['fileId']['type'] ?? '')
+            && ['index'] === ($asked['required'] ?? [])
+    );
     foreach (['get', 'post'] as $method) {
         $t->check(
             "the $which document says that $method needs image.edit",
@@ -183,9 +190,10 @@ $t->check('the v2 document: the read answers 200 and takes no body', isset($read
 $t->check('the v2 document: the import answers 202 and takes a body', isset($import['responses']['202'], $import['requestBody']));
 $t->check(
     'the v2 document has the four schemas, with the names of the answer',
-    ['folder', 'nodeName', 'fileBytes', 'index', 'editions'] === array_keys($doc['components']['schemas']['ImageWimFile']['properties'] ?? [])
+    ['folder', 'nodeName', 'fileBytes', 'fileId', 'index', 'editions'] === array_keys($doc['components']['schemas']['ImageWimFile']['properties'] ?? [])
         && ['index', 'name', 'edition', 'architecture', 'appliedBytes', 'refusal'] === array_keys($doc['components']['schemas']['ImageWimEdition']['properties'] ?? [])
-        && ['index'] === array_keys($doc['components']['schemas']['ImageWimImport']['properties'] ?? [])
+        && ['index', 'fileId'] === array_keys($doc['components']['schemas']['ImageWimImport']['properties'] ?? [])
+        && ['index'] === ($doc['components']['schemas']['ImageWimImport']['required'] ?? [])
         && ['index', 'name', 'appliedBytes', 'generation'] === array_keys($doc['components']['schemas']['ImageWimImported']['properties'] ?? [])
 );
 

@@ -727,7 +727,7 @@ final class V2Service extends FOGBase
                 return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
             case 'importWim':
                 $given = RouteRequest::_requestObject();
-                $errors = self::_closedBody($given, ['index' => 'integer']);
+                $errors = self::_closedBody($given, ['index' => 'integer', 'fileId' => 'string']);
                 if (!property_exists($given, 'index')) {
                     $errors[] = V2Entity::fieldError('index', 'validation.required', _('This field is required.'));
                 }
