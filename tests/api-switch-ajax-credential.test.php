@@ -8,15 +8,16 @@
  * token and password sign-in.
  *
  * With the switch off, a request with no session that presents an API
- * credential, or that asks for the OAuth token path, now gets the same 308.
- * The refusal comes before RateLimit and every credential test, so it must
+ * credential on a route that needs a sign-in, or that asks for the OAuth token
+ * path, now gets the same 308. The refusal comes before RateLimit and every credential test, so it must
  * leave NO statement on the database beyond the settings read: no token
  * lookup, no rate count, no audit row. The child counts every other
  * statement, with the rate limiter on. The same requests with the switch on
  * are the control: they do touch the database.
  *
  * Unaffected: a signed-in session, a request with no credential, the agent
- * routes, a plugin's public path and system/status.
+ * routes, and the routes that need no sign-in (system/status, system/info,
+ * bandwidth, a plugin's public path), whatever they carry.
  *
  * Each case runs in its own process because Route ends the request. The
  * request statics are preset, as in agent-routes-ignore-api-switch.test.php.
@@ -51,6 +52,12 @@ function apiAjaxRunChild($encoded)
     // php-cgi answers NULL to filter_input(INPUT_SERVER), which reads the
     // legacy token headers; the shim reads $_SERVER instead.
     require_once __DIR__ . '/lib/problem-server-shim.php';
+    // An enrolled agent: the certificate passes, and the fake database below
+    // binds it to a host.
+    $enrolled = !empty($case['enrolled']);
+    if ($enrolled) {
+        require_once __DIR__ . '/lib/agent-principal-shim.php';
+    }
     $db = FogTestHarness::fakeDb();
     $settings = [
         'FOG_API_ENABLED' => $case['enabled'],
@@ -59,7 +66,16 @@ function apiAjaxRunChild($encoded)
         // On, so a rate count or a blocked-source read would show.
         'FOG_API_RATE_LIMIT_ENABLED' => '1',
     ];
-    $db->responder = function ($sql) use ($settings) {
+    $db->responder = function ($sql) use ($settings, $enrolled) {
+        if ($enrolled && false !== strpos($sql, 'FROM `hostAgents`')) {
+            return [[
+                'hostID' => 3, 'os' => 'linux', 'fingerprint' => str_repeat('a', 64),
+                'notAfter' => null, 'version' => '1.0.0', 'updateState' => '', 'checkin' => null
+            ]];
+        }
+        if ($enrolled && false !== strpos($sql, 'FROM `hosts`')) {
+            return ['hostID' => 3, 'hostName' => 'agent01'];
+        }
         if (false === strpos($sql, 'globalSettings')) {
             return null;
         }
@@ -131,7 +147,7 @@ function apiAjaxRunChild($encoded)
     register_shutdown_function(
         function () use ($db, $seen, $seenPdo) {
             $body = trim((string)ob_get_clean());
-            $other = 0;
+            $other = [];
             $all = array_merge(
                 array_slice($db->log, $seen),
                 array_slice($db->pdo->log, $seenPdo)
@@ -142,11 +158,12 @@ function apiAjaxRunChild($encoded)
                 if (false === strpos($sql, 'globalSettings')
                     && false === strpos($sql, '`storageEpoch`')
                 ) {
-                    $other++;
+                    $other[] = $sql;
                 }
             }
-            echo 'RESULT ' . (int)http_response_code() . ' ' . $other . ' '
+            echo 'RESULT ' . (int)http_response_code() . ' ' . count($other) . ' '
                 . base64_encode(implode("\n", headers_list())) . ' '
+                . base64_encode((string)json_encode($other)) . ' '
                 . str_replace("\n", ' ', $body) . "\n";
         }
     );
@@ -162,9 +179,12 @@ function apiAjaxRunChild($encoded)
  * @param string $method  The request method.
  * @param bool   $session Whether a signed-in session user exists.
  *
- * @return array [int status, int other statements, string body, string headers]
+ * @param bool   $enrolled Whether the request comes from an enrolled agent.
+ *
+ * @return array [int status, int other statements, string body, string headers,
+ *               string those statements as JSON]
  */
-function apiAjaxChild($enabled, array $server, $uri, $method = 'GET', $session = false)
+function apiAjaxChild($enabled, array $server, $uri, $method = 'GET', $session = false, $enrolled = false)
 {
     $case = base64_encode(
         (string)json_encode(
@@ -174,6 +194,7 @@ function apiAjaxChild($enabled, array $server, $uri, $method = 'GET', $session =
                 'uri' => $uri,
                 'method' => $method,
                 'session' => $session,
+                'enrolled' => $enrolled,
             ]
         )
     );
@@ -184,7 +205,7 @@ function apiAjaxChild($enabled, array $server, $uri, $method = 'GET', $session =
     // php-cgi, not the CLI SAPI: the CLI records no headers, and Location is
     // what this test reads.
     $proc = proc_open(
-        array_merge([trim((string)shell_exec('command -v php-cgi 2>/dev/null')), '-q'], problemCgiCacheOptions()),
+        array_merge([problemCgiBinary(), '-q'], problemCgiCacheOptions()),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']],
         $pipes,
         null,
@@ -198,7 +219,7 @@ function apiAjaxChild($enabled, array $server, $uri, $method = 'GET', $session =
     );
     if (!is_resource($proc)) {
         @unlink($errFile);
-        return [0, -1, 'SPAWN FAILED', ''];
+        return [0, -1, 'SPAWN FAILED', '', ''];
     }
     fclose($pipes[0]);
     $out = stream_get_contents($pipes[1]);
@@ -206,14 +227,14 @@ function apiAjaxChild($enabled, array $server, $uri, $method = 'GET', $session =
     proc_close($proc);
     $err = (string)file_get_contents($errFile);
     @unlink($errFile);
-    if (preg_match('/^RESULT (\d+) (\d+) (\S*) ?(.*)$/m', (string)$out, $m)) {
-        return [(int)$m[1], (int)$m[2], $m[4], (string)base64_decode($m[3])];
+    if (preg_match('/^RESULT (\d+) (\d+) (\S*) (\S*) ?(.*)$/m', (string)$out, $m)) {
+        return [(int)$m[1], (int)$m[2], $m[5], (string)base64_decode($m[3]), (string)base64_decode($m[4])];
     }
-    return [0, -1, 'NO RESULT: ' . trim(str_replace("\n", ' | ', $out . ' ' . $err)), ''];
+    return [0, -1, 'NO RESULT: ' . trim(str_replace("\n", ' | ', $out . ' ' . $err)), '', ''];
 }
 
 $t = new FogChecks();
-if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
+if ('' === problemCgiBinary()) {
     FogTestHarness::failIfCiLacksCgi('the request cases did not run');
     $t->skip("no php-cgi binary");
 }
@@ -223,6 +244,9 @@ $credentials = [
     'a bare Bearer' => ['HTTP_AUTHORIZATION' => 'Bearer'],
     'Basic' => ['HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('nobody:nothing')],
     'Basic decoded by PHP' => ['PHP_AUTH_USER' => 'nobody', 'PHP_AUTH_PW' => 'nothing'],
+    // Where Apache puts the header after a rewrite.
+    'a redirected Bearer' => ['REDIRECT_HTTP_AUTHORIZATION' => 'Bearer fog_notarealtoken'],
+    'a redirected Basic' => ['REDIRECT_HTTP_AUTHORIZATION' => 'Basic ' . base64_encode('nobody:nothing')],
     'fog-api-token' => ['HTTP_FOG_API_TOKEN' => base64_encode('test')],
     'fog-user-token' => ['HTTP_FOG_USER_TOKEN' => base64_encode('nouser')],
     'the legacy header pair' => [
@@ -290,12 +314,39 @@ $t->check(
 );
 list($code) = apiAjaxChild('0', $credentials['Bearer'], '/fog/agent/v1/enroll', 'POST');
 $t->check("off: agent enroll with a Bearer header is not redirected (got $code)", 0 !== $code && 308 !== $code);
+// The gate reads the public flag after the agent gate sets it, so a bound
+// agent is not refused for a header it carries.
+foreach (['Bearer', 'Basic'] as $label) {
+    list($code, , $body, , $sql) = apiAjaxChild('0', $credentials[$label], '/fog/agent/v1/poll', 'POST', false, true);
+    $t->check(
+        "off: an enrolled agent with $label is past both gates (got $code $body)",
+        0 !== $code && 308 !== $code && 401 !== $code && false !== strpos($sql, 'hostAgents')
+    );
+}
 foreach (['nothing' => [], 'Basic' => $credentials['Basic']] as $label => $credential) {
     list($code, , $body) = apiAjaxChild('0', $credential, '/fog/ext/demo/start');
     $t->check("off: a public plugin path with $label is served (got $code $body)", 200 === $code);
 }
-list($code) = apiAjaxChild('0', $credentials['Basic'], '/fog/api/v1/ext/demo/start');
-$t->check("off: the /api/v1 spelling of a public plugin path with Basic is 308 (got $code)", 308 === $code);
+// The router counts the /api/v1 spelling of a public path as public too: it
+// tests no credential there. So the gate leaves it its answer, unlike the
+// first gate, which refuses that spelling to a request that is not AJAX.
+list($code, , $body) = apiAjaxChild('0', $credentials['Basic'], '/fog/api/v1/ext/demo/start');
+$t->check("off: the /api/v1 spelling of a public plugin path with Basic is served (got $code $body)", 200 === $code);
+// A route that needs no sign-in answers the same with a credential it never
+// reads (Basic for a proxy) as without one: same status, same statements.
+foreach (['/fog/system/status', '/fog/system/info', '/fog/bandwidth/eth0'] as $path) {
+    foreach ([$path, str_replace('/fog/', '/fog/api/v1/', $path)] as $uri) {
+        list($plain, , , , $plainSql) = apiAjaxChild('0', [], $uri);
+        foreach (['Basic', 'Bearer'] as $label) {
+            list($code, , $body, , $sql) = apiAjaxChild('0', $credentials[$label], $uri);
+            $t->check(
+                "off: $uri with $label keeps its answer (got $code, without $plain)",
+                200 === $plain && $code === $plain
+            );
+            $t->check("off: $uri with $label tests no credential ($sql)", '' !== $sql && $sql === $plainSql);
+        }
+    }
+}
 foreach (['/fog/system/status', '/fog/api/v1/system/status'] as $uri) {
     list($code) = apiAjaxChild('0', [], $uri);
     $t->check("off: $uri with no credential is served (got $code)", 200 === $code);

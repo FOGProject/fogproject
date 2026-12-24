@@ -1931,24 +1931,6 @@ class Route extends FOGBase
          */
         $sessionAuthed = self::$FOGUser->isValid();
         /**
-         * The gate above lets an AJAX request through, for the web interface,
-         * which reads the API with its browser session. X-Requested-With is
-         * set by the client, so with the API off a request with no session
-         * must not reach a token or password sign-in through it. The token
-         * endpoint is one, whatever the request presents. Refused before
-         * RateLimit and every credential test: nothing is looked up or
-         * counted. A request with no credential keeps its answer, which the
-         * web interface relies on when a session ends.
-         */
-        if (!self::$_enabled
-            && !$sessionAuthed
-            && !$isAgentRoute
-            && (self::$_oauthTokenPath || self::_presentsApiCredential())
-            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
-        ) {
-            self::_redirectApiDisabled();
-        }
-        /**
          * fog-agent past enrollment authenticates with the client
          * certificate the web server verified -- never a token, never a
          * session (design 0001 5.2). Decided HERE, before any route
@@ -1988,6 +1970,27 @@ class Route extends FOGBase
             // Authenticated by certificate: the token and session tests
             // below are for humans and API tokens and would only 401 it.
             $isunauth = true;
+        }
+        /**
+         * The API switch gate near the top lets an AJAX request through, for
+         * the web interface, which reads the API with its browser session.
+         * X-Requested-With is set by the client, so with the API off a
+         * request with no session must not reach a token or password sign-in
+         * through it. A route that needs no sign-in (and a bound agent) tests
+         * no credential, so it keeps its answer whatever the request carries,
+         * such as Basic auth for a proxy. The token endpoint is such a route
+         * but is itself a sign-in, so it is refused whatever the request
+         * presents. A request with no credential keeps its answer, which the
+         * web interface relies on when a session ends. Refused before
+         * RateLimit and every credential test: nothing is looked up or
+         * counted.
+         */
+        if (!self::$_enabled
+            && !$sessionAuthed
+            && (!$isunauth || self::$_oauthTokenPath)
+            && (self::$_oauthTokenPath || self::_presentsApiCredential())
+        ) {
+            self::_redirectApiDisabled();
         }
         /**
          * Rate limits (see RateLimit). Not for /agent/v1/* (certificate
