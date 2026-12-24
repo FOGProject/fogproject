@@ -130,6 +130,55 @@ while [[ -z ${NET_hostname} ]]; do
     NET_hostname=$(_usableHostname "$answer") \
         || echo "  '${answer}' is not a usable hostname, please try again."
 done
+# ipxe-ntp-question: begin
+# The fallback NTP server for default.ipxe (#3179). Asked only while the key is
+# unset: a set value, empty included, is an answer already given.
+if [[ -z $autoaccept && -z ${BOOT_ipxe_ntp_server+x} ]]; then
+    echo
+    echo "  iPXE needs a correct clock to check the server certificate."
+    echo "  This NTP server is used when DHCP sends no option 42."
+    while [[ -z ${BOOT_ipxe_ntp_server+x} ]]; do
+        echo -n "  Configure a fallback NTP server for iPXE? [y/N] "
+        read blNtp
+        case $blNtp in
+            [Nn]|[Nn][Oo]|"")
+                BOOT_ipxe_ntp_server=""
+                ;;
+            [Yy]|[Yy][Ee][Ss])
+                while [[ -z ${BOOT_ipxe_ntp_server+x} ]]; do
+                    echo -n "  NTP server IPv4 address or host name: "
+                    read -r answer
+                    answer="${answer,,}"
+                    # An empty answer is also what EOF gives, so it must end here.
+                    if [[ -z $answer ]] || _validIpxeNtpServer "$answer"; then
+                        BOOT_ipxe_ntp_server="$answer"
+                    else
+                        echo "  '${answer}' is not an IPv4 address or a host name, please try again."
+                    fi
+                done
+                # Option 42 takes addresses only, and only FOG's own full DHCP
+                # server sends it. A list the admin already set is left alone.
+                if [[ $DHCP_enabled == yes && $DHCP_proxy != yes && -z $DHCP_ntp_servers ]] \
+                    && _ip4ListValid "$BOOT_ipxe_ntp_server"; then
+                    echo
+                    echo "  FOG runs DHCP here. It can also send this address to every DHCP"
+                    echo "  client on this network."
+                    echo -n "  Also send it to DHCP clients as option 42? [y/N] "
+                    read blNtpDhcp
+                    case $blNtpDhcp in
+                        [Yy]|[Yy][Ee][Ss])
+                            DHCP_ntp_servers="$BOOT_ipxe_ntp_server"
+                            ;;
+                    esac
+                fi
+                ;;
+            *)
+                echo "  Invalid input, please try again."
+                ;;
+        esac
+    done
+fi
+# ipxe-ntp-question: end
 # Name constraints for the Web and Secure Boot CAs.
 #
 # Asked only where it can still be acted on. These are baked into a CA at the

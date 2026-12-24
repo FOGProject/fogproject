@@ -15,8 +15,12 @@
 #   * with no value, default.ipxe is byte-identical to the file without the
 #     option.
 #
-# The parser arm and the apply lines are read out of bin/installfog.sh, so the
-# test cannot drift from them. No network, no root, no install.
+# It also drives the installer's question for that value: when it is asked, what
+# it accepts, when it offers DHCP option 42, and that it ends at EOF.
+#
+# The parser arm and the apply lines are read out of bin/installfog.sh, and the
+# question out of lib/common/newinput.sh, so the test cannot drift from them. No
+# network, no root, no install.
 #
 # Exit status 0 = pass, 1 = fail.
 
@@ -213,6 +217,114 @@ is "$out" "pool.ntp.org" "a plain re-run keeps the saved value"
     writeUpdateFile
 ) >/dev/null 2>&1
 has "$(cat "$FS" 2>/dev/null)" "BOOT_ipxe_ntp_server=''" "clearing on a later run writes the empty value"
+
+echo "== the installer question =="
+
+NEWINPUT="$REPO/lib/common/newinput.sh"
+BLOCK="$WORK/question.sh"
+sed -n '/^# ipxe-ntp-question: begin$/,/^# ipxe-ntp-question: end$/p' "$NEWINPUT" > "$BLOCK"
+[[ -s $BLOCK ]] && ok "newinput.sh has the question block" || bad "newinput.sh has no question block"
+q1="Configure a fallback NTP server for iPXE? [y/N]"
+q2="Also send it to DHCP clients as option 42? [y/N]"
+
+# Run the real block in a child shell under a time limit, so a loop that spins
+# fails here instead of hanging the suite. stdin is the caller's. The caller
+# passes the starting variables as assignments. Prints the block's output, then
+# one "state|<key>|<DHCP_ntp_servers>" line; <key> is "unset" or "=value".
+ask() {
+    env -u BOOT_ipxe_ntp_server autoaccept="" DHCP_enabled="" DHCP_proxy="" DHCP_ntp_servers="" "$@" \
+        timeout 5 bash -c '
+            cd "$3" || exit 1
+            error_log=$3/error.log
+            . "$1" >/dev/null 2>&1
+            . "$2"
+            k=unset
+            [[ -n ${BOOT_ipxe_ntp_server+x} ]] && k="=$BOOT_ipxe_ntp_server"
+            printf "\nstate|%s|%s\n" "$k" "$DHCP_ntp_servers"
+        ' _ "$FUNCS" "$BLOCK" "$WORK" 2>&1
+    echo "rc=$?"
+}
+state() { printf '%s\n' "$1" | awk '/^state\|/'; }
+
+out="$(printf 'y\n192.168.1.1\n' | ask)"
+is "$(state "$out")" "state|=192.168.1.1|" "DHCP off: an address sets the key only"
+has "$out" "$q1" "an unset key is asked about"
+hasnt "$out" "$q2" "DHCP off: option 42 is not offered"
+
+out="$(printf 'y\npool.ntp.org\ny\n' | ask DHCP_enabled=yes)"
+is "$(state "$out")" "state|=pool.ntp.org|" "a host name sets the key only"
+hasnt "$out" "$q2" "a host name is not offered as option 42"
+
+out="$(printf 'y\n192.168.1.1\ny\n' | ask DHCP_enabled=yes)"
+is "$(state "$out")" "state|=192.168.1.1|192.168.1.1" "option 42 yes sets both"
+has "$out" "$q2" "FOG DHCP and an address: option 42 is offered"
+for a in n ""; do
+    out="$(printf 'y\n192.168.1.1\n%s\n' "$a" | ask DHCP_enabled=yes)"
+    is "$(state "$out")" "state|=192.168.1.1|" "option 42 answer '$a' sets the key only"
+    has "$out" "$q2" "option 42 was offered before answer '$a'"
+done
+
+out="$(printf 'y\n192.168.1.1\ny\n' | ask DHCP_enabled=yes DHCP_proxy=yes)"
+is "$(state "$out")" "state|=192.168.1.1|" "proxyDHCP: the key only"
+hasnt "$out" "$q2" "proxyDHCP: option 42 is not offered"
+out="$(printf 'y\n192.168.1.1\ny\n' | ask DHCP_enabled=yes DHCP_ntp_servers=10.0.0.3)"
+is "$(state "$out")" "state|=192.168.1.1|10.0.0.3" "a set NTP list is not changed"
+hasnt "$out" "$q2" "a set NTP list: option 42 is not offered"
+
+for a in n ""; do
+    out="$(printf '%s\n' "$a" | ask DHCP_enabled=yes)"
+    is "$(state "$out")" "state|=|" "answer '$a' saves an empty value"
+    has "$out" "$q1" "the question was asked before answer '$a'"
+done
+out="$(printf 'maybe\nn\n' | ask)"
+is "$(state "$out")" "state|=|" "another answer is asked again"
+has "$out" "Invalid input, please try again." "another answer is called invalid"
+
+for v in 10.9.9.9 ""; do
+    out="$(printf 'y\n192.168.1.1\n' | ask BOOT_ipxe_ntp_server="$v")"
+    is "$(state "$out")" "state|=$v|" "a set key '$v' is kept"
+    hasnt "$out" "$q1" "a set key '$v' asks nothing"
+done
+out="$(printf 'y\n192.168.1.1\n' | ask autoaccept=yes)"
+is "$(state "$out")" "state|unset|" "autoaccept leaves the key unset"
+hasnt "$out" "$q1" "autoaccept asks nothing"
+
+# Relative file names: the answer is lowercased, and the block runs in $WORK.
+out="$(printf '%s\n' y '999.1.1.1' 'x;touch injected1' '$(touch injected2)' 'POOL.ntp.org' | ask)"
+is "$(state "$out")" "state|=pool.ntp.org|" "a good answer after three bad ones is lowercased and kept"
+is "$(printf '%s\n' "$out" | grep -o 'is not an IPv4 address or a host name' | wc -l)" "3" "three bad answers are refused"
+[[ -e $WORK/injected1 || -e $WORK/injected2 ]] && bad "an answer was evaluated" || ok "no answer is evaluated"
+
+out="$(ask </dev/null)"
+is "$(state "$out")" "state|=|" "EOF at the first question saves an empty value"
+has "$out" "rc=0" "EOF at the first question ends"
+has "$out" "$q1" "the question was asked before EOF"
+out="$(printf 'y\n' | ask)"
+is "$(state "$out")" "state|=|" "EOF at the address saves an empty value"
+has "$out" "rc=0" "EOF at the address ends"
+
+# The empty answer survives writeUpdateFile, so the next run does not ask.
+fogprogramdir="$WORK/opt2/fog"
+mkdir -p "$fogprogramdir"
+FS="$fogprogramdir/.fogsettings"
+out=$(
+    unset BOOT_ipxe_ntp_server
+    autoaccept=""; DHCP_enabled=""; DHCP_proxy=""; DHCP_ntp_servers=""
+    # shellcheck source=/dev/null
+    . "$BLOCK" <<<"n"
+    writeUpdateFile >/dev/null 2>&1
+)
+has "$out" "$q1" "the first run asks"
+out=$(
+    unset BOOT_ipxe_ntp_server
+    # shellcheck source=/dev/null
+    . "$FS" >/dev/null 2>&1
+    autoaccept=""; DHCP_enabled=""; DHCP_proxy=""; DHCP_ntp_servers=""
+    echo "key=${BOOT_ipxe_ntp_server+set}:${BOOT_ipxe_ntp_server}"
+    # shellcheck source=/dev/null
+    . "$BLOCK" <<<"y"
+)
+is "$out" "key=set:" "after a re-source the key is set and empty, and nothing is asked"
 
 echo
 echo "installer-ipxe-ntp: $PASS passed, $FAIL failed"
