@@ -4979,6 +4979,10 @@ msgid "Choose a destination site that you can manage."
 msgstr "图片未启用"
 
 #, fuzzy
+msgid "Choose a domain"
+msgstr "主存储组"
+
+#, fuzzy
 msgid "Choose a file name that does not end in .php."
 msgstr "无法读取临时文件"
 
@@ -6945,6 +6949,10 @@ msgstr ""
 msgid "Directory rejoin result: true is required for verified."
 msgstr ""
 
+#, fuzzy
+msgid "Directory sign-in"
+msgstr "活动目录"
+
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr ""
 
@@ -7937,6 +7945,9 @@ msgid "FOG could not record who the accounts belong to, so it did not remove the
 msgstr ""
 
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -18998,10 +19009,6 @@ msgstr ""
 msgid "Sign In"
 msgstr "签"
 
-#, fuzzy
-msgid "Sign in to"
-msgstr "签"
-
 msgid "Sign in to start your session"
 msgstr ""
 
@@ -19010,6 +19017,13 @@ msgid "Sign in with %s"
 msgstr ""
 
 msgid "Sign in with Kerberos"
+msgstr ""
+
+#, fuzzy
+msgid "Sign in with a FOG account"
+msgstr "发生未知上传错误。返回代码："
+
+msgid "Sign in with your directory account"
 msgstr ""
 
 #, fuzzy
@@ -24356,10 +24370,6 @@ msgstr ""
 msgid "This DNS record does not exist."
 msgstr "方法不存在"
 
-#, fuzzy
-msgid "This FOG server"
-msgstr "有此服务器上没有组。"
-
 msgid "This Idempotency-Key was used for a different request."
 msgstr ""
 
@@ -29202,10 +29212,6 @@ msgstr[1] "不是一个数字"
 #~ msgstr "配置保存"
 
 #, fuzzy
-#~ msgid "Confirm your FOG account"
-#~ msgstr "发生未知上传错误。返回代码："
-
-#, fuzzy
 #~ msgid "Could not create a temporary file."
 #~ msgstr "无法读取tmp文件。"
 
@@ -29911,6 +29917,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "会话超时"
 
 #, fuzzy
+#~ msgid "Sign in to"
+#~ msgstr "签"
+
+#, fuzzy
 #~ msgid "Sign in to (optional)"
 #~ msgstr "会话名称"
 
@@ -30054,6 +30064,10 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "没有与此主机关联snapins"
+
+#, fuzzy
+#~ msgid "This FOG server"
+#~ msgstr "有此服务器上没有组。"
 
 #, fuzzy
 #~ msgid "This host"

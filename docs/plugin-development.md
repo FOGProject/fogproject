@@ -877,7 +877,7 @@ refused — this is the one page every unauthenticated visitor sees. Label and
 icon are escaped; the icon is additionally restricted to plain class
 characters.
 
-### A list of domains on the sign-in form: `LOGIN_PAGE_DOMAINS`
+### The directory sign-in page: `LOGIN_PAGE_DOMAINS`
 
 ```php
 self::$HookManager->register('LOGIN_PAGE_DOMAINS', function ($args) {
@@ -885,16 +885,17 @@ self::$HookManager->register('LOGIN_PAGE_DOMAINS', function ($args) {
 });
 ```
 
-With one or more names, the form shows a "Sign in to" list. "This FOG server" is
-first and chosen, then the names. A name has letters, digits, dots and hyphens, 64 characters
+With one or more names, the sign-in page has a "Directory sign-in" button. It
+opens `login.php?directory=1`, where a person chooses one of the names. The
+sign-in page itself is then for local accounts only. A name has letters, digits, dots and hyphens, 64 characters
 or fewer. Core drops every other value.
 
 `USER_LOGGING_IN` gets the choice as `domain`, in lower case. It is `''` when
-the form has no list, and for iPXE, FOS and the API, which have none. With a domain, core accepts only an account of a directory that
+no plugin gives a name, and for iPXE, FOS and the API, which have no choice. With a domain, core accepts only an account of a directory that
 your plugin put in `user` with `authenticated` set to true. It never compares a
 local password.
 
-"This FOG server" is the domain `:local` (`User::SIGN_IN_LOCAL`). The event
+A sign-in on the page for local accounts has the domain `:local` (`User::SIGN_IN_LOCAL`). The event
 fires, so a plugin that refuses sign-ins still can. A directory plugin must not
 ask its directory: return, and leave `user` and `authenticated` alone. Core
 ignores `authenticated` then, refuses an account of a directory, and compares

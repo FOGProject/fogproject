@@ -1,6 +1,6 @@
 <?php
 /**
- * The "Sign in to" list of the sign-in form, and what a choice does.
+ * The directory page of the sign-in form, and what a chosen domain does.
  *
  * WHAT A CHOICE MEANS. A person who chooses a domain means the account of that
  * directory. So a local account with the same name never answers, whatever the
@@ -45,7 +45,7 @@ namespace FOG\Items {
 
 namespace FOG\Pages {
     /**
-     * The posted field, as PHP reads it: null without one, false for an array.
+     * The field of the request, as PHP reads it: null without one, false for an array.
      *
      * @param int    $type the input
      * @param string $name the field
@@ -54,7 +54,7 @@ namespace FOG\Pages {
      */
     function filter_input($type, $name)
     {
-        $value = INPUT_POST === $type ? $_POST[$name] ?? null : null;
+        $value = ([INPUT_POST => $_POST, INPUT_GET => $_GET][$type] ?? [])[$name] ?? null;
         return is_array($value) ? false : $value;
     }
 
@@ -375,7 +375,8 @@ namespace {
     // The audit row is the one of a sign-in.
     $is('the form, a domain that the plugin vouches for', [null, [202, 1, 0, 1]], $post(['domain' => 'example1', 'upass' => 'vouch']));
 
-    // With a list, no choice is this server: a directory cannot let anybody in.
+    // With a directory page, no domain is a local account: a directory cannot
+    // let anybody in.
     foreach (['no field' => [], 'a blank choice' => ['domain' => ''], 'blanks' => ['domain' => ' ']] as $label => $fields) {
         $is("a list and $label: an account of a directory", ['Invalid Login', [403, 1, 1, 1]], $post($fields + ['upass' => 'vouch'], ['example1']));
         $is("a list and $label: a local account", [null, [202, 1, 1, 1]], $post($fields, ['example1']));
@@ -394,32 +395,16 @@ namespace {
             throw $GLOBALS['fail'];
         }
     });
-    /**
-     * The list as value => text, or null when there is none.
-     *
-     * @return array|null
-     */
     $list = static function ($domains) use (&$given) {
         $given = $domains;
-        $html = ProcessLogin::loginDomains();
-        if ('' === $html) {
-            return null;
-        }
-        $page = new \DOMDocument();
-        $page->loadHTML('<?xml encoding="UTF-8">' . $html);
-        $options = [];
-        foreach ($page->getElementsByTagName('option') as $option) {
-            $options[$option->getAttribute('value')] = $option->textContent;
-        }
-        return $options;
+        return ProcessLogin::loginDomains();
     };
-    $both = [':local' => 'This FOG server', 'example1' => 'example1', 'example2' => 'example2'];
-    $one = array_slice($both, 0, 2);
-    $t->check('this server first, then two domains in order', $both === $list(['example2', 'example1']));
-    $t->check('one domain is enough', $one === $list(['example1']));
-    $t->check('no domain: no list', null === $list([]));
-    $t->check('one domain in two spellings', $one === $list(['example1', 'EXAMPLE1', 'example1']));
-    $t->check('no array at all: no list', null === $list('example1') && null === $list(null));
+    $both = ['example1', 'example2'];
+    $t->check('two domains, in order', $both === $list(['example2', 'example1']));
+    $t->check('one domain is enough', ['example1'] === $list(['example1']));
+    $t->check('no domain', [] === $list([]));
+    $t->check('one domain in two spellings', ['example1'] === $list(['example1', 'EXAMPLE1', 'example1']));
+    $t->check('no array at all', [] === $list('example1') && [] === $list(null));
     $t->check('names in lower case, each once', $both === $list(['Example2', 'example1', 'example2']));
     $t->check('nothing else than names', $both === $list([
         'example1',
@@ -438,23 +423,40 @@ namespace {
         new \stdClass()
     ]));
 
-    $given = ['example1', 'example2'];
-    $html = ProcessLogin::loginDomains();
-    $t->check('the select', 1 === substr_count($html, '<select class="form-select" name="domain" id="domain">'));
-    $t->check('it has a label', false !== strpos($html, '<label class="form-label" for="domain">Sign in to</label>'));
-    $t->check('this server is chosen', 1 === substr_count($html, 'selected') && false !== strpos($html, '<option value=":local" selected>'));
-    $form = static function () {
+    /*
+     * The two pages.
+     */
+    $form = static function ($directory = null) {
+        $_GET = null === $directory ? [] : ['directory' => $directory];
         ob_start();
         ProcessLogin::mainLoginForm();
         return ob_get_clean();
     };
-    $page = $form();
-    $t->check(
-        'the form has the list, after the password and before the button',
-        strpos($page, 'id="upass"') < strpos($page, $html) && strpos($page, $html) < strpos($page, 'loginSubmit')
-    );
+    $button = 'href="../management/login.php?directory=1"';
     $given = [];
-    $t->check('the form without a list has no field', false === strpos($form(), 'name="domain"'));
+    $t->check('no domain: no button and no select', false === strpos($form(), $button) && false === strpos($form('1'), 'name="domain"'));
+    $given = ['example1', 'example2'];
+    $page = $form();
+    $t->check('the page for local accounts has the button', 1 === substr_count($page, $button) && false !== strpos($page, 'Directory sign-in'));
+    $t->check('and no select', false === strpos($page, 'name="domain"'));
+    $t->check('another value of the parameter is that page too', $page === $form('2') && $page === $form(['1']));
+    $page = $form('1');
+    $t->check(
+        'the directory page has the select, after the password and before the button',
+        strpos($page, 'id="upass"') < strpos($page, '<select class="form-select" name="domain" id="domain" required>')
+            && strpos($page, 'name="domain"') < strpos($page, 'loginSubmit')
+    );
+    $t->check('with a label', false !== strpos($page, '<label class="form-label" for="domain">Domain</label>'));
+    $t->check('nothing is chosen', false !== strpos($page, '<option value="">Choose a domain</option><option value="example1">example1</option><option value="example2">example2</option></select>'));
+    $t->check('and a way back', false !== strpos($page, '<a href="../management/login.php">') && false === strpos($page, $button));
+    $given = ['example1'];
+    $t->check('one domain is chosen', false !== strpos($form('1'), 'required><option value="example1">example1</option></select>'));
+
+    $warning = 'FOG did not redirect you';
+    $t->check('no message without a conflict', false === strpos($form(), $warning));
+    ProcessLogin::$redirectConflict = true;
+    $t->check('two plugins that redirect: the page says so', 1 === substr_count($form(), $warning));
+    ProcessLogin::$redirectConflict = false;
 
     $given = ['example1', 'example2'];
     foreach ([new \Exception('gone away'), new \Error('broken')] as $fail) {

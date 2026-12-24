@@ -37,6 +37,12 @@ class ProcessLogin extends FOGPage
      */
     private $_langMenu;
     /**
+     * Whether two plugins wanted to redirect this visit. index.php sets it.
+     *
+     * @var bool
+     */
+    public static $redirectConflict = false;
+    /**
      * Redirect if no direct page to go to.
      *
      * @return void
@@ -64,9 +70,10 @@ class ProcessLogin extends FOGPage
             $rememberme = isset($_POST['remember-me']);
             // An array reads as false, and passwordValidate() refuses it.
             $domain = filter_input(INPUT_POST, 'domain');
-            // While the form has a list, no choice is this server. Without
-            // the list, a directory plugin looks for the person itself.
-            if ('' === trim((string)$domain) && false !== $domain && '' !== self::loginDomains()) {
+            // While there is a directory page, a form without a domain is for
+            // local accounts. Without it, a directory plugin looks for the
+            // person itself.
+            if ('' === trim((string)$domain) && false !== $domain && self::loginDomains()) {
                 $domain = User::SIGN_IN_LOCAL;
             }
             $type = self::$FOGUser->get('type');
@@ -191,6 +198,9 @@ class ProcessLogin extends FOGPage
      */
     public static function mainLoginForm()
     {
+        $domains = self::loginDomains();
+        // management/login.php?directory=1 is the page for directory accounts.
+        $directory = $domains && '1' === filter_input(INPUT_GET, 'directory');
         echo '<div class="login-box">';
         echo '<div class="login-logo">';
         $webLogo = WebLogo::url();
@@ -206,8 +216,15 @@ class ProcessLogin extends FOGPage
         echo '<div class="card">';
         echo '<div class="card-body login-card-body">';
         echo '<p class="login-box-msg">';
-        echo _('Sign in to start your session');
+        echo $directory
+            ? _('Sign in with your directory account')
+            : _('Sign in to start your session');
         echo '</p>';
+        if (self::$redirectConflict) {
+            echo '<div class="alert alert-warning" role="alert">';
+            echo \Initiator::e(_('FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in.'));
+            echo '</div>';
+        }
         echo self::makeFormTag(
             '',
             'loginForm',
@@ -249,7 +266,9 @@ class ProcessLogin extends FOGPage
             . ' aria-pressed="false" tabindex="-1">'
             . '<span class="far fa-eye"></span></button>';
         echo '</div>';
-        echo self::loginDomains();
+        if ($directory) {
+            echo self::domainSelect($domains);
+        }
         echo '<div class="row align-items-center">';
         echo '<div class="col-7">';
         echo '<div class="form-check">';
@@ -284,7 +303,13 @@ class ProcessLogin extends FOGPage
             true
         );
         echo '</form>';
-        echo self::loginProviders();
+        if ($directory) {
+            echo '<p class="mb-0 mt-3 text-center">';
+            echo '<a href="../management/login.php">' . \Initiator::e(_('Sign in with a FOG account')) . '</a>';
+            echo '</p>';
+        } else {
+            echo self::loginProviders((bool)$domains);
+        }
         // 1.5 linked the legacy FOG Client here; 1.6 hosts are meant to run
         // the FOG Agent, so point new installs at its latest release instead.
         echo '<p class="mb-0 mt-3 text-center">';
@@ -298,15 +323,14 @@ class ProcessLogin extends FOGPage
         echo '</div>';
     }
     /**
-     * The "Sign in to" list of the domains that directory plugins give.
+     * The domains that directory plugins give, in lower case and in order.
      *
-     * A plugin adds names to $domains. This server is the first choice, and
-     * FOG asks a directory only when a person chooses it. The list is the same
-     * for every visitor, so it says nothing about a username.
+     * They are the same for every visitor, so they say nothing about a
+     * username. FOG asks a directory only when a person chooses its domain.
      *
      * A plugin that fails must not take the sign-in form away.
      *
-     * @return string
+     * @return array
      */
     public static function loginDomains()
     {
@@ -319,7 +343,7 @@ class ProcessLogin extends FOGPage
             );
         } catch (\Throwable $e) {
             error_log('FOG sign-in form: no list of domains: ' . $e->getMessage());
-            return '';
+            return [];
         }
         $names = [];
         foreach (is_array($domains) ? $domains : [] as $domain) {
@@ -327,19 +351,28 @@ class ProcessLogin extends FOGPage
                 $names[] = strtolower($domain);
             }
         }
-        $names = array_unique($names);
-        if (!$names) {
-            return '';
-        }
+        $names = array_values(array_unique($names));
         sort($names, SORT_STRING);
-        $options = '<option value="' . \Initiator::e(User::SIGN_IN_LOCAL) . '" selected>'
-            . \Initiator::e(_('This FOG server')) . '</option>';
-        foreach ($names as $name) {
+        return $names;
+    }
+    /**
+     * The select of the directory page. One domain is chosen already.
+     *
+     * @param array $domains from loginDomains()
+     *
+     * @return string
+     */
+    private static function domainSelect(array $domains)
+    {
+        $options = count($domains) < 2
+            ? ''
+            : '<option value="">' . \Initiator::e(_('Choose a domain')) . '</option>';
+        foreach ($domains as $name) {
             $options .= '<option value="' . \Initiator::e($name) . '">' . \Initiator::e($name) . '</option>';
         }
         return '<div class="mb-3">'
-            . self::makeLabel('form-label', 'domain', \Initiator::e(_('Sign in to')))
-            . '<select class="form-select" name="domain" id="domain">' . $options . '</select>'
+            . self::makeLabel('form-label', 'domain', \Initiator::e(_('Domain')))
+            . '<select class="form-select" name="domain" id="domain" required>' . $options . '</select>'
             . '</div>';
     }
     /**
@@ -369,9 +402,11 @@ class ProcessLogin extends FOGPage
      * Everything rendered goes through Initiator::e(), including the icon
      * class, which is attacker-supplied markup as much as the label is.
      *
+     * @param bool $directory whether to add the button of the directory page
+     *
      * @return string
      */
-    public static function loginProviders()
+    public static function loginProviders($directory = false)
     {
         $providers = [];
         if (self::$HookManager) {
@@ -415,6 +450,15 @@ class ProcessLogin extends FOGPage
                     : '<span class="' . \Initiator::e($icon) . ' me-2"></span>')
                 . \Initiator::e($label)
                 . '</a>';
+        }
+        if ($directory) {
+            array_unshift(
+                $buttons,
+                '<a class="btn btn-outline-secondary w-100 mb-2" href="../management/login.php?directory=1">'
+                    . '<span class="fas fa-address-book me-2"></span>'
+                    . \Initiator::e(_('Directory sign-in'))
+                    . '</a>'
+            );
         }
         if (0 === count($buttons)) {
             return '';

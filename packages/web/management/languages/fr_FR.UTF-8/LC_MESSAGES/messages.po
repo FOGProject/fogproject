@@ -4760,6 +4760,10 @@ msgid "Choose a destination site that you can manage."
 msgstr "L'image n'est pas activée."
 
 #, fuzzy
+msgid "Choose a domain"
+msgstr "images vers un groupe de stockage"
+
+#, fuzzy
 msgid "Choose a file name that does not end in .php."
 msgstr "L'autorité de certification racine importée a été supprimée."
 
@@ -6600,6 +6604,10 @@ msgstr "Résultat de réintégration à l’annuaire : domaine auquel le poste a
 msgid "Directory rejoin result: true is required for verified."
 msgstr "Résultat de la jonction de répertoire : la valeur « true » est requise pour la vérification."
 
+#, fuzzy
+msgid "Directory sign-in"
+msgstr "Domaines d'annuaire"
+
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr "Plan Directory-task-operations-v1 ; absent ou nul lorsqu’aucune opération n’est prévue."
 
@@ -7517,6 +7525,9 @@ msgid "FOG could not record who the accounts belong to, so it did not remove the
 msgstr ""
 
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -17830,10 +17841,6 @@ msgstr "Arrête les machines sélectionnées. Le client FOG effectue cette opér
 msgid "Sign In"
 msgstr "Se connecter"
 
-#, fuzzy
-msgid "Sign in to"
-msgstr "Connectez-vous avec %s"
-
 msgid "Sign in to start your session"
 msgstr "Connectez-vous pour démarrer votre session"
 
@@ -17843,6 +17850,14 @@ msgstr "Connectez-vous avec %s"
 
 #, fuzzy
 msgid "Sign in with Kerberos"
+msgstr "Connectez-vous avec %s"
+
+#, fuzzy
+msgid "Sign in with a FOG account"
+msgstr "Connectez-vous avec %s"
+
+#, fuzzy
+msgid "Sign in with your directory account"
 msgstr "Connectez-vous avec %s"
 
 msgid "Sign-in failed"
@@ -22987,10 +23002,6 @@ msgstr ""
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Le fichier n'existe pas."
-
-#, fuzzy
-msgid "This FOG server"
-msgstr "Ce serveur FOG"
 
 msgid "This Idempotency-Key was used for a different request."
 msgstr ""
@@ -28400,6 +28411,10 @@ msgstr[1] "Problème"
 #~ msgstr "Si quelque chose tourne mal"
 
 #, fuzzy
+#~ msgid "Sign in to"
+#~ msgstr "Connectez-vous avec %s"
+
+#, fuzzy
 #~ msgid "Sign in to (optional)"
 #~ msgstr "Expire"
 
@@ -28568,6 +28583,10 @@ msgstr[1] "Problème"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Aucun snapin n'est associé à cet hôte."
+
+#, fuzzy
+#~ msgid "This FOG server"
+#~ msgstr "Ce serveur FOG"
 
 #, fuzzy
 #~ msgid "This links the identity to the account."
