@@ -168,6 +168,12 @@ function newPage(url, body) {
           done({status: 200, body: formHtml});
         } else {
           page.posts.push({url: opts.url, data: opts.data});
+          if (page.holdPost) {
+            page.held = function() {
+              done({status: 201, body: {msg: 'Session created!', title: 'Session Create Success'}});
+            };
+            return;
+          }
           done(page.answers.shift()
             || {status: 201, body: {msg: 'Session created!',
               title: 'Session Create Success'}});
@@ -298,6 +304,22 @@ list.hold = false;
 check('a late reply draws nothing',
   list.$('#session-create-holder').children().length === 0);
 
+// A create that answers after another dialog opened leaves that one alone.
+list.holdPost = true;
+tick([5]);
+button.trigger('click');
+list.$('#session-create-confirm').trigger('click');
+close(list);
+tick([9]);
+button.trigger('click');
+q(list, '[name="sessionname"]').val('second');
+list.held();
+list.holdPost = false;
+check('a late create answer keeps the next dialog and what was typed in it',
+  list.$('#session-create-modal').hasClass('show')
+  && q(list, '[name="sessionname"]').val() === 'second');
+close(list);
+
 // ---------------------------------------------------------------- the edit page
 const edit = newPage('http://localhost/fog/management/index.php?node=image&sub=edit&id=9',
   '<input class="imagepath-input" value="x"/>'
@@ -346,10 +368,50 @@ task.$('#session-create-confirm').trigger('click');
 check('a create on the tab redraws the table', task.posts.length === 1 && draws === 1,
   draws);
 
+// ------------------------------------------- an in-page link the server redirects
+const follow = function(answered) {
+  return new Promise(function(resolve) {
+    const page = newPage('http://localhost/fog/management/index.php?node=home',
+      '<div id="scripts"></div><div id="ajaxPageWrapper"></div>'
+      + '<a class="ajax-page-link" href="../management/index.php?node=image&sub=multicast">M</a>');
+    page.$.ajaxSettings.xhr = function() {
+      return {responseURL: 'http://localhost/fog/management/index.php' + answered};
+    };
+    page.$.ajaxTransport('+html', function(opts) {
+      return {
+        send: function(headers, complete) {
+          opts.xhr();
+          complete(200, 'OK', {text: '<p>page</p>'}, ['Stylesheets', 'JavaScripts', 'Common-JavaScripts']
+            .map(function(n) { return 'X-FOG-' + n + ': []'; }).join('\r\n'));
+        },
+        abort: function() {}
+      };
+    });
+    page.w.setTimeout(function() {
+      page.$.ajaxSetup({dataType: 'html'});
+      page.$('.ajax-page-link').trigger('click');
+      page.w.setTimeout(function() {
+        resolve(page.w.location.search + ' ' + page.w.eval('Common.node'));
+      }, 50);
+    }, 50);
+  });
+};
+(async function() {
+let at = await follow('?node=task&sub=activemulticast&contentOnly=1');
+check('a redirected link takes the address of the page that answered',
+  at === '?node=task&sub=activemulticast task', at);
+at = await follow('?node=image&sub=multicast&contentOnly=true');
+check('a link with no redirect keeps its own address',
+  at === '?node=image&sub=multicast image', at);
+
 if (failures) {
   console.log(failures + ' check(s) failed');
   process.exit(1);
 }
 console.log('all checks passed');
 process.exit(0);
+})().catch(function(e) {
+  console.log('FAIL: ' + (e && e.stack || e));
+  process.exit(1);
+});
 NODEEOF

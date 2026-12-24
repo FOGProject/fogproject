@@ -3127,17 +3127,23 @@ $.registerSessionCreate = function(onCreated) {
   });
   confirmBtn.on('click', function(e) {
     e.preventDefault();
-    var form = holder.find('form');
+    var form = holder.find('form'),
+      mine = seq;
     if (!form.length) {
       return;
     }
     confirmBtn.prop('disabled', true);
     form.processForm(function(err) {
-      confirmBtn.prop('disabled', false);
+      // A late answer leaves a dialog that was opened since alone.
+      if (mine === seq) {
+        confirmBtn.prop('disabled', false);
+        if (!err) {
+          $.hideModal(modal);
+        }
+      }
       if (err) {
         return;
       }
-      $.hideModal(modal);
       if (typeof onCreated === 'function') {
         onCreated();
       }
@@ -9237,6 +9243,19 @@ function clearAllIntervals(){
     doPageLoad(target, targetElement);
   });
 
+  // The address of the page that answered, without contentOnly, when it is
+  // another node or sub than the one asked for. Else null.
+  function redirectedPage(asked, answered){
+    if(!answered) return null;
+    var from = new URL(asked, window.location.href),
+      to = new URL(answered);
+    if(['node', 'sub'].every(function(key){
+      return (from.searchParams.get(key) || '') === (to.searchParams.get(key) || '');
+    })) return null;
+    to.searchParams.delete('contentOnly');
+    return to.pathname + to.search;
+  }
+
   function doPageLoad(targetPage, targetElement, shouldPushState){
     if (undefined === shouldPushState) {
       shouldPushState = true;
@@ -9265,8 +9284,13 @@ function clearAllIntervals(){
     });
 
     // Load the page asynchronously.
+    var native;
     $.ajax(targetPage, {
       method: 'GET',
+      xhr: function() {
+        native = $.ajaxSettings.xhr();
+        return native;
+      },
       headers: {
         // Stop FOG backend trying to helpful.
         // (We want HTML, not JSON.)
@@ -9280,7 +9304,14 @@ function clearAllIntervals(){
       // Set new page information
       var pageTitle = req.getResponseHeader('X-FOG-PageTitle');
       if(pageTitle !== null) document.title = decodeURIComponent(pageTitle);
-      if(shouldPushState) history.pushState({ target: targetPage }, document.title, targetPage);
+      // The page's scripts read node and sub from the address, so after a
+      // redirect the address is the page that answered.
+      var landed = redirectedPage(targetPage, native && native.responseURL);
+      if(shouldPushState) {
+        history.pushState({ target: landed || targetPage }, document.title, landed || targetPage);
+      } else if(landed) {
+        history.replaceState({ target: landed }, document.title, landed);
+      }
 
       // Reinitialize, render and display the new page.
       reinitialize();
