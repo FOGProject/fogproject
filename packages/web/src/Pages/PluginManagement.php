@@ -21,6 +21,7 @@ use FOG\Managers\PluginManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\StoredSecret;
+use FOG\Util\UploadLimit;
 
 /**
  * Plugin management page
@@ -330,8 +331,7 @@ class PluginManagement extends FOGPage
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'pluginarchive',
-                _('Plugin archive')
-                . '<br/>(' . _('Max Size') . ': ' . ini_get('post_max_size') . ')'
+                _('Plugin archive') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -396,19 +396,27 @@ class PluginManagement extends FOGPage
             if ('' !== $blocked) {
                 throw new \Exception($blocked);
             }
-            if (!isset($_FILES['pluginarchive'])
-                || !is_uploaded_file((string)$_FILES['pluginarchive']['tmp_name'])
-            ) {
-                throw new \Exception(_('No archive was uploaded.'));
+            // The error comes first: PHP gives a refused file no temporary
+            // name, so the received-file check cannot say why (#3662).
+            $error = (int)($_FILES['pluginarchive']['error'] ?? UPLOAD_ERR_NO_FILE);
+            if (UPLOAD_ERR_INI_SIZE === $error) {
+                throw new \Exception(
+                    UploadLimit::fileTooLargeMessage(_('Plugin archive'))
+                );
             }
-            if ($_FILES['pluginarchive']['error'] > 0) {
+            if (UPLOAD_ERR_OK !== $error && UPLOAD_ERR_NO_FILE !== $error) {
                 throw new \Exception(
                     sprintf(
                         _('The upload failed (error %s). It may be larger than post_max_size, currently %s.'),
-                        $_FILES['pluginarchive']['error'],
+                        $error,
                         ini_get('post_max_size')
                     )
                 );
+            }
+            if (UPLOAD_ERR_NO_FILE === $error
+                || !is_uploaded_file((string)$_FILES['pluginarchive']['tmp_name'])
+            ) {
+                throw new \Exception(_('No archive was uploaded.'));
             }
             $staged = Plugin::stageArchive(
                 (string)$_FILES['pluginarchive']['tmp_name'],
