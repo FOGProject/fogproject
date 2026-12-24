@@ -290,6 +290,14 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_requireToken = false;
     /**
+     * While true, the task of falseTasking() shuts the machine down after the
+     * deploy. Only the deploy by hardware model sets it, from the flag of the
+     * model (#3584). A multicast join takes the flag of its session.
+     *
+     * @var bool
+     */
+    private $_shutdownAfter = false;
+    /**
      * While true, _filterMenus() keeps fog.deploymodel, so the request gate
      * of deployModel() does not judge the images (#3584).
      *
@@ -3336,7 +3344,7 @@ class IpxeBootMenu extends BootMenuBase
             $this->_kernel
         );
         $TaskType = new TaskType(1);
-        $shutdown = false;
+        $shutdown = $this->_shutdownAfter;
         if ($mc) {
             $Image = $mc->getImage();
             $TaskType = new TaskType(8);
@@ -3396,12 +3404,13 @@ class IpxeBootMenu extends BootMenuBase
             $mcastrdv,
             $nondev
         ) = self::getSetting($serviceNames);
-        // The session flag is the task's own flag: BootToken::issue() copies
-        // it to the task, and an admin can change it while the session runs.
-        // The other sources are fixed at boot, so FOS must keep the kernel
-        // line for them (#2286).
-        // The shutdown=1 token keeps its old sources: the session, the task
-        // type and extraargs. FOG_KERNEL_ARGS is on the line as itself.
+        // The session flag, or the hardware model flag (#3584), is the task's
+        // own flag: BootToken::issue() copies it to the task, and an admin can
+        // change it while the task runs. The other sources are fixed at boot,
+        // so FOS must keep the kernel line for them (#2286).
+        // The shutdown=1 token has these sources: that flag, the task type
+        // and extraargs. FOG_KERNEL_ARGS is on the line as itself.
+        $taskShutdown = $shutdown;
         $shutdown = $shutdown
             || self::_wantsShutdown($TaskType->get('kernelArgs'))
             || self::_wantsShutdown(self::_extraArgs());
@@ -3557,7 +3566,8 @@ class IpxeBootMenu extends BootMenuBase
                 : (string)$username,
             $mc ?: null,
             // The first IP that boots the task owns its FOS secrets (#2607).
-            (string)self::$remoteaddr
+            (string)self::$remoteaddr,
+            $taskShutdown
         );
         if ($mc && null === $fogtoken) {
             $this->_sessFail(_('Failed to join the multicast session'), Audit::FAILED);
@@ -3824,6 +3834,7 @@ class IpxeBootMenu extends BootMenuBase
             }
             $this->_refusedReason = '';
             $this->_requireToken = true;
+            $this->_shutdownAfter = (bool)$model->get('shutdown');
             try {
                 $started = $this->falseTasking(
                     false,
@@ -3832,6 +3843,7 @@ class IpxeBootMenu extends BootMenuBase
                 );
             } finally {
                 $this->_requireToken = false;
+                $this->_shutdownAfter = false;
             }
             $this->_auditModelDeploy(
                 $started ? Audit::MODEL_DEPLOY_STARTED : Audit::MODEL_DEPLOY_REFUSED,
