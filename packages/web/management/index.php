@@ -144,10 +144,14 @@ if (!isset($node) || (!in_array($node, $nodes) && !$currentUser->isValid())) {
             $loginRedirect = '';
         }
         // Two plugins that both want to redirect: FOG does not pick one. The
-        // form says so, and the person chooses.
+        // form says so, and the person chooses. $login has the form from
+        // before this event, so make it again.
         if ($redirectConflict) {
             $loginRedirect = '';
             ProcessLogin::$redirectConflict = true;
+            ob_start();
+            ProcessLogin::mainLoginForm();
+            $login = ob_get_clean();
         }
         // Absolute http(s) only. This reaches a Location header, and
         // "whatever a hook put there" is not a good enough answer for one.

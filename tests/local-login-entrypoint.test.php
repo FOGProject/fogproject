@@ -246,8 +246,10 @@ if (null === $body) {
     /*
      * Two plugins that both want to redirect: FOG redirects nobody, and the
      * page says why. Cleared before the redirect below, or one of them wins.
+     * The form was made before the event, so it is made again.
      */
-    $clear = strpos($body, "if(\$redirectConflict){\$loginRedirect='';ProcessLogin::\$redirectConflict=true;}");
+    $clear = strpos($body, "if(\$redirectConflict){\$loginRedirect='';ProcessLogin::\$redirectConflict=true;"
+        . 'ob_start();ProcessLogin::mainLoginForm();$login=ob_get_clean();}');
     if (false === $clear || $clear > strpos($body, 'FOGCore::redirect($loginRedirect')) {
         $fails[] = 'index.php no longer keeps a visitor on the login page when'
             . ' two plugins want to redirect';

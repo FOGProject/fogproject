@@ -1289,6 +1289,10 @@ msgstr ""
 msgid "A capture of this image is still landing. Try again when it is done."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "A capture, a WIM import or a remote pull is changing the files of the image %s. Try again."
+msgstr " no longer exists"
+
 #, fuzzy
 msgid "A client ID is required"
 msgstr "An image name is required!"
@@ -3284,10 +3288,6 @@ msgstr ""
 #, php-format
 msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
-
-#, fuzzy, php-format
-msgid "Another capture or import is changing the folder %s. Try again."
-msgstr " no longer exists"
 
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
@@ -10821,6 +10821,10 @@ msgid "Incomplete: upload all three files"
 msgstr ""
 
 msgid "Index"
+msgstr ""
+
+#, php-format
+msgid "Index %1$d of the pulled image.wim has an applied size of %2$d bytes, but the source says %3$d. Nothing was changed."
 msgstr ""
 
 #, php-format
@@ -22171,6 +22175,10 @@ msgstr ""
 msgid "The ids of the task. Nothing else is sent."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The image %s changed during the import. Nothing was imported. Try again."
+msgstr "Could not read temp file"
+
 #, fuzzy
 msgid "The image OS does not exist."
 msgstr "Method does not exist"
@@ -22186,7 +22194,7 @@ msgstr ""
 msgid "The image could not be unlinked."
 msgstr "Could not read temp file"
 
-msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
+msgid "The image definition, in the shape GET /image/export gives one row. References go by name. It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out."
 msgstr ""
 
 #, fuzzy
@@ -22329,6 +22337,9 @@ msgid "The images."
 msgstr "Images"
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging engines the caller can pull, joined with commas. Only the exact name `wim` has an effect: without it, the list leaves out every WIM image and the grant of one answers 409. A Partclone image needs no value."
 msgstr ""
 
 msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
@@ -23203,6 +23214,17 @@ msgstr ""
 msgid "The pull starts at the next pass."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The pulled image.wim cannot be used: %s"
+msgstr " | File or path cannot be reached"
+
+#, fuzzy, php-format
+msgid "The pulled image.wim has no index %d. Nothing was changed."
+msgstr "Could not read temp file"
+
+msgid "The pulling server did not name the imaging engine of this image"
+msgstr ""
+
 #, fuzzy
 msgid "The record could not be written."
 msgstr "Could not read temp file"
@@ -23843,6 +23865,9 @@ msgstr " | This is not the master node"
 msgid "The source has no verified copy of this image now."
 msgstr "An image already exists with this name!"
 
+msgid "The source image uses another imaging engine than the local image. Pick the image again."
+msgstr ""
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -23870,8 +23895,16 @@ msgid "The source returned an invalid or incomplete export."
 msgstr "Method does not exist"
 
 #, fuzzy
+msgid "The source sent WIM settings that this server cannot use."
+msgstr " | File or path cannot be reached"
+
+#, fuzzy
 msgid "The source sent a grant that cannot be used."
 msgstr " | File or path cannot be reached"
+
+#, fuzzy
+msgid "The source sent an imaging engine that this server does not know."
+msgstr "Image is protected and cannot be deleted"
 
 #, fuzzy
 msgid "The source sent an invalid settings response."
@@ -24716,6 +24749,9 @@ msgid "This image is picked already."
 msgstr "Image is not enabled"
 
 msgid "This image stays disabled until its first pull finishes, and while its files move."
+msgstr ""
+
+msgid "This image uses an imaging engine that the pulling server did not name."
 msgstr ""
 
 #, fuzzy, php-format
@@ -26611,9 +26647,6 @@ msgstr ""
 msgid "WIM deploy needs a verified copy of the image on the storage node %s."
 msgstr "An image already exists with this name!"
 
-msgid "WIM images cannot be offered for remote pull yet."
-msgstr ""
-
 msgid "WIM images do not support multicast."
 msgstr ""
 
@@ -26716,7 +26749,7 @@ msgstr ""
 msgid "Waiting to be chunked (full size)"
 msgstr ""
 
-msgid "Waiting: a capture is writing the files of this image"
+msgid "Waiting: a capture, a WIM import or a remote pull is writing the files of this image"
 msgstr ""
 
 msgid "Waiting: a task uses this image"
@@ -27518,7 +27551,7 @@ msgstr ""
 msgid "`hosts` is sent and is not a list: a string, a number, true or an object answers `validation.invalid`, with `hosts` in `errors`. Nothing is written, and no group is created. `null`, `false`, `\"\"`, `0`, `\"0\"` and `[]` are a no-op."
 msgstr ""
 
-msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin. `imagetransfer.engine_unsupported`: the image is a WIM image and `engines` does not name `wim`."
 msgstr ""
 
 msgid "`names` is sent and is not a list of strings: a string, a number, true, an object, or a list with an element that is not a string answers `validation.invalid`, with `names` in `errors`. Nothing is written, and no group is created."
