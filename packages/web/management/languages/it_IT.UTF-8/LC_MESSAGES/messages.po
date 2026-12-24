@@ -60,6 +60,11 @@ msgstr " | Questo non è il nodo master"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#. translators: %s is the rejected address
+#, php-format
+msgid "\"%s\" is not a host name or an IP address"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "\"%s\" is not a valid Kerberos realm name"
 msgstr "Host non è valido"
@@ -2565,6 +2570,10 @@ msgstr ""
 
 #, fuzzy
 msgid "An LDAP server already exists with this name!"
+msgstr "Un'impostazione LDAP esiste già con questo nome!"
+
+#, fuzzy
+msgid "An LDAP server needs at least one address"
 msgstr "Un'impostazione LDAP esiste già con questo nome!"
 
 msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
@@ -7419,6 +7428,9 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
+msgstr ""
+
+msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
 msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
@@ -19534,6 +19546,10 @@ msgstr "non è più in esecuzione"
 
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
+
+#, fuzzy
+msgid "The list of LDAP server addresses must be 255 characters or fewer"
+msgstr "fallito il salvataggio"
 
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""

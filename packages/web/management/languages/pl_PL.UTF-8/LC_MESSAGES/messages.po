@@ -51,6 +51,11 @@ msgstr " | To nie jest główny węzeł"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#. translators: %s is the rejected address
+#, fuzzy, php-format
+msgid "\"%s\" is not a host name or an IP address"
+msgstr "Nie uruchomiono sesji %s: węzeł magazynowania %s nie ma adresu IPv%d"
+
 #, fuzzy, php-format
 msgid "\"%s\" is not a valid Kerberos realm name"
 msgstr "%s nie jest prawidłowym adresem IP ani zakresem CIDR."
@@ -2467,6 +2472,10 @@ msgid "An IPv6 scope needs a global address (2000::/3) or a unique local address
 msgstr ""
 
 msgid "An LDAP server already exists with this name!"
+msgstr "Serwer LDAP o tej nazwie już istnieje!"
+
+#, fuzzy
+msgid "An LDAP server needs at least one address"
 msgstr "Serwer LDAP o tej nazwie już istnieje!"
 
 msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
@@ -7002,6 +7011,9 @@ msgstr "Aby zarejestrować certyfikat przez Live USB, skopiuj trzy pliki na pami
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Dla udziału sieciowego/SMB użyj ścieżki, np."
+
+msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
+msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "Dla kont technicznych i integracji bezobsługowych. Token działa z uprawnieniami ról użytkownika, a dziennik audytu zapisuje, dla kogo go wystawiono."
@@ -18317,6 +18329,10 @@ msgstr "komputer już nie istnieje"
 
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
+
+#, fuzzy
+msgid "The list of LDAP server addresses must be 255 characters or fewer"
+msgstr "Lista dozwolonych sieci przekracza %d znaków."
 
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr "Aktywna tożsamość SMBIOS i MAC zgłoszona przez fog-agent."
