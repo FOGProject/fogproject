@@ -32,21 +32,36 @@ A plugin hook is not a page. It calls the same helper as a static:
 
 The rules:
 
-- Each key is the `id` of a controller. Each value is the list of the values
-  that match. With more than one key, all the keys must match.
+- Each key is the `id` of a controller. With more than one key, all the keys
+  must match (AND).
+- A list of rule sets means that any one of them may match (OR):
+  `[['type' => 'cname'], ['type' => 'host', 'v6' => '']]`.
+- A controller's condition is one of three things. A list of the values that
+  match. `['not' => [values]]`, which matches any other value. `['min' => n]`,
+  which matches a number that is `n` or more. "Not empty" is
+  `['not' => ['']]`, and "empty" is `['']`.
 - The value of a checkbox or a radio button is `checked` or `unchecked`. The
   value of another form control is its form value. A multiple select matches
   when one selected option is in the list.
 - A controller that is not a form control states its value in `data-value`.
   Image edit does this: the engine is a `<span>`, because it cannot change.
-- The script hides the field's `.row`, which is what `formFields()` draws
-  around each field. Put one conditional field in a row.
+- The third argument of `fieldWhen()` says when the field is enabled. While it
+  does not hold, the field is disabled and does not post. Use it when a posted
+  value would be wrong, or when the page shows a disabled value on purpose.
+  Show and enable are separate.
+- On a form control, a show rule hides the control's `.row`, which is what
+  `formFields()` draws around each field. Put one conditional field in a row.
+- On any other element, a show rule hides that element, and an enable rule
+  disables the form controls inside it. Use this for a section or a table.
+- A field in a hidden section is not required.
 - A hidden field keeps its value and still posts it. The script never clears
   a field. It takes `required` off a hidden field, and puts it back when the
   field shows.
-- The script owns `required` and the row's `d-none` on a field with a rule.
-  A page script that sets either one loses it at the next change. Put the
-  condition in the rule instead.
+- The script owns `required` and the row's `d-none` on a field with a rule,
+  and `disabled` on a field with an enable rule. A `required` or `disabled`
+  that the page rendered comes back when the rule allows it. A page script
+  that sets one of them loses it at the next change. Put the condition in the
+  rule instead.
 - A rule reads the controller's value, not whether the controller shows. If B
   depends on A, and C depends on B, name both A and B in the rule of C.
 - When a controller is not on the page, the field shows and the rule does not
@@ -73,16 +88,23 @@ Both names are the model's own field names, the keys of `$databaseFields`, not
 the form's ids. A checkbox is stored as `0` or `1`, so list `1` here and
 `checked` in the form.
 
+The model takes the same shapes as the form: a list of values, `not`, `min`,
+and a list of rule sets.
+
 `FOGController::save()` throws `\InvalidArgumentException` with code 400 when
-the controller has a listed value and the field is empty. The message names the
-field. Empty means what it means for `$databaseFieldsRequired`: null, a blank
-string, or for a foreign key anything below 1. `0` is a value.
+the rule holds and the field is empty. The message names the field. Empty means
+what it means for `$databaseFieldsRequired`: null, a blank string, or for a
+foreign key anything below 1. `0` is a value.
+
+A new row is always checked. A loaded row is checked only when the caller set
+the field or one of its controllers. So a stored row that already breaks a rule
+still takes a write of another field, and a host can still check in. An object
+with an id that `load()` did not find is checked like a new row.
 
 Before you add a rule to a model, check these:
 
 - The rule covers every caller of `save()`: a page, the API, an import, a
-  daemon and a service endpoint. A row that already breaks the rule refuses
-  its next save, whatever that save changes. Find those rows first.
+  daemon and a service endpoint.
 - `save()` throws, so a caller that only tests for `false` needs a `catch`.
 - A bulk write does not call `save()`: a manager's `update()` and
   `insertBatch()`. Check the rule there too when a form uses one.

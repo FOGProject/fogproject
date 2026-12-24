@@ -54,6 +54,27 @@ check('one selected option of a multiple select is enough', [
     F.evaluate(wim, {engine: []})
 ], [true, false]);
 
+check('not: any value outside the list', [
+    F.evaluate({pin: {not: ['']}}, {pin: 'x'}),
+    F.evaluate({pin: {not: ['']}}, {pin: ''}),
+    F.evaluate({pin: {not: ['']}}, {pin: []}),
+    F.evaluate({pin: {not: ['']}}, {})
+], [true, false, false, false]);
+check('a multiple select with nothing selected is empty',
+    F.evaluate({tags: ['']}, {tags: []}), true);
+check('min: a number at or above it', [
+    F.evaluate({tme: {min: 5}}, {tme: '5'}),
+    F.evaluate({tme: {min: 5}}, {tme: '4'}),
+    F.evaluate({tme: {min: 0}}, {tme: ''}),
+    F.evaluate({tme: {min: 5}}, {tme: 'x'})
+], [true, false, false, false]);
+const either = [{type: ['cname']}, {type: ['host'], v6: ['']}];
+check('a list of rule sets: any one may match', [
+    F.evaluate(either, {type: 'cname', v6: 'a'}),
+    F.evaluate(either, {type: 'host', v6: ''}),
+    F.evaluate(either, {type: 'host', v6: 'a'})
+], [true, true, false]);
+
 // ----- reading a controller
 
 const value = F.controllerValue;
@@ -83,3 +104,91 @@ check('a read-only controller with no data-value does not match',
 
 process.exit(failed ? 1 : 0);
 NODEEOF
+status=$?
+
+# The page half: apply() on a real DOM. jsdom is found as in
+# form-disable-state.test.sh. With jsdom missing it FAILS if CI is set.
+export FOG_TEST_ROOT="$HERE/.."
+node - "$SCRIPT" "$HERE/../packages/web/management/js/jquery.min.js" <<'NODEEOF' || status=1
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const cp = require('child_process');
+
+function findJsdom() {
+    const roots = [];
+    if (process.env.FOG_JSDOM_PATH) {
+        roots.push(process.env.FOG_JSDOM_PATH);
+        roots.push(path.join(process.env.FOG_JSDOM_PATH, 'node_modules'));
+    }
+    roots.push(process.env.FOG_TEST_ROOT);
+    const npx = path.join(os.homedir(), '.npm', '_npx');
+    try {
+        fs.readdirSync(npx).forEach(d => roots.push(path.join(npx, d, 'node_modules')));
+    } catch (e) { /* no npx cache */ }
+    try {
+        roots.push(cp.execSync('npm root -g', {stdio: ['ignore', 'pipe', 'ignore']})
+            .toString().trim());
+    } catch (e) { /* no npm */ }
+    for (const root of roots) {
+        try {
+            return require(require.resolve('jsdom', {paths: [root]}));
+        } catch (e) { /* next */ }
+    }
+    return null;
+}
+const jsdom = findJsdom();
+if (!jsdom) {
+    console.log((process.env.CI ? 'FAIL' : 'SKIP') + ': jsdom is not installed');
+    process.exit(process.env.CI ? 1 : 0);
+}
+
+let failed = 0;
+function check(name, ok) {
+    console.log((ok ? 'PASS: ' : 'FAIL: ') + name);
+    failed += ok ? 0 : 1;
+}
+const w = new jsdom.JSDOM('<!doctype html><body>'
+    + '<form><input type="checkbox" id="all">'
+    + '<select id="type"><option value="net">n</option><option value="loc">l</option></select>'
+    + '<div class="row" id="row"><input id="one" required data-show-when=\'{"type":["net"]}\'></div>'
+    + '<div id="section" data-show-when=\'{"type":["loc"]}\' data-enable-when=\'{"type":["loc"]}\'>'
+    + '<input id="inner" required><input id="off" disabled></div>'
+    + '<table data-enable-when=\'{"all":["unchecked"]}\'><tbody><tr><td>'
+    + '<input type="checkbox" id="cell"></td></tr></tbody></table>'
+    + '</form></body>', {runScripts: 'outside-only'}).window;
+w.eval(fs.readFileSync(process.argv[3], 'utf8'));
+w.eval(fs.readFileSync(process.argv[2], 'utf8'));
+const $ = w.jQuery;
+const el = id => w.document.getElementById(id);
+const apply = () => w.FogConditionalFields.apply();
+const hidden = id => el(id).classList.contains('d-none');
+
+apply();
+check('a control hides its row, a section hides itself',
+    !hidden('row') && hidden('section'));
+check('a field in a hidden section is not required, and is disabled',
+    el('inner').required === false && el('inner').disabled === true);
+el('type').value = 'loc';
+apply();
+check('the section shows, and its field is required and enabled again',
+    !hidden('section') && el('inner').required && !el('inner').disabled);
+check('a disabled that the page rendered stays', el('off').disabled === true);
+check('the shown control is hidden with its row', hidden('row') && !el('one').required);
+el('all').checked = true;
+apply();
+check('an enable rule on a table disables its controls', el('cell').disabled === true);
+el('all').checked = false;
+apply();
+check('and enables them again', el('cell').disabled === false);
+// A submit has the field locked: the answer goes into the lock's record.
+$('#cell').data('fogPriorDisabled', false).data('fogLockDepth', 1).prop('disabled', true);
+el('all').checked = true;
+apply();
+check('a locked field stays locked, and the record takes the answer',
+    el('cell').disabled === true && $('#cell').data('fogPriorDisabled') === true);
+
+process.exit(failed ? 1 : 0);
+NODEEOF
+exit $status

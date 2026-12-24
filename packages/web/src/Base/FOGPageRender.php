@@ -199,9 +199,14 @@ trait FOGPageRender
      *     self::fieldWhen(['engine' => ['wim']])
      *
      * Each key is the id of a controller, each value the list of the values
-     * that match. All the keys must match. A checkbox is 'checked' or
-     * 'unchecked'. A controller that is not a form control states its value
-     * in data-value.
+     * that match, ['not' => values] or ['min' => number]. All the keys must
+     * match. A list of such rule sets means that any one may match. A
+     * checkbox is 'checked' or 'unchecked'. A controller that is not a form
+     * control states its value in data-value.
+     *
+     * While $enableWhen does not hold, the field is disabled and does not
+     * post. On an element that is not a form control, a show rule toggles
+     * that element and an enable rule disables the controls inside it.
      *
      * The browser rule is a convenience: a direct POST and the API skip it.
      * The model enforces its own with $databaseFieldsRequiredWhen.
@@ -212,19 +217,44 @@ trait FOGPageRender
      * @param array $showWhen    controller id => values that show the field;
      *                           [] always shows it
      * @param array $requireWhen controller id => values that require it
+     * @param array $enableWhen  controller id => values that enable it
      *
      * @return string
      */
-    public static function fieldWhen(array $showWhen, array $requireWhen = [])
-    {
+    public static function fieldWhen(
+        array $showWhen,
+        array $requireWhen = [],
+        array $enableWhen = []
+    ) {
+        $text = static function ($values) {
+            return array_map('strval', array_values((array)$values));
+        };
+        $ruleSet = static function (array $set) use ($text) {
+            foreach ($set as $controller => $values) {
+                if (is_array($values) && isset($values['not'])) {
+                    $set[$controller] = ['not' => $text($values['not'])];
+                } elseif (is_array($values) && isset($values['min'])) {
+                    $set[$controller] = ['min' => $values['min']];
+                } else {
+                    $set[$controller] = $text($values);
+                }
+            }
+            return $set;
+        };
         $extra = '';
-        foreach (['show' => $showWhen, 'require' => $requireWhen] as $kind => $rules) {
+        $kinds = [
+            'show' => $showWhen,
+            'require' => $requireWhen,
+            'enable' => $enableWhen
+        ];
+        foreach ($kinds as $kind => $rules) {
             if (count($rules) < 1) {
                 continue;
             }
-            foreach ($rules as $controller => $values) {
-                $rules[$controller] = array_map('strval', array_values((array)$values));
-            }
+            // A list of rule sets means OR.
+            $rules = array_keys($rules) === range(0, count($rules) - 1)
+                ? array_map($ruleSet, $rules)
+                : $ruleSet($rules);
             // The JSON_HEX flags leave no quote, & or < in a value, so the
             // single-quoted attribute needs no other escaping.
             $extra .= ' data-' . $kind . "-when='"
