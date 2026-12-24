@@ -28,7 +28,7 @@ The maintainer approved the login-free path on 2026-12-24 (#3584).
 
 An administrator puts images on a hardware model
 (`hardwareModelImageAssoc`). The boot menu entry Deploy by Hardware Model
-takes the four SMBIOS strings of an unregistered or pending machine, matches
+takes the SMBIOS strings of an unregistered or pending machine, matches
 the model with the rules of this ADR, and deploys an image of that model with
 no login.
 
@@ -77,6 +77,58 @@ is shown only while some model holds an enabled image.
 A forged network address can also hide that a machine is registered. It gives
 no more than faked strings from an unregistered machine give.
 
+## Amended 2026-12-24 — a rule may name any manufacturer, and two more sources
+
+A Capone rule (the retired plugin) names one exact DMI value and no
+manufacturer. The value can be a serial number or an asset tag. The rules of
+this ADR could not say that (#3584).
+
+- A rule may have no manufacturer (`hwrManufacturerID` NULL, "Any
+  manufacturer"). The rules of the machine's own manufacturer are tried
+  first, as D5 says. The rules of any manufacturer are tried only when that
+  gives no match, or when the manufacturer is unknown or blank. An ambiguous
+  first try stays ambiguous. So no machine that matches today changes its
+  model. When the second try finds nothing, the reason of the first try
+  stands.
+- "Any" must be asked for. A create sends 0 or null. A create that leaves the
+  manufacturer out, or sends an empty string, is refused with a 400, or a 422
+  on v1 and v2. An edit that leaves it out keeps the stored value.
+- An edit asks for any with 0. On the unversioned routes and v1, `PUT`, `PATCH`
+  and `/join` ignore a null, as they do for every field. On v2 a null means
+  any, as 0 does.
+- Two more sources: `sysserial` and `caseasset`. A read with a blank
+  manufacturer and three blank model strings says too little to change a
+  model. A host that has a model keeps it, whatever the rules of any
+  manufacturer say. A host with no model gets one only when those rules name
+  exactly one by its serial number or its asset tag.
+- The rule form warns when the pattern of a serial number or an asset tag is a
+  value that firmware ships unset (`SmbiosIdentity::PLACEHOLDERS`). Such a rule
+  matches every machine with that value. The rule still saves, and the REST
+  API does not check it.
+- The unique key does not stop two rules with a NULL manufacturer.
+  `HardwareModelRule::save()` refuses the second one with a 409. A restore
+  from Recently Deleted leaves out a rule that a newer one repeats, and says
+  so. Two creates at the same moment can still both land. They then name one
+  model, or the machine is ambiguous and gets none.
+
+The checks on a write do not change. A create or an edit of a rule of any
+manufacturer on a model that holds images or bundles needs the full check. So
+does an image or a bundle added to a model that has such a rule.
+
+**Accepted consequence: a change elsewhere can uncover a rule of any
+manufacturer.** The rename of a manufacturer, the edit of an alias, or the
+delete of a rule can make the first try give no match. A rule of any
+manufacturer then decides. The caller of that change needs no right on the
+images or bundles of the model that the rule names. This is accepted, because
+the rule already declares that its model may go to every machine with that
+string, and the person who made it passed the full check. The same is true
+between an exact and a wildcard rule of one manufacturer.
+
+A check in the other direction was considered: refuse a rename, an alias edit
+or a delete while a rule of any manufacturer names a model that holds images
+or bundles. It lost. Once one such rule exists, a caller bounded to sites
+could not rename any manufacturer.
+
 ## Context
 
 An administrator wants to say "these 40 machines are a T580" and act on the
@@ -98,19 +150,21 @@ hold a model code, a marketing name, or a family.
   with the flag at 1 and no model means "no model, never automatic". The
   existing Tags and Groups are not changed.
 - **D3. A rule names a manufacturer.** The matcher resolves the normalized
-  sysman string to a manufacturer by its name or an alias, and only the rules
-  of that manufacturer apply. The same product string from two vendors is two
-  different machines.
-- **D4. Literal matching.** A rule names a source (`sysproduct`, `sysversion`
-  or `mbproductname`), a mode (`exact`, `prefix`, `suffix` or `contains`) and
-  a pattern. The pattern is a bare literal. There is no `LIKE`, no regular
-  expression, and no wildcard character: a `%`, an `_` or a `*` is an ordinary
-  character. The pattern, the alias and the compared value are normalized the
-  same way: HTML entities decoded (the inventory endpoint HTML-escapes what it
-  stores), trimmed, each run of white space made one space, ASCII letters in
-  upper case. A wildcard mode needs at least 4 characters. The columns for
-  source and mode are `varchar`, not `enum`, because an `ALTER` can invert an
-  enum index.
+  sysman string to a manufacturer by its name or an alias, and the rules of
+  that manufacturer apply. The same product string from two vendors is two
+  different machines. A rule may name any manufacturer instead. It is tried
+  only when no rule of the machine's own manufacturer matches (see the
+  amendment of 2026-12-24).
+- **D4. Literal matching.** A rule names a source (`sysproduct`,
+  `sysversion`, `mbproductname`, `sysserial` or `caseasset`), a mode (`exact`,
+  `prefix`, `suffix` or `contains`) and a pattern. The pattern is a bare
+  literal. There is no `LIKE`, no regular expression, and no wildcard
+  character: a `%`, an `_` or a `*` is an ordinary character. The pattern, the
+  alias and the compared value are normalized the same way: HTML entities
+  decoded (the inventory endpoint HTML-escapes what it stores), trimmed, each
+  run of white space made one space, ASCII letters in upper case. A wildcard
+  mode needs at least 4 characters. The columns for source and mode are
+  `varchar`, not `enum`, because an `ALTER` can invert an enum index.
 - **D5. Exact beats wildcard.** If an exact rule matches, only the exact
   matches count. Otherwise the wildcard matches count. In the winning tier,
   one distinct model is a match, and two or more models are ambiguous. Two
@@ -129,7 +183,9 @@ hold a model code, a marketing name, or a family.
   `service/inventory.php` (the FOS post) and in `InventoryFacts::report()`
   (the agent). The FOS post assigns to the host it saved, which register mode
   may have retargeted. A post that the report token gate refused never
-  reaches it. Four blank strings, or a catalog with no rule, change nothing.
+  reaches it. A blank manufacturer with blank model strings, or a catalog with
+  no rule, changes nothing. The one exception is a host with no model whose
+  serial number or asset tag matches a rule of any manufacturer.
   A failure in the matcher is logged and never fails the post. One audit row,
   `host.hardwaremodel`, is written when the model changes. Editing a rule does
   not reassign hosts. A later "Apply rules now" action does (unit 1, PR B).

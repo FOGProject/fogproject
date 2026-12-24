@@ -103,6 +103,7 @@
     $('#hwm-new-source').val('sysproduct');
     $('#hwm-new-mode').val('exact');
     $('#hwm-new-pattern').val(row.sysproduct || '');
+    showWarning();
     modal.modal('show');
   });
 
@@ -112,6 +113,8 @@
       $('#hwm-new-pattern').val(row[$(this).val()] || '');
     }
   });
+  // After the handler above, so it reads the pattern that handler set.
+  var showWarning = $.registerPlaceholderWarning('hwm-new');
 
   commit.on('click', function(ev) {
     ev.preventDefault();

@@ -107,14 +107,66 @@ $t->check(
     '#/components/schemas/ExtGadgetList' === ($doc['paths']['/ext/gadgets']['get']['responses']['200']['content']['application/json']['schema']['$ref'] ?? '')
     && '#/components/schemas/ExtGadget2List' === ($doc['paths']['/ext/gadget']['get']['responses']['200']['content']['application/json']['schema']['$ref'] ?? '')
 );
+// ---- the scopes: every one a client can hold, and what each operation needs.
+$scopes = (array)$doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['scopes'];
+$t->check('the scheme lists the scopes a client can hold', \FOG\Util\TokenIssueForm::clientScopeChoices() === array_keys($scopes) && count($scopes) > 100 && isset($scopes['host.view'], $scopes['host.*'], $scopes['agent.enroll']));
+$t->check('and says what each one is', [] === array_filter($scopes, static function ($text) {
+    return !is_string($text) || '' === $text;
+}));
+$wrong = $personal = [];
+foreach ($doc['paths'] as $path => $item) {
+    foreach ($item as $verb => $operation) {
+        if (!isset($operation['operationId'])) {
+            continue;
+        }
+        $needed = array_values(array_unique(array_filter([$operation['x-fog-permission'] ?? null, $operation['x-fog-token-scope'] ?? null])));
+        if ('PeerExportGroupMembershipPage' === substr((string)($operation['responses']['200']['content']['application/json']['schema']['$ref'] ?? ''), 21)) {
+            $needed[] = 'host.view';
+        }
+        $open = [] === array_diff($needed, array_keys($scopes));
+        if (!$open) {
+            $personal[] = strtoupper($verb) . ' ' . $path;
+        }
+        if (($operation['security'] ?? null) !== ($open ? [['bearerAuth' => []], ['clientCredentials' => $needed]] : [['bearerAuth' => []]])) {
+            $wrong[] = strtoupper($verb) . ' ' . $path;
+        }
+    }
+}
+$t->check('each operation names its scopes: ' . implode(', ', array_slice($wrong, 0, 5)), [] === $wrong);
+$t->check('no client can call the users: ' . count($personal), in_array('GET /users', $personal, true) && !in_array('GET /hosts', $personal, true));
+$t->check('an agent token needs two', ['host.create', 'agent.enroll'] === ($doc['paths']['/agent-tokens']['post']['security'][1]['clientCredentials'] ?? null));
+
+$t->check(
+    'the tag is read-only in an answer and not in a request',
+    true === ($doc['components']['schemas']['Host']['properties']['etag']['readOnly'] ?? null)
+    && isset($doc['components']['schemas']['HostPatch']['properties']['etag'], $doc['components']['schemas']['HostReplace']['properties']['etag'])
+    && !isset($doc['components']['schemas']['HostPatch']['properties']['etag']['readOnly'])
+    && !isset($doc['components']['schemas']['HostReplace']['properties']['etag']['readOnly'])
+);
+$silent = [];
+foreach (['/hosts/{id}/tasks' => 'post', '/groups/{id}/tasks' => 'post', '/tasks/{id}' => 'patch', '/scheduled-tasks' => 'post', '/scheduled-tasks/{id}' => 'put', '/boot-pins' => 'post'] as $path => $verb) {
+    if (false === strpos((string)($doc['paths'][$path][$verb]['description'] ?? ''), '`tasktype.1`')) {
+        $silent[] = $path;
+    }
+}
+$text = static function ($path) use ($doc) {
+    return (string)($doc['paths'][$path]['post']['description'] ?? '');
+};
+$t->check(
+    'a start names the scope of firmwareFirst, and only a group one that of conflicts',
+    false !== strpos($text('/hosts/{id}/tasks'), '`tasktype.30`') && false !== strpos($text('/groups/{id}/tasks'), '`tasktype.30`')
+    && false !== strpos($text('/groups/{id}/tasks'), '`task.task`') && false === strpos($text('/hosts/{id}/tasks'), '`task.task`')
+);
+$t->check('a write of a task type names its scope: ' . implode(', ', $silent), [] === $silent);
+
 // ---- the token URL is the absolute one v1 publishes.
 $t->check(
     'tokenUrl is the v1 one',
     'https://fog.example.invalid' === substr((string)$doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['tokenUrl'], 0, 27)
     && \FOG\Router\OpenAPI::tokenUrl() === $doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['tokenUrl']
 );
-// ---- a POST can answer 409 while its Idempotency-Key is in use. One that
-// answers a secret takes no key.
+// ---- every POST takes an Idempotency-Key, and can answer 409 while it is in
+// use.
 $bare = $keys = [];
 $secret = [];
 foreach (V2Routes::all() as $route) {
@@ -127,7 +179,7 @@ foreach ($doc['paths'] as $path => $item) {
         continue;
     }
     $keyed = in_array(['$ref' => '#/components/parameters/IdempotencyKey'], $item['post']['parameters'] ?? [], true);
-    if ($keyed === in_array($path, $secret, true)) {
+    if (!$keyed) {
         $keys[] = $path;
     }
     if ($keyed && !isset($item['post']['responses']['409']['headers']['Retry-After'])) {
@@ -135,7 +187,7 @@ foreach ($doc['paths'] as $path => $item) {
     }
 }
 $t->check('every POST names Retry-After on its 409: ' . implode(', ', $bare), [] === $bare);
-$t->check('every POST but the secret ones takes a key: ' . implode(', ', $keys), [] === $keys && 4 === count($secret));
+$t->check('every POST takes a key: ' . implode(', ', $keys), [] === $keys && 4 === count($secret));
 // ---- a DELETE reads If-Match when a GET gives the tag, and a rotation waits
 // for a lock.
 $bare = $untagged = [];
@@ -167,8 +219,8 @@ foreach ($secret as $path) {
     $noun = substr((string)strrchr((string)$answer['content']['application/json']['schema']['$ref'], '/'), 1);
     $member = V2Service::SECRETS[V2Routes::match('POST', str_replace('{id}', '1', $path))[0]['class']];
     $t->check("$path says it is not stored by a cache", isset($answer['headers']['Cache-Control']));
-    $t->check("$path names no replay", false === strpos((string)json_encode($post), 'Idempotent-Replayed'));
-    $t->check("$path says a key is refused", false !== strpos((string)$post['responses']['422']['description'], 'idempotency.key_refused'));
+    $t->check("$path takes an Idempotency-Key", in_array(['$ref' => '#/components/parameters/IdempotencyKey'], $post['parameters'], true));
+    $t->check("$path names the replay", isset($answer['headers']['Idempotent-Replayed']));
     $t->check("$path answers $noun with its $member", 'Issued' === substr($noun, -6) && in_array($member, $schemas[$noun]['required'], true));
     $t->check("$noun.$member is shown once", false !== strpos((string)$schemas[$noun]['properties'][$member]['description'], 'shown once'));
     $t->check("$path says what to do when the answer is lost", 1 === preg_match('/answer is lost|Never send this request again/', (string)$post['description']));
@@ -530,7 +582,8 @@ foreach (V2Routes::all() as $route) {
         }
         foreach ($schemas[$noun . $body]['properties'] as $field => $property) {
             $set = in_array($modes[$field], [\FOG\Router\V2Entity::READ_ONLY, \FOG\Router\V2Entity::CREATE_ONLY], true);
-            if ($set !== !empty($property['readOnly'])
+            // The tag is a precondition in a request, so it is not readOnly there.
+            if (($set && \FOG\Router\V2Entity::TAG_FIELD !== $field) !== !empty($property['readOnly'])
                 || (\FOG\Router\V2Entity::CREATE_ONLY === $modes[$field])
                 !== (false !== strpos((string)($property['description'] ?? ''), $once))
             ) {
@@ -703,6 +756,30 @@ $t->check(
 
 // ---- the webhooks, the same events as v1.
 $v1 = \FOG\Router\OpenAPI::document(true);
+// A rule's manufacturer may be null (any), and a create still names it (#3584).
+foreach ([
+    'v2' => [$schemas['HardwareModelRuleCreate'], 'manufacturerId', $schemas['HardwareModelRuleSource']],
+    'v1' => [$v1['components']['schemas']['Hardwaremodelrule'], 'manufacturerID', $v1['components']['schemas']['Hardwaremodelrule']['properties']['source']],
+] as $version => list($create, $field, $source)) {
+    $t->check(
+        "$version: the manufacturer of a rule is required and nullable",
+        in_array($field, $create['required'], true) && ['integer', 'null'] === $create['properties'][$field]['type']
+    );
+    $t->check("$version: the document names every source", \FOG\Util\HardwareModelMatcher::SOURCES === $source['enum']);
+}
+$old = \FOG\Router\OpenAPI::document(false)['components']['schemas']['Hardwaremodelrule'];
+$t->check(
+    'unversioned: the document names every source, and the manufacturer of a rule is required and nullable',
+    \FOG\Util\HardwareModelMatcher::SOURCES === $old['properties']['source']['enum']
+        && in_array('manufacturerID', $old['required'], true)
+        && true === ($old['properties']['manufacturerID']['nullable'] ?? null)
+);
+// A cursor sort needs a column that is never null.
+$t->check(
+    'v2: no sort by the manufacturer of a rule, and the others stay',
+    !preg_grep('/manufacturerId/', $schemas['HardwareModelRuleSortField']['enum'])
+        && in_array('modelId', $schemas['HardwareModelRuleSortField']['enum'], true)
+);
 $hooks = $doc['webhooks'] ?? [];
 $t->check('the v2 webhooks are the v1 ones', $wires === array_keys($v1['webhooks']) && $wires === array_keys($hooks));
 $bad = [];
@@ -762,7 +839,7 @@ foreach (V2Routes::all() as $route) {
     foreach (\FOG\Router\V2Entity::fields($route['class']) as $def) {
         $stored += [$def['key'] => null];
     }
-    $row = \FOG\Router\V2Entity::rows($route['class'], [$stored])[0];
+    $row = \FOG\Router\V2Entity::rows($route['class'], [$stored], null, [1 => '"tag"'])[0];
     $diff = array_diff(array_keys($schemas[$noun]['properties']), array_keys($row));
     if ($diff) {
         $missing[] = $noun . ':' . implode('/', $diff);

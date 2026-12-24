@@ -3761,7 +3761,9 @@ class IpxeBootMenu extends BootMenuBase
         $sources = [
             'sysproduct' => $read('product'),
             'sysversion' => $read('sysversion'),
-            'mbproductname' => $read('mbproductname')
+            'mbproductname' => $read('mbproductname'),
+            'sysserial' => $read('sysserial'),
+            'caseasset' => $read('caseasset')
         ];
         // What the audit row says the machine reported.
         $reported = [];
@@ -3983,6 +3985,7 @@ class IpxeBootMenu extends BootMenuBase
                     sprintf(':img%d', $id),
                     sprintf('set imageID %d', $id),
                 ],
+                // _chainParams() adds the serial number and the asset tag.
                 $this->_chainParams(
                     [
                         'param deploymodel 1',

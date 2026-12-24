@@ -47,8 +47,6 @@ $t->check('the core table lists the brief\'s codes', [] === array_diff(
         'idempotency.in_progress', 'rate_limit.exceeded', 'rate_limit.auth_failures', 'server.busy',
         // A duplicate create (#2756)
         'resource.duplicate',
-        // A key on an operation that answers a secret (ADR 0050)
-        'idempotency.key_refused',
         // An If-Match on an object with no ETag (ADR 0050)
         'request.if_match_refused'
     ],

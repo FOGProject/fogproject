@@ -632,7 +632,9 @@ class HardwareManufacturerManagement extends FOGPage
         $source = [
             'sysproduct' => _('System product'),
             'sysversion' => _('System version'),
-            'mbproductname' => _('Board product name')
+            'mbproductname' => _('Board product name'),
+            'sysserial' => _('Serial number'),
+            'caseasset' => _('Asset tag')
         ];
         $mode = [
             'exact' => _('Equals'),

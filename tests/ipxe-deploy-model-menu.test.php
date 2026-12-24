@@ -73,6 +73,8 @@ foreach (
         'param manufacturer ${manufacturer}',
         'param sysversion ${smbios/1.6.0}',
         'param mbproductname ${smbios/2.5.0}',
+        'param sysserial ${serial}',
+        'param caseasset ${asset}',
     ] as $line
 ) {
     $check(false !== strpos((string)$params, $line . "\n"), "the row posts: $line", (string)$params);
@@ -101,8 +103,37 @@ $check(false === strpos($out, 'fog.deploymodel'), 'hidden while no model has an 
 
 $out = dmRender($base + ['modelImages' => 1]);
 $check(false !== strpos($out, $item), 'listed for an unregistered machine', $out);
-foreach (['param deploymodel 1', 'param sysversion ${smbios/1.6.0}', 'param mbproductname ${smbios/2.5.0}'] as $line) {
+foreach (
+    [
+        'param deploymodel 1',
+        'param sysversion ${smbios/1.6.0}',
+        'param mbproductname ${smbios/2.5.0}',
+        'param sysserial ${serial}',
+        'param caseasset ${asset}',
+    ] as $line
+) {
     $check(false !== strpos($out, $line), "the entry's script holds: $line", $out);
+}
+// The script jumps to :bootme at the first absent NIC, so a line after its
+// NIC lines may not be sent.
+$check(
+    strpos((string)$params, 'param caseasset ') < strpos((string)$params, 'isset ${netX/mac}'),
+    'the row posts the serial number and the asset tag before the NIC lines',
+    (string)$params
+);
+// An entry an administrator edited keeps its text, without the two lines. The
+// menu adds them when it draws the entry.
+$edited = $base;
+$edited['menuRows'] = [
+    ['params' => str_replace(
+        ["param sysserial \${serial}\n", "param caseasset \${asset}\n"],
+        '',
+        (string)$params
+    )] + $row,
+];
+$out = dmRender($edited + ['modelImages' => 1]);
+foreach (['param sysserial ${serial}', 'param caseasset ${asset}'] as $line) {
+    $check(false !== strpos($out, $line), "an edited entry still posts: $line", $out);
 }
 
 $out = dmRender($base + ['modelImages' => 1, 'host' => $host + ['pending' => 1]]);

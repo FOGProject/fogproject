@@ -256,6 +256,9 @@ class RecycleBinManagement extends FOGPage
             ],
             'hardwaremodelbundleassociation' => [
                 'permission' => _('Bundle #%1$d of hardware model #%2$d was not restored: you cannot change what a hardware model grants.')
+            ],
+            'hardwaremodelrule' => [
+                'duplicate' => _('Rule #%1$d of hardware model #%2$d was not restored: another rule for any manufacturer has the same source, mode and pattern.')
             ]
         ];
         $defaultOffText = [

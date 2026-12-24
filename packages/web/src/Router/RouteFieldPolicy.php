@@ -444,12 +444,12 @@ final class RouteFieldPolicy extends FOGBase
      * A third bucket, 'exempt', carries the opposite declaration: a friendly
      * key that matches Redaction::CREDENTIAL_PATTERN and is NOT a credential.
      * Without it a plugin could only ever say "this is a secret", so a name
-     * like capone's 'key' -- a DMI string to match an image on, submitted in
-     * the clear by the unauthenticated capone endpoint -- had nowhere to be
-     * classified. Core's own answers live in Redaction::$patternExempt and
-     * seed this bucket; a plugin appends to it the same way:
+     * like windowskeyassociation's 'windowskeyID' -- a row ID, not a product
+     * key -- had nowhere to be classified. Core's own answers live in
+     * Redaction::$patternExempt and seed this bucket; a plugin appends to it
+     * the same way:
      *
-     *   $arguments['exempt']['capone'][] = 'key';
+     *   $arguments['exempt']['windowskeyassociation'][] = 'windowskeyID';
      *
      * It rides this event rather than one of its own because it is read by
      * the same call, and because a second event would fire every listener
@@ -544,6 +544,16 @@ final class RouteFieldPolicy extends FOGBase
             ? (array)self::$_serverOwnedMap[$classname]
             : [];
     }
+    /**
+     * The nullable references a create must still name, by class. A 0 or a
+     * null says "none" on purpose; a missing or an empty value is refused.
+     *
+     * A hardware model rule with no manufacturer matches a machine of any
+     * manufacturer (#3584), so a forgotten field must not make one.
+     *
+     * @var array
+     */
+    const EXPLICIT_NONE = ['hardwaremodelrule' => ['manufacturerID']];
     /**
      * The body lists of link ids, by class: list field => the class each id
      * names.

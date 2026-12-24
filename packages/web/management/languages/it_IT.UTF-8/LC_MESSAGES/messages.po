@@ -15792,6 +15792,14 @@ msgstr "client Management"
 msgid "Pushbullet Token"
 msgstr "Pushbullet Conti"
 
+#, fuzzy
+msgid "Pushbullet did not accept the token"
+msgstr "Impossibile leggere il file tmp."
+
+#, fuzzy
+msgid "Pushbullet did not answer"
+msgstr "Pushbullet Conti"
+
 msgid "Put the group and its hosts in site"
 msgstr ""
 
@@ -20239,6 +20247,9 @@ msgstr ""
 #, fuzzy
 msgid "The Kerberos realm list must be 255 characters or fewer"
 msgstr "fallito il salvataggio"
+
+msgid "The LDAP server did not answer"
+msgstr ""
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""

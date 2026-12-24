@@ -19,6 +19,7 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
+use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Bundle;
 use FOG\Items\HardwareManufacturer;
@@ -207,7 +208,9 @@ class HardwareModelManagement extends FOGPage
             'source' => [
                 'sysproduct' => _('System product'),
                 'sysversion' => _('System version'),
-                'mbproductname' => _('Board product name')
+                'mbproductname' => _('Board product name'),
+                'sysserial' => _('Serial number'),
+                'caseasset' => _('Asset tag')
             ],
             'mode' => [
                 'exact' => _('Equals'),
@@ -233,8 +236,10 @@ class HardwareModelManagement extends FOGPage
     {
         $labelClass = 'col-sm-3 col-form-label';
         $words = self::_ruleWords();
+        // Any manufacturer is a choice of its own, never the default.
         $makers = [
-            '' => '- ' . _('Please select an option') . ' -'
+            '' => '- ' . _('Please select an option') . ' -',
+            0 => _('Any manufacturer')
         ] + self::_manufacturerOptions();
         $fields = [];
         if ('' === $modelID) {
@@ -293,6 +298,26 @@ class HardwareModelManagement extends FOGPage
                     'A plain text, with no wildcard character. Letter case '
                     . 'and extra spaces do not matter. A mode other than '
                     . 'Equals needs at least 4 characters.'
+                )
+            )
+            . '</p>'
+            // Shown by $.registerPlaceholderWarning() (fog.common.js). The list
+            // goes with it, as the matcher normalizes it, so the script holds
+            // no copy.
+            . '<p class="form-text text-warning-emphasis d-none" id="'
+            . \Initiator::e($prefix) . '-placeholder"'
+            . self::dataAttributes([
+                'values' => (string)json_encode(
+                    array_map(
+                        [HardwareModelMatcher::class, 'normalize'],
+                        SmbiosIdentity::PLACEHOLDERS
+                    )
+                )
+            ]) . '>'
+            . \Initiator::e(
+                _(
+                    'Firmware has this value when nobody set the field. The '
+                    . 'rule matches every machine that has it.'
                 )
             )
             . '</p>';
@@ -750,7 +775,8 @@ class HardwareModelManagement extends FOGPage
                     . 'names the manufacturer of a rule and the rule matches '
                     . 'the source. An Equals match beats the other modes. '
                     . 'Two models that match at the same level give no '
-                    . 'model.'
+                    . 'model. A rule for Any manufacturer is tried only when '
+                    . 'no rule of the manufacturer of the host matches.'
                 )
             )
             . '</p>';
@@ -820,16 +846,20 @@ class HardwareModelManagement extends FOGPage
             HardwareCatalogJson::rows(
                 'SELECT `hwrID`, `hwrManufacturerID`, `hwfName`, '
                 . '`hwrSource`, `hwrMode`, `hwrPattern` '
-                . 'FROM `hardwareModelRules` INNER JOIN `hardwareManufacturers` '
+                . 'FROM `hardwareModelRules` LEFT JOIN `hardwareManufacturers` '
                 . 'ON `hwfID` = `hwrManufacturerID` WHERE `hwrModelID` = ? '
+                . 'AND (`hwfID` IS NOT NULL OR `hwrManufacturerID` IS NULL) '
                 . 'ORDER BY `hwfName`, `hwrSource`, `hwrMode`, `hwrPattern`',
                 [(int)$this->obj->get('id')]
             ) as $row
         ) {
+            $any = null === $row['hwrManufacturerID'];
             $data[] = [
                 'id' => (int)$row['hwrID'],
-                'manufacturerID' => (int)$row['hwrManufacturerID'],
-                'manufacturer' => (string)$row['hwfName'],
+                'manufacturerID' => $any ? null : (int)$row['hwrManufacturerID'],
+                'manufacturer' => $any
+                    ? _('Any manufacturer')
+                    : (string)$row['hwfName'],
                 'source' => (string)$row['hwrSource'],
                 'mode' => (string)$row['hwrMode'],
                 'pattern' => (string)$row['hwrPattern']
@@ -1565,9 +1595,10 @@ class HardwareModelManagement extends FOGPage
     /**
      * Adds a rule to a model.
      *
-     * The model and the manufacturer must exist. The rule refuses an unknown
-     * source or mode, an empty pattern and a short wildcard pattern with a
-     * 400, and a rule that exists with a 409.
+     * The model and the manufacturer must exist. A manufacturer of 0 is any
+     * manufacturer, and an empty one is refused with a 400. The rule refuses
+     * an unknown source or mode, an empty pattern and a short wildcard pattern
+     * with a 400, and a rule that exists with a 409.
      *
      * @return void
      */
@@ -1584,23 +1615,31 @@ class HardwareModelManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
-            $maker = new HardwareManufacturer(
-                (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
-            );
-            if (!$maker->isValid()) {
+            $posted = trim((string)filter_input(INPUT_POST, 'manufacturerID'));
+            if ('' === $posted) {
                 throw new \InvalidArgumentException(
-                    _('The manufacturer does not exist.'),
-                    HTTPResponseCodes::HTTP_NOT_FOUND
+                    _('Choose a manufacturer first.'),
+                    HTTPResponseCodes::HTTP_BAD_REQUEST
                 );
             }
-            HardwareModelRule::assertWritable(
-                $model->get('id'),
-                $maker->get('id')
-            );
+            $makerID = 0;
+            if ('0' !== $posted) {
+                $maker = new HardwareManufacturer(
+                    (int)filter_input(INPUT_POST, 'manufacturerID', FILTER_VALIDATE_INT)
+                );
+                if (!$maker->isValid()) {
+                    throw new \InvalidArgumentException(
+                        _('The manufacturer does not exist.'),
+                        HTTPResponseCodes::HTTP_NOT_FOUND
+                    );
+                }
+                $makerID = (int)$maker->get('id');
+            }
+            HardwareModelRule::assertWritable($model->get('id'), $makerID);
             $rule = (new HardwareModelRule())
                 ->plainInsert()
                 ->set('modelID', (int)$model->get('id'))
-                ->set('manufacturerID', (int)$maker->get('id'))
+                ->set('manufacturerID', $makerID)
                 ->set('source', (string)filter_input(INPUT_POST, 'source'))
                 ->set('mode', (string)filter_input(INPUT_POST, 'mode'))
                 ->set('pattern', (string)filter_input(INPUT_POST, 'pattern'));
@@ -1891,6 +1930,9 @@ class HardwareModelManagement extends FOGPage
             . 'MIN(`iSysproduct`) AS `iSysproduct`, '
             . 'MIN(`iSysversion`) AS `iSysversion`, '
             . 'MIN(`iMbproductname`) AS `iMbproductname`, '
+            // For the matcher and the Create rule dialog; no grid column.
+            . 'MIN(`iSysserial`) AS `iSysserial`, '
+            . 'MIN(`iCaseasset`) AS `iCaseasset`, '
             . $shown('`iSysman`', 'sysman') . ', '
             . $shown('`iSysproduct`', 'sysproduct') . ', '
             . $shown('`iSysversion`', 'sysversion') . ', '
@@ -1979,7 +2021,9 @@ class HardwareModelManagement extends FOGPage
                 'sysman' => $decode($row['iSysman']),
                 'sysproduct' => $decode($row['iSysproduct']),
                 'sysversion' => $decode($row['iSysversion']),
-                'mbproductname' => $decode($row['iMbproductname'])
+                'mbproductname' => $decode($row['iMbproductname']),
+                'sysserial' => $decode($row['iSysserial']),
+                'caseasset' => $decode($row['iCaseasset'])
             ];
             $found = HardwareModelMatcher::match(
                 $fields['sysman'],

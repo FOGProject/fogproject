@@ -67,6 +67,7 @@ function jquery(page, answer) {
     $.each = (list, fn) => list.forEach((v, i) => fn(i, v));
     $.trim = (v) => String(v).trim();
     $.registerGeneralTab = () => {};
+    $.registerPlaceholderWarning = () => {};
     $.registerReloadToggle = () => { seen.toggle = true; };
     $.ajax = (opts) => { if (opts.success) { opts.success(answer); } };
     return {$, seen};

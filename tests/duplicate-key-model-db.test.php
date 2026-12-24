@@ -509,7 +509,7 @@ $overrides = [
     'Host' => ['hardwareModelID' => '', 'siteScopeID' => ''],
     // The firmware policy is one of four values (ADR 0057); a filler is a 400.
     'HardwareModel' => ['firmwarePolicy' => ''],
-    'Image' => ['engine' => 'partclone', 'wimCompress' => 'max'],
+    'Image' => ['engine' => 'partclone', 'wimCompress' => 'max', 'wimRecovery' => 0],
     'SoftwareAssociation' => ['state' => 'present'],
     'RegProfile' => ['mask' => 'pc-*', 'imageID' => ''],
     'Role' => ['allowednetworks' => ''],

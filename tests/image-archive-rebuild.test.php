@@ -662,10 +662,17 @@ $t->check(
         )
     )
 );
+// A restore keeps the recovery partition option of the image (#3578).
+$recovery = static function (int $id) use ($pdo) {
+    return (string)$pdo->query('SELECT `imageWimRecovery` FROM `images` WHERE `imageID` = ' . $id)->fetchColumn();
+};
+$pdo->exec('UPDATE `images` SET `imageWimRecovery` = 1 WHERE `imageID` = 7');
 $r2 = $request(2);
 $t->check('setup: a restore of generation 2 is requested: a disabled new image and a queued row', null !== $r2
     && ['queued', '', '', $r2['imageID']] === arbRestoreRow($pdo, $r2['restoreID'])
     && 0 === arbImageEnabled($pdo, $r2['imageID']));
+$t->check('a restore of an image with the option on keeps it', null !== $r2 && '1' === $recovery($r2['imageID']));
+$pdo->exec('UPDATE `images` SET `imageWimRecovery` = 0 WHERE `imageID` = 7');
 $restoreStates = [];
 $observe = static function () use (&$restoreStates, $t, $operation) {
     $row = $operation('image-restore', 2);
@@ -702,6 +709,7 @@ $t->check('manifest: the sweep left the placed image folder', $g[2] === arbReadT
 $checkedAs = '1' === getenv('FOG_ARCHIVE_VIA_API') ? 'ingest' : 'manifest';
 $archiveGen(3, $g[3], false);
 $r3 = $request(3);
+$t->check('a restore of an image with the option off leaves it off', '0' === $recovery($r3['imageID']));
 $drive($r3['restoreID']);
 $row = arbRestoreRow($pdo, $r3['restoreID']);
 $t->check(

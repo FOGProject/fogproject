@@ -16050,6 +16050,14 @@ msgstr "Gestión de usuarios"
 msgid "Pushbullet Token"
 msgstr "Gestión de usuarios"
 
+#, fuzzy
+msgid "Pushbullet did not accept the token"
+msgstr "No se pudo leer el archivo tmp."
+
+#, fuzzy
+msgid "Pushbullet did not answer"
+msgstr "Añadir nueva cuenta de usuario"
+
 msgid "Put the group and its hosts in site"
 msgstr ""
 
@@ -20582,6 +20590,9 @@ msgstr ""
 #, fuzzy
 msgid "The Kerberos realm list must be 255 characters or fewer"
 msgstr "no ha logrado ahorrar"
+
+msgid "The LDAP server did not answer"
+msgstr ""
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
