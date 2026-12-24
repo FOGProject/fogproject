@@ -36,6 +36,7 @@ use FOG\Managers\UserPrefManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\OwnedFile;
+use FOG\Util\StoredSecret;
 
 /**
  * FOGBase, the base class for pretty much all of fog.
@@ -554,7 +555,8 @@ abstract class FOGBase
      *
      * requestMacs drops filtered, ignored and pending addresses. A boot token
      * is matched against these, and a hostless task takes the first one when
-     * the filter leaves none. Lower case, colon separated.
+     * the filter leaves none. The check for a registered machine reads them
+     * too (#3584). Lower case, colon separated.
      *
      * @var array
      */
@@ -1815,9 +1817,13 @@ abstract class FOGBase
         if (self::$service) {
             return;
         }
-        header('Strict-Transport-Security: "max-age=15768000"');
+        // Over HTTPS only (RFC 6797 section 7.2), as commons/base.inc.php.
+        if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+            header('Strict-Transport-Security: max-age=31536000');
+        }
         header('X-Content-Type-Options: nosniff');
-        header('X-XSS-Protection: 1; mode=block');
+        // 0, as commons/base.inc.php sends it (#3216).
+        header('X-XSS-Protection: 0');
         header('X-Robots-Tag: none');
         header('X-Frame-Options: SAMEORIGIN');
         /*
@@ -3310,6 +3316,24 @@ abstract class FOGBase
         return $token;
     }
     /**
+     * The stored form of an API token (#3169).
+     *
+     * The user token and FOG_API_TOKEN are only compared, never sent on, so
+     * the database holds a one-way hash. The tokens are long and random, so
+     * a fast fixed hash is enough, and a fixed hash keeps the WHERE lookup
+     * of the user token working. An empty token stays empty: '' means "no
+     * token", and an empty header still compares as ''.
+     *
+     * @param string $plain The token as the client sends it.
+     *
+     * @return string
+     */
+    public static function apiTokenHash($plain)
+    {
+        $plain = (string)$plain;
+        return '' === $plain ? '' : 'sha256:' . hash('sha256', $plain);
+    }
+    /**
      * Strips a product key down to its raw alphanumeric characters.
      *
      * Removes hyphens, spaces, bullets and anything else, and uppercases
@@ -3544,7 +3568,9 @@ abstract class FOGBase
      */
     public static function decodeStoredText($stored)
     {
-        $pass = trim((string)$stored);
+        // A sealed value (#3156) opens first. The text inside is what the
+        // column held before sealing, so the old decoders below still apply.
+        $pass = trim((string)StoredSecret::open(trim((string)$stored)));
         if ('' === $pass) {
             return '';
         }
@@ -4497,9 +4523,12 @@ abstract class FOGBase
             }
         }
 
+        // The cache and the shared settings file keep a sealed value as it
+        // is stored (#3156); it opens here, at the return, so no file on
+        // disk holds a plain secret.
         if (is_string($key)) {
             return isset(self::$_settingsCache[$key])
-                ? self::$_settingsCache[$key]['value']
+                ? self::_openSetting($key, self::$_settingsCache[$key]['value'])
                 : null;
         }
 
@@ -4518,11 +4547,28 @@ abstract class FOGBase
         $vals = [];
         foreach ($keys as $k) {
             $vals[] = isset(self::$_settingsCache[$k])
-                ? self::$_settingsCache[$k]['value']
+                ? self::_openSetting($k, self::$_settingsCache[$k]['value'])
                 : null;
         }
 
         return $vals;
+    }
+    /**
+     * The plain value of a cached setting.
+     *
+     * Only the keys in StoredSecret::SETTINGS can hold a sealed value.
+     *
+     * @param string $key   The setting key.
+     * @param mixed  $value The cached (stored) value.
+     *
+     * @return mixed
+     */
+    protected static function _openSetting($key, $value)
+    {
+        if (null === $value || !StoredSecret::isSecretSetting($key)) {
+            return $value;
+        }
+        return StoredSecret::open($value);
     }
     /**
      * Set global setting value by key.
@@ -4536,10 +4582,18 @@ abstract class FOGBase
      */
     public static function setSetting($key, $value)
     {
+        $value = trim($value);
+        // A secret setting is stored sealed (#3156). The cache below keeps
+        // the stored form, as getSetting() opens at its return.
+        // seal() throws InvalidArgumentException for a sealed value that
+        // this server's key does not open.
+        if (StoredSecret::isSecretSetting($key)) {
+            $value = StoredSecret::seal($value);
+        }
         $result = (new SettingManager())->update(
             ['name' => $key],
             '',
-            ['value' => trim($value)]
+            ['value' => $value]
         );
 
         // Only refresh the cache on a successful write, and normalize exactly
@@ -6200,7 +6254,13 @@ abstract class FOGBase
                 . "VALUES (%s, %s, %s, %s)",
                 self::$DB->escape($key),
                 self::$DB->escape($desc),
-                self::$DB->escape($candidate),
+                // Sealed before the INSERT (#3156). The re-read below
+                // opens whichever value won the race.
+                self::$DB->escape(
+                    StoredSecret::isSecretSetting($key)
+                        ? StoredSecret::seal($candidate)
+                        : $candidate
+                ),
                 self::$DB->escape($category)
             )
         );
@@ -6266,7 +6326,8 @@ abstract class FOGBase
         if (count($rows) < 1) {
             return '';
         }
-        return trim((string) ($rows[0]['ngmKey'] ?? ''));
+        // ngmKey is stored sealed (#3156): open it before it signs.
+        return trim((string) StoredSecret::open($rows[0]['ngmKey'] ?? ''));
     }
     /**
      * Every key a signature reaching THIS server could legitimately carry.
@@ -6314,7 +6375,10 @@ abstract class FOGBase
             . "WHERE `ngmKey` <> ''"
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         foreach ((array) $rows as $row) {
-            $candidate = trim((string) ($row['ngmKey'] ?? ''));
+            // Open the sealed key (#3156); an unopenable one is '' and skipped.
+            $candidate = trim(
+                (string) StoredSecret::open($row['ngmKey'] ?? '')
+            );
             if ($candidate !== '') {
                 $keys[] = $candidate;
             }

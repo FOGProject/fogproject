@@ -20,7 +20,11 @@ use FOG\Items\BootPin;
 use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\HardwareModelMatcher;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\ImagingEngine;
+use FOG\Util\StoredSecret;
 use FOG\Util\TokenIssueForm;
 
 /**
@@ -111,8 +115,8 @@ class OpenAPI extends FOGBase
      * ever needs actual JSON Schema features, this decision has to be
      * revisited rather than extended. The v1 document is that revisit:
      * _to31() is the only place 3.1 spelling is produced, and the Swagger UI
-     * resolver cost above is still measured for the unversioned document the
-     * API Documentation page renders.
+     * resolver cost above also motivates the v1 display document, which
+     * uses the generator's native 3.0 spelling.
      */
     const OAS_VERSION = '3.0.3';
     /**
@@ -139,10 +143,14 @@ class OpenAPI extends FOGBase
     const API_VERSION = '1.0.0';
     /**
      * The contract version of the v1 document. The minor moved for the
-     * additions of 1.7.2: `webhooks` and request examples. The unversioned
-     * document is frozen and keeps API_VERSION.
+     * additions of 1.7.2: `webhooks` and request examples. It moved again
+     * for the additions of #3216 (1.9): the deprecation marks, request ids
+     * from the caller, wider Idempotency-Key coverage and the entity events.
+     * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
+     * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
+     * The unversioned document is frozen and keeps API_VERSION.
      */
-    const API_VERSION_V1 = '1.1.0';
+    const API_VERSION_V1 = '1.2.0';
     /**
      * What an unversioned (frozen) timestamp looks like on the wire: the
      * MySQL text, not RFC 3339. A zero date is a valid value of it, and so is
@@ -169,6 +177,13 @@ class OpenAPI extends FOGBase
     private static $_v1 = false;
 
     /**
+     * The internal key _op() sets on an operation whose route reads
+     * Idempotency-Key in the dispatcher (#3216). Never in a document.
+     *
+     * @var string
+     */
+    const IDEMPOTENT_MARK = '_fogIdempotent';
+    /**
      * Builds the whole document.
      *
      * The document served under /api/v1 describes the v1 data layer: its
@@ -178,17 +193,18 @@ class OpenAPI extends FOGBase
      *
      * @param bool|null $v1 True for the v1 document. Null reads the request:
      *                      Problem::$strict is on for a /api/v1 request.
+     * @param bool $forDisplay Use the 3.0.3 representation of v1 for Swagger UI.
      *
      * @return array
      */
-    public static function document($v1 = null)
+    public static function document($v1 = null, bool $forDisplay = false)
     {
         $before = self::$_v1;
         self::$_v1 = null === $v1 ? (bool)Problem::$strict : (bool)$v1;
         try {
             $doc = [
                 'openapi' => self::OAS_VERSION,
-                'info' => self::_info(),
+                'info' => self::_info($forDisplay),
                 'servers' => self::_servers(),
                 'security' => self::_globalSecurity(),
                 'x-fog-paging' => self::pagingLimits(),
@@ -198,17 +214,23 @@ class OpenAPI extends FOGBase
                     'securitySchemes' => self::_securitySchemes(),
                     'parameters' => self::_commonParameters(),
                     'headers' => self::_commonHeaders(),
-                    'schemas' => self::_schemas()
+                    'schemas' => self::_schemas($forDisplay)
                 ]
             ];
             if (self::$_v1) {
-                $doc['openapi'] = self::OAS_VERSION_V1;
-                // Webhooks are a 3.1 construct, so only this document has
-                // them. Written in the generator's 3.0 spelling, they go
-                // through _to31() with everything else.
-                $doc['webhooks'] = self::_webhooks();
-                $doc = self::_to31($doc);
-                // After the conversion, so a sample reads the final schema.
+                if ($forDisplay) {
+                    // OpenAPI 3.0 requires a nonempty required list. Omit
+                    // it where all fields of a webhook update are optional.
+                    foreach (['put', 'patch'] as $method) {
+                        unset($doc['paths']['/webhook/{id}'][$method]['requestBody']['content']['application/json']
+                            ['schema']['required']);
+                    }
+                } else {
+                    $doc['openapi'] = self::OAS_VERSION_V1;
+                    $doc['webhooks'] = self::_webhooks();
+                    $doc = self::_to31($doc);
+                }
+                // Sample the final schema in the document's own dialect.
                 $doc = self::_addRequestExamples($doc);
                 $doc['tags'] = self::_declareUsedTags($doc);
             }
@@ -216,6 +238,59 @@ class OpenAPI extends FOGBase
         } finally {
             self::$_v1 = $before;
         }
+    }
+
+    /**
+     * The schema of one stored field with the versioned types, in the 3.0
+     * spelling, for the v2 document. See V2OpenAPI.
+     *
+     * @param string $class      The lowercased class.
+     * @param string $property   The model's name of the field.
+     * @param string $definition The column definition.
+     *
+     * @return array
+     */
+    public static function versionedFieldSchema($class, $property, $definition)
+    {
+        $before = self::$_v1;
+        self::$_v1 = true;
+        try {
+            return self::_applyModelConstraint(
+                $class,
+                $property,
+                '' === $definition ? ['type' => 'string'] : self::_columnSchema($definition)
+            );
+        } finally {
+            self::$_v1 = $before;
+        }
+    }
+    /**
+     * _to31() for the v2 document.
+     *
+     * @param array $doc The finished document, in the 3.0 spelling.
+     *
+     * @return array
+     */
+    public static function to31(array $doc)
+    {
+        return self::_to31($doc);
+    }
+    /**
+     * The webhooks of the v1 document for the v2 one, which gives the bodies
+     * the names of FOG\Webhook\EventBody (ADR 0051).
+     *
+     * @return array Wire name => [the Path Item, the schema of the body].
+     */
+    public static function webhookParts()
+    {
+        $schemas = self::_webhookEventSchemas();
+        $parts = [];
+        foreach (self::_webhooks() as $wire => $item) {
+            $ref = $item['post']['requestBody']['content']['application/json']['schema']['$ref'];
+            $parts[$wire] = [$item, $schemas[substr($ref, strlen('#/components/schemas/'))]];
+        }
+
+        return $parts;
     }
 
     /**
@@ -435,7 +510,7 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The `webhooks` of the v1 document: the four events FOG sends.
+     * The `webhooks` of the v1 document: the events FOG sends.
      *
      * Each is a Path Item with one POST, the request FOG makes to the
      * consumer. The wire names, the headers and the numbers come from the
@@ -585,7 +660,9 @@ class OpenAPI extends FOGBase
     }
 
     /**
-     * The four events, one table for the operations and the schemas.
+     * The thirteen events (three task events, nine host, image and snapin
+     * events, and webhook.test), one table for the operations and the
+     * schemas.
      *
      * `data` for a task event has the keys of Outbox::_data(); a hostless
      * task has no host, so `hostID` is null. A test reads the keys from
@@ -623,6 +700,150 @@ class OpenAPI extends FOGBase
             ],
             'unevaluatedProperties' => false
         ];
+        // The host, image and snapin events (#3216). `data` holds the id of
+        // the object, under <class>ID, and for an update the NAMES of the
+        // properties that changed (never a value).
+        // One whole msgid per string: a label is never built from translated
+        // fragments.
+        $idText = [
+            'host' => _('The id of the host.'),
+            'image' => _('The id of the image.'),
+            'snapin' => _('The id of the snapin.')
+        ];
+        $plainText = [
+            'host' => _('The id of the host. Nothing else is sent.'),
+            'image' => _('The id of the image. Nothing else is sent.'),
+            'snapin' => _('The id of the snapin. Nothing else is sent.')
+        ];
+        $fieldsText = [
+            'host' => _('The id of the host and the changed property names. '
+                . 'Nothing else is sent.'),
+            'image' => _('The id of the image and the changed property names. '
+                . 'Nothing else is sent.'),
+            'snapin' => _('The id of the snapin and the changed property '
+                . 'names. Nothing else is sent.')
+        ];
+        $createdText = [
+            'host' => _('The id of the host, and `restored` when the host came '
+                . 'back from Recently Deleted. Nothing else is sent.'),
+            'image' => _('The id of the image, and `restored` when the image '
+                . 'came back from Recently Deleted. Nothing else is sent.'),
+            'snapin' => _('The id of the snapin, and `restored` when the snapin '
+                . 'came back from Recently Deleted. Nothing else is sent.')
+        ];
+        $entity = static function ($class, $withFields, $created = false) use (
+            $idText,
+            $plainText,
+            $fieldsText,
+            $createdText
+        ) {
+            $properties = [
+                $class . 'ID' => [
+                    'type' => 'integer',
+                    'description' => $idText[$class]
+                ]
+            ];
+            if ($created) {
+                // #3158, D11: a restore sends `<class>.created` again. The
+                // key is absent for an object that is new.
+                $data = [
+                    'type' => 'object',
+                    'description' => $createdText[$class],
+                    'required' => [$class . 'ID'],
+                    'properties' => $properties + [
+                        'restored' => [
+                            'type' => 'boolean',
+                            'description' => _('True when the object was '
+                                . 'restored from Recently Deleted with its '
+                                . 'original id. Absent for a new object.')
+                        ]
+                    ],
+                    'unevaluatedProperties' => false
+                ];
+                return $data;
+            }
+            if ($withFields) {
+                $properties['fields'] = [
+                    'type' => 'array',
+                    'items' => ['type' => 'string'],
+                    'description' => _('The names of the properties that '
+                        . 'changed, sorted. Never their values. The '
+                        . 'properties that the server writes itself '
+                        . '(for example a ping or a check-in time) are '
+                        . 'not listed, and a change to only those sends '
+                        . 'no event.')
+                ];
+            }
+            return [
+                'type' => 'object',
+                'description' => $withFields
+                    ? $fieldsText[$class]
+                    : $plainText[$class],
+                'required' => array_keys($properties),
+                'properties' => $properties,
+                'unevaluatedProperties' => false
+            ];
+        };
+        $events = [];
+        // Each row: operation name, then the summary and the description of
+        // created, updated and deleted. One whole msgid per string.
+        foreach (
+            [
+                'host' => [
+                    'Host',
+                    _('A host was created'),
+                    _('A host was created, or restored from Recently Deleted.'),
+                    _('A host was updated'),
+                    _('A host was changed. `data.fields` names what changed.'),
+                    _('A host was deleted'),
+                    _('A host was deleted. A user who is limited to some sites '
+                        . 'receives this event when the host was in one of '
+                        . 'their sites at the moment of the delete.')
+                ],
+                'image' => [
+                    'Image',
+                    _('An image was created'),
+                    _('An image was created, or restored from Recently Deleted.'),
+                    _('An image was updated'),
+                    _('An image was changed. `data.fields` names what changed.'),
+                    _('An image was deleted'),
+                    _('An image was deleted. A user who is limited to some sites '
+                        . 'receives this event when the image was in one of '
+                        . 'their sites at the moment of the delete.')
+                ],
+                'snapin' => [
+                    'Snapin',
+                    _('A snapin was created'),
+                    _('A snapin was created, or restored from Recently Deleted.'),
+                    _('A snapin was updated'),
+                    _('A snapin was changed. `data.fields` names what changed.'),
+                    _('A snapin was deleted'),
+                    _('A snapin was deleted. A user who is limited to some sites '
+                        . 'receives this event when the snapin was in one of '
+                        . 'their sites at the moment of the delete.')
+                ]
+            ] as $class => $names
+        ) {
+            list($name, $cSum, $cDesc, $uSum, $uDesc, $dSum, $dDesc) = $names;
+            $events[$class . '.created'] = [
+                $name . 'Created',
+                $cSum,
+                $cDesc,
+                $entity($class, false, true)
+            ];
+            $events[$class . '.updated'] = [
+                $name . 'Updated',
+                $uSum,
+                $uDesc,
+                $entity($class, true)
+            ];
+            $events[$class . '.deleted'] = [
+                $name . 'Deleted',
+                $dSum,
+                $dDesc,
+                $entity($class, false)
+            ];
+        }
         return [
             \FOG\Webhook\Outbox::TASK_COMPLETED => [
                 'TaskCompleted',
@@ -643,7 +864,8 @@ class OpenAPI extends FOGBase
                 _('A task was canceled'),
                 _('A task was canceled.'),
                 $task
-            ],
+            ]
+        ] + $events + [
             \FOG\Webhook\Endpoints::TEST_WIRE => [
                 'Test',
                 _('A test delivery'),
@@ -711,7 +933,7 @@ class OpenAPI extends FOGBase
         $tags = $doc['tags'];
         $declared = array_column($tags, 'name');
         foreach (['paths', 'webhooks'] as $group) {
-            foreach ($doc[$group] as $item) {
+            foreach ($doc[$group] ?? [] as $item) {
                 foreach ($item as $op) {
                     foreach ((is_array($op) ? ($op['tags'] ?? []) : []) as $tag) {
                         if (!in_array($tag, $declared, true)) {
@@ -848,6 +1070,19 @@ class OpenAPI extends FOGBase
                         'taskTypeID' => TaskType::INVENTORY,
                         'stateID' => $state
                     ]
+                ];
+            }
+            // The nine entity events (#3216): the id of a record that cannot
+            // exist, and for an update the names that changed.
+            foreach (\FOG\Webhook\EntityEvents::WIRE_NAMES as $wire) {
+                $class = \FOG\Webhook\EntityEvents::classOf($wire);
+                $data = [$class . 'ID' => self::NO_RECORD];
+                if ($class . '.updated' === $wire) {
+                    $data['fields'] = ['description'];
+                }
+                $exact['POST webhook:' . $wire] = [
+                    'id' => $uuid, 'type' => $wire, 'occurredAt' => $at,
+                    'data' => $data
                 ];
             }
             $exact['POST webhook:' . \FOG\Webhook\Endpoints::TEST_WIRE] = [
@@ -1365,9 +1600,11 @@ class OpenAPI extends FOGBase
     /**
      * Document metadata.
      *
+     * @param bool $forDisplay Whether Swagger UI renders the v1 document.
+     *
      * @return array
      */
-    private static function _info()
+    private static function _info(bool $forDisplay)
     {
         // A paragraph of its own: the blank line comes first.
         $v1Note = self::$_v1 ? "\n\n" . implode("\n", [
@@ -1383,7 +1620,9 @@ class OpenAPI extends FOGBase
             'and envelopes. Count, status and the other system routes',
             'keep the unversioned bodies.',
             '',
-            'Webhooks (v1 only): this document lists the events FOG sends',
+            $forDisplay
+                ? 'Webhooks (v1 only): the full OpenAPI 3.1 document lists the events FOG sends'
+                : 'Webhooks (v1 only): this document lists the events FOG sends',
             'in its top-level `webhooks`. A delivery is a POST with a JSON',
             'body and the headers `X-FOG-Event`, `X-FOG-Delivery`,',
             '`X-FOG-Timestamp` and `X-FOG-Signature`. The signature is',
@@ -1439,7 +1678,11 @@ class OpenAPI extends FOGBase
                 'Versions: `<base>/api/v1` is version 1 of this contract. It',
                 'serves its own document at `<base>/api/v1/system/openapi`.',
                 'The unversioned routes under `<base>` are frozen: they keep',
-                'today\'s status codes and body keys. Version 1 differs from',
+                'today\'s status codes and body keys. They are also',
+                'deprecated: every answer carries a `Deprecation` header and',
+                'a `Link` with `rel="successor-version"` to the same path',
+                'under `<base>/api/v1`. No removal date is set, so there is',
+                'no `Sunset`. Version 1 differs from',
                 'them in its errors and in its data layer. A validation',
                 'failure is 422 where the unversioned route answers 400. An',
                 'object outside the caller\'s sites is 404, the same answer',
@@ -1460,7 +1703,11 @@ class OpenAPI extends FOGBase
                 'request id, which every response also returns in the',
                 '`FOG-Request-Id` header. A 5xx never carries the cause:',
                 'quote the request id to the administrator, who finds the',
-                'cause in the PHP error log. The body is',
+                'cause in the PHP error log. To join your own traces, send',
+                'a W3C `traceparent` or an `X-Request-Id`: a valid one comes',
+                'back in `FOG-Trace-Id` and `traceId`, and the log writes it',
+                'beside the request id. It never replaces the request id.',
+                'The body is',
                 '`application/problem+json` when the request sends that in',
                 '`Accept`, else `application/json`.',
                 '',
@@ -1511,7 +1758,7 @@ class OpenAPI extends FOGBase
         return [
             [
                 'url' => self::_unversionedBase(),
-                'description' => _('Unversioned (frozen) contract')
+                'description' => _('Unversioned (frozen, deprecated) contract')
             ]
         ];
     }
@@ -1583,7 +1830,22 @@ class OpenAPI extends FOGBase
             'FOG-Request-Id' => [
                 'description' => _('The id of this request, on every '
                     . 'response. The same id is in `instance` of an error '
-                    . 'and in the server log.'),
+                    . 'and in the server log. The server makes it; a '
+                    . 'caller cannot choose it.'),
+                'schema' => ['type' => 'string']
+            ],
+            'FOG-Trace-Id' => [
+                'description' => _('The caller\'s own trace id, when the '
+                    . 'request sent a valid W3C traceparent (its trace-id) or '
+                    . 'an X-Request-Id of 1 to 128 characters from '
+                    . 'A-Z a-z 0-9 . _ : -. The server log writes it as '
+                    . 'trace=<id> beside the server\'s own id. An invalid '
+                    . 'value is ignored and the request runs as usual.'),
+                'schema' => ['type' => 'string']
+            ],
+            'X-Request-Id' => [
+                'description' => _('The X-Request-Id the request sent, '
+                    . 'echoed when it was valid.'),
                 'schema' => ['type' => 'string']
             ],
             'ETag' => [
@@ -1679,7 +1941,7 @@ class OpenAPI extends FOGBase
      * A Bearer token stands alone: it is a 512-bit random per-user secret.
      * The other two carry a weaker credential -- a legacy header pair, or a
      * human-chosen password -- and both keep the server-wide fog-api-token
-     * gate. See Route::_testBearer() for why that asymmetry is deliberate
+     * gate. See RouteAuth::_testBearer() for why that asymmetry is deliberate
      * rather than an oversight.
      *
      * Two entries in the list means OR, two keys inside one entry means AND.
@@ -1734,7 +1996,8 @@ class OpenAPI extends FOGBase
                     'Server-wide API token from FOG Configuration >',
                     'FOG Settings > API System. Sent base64 encoded --',
                     'the value shown in the UI is already encoded, so send',
-                    'it exactly as displayed rather than encoding it again.'
+                    'it exactly as displayed rather than encoding it again.',
+                    self::_legacyAuthNote()
                 ])
             ],
             'fogUserToken' => [
@@ -1743,13 +2006,15 @@ class OpenAPI extends FOGBase
                 'name' => 'fog-user-token',
                 'description' => implode(' ', [
                     'Per-user API token from the API tab of a user with API',
-                    'access enabled. Same encoding note as fog-api-token.'
+                    'access enabled. Same encoding note as fog-api-token.',
+                    self::_legacyAuthNote()
                 ])
             ],
             'basicAuth' => [
                 'type' => 'http',
                 'scheme' => 'basic',
-                'description' => _('A FOG username and password.')
+                'description' => _('A FOG username and password.') . ' '
+                    . self::_legacyAuthNote()
             ]
         ];
         if (self::$_v1) {
@@ -1904,11 +2169,11 @@ class OpenAPI extends FOGBase
      * Whether /{class}/search/{item} can return anything for this class.
      *
      * An entity whose model has no `name` field has nothing to match on and
-     * nothing to label a result with, so Route::_searchRows() returns null
+     * nothing to label a result with, so RouteListing::_searchRows() returns null
      * for it and the route answers an empty set. Documenting search there
      * advertises an operation the server cannot honor.
      *
-     * The test is deliberately the same isset() Route::_searchRows()
+     * The test is deliberately the same isset() RouteListing::_searchRows()
      * applies, against the same reflected $databaseFields, rather than a
      * list of class names written out here. $validClasses is mutated at
      * runtime by the API_VALID_CLASSES hook, so a hand-kept list would
@@ -2113,6 +2378,13 @@ class OpenAPI extends FOGBase
                     'description' => _('urn:fog:request: and the request id, '
                         . 'which the FOG-Request-Id header also carries.')
                 ],
+                'traceId' => [
+                    'type' => 'string',
+                    'description' => _('Present only when the request sent a '
+                        . 'valid traceparent or X-Request-Id: the trace id it '
+                        . 'carried, as FOG-Trace-Id echoes it. instance keeps '
+                        . 'the server\'s own id.')
+                ],
                 'code' => [
                     'type' => 'string',
                     'description' => _('The stable machine key, such as '
@@ -2161,6 +2433,33 @@ class OpenAPI extends FOGBase
                     continue;
                 }
                 $responses = $op['responses'];
+                if (isset($op[self::IDEMPOTENT_MARK])) {
+                    unset($paths[$path][$verb][self::IDEMPOTENT_MARK]);
+                    // v1 only: the unversioned responses are frozen. The
+                    // unversioned routes read the key too.
+                    if (self::$_v1 && 'post' === $verb) {
+                        $paths[$path][$verb]['parameters'] = array_merge(
+                            $op['parameters'] ?? [],
+                            [['$ref' => '#/components/parameters/IdempotencyKey']]
+                        );
+                        foreach (
+                            [
+                                '400' => ltrim(self::_idempotencyKeyInvalid()),
+                                '409' => ltrim(self::_idempotencyInProgress()),
+                                '422' => self::_idempotencyKeyReused(),
+                                '503' => self::_idempotencyStoreUnavailable(),
+                            ] as $status => $text
+                        ) {
+                            if (isset($responses[$status])) {
+                                $responses[$status]['description'] = rtrim(
+                                    (string)($responses[$status]['description'] ?? '')
+                                ) . ' ' . $text;
+                            } else {
+                                $responses += self::_errorResponse((string)$status, $text);
+                            }
+                        }
+                    }
+                }
                 if (!isset($responses['500'])) {
                     $responses['500'] = [
                         'description' => _('An internal error. The body '
@@ -2186,6 +2485,29 @@ class OpenAPI extends FOGBase
                         $responses['403'] = [
                             'description' => _('Forbidden.') . ' ' . $tls
                         ];
+                    }
+                    // #3216: with FOG_API_REFUSE_LEGACY_AUTH on, Basic auth
+                    // and the legacy token pair answer 401. Only where the
+                    // operation already documents a 401: a public route
+                    // tests no credential, so it never refuses one.
+                    if (isset($responses['401'])) {
+                        $responses['401']['description'] = rtrim(
+                            (string)($responses['401']['description'] ?? ''),
+                            ' '
+                        ) . ' ' . _('Basic auth or the fog-api-token and '
+                            . 'fog-user-token headers answer '
+                            . '`auth.legacy_refused` when '
+                            . 'FOG_API_REFUSE_LEGACY_AUTH is on.');
+                        // The agent and FOS channels take no Bearer token.
+                        if (1 !== preg_match('#^/(agent|fos)/v1/#', $path)) {
+                            $responses['401']['headers']['WWW-Authenticate'] = [
+                                'description' => _('`Bearer`. With '
+                                    . '`error="invalid_token"` when a Bearer '
+                                    . 'token was sent and refused (RFC 6750 '
+                                    . 'section 3).'),
+                                'schema' => ['type' => 'string']
+                            ];
+                        }
                     }
                 }
                 // Every REST operation can be refused by a rate limit
@@ -2261,9 +2583,11 @@ class OpenAPI extends FOGBase
     /**
      * Every entity schema, plus the shared list envelope.
      *
+     * @param bool $forDisplay Whether Swagger UI renders the v1 document.
+     *
      * @return array
      */
-    private static function _schemas()
+    private static function _schemas(bool $forDisplay)
     {
         $schemas = [
             'ListEnvelope' => self::_listEnvelopeSchema(),
@@ -2291,6 +2615,9 @@ class OpenAPI extends FOGBase
             ]
         ];
         if (self::$_v1) {
+            // The same body as TaskRequest. The name stays for the clients
+            // that were generated from it.
+            $schemas['HostTaskRequest'] = self::_taskRequestSchema();
             // The RFC 6749 section 5.2 error object of the token endpoint:
             // the one error body that is not a Problem (ADR 0054 D1).
             $schemas['OAuthError'] = [
@@ -2310,8 +2637,10 @@ class OpenAPI extends FOGBase
                     'error_description' => ['type' => 'string']
                 ]
             ];
-            // The bodies FOG sends to a consumer, for `webhooks`.
-            $schemas += self::_webhookEventSchemas();
+            if (!$forDisplay) {
+                // These schemas are used only by the OpenAPI 3.1 webhooks.
+                $schemas += self::_webhookEventSchemas();
+            }
             // Scorecard row 13: names and unisearch answer typed values on
             // v1 only. The unversioned document keeps ValueList and a bare
             // object. Written 3.0 style; _to31() converts `nullable`.
@@ -2458,6 +2787,14 @@ class OpenAPI extends FOGBase
         $required = isset($vars['databaseFieldsRequired'])
             ? array_values((array)$vars['databaseFieldsRequired'])
             : [];
+        // Required on a create, with a 0 or a null that says "none". In the
+        // order of the fields: the unversioned document is frozen.
+        if (isset(RouteFieldPolicy::EXPLICIT_NONE[$class])) {
+            $required = array_values(array_intersect(
+                array_keys($fields),
+                array_merge($required, RouteFieldPolicy::EXPLICIT_NONE[$class])
+            ));
+        }
         $sensitive = self::_sensitiveFields($class);
         // Read through Route for the same reason the sensitive tiers are:
         // a plugin declares its own via API_SERVER_OWNED_FIELDS.
@@ -2477,6 +2814,13 @@ class OpenAPI extends FOGBase
                 ? self::_columnSchema($type)
                 : ['type' => 'string'];
             $schema['x-fog-column'] = $column;
+            // A sealed column grew to TEXT, but a client still sends the
+            // plain value: keep the limit the narrow column had (#3156).
+            if (!isset($schema['maxLength'])
+                && StoredSecret::plainLimit($table, $column) > 0
+            ) {
+                $schema['maxLength'] = StoredSecret::plainLimit($table, $column);
+            }
             if ('' === $type) {
                 $schema['description'] = _('No type information available for this column.');
             }
@@ -3017,7 +3361,7 @@ class OpenAPI extends FOGBase
      * The gap is not academic. hostName is varchar(16), so the derived schema
      * says maxLength 16 -- but Host::save() calls isHostnameSafe() first,
      * which is /^[\w!@#$%^()\-\'{}\.~]{1,15}$/, and a 16 character name is
-     * refused. The refusal surfaces as a 406 through _sendCaught(), so a
+     * refused. The refusal surfaces as a 406 through RouteProblem::caught(), so a
      * client generated from the document sends something the document said
      * was fine and gets an error that names no field.
      *
@@ -3092,16 +3436,102 @@ class OpenAPI extends FOGBase
                         . 'needs the firmware.approve permission as well as '
                         . 'hardwaremodel.edit (or .create); without it the '
                         . 'write is refused with a 403.'
+                ],
+                // Shut down after deploy (#3584). The column gives the type.
+                'shutdown' => [
+                    'description' => 'Shut down after deploy. It applies to '
+                        . 'Deploy by Hardware Model on the boot menu only, '
+                        . 'not to the tasks of registered hosts. A value '
+                        . 'other than on or off is refused with a 400.'
+                ]
+            ],
+            // The imaging engine of an image (#3029). The column is a plain
+            // varchar, so the enum is the only place the document can name
+            // the values the model accepts. Not readOnly: create takes it.
+            'image' => [
+                'engine' => [
+                    'enum' => [ImagingEngine::PARTCLONE, ImagingEngine::WIM],
+                    'default' => ImagingEngine::PARTCLONE,
+                    'description' => 'The imaging engine of the image: '
+                        . 'partclone or wim. It is set when the image is '
+                        . 'created and cannot change later: a PUT that '
+                        . 'names a different engine is refused with a 400. '
+                        . 'Any other value is refused with a 400. An image '
+                        . 'created without it uses partclone. A wim image '
+                        . 'is captured and deployed through WinPE: only a '
+                        . 'unicast deploy or capture of a registered host, '
+                        . 'with no firmware-first step; any other task for '
+                        . 'it is refused with a 400.'
+                ],
+                // The same plain varchar (#3384).
+                'wimcompress' => [
+                    'enum' => ImagingEngine::WIM_COMPRESS_LEVELS,
+                    'default' => ImagingEngine::WIM_COMPRESS_DEFAULT,
+                    'description' => 'The compression level of a WIM '
+                        . 'capture: none, fast (XPRESS) or max (LZX). Any '
+                        . 'other value is refused with a 400. An image '
+                        . 'created without it uses max. The next capture '
+                        . 'uses a changed value. A partclone image ignores '
+                        . 'it.'
+                ],
+                'wimrecovery' => [
+                    'description' => 'Whether a WIM deploy makes a recovery '
+                        . 'partition with WinRE. Off by default. A partclone '
+                        . 'image ignores it.'
+                ],
+                'cleanbootentries' => [
+                    'description' => 'Whether FOS removes dead UEFI boot '
+                        . 'entries after a deploy of this image (1) or not '
+                        . '(0). An entry is dead when this deploy removed its '
+                        . 'partition, or when its boot file is missing from '
+                        . 'the disk. An entry that an earlier deploy left '
+                        . 'stays. An image created without it uses 0. A wim '
+                        . 'image and a deploy of only some partitions ignore '
+                        . 'it.'
+                ],
+                // Route::$serverOwnedFields marks both readOnly (#3574).
+                'wimindex' => [
+                    'description' => 'The index of the WIM file that a '
+                        . 'deploy applies. Read-only: an import '
+                        . '(`POST /image/{id}/wim`) sets it. A FOG capture '
+                        . 'has index 1.'
+                ],
+                'wimappliedbytes' => [
+                    'description' => 'The size on the disk of the imported '
+                        . 'index, in bytes. Read-only: an import '
+                        . '(`POST /image/{id}/wim`) sets it. 0 means that '
+                        . 'the image has no imported WIM file.'
+                ],
+                // Read-only too, and refused as a filter and a sort (#3571).
+                'wimsourceid' => [
+                    'description' => 'The id of the image that holds the WIM '
+                        . 'file of this image. Read-only: '
+                        . '`POST /image/{id}/wim/editions` sets it. null '
+                        . 'means that this image has its own files, or that '
+                        . 'the other image is outside your sites.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
             // strings in the column, so the enum is the only place the
             // document can name the values the model accepts.
             'hardwaremodelrule' => [
+                'manufacturerid' => [
+                    'description' => 'The manufacturer whose machines the '
+                        . 'rule matches. null is any manufacturer: the rule is '
+                        . 'then tried only when no rule of the machine\'s own '
+                        . 'manufacturer matches. To ask for it, a create sends '
+                        . '0 or null. A create that leaves the field out or '
+                        . 'sends an empty string is refused with a '
+                        . (self::$_v1 ? '422' : '400') . '. An edit sends 0: '
+                        . 'it ignores a null and keeps the stored value.'
+                ],
                 'source' => [
-                    'enum' => ['sysproduct', 'sysversion', 'mbproductname'],
+                    'enum' => HardwareModelMatcher::SOURCES,
                     'description' => 'The inventory string the pattern is '
-                        . 'compared with.'
+                        . 'compared with. sysserial is the serial number and '
+                        . 'caseasset is the asset tag. The list is open: a '
+                        . 'later release can add a value, so a client must '
+                        . 'accept a value it does not know.'
                 ],
                 'mode' => [
                     'enum' => ['exact', 'prefix', 'suffix', 'contains'],
@@ -3367,6 +3797,23 @@ class OpenAPI extends FOGBase
     private static function _paths()
     {
         $paths = self::_fixedPaths();
+        // #3216: /unisearch?q= is the canonical search. /search is an alias
+        // of both forms, and the path form is itself deprecated.
+        foreach (['get', 'post'] as $verb) {
+            if (isset($paths['/unisearch'][$verb])) {
+                $paths['/unisearch'][$verb] = self::_withAliases(
+                    $paths['/unisearch'][$verb],
+                    ['/search']
+                );
+            }
+            if (isset($paths['/unisearch/{item}'][$verb])) {
+                $paths['/unisearch/{item}'][$verb]['deprecated'] = true;
+                $paths['/unisearch/{item}'][$verb] = self::_withAliases(
+                    $paths['/unisearch/{item}'][$verb],
+                    ['/search/{item}', '/search/{item}/{limit}', '/unisearch/{item}/{limit}']
+                );
+            }
+        }
         if (self::$_v1) {
             // The router answers 404 for every /api/v1/agent/* path (Route
             // constructor: the agent channel has its own version), so v1 never
@@ -3380,6 +3827,8 @@ class OpenAPI extends FOGBase
             // answers 404 for /fog/oauth/token, so this document does not
             // list it.
             unset($paths['/oauth/token']);
+            // The metrics are /api/v1 only too (ADR 0067 D1).
+            unset($paths['/system/metrics']);
         }
         $tasking = array_map('strtolower', (array)Route::$validTaskingClasses);
         $active = array_map('strtolower', (array)Route::$validActiveTasks);
@@ -3540,6 +3989,7 @@ class OpenAPI extends FOGBase
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
                             . self::_stateEnded($class)
+                            . self::_wimPathInUse($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -3990,7 +4440,7 @@ class OpenAPI extends FOGBase
                             'application/json' => [
                                 'schema' => [
                                     '$ref' => '#/components/schemas/'
-                                        . 'TaskRequest'
+                                        . (self::$_v1 && 'host' === $class ? 'HostTaskRequest' : 'TaskRequest')
                                 ]
                             ]
                         ]
@@ -4022,7 +4472,67 @@ class OpenAPI extends FOGBase
             ];
         }
 
+        return self::_markAliases($paths, $class);
+    }
+
+    /**
+     * Names the deprecated alias spellings of a class's operations (#3216).
+     *
+     * The aliases are not paths here (see _classPaths()), so each canonical
+     * operation lists its own in `x-fog-deprecated-aliases`, and its
+     * description says they are deprecated. Route::_signalDuplicatePath()
+     * keeps the same table for the headers.
+     *
+     * @param array  $paths The class's paths.
+     * @param string $class The lowercase class name.
+     *
+     * @return array
+     */
+    private static function _markAliases(array $paths, $class)
+    {
+        $c = '/' . $class;
+        $aliases = [
+            $c => [
+                'get' => [$c . '/list', $c . '/all', $c . '/list/{filter}', $c . '/all/{filter}'],
+                'post' => [$c . '/create', $c . '/new'],
+            ],
+            $c . '/{id}' => [
+                'put' => [$c . '/{id}/update', $c . '/{id}/edit'],
+                'patch' => [$c . '/{id}/update', $c . '/{id}/edit'],
+                'delete' => [$c . '/{id}/delete', $c . '/{id}/remove'],
+            ],
+            $c . '/count' => ['get' => [$c . '/count/{filter}']],
+            $c . '/names' => ['get' => [$c . '/names/{filter}']],
+            $c . '/current' => ['get' => [$c . '/active']],
+        ];
+        foreach ($aliases as $path => $verbs) {
+            foreach ($verbs as $verb => $list) {
+                if (!isset($paths[$path][$verb])) {
+                    continue;
+                }
+                $paths[$path][$verb] = self::_withAliases($paths[$path][$verb], $list);
+            }
+        }
         return $paths;
+    }
+
+    /**
+     * Adds the deprecated aliases of one operation and says so in prose.
+     *
+     * @param array    $op      The operation.
+     * @param string[] $aliases The deprecated spellings.
+     *
+     * @return array
+     */
+    private static function _withAliases(array $op, array $aliases)
+    {
+        $op['x-fog-deprecated-aliases'] = $aliases;
+        $op['description'] = rtrim((string)($op['description'] ?? '')) . ' '
+            . _('The other spellings in x-fog-deprecated-aliases still answer, '
+                . 'with a Deprecation header and a Link rel="successor-version" '
+                . 'to this path. A {filter} segment is the same field=value '
+                . 'string as ?filter=, sent in the path.');
+        return $op;
     }
 
     /**
@@ -4115,6 +4625,12 @@ class OpenAPI extends FOGBase
         if (null !== $tokenScope) {
             $op['x-fog-token-scope'] = $tokenScope;
         }
+        // #3216: the dispatcher reads Idempotency-Key on these routes. A
+        // marker only: _problemResponses() knows the method, adds the
+        // header to the POST operation, and removes the marker from all.
+        if (array_key_exists($routeName, Route::IDEMPOTENT_POST_ROUTES)) {
+            $op[self::IDEMPOTENT_MARK] = true;
+        }
         return $op;
     }
 
@@ -4179,6 +4695,7 @@ class OpenAPI extends FOGBase
             'status' => 'GetInfo',
             'openapi' => 'GetOpenapi',
             'openapiswaggeralias' => 'GetOpenapiAlias',
+            'metrics' => 'GetMetrics',
             'whoami' => 'GetWhoami',
             'bandwidth' => 'GetBandwidth',
             'logfiles' => 'Get',
@@ -4197,6 +4714,9 @@ class OpenAPI extends FOGBase
             'imagepin' => 'IssuePin',
             'imageintegrity' => 'GetIntegrity',
             'imageverify' => 'Verify',
+            'imagewim' => 'GetWim',
+            'imagewimimport' => 'ImportWim',
+            'imagewimedition' => 'CreateWimEdition',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
@@ -4206,6 +4726,10 @@ class OpenAPI extends FOGBase
             // The image transfer routes (ADR 0055).
             'imagetransferlist' => 'List',
             'imagetransfergrant' => 'Grant',
+            'peerversioninformation' => 'GetVersions',
+            'peerfirmwarecache' => 'GetFirmwareCache',
+            'peersharedsettings' => 'GetSharedSettings',
+            'agentpeerapproval' => 'Check agent enrollment approval',
             // The webhook routes. Verbs a generator knows, so Webhook_Get is
             // Get-Webhook and Webhook_Rotate is a rotate of the secret.
             'webhooklist' => 'List',
@@ -4267,6 +4791,9 @@ class OpenAPI extends FOGBase
             'imagepin' => 'Image',
             'imageintegrity' => 'Image',
             'imageverify' => 'Image',
+            'imagewim' => 'Image',
+            'imagewimimport' => 'Image',
+            'imagewimedition' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
@@ -4275,6 +4802,10 @@ class OpenAPI extends FOGBase
             'bootpinrevoke' => 'Bootpin',
             'imagetransferlist' => 'Imagetransfer',
             'imagetransfergrant' => 'Imagetransfer',
+            'peerversioninformation' => 'Imagetransfer',
+            'peerfirmwarecache' => 'Imagetransfer',
+            'peersharedsettings' => 'Imagetransfer',
+            'agentpeerapproval' => 'Agent',
             'webhooklist' => 'Webhook',
             'webhookget' => 'Webhook',
             'webhookcreate' => 'Webhook',
@@ -4952,11 +5483,6 @@ class OpenAPI extends FOGBase
     /**
      * The body POST /{class}/{id}/task takes.
      *
-     * Written inline at the route, which meant one anonymous copy per
-     * tasking class even though every copy was identical. Shared and named,
-     * because the body genuinely is the same body -- queueing a task against
-     * a host and against a group take the same fields.
-     *
      * @return array
      */
     private static function _taskRequestSchema()
@@ -5000,7 +5526,14 @@ class OpenAPI extends FOGBase
                         . 'firmware before the image. Needs the Firmware '
                         . 'Update permission, tasktype.30, or the answer is '
                         . '403. Any value other than 0 or 1 answers 400, as '
-                        . 'does a task type other than Deploy.')
+                        . 'does a task type other than Deploy. With the '
+                        . 'setting FOG_FIRMWARE_WITH_DEPLOY on before, a '
+                        . 'Deploy of an image that is not WIM does this '
+                        . 'without asking, but it does not wait for the '
+                        . 'firmware window or limit. A 1 waits. The setting '
+                        . 'does the same for a Deploy - No Snapins task and '
+                        . 'for a Multicast task, where the host updates '
+                        . 'before it joins its session.')
                 ],
                 // Group only: the image every host receives (#2213). Omitted
                 // or 0 keeps the old choice, the lowest image id among the
@@ -5034,6 +5567,19 @@ class OpenAPI extends FOGBase
                         . 'answers 400 with each group and its host count. '
                         . 'A task whose hosts share one group ignores it. A '
                         . 'value that is not a boolean answers 400.')
+                ],
+                // Read at Route::task(). A value that is not an integer, or
+                // one on another task type, answers 400.
+                'generation' => [
+                    'type' => 'integer',
+                    'minimum' => 0,
+                    'maximum' => 2147483647,
+                    'description' => _('A host deploy, or a Multi-Cast task '
+                        . 'of a host or a group. Select an archived '
+                        . 'generation of the image the task deploys. A group '
+                        . 'must name that image in `imageID`. A '
+                        . 'multicast needs a capture manifest for it, and '
+                        . 'always starts a new session. Omit for Current.')
                 ]
             ]
         ];
@@ -5226,6 +5772,19 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The deprecation note on Basic auth and the legacy token pair (#3216).
+     * One msgid, so a translated description is translated whole.
+     *
+     * @return string
+     */
+    private static function _legacyAuthNote()
+    {
+        return _('Deprecated: a request that uses it gets a `Deprecation` '
+            . 'header and a `Link` to the migration page. '
+            . 'FOG_API_REFUSE_LEGACY_AUTH (off by default) refuses it with 401 '
+            . '`auth.legacy_refused`. Use bearerAuth or an OAuth client instead.');
+    }
+    /**
      * One error response whose body is the Error schema.
      *
      * _errorResponses() adds a bodyless 404 and a generic 400 to every
@@ -5369,8 +5928,9 @@ class OpenAPI extends FOGBase
     /**
      * The extra 400 cause of a registration profile write (#3294).
      *
-     * Route::create() and Route::edit() refuse a bad slug or mask with
-     * validation.invalid, before RegProfile::save() would refuse it.
+     * RouteEntityWrite::create() and RouteEntityWrite::edit() refuse a bad
+     * slug or mask with validation.invalid, before RegProfile::save() would
+     * refuse it.
      *
      * @param string $class The class the operation writes.
      *
@@ -5454,6 +6014,24 @@ class OpenAPI extends FOGBase
                 . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
                 . 'The files stay on a node while an image or a snapin there uses them, and the row is still completed.');
         }
+        if ('hardwaremodelimageassociation' === $class) {
+            return ' ' . _('The caller must also hold image.edit and must not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('hardwaremodelbundleassociation' === $class) {
+            return ' ' . _('The caller must also hold bundle.edit and must not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if (in_array(
+            $class,
+            ['hardwaremodelrule', 'hardwaremanufactureralias', 'hardwaremanufacturer'],
+            true
+        )) {
+            return ' ' . _('A write that changes which machines match a model that holds images also needs hardwaremodel.edit and image.edit. '
+                . 'For a model that holds bundles it needs hardwaremodel.edit and bundle.edit. '
+                . 'The caller must also not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
         if (!in_array(
             $class,
             ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],
@@ -5471,7 +6049,7 @@ class OpenAPI extends FOGBase
      * The extra 400 cause of an edit of a storage node (scorecard row 63).
      * It starts with a space, to follow the text before it.
      *
-     * Route::_assertStorageNodePassword() refuses an edit that changes the
+     * RouteEntityWrite::_assertStorageNodePassword() refuses an edit that changes the
      * address, user, SSH port or FTP port with no new non-empty password, as
      * the edit page does. The bulk edit applies the same rule per node.
      *
@@ -5492,7 +6070,7 @@ class OpenAPI extends FOGBase
     /**
      * The extra 400 cause for the two classes the password rules touch.
      *
-     * Route::_assertUserPassword() refuses a user password that breaks the
+     * RouteEntityWrite::_assertUserPassword() refuses a user password that breaks the
      * rules, and Setting::save() refuses a FOG_USER_VALIDPASSCHARS pattern
      * that no password matches (#2514). Other classes have neither.
      *
@@ -5653,6 +6231,24 @@ class OpenAPI extends FOGBase
         return $text . ' ' . _('Create a new task instead. An edit to canceled '
             . 'changes the task only: it does not end the snapin job or the '
             . 'multicast session of the task.');
+    }
+    /**
+     * The sentence an edit adds for the path of a WIM image (#3574). It
+     * starts with a space, to follow the text before it, and is empty for
+     * any other class. Image::save() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _wimPathInUse($class)
+    {
+        if ('image' !== $class) {
+            return '';
+        }
+        return ' ' . _('Another `path` for a wim image that has an active '
+            . 'task answers this too, and nothing is written. The same '
+            . '`path` is not refused.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
@@ -6631,6 +7227,70 @@ class OpenAPI extends FOGBase
                                             'capabilities' => [
                                                 'type' => 'array',
                                                 'items' => ['type' => 'string']
+                                            ],
+                                            'task' => [
+                                                'type' => 'object',
+                                                'nullable' => true,
+                                                'description' => _('The imaging or other task '
+                                                    . 'that needs the host to boot for it, with '
+                                                    . 'the taskreboot capability. Null when none '
+                                                    . 'waits.'),
+                                                'properties' => [
+                                                    'id' => ['type' => 'integer'],
+                                                    'type' => ['type' => 'string'],
+                                                    'force' => ['type' => 'boolean'],
+                                                    'winpe' => [
+                                                        'type' => 'object',
+                                                        'description' => _('The WinPE media the '
+                                                            . 'agent may stage for a WIM imaging '
+                                                            . 'task on a Windows seat, when a '
+                                                            . 'storage node can serve the task '
+                                                            . 'over HTTPS. Absent in every other '
+                                                            . 'case; the agent then uses PXE.'),
+                                                        'required' => ['id', 'files', 'config'],
+                                                        'properties' => [
+                                                            'id' => ['type' => 'integer'],
+                                                            'files' => [
+                                                                'type' => 'object',
+                                                                'description' => _('The wim, sdi '
+                                                                    . 'and bcd files, and the FOG '
+                                                                    . 'script and winpeshl.ini '
+                                                                    . 'that PXE injects. Each path '
+                                                                    . 'is relative to the FOG web '
+                                                                    . 'root.'),
+                                                                'required' => [
+                                                                    'wim', 'sdi', 'bcd', 'script', 'shell'
+                                                                ],
+                                                                'properties' => array_fill_keys(
+                                                                    ['wim', 'sdi', 'bcd', 'script', 'shell'],
+                                                                    [
+                                                                        'type' => 'object',
+                                                                        'required' => [
+                                                                            'path', 'sha256', 'size'
+                                                                        ],
+                                                                        'properties' => [
+                                                                            'path' => ['type' => 'string'],
+                                                                            'sha256' => ['type' => 'string'],
+                                                                            'size' => ['type' => 'integer']
+                                                                        ]
+                                                                    ]
+                                                                )
+                                                            ],
+                                                            'config' => [
+                                                                'type' => 'object',
+                                                                'description' => _('The fog.ini '
+                                                                    . 'values service/winpe/config.php '
+                                                                    . 'serves, without ip.'),
+                                                                'required' => ['web', 'pin', 'protocol'],
+                                                                'properties' => [
+                                                                    'web' => ['type' => 'string'],
+                                                                    'pin' => ['type' => 'string'],
+                                                                    'protocol' => ['type' => 'string']
+                                                                ]
+                                                            ]
+                                                        ]
+                                                    ]
+                                                ]
                                             ]
                                         ],
                                         'additionalProperties' => true
@@ -6903,6 +7563,54 @@ class OpenAPI extends FOGBase
                     ]
                 )
             ],
+            '/fos/v1/task/progress' => [
+                'post' => self::_op(
+                    '',
+                    'fostaskprogress',
+                    _('FOS imaging progress'),
+                    _('Posted by FOS while it images a disk. No token or '
+                        . 'session applies: the body carries the MAC of a '
+                        . 'registered host and the report token that '
+                        . 'hostinfo.php issued for its task. The values are '
+                        . 'numbers; the server formats the text the task list '
+                        . 'shows. On a capture, partition_bytes is added to '
+                        . 'the image size. A hostless task has no report '
+                        . 'token and posts to service/progress.php instead.'),
+                    [
+                        '200' => [
+                            'description' => _('The progress was stored.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'status' => ['type' => 'string', 'enum' => ['ok']]
+                                ]
+                            ]]]
+                        ],
+                        '401' => ['description' => _('Unknown host, no active task, or a missing or wrong report token.')],
+                        '409' => ['description' => _('The task is not an imaging task, or its image is not valid.')],
+                        '422' => ['description' => _('A field is missing or out of range. The reason names it.')]
+                    ],
+                    [],
+                    [
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['mac', 'fogreporttoken', 'bytes_done', 'bytes_total', 'rate_bps', 'elapsed_s', 'remaining_s'],
+                            'properties' => [
+                                'mac' => ['type' => 'string'],
+                                'fogreporttoken' => ['type' => 'string', 'writeOnly' => true, 'description' => _('The report token of the host\'s task: 64 lowercase hex characters.')],
+                                'bytes_done' => ['type' => 'integer', 'minimum' => 0],
+                                'bytes_total' => ['type' => 'integer', 'minimum' => 0],
+                                'rate_bps' => ['type' => 'integer', 'minimum' => 0, 'description' => _('Bytes a second.')],
+                                'elapsed_s' => ['type' => 'integer', 'minimum' => 0],
+                                'remaining_s' => ['type' => 'integer', 'minimum' => 0],
+                                'percent' => ['type' => 'number', 'minimum' => 0, 'maximum' => 100, 'description' => _('Worked out from the bytes when absent.')],
+                                'link_mbps' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 400000],
+                                'partition_bytes' => ['type' => 'integer', 'minimum' => 1, 'description' => _('The size of the partition a capture reads.')]
+                            ]
+                        ]]]
+                    ]
+                ) + ['security' => []]
+            ],
             '/agent/enrollments' => [
                 'get' => self::_op(
                     '',
@@ -7132,6 +7840,155 @@ class OpenAPI extends FOGBase
                     [self::_idParameter()]
                 )
             ],
+            '/image/{id}/wim' => [
+                'get' => self::_op(
+                    '',
+                    'imagewim',
+                    _('List the editions of an imported WIM file'),
+                    _('Reads the image.wim in the folder of the image, on the '
+                        . 'master storage node of the group that holds the '
+                        . 'newest copy. It changes nothing. `index` is the '
+                        . 'index that the image deploys, or 0 when it has no '
+                        . 'imported file. An edition with a `refusal` cannot '
+                        . 'be imported. Needs image.edit, because it opens an '
+                        . 'SSH session to the storage node.'),
+                    [
+                        '200' => [
+                            'description' => _('The file and its editions.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'folder' => ['type' => 'string'],
+                                    'nodeName' => ['type' => 'string'],
+                                    'fileBytes' => ['type' => 'integer'],
+                                    'fileId' => [
+                                        'type' => 'string',
+                                        'description' => _('Identifies the file that was read. Send it with the import. Do not parse it.')
+                                    ],
+                                    'index' => ['type' => 'integer'],
+                                    'editions' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'index' => ['type' => 'integer'],
+                                                'name' => ['type' => 'string'],
+                                                'edition' => ['type' => 'string'],
+                                                'arch' => ['type' => 'string'],
+                                                'appliedBytes' => ['type' => 'integer'],
+                                                'refusal' => ['type' => 'string']
+                                            ]
+                                        ]
+                                    ]
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The image is not a WIM image, or the file cannot be used.')
+                    ),
+                    [self::_idParameter()]
+                ),
+                'post' => self::_op(
+                    '',
+                    'imagewimimport',
+                    _('Import one index of a WIM file'),
+                    _('Stores the index that a deploy applies, its applied '
+                        . 'size and its architecture, and raises the '
+                        . 'generation of the image. The image can be deployed '
+                        . 'after the FOGImageVerify service has verified the '
+                        . 'storage node, so read '
+                        . '`GET /image/{id}/integrity` for the result. When '
+                        . 'image.wim changes before that, the image stays not '
+                        . 'verified and needs a new import. Needs '
+                        . 'image.edit.'),
+                    [
+                        '202' => [
+                            'description' => _('Imported. The storage node is due for a verification.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => [
+                                    'index' => ['type' => 'integer'],
+                                    'name' => ['type' => 'string'],
+                                    'appliedBytes' => ['type' => 'integer'],
+                                    'generation' => ['type' => 'integer']
+                                ]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The file cannot be used, or another image, a task or a capture uses the folder.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['index'],
+                            'properties' => [
+                                'index' => [
+                                    'type' => 'integer',
+                                    'minimum' => 1,
+                                    'description' => _('An index of the file, from `GET /image/{id}/wim`.')
+                                ],
+                                'fileId' => [
+                                    'type' => 'string',
+                                    'description' => _('The `fileId` of the `GET /image/{id}/wim` answer. '
+                                        . 'Recommended: the import is then refused with 409 when the folder or '
+                                        . 'the file changed after the read.')
+                                ]
+                            ]
+                        ]]]
+                    ]
+                )
+            ],
+            '/image/{id}/wim/editions' => [
+                'post' => self::_op(
+                    '',
+                    'imagewimedition',
+                    _('Make another image from a WIM file'),
+                    _('Makes a new image of one index of the imported '
+                        . 'image.wim of this image. The new image has no '
+                        . 'files and no storage group of its own, and FOG '
+                        . 'cannot run a task with it yet. When the file of '
+                        . 'this image changes, choose the index of the new '
+                        . 'image again with `POST /image/{id}/wim`. Needs '
+                        . 'image.create and image.edit.'),
+                    [
+                        '201' => [
+                            'description' => _('The new image.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => ['id' => ['type' => 'integer']]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The name is used, or the file is not the one that was imported and verified.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['name', 'index'],
+                            'properties' => [
+                                'name' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'maxLength' => ImageGenerations::NAME_MAX,
+                                    'description' => _('The name of the new image.')
+                                ],
+                                'index' => [
+                                    'type' => 'integer',
+                                    'minimum' => 1,
+                                    'description' => _('An index of the file, from `GET /image/{id}/wim`.')
+                                ]
+                            ]
+                        ]]]
+                    ]
+                )
+            ],
             '/image/{id}/generations' => [
                 'get' => self::_op(
                     '',
@@ -7141,12 +7998,12 @@ class OpenAPI extends FOGBase
                         . 'archive tier keeps as chunks, and the requests to '
                         . 'restore them. `state` is pending, archived, '
                         . 'deleting or broken. `checked` is `manifest` when '
-                        . 'the generation has a capture manifest, else '
-                        . '`ingest` (the checksums recorded when it was '
-                        . 'archived). `restoreSize` is the free space a '
-                        . 'restore needs on the storage node: the manifest '
+                        . 'the generation has a recorded manifest, from Image '
+                        . 'Verify or from the archive, else `ingest` (only '
+                        . 'the checksums in the archive). `restoreSize` is the '
+                        . 'free space a restore needs on the storage node: the manifest '
                         . 'sizes plus a margin of 1 GiB or 5%, whichever is '
-                        . 'more; empty with no capture manifest. A restore '
+                        . 'more; empty with no recorded manifest. A restore '
                         . '`state` is queued, running, placing, done or '
                         . 'failed. Needs image.view.'),
                     [
@@ -8026,6 +8883,58 @@ class OpenAPI extends FOGBase
                     ]
                 )
             ],
+            // ADR 0067. /api/v1 only: _paths() drops it from the unversioned
+            // document, where the route answers 404.
+            '/system/metrics' => [
+                'get' => [
+                    // Only a Bearer token, which an OAuth access token is too.
+                    'security' => [
+                        ['bearerAuth' => []],
+                        ['oauth2' => [Metrics::SCOPE]]
+                    ]
+                ] + self::_op(
+                    '',
+                    'metrics',
+                    _('Prometheus metrics'),
+                    _('Counts for the whole server, in the Prometheus text '
+                        . 'format 0.0.4. The answer is OpenMetrics 1.0 when '
+                        . 'the Accept header gives '
+                        . 'application/openmetrics-text a higher q than '
+                        . 'text/plain. The counts are the totals of all sites. '
+                        . 'Send a Bearer token whose own scope list names '
+                        . 'system.metrics.view: `*`, `system.*` and a '
+                        . 'full-access token do not name it and are refused. '
+                        . 'No label holds a host name, an address, a user '
+                        . 'name or a path. The request metrics are absent when '
+                        . 'APCu is off, and fog_http_metrics_available is then '
+                        . '0. On /api/v1 only.'),
+                    [
+                        '200' => [
+                            'description' => _('The metrics.'),
+                            'headers' => [
+                                'Cache-Control' => [
+                                    'schema' => ['type' => 'string', 'enum' => ['no-store']]
+                                ],
+                                'Vary' => [
+                                    'schema' => ['type' => 'string', 'enum' => ['Accept']]
+                                ]
+                            ],
+                            'content' => [
+                                'text/plain' => ['schema' => ['type' => 'string']],
+                                'application/openmetrics-text' => ['schema' => ['type' => 'string']]
+                            ]
+                        ]
+                    ]
+                    + self::_errorResponse('401', _('No valid credential, or not a '
+                        . 'Bearer token: a session, basic auth or the legacy '
+                        . 'token pair answers `auth.bearer_required` with a '
+                        . '`WWW-Authenticate: Bearer` header.'))
+                    + self::_errorResponse('403', _('The token\'s scope list does '
+                        . 'not name system.metrics.view (`WWW-Authenticate` then '
+                        . 'names the scope), or its owner does not hold the '
+                        . 'permission.'))
+                )
+            ],
             '/whoami' => [
                 'get' => self::_op(
                     '',
@@ -8374,7 +9283,7 @@ class OpenAPI extends FOGBase
      *
      * The routes answer 404 on the unversioned prefix, so the unversioned
      * document does not list them. Both need a Bearer API token that holds
-     * imagetransfer.pull. The 409 carries one of two problem codes, which
+     * imagetransfer.pull. The 409 carries one of three problem codes, which
      * the description names.
      *
      * @return array
@@ -8388,6 +9297,18 @@ class OpenAPI extends FOGBase
             . 'auth or the legacy token pair answers `auth.bearer_required` '
             . 'with a `WWW-Authenticate: Bearer` header.');
         $string = ['type' => 'string'];
+        $engines = [
+            'name' => 'engines',
+            'in' => 'query',
+            'required' => false,
+            'schema' => $string,
+            'example' => ImagingEngine::PARTCLONE . ',' . ImagingEngine::WIM,
+            'description' => _('The imaging engines the caller can pull, '
+                . 'joined with commas. Only the exact name `wim` has an '
+                . 'effect: without it, the list leaves out every WIM image '
+                . 'and the grant of one answers 409. A Partclone image needs '
+                . 'no value.')
+        ];
         $grant = [
             'type' => 'object',
             'required' => [
@@ -8400,7 +9321,8 @@ class OpenAPI extends FOGBase
                     'additionalProperties' => true,
                     'description' => _('The image definition, in the shape '
                         . 'GET /image/export gives one row. References go by '
-                        . 'name.')
+                        . 'name. It also has `wimIndex` and '
+                        . '`wimAppliedBytes`, which the export leaves out.')
                 ],
                 'generation' => ['type' => 'integer'],
                 'manifest' => $string + [
@@ -8455,7 +9377,144 @@ class OpenAPI extends FOGBase
         ];
         $listPage = self::_listEnvelopeSchema();
         $listPage['properties']['data']['items'] = $listItem;
+        $peerFields = [
+            'key' => ['type' => 'string', 'pattern' => '^[0-9a-f]{64}$'],
+            'nonce' => ['type' => 'string', 'pattern' => '^[0-9a-f]{32}$'],
+            'os' => ['type' => 'string', 'enum' => ['windows', 'linux', 'darwin']]
+        ];
+        $peer = self::_op(
+            '',
+            'agentpeerapproval',
+            _('Check a current agent approval for a paired server'),
+            _('Requires an enabled pairing and its explicitly scoped Bearer API token. Object scope applies.'),
+            [
+                '200' => [
+                    'description' => _('The current local approval, bound to this query.'),
+                    'content' => ['application/json' => ['schema' => [
+                        'type' => 'object',
+                        'required' => ['key', 'nonce', 'os', 'approved'],
+                        'properties' => $peerFields + ['approved' => ['type' => 'boolean', 'enum' => [true]]]
+                    ]]]
+                ]
+            ] + self::_errorResponse('401', $bearer)
+                + self::_errorResponse('403', _('The token owner lacks permission to check peer approvals.'))
+                + self::_errorResponse('404', _('No applicable peer approval.'))
+        );
+        $peer['requestBody'] = ['required' => true, 'content' => ['application/json' => [
+            'schema' => [
+                'type' => 'object',
+                'required' => ['key', 'nonce', 'os'],
+                'properties' => $peerFields
+            ],
+            'example' => ['key' => str_repeat('0', 64), 'nonce' => str_repeat('0', 32), 'os' => 'linux']
+        ]]];
         return [
+            '/agent-peer-approval' => ['post' => $peer],
+            '/imagetransfer/firmware' => [
+                'get' => self::_op(
+                    '',
+                    'peerfirmwarecache',
+                    _('Read the paired server firmware cache'),
+                    _('Lists the local metadata pair and CAB files or returns one named file. Requires HTTPS and the existing pairing permission.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('The cache manifest, or the named file when file is supplied.'),
+                            'content' => [
+                                'application/json' => ['schema' => [
+                                    'type' => 'object',
+                                    'required' => ['files'],
+                                    'properties' => ['files' => [
+                                        'type' => 'object',
+                                        'additionalProperties' => [
+                                            'type' => 'object',
+                                            'required' => ['size', 'mtime', 'sha256'],
+                                            'properties' => [
+                                                'size' => ['type' => 'integer'],
+                                                'mtime' => ['type' => 'integer'],
+                                                'sha256' => $string,
+                                            ],
+                                        ],
+                                    ]],
+                                ]],
+                                'application/octet-stream' => ['schema' => $string + ['format' => 'binary']],
+                            ],
+                        ],
+                    ] + self::_errorResponse('401', $bearer)
+                        + self::_errorResponse('403', _('HTTPS or the pairing permission is required.'))
+                        + self::_errorResponse('404', _('The cache or file is unavailable.')),
+                    [['name' => 'file', 'in' => 'query', 'schema' => $string]]
+                ),
+            ],
+            '/imagetransfer/settings' => [
+                'get' => self::_op(
+                    '',
+                    'peersharedsettings',
+                    _('Read shareable settings for a paired server'),
+                    _('Returns installed, allowlisted display settings over HTTPS. Missing settings are omitted. An empty string is a stored value. Each key occurs at most once.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('Shareable settings.'),
+                            'headers' => [
+                                'Cache-Control' => ['schema' => ['type' => 'string', 'enum' => ['no-store']]],
+                            ],
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'required' => ['format', 'fogVersion', 'settings'],
+                                'properties' => [
+                                    'format' => ['type' => 'integer', 'enum' => [1]],
+                                    'fogVersion' => $string,
+                                    'settings' => ['type' => 'array', 'items' => [
+                                        'type' => 'object',
+                                        'required' => ['key', 'type', 'value'],
+                                        'properties' => [
+                                            'key' => $string,
+                                            'type' => ['type' => 'string', 'enum' => ['string', 'bool', 'int', 'enum']],
+                                            'value' => $string,
+                                        ],
+                                    ]],
+                                ],
+                            ]]],
+                        ],
+                    ] + self::_errorResponse('401', $bearer)
+                        + self::_errorResponse('403', _('HTTPS and the pairing permission are required.'))
+                        + self::_errorResponse('500', _('The shared settings could not be exported.'))
+                ),
+            ],
+            '/imagetransfer/versions' => [
+                'get' => self::_op(
+                    '',
+                    'peerversioninformation',
+                    _('Read installed versions for a paired server'),
+                    _('Reads the installed FOG version and local FOS boot file inventory. Requires the existing pairing permission on /api/v1.') . ' ' . $bearer,
+                    [
+                        '200' => [
+                            'description' => _('Installed version information.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'required' => ['version', 'channel', 'hasBuild', 'files'],
+                                'properties' => [
+                                    'version' => $string,
+                                    'channel' => $string,
+                                    'commit' => $string,
+                                    'commitTime' => $string,
+                                    'hasBuild' => ['type' => 'boolean'],
+                                    'files' => ['type' => 'array', 'items' => [
+                                        'type' => 'object',
+                                        'required' => ['name', 'role', 'version', 'release'],
+                                        'properties' => [
+                                            'name' => $string,
+                                            'role' => ['type' => 'string', 'enum' => ['kernel', 'init']],
+                                            'version' => $string,
+                                            'release' => $string,
+                                        ],
+                                    ]],
+                                ],
+                            ]]],
+                        ],
+                    ] + self::_errorResponse('401', $bearer)
+                        + self::_errorResponse('403', _('The token lacks the pairing permission.'))
+                ),
+            ],
             '/imagetransfer' => [
                 'get' => self::_op(
                     '',
@@ -8474,7 +9533,8 @@ class OpenAPI extends FOGBase
                                 'schema' => $listPage
                             ]]
                         ]
-                    ] + self::_errorResponse('401', $bearer)
+                    ] + self::_errorResponse('401', $bearer),
+                    [$engines]
                 )
             ],
             '/imagetransfer/{id}' => [
@@ -8515,8 +9575,12 @@ class OpenAPI extends FOGBase
                             . 'verified copy of the current generation. '
                             . '`imagetransfer.no_serving_node`: a verified '
                             . 'copy exists, but no node that holds it has '
-                            . 'serveHttps and a pin.')
-                    )
+                            . 'serveHttps and a pin. '
+                            . '`imagetransfer.engine_unsupported`: the image '
+                            . 'is a WIM image and `engines` does not name '
+                            . '`wim`.')
+                    ),
+                    [$engines]
                 )
             ]
         ];
@@ -8584,7 +9648,16 @@ class OpenAPI extends FOGBase
                             'type' => 'array',
                             'items' => [
                                 'type' => 'string',
-                                'enum' => ['task.completed', 'task.failed', 'task.canceled', 'task.*']
+                                // The nine entity events (#3216) are v1 only:
+                                // a new enum value would change the frozen
+                                // unversioned document.
+                                'enum' => self::$_v1
+                                    ? array_merge(
+                                        ['task.completed', 'task.failed', 'task.canceled'],
+                                        \FOG\Webhook\EntityEvents::WIRE_NAMES,
+                                        ['task.*']
+                                    )
+                                    : ['task.completed', 'task.failed', 'task.canceled', 'task.*']
                             ],
                             'description' => _('The events to send. An empty list is every event.')
                         ],

@@ -45,7 +45,7 @@ with no host.** The Task has these properties:
   start also means `maxClients` now applies to unregistered deploys. That is a
   visible change.
 - A pending host is treated as an unregistered host. It gets the same hostless
-  Task and `capone=1`.
+  Task and `hostless=1` (named `capone=1` until 1.9, #3584).
 
 **The raw token is `bin2hex(random_bytes(32))`: 64 hex characters.** The
 server stores only the hash. It puts the raw token on the kernel line as

@@ -34,6 +34,8 @@
  * Exit status 0 = pass, 1 = fail.
  */
 
+require_once __DIR__ . '/lib/route-source.php';
+
 $routeFile = dirname(__DIR__)
     . '/packages/web/src/Router/Route.php';
 
@@ -42,7 +44,7 @@ if (!is_readable($routeFile)) {
     exit(1);
 }
 
-$src = file_get_contents($routeFile);
+$src = fogRouteSource();
 
 // The body of unisearch(), from its signature to the next method.
 $start = strpos($src, 'public static function unisearch(');

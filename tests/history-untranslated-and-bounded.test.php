@@ -48,6 +48,7 @@ use FOG\Base\FOGCore;
 use FOG\Items\History;
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('history-untranslated');
 FogTestHarness::fakeDb();
@@ -94,7 +95,7 @@ function methodBody($file, $sig)
  * 1. The writers pass untranslated outcome clauses.
  */
 $controller = $web . '/src/Base/FOGController.php';
-$helper = methodBody($controller, 'private function _historyText(');
+$helper = methodBody($controller, 'protected function _historyText(');
 $t->check(
     'FOGController::_historyText() exists',
     '' !== $helper
@@ -163,7 +164,7 @@ $t->check(
     'History::summary() is public static',
     is_callable(['FOG\Items\History', 'summary'])
 );
-$route = $web . '/src/Router/Route.php';
+$route = fogRouteFileOf('_historySummary');
 $routeSummary = methodBody($route, 'private static function _historySummary(');
 $t->check(
     'Route delegates rather than keeping a second copy',

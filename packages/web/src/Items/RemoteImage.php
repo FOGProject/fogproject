@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Util\WimEdition;
 
 /**
  * The link between one remote image and the local image it became.
@@ -116,4 +117,20 @@ class RemoteImage extends FOGController
         'remoteImageID',
         'localImageID'
     ];
+
+    /**
+     * Saves the link.
+     *
+     * @throws \InvalidArgumentException code 400 for an edition of a WIM file,
+     *                                   which has no files of its own (#3571)
+     *
+     * @return bool|object
+     */
+    public function save()
+    {
+        if ($this->isDirty('localImageID')) {
+            WimEdition::assertNotPulled((int)$this->get('localImageID'));
+        }
+        return parent::save();
+    }
 }

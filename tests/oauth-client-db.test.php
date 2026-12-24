@@ -458,7 +458,7 @@ $made2 = OAuthClient::create(10, 'second', ['host.view'], 11);
 $oc2 = (int)$made2['client']->get('id');
 APIToken::issueForClient(new OAuthClient($oc2), ['host.view'], $future(600));
 $t->check('a second client and its token exist', 1 === $count("SELECT COUNT(*) FROM `apiTokens` WHERE `atClientID` = $oc2"));
-$remove = new \ReflectionMethod(\FOG\Router\Route::class, '_removeItemsFor');
+$remove = new \ReflectionMethod('FOG\Router\RouteEntityDelete', '_cascadeMapFor');
 $remove->setAccessible(true);
 $items = $remove->invoke(null, 'user', [10]);
 $t->check(

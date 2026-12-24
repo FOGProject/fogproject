@@ -36,7 +36,7 @@
  *   A --url with user:pass@ is refused (exit 2, the URL is not echoed).
  *
  * Credentials come from the environment, or from --session-file. Each value is the
- * base64 form the FOG UI displays (Route::_testToken() and Route::_testAuth()
+ * base64 form the FOG UI displays (RouteAuth::_testToken() and RouteAuth::_testAuth()
  * base64_decode the header), and each is sent verbatim in the headers
  * fog-api-token and fog-user-token. The tool never prints, logs or reports
  * them. The document itself needs a login, so rejected credentials stop the
