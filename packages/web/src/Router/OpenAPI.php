@@ -145,6 +145,8 @@ class OpenAPI extends FOGBase
      * additions of 1.7.2: `webhooks` and request examples. It moved again
      * for the additions of #3216 (1.9): the deprecation marks, request ids
      * from the caller, wider Idempotency-Key coverage and the entity events.
+     * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
+     * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -3485,25 +3487,21 @@ class OpenAPI extends FOGBase
             'hardwaremodelrule' => [
                 'manufacturerid' => [
                     'description' => 'The manufacturer whose machines the '
-                        . 'rule matches. 0 or null is any manufacturer, and '
-                        . 'reads back as null: the rule is then tried only '
-                        . 'when no rule of the machine\'s own manufacturer '
-                        . 'matches. A create that leaves it out or sends an '
-                        . 'empty string is refused with a 400.'
+                        . 'rule matches. null is any manufacturer: the rule is '
+                        . 'then tried only when no rule of the machine\'s own '
+                        . 'manufacturer matches. To ask for it, a create sends '
+                        . '0 or null. A create that leaves the field out or '
+                        . 'sends an empty string is refused with a '
+                        . (self::$_v1 ? '422' : '400') . '. An edit sends 0: '
+                        . 'it ignores a null and keeps the stored value.'
                 ],
-                // The unversioned document is frozen (ADR 0050): its list takes
-                // no new value, so its text names them.
                 'source' => [
-                    'enum' => self::$_v1
-                        ? HardwareModelMatcher::SOURCES
-                        : HardwareModelMatcher::MODEL_SOURCES,
+                    'enum' => HardwareModelMatcher::SOURCES,
                     'description' => 'The inventory string the pattern is '
-                        . 'compared with.'
-                        . (self::$_v1
-                            ? ''
-                            : ' The routes also take and answer sysserial '
-                            . '(the serial number) and caseasset (the asset '
-                            . 'tag).')
+                        . 'compared with. sysserial is the serial number and '
+                        . 'caseasset is the asset tag. The list is open: a '
+                        . 'later release can add a value, so a client must '
+                        . 'accept a value it does not know.'
                 ],
                 'mode' => [
                     'enum' => ['exact', 'prefix', 'suffix', 'contains'],

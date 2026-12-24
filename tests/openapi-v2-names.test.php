@@ -714,6 +714,19 @@ foreach ([
     );
     $t->check("$version: the document names every source", \FOG\Util\HardwareModelMatcher::SOURCES === $source['enum']);
 }
+$old = \FOG\Router\OpenAPI::document(false)['components']['schemas']['Hardwaremodelrule'];
+$t->check(
+    'unversioned: the document names every source, and the manufacturer of a rule is required and nullable',
+    \FOG\Util\HardwareModelMatcher::SOURCES === $old['properties']['source']['enum']
+        && in_array('manufacturerID', $old['required'], true)
+        && true === ($old['properties']['manufacturerID']['nullable'] ?? null)
+);
+// A cursor sort needs a column that is never null.
+$t->check(
+    'v2: no sort by the manufacturer of a rule, and the others stay',
+    !preg_grep('/manufacturerId/', $schemas['HardwareModelRuleSortField']['enum'])
+        && in_array('modelId', $schemas['HardwareModelRuleSortField']['enum'], true)
+);
 $hooks = $doc['webhooks'] ?? [];
 $t->check('the v2 webhooks are the v1 ones', $wires === array_keys($v1['webhooks']) && $wires === array_keys($hooks));
 $bad = [];

@@ -90,12 +90,21 @@ this ADR could not say that (#3584).
   first try stays ambiguous. So no machine that matches today changes its
   model. When the second try finds nothing, the reason of the first try
   stands.
-- "Any" must be asked for. A write sends 0 or null. A create that leaves the
+- "Any" must be asked for. A create sends 0 or null. A create that leaves the
   manufacturer out, or sends an empty string, is refused with a 400, or a 422
   on v1 and v2. An edit that leaves it out keeps the stored value.
-- Two more sources: `sysserial` and `caseasset`. A machine whose manufacturer
-  and three model strings are blank still counts as blank, unless a rule of
-  any manufacturer matches its serial number or its asset tag.
+- An edit asks for any with 0. On the unversioned routes and v1, `PUT`, `PATCH`
+  and `/join` ignore a null, as they do for every field. On v2 a null means
+  any, as 0 does.
+- Two more sources: `sysserial` and `caseasset`. A read with a blank
+  manufacturer and three blank model strings says too little to change a
+  model. A host that has a model keeps it, whatever the rules of any
+  manufacturer say. A host with no model gets one only when those rules name
+  exactly one by its serial number or its asset tag.
+- The rule form warns when the pattern of a serial number or an asset tag is a
+  value that firmware ships unset (`SmbiosIdentity::PLACEHOLDERS`). Such a rule
+  matches every machine with that value. The rule still saves, and the REST
+  API does not check it.
 - The unique key does not stop two rules with a NULL manufacturer.
   `HardwareModelRule::save()` refuses the second one with a 409. A restore
   from Recently Deleted leaves out a rule that a newer one repeats, and says
@@ -147,13 +156,13 @@ hold a model code, a marketing name, or a family.
   only when no rule of the machine's own manufacturer matches (see the
   amendment of 2026-12-24).
 - **D4. Literal matching.** A rule names a source (`sysproduct`,
-  `sysversion`, `mbproductname`, `sysserial` or `caseasset`), a mode (`exact`, `prefix`, `suffix` or `contains`) and
-  a pattern. The pattern is a bare literal. There is no `LIKE`, no regular
-  expression, and no wildcard character: a `%`, an `_` or a `*` is an ordinary
-  character. The pattern, the alias and the compared value are normalized the
-  same way: HTML entities decoded (the inventory endpoint HTML-escapes what it
-  stores), trimmed, each run of white space made one space, ASCII letters in
-  upper case. A wildcard mode needs at least 4 characters. The columns for
+  `sysversion`, `mbproductname`, `sysserial` or `caseasset`), a mode (`exact`,
+  `prefix`, `suffix` or `contains`) and a pattern. The pattern is a bare
+  literal. There is no `LIKE`, no regular expression, and no wildcard
+  character: a `%`, an `_` or a `*` is an ordinary character. The pattern, the
+  alias and the compared value are normalized the same way: HTML entities
+  decoded (the inventory endpoint HTML-escapes what it stores), trimmed, each
+  run of white space made one space, ASCII letters in upper case. A wildcard mode needs at least 4 characters. The columns for
   source and mode are `varchar`, not `enum`, because an `ALTER` can invert an
   enum index.
 - **D5. Exact beats wildcard.** If an exact rule matches, only the exact
@@ -175,8 +184,8 @@ hold a model code, a marketing name, or a family.
   (the agent). The FOS post assigns to the host it saved, which register mode
   may have retargeted. A post that the report token gate refused never
   reaches it. A blank manufacturer with blank model strings, or a catalog with
-  no rule, changes nothing. The one exception is a rule of any manufacturer
-  that matches the serial number or the asset tag.
+  no rule, changes nothing. The one exception is a host with no model whose
+  serial number or asset tag matches a rule of any manufacturer.
   A failure in the matcher is logged and never fails the post. One audit row,
   `host.hardwaremodel`, is written when the model changes. Editing a rule does
   not reassign hosts. A later "Apply rules now" action does (unit 1, PR B).

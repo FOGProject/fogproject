@@ -19,6 +19,7 @@ namespace FOG\Pages;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
+use FOG\Base\SmbiosIdentity;
 use FOG\Exception\DuplicateKey;
 use FOG\Items\Bundle;
 use FOG\Items\HardwareManufacturer;
@@ -297,6 +298,26 @@ class HardwareModelManagement extends FOGPage
                     'A plain text, with no wildcard character. Letter case '
                     . 'and extra spaces do not matter. A mode other than '
                     . 'Equals needs at least 4 characters.'
+                )
+            )
+            . '</p>'
+            // Shown by $.registerPlaceholderWarning() (fog.common.js). The list
+            // goes with it, as the matcher normalizes it, so the script holds
+            // no copy.
+            . '<p class="form-text text-warning d-none" id="'
+            . \Initiator::e($prefix) . '-placeholder"'
+            . self::dataAttributes([
+                'values' => (string)json_encode(
+                    array_map(
+                        [HardwareModelMatcher::class, 'normalize'],
+                        SmbiosIdentity::PLACEHOLDERS
+                    )
+                )
+            ]) . '>'
+            . \Initiator::e(
+                _(
+                    'Firmware has this value when nobody set the field. The '
+                    . 'rule matches every machine that has it.'
                 )
             )
             . '</p>';

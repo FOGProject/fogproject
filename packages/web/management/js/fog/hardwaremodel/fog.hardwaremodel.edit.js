@@ -138,6 +138,7 @@ $(function() {
       }
     );
 
+    var showWarning = $.registerPlaceholderWarning('hwm-rule');
     wireTab({
       prefix: 'hardwaremodel-rule',
       table: rulesTable,
@@ -145,6 +146,7 @@ $(function() {
       delSub: 'deleterule',
       reset: function() {
         $('#hwm-rule-pattern').val('');
+        showWarning();
       },
       // Any manufacturer has the value 0; only the placeholder is empty.
       check: function() {

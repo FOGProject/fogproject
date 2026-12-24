@@ -935,8 +935,13 @@ foreach (['0' => 0, 'null' => null] as $label => $none) {
     $t->check("bounded: an edit of its rule to any ($label) is 403, got " . $r['status'], 403 === $r['status'] && 0 === $anyRules(30));
     $r = $call('PUT', 'hardwaremodelrule/join', ['ids' => [3001], 'manufacturerID' => $none], $writerBound);
     $t->check("bounded: a join edit of its rule to any ($label) is 403, got " . $r['status'], 403 === $r['status'] && 0 === $anyRules(30));
+    // An edit ignores a null, so only 0 makes it a rule of any.
     $r = $call('PUT', 'hardwaremodelrule/3001', ['manufacturerID' => $none], $writer);
-    $t->check("an allowed caller makes it a rule of any ($label), got " . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r) && 1 === $anyRules(30));
+    $t->check(
+        'an allowed caller ' . (null === $none ? 'changes nothing' : 'makes it a rule of any') . " ($label), got "
+            . $r['status'] . ' ' . substr($r['body'], 0, 200),
+        $ok($r) && (null === $none ? 0 : 1) === $anyRules(30)
+    );
     $pdo->exec('UPDATE `hardwareModelRules` SET `hwrManufacturerID` = 3 WHERE `hwrID` = 3001');
 }
 $r = $call('POST', 'hardwaremodelrule', ['manufacturerID' => 0] + $rule(31, 'any31'), $writerBound);
@@ -1072,7 +1077,7 @@ list($status) = $page('addimagePost', ['modelID' => 31, 'imageID' => 950], $full
 $t->check("page: bounded cannot add an image to a model with a rule of any: 403, got $status", 403 === $status && 0 === $links(31));
 list($status) = $page('addbundlePost', ['modelID' => 31, 'bundleID' => 500], array_merge($full, ['bundle.view', 'bundle.edit']), true);
 $t->check("page: bounded cannot add a bundle to it: 403, got $status", 403 === $status && 0 === $bundles());
-$maker =static function (array $post, array $perms, $bound) {
+$maker = static function (array $post, array $perms, $bound) {
     efdRequest('hardwaremanufacturer', '', $post);
     $GLOBALS['sub'] = 'addalias';
     $GLOBALS['id'] = 3;

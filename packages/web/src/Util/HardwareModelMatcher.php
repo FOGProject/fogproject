@@ -55,9 +55,11 @@ final class HardwareModelMatcher
         'sysproduct', 'sysversion', 'mbproductname', 'sysserial', 'caseasset'
     ];
     /**
-     * The sources that name a kind of machine. A machine with these and the
-     * manufacturer blank is BLANK, whatever its serial number or asset tag: an
-     * empty read must not take the model off a host.
+     * The sources that name a kind of machine. With these and the manufacturer
+     * blank the read is empty (isEmptyRead()), whatever the serial number and
+     * the asset tag say. match() can still find a model by those two, but
+     * HardwareModelAssignment::forHost() never takes a model off a host, or
+     * swaps it, on an empty read.
      *
      * @var string[]
      */
@@ -265,6 +267,27 @@ final class HardwareModelMatcher
     }
 
     /**
+     * Whether the manufacturer and every MODEL_SOURCES string are blank.
+     *
+     * @param string $sysman  the sysman string
+     * @param array  $sources the other strings, keyed by source name
+     *
+     * @return bool
+     */
+    public static function isEmptyRead(string $sysman, array $sources): bool
+    {
+        if ('' !== self::normalize($sysman)) {
+            return false;
+        }
+        foreach (self::MODEL_SOURCES as $source) {
+            if ('' !== self::normalize((string)($sources[$source] ?? ''))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Finds the model of one machine.
      *
      * The catalog is `['manufacturers' => [id => ['name' => string,
@@ -290,14 +313,8 @@ final class HardwareModelMatcher
     ): array {
         $man = self::normalize($sysman);
         $values = [];
-        $blank = '' === $man;
         foreach (self::SOURCES as $source) {
             $values[$source] = self::normalize((string)($sources[$source] ?? ''));
-            if ('' !== $values[$source]
-                && in_array($source, self::MODEL_SOURCES, true)
-            ) {
-                $blank = false;
-            }
         }
         $rules = (array)($catalog['rules'] ?? []);
         $manufacturerID = null;
@@ -314,7 +331,7 @@ final class HardwareModelMatcher
                 }
             }
         }
-        if ($blank) {
+        if (self::isEmptyRead($sysman, $sources)) {
             $own = self::_result(null, self::BLANK);
         } elseif (null === $manufacturerID) {
             $own = self::_result(null, self::NO_MANUFACTURER);

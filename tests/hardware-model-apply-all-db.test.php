@@ -153,4 +153,45 @@ $t->check('a Dell gets the model of a rule of any on its serial number, got ' . 
 $t->check('an unknown manufacturer gets the model of a rule of any on its asset tag, got ' . json_encode($state(7)), [3, 0] === $state(7));
 $t->check('a host that its own manufacturer matches keeps its model, got ' . json_encode($state(1)), [1, 0] === $state(1));
 
+// --- an empty read: only a serial number or an asset tag (#3584) --------------
+// The manufacturer and the model strings are blank. A host that has a model
+// keeps it, whatever the rules of any manufacturer say. A host with none gets
+// one only when they name exactly one.
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES '
+    . "(2, NULL, 'sysserial', 'exact', 'TIE'), (3, NULL, 'sysserial', 'exact', 'TIE')"
+);
+// label => [model before, serial number, model after, audit rows]
+$empty = [
+    'an assigned host with a tie' => [1, 'TIE', 1, 0],
+    'an assigned host with one match' => [1, 'SER-5', 1, 0],
+    'a host with no model and one match' => [null, 'SER-5', 2, 1],
+    'a host with no model and a tie' => [null, 'TIE', null, 0],
+];
+$ids = ['forHost' => [], 'applyAll' => []];
+$next = 20;
+foreach ($empty as $label => $case) {
+    foreach (array_keys($ids) as $way) {
+        $host->execute([$next, 'empty-' . $next, $case[0], 0]);
+        $ids[$way][$label] = $next++;
+    }
+    $inv->execute([$ids['applyAll'][$label], '', ' ', '', '']);
+    $pdo->prepare('UPDATE `inventory` SET `iSysserial` = ? WHERE `iHostID` = ?')->execute([$case[1], $ids['applyAll'][$label]]);
+    HardwareModelAssignment::forHost($ids['forHost'][$label], ['sysproduct' => ' ', 'sysserial' => $case[1]], 'fos');
+}
+$counts = HardwareModelAssignment::applyAll($ids['applyAll'], 'ui-test');
+foreach ($empty as $label => $case) {
+    foreach ($ids as $way => $of) {
+        $id = $of[$label];
+        $t->check(
+            "$way, an empty read: $label, got " . json_encode($state($id)) . ' and ' . $audits($id) . ' audit rows',
+            [$case[2], 0] === $state($id) && $case[3] === $audits($id)
+        );
+    }
+}
+$t->check(
+    'the counts of an empty read: 1 changed, 1 unchanged, 2 ambiguous, got ' . json_encode($counts),
+    ['changed' => 1, 'unchanged' => 1, HardwareModelAssignment::NOMATCH => 0, 'ambiguous' => 2] === $counts
+);
+
 $t->finish();
