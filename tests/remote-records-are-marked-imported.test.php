@@ -116,6 +116,7 @@ $known = array_map(static function (array $entry) {
 ksort($known);
 $check('the requests to another FOG server are the known ones, found ' . json_encode($paths), $known === $paths);
 
+ksort($marker);
 $check(
     'legacy import and manual apply mark incoming objects, found ' . json_encode($marker),
     ['web/src/Base/FOGPage.php' => 1, 'web/src/Service/RemoteApply.php' => 1] === $marker
