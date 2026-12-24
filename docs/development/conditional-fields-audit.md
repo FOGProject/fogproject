@@ -43,7 +43,6 @@ What the columns mean:
 | fogproject | Image add / edit / create modal | `imagepartitiontype` | engine = partclone (hidden for wim) | no | no | yes |
 | fogproject | Image add / edit / create modal | `imagemanage` | engine = partclone (hidden for wim) | no | no | yes |
 | fogproject | Image add / edit / create modal | `compression` | engine = partclone (hidden for wim) | no | no | yes |
-| fogproject | Image add / edit / create modal | `allowRemotePull` | engine = partclone (hidden for wim; checked with wim is refused) | no | no | yes |
 | fogproject | Image add / edit / create modal | `wimCompress` | engine = wim | yes | yes | yes |
 | fogproject | Image add / edit / create modal | `wimRecovery` | engine = wim | no | no | yes |
 | fogproject | Image add / edit / create modal | `cleanBootEntries` | engine = partclone (hidden for wim; the server ignores it for wim) | no | no | yes |

@@ -5438,26 +5438,6 @@ $.fn.initSnapinCommandUI = function(opts) {
   return this;
 };
 /**
- * Image create-form UI, shared by the image add page and the image list
- * page's create modal.
- *
- * The fields declare which engine they apply to (FOGPageRender::fieldWhen()),
- * and a hidden field keeps its value. Allow remote pull is the exception: a
- * WIM image cannot be offered for remote pull, and Image::save() refuses it.
- * Matched on [name] inside the root, as initPrinterFormUI() does.
- *
- * @return {jQuery} this
- */
-$.fn.initImageFormUI = function() {
-  var root = this;
-  root.find('[name="engine"]').on('change', function() {
-    if ('wim' === $(this).val()) {
-      root.find('[name="allowRemotePull"]').prop('checked', false);
-    }
-  });
-  return this;
-};
-/**
  * Printer create-form UI, shared by the printer add page, the printer list
  * page's create modal, and the create-and-associate modal on association tabs.
  *

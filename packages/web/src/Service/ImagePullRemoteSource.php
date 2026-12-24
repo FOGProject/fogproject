@@ -13,14 +13,18 @@
 namespace FOG\Service;
 
 use FOG\Base\FOGBase;
+use FOG\Items\Image;
 use FOG\Items\RemoteImage;
 use FOG\Items\StorageNode;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
+use FOG\Util\WimImport;
 
 /**
  * The source of ADR 0055, slice 3b: one grant from another FOG server's
@@ -216,6 +220,9 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 'headers' => []
             ];
         }
+        // RemotePull::imageRefusal() checked the image row of the first
+        // grant, so a renewal must not replace it (#3577).
+        $grant['image'] = $this->_grant['image'];
         $this->_grant = $grant;
         return null;
     }
@@ -246,6 +253,25 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             [':id' => (int)$this->_link['riID']]
         );
         return [] !== $rows;
+    }
+    /**
+     * The index and the applied size of the grant's image row, for a WIM
+     * image (#3577). The source says them, so the pulled file is checked for
+     * them.
+     *
+     * @return array|null null for a Partclone image
+     */
+    public function wimEdition(): ?array
+    {
+        $image = (array)($this->_grant['image'] ?? []);
+        if (ImagingEngine::WIM !== RemotePull::imageEngine($image)) {
+            return null;
+        }
+        $values = RemotePull::imageMetadata($image);
+        return [
+            'index' => (int)($values['wimIndex'] ?? 0),
+            'appliedBytes' => (int)($values['wimAppliedBytes'] ?? 0)
+        ];
     }
     /**
      * The gate of the move: lock the files, disable the image, then look for
@@ -290,7 +316,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 'remoteImages',
                 'riID',
                 $linkID,
-                ['riMessage' => _('Waiting: a capture is writing the files of this image')]
+                ['riMessage' => _('Waiting: a capture, a WIM import or a remote pull is writing the files of this image')]
             );
             return false;
         }
@@ -396,9 +422,13 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * file, at the generation the link already records (a re-run after a
      * crash that came after the commit) can only fill a missing capture time.
      *
+     * A WIM file that was neither captured nor imported is not Verified
+     * (WimImport::isUnknown()): the row is what a verification writes for it.
+     *
      * @param int   $generation The source's generation.
      * @param array $files      path => ['size', 'sha256'].
-     * @param array $stats      started, readAt.
+     * @param array $stats      started, readAt, capture (the text of the
+     *                          pulled image.json, for a WIM image).
      *
      * @return string done, or stopped when the link is gone or a capture ended meanwhile
      */
@@ -448,7 +478,9 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 $manifests->purgeOlder($imageID, $local);
                 RemotePull::set('images', 'imageID', $imageID, ['imageGeneration' => $local]);
                 // The source's own architecture, sector size, size and
-                // capture time follow its new generation (#3050).
+                // capture time follow its new generation (#3050), and so do
+                // the compression, the index and the applied size of a WIM
+                // image (#3577).
                 $meta = [];
                 foreach (RemotePull::imageMetadata((array)($this->_grant['image'] ?? [])) as $key => $value) {
                     $meta[RemotePull::IMAGE_METADATA[$key]] = $value;
@@ -459,6 +491,10 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 if ([] !== $meta) {
                     RemotePull::set('images', 'imageID', $imageID, $meta);
                 }
+                // A capture that replaces this generation archives it with
+                // these settings. Without them, a restore gets index 1 and
+                // applied size 0 (#3577).
+                (new ImageArchiveManager())->recordCaptureSettings(new Image($imageID));
                 // The files landed on the master of the group the server is
                 // set to pull into. When that is not the image's primary
                 // group, it holds the newest copy, and replication copies
@@ -473,12 +509,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 (new ImageVerificationManager())->record(
                     $imageID,
                     (int)$this->_target->id,
-                    ImagePull::verifiedValues(
-                        $local,
-                        (int)$stats['started'],
-                        $this->_pull->clock(),
-                        $stats['readAt'] ?? null
-                    )
+                    $this->_verificationValues($local, $files, $stats)
                 );
                 // The image is enabled as it was only when this pull moved or
                 // removed a file, resumed a move, or is the first pull. A pull
@@ -505,6 +536,40 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             RemotePull::set('remoteImages', 'riID', $linkID, $values);
         });
         return $done ? 'done' : 'stopped';
+    }
+    /**
+     * The verification row of a finished pull: Verified, or what
+     * ImageVerify writes for a WIM file that was not captured or imported.
+     *
+     * @param int   $generation The local generation.
+     * @param array $files      path => ['size', 'sha256'].
+     * @param array $stats      started, readAt, capture.
+     *
+     * @return array the fields of ImageVerificationManager::record()
+     */
+    private function _verificationValues(int $generation, array $files, array $stats): array
+    {
+        $image = (array)($this->_grant['image'] ?? []);
+        $values = ImagePull::verifiedValues(
+            $generation,
+            (int)$stats['started'],
+            $this->_pull->clock(),
+            $stats['readAt'] ?? null
+        );
+        if (!WimImport::isUnknown(
+            (string)RemotePull::imageEngine($image),
+            (int)(RemotePull::imageMetadata($image)['wimAppliedBytes'] ?? 0),
+            $files,
+            $stats['capture'] ?? null
+        )) {
+            return $values;
+        }
+        // No read of a good copy: lastSuccess and readAt stay as they were.
+        unset($values['lastSuccess'], $values['lastSuccessGeneration'], $values['readAt']);
+        return [
+            'state' => ImageIntegrity::NOT_VERIFIED,
+            'message' => WimImport::unknownText()
+        ] + $values;
     }
     /**
      * Records a pull that failed for good. A pull that was moving stays
