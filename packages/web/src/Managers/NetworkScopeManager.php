@@ -378,8 +378,10 @@ class NetworkScopeManager extends NetworkRowManager
      *
      * @throws \InvalidArgumentException when the row names a node list and a
      *                                   storage group, has no network and
-     *                                   needs one, or clears the network of a
-     *                                   menu limit; nothing is written
+     *                                   needs one, or clears a network that
+     *                                   is in use, with the code as its
+     *                                   message (NetworkScopes::CLEAR_REFUSALS);
+     *                                   nothing is written
      * @throws \PDOException             when a key refuses the row; a name or
      *                                   subnet another row holds, or a deleted
      *                                   group (missingGroup())
@@ -390,14 +392,14 @@ class NetworkScopeManager extends NetworkRowManager
     {
         $this->_oneSource($values);
         $this->_mayHaveNoNetwork($values);
-        if (!NetworkScopes::hasNetwork($values) && $this->isMenuLimit($id)) {
-            throw new \InvalidArgumentException('a menu entry is limited to this network');
-        }
         $now = null === $now ? self::storageNow() : (string)$now;
-        // One transaction: the UPDATE comes first, so a name or subnet the
-        // unique key refuses leaves the old site nodes in place.
+        // One transaction: the UPDATE comes before the site nodes, so a name
+        // or subnet the unique key refuses leaves the old ones in place.
         self::$DB->transaction(
             function () use ($id, $values, $now) {
+                if (!NetworkScopes::hasNetwork($values)) {
+                    $this->_mayClearNetwork((int)$id);
+                }
                 self::$DB->link()->prepare(
                     'UPDATE `networkScopes` SET `nsName` = ?,'
                     . '`nsDescription` = ?,'
@@ -425,6 +427,55 @@ class NetworkScopeManager extends NetworkRowManager
                 );
             }
         );
+    }
+    /**
+     * Refuses to clear the network of a scope that is in use, inside the
+     * transaction of the edit (#3688).
+     *
+     * The caller read the row before the transaction, so another save can
+     * have bound it to a registration profile, given it a range or limited a
+     * menu entry to it. This locks the scope row, then its menu limits, the
+     * order setMenuScopes() uses, and decides on what they hold now. Both
+     * reads lock, so neither answers from an older snapshot.
+     *
+     * @param int $id the scope id
+     *
+     * @throws \InvalidArgumentException when it may not, with a code of
+     *                                   NetworkScopes::CLEAR_REFUSALS
+     *
+     * @return void
+     */
+    private function _mayClearNetwork(int $id)
+    {
+        $db = self::$DB->link();
+        $st = $db->prepare(
+            'SELECT `nsNetwork` AS `network`,`nsRangeStart` AS `rangeStart`,'
+            . '`nsRangeEnd` AS `rangeEnd`,`nsRegProfileID` AS `regProfileID` '
+            . 'FROM `networkScopes` WHERE `nsID` = ? FOR UPDATE'
+        );
+        $st->execute([$id]);
+        $row = $st->fetch(\PDO::FETCH_ASSOC);
+        $st->closeCursor();
+        if (!is_array($row) || !NetworkScopes::hasNetwork($row)) {
+            return;
+        }
+        $st = $db->prepare(
+            'SELECT `pmsMenuID` FROM `pxeMenuScopes` WHERE `pmsScopeID` = ? '
+            . 'FOR UPDATE'
+        );
+        $st->execute([$id]);
+        $limits = $st->fetchAll(\PDO::FETCH_COLUMN);
+        $code = '';
+        if (null !== $row['regProfileID']) {
+            $code = NetworkScopes::PROFILE_BOUND;
+        } elseif ([] !== $limits) {
+            $code = NetworkScopes::MENU_LIMIT;
+        } elseif (!NetworkScopes::isSiteOnly($row)) {
+            $code = NetworkScopes::RANGE_NO_NETWORK;
+        }
+        if ('' !== $code) {
+            throw new \InvalidArgumentException($code);
+        }
     }
     /**
      * One scope, with its explicit site storage nodes. This replaces
@@ -530,7 +581,8 @@ class NetworkScopeManager extends NetworkRowManager
     }
     /**
      * Whether a menu entry is limited to the network of a scope, so that the
-     * network may not be cleared (#3688).
+     * network may not be cleared (#3688). For the message of the form only:
+     * edit() decides, on the locked rows.
      *
      * @param int $id the scope id
      *
@@ -744,11 +796,18 @@ class NetworkScopeManager extends NetworkRowManager
     /**
      * Replaces the scopes a menu entry is limited to, in one transaction.
      *
+     * It locks the scope rows first, lowest id first, and refuses one with no
+     * network: no client is in it. An edit that clears a network locks the
+     * same row before it reads the menu limits (_mayClearNetwork()), so one of
+     * the two always sees the other (#3688).
+     *
      * @param int   $menuID the menu entry id
      * @param int[] $ids    the scope ids, from NetworkScopes::menuScopes();
      *                      [] limits it to none
      *
-     * @throws \Throwable when a write failed; nothing is changed then
+     * @throws \InvalidArgumentException when a scope has no network
+     * @throws \Throwable                when a write failed; nothing is
+     *                                   changed in either case
      *
      * @return void
      */
@@ -756,6 +815,21 @@ class NetworkScopeManager extends NetworkRowManager
     {
         self::$DB->transaction(
             function () use ($menuID, $ids) {
+                if ([] !== $ids) {
+                    $rows = (array)self::$DB->query(
+                        'SELECT `nsNetwork` FROM `networkScopes` '
+                        . 'WHERE `nsID` IN ('
+                        . implode(',', array_map('intval', $ids))
+                        . ') ORDER BY `nsID` FOR UPDATE'
+                    )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+                    foreach ($rows as $row) {
+                        if (!NetworkScopes::hasNetwork(['network' => $row['nsNetwork']])) {
+                            throw new \InvalidArgumentException(
+                                _('A site with no network cannot limit a menu entry. Remove it from the networks.')
+                            );
+                        }
+                    }
+                }
                 self::$DB->query(
                     'DELETE FROM `pxeMenuScopes` WHERE `pmsMenuID` = :menu',
                     [],

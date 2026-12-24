@@ -70,7 +70,8 @@ class NetworkScopes
      * The error codes of a site with no network (#3688), from
      * noNetworkErrors(): it names no storage nodes, it names a registration
      * profile, its stored row still names one, or a menu entry is limited to
-     * the network that the save clears.
+     * the network that the save clears. range_no_network is from siteSave():
+     * the stored scope has an address range.
      *
      * @var string
      */
@@ -78,6 +79,18 @@ class NetworkScopes
     const PROFILE_NO_NETWORK = 'profile_no_network';
     const PROFILE_BOUND = 'profile_bound';
     const MENU_LIMIT = 'menu_limit';
+    const RANGE_NO_NETWORK = 'range_no_network';
+    /**
+     * The codes that NetworkScopeManager::edit() refuses a cleared network
+     * with, each with the form field it belongs to (#3688).
+     *
+     * @var array
+     */
+    const CLEAR_REFUSALS = [
+        self::PROFILE_BOUND => 'regProfileID',
+        self::MENU_LIMIT => 'network',
+        self::RANGE_NO_NETWORK => 'network',
+    ];
     /**
      * The contract patterns of the file's fields.
      *
@@ -686,7 +699,7 @@ class NetworkScopes
      *
      * @return array 'values' => the row, [] when there is an error;
      *               'errors' => field => code, those of validateSite() and
-     *               has_range
+     *               has_range, or range_no_network when it clears the network
      */
     public static function siteSave(array $input, array $others, ?array $stored): array
     {
@@ -704,7 +717,11 @@ class NetworkScopes
             && ($result['values']['network'] !== (string)$stored['network']
             || $result['values']['prefix'] !== (int)$stored['prefix'])
         ) {
-            return ['values' => [], 'errors' => ['network' => 'has_range']];
+            return ['values' => [], 'errors' => [
+                'network' => self::hasNetwork($result['values'])
+                    ? 'has_range'
+                    : self::RANGE_NO_NETWORK
+            ]];
         }
         return [
             'values' => self::siteRow($result['values'], $stored),
@@ -738,7 +755,26 @@ class NetworkScopes
         return '' !== (string)($row['network'] ?? '');
     }
     /**
-     * A scope as one line of text, for an audit row or a profile label.
+     * Whether a posted scope form asks for a site with no network (#3688):
+     * the network, prefix, range and router are all empty. A server that
+     * manages DHCP saves such a form with siteSave(), and any other one with
+     * validate().
+     *
+     * @param array $input the posted fields
+     *
+     * @return bool
+     */
+    public static function asksNoNetwork(array $input): bool
+    {
+        foreach (['network', 'prefix', 'rangeStart', 'rangeEnd', 'router'] as $key) {
+            if ('' !== (string)($input[$key] ?? '')) {
+                return false;
+            }
+        }
+        return true;
+    }
+    /**
+     * A scope as one line of English text, for an audit row.
      *
      * @param array $row a scope row (name, network, prefix)
      *
@@ -775,7 +811,7 @@ class NetworkScopes
             return [];
         }
         $errors = [];
-        if (self::needsAddresses($values)) {
+        if (!self::namesNodes($values)) {
             $errors['storageNodeIDs'] = self::SITE_NEEDS_NODES;
         }
         if (!empty($values['regProfileID'])) {
@@ -1362,19 +1398,31 @@ class NetworkScopes
         return $ids;
     }
     /**
+     * Whether a scope names its site nodes: a node list or a storage group.
+     *
+     * @param array $scope scope: storageNodeIDs, storageGroupID
+     *
+     * @return bool
+     */
+    public static function namesNodes(array $scope): bool
+    {
+        return [] !== (array)($scope['storageNodeIDs'] ?? [])
+            || (int)($scope['storageGroupID'] ?? 0) > 0;
+    }
+    /**
      * Whether the site nodes of a scope need the node addresses (DNS).
      *
      * Only a scope with no explicit list and no storage group matches nodes
-     * by the address of their hostname (#2960).
+     * by the address of their hostname (#2960). No node is inside a network
+     * that the scope does not have, so such a scope never needs them (#3688).
      *
-     * @param array $scope scope: storageNodeIDs, storageGroupID
+     * @param array $scope scope: network, storageNodeIDs, storageGroupID
      *
      * @return bool true when siteNodeIDs() reads the addresses
      */
     public static function needsAddresses(array $scope): bool
     {
-        return [] === (array)($scope['storageNodeIDs'] ?? [])
-            && (int)($scope['storageGroupID'] ?? 0) <= 0;
+        return self::hasNetwork($scope) && !self::namesNodes($scope);
     }
     /**
      * The addresses of a storage node's hostname.

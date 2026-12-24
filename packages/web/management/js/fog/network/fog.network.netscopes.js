@@ -28,18 +28,19 @@
       $('#scope-interface').val('');
     }
   }
-  // An IPv6 scope is a /64, so the prefix is not typed. A site-only form (the
-  // one with no kind field) may leave the network empty, and then the prefix
-  // is empty too: the server refuses one without the other (#3688).
+  // An IPv6 scope is a /64, so the prefix is not typed. A site with no network
+  // leaves the network and the range empty, and then the prefix is empty too:
+  // the server refuses one without the other (#3688). A site-only form has no
+  // range fields.
   function showPrefix() {
+    var none = true;
     if ($('#scope-family').val() !== 'v6') {
       return;
     }
-    if (!$('#scope-kind').length && $('#scope-network').val() === '') {
-      $('#scope-prefix').val('');
-    } else {
-      $('#scope-prefix').val('64');
-    }
+    $('#scope-network, #scope-rangeStart, #scope-rangeEnd').each(function() {
+      none = none && $(this).val() === '';
+    });
+    $('#scope-prefix').val(none ? '' : '64');
   }
   // An IPv6 scope is a /64 with no router field (the row's rule hides it),
   // and its interface must hold an IPv6 address. An IPv4 scope keeps its own
@@ -101,7 +102,8 @@
 
   $('#scope-kind').on('change', showKind);
   $('#scope-family').on('change', showFamily);
-  $('#scope-network').on('input change', showPrefix);
+  $('#scope-network, #scope-rangeStart, #scope-rangeEnd')
+    .on('input change', showPrefix);
   $('#scopeAdd').on('click', function(e) {
     e.preventDefault();
     openForm('add', {});

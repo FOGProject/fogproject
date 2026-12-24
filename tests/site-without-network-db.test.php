@@ -145,6 +145,85 @@ $t->check('edit() refuses to clear the network of a menu limit', $refuses(functi
     $mgr->edit(2, $student);
 }));
 
+// ---- B2: another save between the read of the caller and the write --------------------
+// The second connection commits after the caller read the row, so the refusal
+// can come only from the locked read inside the write.
+$other = new \PDO(
+    preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')) . ';dbname=fog_named_' . getmypid(),
+    getenv('FOG_TEST_USER') ?: 'root',
+    getenv('FOG_TEST_PASS') ?: '',
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+);
+// The outer transaction reads both tables first, which fixes its snapshot. A
+// plain read after that would miss the other save.
+$behind = function (string $change, callable $write) use ($pdo, $other, $rows) {
+    $code = '';
+    try {
+        FogTestHarness::getStatic('FOGBase', 'DB')->transaction(function () use ($pdo, $other, $change, $write, $rows) {
+            $rows();
+            $pdo->query('SELECT * FROM `pxeMenuScopes`')->fetchAll();
+            $other->exec($change);
+            $write();
+        });
+    } catch (\InvalidArgumentException $e) {
+        $code = $e->getMessage();
+    }
+    return $code;
+};
+$branch = $mgr->add(['name' => 'Raced', 'network' => '10.40.0.0', 'prefix' => 24] + $site, 1);
+$clear = function () use ($mgr, $site, $branch) {
+    $mgr->edit($branch, ['name' => 'Raced'] + $site);
+};
+$kept = function () use ($raw, $branch) {
+    return '10.40.0.0' === $raw($branch)[0];
+};
+$t->check(
+    'a registration profile bound after the read refuses the clearing',
+    'profile_bound' === $behind("UPDATE `networkScopes` SET `nsRegProfileID` = 7 WHERE `nsID` = $branch", $clear) && $kept()
+);
+$other->exec("UPDATE `networkScopes` SET `nsRegProfileID` = NULL WHERE `nsID` = $branch");
+$t->check(
+    'a menu limit set after the read refuses the clearing',
+    'menu_limit' === $behind("INSERT INTO `pxeMenuScopes` (`pmsMenuID`,`pmsScopeID`) VALUES (21,$branch)", $clear) && $kept()
+);
+$other->exec('DELETE FROM `pxeMenuScopes` WHERE `pmsMenuID` = 21');
+$t->check(
+    'a range set after the read refuses the clearing',
+    'range_no_network' === $behind(
+        "UPDATE `networkScopes` SET `nsRangeStart` = '10.40.0.5', `nsRangeEnd` = '10.40.0.9' WHERE `nsID` = $branch",
+        $clear
+    ) && $kept()
+);
+$other->exec("UPDATE `networkScopes` SET `nsRangeStart` = '', `nsRangeEnd` = '' WHERE `nsID` = $branch");
+$mgr->setMenuScopes(22, [2]);
+$t->check(
+    'a network cleared after the read refuses the menu limit, and the limits of the entry stay',
+    '' !== $behind("UPDATE `networkScopes` SET `nsNetwork` = NULL, `nsPrefix` = NULL WHERE `nsID` = $branch", function () use ($mgr, $branch) {
+        $mgr->setMenuScopes(22, [2, $branch]);
+    }) && [2] === $mgr->menuScopeIDs(22)
+);
+$other->exec("UPDATE `networkScopes` SET `nsNetwork` = '10.40.0.0', `nsPrefix` = 24 WHERE `nsID` = $branch");
+// Both writes hold the scope row until they commit. NOWAIT answers at once.
+$held = function (callable $write) use ($other, $branch) {
+    $locked = false;
+    FogTestHarness::getStatic('FOGBase', 'DB')->transaction(function () use ($write, $other, $branch, &$locked) {
+        $write();
+        try {
+            $other->query("SELECT `nsID` FROM `networkScopes` WHERE `nsID` = $branch FOR UPDATE NOWAIT")->fetchAll();
+        } catch (\PDOException $e) {
+            $locked = in_array((int)$e->errorInfo[1], [1205, 3572], true);
+        }
+    });
+    return $locked;
+};
+$t->check('setMenuScopes() holds the scope row', $held(function () use ($mgr, $branch) {
+    $mgr->setMenuScopes(23, [$branch]);
+}) && [$branch] === $mgr->menuScopeIDs(23));
+$mgr->setMenuScopes(23, []);
+$t->check('edit() holds the scope row, and clears it when nothing uses it', $held($clear) && null === $raw($branch)[0]);
+$mgr->remove($branch);
+$mgr->setMenuScopes(22, []);
+
 // ---- C: the readers -----------------------------------------------------------------
 // Rows that no writer makes: such a site as a menu limit, and one turned on.
 $pdo->exec("INSERT INTO `pxeMenuScopes` (`pmsMenuID`,`pmsScopeID`) VALUES (12,$a)");

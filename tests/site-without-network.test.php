@@ -77,7 +77,12 @@ $t->check('the name is still unique', ['name' => 'duplicate'] === N::validateSit
 $t->check('a stored site can lose its network', '' === (N::siteSave($input(), [], $real)['values']['network'] ?? null));
 $t->check('a stored site can get a network', '10.40.0.0' === (N::siteSave($input(['network' => '10.40.0.0', 'prefix' => '24']), [], $none)['values']['network'] ?? null));
 $ranged = ['rangeStart' => '10.20.0.10', 'rangeEnd' => '10.20.0.20'] + $real;
-$t->check('a scope with a range can not lose its network', ['network' => 'has_range'] === N::siteSave($input(), [], $ranged)['errors']);
+$t->check('a scope with a range can not lose its network', ['network' => 'range_no_network'] === N::siteSave($input(), [], $ranged)['errors']);
+$blank = ['network' => '', 'prefix' => '', 'rangeStart' => '', 'rangeEnd' => '', 'router' => ''];
+$t->check('a form with none of the five fields asks for no network', N::asksNoNetwork($blank) && N::asksNoNetwork([]));
+foreach (array_keys($blank) as $key) {
+    $t->check("a form with $key does not", !N::asksNoNetwork([$key => '0'] + $blank) && !N::asksNoNetwork([$key => ' '] + $blank));
+}
 
 // ---- C: noNetworkErrors() ----------------------------------------------------
 $row = function (array $over = []) use ($none) {
@@ -111,7 +116,49 @@ $t->check('it does not hide a scope that matches', 1 === (N::scopeForAddress('10
 $nodes = [1 => ['10.0.0.1'], 4 => ['10.9.9.9'], 5 => ['0.0.0.0'], 6 => ['::']];
 $t->check('it uses the nodes it names', [4] === N::siteNodeIDs($none, $nodes));
 $t->check('it uses the nodes of its storage group', [1, 4] === N::siteNodeIDs($row(['storageNodeIDs' => [], 'storageGroupID' => 2, 'storageGroupNodeIDs' => [4, 1]]), $nodes));
-$t->check('with neither it has no node, not every node', [] === N::siteNodeIDs($row(['storageNodeIDs' => []]), $nodes));
+$orphan = $row(['storageNodeIDs' => []]);
+$t->check('with neither it has no node, not every node', [] === N::siteNodeIDs($orphan, $nodes));
+$t->check(
+    'with neither it needs no address, and a scope with a network still does',
+    !N::needsAddresses($orphan) && !N::needsAddresses($none) && N::needsAddresses(['storageNodeIDs' => []] + $real)
+);
+// The lookup of a pinned host. A query for the storage nodes comes before any
+// hostname is resolved, so no such query means no lookup.
+$db = FogTestHarness::fakeDb();
+$asked = 0;
+$db->responder = function ($sql) use (&$asked) {
+    $asked += false !== strpos($sql, 'nfsGroupMembers') ? 1 : 0;
+    return [];
+};
+$lookup = new \ReflectionMethod(N::class, '_siteNodeIDsOf');
+$lookup->setAccessible(true);
+$t->check('the lookup of such a site gives [] and reads no node', [] === $lookup->invoke(null, $orphan) && 0 === $asked);
+$lookup->invoke(null, ['storageNodeIDs' => []] + $real);
+$t->check('the same lookup with a network reads the nodes', 1 === $asked);
+$cell = new \ReflectionMethod(NetworkManagement::class, '_siteNodesCell');
+$cell->setAccessible(true);
+$listPage = (new \ReflectionClass(NetworkManagement::class))->newInstanceWithoutConstructor();
+$t->check('the list warns about it', false !== strpos($cell->invoke($listPage, $orphan, [], []), 'No storage nodes'));
+$t->check('a scope with a network keeps its dash', '&mdash;' === $cell->invoke($listPage, ['storageNodeIDs' => []] + $real, [], []));
+
+// ---- E2: a schema step whose read fails ------------------------------------------
+\FOG\Items\Schema::$namedFile = null;
+$steps = array_column(\FOG\Items\Schema::namedSteps(), null, 'id');
+$altered = 0;
+$db->responder = function ($sql) use ($db, &$altered) {
+    $altered += 0 === strpos($sql, 'ALTER') ? 1 : 0;
+    $db->error = 'read failed';
+    return [];
+};
+foreach (['gh3688-site-without-network' => 1, 'gh3535-multicast-session-site' => 2] as $id => $count) {
+    $statements = $steps[$id]['run']();
+    $t->check("$id has $count statements", $count === count($statements));
+    foreach ($statements as $n => $statement) {
+        $t->check("$id statement $n returns the error of a failed read, and changes nothing", 'read failed' === $statement() && 0 === $altered);
+    }
+}
+$db->error = false;
+$db->responder = null;
 
 // ---- F: the other readers -------------------------------------------------------
 $keys = array_column(NetworkCounts::networks([], [], [$none, $real]), 'key');
@@ -125,7 +172,7 @@ $t->check(
     'validate() still requires the network and the prefix of a DHCP scope',
     ['prefix' => 'invalid', 'network' => 'invalid'] === N::validate($full, $managed, [], [])['errors']
 );
-$codes = [N::SITE_NEEDS_NODES, N::PROFILE_NO_NETWORK, N::PROFILE_BOUND, N::MENU_LIMIT];
+$codes = [N::SITE_NEEDS_NODES, N::PROFILE_NO_NETWORK, N::PROFILE_BOUND, N::MENU_LIMIT, N::RANGE_NO_NETWORK];
 $page = (new \ReflectionClass(NetworkManagement::class))->newInstanceWithoutConstructor();
 $text = new \ReflectionMethod(NetworkManagement::class, '_netScopeError');
 $text->setAccessible(true);
@@ -133,16 +180,15 @@ $words = [];
 foreach ($codes as $code) {
     $words[] = $text->invoke($text->isStatic() ? null : $page, $code, 'v4');
 }
-$t->check('each code has its own words on the page', 4 === count(array_unique($words)) && [] === array_intersect($codes, $words));
+$t->check('each code has its own words on the page', count($codes) === count(array_unique($words)) && [] === array_intersect($codes, $words));
 $modals = new \ReflectionMethod(NetworkManagement::class, '_scopeModals');
 $modals->setAccessible(true);
-$help = 'Leave empty for a site that hosts are pinned to by hand.';
-foreach ([true, false] as $siteOnly) {
-    $html = (string)$modals->invoke($page, ['NET_interface' => 'no-such-if'], [], [], $siteOnly);
-    $t->check(
-        ($siteOnly ? 'the site-only form has' : 'the DHCP form does not have') . ' the help line',
-        $siteOnly === (false !== strpos($html, $help))
-    );
+foreach ([
+    1 => 'Leave empty for a site that hosts are pinned to by hand.',
+    0 => 'For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty.',
+] as $siteOnly => $help) {
+    $html = (string)$modals->invoke($page, ['NET_interface' => 'no-such-if'], [], [], (bool)$siteOnly);
+    $t->check(($siteOnly ? 'the site-only' : 'the DHCP') . ' form has its help line', false !== strpos($html, $help));
 }
 
 $t->finish();

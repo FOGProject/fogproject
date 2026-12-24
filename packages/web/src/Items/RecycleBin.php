@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Net\NetworkScopes;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -1456,7 +1457,7 @@ class RecycleBin extends FOGBase
             $noNetwork = [];
             foreach ($have as $found) {
                 $present[(int)$found['nsID']] = true;
-                if ('' === (string)$found['nsNetwork']) {
+                if (!NetworkScopes::hasNetwork(['network' => $found['nsNetwork']])) {
                     $noNetwork[] = (int)$found['nsID'];
                 }
             }

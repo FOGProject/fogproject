@@ -942,6 +942,10 @@ msgid "%s takes true or false."
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
 
 #, php-format
+msgid "%s to %s"
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr "%s の値「%s」に一致する %s が ID または名前で見つからなかったため、未設定のままにしました"
 
@@ -3815,6 +3819,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "自動登録（セットアップ/カスタムモード）"
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "自動的に"
+
 #, fuzzy, php-format
 msgid "Automatic, by language (%s)"
 msgstr "自動的に"
@@ -6109,6 +6117,9 @@ msgstr ""
 msgid "Daily"
 msgstr "毎日"
 
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
+
 msgid "Dark"
 msgstr "ダーク"
 
@@ -7525,6 +7536,10 @@ msgstr "イメージが有効ではないためタスクを作成できません
 msgid "FOG cannot store this subject."
 msgstr ""
 
+#, fuzzy
+msgid "FOG channel"
+msgstr "チャンネル"
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8219,6 +8234,9 @@ msgstr "Live USB を使用して登録する場合は、3 つのファイルす�
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
+msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
 msgstr ""
@@ -11058,12 +11076,20 @@ msgid "Last ring"
 msgstr "前回の更新リング"
 
 #, fuzzy
+msgid "Last run"
+msgstr "最終 Ping 実行日時"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "最終確認日時"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "最終イベント"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "更新されました"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -12529,6 +12555,10 @@ msgstr ""
 msgid "Next problem"
 msgstr "数値ではありません"
 
+#, fuzzy
+msgid "Next window"
+msgstr "期間"
+
 msgid "No"
 msgstr "いいえ"
 
@@ -12848,6 +12878,10 @@ msgstr "このグループにマスターとして関連付けられたイメー
 msgid "No imaging run in the last %d days."
 msgstr "イメージ処理の対象期間: 過去 "
 
+#, fuzzy
+msgid "No information"
+msgstr "情報"
+
 msgid "No inventory"
 msgstr "インベントリ情報がありません"
 
@@ -13156,6 +13190,10 @@ msgstr "この名前のメニュー項目は既に存在します！"
 #, fuzzy
 msgid "No storage node with that id."
 msgstr "指定した ID のプラグインは存在しません。"
+
+#, fuzzy
+msgid "No storage nodes"
+msgstr "ストレージノード"
 
 msgid "No storage nodes assigned to this storage group"
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
@@ -16891,6 +16929,9 @@ msgstr "サイトの更新に失敗しました！"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "スケジュール"
+
 msgid "Schedule Crontab Style"
 msgstr "Crontab 形式でスケジュール"
 
@@ -18074,6 +18115,10 @@ msgstr "サイズまたはハッシュ値がマニフェストと一致しませ
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
 msgstr "表示されるサイズは各グループに設定された保存容量であり、現在のノードの使用量ではありません。指定期間内に追加されたイメージが対象となり、その期間の開始以降に展開されていないイメージは「期間内未展開」として判定されます。"
+
+#, fuzzy
+msgid "Skipped"
+msgstr "スキップ済み"
 
 #, php-format
 msgid "Skipped unknown %s: %s"
@@ -23795,6 +23840,9 @@ msgstr "ファイルが存在しません"
 msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
 msgstr ""
 
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
 msgstr ""
 
@@ -24094,6 +24142,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -24859,6 +24911,10 @@ msgstr "利用不可"
 msgid "Update firmware first"
 msgstr "%s を更新"
 
+#, fuzzy
+msgid "Update log"
+msgstr "更新"
+
 msgid "Update not required"
 msgstr "更新は不要です"
 
@@ -25243,12 +25299,22 @@ msgstr "バージョン"
 msgid "Version %s"
 msgstr "バージョン"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "ノードは利用できません"
 
 msgid "Version information and paging bounds."
 msgstr "バージョン情報とページング上限。"
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "更新されました"
 
 msgid "Version policy"
 msgstr "バージョンポリシー"
@@ -29421,9 +29487,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Save Changes"
 #~ msgstr "変更を保存"
 
-#~ msgid "Schedule"
-#~ msgstr "スケジュール"
-
 #~ msgid "Schedule as debug task"
 #~ msgstr "デバッグタスクとしてスケジュール"
 
@@ -30170,9 +30233,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "削除されました"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "更新されました"
-
 #~ msgid "has failed to destroy"
 #~ msgstr "削除に失敗しました"
 
@@ -30387,9 +30447,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "username"
 #~ msgstr "ユーザー名"
-
-#~ msgid "window"
-#~ msgstr "期間"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "次の場所に保存されているすべてのイメージを消去します"

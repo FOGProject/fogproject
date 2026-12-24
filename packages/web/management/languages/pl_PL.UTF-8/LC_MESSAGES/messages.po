@@ -1030,6 +1030,10 @@ msgid "%s takes true or false."
 msgstr "Plik jest zbyt duży, aby był certyfikatem"
 
 #, php-format
+msgid "%s to %s"
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr "Wartość %s „%s” nie pasuje do żadnego %s według identyfikatora ani nazwy; pozostawiono nieustawioną"
 
@@ -3885,6 +3889,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "Automatyczna rejestracja (tryb instalacji / niestandardowy)"
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "automatycznie"
+
 #, fuzzy, php-format
 msgid "Automatic, by language (%s)"
 msgstr "automatycznie"
@@ -6165,6 +6173,9 @@ msgstr ""
 msgid "Daily"
 msgstr "Codziennie"
 
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
+
 msgid "Dark"
 msgstr "Ciemny"
 
@@ -7573,6 +7584,10 @@ msgstr ""
 msgid "FOG cannot store this subject."
 msgstr ""
 
+#, fuzzy
+msgid "FOG channel"
+msgstr "Kanał"
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8260,6 +8275,9 @@ msgstr "Aby zarejestrować certyfikat przez Live USB, skopiuj trzy pliki na pami
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Dla udziału sieciowego/SMB użyj ścieżki, np."
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
+msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
 msgstr ""
@@ -11091,12 +11109,20 @@ msgid "Last ring"
 msgstr "Ostatni pierścień aktualizacji"
 
 #, fuzzy
+msgid "Last run"
+msgstr "Ostatni ping"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "Ostatnio widziany"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "Ostatni wynik"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "Ostatni udany ping"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -12550,6 +12576,10 @@ msgstr "Następne uruchomienie"
 msgid "Next problem"
 msgstr "Problem"
 
+#, fuzzy
+msgid "Next window"
+msgstr "okno"
+
 msgid "No"
 msgstr "Nie"
 
@@ -12865,6 +12895,10 @@ msgstr "Brak obrazów powiązanych z tą grupą jako główną"
 msgid "No imaging run in the last %d days."
 msgstr "Obrazowanie w ciągu ostatnich"
 
+#, fuzzy
+msgid "No information"
+msgstr "Informacje"
+
 msgid "No inventory"
 msgstr "Brak inwentaryzacji"
 
@@ -13168,6 +13202,10 @@ msgstr "Pozycja menu o tej nazwie już istnieje!"
 
 msgid "No storage node with that id."
 msgstr "Nie istnieje węzeł magazynu o takim ID."
+
+#, fuzzy
+msgid "No storage nodes"
+msgstr "Węzły magazynu"
 
 msgid "No storage nodes assigned to this storage group"
 msgstr "Do tej grupy magazynowania nie przypisano żadnego węzła"
@@ -16863,6 +16901,9 @@ msgstr "Nie udało się zapisać kolejności!"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "Harmonogram"
+
 msgid "Schedule Crontab Style"
 msgstr "Harmonogram w stylu crontab"
 
@@ -18047,6 +18088,10 @@ msgstr "Rozmiar lub skrót nie zgadza się z manifestem"
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
 msgstr "Rozmiary odzwierciedlają przydział miejsca dla grup, a nie bieżące wykorzystanie węzłów. Przedział wybiera obrazy dodane w jego ramach i oznacza jako nieaktualne te, których od jego początku nie wdrażano."
+
+#, fuzzy
+msgid "Skipped"
+msgstr "pominięto"
 
 #, php-format
 msgid "Skipped unknown %s: %s"
@@ -23758,6 +23803,9 @@ msgstr "Obraz nie istnieje."
 msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
 msgstr ""
 
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
 msgstr ""
 
@@ -24056,6 +24104,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -24816,6 +24868,10 @@ msgstr "Niedostępne"
 msgid "Update firmware first"
 msgstr "Zaktualizuj %s"
 
+#, fuzzy
+msgid "Update log"
+msgstr "Aktualizuj"
+
 msgid "Update not required"
 msgstr "Aktualizacja nie jest wymagana"
 
@@ -25200,12 +25256,21 @@ msgstr "Wersja"
 msgid "Version %s"
 msgstr "Wersje"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "Węzeł jest niedostępny"
 
 msgid "Version information and paging bounds."
 msgstr "Informacje o wersji i limity stronicowania."
+
+msgid "Version of the last successful update"
+msgstr ""
 
 msgid "Version policy"
 msgstr "Zasady wersjonowania"
@@ -27949,9 +28014,6 @@ msgstr[2] "Problem"
 #~ msgid "Save Changes"
 #~ msgstr "Zapisz zmiany"
 
-#~ msgid "Schedule"
-#~ msgstr "Harmonogram"
-
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "Zaplanowana data jest w przeszłości"
 
@@ -28243,9 +28305,6 @@ msgstr[2] "Problem"
 
 #~ msgid "to all nodes in the group"
 #~ msgstr "do wszystkich węzłów grupy"
-
-#~ msgid "window"
-#~ msgstr "okno"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "usunąć wszystkie obrazy przechowywane na"

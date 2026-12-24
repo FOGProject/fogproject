@@ -994,6 +994,10 @@ msgid "%s takes true or false."
 msgstr "fallito il salvataggio"
 
 #, php-format
+msgid "%s to %s"
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr ""
 
@@ -3989,6 +3993,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "automaticamente"
+
 #, fuzzy, php-format
 msgid "Automatic, by language (%s)"
 msgstr "automaticamente"
@@ -6402,6 +6410,9 @@ msgstr ""
 msgid "Daily"
 msgstr "Quotidiano"
 
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
+
 msgid "Dark"
 msgstr ""
 
@@ -7920,6 +7931,10 @@ msgstr ""
 msgid "FOG cannot store this subject."
 msgstr ""
 
+#, fuzzy
+msgid "FOG channel"
+msgstr "nocciolo"
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8647,6 +8662,9 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
+msgstr ""
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
@@ -11710,12 +11728,20 @@ msgid "Last ring"
 msgstr "immagini"
 
 #, fuzzy
+msgid "Last run"
+msgstr "Ultima cattura"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "Ultima cattura"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "Ultima cattura"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "è stato aggiornato con successo"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -13269,6 +13295,10 @@ msgid "Next problem"
 msgstr "Non è un numero"
 
 #, fuzzy
+msgid "Next window"
+msgstr "finestra"
+
+#, fuzzy
 msgid "No"
 msgstr "Nodo"
 
@@ -13600,6 +13630,10 @@ msgid "No imaging run in the last %d days."
 msgstr "Imaging Negli ultimi 30 giorni"
 
 #, fuzzy
+msgid "No information"
+msgstr "Informazioni"
+
+#, fuzzy
 msgid "No inventory"
 msgstr "Inventario"
 
@@ -13916,6 +13950,10 @@ msgstr "Esiste già un utente con questo nome!"
 #, fuzzy
 msgid "No storage node with that id."
 msgstr "Non sono stati trovati compiti validi"
+
+#, fuzzy
+msgid "No storage nodes"
+msgstr "Storage Node"
 
 #, fuzzy
 msgid "No storage nodes assigned to this storage group"
@@ -17828,6 +17866,9 @@ msgstr "Aggiornamento della stampante non è riuscito!"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "Programmazione"
+
 #, fuzzy
 msgid "Schedule Crontab Style"
 msgstr "Pianifica cron-style"
@@ -19080,6 +19121,9 @@ msgid "Size or hash does not match the manifest"
 msgstr "Metodo non esiste"
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
+msgstr ""
+
+msgid "Skipped"
 msgstr ""
 
 #, php-format
@@ -24922,6 +24966,9 @@ msgstr "Metodo non esiste"
 msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
 msgstr ""
 
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
 msgstr ""
 
@@ -25219,6 +25266,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -26030,6 +26081,10 @@ msgid "Update firmware first"
 msgstr "Aggiornamento gruppo primario"
 
 #, fuzzy
+msgid "Update log"
+msgstr "Aggiornare"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "È richiesto un nome!"
 
@@ -26444,6 +26499,12 @@ msgstr "Versione"
 msgid "Version %s"
 msgstr "Versione"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "Percorso non disponibile"
@@ -26451,6 +26512,10 @@ msgstr "Percorso non disponibile"
 #, fuzzy
 msgid "Version information and paging bounds."
 msgstr "FOG Informazioni sulla versione"
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "è stato aggiornato con successo"
 
 #, fuzzy
 msgid "Version policy"
@@ -29801,9 +29866,6 @@ msgstr[1] "Non è un numero"
 #~ msgid "Save Changes"
 #~ msgstr "Salva i cambiamenti"
 
-#~ msgid "Schedule"
-#~ msgstr "Programmazione"
-
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "Data prevista è nel passato"
 
@@ -30157,9 +30219,6 @@ msgstr[1] "Non è un numero"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "è stato distrutta con successo"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "è stato aggiornato con successo"
-
 #~ msgid "has failed to destroy"
 #~ msgstr "è fallita la distruzione"
 
@@ -30257,9 +30316,6 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "username"
 #~ msgstr "Nome utente"
-
-#~ msgid "window"
-#~ msgstr "finestra"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "cancellare tutte le immagini archiviate in"

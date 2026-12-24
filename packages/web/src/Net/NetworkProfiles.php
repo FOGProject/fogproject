@@ -793,13 +793,15 @@ class NetworkProfiles
         array &$work
     ): array {
         $label = function ($one) {
-            return NetworkScopes::label(
-                [
-                    'name' => self::_pick($one, 'name'),
-                    'network' => self::_pick($one, 'network'),
-                    'prefix' => self::_pick($one, 'prefix')
-                ]
-            );
+            $row = [
+                'name' => self::_pick($one, 'name'),
+                'network' => self::_pick($one, 'network'),
+                'prefix' => self::_pick($one, 'prefix')
+            ];
+            // label() is English, for the audit. The page shows this one.
+            return NetworkScopes::hasNetwork($row)
+                ? NetworkScopes::label($row)
+                : sprintf(_('%s (no network)'), $row['name']);
         };
         if (empty($can['scopes'])) {
             return self::_refuseAll($objects, $label, 'permission');

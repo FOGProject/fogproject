@@ -992,6 +992,10 @@ msgid "%s takes true or false."
 msgstr "no ha logrado ahorrar"
 
 #, php-format
+msgid "%s to %s"
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr ""
 
@@ -4021,6 +4025,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "Acción"
+
 #, php-format
 msgid "Automatic, by language (%s)"
 msgstr ""
@@ -6459,6 +6467,9 @@ msgstr ""
 msgid "Daily"
 msgstr "Diariamente"
 
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
+
 msgid "Dark"
 msgstr ""
 
@@ -7998,6 +8009,10 @@ msgstr ""
 msgid "FOG cannot store this subject."
 msgstr ""
 
+#, fuzzy
+msgid "FOG channel"
+msgstr "Núcleo"
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8738,6 +8753,9 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
+msgstr ""
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
@@ -11898,12 +11916,20 @@ msgid "Last ring"
 msgstr "Imagen"
 
 #, fuzzy
+msgid "Last run"
+msgstr "Creado"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "Creado"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "Creado"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "se ha actualizado correctamente"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -13489,6 +13515,10 @@ msgid "Next problem"
 msgstr "No un número"
 
 #, fuzzy
+msgid "Next window"
+msgstr "windows 7"
+
+#, fuzzy
 msgid "No"
 msgstr "Modelo"
 
@@ -13825,6 +13855,10 @@ msgid "No imaging run in the last %d days."
 msgstr "Imaging lo largo de los últimos 30 días"
 
 #, fuzzy
+msgid "No information"
+msgstr "Información"
+
+#, fuzzy
 msgid "No inventory"
 msgstr "ID de inventario"
 
@@ -14145,6 +14179,10 @@ msgstr "Una imagen ya existe con este nombre!"
 #, fuzzy
 msgid "No storage node with that id."
 msgstr "Ninguna clase válida enviado"
+
+#, fuzzy
+msgid "No storage nodes"
+msgstr "nodo de almacenamiento"
 
 #, fuzzy
 msgid "No storage nodes assigned to this storage group"
@@ -18094,6 +18132,9 @@ msgstr "actualización de la impresora ha fallado!"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "Programar"
+
 #, fuzzy
 msgid "Schedule Crontab Style"
 msgstr "Programador"
@@ -19361,6 +19402,9 @@ msgid "Size or hash does not match the manifest"
 msgstr "Método no existe"
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
+msgstr ""
+
+msgid "Skipped"
 msgstr ""
 
 #, php-format
@@ -25264,6 +25308,9 @@ msgstr "Método no existe"
 msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
 msgstr ""
 
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
 msgstr ""
 
@@ -25562,6 +25609,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -26379,6 +26430,10 @@ msgid "Update firmware first"
 msgstr "Actualización de Grupo Primario"
 
 #, fuzzy
+msgid "Update log"
+msgstr "Actualizar"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "Se requiere un nombre de imagen!"
 
@@ -26806,6 +26861,12 @@ msgstr "Versión"
 msgid "Version %s"
 msgstr "Versión"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "No se dispone de hash"
@@ -26813,6 +26874,10 @@ msgstr "No se dispone de hash"
 #, fuzzy
 msgid "Version information and paging bounds."
 msgstr "FOG Información de la versión"
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "se ha actualizado correctamente"
 
 #, fuzzy
 msgid "Version policy"
@@ -30156,9 +30221,6 @@ msgstr[1] "No un número"
 #~ msgid "Save Changes"
 #~ msgstr "Guardar cambios"
 
-#~ msgid "Schedule"
-#~ msgstr "Programar"
-
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "Fecha prevista es en el pasado"
 
@@ -30464,9 +30526,6 @@ msgstr[1] "No un número"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "se ha actualizado correctamente"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "se ha actualizado correctamente"
-
 #, fuzzy
 #~ msgid "has failed to destroy"
 #~ msgstr "ha dejado de ser destruido"
@@ -30522,7 +30581,3 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "username"
 #~ msgstr "Nombre de usuario"
-
-#, fuzzy
-#~ msgid "window"
-#~ msgstr "windows 7"

@@ -992,6 +992,10 @@ msgid "%s takes true or false."
 msgstr "Ce fichier est trop volumineux pour être un certificat."
 
 #, php-format
+msgid "%s to %s"
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr "La valeur %s « %s » ne correspond à aucun %s par identifiant ou nom ; non définie."
 
@@ -3857,6 +3861,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "Inscription automatique (Configuration/Mode personnalisé)"
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "automatiquement"
+
 #, fuzzy, php-format
 msgid "Automatic, by language (%s)"
 msgstr "automatiquement"
@@ -6151,6 +6159,9 @@ msgstr ""
 msgid "Daily"
 msgstr "Quotidien"
 
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
+
 msgid "Dark"
 msgstr "Sombre"
 
@@ -7560,6 +7571,10 @@ msgstr ""
 msgid "FOG cannot store this subject."
 msgstr ""
 
+#, fuzzy
+msgid "FOG channel"
+msgstr "Canal"
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8251,6 +8266,9 @@ msgstr "Pour une inscription via une clé USB live, copiez les trois fichiers su
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Pour un partage réseau/SMB, indiquez son chemin, par exemple"
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
+msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
 msgstr ""
@@ -11090,12 +11108,20 @@ msgid "Last ring"
 msgstr "Dernier anneau de mise à jour"
 
 #, fuzzy
+msgid "Last run"
+msgstr "Dernier ping"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "Dernière activité"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "hôte Créé"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "a été mis à jour avec succès"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -12557,6 +12583,10 @@ msgstr ""
 msgid "Next problem"
 msgstr "Problème"
 
+#, fuzzy
+msgid "Next window"
+msgstr "fenêtre"
+
 msgid "No"
 msgstr "Non"
 
@@ -12875,6 +12905,10 @@ msgstr "Aucune image associée à ce groupe en tant que maître"
 msgid "No imaging run in the last %d days."
 msgstr "Déploiements d'images sur les derniers"
 
+#, fuzzy
+msgid "No information"
+msgstr "Information"
+
 msgid "No inventory"
 msgstr "Aucun inventaire"
 
@@ -13180,6 +13214,10 @@ msgstr "Une entrée de menu existe déjà sous ce nom !"
 
 msgid "No storage node with that id."
 msgstr "Aucun nœud de stockage ne correspond à cet identifiant."
+
+#, fuzzy
+msgid "No storage nodes"
+msgstr "nœuds de stockage"
 
 msgid "No storage nodes assigned to this storage group"
 msgstr "Aucun nœud de stockage n'est affecté à ce groupe de stockage."
@@ -16908,6 +16946,9 @@ msgstr "La mise à jour du site a échoué !"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "Planification"
+
 msgid "Schedule Crontab Style"
 msgstr "Planification au format crontab"
 
@@ -18091,6 +18132,10 @@ msgstr "La taille ou le hachage ne correspond pas au manifeste"
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
 msgstr "Les tailles indiquées correspondent à la capacité maximale de chaque groupe, et non à l'utilisation actuelle des nœuds. La plage sélectionne les images ajoutées à l'intérieur de celle-ci et marque une image comme obsolète si elle n'a pas été déployée depuis son ouverture."
+
+#, fuzzy
+msgid "Skipped"
+msgstr "ignoré"
 
 #, php-format
 msgid "Skipped unknown %s: %s"
@@ -23810,6 +23855,9 @@ msgstr "Le fichier n'existe pas."
 msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
 msgstr ""
 
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
 msgstr ""
 
@@ -24109,6 +24157,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -24872,6 +24924,10 @@ msgstr "Indisponible"
 msgid "Update firmware first"
 msgstr "Mise à jour de groupe principal"
 
+#, fuzzy
+msgid "Update log"
+msgstr "Mettre à jour"
+
 msgid "Update not required"
 msgstr "Mise à jour non requise"
 
@@ -25256,12 +25312,22 @@ msgstr "Version"
 msgid "Version %s"
 msgstr "Versions"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "Le nœud est indisponible."
 
 msgid "Version information and paging bounds."
 msgstr "Informations sur la version et limites de la pagination."
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "a été mis à jour avec succès"
 
 msgid "Version policy"
 msgstr "Politique de version"
@@ -28561,9 +28627,6 @@ msgstr[1] "Problème"
 #~ msgid "Save Changes"
 #~ msgstr "Sauvegarder les modifications"
 
-#~ msgid "Schedule"
-#~ msgstr "Planification"
-
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "La date planifiée est passée."
 
@@ -28934,9 +28997,6 @@ msgstr[1] "Problème"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "a été mis à jour avec succès"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "a été mis à jour avec succès"
-
 #, fuzzy
 #~ msgid "has failed to destroy"
 #~ msgstr "n'a pas réussi à détruire"
@@ -29040,9 +29100,6 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "username"
 #~ msgstr "Nom d'utilisateur"
-
-#~ msgid "window"
-#~ msgstr "fenêtre"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "effacez toutes vos images stockées sur"

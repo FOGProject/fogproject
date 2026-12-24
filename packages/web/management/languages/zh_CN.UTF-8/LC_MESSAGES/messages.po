@@ -994,6 +994,10 @@ msgid "%s takes true or false."
 msgstr "未能保存"
 
 #, php-format
+msgid "%s to %s"
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr ""
 
@@ -4014,6 +4018,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "汽车"
+
 #, php-format
 msgid "Automatic, by language (%s)"
 msgstr ""
@@ -6450,6 +6458,9 @@ msgstr ""
 msgid "Daily"
 msgstr "日常"
 
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
+
 msgid "Dark"
 msgstr ""
 
@@ -7980,6 +7991,10 @@ msgstr ""
 msgid "FOG cannot store this subject."
 msgstr ""
 
+#, fuzzy
+msgid "FOG channel"
+msgstr "核心"
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -8716,6 +8731,9 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
+msgstr ""
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
@@ -11843,12 +11861,20 @@ msgid "Last ring"
 msgstr "图片"
 
 #, fuzzy
+msgid "Last run"
+msgstr "主机创建"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "主机创建"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "主机创建"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "已成功更新"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -13421,6 +13447,10 @@ msgid "Next problem"
 msgstr "不是一个数字"
 
 #, fuzzy
+msgid "Next window"
+msgstr "Windows 7的"
+
+#, fuzzy
 msgid "No"
 msgstr "节点"
 
@@ -13755,6 +13785,10 @@ msgid "No imaging run in the last %d days."
 msgstr "成像在过去30天"
 
 #, fuzzy
+msgid "No information"
+msgstr "信息"
+
+#, fuzzy
 msgid "No inventory"
 msgstr "库存"
 
@@ -14075,6 +14109,10 @@ msgstr "图像已经存在具有此名称！"
 #, fuzzy
 msgid "No storage node with that id."
 msgstr "发送无有效类"
+
+#, fuzzy
+msgid "No storage nodes"
+msgstr "存储节点"
 
 #, fuzzy
 msgid "No storage nodes assigned to this storage group"
@@ -18016,6 +18054,9 @@ msgstr "打印机更新失败！"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "时间表"
+
 #, fuzzy
 msgid "Schedule Crontab Style"
 msgstr "调度"
@@ -19282,6 +19323,9 @@ msgid "Size or hash does not match the manifest"
 msgstr "方法不存在"
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
+msgstr ""
+
+msgid "Skipped"
 msgstr ""
 
 #, php-format
@@ -25173,6 +25217,9 @@ msgstr "方法不存在"
 msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
 msgstr ""
 
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
 msgstr ""
 
@@ -25472,6 +25519,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -26289,6 +26340,10 @@ msgid "Update firmware first"
 msgstr "更新主要组"
 
 #, fuzzy
+msgid "Update log"
+msgstr "更新"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "图像名是必需的！"
 
@@ -26714,6 +26769,12 @@ msgstr "版"
 msgid "Version %s"
 msgstr "版"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "没有可用的散列"
@@ -26721,6 +26782,10 @@ msgstr "没有可用的散列"
 #, fuzzy
 msgid "Version information and paging bounds."
 msgstr "FOG版本信息"
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "已成功更新"
 
 #, fuzzy
 msgid "Version policy"
@@ -30073,9 +30138,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "Save Changes"
 #~ msgstr "保存更改"
 
-#~ msgid "Schedule"
-#~ msgstr "时间表"
-
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "预定日期是过去"
 
@@ -30400,9 +30462,6 @@ msgstr[1] "不是一个数字"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "已成功更新"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "已成功更新"
-
 #, fuzzy
 #~ msgid "has failed to destroy"
 #~ msgstr "未能被销毁"
@@ -30472,7 +30531,3 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "username"
 #~ msgstr "用户名"
-
-#, fuzzy
-#~ msgid "window"
-#~ msgstr "Windows 7的"

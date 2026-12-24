@@ -16,6 +16,7 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Db\PDODB;
 use FOG\Db\SchemaReconciler;
+use FOG\Net\NetworkScopes;
 use FOG\Router\Route;
 use FOG\Router\RouteQuery;
 use FOG\Router\RouteRead;
@@ -870,7 +871,8 @@ class RowSnapshot extends FOGBase
                 // A scope with no network can not have a registration profile
                 // (#3688). Its network was cleared after the delete.
                 if (!is_array($current) || null !== $current[$column]
-                    || ('nsRegProfileID' === $column && null === $current['nsNetwork'])
+                    || ('nsRegProfileID' === $column
+                    && !NetworkScopes::hasNetwork(['network' => $current['nsNetwork']]))
                     || !self::_visible($affected['table'], $item['id'])
                 ) {
                     $report['notRepointed']++;

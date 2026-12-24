@@ -11,14 +11,18 @@ return [
         return [
             static function () {
                 $db = self::$DB; // @phpstan-ignore outOfClass.self
-                $found = $db->query(
+                $res = $db->query(
                     'SELECT COUNT(*) AS `n` FROM information_schema.COLUMNS '
                     . "WHERE TABLE_SCHEMA = DATABASE() "
                     . "AND TABLE_NAME = 'networkScopes' "
                     . "AND COLUMN_NAME IN ('nsNetwork','nsPrefix') "
                     . "AND IS_NULLABLE = 'NO'"
-                )->fetch()->get('n');
-                if ((int)$found < 1) {
+                );
+                // A failed read is not "no column to change".
+                if (false !== $res->error) {
+                    return (string)$db->error;
+                }
+                if ((int)$res->fetch()->get('n') < 1) {
                     return true;
                 }
                 $db->query(

@@ -241,7 +241,9 @@ foreach ($all as $key) {
 }
 $fragments = [
     'netsettings' => '<form>' . $rows . '</form>',
-    'dns' => implode('', (array)$call($network, '_dnsRecordModals', true))
+    'dns' => implode('', (array)$call($network, '_dnsRecordModals', true)),
+    'scopes' => $call($network, '_scopeModals', ['NET_interface' => 'no-such-if'], [], [], false),
+    'scopesSite' => $call($network, '_scopeModals', ['NET_interface' => 'no-such-if'], [], [], true)
 ];
 $fragments['autologout'] = $capture(function () use ($page) {
     $page(\FOG\Pages\ServiceConfigurationPage::class, 'service')->serviceAutologout();

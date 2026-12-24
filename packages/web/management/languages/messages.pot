@@ -988,6 +988,10 @@ msgid "%s takes true or false."
 msgstr ""
 
 #, php-format
+msgid "%s to %s"
+msgstr ""
+
+#, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
 msgstr ""
 
@@ -3642,6 +3646,9 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+msgid "Automatic updates"
+msgstr ""
+
 #, php-format
 msgid "Automatic, by language (%s)"
 msgstr ""
@@ -5732,6 +5739,9 @@ msgstr ""
 msgid "Daily"
 msgstr ""
 
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
+
 msgid "Dark"
 msgstr ""
 
@@ -7046,6 +7056,9 @@ msgstr ""
 msgid "FOG cannot store this subject."
 msgstr ""
 
+msgid "FOG channel"
+msgstr ""
+
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
@@ -7691,6 +7704,9 @@ msgid "For a live-USB enrollment, copy all three files onto a USB stick, boot th
 msgstr ""
 
 msgid "For a network/SMB share use its path, e.g."
+msgstr ""
+
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
@@ -10350,11 +10366,17 @@ msgstr ""
 msgid "Last ring"
 msgstr ""
 
+msgid "Last run"
+msgstr ""
+
 msgid "Last seen"
 msgstr ""
 
 #, php-format
 msgid "Last service cycle: %s"
+msgstr ""
+
+msgid "Last successful update"
 msgstr ""
 
 msgid "Last successful version check"
@@ -11701,6 +11723,9 @@ msgstr ""
 msgid "Next problem"
 msgstr ""
 
+msgid "Next window"
+msgstr ""
+
 msgid "No"
 msgstr ""
 
@@ -11983,6 +12008,9 @@ msgstr ""
 msgid "No imaging run in the last %d days."
 msgstr ""
 
+msgid "No information"
+msgstr ""
+
 msgid "No inventory"
 msgstr ""
 
@@ -12247,6 +12275,9 @@ msgid "No storage node on this server has this name."
 msgstr ""
 
 msgid "No storage node with that id."
+msgstr ""
+
+msgid "No storage nodes"
 msgstr ""
 
 msgid "No storage nodes assigned to this storage group"
@@ -15696,6 +15727,9 @@ msgstr ""
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr ""
+
 msgid "Schedule Crontab Style"
 msgstr ""
 
@@ -16757,6 +16791,9 @@ msgid "Size or hash does not match the manifest"
 msgstr ""
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
+msgstr ""
+
+msgid "Skipped"
 msgstr ""
 
 #, php-format
@@ -21930,6 +21967,9 @@ msgstr ""
 msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
 msgstr ""
 
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
 msgstr ""
 
@@ -22207,6 +22247,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -22900,6 +22944,9 @@ msgstr ""
 msgid "Update firmware first"
 msgstr ""
 
+msgid "Update log"
+msgstr ""
+
 msgid "Update not required"
 msgstr ""
 
@@ -23267,10 +23314,19 @@ msgstr ""
 msgid "Version %s"
 msgstr ""
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 msgid "Version comparison unavailable"
 msgstr ""
 
 msgid "Version information and paging bounds."
+msgstr ""
+
+msgid "Version of the last successful update"
 msgstr ""
 
 msgid "Version policy"

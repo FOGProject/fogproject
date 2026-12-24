@@ -3300,6 +3300,10 @@ class NetworkManagement extends FOGPage
             case 'menu_limit':
                 return _('Menu entries are limited to this network. Remove it '
                     . 'from those entries first, then clear it here.');
+            case 'range_no_network':
+                return _('This scope has an address range, so it cannot lose '
+                    . 'its network. To make it a site with no network, delete '
+                    . 'it and add it again.');
         }
         return $this->_netSettingsError($code);
     }
@@ -4060,7 +4064,8 @@ class NetworkManagement extends FOGPage
      * The "Site storage nodes" cell of a scope row: the names of the explicit
      * list, else "Storage group NAME:" and the names of its enabled nodes
      * (or "no enabled nodes"), else "Automatic: " and the names of the nodes
-     * whose address is inside the network, else an em dash.
+     * whose address is inside the network, else an em dash. A site with no
+     * network that names neither has the warning "No storage nodes".
      *
      * @param array $scope     a NetworkScopeManager row
      * @param array $nodes     _storageNodes(): id => name, group, address
@@ -4103,6 +4108,12 @@ class NetworkManagement extends FOGPage
             ) . ' ' . ('' === $groupNodes
                 ? $e(_('no enabled nodes'))
                 : $groupNodes);
+        }
+        // Its last node or its group was deleted, and no node can be inside a
+        // network it does not have (#3688). Its hosts use FOG's normal choice.
+        if (!NetworkScopes::hasNetwork($scope)) {
+            return '<span class="badge text-bg-warning">'
+                . $e(_('No storage nodes')) . '</span>';
         }
         $auto = $names(NetworkScopes::siteNodeIDs($scope, $addresses));
         return '' === $auto
@@ -4295,7 +4306,8 @@ class NetworkManagement extends FOGPage
                 // Only a scope with no DHCP data may have no network (#3688).
                 $siteOnly
                     ? _('Leave empty for a site that hosts are pinned to by hand.')
-                    : ''
+                    : _('For a site that hosts are pinned to by hand, leave the '
+                        . 'network, prefix, range and router empty.')
             )
             . $field('prefix', $text('prefix', 2))
             . ($siteOnly ? '' : $field('rangeStart', $text('rangeStart', 45))
@@ -4537,7 +4549,10 @@ class NetworkManagement extends FOGPage
         foreach ($fields as $field) {
             $input[$field] = $read($field);
         }
-        if ($siteOnly) {
+        // A server that manages DHCP saves a form with no network, prefix,
+        // range and router the same way: a site with no network (#3688).
+        $asSite = $siteOnly || NetworkScopes::asksNoNetwork($input);
+        if ($asSite) {
             // A new scope is a site with no DHCP data. An edit keeps the
             // DHCP data and the enabled flag of the stored row.
             $result = NetworkScopes::siteSave($input, $others, $stored);
@@ -4606,7 +4621,7 @@ class NetworkManagement extends FOGPage
         }
         // A site-only scope is always stored disabled: it hands out nothing.
         // An edit has no enabled value, so the stored flag stays.
-        if ($siteOnly && 'add' === $action) {
+        if ($asSite && 'add' === $action) {
             $values['enabled'] = false;
         }
         if ([] === $errors) {
@@ -4621,6 +4636,13 @@ class NetworkManagement extends FOGPage
                     // The group was deleted after the form was read: the
                     // foreign key refused it, and nothing was written.
                     $errors['storageGroupID'] = 'invalid';
+                } elseif ($ex instanceof \InvalidArgumentException
+                    && isset(NetworkScopes::CLEAR_REFUSALS[$ex->getMessage()])
+                ) {
+                    // The scope came into use after the checks above, and
+                    // edit() saw that on the locked row (#3688).
+                    $errors[NetworkScopes::CLEAR_REFUSALS[$ex->getMessage()]]
+                        = $ex->getMessage();
                 } else {
                     // Two saves at once: the unique key refuses the second,
                     // and nothing is overwritten.
