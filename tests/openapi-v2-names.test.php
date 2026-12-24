@@ -185,7 +185,8 @@ foreach ($doc['tags'] as $tag) {
 // ---- one schema name for each thing. A second class with a name would be
 // lost without a word, so count the names each class may take.
 $names = ['OpenApiDocument', 'Page', 'PageLinks', 'PeerExportVersion', 'Problem', 'ProblemCode', 'ProblemField', 'ServerInformation', 'SnapinFilesUpload', 'StartedTask', 'StartedTasks'];
-$names = array_merge($names, ['PeerExportGroupMembershipGroupType', 'PeerExportGroupMembershipHostType']);
+$names = array_merge($names, ['PeerExportGroupMembershipGroup', 'PeerExportGroupMembershipGroupType',
+    'PeerExportGroupMembershipHost', 'PeerExportGroupMembershipHostType']);
 foreach (V2Routes::all() as $route) {
     if ('peerExport' === $route['op']) {
         $name = 'PeerExport' . ('groupassociation' === $route['class'] ? 'GroupMembership' : V2Routes::noun($route['class']));
@@ -229,6 +230,7 @@ foreach ($schemas as $name => $schema) {
         // PHP 7.4: substr() of an empty string is false.
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
+            && $ref !== $name . V2Name::pascal($field)
             && !in_array($ref, ['ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";
