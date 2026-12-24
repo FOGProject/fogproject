@@ -1077,9 +1077,17 @@ class RecycleBin extends FOGBase
             }
             $saved = (array)json_decode((string)$row['doSnapshot'], true);
             $plugin = (string)($saved['plugin'] ?? '');
-            $label = '' !== $plugin
-                ? sprintf(_('%1$s (the %2$s plugin is not installed)'), $row['doType'], $plugin)
-                : sprintf(_('%s (unavailable type)'), $row['doType']);
+            $label = sprintf(_('%s (unavailable type)'), $row['doType']);
+            if ('' !== $plugin) {
+                // A retired plugin cannot be installed again.
+                $label = sprintf(
+                    in_array(strtolower($plugin), Plugin::RETIRED, true)
+                        ? _('%1$s (the %2$s plugin is retired)')
+                        : _('%1$s (the %2$s plugin is not installed)'),
+                    $row['doType'],
+                    $plugin
+                );
+            }
             $result[] = self::_listRow($row, $label) + ['objectType' => (string)$row['doType']];
         }
         return $result;

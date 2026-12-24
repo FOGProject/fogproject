@@ -280,9 +280,6 @@ abstract class TaskingElement extends FOGBase
      */
     public static function getlisting($classname)
     {
-        if (!class_exists(self::qualify($classname))) {
-            exit;
-        }
         try {
             // getNames(): names() answers with its rows under a `data`
             // envelope, and this wants the rows. It raises on failure into

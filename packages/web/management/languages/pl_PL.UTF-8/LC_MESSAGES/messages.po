@@ -239,6 +239,10 @@ msgstr ""
 msgid "%1$s (the %2$s plugin is not installed)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s (the %2$s plugin is retired)"
+msgstr "Usunięto %1$s (ID %2$s)"
+
 #, php-format
 msgid "%1$s (the global setting is stricter)"
 msgstr ""
@@ -7638,9 +7642,6 @@ msgstr ""
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
 msgstr "FOG wymaga MariaDB lub MySQL w wersji 8.0.13 albo nowszej. Na tym serwerze działa MySQL %s."
-
-msgid "FOG no longer serves this network after the next service pass."
-msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
 msgstr ""
@@ -20772,6 +20773,9 @@ msgstr "Maska nazwy komputera musi zawierać co najmniej jeden znak * oznaczają
 #, fuzzy
 msgid "The hosts changed. Reload the page and try again."
 msgstr "Następny numer zmienił się od chwili wczytania strony. Jego aktualna wartość to %s. Odśwież stronę i spróbuj ponownie."
+
+msgid "The hosts that are pinned to this scope lose the pin. If FOG serves the network of the scope, it stops after the next service pass."
+msgstr ""
 
 #. translators: %1$d is a number of storage
 #. groups, %2$s the groups and their host counts

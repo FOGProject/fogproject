@@ -72,6 +72,14 @@ if ('cli' !== PHP_SAPI) {
     $GLOBALS['DB'] = $db;
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
     FogTestHarness::setStatic('FOGBase', 'remoteaddr', '198.51.100.40');
+    // LoadGlobals makes the SSH handle. This one reaches no node, and stdClass
+    // takes the properties that callers set.
+    FogTestHarness::setStatic('FOGBase', 'FOGSSH', new class () extends \stdClass {
+        public function connect()
+        {
+            throw new \Exception('no SSH in this test');
+        }
+    });
     // Both nodes answer the online check without a probe.
     FogTestHarness::setStatic('FOGBase', 'ips', ['192.0.2.10', '192.0.2.11']);
     // The entry point requires commons/base.inc.php relative to the current

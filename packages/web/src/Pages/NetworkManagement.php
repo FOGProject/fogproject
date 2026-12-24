@@ -3329,9 +3329,9 @@ class NetworkManagement extends FOGPage
     /**
      * The counts of the DHCP Scopes table (#2313).
      *
-     * Three reads, whatever the number of hosts or leases: the registered
-     * address of each host the user may see, the active leases of both
-     * families, and the host of each active task. NetworkCounts does the
+     * Four reads, whatever the number of hosts or leases: the registered
+     * address and the pin of each host the user may see, the active leases of
+     * both families, and the host of each active task. NetworkCounts does the
      * counting. No Host object is built.
      *
      * @param array $config  the installer's network settings
@@ -3348,7 +3348,8 @@ class NetworkManagement extends FOGPage
             (new TaskManager())->activeTaskHostIDs(),
             $leases->activeAddresses('v4'),
             $leases->activeAddresses('v6'),
-            NetworkCounts::networks($config, $subnets, $scopes)
+            NetworkCounts::networks($config, $subnets, $scopes),
+            $leases->hostPins()
         );
     }
     /**
@@ -4388,8 +4389,9 @@ class NetworkManagement extends FOGPage
             'scopeDeleteModal',
             _('Delete scope'),
             '<p>' . $e(
-                _('FOG no longer serves this network after the next service '
-                    . 'pass.')
+                _('The hosts that are pinned to this scope lose the pin. If '
+                    . 'FOG serves the network of the scope, it stops after '
+                    . 'the next service pass.')
             ) . '</p>',
             self::makeButton(
                 'scopeDeleteCancel',

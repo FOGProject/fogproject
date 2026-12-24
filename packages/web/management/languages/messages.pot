@@ -237,6 +237,10 @@ msgid "%1$s (the %2$s plugin is not installed)"
 msgstr ""
 
 #, php-format
+msgid "%1$s (the %2$s plugin is retired)"
+msgstr ""
+
+#, php-format
 msgid "%1$s (the global setting is stricter)"
 msgstr ""
 
@@ -7103,9 +7107,6 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
-msgstr ""
-
-msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -19253,6 +19254,9 @@ msgid "The hostname mask needs at least one * for the host number."
 msgstr ""
 
 msgid "The hosts changed. Reload the page and try again."
+msgstr ""
+
+msgid "The hosts that are pinned to this scope lose the pin. If FOG serves the network of the scope, it stops after the next service pass."
 msgstr ""
 
 #. translators: %1$d is a number of storage

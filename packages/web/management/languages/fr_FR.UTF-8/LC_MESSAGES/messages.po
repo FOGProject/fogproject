@@ -240,6 +240,10 @@ msgstr ""
 msgid "%1$s (the %2$s plugin is not installed)"
 msgstr ""
 
+#, fuzzy, php-format
+msgid "%1$s (the %2$s plugin is retired)"
+msgstr "%1$s (ID %2$s) a été supprimé"
+
 #, php-format
 msgid "%1$s (the global setting is stricter)"
 msgstr ""
@@ -7624,9 +7628,6 @@ msgstr ""
 
 #, php-format
 msgid "FOG needs MariaDB, or MySQL 8.0.13 or newer. This server runs MySQL %s."
-msgstr ""
-
-msgid "FOG no longer serves this network after the next service pass."
 msgstr ""
 
 msgid "FOG records the checksum of every file of this image when the image is captured."
@@ -20825,6 +20826,9 @@ msgstr ""
 #, fuzzy
 msgid "The hosts changed. Reload the page and try again."
 msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
+msgid "The hosts that are pinned to this scope lose the pin. If FOG serves the network of the scope, it stops after the next service pass."
+msgstr ""
 
 #. translators: %1$d is a number of storage
 #. groups, %2$s the groups and their host counts
