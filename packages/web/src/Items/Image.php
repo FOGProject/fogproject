@@ -884,6 +884,8 @@ class Image extends FOGController
     /**
      * Refuses a path in a folder that FOG keeps for itself. save() asks it of
      * a new path, and FileDeleter::deleteOnNode() before a delete (#3643).
+     * The two folders are compared as plainPath() gives them: the disk of a
+     * node can ignore letter case.
      *
      * @param string $path the image path
      * @param bool   $kept false to allow the names that keptName() knows
@@ -894,6 +896,8 @@ class Image extends FOGController
      */
     public static function assertNotReserved(string $path, bool $kept = true): void
     {
+        $stored = $path;
+        $path = StorageNode::plainPath($path);
         // <ftppath>/.chunks holds the chunk index of every image on a
         // node (#2487). An image there would mix its files with it.
         if (ImageChunker::CHUNK_DIR === explode('/', trim($path, '/'))[0]) {
@@ -913,13 +917,13 @@ class Image extends FOGController
         }
         // A capture keeps replaced copies beside the image folder, and a
         // capture or a delete of that image can delete them (#3494).
-        foreach ($kept ? explode('/', $path) : [] as $folder) {
+        foreach ($kept ? explode('/', $stored) : [] as $folder) {
             $aside = strripos($folder, self::ASIDE);
             if (false !== $aside && null !== self::keptName($folder, substr($folder, 0, $aside))) {
                 throw new \InvalidArgumentException(
                     sprintf(
                         _('The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp.'),
-                        $path
+                        $stored
                     ),
                     400
                 );

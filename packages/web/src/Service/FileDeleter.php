@@ -566,7 +566,10 @@ class FileDeleter extends FOGService
      *
      * USED and FAILED can come after a delete: a folder that went only in
      * part, or a kept copy that stays when the folder is gone. Read 'touched'
-     * to know whether files can be missing.
+     * to know whether this call can have removed files. It says nothing of an
+     * earlier call: the next one answers GONE with 'touched' false, and the
+     * files are missing all the same. A caller that must know this later
+     * stores "delete started" before it calls.
      *
      * It takes no lock. A caller that deletes the files of a live image must
      * hold StorageNode::lockImageFiles() for the whole call.
@@ -591,7 +594,8 @@ class FileDeleter extends FOGService
      *         text: the log line, which says why.
      *         retry: true when the queue must try the row again.
      *         touched: true from just before the first delete of anything on
-     *         the node, so data can be gone whatever the result is.
+     *         the node in this call, so data can be gone whatever the result
+     *         is.
      */
     public static function deleteOnNode(
         string $pathtype,
@@ -604,17 +608,18 @@ class FileDeleter extends FOGService
         switch ($pathtype) {
             case 'Image':
             case 'image':
-                $filepath = $StorageNode->ftppath;
+                $folder = (string)$StorageNode->ftppath;
                 break;
             case 'Snapin':
             case 'snapin':
-                $filepath = $StorageNode->snapinpath;
+                $folder = (string)$StorageNode->snapinpath;
                 break;
             default:
-                $filepath = '';
+                // An unknown type has no folder on the node (#3643).
+                return self::_outcome(self::FAILED, _('Skipping unsafe queued delete path'), false);
         }
         $filepath = rtrim(
-            (string)$filepath,
+            $folder,
             DS
         );
         $queued = str_replace('\\', '/', trim($path));
@@ -628,27 +633,36 @@ class FileDeleter extends FOGService
         // Ordinary dotted names (pkg.tar.gz) are unaffected
         // -- the component must be only dots and bounded
         // by '/' or the string ends.
-        // With no folder of the node, or with '/', the path would
-        // be one from the root of its disk (#3643). An unknown
-        // type has no folder.
         $unsafe = $queued === ''
             || preg_match('#^/#', $queued)
-            || preg_match('#(^|/)\\.\\.?(/|$)#', $queued)
-            || [] === StorageNode::pathParts($filepath);
+            || preg_match('#(^|/)\\.\\.?(/|$)#', $queued);
         $isSnapin = 'snapin' === strtolower($pathtype);
         if (!$unsafe && !$isSnapin) {
             try {
-                // plainPath(): the disk of a node can ignore letter case.
                 // A queue row can name a kept copy: a user with full access
                 // can queue one, and an old image can have such a path. The
                 // folder of a live image cannot be one.
-                Image::assertNotReserved(StorageNode::plainPath($queued), $exceptImageID > 0);
+                Image::assertNotReserved($queued, $exceptImageID > 0);
             } catch (\InvalidArgumentException $e) {
                 $unsafe = true;
             }
         }
         if ($unsafe) {
             return self::_outcome(self::FAILED, _('Skipping unsafe queued delete path'), false);
+        }
+        // The fault is in the node, not in the row: tried again when an admin
+        // corrects the node. '/' is right for a chrooted SFTP user.
+        if ('' === trim($folder) || in_array('..', StorageNode::pathParts($folder), true)) {
+            return self::_outcome(
+                self::FAILED,
+                sprintf(
+                    _('Not deleting %1$s on %2$s: the folder "%3$s" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle.'),
+                    $queued,
+                    $StorageNode->name,
+                    $folder
+                ),
+                true
+            );
         }
         // Another snapin may name this file on this node (#2949),
         // or another image use this folder. Deleting it would

@@ -1471,6 +1471,22 @@ $t->check(
         return (new FOG\Items\Image(5))->set('path', '.fog-pull/legacy');
     })
 );
+// The disk of a node can ignore letter case, and a delete reads the path as
+// StorageNode::plainPath() does. So save() refuses the same names (#3643).
+foreach (
+    [
+        '.CHUNKS' => $reserved, ' .chunks' => $reserved, '.chunks\\x' => $reserved,
+        '.Fog-Pull' => $pullReserved, ' .fog-pull' => $pullReserved, '.fog-pull\\x' => $pullReserved
+    ] as $path => $message
+) {
+    $t->check(
+        "Image::save() refuses a new image at '$path'",
+        $message === $save(function () use ($path) {
+            return (new FOG\Items\Image())->set('name', 'New image')->set('path', $path)
+                ->set('imageTypeID', 1)->set('osID', 9);
+        })
+    );
+}
 // A capture keeps replaced copies beside the image under these names (#3494).
 foreach (['win10.movetmp', 'win10.movetmp.img5.gen3', 'win10.MOVETMP.img5.gen3.2.drop', 'lab/win10.movetmp.drop', 'win10.movetmp/x'] as $path) {
     $t->check(

@@ -291,8 +291,16 @@ $check('the session is lost at a kept copy: failed, and the folder is gone', $ou
 $t->check('that answer says touched too', $out['touched']);
 $ssh->breaks = '';
 
-// A path that would be one from the root of the disk of the node: an unknown
-// type, or a node with no folder. Nothing asks the node.
+// 'touched' covers one call: the next one finds the folder gone.
+$seed([5 => 'img5']);
+$check('the first call deletes the folder', $run(), FileDeleter::DELETED, ['/images/img5']);
+$ssh->tree = ['/images' => []];
+$ssh->deleted = [];
+$out = $run();
+$check('the second call: gone', $out, FileDeleter::GONE, []);
+$t->check('the second call is not touched', !$out['touched']);
+
+// An unknown type has no folder on the node. Nothing asks the node.
 foreach (['IMAGE', 'Snapins', ''] as $type) {
     $seed([]);
     $ssh->tree = ['/' => ['etc'], '/etc' => []];
@@ -302,20 +310,32 @@ foreach (['IMAGE', 'Snapins', ''] as $type) {
 }
 foreach (['Image' => 'ftppath', 'Snapin' => 'snapinpath'] as $type => $field) {
     $was = $node->$field;
-    foreach (['', '/', '//', '/./'] as $folder) {
+    // The node is wrong, not the row: it is tried again.
+    foreach (['', ' ', '/..', '/images/..', '/images/../'] as $folder) {
         $seed([]);
-        $ssh->tree = ['/' => ['etc'], '/etc' => [], $folder . '/etc' => []];
+        $ssh->tree = ['/etc' => [], rtrim($folder, '/') . '/etc' => []];
         $node->$field = $folder;
         $out = $run('etc', 0, $type);
-        $check("$type: a node with the folder '$folder' is refused", $out, FileDeleter::FAILED, [], 'unsafe');
-        $t->check("$type, '$folder': no retry, no connection", false === $out['retry'] && 0 === $ssh->connects);
+        $check("$type: a node with the folder '$folder' is refused", $out, FileDeleter::FAILED, [], "etc on n1: the folder \"$folder\" of the storage node");
+        $t->check("$type, '$folder': retry, no connection", $out['retry'] && 0 === $ssh->connects);
+        $out = $run('.', 0, $type);
+        $t->check("$type, '$folder': an unsafe path is no reason to retry", FileDeleter::FAILED === $out['result'] && !$out['retry']);
+    }
+    // '/' is right: a chrooted SFTP user sees the storage folder there.
+    foreach (['/', '//'] as $folder) {
+        $seed([]);
+        $ssh->tree = ['/lab' => ['file'], '/lab/file' => []];
+        $node->$field = $folder;
+        $check("$type: a node with the folder '$folder' deletes", $run('lab/file', 0, $type), FileDeleter::DELETED, ['/lab/file']);
     }
     $node->$field = $was;
 }
 
 // The folders that FOG keeps for itself.
 $node->ftppath = '/images';
-foreach (['.chunks', '.chunks/fog-x/archive', '.CHUNKS/index', '.fog-pull', '.fog-pull/x', '.Fog-Pull'] as $path) {
+foreach (
+    ['.chunks', '.chunks/fog-x/archive', '.CHUNKS', '.CHUNKS/index', ' .chunks', '.chunks\\x', '.fog-pull', '.fog-pull/x', '.Fog-Pull'] as $path
+) {
     foreach ([0, 5] as $except) {
         $seed([5 => 'img5']);
         $ssh->tree["/images/$path"] = [];
@@ -373,5 +393,30 @@ $t->check(
     count($rows) === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` = 4')->fetchColumn()
         && 2 === substr_count((string)file_get_contents($log), 'Skipping unsafe queued delete path')
 );
+// A wrong folder of the node: the rows stay in the queue, and go when it is right.
+$queued = static function () use ($pdo) {
+    return (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` = 1')->fetchColumn();
+};
+$service = (new \ReflectionClass(FileDeleter::class))->newInstanceWithoutConstructor();
+foreach (['', '/..', '/images/..'] as $folder) {
+    $pdo->exec('DELETE FROM `fileDeleteQueue`');
+    $seed([]);
+    $ssh->tree = ['/images' => ['f'], '/images/f' => [], '/snap' => ['f'], '/snap/f' => []];
+    foreach (['Image', 'Snapin'] as $type) {
+        $pdo->exec(
+            'INSERT INTO `fileDeleteQueue` (`fdqPathName`, `fdqStorageGroupID`, `fdqCreateDate`, `fdqCreateBy`, `fdqState`, `fdqPathType`)'
+            . " VALUES ('f', 1, '2000-01-01 00:00:00', 'tester', 1, '$type')"
+        );
+    }
+    $pdo->prepare('UPDATE `nfsGroupMembers` SET `ngmFTPPath` = ?, `ngmSnapinPath` = ?')->execute([$folder, $folder]);
+    $pass->invoke($service);
+    $t->check("the queue, the node has the folder '$folder': both rows stay", [] === $ssh->deleted && 2 === $queued());
+    $pdo->exec("UPDATE `nfsGroupMembers` SET `ngmFTPPath` = '/images', `ngmSnapinPath` = '/snap'");
+    $pass->invoke($service);
+    $t->check(
+        "the queue, '$folder' is corrected: both rows are done",
+        ['/images/f', '/snap/f'] === $ssh->deleted && 0 === $queued()
+    );
+}
 
 $t->finish();
