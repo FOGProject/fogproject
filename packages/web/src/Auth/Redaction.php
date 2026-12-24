@@ -214,7 +214,7 @@ class Redaction extends FOGBase
      * How many API_SENSITIVE_FIELDS listeners $_map was built with.
      *
      * A map built before HookManager::load() holds no plugin field, so a
-     * different count means a rebuild. See Route::$_sensitiveMapListeners.
+     * different count means a rebuild. See RouteFieldPolicy::$_sensitiveMapListeners.
      *
      * @var int|null
      */

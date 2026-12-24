@@ -198,6 +198,20 @@ class ApiArchiveWrites implements ArchiveWrites
     /**
      * {@inheritdoc}
      */
+    public function deploymentPrepared(int $sourceID, int $nodeID, string $state): bool
+    {
+        $result = $this->_now([
+            'op' => 'deployPrepared',
+            'id' => $sourceID,
+            'nodeID' => $nodeID,
+            'state' => $state,
+        ]);
+        return !empty($result['ok']) && !empty($result['changed']);
+    }
+
+    /**
+     * {@inheritdoc}
+     */
     public function finishPlace($id, $newImageID, $generation, array $files, $checked)
     {
         $list = [];

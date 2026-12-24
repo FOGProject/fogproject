@@ -140,6 +140,8 @@ $io = [
     'isLocal' => function (string $host): bool {
         return '10.0.0.5' === $host;
     },
+    'poolWrite' => static function (): void {
+    },
     'liveStates' => function (): array {
         return [0, 1, 2, 3];
     },
@@ -196,6 +198,13 @@ $snap = function (string $d): array {
 };
 
 // --- The good path ---------------------------------------------------------
+$blocked = $put($tok['one'], 'mount-probe.img', 0, 'fixture', [
+    'poolWrite' => static function (int $node, string $path) use ($t, $store): void {
+        $t->check('write guard receives the authorized serving node and configured root', 5 === $node && $store === $path);
+        throw new \RuntimeException('simulated mount identity mismatch');
+    },
+]);
+$t->check('mount identity failure refuses the upload before opening staging', 503 === $blocked['status']);
 $old = umask(077);
 $r = $reset($tok['one']);
 $t->check('reset answers 200', 200 === $r['status']);

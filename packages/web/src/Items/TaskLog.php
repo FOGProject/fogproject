@@ -206,9 +206,10 @@ class TaskLog extends FOGController
      * @param string $text a line for the row's text column, such as the
      *                     deploy policy's warning (#2429). '' leaves it unset.
      *
+     * @param array|null $deployment Source and generation resolved at admission.
      * @return bool|object false if there is no task to record.
      */
-    public static function recordState($Task, $text = '')
+    public static function recordState($Task, $text = '', ?array $deployment = null)
     {
         if (!$Task instanceof Task || !$Task->isValid()) {
             return false;
@@ -260,7 +261,7 @@ class TaskLog extends FOGController
             $Row->set('text', $text);
         }
 
-        return $Row
+        $saved = $Row
             ->set('taskID', $Task->get('id'))
             ->set('taskStateID', $Task->get('stateID'))
             ->set('createdTime', self::niceDate()->format('Y-m-d H:i:s'))
@@ -280,6 +281,43 @@ class TaskLog extends FOGController
             // The MAC of a hostless task; '' for a task with a host.
             ->set('mac', (string)$Task->get('mac'))
             ->save();
+        if (null === $deployment || !$saved) {
+            return $saved;
+        }
+        // These are internal history fields. The model's field map is also
+        // the pinned API and grid contract. Only the native handoff and
+        // checkout in the task's transaction write the snapshot.
+        self::$DB->query(
+            'UPDATE `taskLog` SET `logDeploySource` = :source, `logDeployGeneration` = :generation WHERE `id` = :id',
+            [],
+            [
+                ':source' => $deployment['source'],
+                ':generation' => $deployment['generation'],
+                ':id' => (int)$Row->get('id'),
+            ]
+        );
+        return 1 === self::$DB->affectedRows() ? $saved : false;
+    }
+
+    /**
+     * Read the last successful handoff for a task whose row is locked.
+     *
+     * @return array{source: string, generation: int}|null
+     */
+    public static function deploymentSource(int $taskID): ?array
+    {
+        $rows = self::$DB->query(
+            'SELECT `logDeploySource`, `logDeployGeneration` FROM `taskLog`'
+            . ' WHERE `taskID` = :task AND `taskStateID` = :state AND `logType` = :type'
+            . ' AND `logDeploySource` IS NOT NULL AND `logDeployGeneration` IS NOT NULL'
+            . ' ORDER BY `id` DESC LIMIT 1',
+            [],
+            [':task' => $taskID, ':state' => (int)self::getProgressState(), ':type' => self::TYPE_STATE]
+        )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+        if (!isset($rows[0]['logDeployGeneration'])) {
+            return null;
+        }
+        return ['source' => (string)$rows[0]['logDeploySource'], 'generation' => (int)$rows[0]['logDeployGeneration']];
     }
     /**
      * Records a state transition for many tasks at once.

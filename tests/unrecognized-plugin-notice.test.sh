@@ -392,6 +392,35 @@ fi
     || bad "the strip returned $rc"
 retiredpluginsstripped=""
 
+# --- 17. a retired plugin that this release still bundles ------------------
+#
+# capone is retired in core while fog-plugins still ships it for 1.8. Every
+# tree then holds it, so a notice would show on every install.
+reset_old_tree
+capone_old="${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins/capone"
+mkdir -p "$capone_old" "${webdirsrc}/lib/plugins/capone"
+_stripRetiredPlugins
+if [[ -d $capone_old && $retiredpluginsstripped != *capone* ]]; then
+    ok "a retired plugin that is still bundled is left alone"
+else
+    bad "a bundled retired plugin was stripped: '$retiredpluginsstripped'"
+fi
+rmdir "${webdirsrc}/lib/plugins/capone"
+_stripRetiredPlugins
+out="$(_warnUnrecognizedPlugins)"
+if [[ ! -d $capone_old && $out == *"Deploy by Hardware Model"* ]]; then
+    ok "once it is not bundled, capone is stripped and gets its own advice"
+else
+    bad "capone was not handled as retired, got: $out"
+fi
+# The notice prints before the database update, so it promises nothing done.
+if [[ $out == *"If the plugin is active, the database update converts"* && $out == *"Audit Log"* ]]; then
+    ok "the capone notice says when the rules are converted, and where the report is"
+else
+    bad "the capone notice does not say what happens to the rules, got: $out"
+fi
+retiredpluginsstripped=""
+
 echo
 echo "  $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]] || exit 1

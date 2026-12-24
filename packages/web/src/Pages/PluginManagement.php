@@ -20,6 +20,7 @@ use FOG\Items\Plugin;
 use FOG\Managers\PluginManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\StoredSecret;
 
 /**
  * Plugin management page
@@ -108,6 +109,9 @@ class PluginManagement extends FOGPage
                 $row->incompatible = Plugin::compatError(
                     Plugin::readManifest((string)$row->location)
                 );
+                // A retired plugin that is still on disk looks like any
+                // other installable one, so its reason goes on the row too.
+                $row->retired = Plugin::retirementReason((string)$row->name);
                 // A row whose directory is gone. Rendered rather than
                 // silently tolerated: it is otherwise indistinguishable from
                 // a plugin that simply has no manifest, and the only route
@@ -153,10 +157,10 @@ class PluginManagement extends FOGPage
             . '../management/index.php?node=plugin&sub=forget'
             . '" ';
 
-        // Upload, then Activate/Deactivate, in that emission order: inside a
-        // float-end cluster the buttons run left to right, so the supporting
-        // action is emitted first and "Activate selected" stays the one
-        // primary on this side. Secondary, not primary, for the same reason.
+        // Appended after Activate/Deactivate below: of two float-end siblings
+        // the first emitted lands rightmost, so "Activate selected" stays the
+        // rightmost and the one primary on this side. Secondary, not primary,
+        // for the same reason.
         //
         // The button is rendered whenever the caller may upload, which takes
         // full access (Plugin::stageArchive()) -- not only when uploads are
@@ -164,9 +168,10 @@ class PluginManagement extends FOGPage
         // rather than left looking for a button that is not there. The modal
         // body says which half is missing.
         $uploadModal = '';
+        $uploadButton = '';
         $buttons = '';
         if (Authorization::can('*')) {
-            $buttons .= self::makeButton(
+            $uploadButton = self::makeButton(
                 'plugin-upload',
                 _('Upload plugin'),
                 'btn btn-secondary float-end',
@@ -198,7 +203,6 @@ class PluginManagement extends FOGPage
         // Every button below posts to a sub that takes the edit right.
         if (self::mayPost('plugin', 'activate')) {
             // Activate/Deactivate Plugins
-            $buttons .= '<div class="btn-group float-end">';
             $buttons .= self::makeSplitButton(
                 'activate',
                 _('Activate selected'),
@@ -213,10 +217,8 @@ class PluginManagement extends FOGPage
                 'primary',
                 $activate
             );
-            $buttons .= '</div>';
 
             // Install/Uninstall Plugins
-            $buttons .= '<div class="btn-group float-start">';
             $buttons .= self::makeSplitButton(
                 'install',
                 _('Install selected'),
@@ -228,7 +230,7 @@ class PluginManagement extends FOGPage
                     ],
                     [
                         'id' => 'update',
-                        'text' => _('Update selected'),
+                        'text' => _('Apply pending updates'),
                         'props' => $update
                     ],
                     [
@@ -241,8 +243,8 @@ class PluginManagement extends FOGPage
                 'success',
                 $install
             );
-            $buttons .= '</div>';
         }
+        $buttons .= $uploadButton;
 
         echo '<div class="card card-primary card-outline">';
         echo '<div id="plugins" class="">';
@@ -674,6 +676,10 @@ class PluginManagement extends FOGPage
                 $serverFault = true;
                 throw new \Exception(_('Install plugins failed!'));
             }
+            // The sweep inside installdb() ran while installed was still 0,
+            // and it only reads installed plugins, so it skipped these.
+            // Run it again now that they count as installed (#3156).
+            StoredSecret::sweepQuietly(self::$DB->link());
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'PLUGIN_INSTALL_SUCCESS';
             $msg = json_encode(

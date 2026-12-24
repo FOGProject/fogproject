@@ -109,6 +109,145 @@ class ImageSize extends FOGItemScanner
             ->save();
     }
     /**
+     * Images are also measured on a master that is another machine.
+     *
+     * A group mastered by a separate storage node or a NAS never has its
+     * srvsize re-measured otherwise: only a fresh capture sets it.
+     *
+     * @return bool
+     */
+    protected function scansRemoteMasters()
+    {
+        return true;
+    }
+    /**
+     * Where an image is on a remote master, as SFTP sees it.
+     *
+     * The one place the remote scan builds its path. Today it is the node's
+     * ftppath, the path capture finalization uses; the per-image storage
+     * path of #3128 replaces it here and nowhere else.
+     *
+     * @param string $ftppath  The node's storage directory.
+     * @param string $itemPath The image's path column.
+     *
+     * @return string
+     */
+    public static function remoteImagePath(string $ftppath, string $itemPath): string
+    {
+        return rtrim($ftppath, '/') . '/' . basename($itemPath);
+    }
+    /**
+     * The size of an image on a remote master, over SFTP.
+     *
+     * Null means "do not write": the image keeps its last known size. Over
+     * SFTP a missing image and a failed stat look the same, and a NAS that is
+     * waking a disk fails stats, so neither may write 0 (promised on #3257).
+     * FOGSSH::size() and scanFilesystem() are not used: size() counts a file
+     * whose stat fails as 0 bytes, and scanFilesystem() answers [] for a
+     * subdirectory it cannot open. Both would store a size that is too small.
+     * The tree is walked with listDir() and sftp_stat(), and any failure
+     * anywhere makes the whole answer null.
+     *
+     * @param object $ssh      A connected FOGSSH, or a stand-in.
+     * @param string $ftppath  The node's storage directory.
+     * @param string $itemPath The image's path column.
+     *
+     * @return int|null The bytes, or null when any stat failed.
+     */
+    public static function remoteSize($ssh, string $ftppath, string $itemPath): ?int
+    {
+        return self::_sumRemote(
+            $ssh,
+            self::remoteImagePath($ftppath, $itemPath),
+            true
+        );
+    }
+    /**
+     * Sums a remote tree: a file is its size, a directory the sum of its
+     * children.
+     *
+     * The image path itself is stat()ed, so an image root that is a link
+     * still measures what it points at. Everything below it is lstat()ed,
+     * and a link there answers null: a directory link to an ancestor would
+     * otherwise recurse until ELOOP, and two of them make the walk
+     * exponential. FOG capture never writes a link into an image.
+     *
+     * @param object $ssh  A connected FOGSSH, or a stand-in.
+     * @param string $path The remote path.
+     * @param bool   $top  Whether $path is the image path itself.
+     *
+     * @return int|null The bytes, or null when any stat or listing failed.
+     */
+    private static function _sumRemote($ssh, string $path, bool $top = false): ?int
+    {
+        $stat = $top ? @$ssh->sftp_stat($path) : @$ssh->sftp_lstat($path);
+        if (!is_array($stat) || !isset($stat['size'], $stat['mode'])) {
+            return null;
+        }
+        $type = (int)$stat['mode'] & 0170000;
+        // 0120000 is S_IFLNK: only lstat() reports it, so only below the top.
+        if (0120000 === $type) {
+            return null;
+        }
+        // 0040000 is S_IFDIR: a partclone image is a directory of files.
+        if (0040000 !== $type) {
+            return (int)$stat['size'];
+        }
+        $names = $ssh->listDir($path);
+        // An image directory always holds files: an empty top-level answer
+        // is a listing that failed, not an empty image.
+        if (null === $names || ($top && empty($names))) {
+            return null;
+        }
+        $total = 0;
+        foreach ($names as $name) {
+            $size = self::_sumRemote($ssh, rtrim($path, '/') . '/' . $name);
+            if (null === $size) {
+                return null;
+            }
+            $total += $size;
+        }
+        return $total;
+    }
+    /**
+     * Records the size of the image on a remote master.
+     *
+     * @param object $ssh         The connected FOGSSH.
+     * @param object $StorageNode The remote master node.
+     * @param object $item        The image row.
+     *
+     * @return void
+     */
+    protected function updateItemRemote($ssh, $StorageNode, $item)
+    {
+        $size = self::remoteSize(
+            $ssh,
+            (string)$StorageNode->get('ftppath'),
+            (string)$item->path
+        );
+        if (null === $size) {
+            // Keep the last known size; see remoteSize().
+            self::outall(
+                sprintf(
+                    ' | %s: %s',
+                    $item->name,
+                    _('Size not read, keeping the last known size')
+                )
+            );
+            return;
+        }
+        self::outall(
+            sprintf(
+                ' | %s: %s',
+                _('Size'),
+                $size
+            )
+        );
+        self::getClass($this->modelClass(), $item->id)
+            ->set('srvsize', $size)
+            ->save();
+    }
+    /**
      * Records that the image file is not there.
      *
      * @param object $item The image row.
