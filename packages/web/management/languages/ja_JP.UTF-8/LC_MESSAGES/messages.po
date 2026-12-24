@@ -10383,8 +10383,8 @@ msgstr "このサーバーの現在の証明書と一致します"
 msgid "Max Clients"
 msgstr "最大クライアント数"
 
-#, fuzzy, php-format
-msgid "Max Size: %1$s"
+#, fuzzy
+msgid "Max Size"
 msgstr "最大サイズ"
 
 msgid "Max reboot re-runs"

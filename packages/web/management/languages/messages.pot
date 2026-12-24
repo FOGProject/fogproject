@@ -9768,8 +9768,7 @@ msgstr ""
 msgid "Max Clients"
 msgstr ""
 
-#, php-format
-msgid "Max Size: %1$s"
+msgid "Max Size"
 msgstr ""
 
 msgid "Max reboot re-runs"

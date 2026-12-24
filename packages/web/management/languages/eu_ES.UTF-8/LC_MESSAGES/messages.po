@@ -11225,8 +11225,8 @@ msgstr ""
 msgid "Max Clients"
 msgstr "Maximale Clients"
 
-#, fuzzy, php-format
-msgid "Max Size: %1$s"
+#, fuzzy
+msgid "Max Size"
 msgstr "Max. Größe"
 
 msgid "Max reboot re-runs"

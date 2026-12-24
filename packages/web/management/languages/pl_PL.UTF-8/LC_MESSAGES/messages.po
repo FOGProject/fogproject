@@ -10363,8 +10363,8 @@ msgstr "Zgodny z aktualnym certyfikatem tego serwera"
 msgid "Max Clients"
 msgstr "Maksymalna liczba klientów"
 
-#, fuzzy, php-format
-msgid "Max Size: %1$s"
+#, fuzzy
+msgid "Max Size"
 msgstr "Maksymalny rozmiar"
 
 msgid "Max reboot re-runs"
