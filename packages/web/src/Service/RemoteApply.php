@@ -356,8 +356,8 @@ final class RemoteApply extends FOGBase
         ], $shared];
     }
 
-    /** Release the selected host of this pairing without contacting the source. */
-    public static function releaseHost(int $remote, int $host, callable $lockPair): void
+    /** Release the selected host without contacting its source. Use zero for a deleted pairing. */
+    public static function releaseHost(int $remote, int $host, ?callable $lockPair = null): void
     {
         self::authorize('remoteserver', 'edit');
         self::authorize('host', 'edit', $host);
@@ -365,27 +365,31 @@ final class RemoteApply extends FOGBase
             throw new \RuntimeException(_('The host binding is unavailable.'), 400);
         }
         self::$DB->transaction(static function () use ($remote, $host, $lockPair): void {
-            $lockPair();
-            $server = self::expected($remote);
+            if (null !== $lockPair) {
+                $lockPair();
+            }
             self::authorize('host', 'edit', $host);
             $origin = self::query('SELECT hostExportOrigin FROM hosts WHERE hostID=? FOR UPDATE', [$host])->fetchColumn();
-            $source = self::query("SELECT raoSourceID FROM remoteApplyObjects
-                WHERE raoServerID=? AND raoType='host' AND raoLocalID=? FOR UPDATE", [$server, $host])->fetchColumn();
-            if ('' === $server || 'imported' !== $origin || false === $source) {
-                throw new \RuntimeException(_('This host has no binding to the selected source.'), 409);
+            $binding = self::query("SELECT raoServerID,raoSourceID,rapRemoteID FROM remoteApplyObjects
+                LEFT JOIN remoteApplyPeers ON rapServerID=raoServerID
+                WHERE raoType='host' AND raoLocalID=? FOR UPDATE", [$host])->fetch(\PDO::FETCH_ASSOC);
+            if (!$binding || 'imported' !== $origin || $remote !== (int)$binding['rapRemoteID']) {
+                throw new \RuntimeException(0 === $remote ? _('This host has no binding without a pairing.')
+                    : _('This host has no binding to the selected source.'), 409);
             }
+            $server = $binding['raoServerID'];
             self::query("DELETE FROM remoteApplyObjects WHERE raoServerID=? AND (
                 (raoType='host' AND raoLocalID=?) OR
                 (raoType='macaddressassociation' AND raoLocalID IN (SELECT hmID FROM hostMAC WHERE hmHostID=?)) OR
                 (raoType='inventory' AND raoLocalID IN (SELECT iID FROM inventory WHERE iHostID=?)))", [$server, $host, $host, $host]);
             self::query("UPDATE hosts SET hostExportOrigin='local' WHERE hostID=?", [$host]);
-            self::auditHostBinding($host, $remote, $server, (int)$source, 'imported', 'local');
+            self::auditHostBinding($host, $remote, $server, (int)$binding['raoSourceID'], 'imported', 'local');
         });
     }
 
     private static function auditHostBinding(int $host, int $remote, string $server, int $source, string $before, string $after): void
     {
-        $binding = "$remote/$server/$source";
+        $binding = $remote > 0 ? "$remote/$server/$source" : "$server/$source";
         $adding = 'imported' === $after;
         $audit = Audit::current() ?: Audit::record(['type' => $adding ? 'remote.host.bind' : 'remote.host.release',
             'subjectType' => 'host', 'subjectID' => $host]);

@@ -141,4 +141,17 @@ $t->check('bind and release are audited against the existing host',
 $t->check('another release is rejected', $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 409));
 $t->check('evidence from before release cannot bind the host again',
     $rejects(static fn() => $bind($review['review'], true), 409) && 'local' === $ownership());
+$review = $bind();
+$bind($review['review'], true);
+$t->check('release without a pairing cannot act on a currently paired binding',
+    $rejects(static fn() => RemoteApply::releaseHost(0, 11), 409));
+$pdo->exec('UPDATE remoteApplyPeers SET rapRemoteID=NULL WHERE rapRemoteID=9');
+$pdo->exec('DELETE FROM remoteServers WHERE rsID=9');
+$permissions(['host.edit']);
+$t->check('an orphaned binding still requires remote server edit', $rejects(static fn() => RemoteApply::releaseHost(0, 11), 403));
+$permissions(['*']);
+RemoteApply::releaseHost(0, 11);
+$t->check('a host can be released and exported again after pairing deletion',
+    'local' === $ownership() && [] === $binding() && 1 === $export() && $before === $rows()
+    && 4 === (int)$pdo->query("SELECT COUNT(*) FROM auditChange WHERE acSubjectID=11 AND acField='remoteBinding'")->fetchColumn());
 $t->finish();

@@ -191,8 +191,7 @@
   function draw(servers) {
     var html = '';
     if (!servers.length) {
-      root.html('<p>' + e(t('no-servers')) + '</p>');
-      return;
+      html = '<p>' + e(t('no-servers')) + '</p>';
     }
     $.each(servers, function(i, s) {
       // The card holds its own values for the edit modal, escaped.
@@ -220,6 +219,13 @@
         + '<button class="btn btn-secondary float-end remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
+    if (t('may-bind-host')) {
+      html += '<details class="remoteserver-host-binding remoteserver-orphan-binding mt-3">'
+        + '<summary>' + e(t('release-host-no-pairing')) + '</summary>'
+        + '<label class="mt-2" for="remoteserver-orphan-host">' + e(t('local-host-id')) + '</label>'
+        + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-local" id="remoteserver-orphan-host">'
+        + '<button type="button" class="btn btn-outline-secondary mt-2 remoteserver-release-host">' + e(t('release-host')) + '</button></details>';
+    }
     root.html(html);
   }
 
@@ -590,7 +596,7 @@
 
   function bindingFields(panel) {
     return {
-      id: panel.closest('.remoteserver-card').data('id'),
+      id: panel.closest('.remoteserver-card').data('id') || 0,
       source: panel.find('.remoteserver-binding-source').val(),
       host: panel.find('.remoteserver-binding-local').val()
     };

@@ -217,6 +217,7 @@ class RemoteServerManagement extends FOGPage
                     'compare-hosts' => _('Compare hosts'),
                     'bind-host' => _('Bind existing host'),
                     'release-host' => _('Release host binding'),
+                    'release-host-no-pairing' => _('Release a host whose pairing was deleted'),
                     'confirm-release-host' => _('Release this host so that it belongs to this server again?'),
                     'host-source' => _('Source host'),
                     'host-local' => _('Local host'),
@@ -2591,8 +2592,8 @@ class RemoteServerManagement extends FOGPage
                 throw new \RuntimeException(_('Confirm release of the selected host first.'), 400);
             }
             $remote = (int)self::requestParam('id', 0);
-            $row = self::_serverRow($remote);
-            RemoteApply::releaseHost($remote, $host, self::_applyPairLock($remote, $row));
+            $lock = $remote > 0 ? self::_applyPairLock($remote, self::_serverRow($remote)) : null;
+            RemoteApply::releaseHost($remote, $host, $lock);
             self::_sendDone(_('Host released.'), $title);
         } catch (\Exception $e) {
             self::sendFail($e, $title);
