@@ -1740,7 +1740,12 @@ case ${FOG_install_type} in
                     echo " * Addresses come from your network's own DHCP server."
                 else
                     echo " * Using FOG DHCP: Yes"
-                    echo " * DHCP router Address: ${DHCP_router}"
+                    # A declined router is empty, or a "#   No router ..."
+                    # note for the config file. Show both as None.
+                    case ${DHCP_router} in
+                        ""|\#*) echo " * DHCP router Address: None" ;;
+                        *)      echo " * DHCP router Address: ${DHCP_router}" ;;
+                    esac
                 fi
                 ;;
             *)
