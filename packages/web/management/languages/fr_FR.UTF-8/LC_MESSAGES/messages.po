@@ -3872,9 +3872,6 @@ msgstr "La modification d'une période de rétention nécessite l'autorisation d
 msgid "Changing this setting takes effect after you reload the page. A hard refresh (Ctrl+F5, or Cmd+Shift+R) may be required."
 msgstr "La modification de ce paramètre ne sera effective qu'après le rechargement de la page. Un rechargement forcé (Ctrl+F5 ou Cmd+Maj+R) peut être nécessaire."
 
-msgid "Channel"
-msgstr "Canal"
-
 msgid "Channel call is invalid"
 msgstr "Appel au canal invalide"
 
@@ -24001,6 +23998,9 @@ msgstr[1] "Problème"
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Impossible de se connecter à la base de données"
+
+#~ msgid "Channel"
+#~ msgstr "Canal"
 
 #~ msgid "Channel not found"
 #~ msgstr "Canal introuvable"
