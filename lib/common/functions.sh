@@ -19066,11 +19066,10 @@ createSSLCA() {
 # silently, which is the whole failure mode a retirement list exists to stop.
 #
 # Each one that this release no longer bundles is deleted from the backup, so
-# --oldcopy cannot lay it back down beside
-# the core that replaced it, and each gets its OWN advice in
-# _warnUnrecognizedPlugins -- the "copy it to $fogprogramdir/plugins" line the
-# rest of that notice gives would tell an admin to reinstall what this upgrade
-# just removed.
+# --oldcopy cannot lay it back down beside the core that replaced it, and each
+# gets its OWN advice in _warnUnrecognizedPlugins -- the "copy it to
+# $fogprogramdir/plugins" line the rest of that notice gives would tell an admin
+# to reinstall what this upgrade just removed.
 #
 # capone (#3584) is retired by core while fog-plugins still ships it for 1.8.
 # A retired plugin that this release still bundles is left alone: every tree
@@ -19081,9 +19080,9 @@ retiredplugins="accesscontrol persistentgroups capone"
 #
 # The removal itself is old behavior and is right: 1.6 replaces these plugins
 # with core, their registration rows are deleted by schema steps (307 for
-# accesscontrol, 402 for persistentgroups, gh3584-retire-capone for capone), and --oldcopy restoring their PHP
-# into a 1.6 tree would lay a retired plugin back down beside the core that
-# retired it.
+# accesscontrol, 402 for persistentgroups, gh3584-retire-capone for capone),
+# and --oldcopy restoring their PHP into a 1.6 tree would lay a retired plugin
+# back down beside the core that retired it.
 #
 # What was missing is the record. This runs inside the backup step, which is
 # BEFORE _warnUnrecognizedPlugins scans that same backup -- so by the time
