@@ -2610,6 +2610,18 @@ class FOGConfigurationPage extends FOGPage
             'RETENTIONGLOBALENABLED' => true,
             'AGENTRELEASESYNCGLOBALENABLED' => true,
             'PLUGINRUNNERGLOBALENABLED' => true,
+            // Other 1/0 flags that read an empty value as off. A flag that
+            // reads empty as on stays a text box, so that an unchecked box
+            // never stands for on. tests/settings-switches-are-checkboxes
+            // holds the list.
+            'WEBHOOKSENDERGLOBALENABLED' => true,
+            'FOG_AGENT_INVENTORY_ENABLED' => true,
+            'FOG_AGENT_WAKE_RELAY_ENABLED' => true,
+            'FOG_CLIENT_SOFTWARE_ENABLED' => true,
+            'FOG_DIRECTORY_PLACEMENT_ENABLED' => true,
+            'FOG_IMPERSONATION_NOTIFY' => true,
+            'FOG_PLUGIN_UI_INSTALL_ENABLED' => true,
+            'FOG_WEBHOOK_ALLOW_SELF' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSTOBECHECKBOX',
