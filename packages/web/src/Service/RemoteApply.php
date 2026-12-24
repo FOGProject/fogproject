@@ -233,17 +233,22 @@ final class RemoteApply extends FOGBase
         return self::$DB->transaction(static function () use ($remote, $snapshot, $source, $host, $lockPair, $review, $acknowledged) {
             $pin = $lockPair();
             $server = $snapshot['serverId'];
-            $peer = self::query('SELECT rapPin FROM remoteApplyPeers WHERE rapServerID = ? AND rapRemoteID = ? FOR UPDATE',
-                [$server, $remote])->fetchColumn();
+            $peer = self::query(
+                'SELECT rapPin FROM remoteApplyPeers WHERE rapServerID = ? AND rapRemoteID = ? FOR UPDATE',
+                [$server, $remote]
+            )->fetchColumn();
             if ('' === $pin || $pin !== $peer) {
                 throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
             }
             self::authorize('host', 'edit', $host);
-            $local = self::query('SELECT hostName,hostExportOrigin FROM hosts WHERE hostID = ? FOR UPDATE', [$host])
+            $local = self::query('SELECT hostName,hostExportOrigin,hostPending FROM hosts WHERE hostID = ? FOR UPDATE', [$host])
                 ->fetch(\PDO::FETCH_ASSOC);
             $row = $snapshot['collections']['host'][$source] ?? null;
             if (!$local || !$row) {
                 throw new \RuntimeException(_('The selected host is outside the visible export or destination scope.'), 404);
+            }
+            if ((int)$local['hostPending'] === 1) {
+                throw new \RuntimeException(_('Approve the pending host before you bind it.'), 409);
             }
             $bound = self::binding($server, 'host', $source);
             $owner = self::query("SELECT raoServerID,raoSourceID FROM remoteApplyObjects
@@ -302,6 +307,7 @@ final class RemoteApply extends FOGBase
         }
         $sourceMacs = [];
         $shared = [];
+        $confirmed = false;
         foreach ($data['macaddressassociation'] as $id => $row) {
             if ($row['hostId'] !== $source) {
                 continue;
@@ -322,10 +328,12 @@ final class RemoteApply extends FOGBase
             if (isset($localMacs[$mac])) {
                 [$localId, $values] = $localMacs[$mac][0];
                 $shared[$id] = [$localId, $row, $values];
+                // Any computer can report an address. It proves nothing before an admin approves it.
+                $confirmed = $confirmed || (!$row['pending'] && !$values['pending']);
             }
         }
-        if (!$shared) {
-            throw new \RuntimeException(_('The two hosts must share at least one MAC address.'), 409);
+        if (!$confirmed) {
+            throw new \RuntimeException(_('The two hosts must share at least one approved MAC address.'), 409);
         }
         $remoteInventory = [];
         foreach ($data['inventory'] as $observation) {

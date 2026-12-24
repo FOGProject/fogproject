@@ -84,6 +84,16 @@ $snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:0
 $t->check('a source MAC belonging to another host refuses the bind', $rejects($bind, 409));
 $snapshot['collections']['macaddressassociation'][42]['mac'] = '02:00:00:00:11:04';
 $t->check('a different host with no shared MAC cannot be attached', $rejects(static fn() => $bind('', false, 12), 409));
+foreach (['local', 'source'] as $side) {
+    $snapshot['collections']['macaddressassociation'][41]['pending'] = 'source' === $side;
+    $pdo->exec('UPDATE hostMAC SET hmPending=' . (int)('local' === $side) . ' WHERE hmID=21');
+    $t->check("a shared MAC that is pending on the $side host is no evidence", $rejects($bind, 409));
+}
+$snapshot['collections']['macaddressassociation'][41]['pending'] = false;
+$pdo->exec('UPDATE hosts SET hostPending=1 WHERE hostID=11');
+$t->check('a pending host cannot be bound', $rejects($bind, 409));
+$pdo->exec('UPDATE hosts SET hostPending=0 WHERE hostID=11');
+$t->check('an approved host with an approved shared MAC can be compared', '' !== $bind()['review']);
 $permissions(['remoteserver.edit']);
 $t->check('remote edit alone cannot bind or release', $rejects($bind, 403)
     && $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 403));
