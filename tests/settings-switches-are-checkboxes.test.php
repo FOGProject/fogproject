@@ -131,6 +131,7 @@ $notCheckbox = [
     'FOG_CLIENT_USERCLEANUP_ENABLED' => $gone,
     'FOG_DATA_RETURNED' => $number,
     'FOG_DISKHEALTH_RETENTION_DAYS' => $number,
+    'FOG_FIRMWARE_MAINTENANCE_SITE' => 'a serving site ID, or 0 when no site is configured',
     'FOG_FIRMWARE_MAX_CONCURRENT' => $number,
     'FOG_HISTORY_RETENTION_DAYS' => $number,
     'FOG_HOST_LOCKUP' => 'renamed to FOG_HOST_LOOKUP',
