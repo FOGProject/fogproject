@@ -255,7 +255,7 @@ class RecyclePolicy extends FOGBase
     ];
 
     /**
-     * Polymorphic owners in core (D9): the column, the column that names
+     * Polymorphic owners that core reads (D9): the column, the column that names
      * the target, and the class for each name.
      *
      * @var array table => [column, selector column, value => class]
@@ -269,7 +269,11 @@ class RecyclePolicy extends FOGBase
                 BundleItem::TYPE_SNAPIN => 'snapin',
                 BundleItem::TYPE_PRINTER => 'printer'
             ]
-        ]
+        ],
+        // The roles and groups that a directory gave a user. Without these
+        // rows, a restored user keeps them after the directory takes them away.
+        'ldapUserGrant' => ['lugTargetID', 'lugTargetType', ['role' => 'role', 'usergroup' => 'usergroup']],
+        'oidcUserGrant' => ['ougTargetID', 'ougTargetType', ['role' => 'role', 'usergroup' => 'usergroup']]
     ];
 
     /**

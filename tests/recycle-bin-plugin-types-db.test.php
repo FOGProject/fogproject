@@ -22,6 +22,8 @@
  *    without its groups and their role and user group mappings (D4).
  *  - A restored LDAP group names a role that is gone, or comes back
  *    under a server that is gone.
+ *  - A restored user comes back with a role that a directory gave, but
+ *    without the record of it, so the plugin never takes the role away.
  *  - A restored provider or LDAP server comes back without the identity
  *    links of its accounts, so nobody can sign in with it; or a link comes
  *    back to a new account that has the old user ID, or a second time.
@@ -80,6 +82,8 @@ function pluginTypesFixtureHooks()
             'oidcidentity',
             'oidc',
             'ldapidentity',
+            'ldapusergrant',
+            'oidcusergrant',
             'subnetgroup',
             'location',
             'signinserver'
@@ -120,6 +124,8 @@ function pluginTypesFixtureHooks()
             case 'user':
                 $arguments['removeItems']['oidcidentity'] = ['userID' => $arguments['itemIDs']];
                 $arguments['removeItems']['ldapidentity'] = ['userID' => $arguments['itemIDs']];
+                $arguments['removeItems']['ldapusergrant'] = ['userID' => $arguments['itemIDs']];
+                $arguments['removeItems']['oidcusergrant'] = ['userID' => $arguments['itemIDs']];
                 break;
             case 'ldapgroup':
                 $arguments['removeItems']['ldapgrouproleassociation'] = ['ldapgroupID' => $arguments['itemIDs']];
@@ -247,7 +253,16 @@ $classes = [
         'ldapIdentity',
         ['id' => 'liID', 'name' => 'liExternalID', 'serverID' => 'liServerID', 'userID' => 'liUserID']
     ],
-    'OIDC' => ['OIDCProviders', ['id' => 'opID', 'name' => 'opName'], "    protected \$restoreNeedsAll = true;\n"],
+    // What a directory gave a user: the target table is named by a column.
+    'LDAPUserGrant' => [
+        'ldapUserGrant',
+        ['id' => 'lugID', 'name' => 'lugName', 'userID' => 'lugUserID', 'targetType' => 'lugTargetType', 'targetID' => 'lugTargetID']
+    ],
+    'OIDCUserGrant' => [
+        'oidcUserGrant',
+        ['id' => 'ougID', 'name' => 'ougName', 'userID' => 'ougUserID', 'targetType' => 'ougTargetType', 'targetID' => 'ougTargetID']
+    ],
+    'OIDC' => ['OIDCProviders',['id' => 'opID', 'name' => 'opName'], "    protected \$restoreNeedsAll = true;\n"],
     // A named object with one junction key (to groups): a type, not a link.
     'SubnetGroup' => ['subnetgroup', ['id' => 'sgID', 'name' => 'sgName', 'groupID' => 'sgGroupID']],
     'Location' => ['location', ['id' => 'lID', 'name' => 'lName', 'storageNodeID' => 'lStorageNodeID']],
@@ -324,6 +339,14 @@ $pdo->exec(
     . ' liUserID INT NOT NULL, liExternalID VARCHAR(64) CHARACTER SET utf8 COLLATE utf8_bin NOT NULL, liName LONGTEXT NULL,'
     . ' UNIQUE KEY liIdentity (liServerID, liExternalID), UNIQUE KEY liUser (liServerID, liUserID)) ENGINE=InnoDB'
 );
+foreach (['ldapUserGrant' => 'lug', 'oidcUserGrant' => 'oug'] as $grantTable => $p) {
+    $pdo->exec(
+        "CREATE TABLE `$grantTable` ({$p}ID INT NOT NULL AUTO_INCREMENT, {$p}Name VARCHAR(60) NOT NULL DEFAULT '',"
+        . " {$p}UserID INT NOT NULL, {$p}TargetType ENUM('role','usergroup') NOT NULL DEFAULT 'role',"
+        . " {$p}TargetID INT NOT NULL, PRIMARY KEY ({$p}ID),"
+        . " UNIQUE KEY {$p}Grant ({$p}UserID, {$p}TargetType, {$p}TargetID)) ENGINE=InnoDB"
+    );
+}
 $pdo->exec(
     "INSERT INTO plugins (pName, pDescription, pVersion, pInstalled, pLocation)"
     . " VALUES ('ldap', 'fixture', '1', '1', " . $pdo->quote($plugRoot . '/ldap') . ')'
@@ -358,6 +381,7 @@ $t->check(
         'fk_LDAPGroups_lgServerID', 'fk_ldapGroupRoleAssoc_lgraGroupID', 'fk_ldapGroupRoleAssoc_lgraRoleID',
         'fk_ldapGroupUserGroupAssoc_lgugGroupID', 'fk_ldapGroupUserGroupAssoc_lgugUserGroupID',
         'fk_ldapIdentity_liServerID', 'fk_ldapIdentity_liUserID',
+        'fk_ldapUserGrant_lugUserID', 'fk_oidcUserGrant_ougUserID',
         'fk_oidcIdentity_oiProviderID', 'fk_oidcIdentity_oiUserID'
     ], $installedKeys)
 );
@@ -801,6 +825,47 @@ $status('signin: a restore without full access is refused', 403, $r);
 $t->check('signin: and writes nothing', 0 === $count('SELECT COUNT(*) FROM signinServer'));
 $r = $call('restore', ['BIN_GRANTS' => '*'], $body);
 $t->check('signin: full access restores it, got ' . $r['status'], $r['status'] < 300 && 1 === $count('SELECT COUNT(*) FROM signinServer'));
+
+// --- The roles and user groups that a directory gave a user ------------------
+foreach (['ldapUserGrant' => ['lug', 906], 'oidcUserGrant' => ['oug', 907]] as $grantTable => list($p, $userID)) {
+    $pdo->exec("INSERT INTO roles (rID,rName) VALUES (803,'u6-given'),(804,'u6-given-gone')");
+    $pdo->exec("INSERT INTO userGroups (ugID,ugName) VALUES (803,'u6-given')");
+    $pdo->exec("INSERT INTO users (uId,uName,uPass,uAPIToken) VALUES ($userID,'u6-given-$userID','','')");
+    // The role and the user group have the same id: the type tells them apart.
+    $pdo->exec("INSERT INTO `$grantTable` ({$p}ID,{$p}Name,{$p}UserID,{$p}TargetType,{$p}TargetID) VALUES"
+        . " (951,'live role',$userID,'role',803),(952,'live group',$userID,'usergroup',803),"
+        . "(953,'gone role',$userID,'role',804)");
+    $grantRows = static function () use ($pdo, $grantTable, $p) {
+        return implode(', ', $pdo->query(
+            "SELECT CONCAT_WS(' ',{$p}ID,{$p}Name,{$p}UserID,{$p}TargetType,{$p}TargetID) FROM `$grantTable` ORDER BY {$p}ID"
+        )->fetchAll(\PDO::FETCH_COLUMN));
+    };
+    $status("$grantTable: delete user $userID", 200, $call('deletemass', ['BIN_CLASS' => 'user', 'BIN_ID' => (string)$userID]));
+    $copy = json_decode($snapshot('user', $userID), true) ?: [];
+    $t->check(
+        "$grantTable: the rows are gone, and the copy holds the three and counts none as not kept",
+        '' === $grantRows() && 3 === count((array)($copy['tables'][$grantTable] ?? []))
+        && !isset($copy['omitted'][$grantTable]) && !isset($copy['unrestorable'][$grantTable])
+    );
+    // One role goes while the user is in Recently Deleted.
+    $pdo->exec('DELETE FROM roles WHERE rID=804');
+    $r = $call('restore', [], 'remitems[]=' . $entry('user', $userID));
+    $status("$grantTable: the restore works with one role gone", 200, $r);
+    $t->check(
+        "$grantTable: the user is back, with the live role and the live user group as they were, and not the role that is gone: "
+            . $grantRows(),
+        1 === $count("SELECT COUNT(*) FROM users WHERE uId=$userID") && 0 === $entry('user', $userID)
+        && "951 live role $userID role 803, 952 live group $userID usergroup 803" === $grantRows()
+    );
+    $t->check(
+        "$grantTable: the notes name the role that is gone, and count no row as not kept: " . substr($r['body'], 0, 500),
+        false !== strpos($r['body'], 'The role dependency #804 was unavailable.')
+        && false === strpos($r['body'], 'dependency #803') && false === strpos($r['body'], 'no declared key')
+    );
+    $pdo->exec("DELETE FROM users WHERE uId=$userID");
+    $pdo->exec('DELETE FROM roles WHERE rID=803');
+    $pdo->exec('DELETE FROM userGroups WHERE ugID=803');
+}
 
 // --- The identity links of a provider or an LDAP server ----------------------
 // Each kind: the type, the provider table, its id column, the link table, its
