@@ -67,14 +67,13 @@ final class V2Router extends FOGBase
         // A list of a service class is read as every other list is.
         $scope = ReadScope::forRoute('list' === $route['op'] ? 'list' : $route['route'], $route['class']);
         try {
-            if ($route['secret']) {
-                self::_refuseKey();
-            } elseif ('POST' === $route['method']) {
+            if ('POST' === $route['method']) {
                 Idempotency::begin(
                     'POST',
                     Route::$_logicalRequestPath,
                     RouteEntityWrite::_idempotencyBody(),
-                    self::base() . $path
+                    self::base() . $path,
+                    $route['secret']
                 );
             }
             list($status, $body, $headers) = V2Handler::handle($scope, $route, $id);
@@ -98,26 +97,6 @@ final class V2Router extends FOGBase
                     JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
                 )
         );
-    }
-    /**
-     * Refuses an Idempotency-Key on an operation that answers a secret.
-     *
-     * The store of the keys keeps the answer body for a day. A key that is
-     * ignored would promise a safe retry, so it is a 422 and nothing runs.
-     *
-     * @throws RouteProblem 422.
-     *
-     * @return void
-     */
-    private static function _refuseKey()
-    {
-        if (null !== RouteRequest::requestHeader(Idempotency::SERVER_KEY)) {
-            throw RouteProblem::coded(
-                HTTPResponseCodes::HTTP_UNPROCESSABLE_ENTITY,
-                'idempotency.key_refused',
-                _('This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key.')
-            );
-        }
     }
     /**
      * Answers a request no route matches: 405 for a known path, else 404.

@@ -156,10 +156,17 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
 - **A secret is in one answer, once.** The schema of that answer is
   `<Noun>Issued`. The schema of the object never has the secret. The answer has
   `Cache-Control: no-store`.
-- **No `Idempotency-Key` where the answer is a secret.** `V2Routes` marks the
-  four operations. The router refuses the key with a 422
-  `idempotency.key_refused` before the replay store is read, and the document
-  does not list the header.
+- **An `Idempotency-Key` works, and the stored answer is sealed.** Amended
+  2026-12-24. Before, the router refused the key with a 422, so a lost answer
+  had no safe retry. `V2Routes` marks the four operations. The store keeps
+  their answer encrypted by `SecretBox`, whose key file is not in the
+  database, for the same 24 hours.
+  - The same secret goes only to the same caller: the request hash also covers
+    the OAuth client id or the user id, and the scope list of the token.
+    Another client of the same user gets the 422 `idempotency.key_reused`.
+  - A server with no key file answers 503 before the operation runs. An answer
+    that cannot be sealed is not stored.
+  - v1 still ignores the header on its routes that answer a secret.
 - **A secret has the `password` format in the document**, in the answer that
   gives it and in the request that takes it. A client knows to hide it.
 - **No `If-Match` where no `GET` gives the tag.** A boot PIN and an agent
@@ -167,7 +174,8 @@ that shows a stored PIN again and `/oauth/token` are not in that decision.
   header with a 422 `request.if_match_refused` and deletes nothing. The
   document does not list the header or a 412. To ignore the header would let a
   delete look checked.
-- **An answer that is lost** cannot be asked for again:
+- **An answer that is lost** can be asked for again with the same
+  `Idempotency-Key`. A request that had no key cannot:
 
   | Operation | What to do |
   |---|---|
@@ -373,7 +381,7 @@ Each rule breaks a v1 client, so none of them can go into v1.
 | Paths | One path for each operation. Plural nouns in kebab-case (`/storage-groups`). Filter, sort and fields are in the query, never in the path |
 | Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |
 | Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
-| `Idempotency-Key` | Read on every POST that changes state. The one exception is a POST that answers a secret: the replay store keeps the body for 24 hours, so a secret must not enter it. A key sent there is a 422 and nothing is written. v1 ignores it |
+| `Idempotency-Key` | Read on every POST that changes state. The replay store keeps the answer for 24 hours. An answer that holds a secret is stored encrypted, and only the same caller gets it again. v1 ignores the header there |
 | `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too. `If-Match` compares strongly, see **The entity tag in the body** |
 | 401 | Has `WWW-Authenticate: Bearer`, with `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3). Amended 2026-12-24: v1 sends it too, because a new header is additive. The unversioned routes send it for an expired token only, as before. `/oauth/token` keeps the `Basic` challenge of RFC 6749 |
 | Rate limit | One limit for each caller, not for each token: an OAuth client by its client id, and a user for all its personal tokens, the legacy headers and basic auth. Amended 2026-12-24, for every prefix. Before, each Bearer token had its own limit, so one client with 100 live tokens had 100 times the limit |

@@ -220,7 +220,7 @@ final class V2Routes extends FOGBase
         ],
         '/webhooks/{id}/actions/rotate-secret' => [
             'class' => 'webhookendpoint', 'route' => 'webhookrotate', 'op' => 'rotateSecret', 'secret' => true,
-            'why' => 'The server makes a new signing secret, so a client has no fields to give. It is shown in this answer only. The old secret signs too for 24 hours. Never send this request again without a check: a second rotation drops the secret the receiver holds and ends those 24 hours.',
+            'why' => 'The server makes a new signing secret, so a client has no fields to give. It is shown in this answer only. The old secret signs too for 24 hours. Never send this request again without the same Idempotency-Key: a second rotation drops the secret the receiver holds and ends those 24 hours.',
         ],
         '/webhook-deliveries/{id}/actions/redeliver' => [
             'class' => 'webhookdelivery', 'route' => 'webhookredeliver', 'op' => 'redeliver',

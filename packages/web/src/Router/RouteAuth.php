@@ -743,6 +743,16 @@ final class RouteAuth extends FOGBase
         RateLimit::countPrincipal(self::$_bearerPrincipal);
     }
     /**
+     * The caller behind the Bearer token of the request (see
+     * $_bearerPrincipal), or '' for any other credential.
+     *
+     * @return string
+     */
+    public static function bearerPrincipal()
+    {
+        return self::$_bearerPrincipal;
+    }
+    /**
      * Test token information.
      *
      * @return void

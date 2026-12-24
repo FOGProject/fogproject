@@ -113,8 +113,8 @@ $t->check(
     'https://fog.example.invalid' === substr((string)$doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['tokenUrl'], 0, 27)
     && \FOG\Router\OpenAPI::tokenUrl() === $doc['components']['securitySchemes']['clientCredentials']['flows']['clientCredentials']['tokenUrl']
 );
-// ---- a POST can answer 409 while its Idempotency-Key is in use. One that
-// answers a secret takes no key.
+// ---- every POST takes an Idempotency-Key, and can answer 409 while it is in
+// use.
 $bare = $keys = [];
 $secret = [];
 foreach (V2Routes::all() as $route) {
@@ -127,7 +127,7 @@ foreach ($doc['paths'] as $path => $item) {
         continue;
     }
     $keyed = in_array(['$ref' => '#/components/parameters/IdempotencyKey'], $item['post']['parameters'] ?? [], true);
-    if ($keyed === in_array($path, $secret, true)) {
+    if (!$keyed) {
         $keys[] = $path;
     }
     if ($keyed && !isset($item['post']['responses']['409']['headers']['Retry-After'])) {
@@ -135,7 +135,7 @@ foreach ($doc['paths'] as $path => $item) {
     }
 }
 $t->check('every POST names Retry-After on its 409: ' . implode(', ', $bare), [] === $bare);
-$t->check('every POST but the secret ones takes a key: ' . implode(', ', $keys), [] === $keys && 4 === count($secret));
+$t->check('every POST takes a key: ' . implode(', ', $keys), [] === $keys && 4 === count($secret));
 // ---- a DELETE reads If-Match when a GET gives the tag, and a rotation waits
 // for a lock.
 $bare = $untagged = [];
@@ -167,8 +167,8 @@ foreach ($secret as $path) {
     $noun = substr((string)strrchr((string)$answer['content']['application/json']['schema']['$ref'], '/'), 1);
     $member = V2Service::SECRETS[V2Routes::match('POST', str_replace('{id}', '1', $path))[0]['class']];
     $t->check("$path says it is not stored by a cache", isset($answer['headers']['Cache-Control']));
-    $t->check("$path names no replay", false === strpos((string)json_encode($post), 'Idempotent-Replayed'));
-    $t->check("$path says a key is refused", false !== strpos((string)$post['responses']['422']['description'], 'idempotency.key_refused'));
+    $t->check("$path takes an Idempotency-Key", in_array(['$ref' => '#/components/parameters/IdempotencyKey'], $post['parameters'], true));
+    $t->check("$path names the replay", isset($answer['headers']['Idempotent-Replayed']));
     $t->check("$path answers $noun with its $member", 'Issued' === substr($noun, -6) && in_array($member, $schemas[$noun]['required'], true));
     $t->check("$noun.$member is shown once", false !== strpos((string)$schemas[$noun]['properties'][$member]['description'], 'shown once'));
     $t->check("$path says what to do when the answer is lost", 1 === preg_match('/answer is lost|Never send this request again/', (string)$post['description']));

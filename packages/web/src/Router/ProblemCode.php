@@ -94,7 +94,6 @@ class ProblemCode extends FOGBase
                 'idempotency.key_reused' => [422, _('The Idempotency-Key was used for a different request')],
                 // The answer of the operation holds a secret (ADR 0050). Only
                 // v2 answers it.
-                'idempotency.key_refused' => [422, _('This operation takes no Idempotency-Key')],
                 'idempotency.in_progress' => [409, _('A request with this Idempotency-Key is still running')],
                 'rate_limit.exceeded' => [429, _('Too many requests')],
                 'rate_limit.auth_failures' => [429, _('Too many failed sign-in attempts')],

@@ -13,7 +13,9 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\TokenScope;
 use FOG\Base\FOGBase;
+use FOG\Webhook\SecretBox;
 
 /**
  * Makes a retried POST safe.
@@ -39,6 +41,15 @@ use FOG\Base\FOGBase;
  * The principal is the acting user id, whether the request came by token,
  * basic auth or session. A key never crosses users: it is half of the unique
  * index.
+ *
+ * SECRETS. A v2 POST whose answer holds a secret (a webhook, a boot PIN, an
+ * agent token) stores its answer sealed by SecretBox, with a key that is not
+ * in the database. The same caller gets it back for the same 24 hours, and
+ * nobody else: the request hash also covers the principal and the token's
+ * scope list, so another OAuth client of the same user, or a token with other
+ * scopes, gets 422. With no key file the request answers 503 before it runs.
+ * An answer that cannot be sealed is never stored in clear. v1 is frozen: its
+ * routes that answer a secret ignore the header.
  *
  * RETENTION. 24 hours. Every insert first deletes up to 500 older rows, so
  * there is no daemon. begin() also treats a row older than 24 hours that the
@@ -87,6 +98,12 @@ class Idempotency extends FOGBase
      */
     private static $_row = null;
     /**
+     * Whether the answer of this request holds a secret, so it is sealed.
+     *
+     * @var bool
+     */
+    private static $_sealed = false;
+    /**
      * Whether the shutdown function is registered.
      *
      * @var bool
@@ -133,10 +150,11 @@ class Idempotency extends FOGBase
      *                       It marks the request as v1 in the fingerprint, so
      *                       a key reused across the prefixes is a mismatch,
      *                       and it rebuilds Location when a 201 is replayed.
+     * @param bool   $sealed Whether the answer holds a secret.
      *
      * @return void
      */
-    public static function begin($method, $path, $body, $v1Base = null)
+    public static function begin($method, $path, $body, $v1Base = null, $sealed = false)
     {
         $key = self::_key();
         if (null === $key) {
@@ -159,6 +177,22 @@ class Idempotency extends FOGBase
             'sha256',
             (null === $v1Base ? '' : "v1\n") . $method . "\n" . $path . "\n" . $body
         );
+        if ($sealed) {
+            if (null === SecretBox::key()) {
+                Route::refuse(
+                    HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                    'server.unavailable',
+                    _('The server has no key to seal the stored answer. Run the FOG installer, or send the request without an Idempotency-Key.')
+                );
+            }
+            // The row is one for each user and key. A secret goes only to the
+            // caller that made it: see SECRETS above.
+            $hash = hash(
+                'sha256',
+                $hash . "\n" . RouteAuth::bearerPrincipal() . "\n" . json_encode(TokenScope::boundScopes())
+            );
+        }
+        self::$_sealed = (bool)$sealed;
         $existing = null;
         try {
             $existing = self::_claim($user, $key, $hash);
@@ -189,13 +223,29 @@ class Idempotency extends FOGBase
                 ['Retry-After: 1']
             );
         }
+        if ($sealed) {
+            $existing['ikBody'] = SecretBox::decrypt($existing['ikBody']);
+            // The cipher has no check of its own: another key gives noise.
+            if (!is_array(json_decode((string)$existing['ikBody'], true))) {
+                Route::refuse(
+                    HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                    'server.unavailable',
+                    _('The stored answer cannot be opened: the key of the server changed. The first request did run.')
+                );
+            }
+        }
+        // A boot PIN and an agent token have no URL of their own.
+        $located = !$sealed || V2Routes::hasTag((string)(Route::$matches['params']['class'] ?? ''));
         // The same request again: send the stored answer. Not through
         // sendResponse(), so the answer is not stored a second time.
         if (!headers_sent()) {
             header('Idempotent-Replayed: true');
+            if ($sealed) {
+                header('Cache-Control: no-store');
+            }
             // The stored answer holds no headers: a v1 create answered 201
             // with a Location, so the replay rebuilds it from the stored id.
-            if (null !== $v1Base && 201 === (int)$existing['ikStatus']) {
+            if (null !== $v1Base && $located && 201 === (int)$existing['ikStatus']) {
                 $stored = json_decode((string)$existing['ikBody'], true);
                 $newId = is_array($stored) ? ($stored['id'] ?? null) : null;
                 if (is_int($newId)) {
@@ -348,7 +398,8 @@ class Idempotency extends FOGBase
                 [
                     ':status' => (int)$status,
                     ':type' => (string)$contentType,
-                    ':body' => (string)$body,
+                    // encrypt() throws with no key, and nothing is stored.
+                    ':body' => self::$_sealed ? SecretBox::encrypt($body) : (string)$body,
                     ':id' => $id
                 ]
             );

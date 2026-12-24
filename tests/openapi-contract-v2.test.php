@@ -544,7 +544,11 @@ $secrets = static function () use ($send, $note, $pdo) {
         $note('a rotation answered no secret');
     }
     $keyed = yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', null, ['HTTP_IDEMPOTENCY_KEY' => 'walk-key-0001']);
-    $answered('a rotation with a key', $keyed, 422);
+    $answered('a rotation with a key', $keyed, 200);
+    $again = yield from $send('POST', '/webhooks/{id}/actions/rotate-secret', 1, '', null, ['HTTP_IDEMPOTENCY_KEY' => 'walk-key-0001']);
+    if ($keyed['body'] !== $again['body'] || 'true' !== ($again['headers']['idempotent-replayed'] ?? '')) {
+        $note('a rotation with the same key is not a replay');
+    }
     $pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` = 1");
     $pin = yield from $send('POST', '/boot-pins', 0, '', ['imageId' => 1, 'minutes' => 5]);
     $answered('a boot PIN', $pin, 201);

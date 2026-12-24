@@ -107,19 +107,20 @@ final class V2OpenAPI extends FOGBase
      * lost (ADR 0050).
      */
     const ISSUES = [
-        'webhookendpoint' => 'If the answer is lost, find the webhook in GET /webhooks by its url, delete it and '
-            . 'make it again.',
+        'webhookendpoint' => 'If the answer is lost and the request had no Idempotency-Key, find the webhook in GET /webhooks by '
+            . 'its url, delete it and make it again.',
         'bootpin' => 'It makes a PIN that starts one image or joins one multicast session at the boot menu. '
-            . 'If the answer is lost, revoke the PIN on the Boot PINs page of the web interface, or let it end. '
+            . 'If the answer is lost and the request had no Idempotency-Key, revoke the PIN on the Boot PINs page of the web interface, or let it end. '
             . 'No operation lists the PINs.',
         'agentenrolltoken' => 'An agent that sends the token at its sign-up needs no approval. If the answer is '
-            . 'lost, find the token in GET /agent-tokens by its name, delete it and make it again.',
+            . 'lost and the request had no Idempotency-Key, find the token in GET /agent-tokens by its name, delete it and make it again.',
     ];
     /**
      * What every operation that answers a secret says.
      */
-    const SECRET_TEXT = ' The answer holds a secret that no later answer has. So this operation takes no '
-        . 'Idempotency-Key: a request with one is a 422 and changes nothing.';
+    const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
+        . 'the same key gets the same secret again for 24 hours, and only for the same user or OAuth client with the '
+        . 'same scopes. The server keeps the answer encrypted.';
     /**
      * What the Remote FOG export says about the records of a class that it
      * leaves out (ADR 0055, D10).
@@ -255,7 +256,7 @@ final class V2OpenAPI extends FOGBase
             if (V2Routes::hasTag($class)) {
                 $parameters[] = 'IfMatch';
             }
-        } elseif ('POST' === $route['method'] && !$route['secret']) {
+        } elseif ('POST' === $route['method']) {
             $parameters[] = 'IdempotencyKey';
         }
         $parameters = array_map(
@@ -413,7 +414,7 @@ final class V2OpenAPI extends FOGBase
             // The body of an upload is a form.
             $texts[] = 'The body is not a JSON object.';
         }
-        if ('POST' === $route['method'] && !$route['secret']) {
+        if ('POST' === $route['method']) {
             $texts[] = 'The Idempotency-Key is not valid.';
         }
         // V2Service turns a rule of these two classes into a 422.
@@ -439,8 +440,8 @@ final class V2OpenAPI extends FOGBase
         $op = $route['op'];
         $class = $route['class'];
         $read = V2Routes::hasTag($class);
-        // Idempotency works on every POST but the ones that answer a secret.
-        $keyed = 'POST' === $route['method'] && !$route['secret'];
+        // Idempotency works on every POST.
+        $keyed = 'POST' === $route['method'];
         $ref = static function ($schema) {
             return self::_json(['$ref' => '#/components/schemas/' . $schema]);
         };
@@ -474,7 +475,7 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'rotateSecret':
                 $out = ['200' => ['description' => 'The webhook and its new secret.', 'content' => $ref($name . 'Issued')]];
-                array_push($errors, '400', '404');
+                array_push($errors, '400', '404', '409');
                 break;
             case 'approve':
             case 'deny':
@@ -550,10 +551,7 @@ final class V2OpenAPI extends FOGBase
             '500' => 'An internal error. The body holds the request id, not the cause.',
             '503' => 'The API is off, or the server is busy.',
         ];
-        if ($route['secret']) {
-            $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
-                . 'request has an Idempotency-Key (`idempotency.key_refused`).';
-        } elseif ('delete' === $op && !$read) {
+        if ('delete' === $op && !$read) {
             $texts['422'] = 'A field or a query parameter is not valid, and `errors` names each one. Or the '
                 . 'request has an If-Match (`request.if_match_refused`): no operation gives the tag of this object.';
         }
