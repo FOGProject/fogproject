@@ -1366,6 +1366,12 @@ class RemoteServerManagement extends FOGPage
                             );
                         }
                     }
+                    // The recorded server ID goes with the pairing, so the
+                    // same server can be paired again. remoteApplyObjects
+                    // is keyed by that server ID and stays: the new pairing
+                    // finds the objects it applied before.
+                    self::$DB->link()->prepare('DELETE FROM `remoteApplyPeers` WHERE `rapRemoteID` = ?')
+                        ->execute([(int)$row['rsID']]);
                     if (!(new RemoteServer((int)$row['rsID']))->destroy()) {
                         throw new \Exception(
                             _('The server could not be deleted.'),
@@ -2462,7 +2468,12 @@ class RemoteServerManagement extends FOGPage
     /** @return void Read the paired source, then apply its complete export. */
     public function applyexportPost()
     {
-        self::checkAuthAndCSRF();
+        static::checkAuthAndCSRF();
+        set_time_limit(0);
+        // As in pullfirmwarePost(): a long read must not hold the session lock.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         header('Content-Type: application/json');
         $title = _('Apply source export');
         try {
@@ -2472,8 +2483,8 @@ class RemoteServerManagement extends FOGPage
             $id = (int)self::requestParam('id', 0);
             $site = (int)self::requestParam('site', 0);
             $row = self::_serverRow($id);
-            if (RemoteServer::STATE_READY !== self::_stateOf($row)) {
-                throw new \RuntimeException(_('Confirm the pin and save a token first.'), 409);
+            if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
+                throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
             }
             $token = self::_readyToken($row);
             $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
@@ -2481,7 +2492,7 @@ class RemoteServerManagement extends FOGPage
             }, RemoteApply::expected($id));
             $result = RemoteApply::apply($id, $snapshot, $site, static function () use ($id, $row): void {
                 $current = self::_serverRow($id, true);
-                foreach (['rsURL', 'rsPin', 'rsPendingPin', 'rsTokenCipher'] as $field) {
+                foreach (['rsURL', 'rsPin', 'rsPendingPin', 'rsTokenCipher', 'rsEnabled'] as $field) {
                     if ($row[$field] !== $current[$field]) {
                         throw new \RuntimeException(_('The remote pairing changed during the pull.'), 409);
                     }
@@ -2491,16 +2502,28 @@ class RemoteServerManagement extends FOGPage
             $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
             foreach ($result['conflicts'] as $item) {
                 $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];
-                $lines[] = sprintf(_('Conflict: %s %d %s (%s)'), $item['type'], $item['id'],
-                    $source['name'] ?? '', implode(', ', $item['fields']));
+                $lines[] = sprintf(
+                    _('Conflict: %s %d %s (%s)'),
+                    $item['type'],
+                    $item['id'],
+                    $source['name'] ?? '',
+                    implode(', ', $item['fields'])
+                );
             }
             foreach ($result['pending'] as $item) {
-                $lines[] = sprintf(_('Pending membership: %d'), $item['id']);
+                $lines[] = sprintf(
+                    _('Pending membership: %d (group %d of server %s, host %d of server %s)'),
+                    $item['id'],
+                    $item['group']['id'],
+                    $item['group']['serverId'],
+                    $item['host']['id'],
+                    $item['host']['serverId']
+                );
             }
             foreach ($result['missing'] as $item) {
                 $lines[] = sprintf('%s: %s %d', _('No longer in the export of this server'), $item['type'], $item['id']);
             }
-            self::jsonSend(HTTPResponseCodes::HTTP_ACCEPTED, (string)json_encode([
+            static::jsonSend(HTTPResponseCodes::HTTP_ACCEPTED, (string)json_encode([
                 'msg' => $lines[0], 'title' => $title, 'details' => $lines,
             ] + $result));
         } catch (\Exception $e) {

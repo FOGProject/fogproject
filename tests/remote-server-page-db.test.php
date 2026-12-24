@@ -250,7 +250,7 @@ $expected = [
     'applysharedsettings' => 'settings.edit',
     'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
-    'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
+    'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'pullfirmware' => 'remoteserver.edit',
     'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
