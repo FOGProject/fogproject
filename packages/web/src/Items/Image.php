@@ -113,7 +113,11 @@ class Image extends FOGController
         'engine' => 'imageEngine',
         // The DISM /Compress level of a WIM capture (#3384): one of
         // ImagingEngine::WIM_COMPRESS_LEVELS. A Partclone image ignores it.
-        'wimCompress' => 'imageWimCompress'
+        'wimCompress' => 'imageWimCompress',
+        // Whether FOS removes dead UEFI boot entries after a deploy (#3567).
+        // Only 1 is on, and a WIM image ignores it. Last, so no grid column
+        // position moves.
+        'cleanBootEntries' => 'imageCleanBootEntries'
     ];
     /**
      * The required fields

@@ -1310,8 +1310,9 @@ function Stop-FogTask {
         exit 1
     }
     Write-Host 'The task failed. A command prompt is open; X:\fogwinpe.log has the full log.'
-    Write-Host 'Close it to restart the machine.'
-    Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
+    Write-Host 'Type exit to restart the machine.'
+    # Same window: a new one opens on top of the reason above.
+    Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait -NoNewWindow
     exit 1
 }
 
@@ -1456,8 +1457,8 @@ function Wait-FogDebug {
     if ('yes' -eq [string]$script:FogInfo['isdebug']) {
         Write-Host ''
         Write-Host 'Debug task: a command prompt is open before the first disk write.'
-        Write-Host 'Close it to continue the task.'
-        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait
+        Write-Host 'Type exit to continue the task. Do not close the window: that ends the script.'
+        Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -Wait -NoNewWindow
     }
 }
 

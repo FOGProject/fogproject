@@ -273,6 +273,7 @@ const CF_ENGINES = [
     'imagemanage' => 'partclone',
     'compression' => 'partclone',
     'allowRemotePull' => 'partclone',
+    'cleanBootEntries' => 'partclone',
     'wimCompress' => 'wim',
 ];
 /**
