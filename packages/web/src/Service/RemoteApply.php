@@ -13,11 +13,12 @@
 namespace FOG\Service;
 
 use FOG\Auth\Authorization;
-use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
 use FOG\Items\Group;
 use FOG\Items\Host;
+use FOG\Items\MACAddressAssociation;
 use FOG\Items\Site;
+use FOG\Router\RouteRead;
 use FOG\Router\V2PeerExport;
 
 /** A bounded read followed by a single destination transaction. */
@@ -25,25 +26,39 @@ final class RemoteApply extends FOGBase
 {
     const MAX_ROWS = 100000;
     const PAGE_SIZE = 100;
+    /** Seconds the whole read of a source may take. */
+    const FETCH_SECONDS = 600;
 
     /**
      * Read every collection before opening a destination write transaction.
      * The supplied reader uses the existing confirmed TLS pin and saved token.
      *
-     * @return array Server ID and complete collections keyed by source ID.
+     * A record this server cannot store is left out of the collections and
+     * named in `refused` with its bad fields. It never stops the others.
+     *
+     * @return array Server ID, complete collections and refused records, keyed by source ID.
      */
-    public static function fetch(callable $read, string $expected = ''): array
+    public static function fetch(callable $read, string $expected = '', int $seconds = self::FETCH_SECONDS): array
     {
+        $deadline = microtime(true) + $seconds;
         $collections = [];
+        $refused = [];
         $server = $expected;
         $bytes = 0;
         foreach (array_keys(V2PeerExport::KEYS) as $type) {
             $cursor = '';
             $rows = [];
+            $count = 0;
             $total = null;
             $last = 0;
             $cursors = [];
             do {
+                if (microtime(true) >= $deadline) {
+                    throw new \RuntimeException(
+                        _('The source took too long to send its export. Nothing was applied.'),
+                        504
+                    );
+                }
                 $path = '/api/v2' . V2PeerExport::pathOf($type) . '?limit=' . self::PAGE_SIZE
                     . ('' === $cursor ? '' : '&cursor=' . rawurlencode($cursor));
                 $body = $read($path);
@@ -71,12 +86,18 @@ final class RemoteApply extends FOGBase
                 }
                 foreach ($page['data'] as $row) {
                     if (!is_array($row) || !is_int($row['id'] ?? null) || $row['id'] <= $last
-                        || $row['id'] > 2147483647 || count($rows) >= $total
+                        || $row['id'] > 2147483647 || $count >= $total
                     ) {
                         throw self::invalid();
                     }
                     $last = $row['id'];
-                    $rows[$last] = self::validate($type, $row, $server);
+                    ++$count;
+                    [$record, $bad] = self::validate($type, $row, $server);
+                    if ($bad) {
+                        $refused[$type][$last] = $bad;
+                    } else {
+                        $rows[$last] = $record;
+                    }
                 }
                 $cursor = $page['page']['nextCursor'];
                 if (null !== $cursor) {
@@ -88,12 +109,12 @@ final class RemoteApply extends FOGBase
                     $cursors[$cursor] = true;
                 }
             } while (null !== $cursor);
-            if ($total !== count($rows)) {
+            if ($total !== $count) {
                 throw self::invalid();
             }
             $collections[$type] = $rows;
         }
-        return ['serverId' => $server, 'collections' => $collections];
+        return ['serverId' => $server, 'collections' => $collections, 'refused' => $refused];
     }
 
     private static function serverId(string $id): bool
@@ -106,55 +127,75 @@ final class RemoteApply extends FOGBase
         return new \RuntimeException(_('The source returned an invalid or incomplete export.'), 502);
     }
 
+    /** @return array The record, and the names of the fields this server cannot store. */
     private static function validate(string $type, array $row, string $server): array
     {
+        $out = [];
+        $bad = [];
         if ('groupassociation' === $type) {
             if ($server !== ($row['ownerServerId'] ?? null)) {
                 throw self::invalid();
             }
-            $ends = [];
             foreach (['group', 'host'] as $end) {
                 $ref = $row[$end] ?? [];
                 if (!is_array($ref) || $end !== ($ref['type'] ?? null) || !is_int($ref['id'] ?? null)
                     || $ref['id'] < 1 || $ref['id'] > 2147483647 || !is_string($ref['serverId'] ?? null)
                     || !self::serverId($ref['serverId'])
                 ) {
-                    throw self::invalid();
+                    $bad[] = $end;
+                    continue;
                 }
-                $ends[$end] = ['serverId' => $ref['serverId'], 'type' => $end, 'id' => $ref['id']];
+                $out[$end] = ['serverId' => $ref['serverId'], 'type' => $end, 'id' => $ref['id']];
             }
-            return $ends;
+            return [$out, $bad];
         }
-        $out = [];
-        foreach (array_keys(V2PeerExport::fields($type)) as $field) {
+        $table = RouteRead::_classVars($type)['databaseTable'];
+        foreach (V2PeerExport::fields($type) as $field => $column) {
             $value = $row[$field] ?? null;
             if (in_array($field, V2PeerExport::INTEGER_FIELDS, true)) {
                 $valid = is_int($value) && $value > 0 && $value <= 2147483647;
             } elseif (in_array($field, V2PeerExport::BOOLEAN_FIELDS, true)) {
                 $valid = is_bool($value);
             } elseif (V2PeerExport::COLLECTED === $field) {
-                $valid = array_key_exists($field, $row) && (null === $value
-                    || (is_string($value) && 1 === preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/D', $value)
-                    && gmdate('Y-m-d\TH:i:s\Z', (int)strtotime($value)) === $value));
+                $valid = array_key_exists($field, $row) && (null === $value || self::storableTime($value));
             } else {
-                $valid = is_string($value);
+                $valid = is_string($value) && self::storableText($value, self::columnType($table, $column));
+            }
+            // save() trims a name, so an untrimmed one is not the name it checks.
+            if ($valid && 'name' === $field) {
+                $valid = '' !== $value && trim($value) === $value
+                    && ('host' !== $type || 1 === preg_match(Host::NAME_PATTERN . 'D', $value));
+            } elseif ($valid && 'mac' === $field) {
+                $value = strtolower($value);
+                $valid = 1 === preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D', $value);
             }
             if (!$valid) {
-                throw self::invalid();
-            }
-            if ('id' !== $field) {
+                $bad[] = $field;
+            } elseif ('id' !== $field) {
                 $out[$field] = $value;
             }
         }
-        if ('macaddressassociation' === $type) {
-            $out['mac'] = strtolower($out['mac']);
-            if (1 !== preg_match('/^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$/D', $out['mac'])
-                || ($out['primary'] && $out['pending'])
-            ) {
-                throw self::invalid();
-            }
+        if (!$bad && 'macaddressassociation' === $type && $out['primary'] && $out['pending']) {
+            $bad = ['primary', 'pending'];
         }
-        return $out;
+        return [$out, $bad];
+    }
+
+    /** @return bool Whether the text fits the column. Its character set is utf8mb3. */
+    private static function storableText(string $value, string $type): bool
+    {
+        return 0 === preg_match('/[\x{10000}-\x{10FFFF}]/u', $value)
+            && (1 !== preg_match('/char\((\d+)\)/', $type, $size) || mb_strlen($value, 'UTF-8') <= (int)$size[1]);
+    }
+
+    /** @return bool Whether the value is a UTC time that a timestamp column holds, at most one day ahead. */
+    private static function storableTime($value): bool
+    {
+        if (!is_string($value) || 1 !== preg_match('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/D', $value)) {
+            return false;
+        }
+        $time = (int)strtotime($value);
+        return gmdate('Y-m-d\TH:i:s\Z', $time) === $value && $time >= 86400 && $time <= time() + 86400;
     }
 
     private static function query(string $sql, array $params = []): \PDOStatement
@@ -199,11 +240,18 @@ final class RemoteApply extends FOGBase
             }
             $summary = ['created' => 0, 'updated' => 0, 'conflicts' => [], 'pending' => [], 'missing' => []];
             $data = $snapshot['collections'];
+            $refused = $snapshot['refused'] ?? [];
+            foreach ($refused as $type => $rows) {
+                foreach ($rows as $id => $fields) {
+                    self::conflict($summary, $type, $id, $fields);
+                }
+            }
             $macs = [];
             $owners = [];
             foreach ($data['macaddressassociation'] as $id => $row) {
                 if (isset($owners[$row['mac']])) {
-                    throw self::invalid();
+                    self::conflict($summary, 'macaddressassociation', $id, ['mac']);
+                    continue;
                 }
                 $owners[$row['mac']] = true;
                 $macs[$row['hostId']][$id] = $row;
@@ -216,23 +264,47 @@ final class RemoteApply extends FOGBase
             foreach ($data['inventory'] as $id => $row) {
                 self::inventory($server, $id, $row, $summary);
             }
+            $links = [];
             foreach ($data['groupassociation'] as $id => $row) {
-                self::membership($server, $id, $row, $summary);
+                self::membership($server, $id, $row, $summary, $links);
             }
-            self::markMissing($server, $data, $summary);
+            self::link($server, $links, $summary);
+            self::markMissing($server, $data, $refused, $summary);
             return $summary;
         });
     }
 
+    private static function allows(string $type, string $action, int $id = 0): bool
+    {
+        return !Authorization::refuses("$type.$action") && ($id < 1 || Authorization::objectInScope($type, $id));
+    }
+
     private static function authorize(string $type, string $action, int $id = 0): void
     {
-        $permission = "$type.$action";
-        if (Authorization::refuses($permission) || ($id > 0 && !Authorization::objectInScope($type, $id))) {
+        if (!self::allows($type, $action, $id)) {
             throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
         }
-        if ($id > 0 && in_array($type, ['host', 'group'], true)) {
-            Site::assertCanManage('host' === $type ? Site::hostSiteIDs($id) : Site::groupSiteIDs($id), $permission);
+    }
+
+    /** @return int The site of a new record, by the rule of Pull group. 0 is no site. */
+    private static function site(string $type, int $site): int
+    {
+        if ($site < 1) {
+            try {
+                return Site::importDefaultSite("$type.create");
+            } catch (\Exception $e) {
+                // Its text is about the site column of an import file.
+                if (403 !== (int)$e->getCode()) {
+                    throw $e;
+                }
+                throw new \RuntimeException(_('Choose a destination site that you can manage.'), 403, $e);
+            }
         }
+        Site::assertCanManage([$site], "$type.create");
+        if (!(new Site($site))->isValid()) {
+            throw new \RuntimeException(_('The selected site no longer exists.'), 400);
+        }
+        return $site;
     }
 
     private static function binding(string $server, string $type, int $id): array
@@ -304,10 +376,10 @@ final class RemoteApply extends FOGBase
         }
         self::authorize($type, $local ? 'edit' : 'create', $local);
         $duplicate = self::query(
-            "SELECT `{$type}ID` FROM `$table` WHERE `{$type}Name` = ? AND `{$type}ID` <> ?",
+            "SELECT `{$type}ID` FROM `$table` WHERE `{$type}Name` = ? AND `{$type}ID` <> ? FOR UPDATE",
             [$row['name'], $local]
         )->fetchColumn();
-        $primary = array_filter($macs, static fn(array $mac): bool => $mac['primary']);
+        $primary = array_filter($macs, static fn (array $mac): bool => $mac['primary']);
         if ($duplicate !== false || ($host && count($primary) > 1)
             || (!$local && $host && (count($primary) !== 1 || reset($primary)['pending']))
         ) {
@@ -316,7 +388,7 @@ final class RemoteApply extends FOGBase
         }
         if ($host) {
             foreach ($macs as $mac) {
-                if (false !== self::query('SELECT hmID FROM hostMAC WHERE hmMAC = ? AND hmHostID <> ?', [
+                if (false !== self::query('SELECT hmID FROM hostMAC WHERE hmMAC = ? AND hmHostID <> ? FOR UPDATE', [
                     $mac['mac'], $local,
                 ])->fetchColumn()) {
                     self::conflict($summary, $type, $id, ['mac']);
@@ -325,16 +397,14 @@ final class RemoteApply extends FOGBase
             }
         }
         if (!$local) {
-            if ($site > 0) {
-                Site::assertCanManage([$site], "$type.create");
-                if (!(new Site($site))->isValid()) {
-                    throw new \RuntimeException(_('The selected site no longer exists.'), 400);
-                }
-            } elseif (SiteScope::sitesInUse() && !Authorization::isUnrestricted()) {
-                throw new \RuntimeException(_('Choose a destination site that you can manage.'), 403);
+            // This server's MAC filter can refuse the address. addPriMAC() would then stop the apply.
+            if ($host && !self::parseMacList(reset($primary)['mac'])) {
+                self::conflict($summary, $type, $id, ['mac']);
+                return;
             }
+            $site = self::site($type, $site);
             $item = $host ? new Host() : new Group();
-            $item->set('name', $row['name'])->markImportedOrigin(true);
+            $item->plainInsert()->set('name', $row['name'])->markImportedOrigin(true);
             if ($host) {
                 $item->addPriMAC(reset($primary)['mac']);
             }
@@ -360,22 +430,23 @@ final class RemoteApply extends FOGBase
         }
         self::record($server, $type, $id, $local, $row, $applied);
         if ($host && $macs) {
-            self::macs($server, $local, $macs, !$current, $summary);
+            self::macs($server, $id, $local, $macs, !$current, $summary);
         }
     }
 
-    private static function macs(string $server, int $host, array $rows, bool $new, array &$summary): void
+    private static function macs(string $server, int $source, int $host, array $rows, bool $new, array &$summary): void
     {
         $changes = [];
         $current = self::query(
-            'SELECT hmID, hmMAC, hmPrimary, hmPending FROM hostMAC WHERE hmHostID = ? FOR UPDATE', [$host]
+            'SELECT hmID, hmMAC, hmPrimary, hmPending FROM hostMAC WHERE hmHostID = ? FOR UPDATE',
+            [$host]
         )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
-        $primary = array_map(static fn(array $row): bool => (bool)$row['hmPrimary'], $current);
+        $primary = array_map(static fn (array $row): bool => (bool)$row['hmPrimary'], $current);
         foreach ($rows as $id => $row) {
             unset($row['hostId']);
             $old = self::binding($server, 'macaddressassociation', $id);
             $local = (int)($old['raoLocalID'] ?? 0);
-            $match = array_search($row['mac'], array_map(static fn(array $item): string => strtolower($item['hmMAC']), $current), true);
+            $match = array_search($row['mac'], array_map(static fn (array $item): string => strtolower($item['hmMAC']), $current), true);
             if (($local && (!isset($current[$local]) || (false !== $match && (int)$match !== $local)))
                 || (!$local && false !== $match && !$new)
             ) {
@@ -395,20 +466,19 @@ final class RemoteApply extends FOGBase
             $changes[$id] = [$local, $row, $before, $next, $applied];
         }
         if (count(array_filter($primary)) !== 1) {
-            self::conflict($summary, 'host', $host, ['primary']);
+            self::conflict($summary, 'host', $source, ['primary']);
             return;
         }
         foreach ($changes as $id => [$local, $row, $before, $next, $applied]) {
-            $params = [$next['mac'], (int)$next['primary'], (int)$next['pending']];
-            if (!$local) {
-                self::query('INSERT INTO hostMAC (hmMAC,hmPrimary,hmPending,hmHostID) VALUES (?, ?, ?, ?)',
-                    array_merge($params, [$host]));
-                $local = (int)self::$DB->link()->lastInsertId();
-                ++$summary['created'];
-            } elseif ($before !== $next) {
-                self::query('UPDATE hostMAC SET hmMAC = ?, hmPrimary = ?, hmPending = ? WHERE hmID = ?',
-                    array_merge($params, [$local]));
-                ++$summary['updated'];
+            if ($before !== $next) {
+                $item = $local ? new MACAddressAssociation($local)
+                    : (new MACAddressAssociation())->plainInsert()->set('hostID', $host);
+                $item->set('mac', $next['mac'])->set('primary', (int)$next['primary'])->set('pending', (int)$next['pending']);
+                if (!$item->save()) {
+                    throw new \RuntimeException(_('The imported record could not be saved.'));
+                }
+                ++$summary[$local ? 'updated' : 'created'];
+                $local = (int)$item->get('id');
             }
             self::record($server, 'macaddressassociation', $id, $local, $row, $applied);
         }
@@ -437,7 +507,11 @@ final class RemoteApply extends FOGBase
         $incoming[V2PeerExport::COLLECTED] = $stamp;
         $old = self::binding($server, 'inventory', $id);
         $applied = $incoming;
-        if ($current && $old) {
+        // The time of the stored row moves only with a hardware report. When it
+        // is still the time of the last apply, a person made the difference.
+        $lastApplied = json_decode($old['raoApplied'] ?? '[]', true)[V2PeerExport::COLLECTED] ?? null;
+        if ($current && $old && $lastApplied === $current['iObservedAt']) {
+            unset($columns[V2PeerExport::COLLECTED], $incoming[V2PeerExport::COLLECTED]);
             $localValues = [];
             foreach ($columns as $field => $column) {
                 $localValues[$field] = $current[$column];
@@ -447,6 +521,8 @@ final class RemoteApply extends FOGBase
             if ($conflicts) {
                 return;
             }
+            $columns[V2PeerExport::COLLECTED] = 'iObservedAt';
+            $incoming[V2PeerExport::COLLECTED] = $applied[V2PeerExport::COLLECTED] = $stamp;
         }
         $sets = [];
         $params = [];
@@ -467,21 +543,22 @@ final class RemoteApply extends FOGBase
 
     private static function endpoint(string $server, string $type, int $id): int
     {
-        $localOrigin = (string)self::query('SELECT peiServerID FROM peerExportIdentity WHERE peiSlot = 1')->fetchColumn();
-        $local = $server === $localOrigin ? $id : (int)(self::binding($server, $type, $id)['raoLocalID'] ?? 0);
+        $local = (int)(self::binding($server, $type, $id)['raoLocalID'] ?? 0);
         if (!$local) {
             return 0;
         }
         $table = 'host' === $type ? 'hosts' : 'groups';
         $origin = self::query("SELECT `{$type}ExportOrigin` FROM `$table` WHERE `{$type}ID` = ? FOR UPDATE", [$local])
             ->fetchColumn();
-        return ($server === $localOrigin ? 'local' : 'imported') === $origin ? $local : 0;
+        return 'imported' === $origin ? $local : 0;
     }
 
-    private static function membership(string $server, int $id, array $row, array &$summary): void
+    /** Only an edge between two objects of the source itself is applied. A source speaks for no other server. */
+    private static function membership(string $server, int $id, array $row, array &$summary, array &$links): void
     {
-        $group = self::endpoint($row['group']['serverId'], 'group', $row['group']['id']);
-        $host = self::endpoint($row['host']['serverId'], 'host', $row['host']['id']);
+        $own = $server === $row['group']['serverId'] && $server === $row['host']['serverId'];
+        $group = $own ? self::endpoint($server, 'group', $row['group']['id']) : 0;
+        $host = $own ? self::endpoint($server, 'host', $row['host']['id']) : 0;
         $old = self::binding($server, 'groupassociation', $id);
         if ($group) {
             self::authorize('group', 'edit', $group);
@@ -492,11 +569,13 @@ final class RemoteApply extends FOGBase
         $local = (int)($old['raoLocalID'] ?? 0);
         if (!$group || !$host) {
             self::record($server, 'groupassociation', $id, $local ?: null, $row, []);
-            $summary['pending'][] = ['type' => 'groupassociation', 'id' => $id];
+            $summary['pending'][] = ['type' => 'groupassociation', 'id' => $id] + $row;
             return;
         }
-        $existing = (int)self::query('SELECT gmID FROM groupMembers WHERE gmGroupID = ? AND gmHostID = ? FOR UPDATE',
-            [$group, $host])->fetchColumn();
+        $existing = (int)self::query(
+            'SELECT gmID FROM groupMembers WHERE gmGroupID = ? AND gmHostID = ? FOR UPDATE',
+            [$group, $host]
+        )->fetchColumn();
         if ($local && $existing !== $local) {
             self::conflict($summary, 'groupassociation', $id, ['binding']);
             return;
@@ -505,47 +584,72 @@ final class RemoteApply extends FOGBase
             return; // Local or another peer's link remains theirs.
         }
         if (!$local) {
-            self::query('INSERT INTO groupMembers (gmGroupID,gmHostID) VALUES (?, ?)', [$group, $host]);
-            $local = (int)self::$DB->link()->lastInsertId();
-            ++$summary['created'];
+            $links[$group][$host] = [$id, $row];
+            return;
         }
         self::record($server, 'groupassociation', $id, $local, $row, $row);
     }
 
-    private static function markMissing(string $server, array $data, array &$summary): void
+    /** Add the new members of each group in one save. */
+    private static function link(string $server, array $links, array &$summary): void
     {
-        $bindings = self::query('SELECT raoType,raoSourceID,raoLocalID FROM remoteApplyObjects WHERE raoServerID = ?',
-            [$server])->fetchAll(\PDO::FETCH_ASSOC);
+        foreach ($links as $group => $hosts) {
+            if (!(new Group($group))->addHost(array_keys($hosts))->save()) {
+                throw new \RuntimeException(_('The imported record could not be saved.'));
+            }
+            foreach ($hosts as $host => [$id, $row]) {
+                $local = (int)self::query('SELECT gmID FROM groupMembers WHERE gmGroupID = ? AND gmHostID = ?', [$group, $host])
+                    ->fetchColumn();
+                if (!$local) {
+                    throw new \RuntimeException(_('The imported record could not be saved.'));
+                }
+                ++$summary['created'];
+                self::record($server, 'groupassociation', $id, $local, $row, $row);
+            }
+        }
+    }
+
+    /** An object outside the caller's sites is left as it is and is not in the report. */
+    private static function markMissing(string $server, array $data, array $refused, array &$summary): void
+    {
+        $bindings = self::query(
+            'SELECT raoType,raoSourceID,raoLocalID FROM remoteApplyObjects WHERE raoServerID = ?',
+            [$server]
+        )->fetchAll(\PDO::FETCH_ASSOC);
         foreach ($bindings as $old) {
             $type = $old['raoType'];
             $id = (int)$old['raoSourceID'];
-            $missing = !isset($data[$type][$id]);
+            $missing = !isset($data[$type][$id]) && !isset($refused[$type][$id]);
             if ($missing) {
                 $local = (int)$old['raoLocalID'];
+                $allowed = true;
                 if ($local) {
                     if (in_array($type, ['group', 'host'], true)) {
-                        self::authorize($type, 'edit', $local);
+                        $allowed = self::allows($type, 'edit', $local);
                     } elseif ('groupassociation' === $type) {
                         $edge = self::query('SELECT gmGroupID,gmHostID FROM groupMembers WHERE gmID = ?', [$local])
                             ->fetch(\PDO::FETCH_ASSOC);
                         if ($edge) {
-                            self::authorize('group', 'edit', (int)$edge['gmGroupID']);
-                            self::authorize('host', 'view', (int)$edge['gmHostID']);
+                            $allowed = self::allows('group', 'edit', (int)$edge['gmGroupID'])
+                                && self::allows('host', 'view', (int)$edge['gmHostID']);
                         }
                     } else {
                         $query = 'inventory' === $type
                             ? 'SELECT iHostID FROM inventory WHERE iID = ?'
                             : 'SELECT hmHostID FROM hostMAC WHERE hmID = ?';
                         $host = (int)self::query($query, [$local])->fetchColumn();
-                        if ($host) {
-                            self::authorize('host', 'edit', $host);
-                        }
+                        $allowed = !$host || self::allows('host', 'edit', $host);
                     }
+                }
+                if (!$allowed) {
+                    continue;
                 }
                 $summary['missing'][] = ['type' => $type, 'id' => $id];
             }
-            self::query('UPDATE remoteApplyObjects SET raoMissing = ? WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?',
-                [(int)$missing, $server, $type, $id]);
+            self::query(
+                'UPDATE remoteApplyObjects SET raoMissing = ? WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ?',
+                [(int)$missing, $server, $type, $id]
+            );
         }
     }
 }

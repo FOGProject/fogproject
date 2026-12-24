@@ -117,10 +117,280 @@ try {
     $t->check('a refused site leaves both the object and the pairing unbound', false);
 } catch (\Exception $e) {
     $t->check('a refused site leaves both the object and the pairing unbound',
-        '' === RemoteApply::expected(4) && false === $pdo->query(
+        403 === (int)$e->getCode() && '' === RemoteApply::expected(4) && false === $pdo->query(
             "SELECT groupID FROM `groups` WHERE groupName='not-in-site'"
         )->fetchColumn());
 }
+// ---------------------------------------------------------------------------
+// One source for each case below. The pages come from $rows, $limit records at a time.
+// ---------------------------------------------------------------------------
+$empty = array_fill_keys(array_keys(V2PeerExport::KEYS), []);
+$reader = static function (string $source, array $rows, int $limit = 100): callable {
+    return static function (string $path) use ($source, $rows, $limit): string {
+        [$collection, $query] = explode('?', substr($path, strlen('/api/v2')), 2);
+        parse_str($query, $args);
+        foreach (array_keys($rows) as $type) {
+            if (V2PeerExport::pathOf($type) === $collection) {
+                $from = (int)($args['cursor'] ?? 0);
+                $page = array_slice($rows[$type], $from, $limit);
+                $next = $from + $limit < count($rows[$type]) ? (string)($from + $limit) : null;
+                return (string)json_encode(['version' => 1, 'serverId' => $source, 'data' => $page,
+                    'page' => ['returned' => count($page), 'total' => count($rows[$type]), 'nextCursor' => $next]]);
+            }
+        }
+        throw new \RuntimeException('unknown path');
+    };
+};
+$pull = static function (int $pairing, string $source, array $rows, int $site = 0, int $limit = 100) use ($reader): array {
+    return RemoteApply::apply(
+        $pairing,
+        RemoteApply::fetch($reader($source, $rows, $limit), RemoteApply::expected($pairing)),
+        $site,
+        static function (): void {}
+    );
+};
+$refusal = static function (callable $work): int {
+    try {
+        $work();
+        return 0;
+    } catch (\Exception $e) {
+        return (int)$e->getCode();
+    }
+};
+$one = static function (string $sql) use ($pdo) {
+    $value = $pdo->query($sql)->fetchColumn();
+    return false === $value ? false : (string)$value;
+};
+$edge = static function (int $id, string $owner, array $group, array $host): array {
+    return ['id' => $id, 'ownerServerId' => $owner,
+        'group' => ['serverId' => $group[0], 'type' => 'group', 'id' => $group[1]],
+        'host' => ['serverId' => $host[0], 'type' => 'host', 'id' => $host[1]]];
+};
+$mac = static function (int $id, int $host, string $mac, bool $primary = true): array {
+    return ['id' => $id, 'hostId' => $host, 'mac' => $mac, 'primary' => $primary, 'pending' => false];
+};
+$as = static function (array $perms) use ($permissions): void {
+    \FOG\Auth\SiteScope::forgetCaches();
+    $permissions($perms);
+};
+$as(['*']);
+
+// A name that only looks different: save() trims it, so it would land on the local record.
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostDesc,hostExportOrigin) VALUES (501,'pc1','mine','local')");
+$pdo->exec("INSERT INTO hostMAC (hmHostID,hmMAC,hmPrimary) VALUES (501,'02:00:00:00:20:01',1)");
+$pdo->exec("INSERT INTO `groups` (groupID,groupName,groupDesc,groupExportOrigin) VALUES (601,'lab','mine','local')");
+$names = str_repeat('d', 32);
+$before = [$pdo->query('SELECT * FROM hosts')->fetchAll(), $pdo->query('SELECT * FROM `groups`')->fetchAll()];
+$report = $pull(10, $names, [
+    'host' => [['id' => 1, 'name' => "pc1\n"], ['id' => 2, 'name' => 'pc1']],
+    'group' => [['id' => 3, 'name' => ' lab'], ['id' => 4, 'name' => 'lab'], ['id' => 5, 'name' => '']],
+    'macaddressassociation' => [$mac(6, 1, '02:00:00:00:20:02'), $mac(7, 2, '02:00:00:00:20:03')],
+] + $empty);
+$t->check('a name with outer whitespace, and a taken name, leave the local host and group as they are',
+    $before === [$pdo->query('SELECT * FROM hosts')->fetchAll(), $pdo->query('SELECT * FROM `groups`')->fetchAll()]
+    && 5 === count($report['conflicts']) && 0 === $report['created']);
+
+// Record by record: a bad one is named, and the others are applied.
+$strict = str_repeat('e', 32);
+$rows = [
+    'host' => [['id' => 1, 'name' => 'good'], ['id' => 2, 'name' => 'sixteen-letters-'], ['id' => 3, 'name' => 'has space'],
+        ['id' => 4, 'name' => 'mac-bad'], ['id' => 5, 'name' => 'time-bad']],
+    'group' => [['id' => 1, 'name' => str_repeat('g', 51)], ['id' => 2, 'name' => "lab \u{1F600}"], ['id' => 3, 'name' => 'Büro'],
+        ['id' => 4, 'name' => 7]],
+    'macaddressassociation' => [$mac(1, 1, '02:00:00:00:30:01'), $mac(2, 4, 'no-mac'), $mac(3, 5, '02:00:00:00:30:03'),
+        $mac(4, 1, '02:00:00:00:30:01', false)],
+    'inventory' => [
+        ['id' => 1, 'hostId' => 1, 'sysSerial' => str_repeat('s', 251), 'collectedAt' => '2026-03-01T10:00:00Z'] + $inventory,
+        ['id' => 2, 'hostId' => 5, 'collectedAt' => gmdate('Y-m-d\TH:i:s\Z', time() + 90000)] + $inventory,
+        ['id' => 3, 'hostId' => 1, 'collectedAt' => '2026-02-30T10:00:00Z'] + $inventory,
+    ],
+    'groupassociation' => [['group' => 'x'] + $edge(1, $strict, [$strict, 3], [$strict, 1])],
+];
+$report = $pull(11, $strict, $rows);
+$fields = [];
+foreach ($report['conflicts'] as $item) {
+    $fields[$item['type']][$item['id']] = $item['fields'];
+}
+$t->check('each bad record is a conflict with its field: ' . json_encode($fields), [
+    'group' => [1 => ['name'], 2 => ['name'], 4 => ['name']],
+    'host' => [2 => ['name'], 3 => ['name'], 4 => ['primary']],
+    'macaddressassociation' => [2 => ['mac'], 4 => ['mac']],
+    'inventory' => [1 => ['sysSerial'], 2 => ['collectedAt'], 3 => ['collectedAt']],
+    'groupassociation' => [1 => ['group']],
+] == $fields);
+$t->check('and the good records of the same export are applied',
+    'imported' === $one("SELECT hostExportOrigin FROM hosts WHERE hostName='good'")
+    && 'imported' === $one("SELECT groupExportOrigin FROM `groups` WHERE groupName='Büro'")
+    && 'imported' === $one("SELECT hostExportOrigin FROM hosts WHERE hostName='time-bad'")
+    && false === $one("SELECT hostID FROM hosts WHERE hostName='mac-bad'"));
+$rows['host'][0]['name'] = 'not good';
+$report = $pull(11, $strict, $rows);
+$t->check('a bound record that turns bad is still in the export', [] === $report['missing']
+    && false !== $one("SELECT hostID FROM hosts WHERE hostName='good'"));
+$t->check('a membership of another owner stops everything', 502 === $refusal(static function () use ($pull, $strict, $edge, $empty): void {
+    $pull(11, $strict, ['groupassociation' => [$edge(1, str_repeat('9', 32), [$strict, 1], [$strict, 1])]] + $empty);
+}));
+
+// A source speaks for its own objects only.
+$edges = str_repeat('f', 32);
+$third = str_repeat('8', 32);
+$pull(12, $third, ['host' => [['id' => 1, 'name' => 'third-host']], 'group' => [['id' => 2, 'name' => 'third-group']],
+    'macaddressassociation' => [$mac(1, 1, '02:00:00:00:40:01')]] + $empty);
+$rows = [
+    'host' => [['id' => 1, 'name' => 'edge-host']], 'group' => [['id' => 2, 'name' => 'edge-group']],
+    'macaddressassociation' => [$mac(1, 1, '02:00:00:00:40:02')],
+    'groupassociation' => [$edge(1, $edges, [$local, 601], [$local, 501]), $edge(2, $edges, [$third, 2], [$third, 1]),
+        $edge(3, $edges, [$edges, 2], [$local, 501]), $edge(4, $edges, [$edges, 2], [$edges, 1]),
+        $edge(5, $edges, [$edges, 2], [$edges, 7])],
+] + $empty;
+$links = $one('SELECT COUNT(*) FROM groupMembers');
+$heard = [];
+$hooks = new \FOG\Base\HookManager();
+$hooks->register('ASSOCIATION_UPDATED', static function ($args) use (&$heard): void {
+    $heard[] = [$args['association'], $args['owner']->get('name'), count($args['added'])];
+});
+FogTestHarness::setStatic('FOGBase', 'HookManager', $hooks);
+FogTestHarness::setStatic('Audit', '_current', null);
+\FOG\Audit\Audit::record(['type' => 'test.gate', 'subjectType' => 'remoteserver', 'subjectID' => 13]);
+$report = $pull(13, $edges, $rows);
+$t->check('only the edge between two objects of the source is applied',
+    (int)$links + 1 === (int)$one('SELECT COUNT(*) FROM groupMembers')
+    && false === $one('SELECT gmID FROM groupMembers WHERE gmGroupID=601 OR gmHostID=501')
+    && [1, 2, 3, 5] === array_column($report['pending'], 'id'));
+$t->check('a pending edge shows both references', in_array([
+    'type' => 'groupassociation', 'id' => 1,
+    'group' => ['serverId' => $local, 'type' => 'group', 'id' => 601],
+    'host' => ['serverId' => $local, 'type' => 'host', 'id' => 501],
+], $report['pending'], true));
+$t->check('a new member goes through the group save, with its event: ' . json_encode($heard),
+    [['GroupAssociation', 'edge-group', 1]] === $heard);
+$rows['host'][] = ['id' => 7, 'name' => 'edge-late'];
+$rows['macaddressassociation'][] = $mac(7, 7, '02:00:00:00:40:07');
+$report = $pull(13, $edges, $rows);
+$t->check('a pending edge is applied when its host arrives', [1, 2, 3] === array_column($report['pending'], 'id')
+    && '1' === $one("SELECT COUNT(*) FROM groupMembers JOIN hosts ON hostID=gmHostID WHERE hostName='edge-late'"));
+
+// MAC changes after the first apply.
+$rows['macaddressassociation'] = [$mac(1, 1, '02:00:00:00:40:12', false), $mac(2, 1, '02:00:00:00:40:03'),
+    $mac(7, 7, '02:00:00:00:40:07')];
+$pdo->exec('DELETE FROM auditChange');
+$pull(13, $edges, $rows);
+$t->check('a changed MAC and a new primary MAC are applied', [['02:00:00:00:40:12', '0'], ['02:00:00:00:40:03', '1']] === array_map(
+    static function (array $row): array {
+        return array_map('strval', $row);
+    },
+    $pdo->query("SELECT hmMAC,hmPrimary FROM hostMAC JOIN hosts ON hostID=hmHostID WHERE hostName='edge-host' ORDER BY hmID")
+        ->fetchAll(\PDO::FETCH_NUM)
+));
+$t->check('and the audit log has them',
+    2 <= (int)$one("SELECT COUNT(*) FROM auditChange WHERE acField='mac'"));
+$rows['macaddressassociation'][1]['primary'] = false;
+$report = $pull(13, $edges, $rows);
+$t->check('a conflict on the primary MAC names the host ID of the source',
+    in_array(['type' => 'host', 'id' => 1, 'fields' => ['primary']], $report['conflicts'], true));
+$rows['macaddressassociation'][1]['primary'] = true;
+
+// Inventory: a newer report applies whole, also after a report of this server.
+$hostID = (int)$one("SELECT hostID FROM hosts WHERE hostName='edge-host'");
+$sent = static function (string $time, string $serial) use ($inventory): array {
+    return [['id' => 9, 'hostId' => 1, 'sysSerial' => $serial, 'collectedAt' => $time] + $inventory];
+};
+$stored = static function () use ($pdo, $hostID): array {
+    return $pdo->query("SELECT iSysserial,iObservedAt FROM inventory WHERE iHostID=$hostID")->fetch(\PDO::FETCH_NUM);
+};
+$pull(13, $edges, ['inventory' => $sent('2026-03-01T10:00:00Z', 'one')] + $rows);
+$report = $pull(13, $edges, ['inventory' => $sent('2026-03-02T10:00:00Z', 'two')] + $rows);
+$t->check('a second report of the source is applied', ['two', '2026-03-02 10:00:00'] === $stored() && [] === $report['conflicts']);
+$pdo->exec("UPDATE inventory SET iSysserial='here', iObservedAt='2026-03-03 10:00:00' WHERE iHostID=$hostID");
+$pull(13, $edges, ['inventory' => $sent('2026-03-02T12:00:00Z', 'old')] + $rows);
+$t->check('an older report does not replace a newer local one', ['here', '2026-03-03 10:00:00'] === $stored());
+$report = $pull(13, $edges, ['inventory' => $sent('2026-03-04T10:00:00Z', 'four')] + $rows);
+$t->check('a newer report applies whole after a local report',
+    ['four', '2026-03-04 10:00:00'] === $stored() && [] === $report['conflicts']);
+$report = $pull(13, $edges, ['inventory' => $sent('2026-03-05T10:00:00Z', 'five')] + $rows);
+$t->check('and so does the next one', ['five', '2026-03-05 10:00:00'] === $stored() && [] === $report['conflicts']);
+$pdo->exec("UPDATE inventory SET iSysserial='typed' WHERE iHostID=$hostID");
+$report = $pull(13, $edges, ['inventory' => $sent('2026-03-06T10:00:00Z', 'six')] + $rows);
+$t->check('a field that a person set stays, and is the one conflict', 'typed' === $stored()[0]
+    && [['type' => 'inventory', 'id' => 9, 'fields' => ['sysSerial']]] === $report['conflicts']);
+
+// The read itself.
+$paged = str_repeat('7', 32);
+$rows = $empty;
+for ($i = 1; $i <= 5; $i++) {
+    $rows['host'][] = ['id' => $i, 'name' => "paged-$i"];
+    $rows['macaddressassociation'][] = $mac($i, $i, "02:00:00:00:50:0$i");
+}
+$pull(14, $paged, $rows, 0, 2);
+$t->check('an export of more than one page is read whole', '5' === $one("SELECT COUNT(*) FROM hosts WHERE hostName LIKE 'paged-%'"));
+unset($rows['host'][4], $rows['macaddressassociation'][4]);
+$marks = "SELECT COUNT(*) FROM remoteApplyObjects WHERE raoServerID='$paged' AND raoMissing=1";
+$cut = $reader($paged, $rows, 2);
+$code = $refusal(static function () use ($cut, $paged): void {
+    $snapshot = RemoteApply::fetch(static function (string $path) use ($cut): string {
+        if (false !== strpos($path, 'cursor=2')) {
+            throw new \RuntimeException('cut', 599);
+        }
+        return $cut($path);
+    }, $paged);
+    RemoteApply::apply(14, $snapshot, 0, static function (): void {});
+});
+$t->check('a read that stops half way marks nothing', 599 === $code && '0' === $one($marks));
+$pull(14, $paged, $rows, 0, 2);
+$t->check('and a complete read does', '2' === $one($marks));
+$t->check('a read past its deadline stops before a write', 504 === $refusal(static function () use ($reader, $paged, $rows): void {
+    RemoteApply::fetch($reader($paged, $rows), $paged, 0);
+}));
+$t->check('a second pairing to one server is refused', 409 === $refusal(static function () use ($pull, $paged, $rows): void {
+    $pull(15, $paged, $rows);
+}) && '' === RemoteApply::expected(15));
+
+// Sites, by the rule of Pull group. User 1 is in site 10. Site 30 is the catch-all.
+$all = ['remoteserver.edit', 'host.create', 'host.edit', 'host.view', 'group.create', 'group.edit'];
+$pdo->exec("INSERT INTO sites (siteID,siteName,siteCatchAll) VALUES (30,'Everything',1)");
+$siteOf = static function (string $name) use ($one) {
+    return $one("SELECT shmSiteID FROM siteHostMembers JOIN hosts ON hostID=shmHostID WHERE hostName='$name'");
+};
+$new = static function (string $name, int $n) use ($empty, $mac): array {
+    return ['host' => [['id' => $n, 'name' => $name]], 'macaddressassociation' => [$mac($n, $n, "02:00:00:00:60:0$n")]] + $empty;
+};
+$scoped = str_repeat('6', 32);
+$as($all);
+$pull(16, $scoped, $new('one-site', 1));
+$t->check('a user with one site needs no choice: the record goes to that site', '10' === $siteOf('one-site'));
+$both = $new('one-site', 1);
+$both['host'][0]['name'] = 'one-renamed';
+$pull(16, $scoped, $both);
+$t->check('and that user can update it', '10' === $siteOf('one-renamed'));
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (20,1)');
+$as($all);
+$both['host'][] = ['id' => 2, 'name' => 'two-sites'];
+$both['macaddressassociation'][] = $mac(2, 2, '02:00:00:00:60:02');
+$t->check('a user with several sites must choose one', 403 === $refusal(static function () use ($pull, $scoped, $both): void {
+    $pull(16, $scoped, $both);
+}) && false === $one("SELECT hostID FROM hosts WHERE hostName='two-sites'"));
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (20,1)');
+$as($all);
+$t->check('a site of someone else is refused', 403 === $refusal(static function () use ($pull, $new): void {
+    $pull(17, str_repeat('5', 32), $new('refused', 3), 10);
+}) && '' === RemoteApply::expected(17));
+$t->check('an existing object outside the sites of the caller is refused', 403 === $refusal(static function () use ($pull, $scoped, $new): void {
+    $pull(16, $scoped, $new('one-again', 1));
+}));
+$report = $pull(16, $scoped, $empty);
+$t->check('a missing object outside the sites of the caller does not stop the apply and is not reported',
+    [] === $report['missing'] && '0' === $one("SELECT SUM(raoMissing) FROM remoteApplyObjects WHERE raoServerID='$scoped'"));
+$pdo->exec('DELETE FROM siteUserMembers');
+$pdo->exec('INSERT INTO siteUserMembers (sumSiteID,sumUserID) VALUES (30,1)');
+$as($all);
+$both['host'][0]['name'] = 'catch-all-edit';
+$pull(16, $scoped, $both);
+$t->check('a user of the catch-all site creates without a site and updates a host of any site',
+    false === $siteOf('two-sites') && false !== $one("SELECT hostID FROM hosts WHERE hostName='two-sites'")
+    && '10' === $siteOf('catch-all-edit'));
+$as(['*']);
+
 foreach ([false, true] as $wrongIdentity) {
     try {
         RemoteApply::fetch(static function (string $path) use ($read, $wrongIdentity): string {
