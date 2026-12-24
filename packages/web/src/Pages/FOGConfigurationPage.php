@@ -4674,7 +4674,7 @@ class FOGConfigurationPage extends FOGPage
         } else {
             $warning = Mailer::serviceWarning();
             if (null !== $warning) {
-                echo '<small class="form-text text-warning">'
+                echo '<small class="form-text text-warning-emphasis">'
                     . \Initiator::e($warning) . '</small>';
             }
         }

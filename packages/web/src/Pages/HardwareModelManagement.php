@@ -304,7 +304,7 @@ class HardwareModelManagement extends FOGPage
             // Shown by $.registerPlaceholderWarning() (fog.common.js). The list
             // goes with it, as the matcher normalizes it, so the script holds
             // no copy.
-            . '<p class="form-text text-warning d-none" id="'
+            . '<p class="form-text text-warning-emphasis d-none" id="'
             . \Initiator::e($prefix) . '-placeholder"'
             . self::dataAttributes([
                 'values' => (string)json_encode(
