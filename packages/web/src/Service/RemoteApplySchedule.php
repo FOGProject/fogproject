@@ -122,8 +122,10 @@ final class RemoteApplySchedule extends FOGBase
     public static function configure(int $id, bool $enabled, array $config): void
     {
         self::mainServer();
+        /** @var User|null $operator */
+        $operator = self::$FOGUser;
         if (!self::available() || Authorization::refuses('remoteserver.edit')
-            || !self::$FOGUser || !self::$FOGUser->isValid() || self::$FOGUser->isDisabled()
+            || $operator === null || !$operator->isValid() || $operator->isDisabled()
         ) {
             throw new \RuntimeException(_('You cannot configure scheduled Apply.'), 403);
         }
@@ -141,7 +143,7 @@ final class RemoteApplySchedule extends FOGBase
         if ($enabled) {
             RemoteApply::schedulePermissions($config);
         }
-        $config['user'] = (int)self::$FOGUser->get('id');
+        $config['user'] = (int)$operator->get('id');
         $config['revision'] = bin2hex(random_bytes(16));
         self::$DB->transaction(static function () use ($id, $enabled, $config): void {
             $row = self::row($id, true);
