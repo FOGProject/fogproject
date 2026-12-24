@@ -108,7 +108,7 @@ $valueOf = function (string $key) use ($pdo) {
     return false === $v ? null : (string)$v;
 };
 $resetSettings = function () use ($putSetting) {
-    foreach (['SYNCREPLICATORGLOBALENABLED', 'SYNCREPLICATORIMAGESENABLED', 'IMAGECHUNKINDEX'] as $key) {
+    foreach (['SYNCREPLICATORGLOBALENABLED', 'SYNCREPLICATORIMAGESENABLED', 'IMAGECHUNKINDEX', 'IMAGEVERIFYGLOBALENABLED'] as $key) {
         $putSetting($key, '0');
     }
 };
@@ -327,11 +327,12 @@ list(, $body) = $call('testServer', [], ['id' => 1]);
 $t->check('chunk: a link with Auto off gets no chunk index line', null === $checkOf($body, 'Chunk index'));
 $pdo->exec('UPDATE remoteImages SET riAuto = 1');
 list($status, $body) = $call('testServer', [], ['id' => 1]);
-$line = $checkOf($body, 'Chunk index is off here');
+$line = $checkOf($body, 'no chunk index is built here');
 $t->check(
     'chunk: an Auto link with the setting off shows the warn line with the chunkindex action: ' . json_encode($line),
     200 === $status && null !== $line && 'warn' === $line['level'] && 'chunkindex' === $line['action']
     && false !== strpos($line['link'], 'search=IMAGECHUNKINDEX')
+    && false !== strpos($line['fix'], 'Turn on IMAGECHUNKINDEX, IMAGEVERIFYGLOBALENABLED here.')
 );
 $t->check(
     'chunk: the message names the count in the singular',
@@ -339,23 +340,43 @@ $t->check(
 );
 $setPerms(['remoteserver.view', 'remoteserver.edit']);
 list(, $body) = $call('testServer', [], ['id' => 1]);
-$line = $checkOf($body, 'Chunk index is off here');
+$line = $checkOf($body, 'no chunk index is built here');
 $t->check('chunk: without settings.edit the action is empty', null !== $line && '' === $line['action']);
 
 $setPerms(['remoteserver.edit']);
 list($status) = $call('fixchunkindexPost', ['id' => 1]);
-$t->check('fixchunkindex: without settings.edit the answer is 403 and the key stays 0', 403 === $status && '0' === $valueOf('IMAGECHUNKINDEX'));
+$t->check('fixchunkindex: without settings.edit the answer is 403 and both keys stay 0', 403 === $status && '0' === $valueOf('IMAGECHUNKINDEX') && '0' === $valueOf('IMAGEVERIFYGLOBALENABLED'));
 $setPerms(['remoteserver.edit', 'settings.edit']);
 @unlink($flush);
 list($status, $body) = $call('fixchunkindexPost', ['id' => 1]);
 $t->check(
-    'fixchunkindex: sets IMAGECHUNKINDEX to 1 and raises the flush marker: ' . json_encode([$status, $body]),
-    $ok($status) && '1' === $valueOf('IMAGECHUNKINDEX') && is_file($flush)
+    'fixchunkindex: sets both keys to 1, names both and raises the flush marker: ' . json_encode([$status, $body]),
+    $ok($status) && '1' === $valueOf('IMAGECHUNKINDEX') && '1' === $valueOf('IMAGEVERIFYGLOBALENABLED')
+    && false !== strpos((string)($body['msg'] ?? ''), 'IMAGECHUNKINDEX, IMAGEVERIFYGLOBALENABLED') && is_file($flush)
 );
 $setPerms(['remoteserver.view']);
 list(, $body) = $call('testServer', [], ['id' => 1]);
 $line = $checkOf($body, 'Chunk index is on');
-$t->check('chunk: with the setting on the line is ok', null !== $line && 'ok' === $line['level']);
+$t->check('chunk: with both settings on the line is ok', null !== $line && 'ok' === $line['level']);
+
+// Image Verify builds the index, so its switch alone being off is a warning (#3602).
+$putSetting('IMAGEVERIFYGLOBALENABLED', '0');
+$setPerms(['remoteserver.view', 'remoteserver.edit', 'settings.edit']);
+list(, $body) = $call('testServer', [], ['id' => 1]);
+$line = $checkOf($body, 'no chunk index is built here');
+$t->check(
+    'chunk: IMAGECHUNKINDEX on and Image Verify off is a warning that names Image Verify: ' . json_encode($line),
+    null !== $line && 'warn' === $line['level'] && 'chunkindex' === $line['action']
+    && false !== strpos($line['link'], 'search=IMAGEVERIFYGLOBALENABLED')
+    && false !== strpos($line['fix'], 'Turn on IMAGEVERIFYGLOBALENABLED here.')
+);
+list($status) = $call('fixchunkindexPost', ['id' => 1]);
+$t->check('fixchunkindex: turns Image Verify on', $ok($status) && '1' === $valueOf('IMAGEVERIFYGLOBALENABLED'));
+$putSetting('IMAGECHUNKINDEX', '0');
+$putSetting('IMAGEVERIFYGLOBALENABLED', null);
+list($status) = $call('fixchunkindexPost', ['id' => 1]);
+$t->check('fixchunkindex: a missing Image Verify row is 409 and nothing is written', 409 === $status
+    && '0' === $valueOf('IMAGECHUNKINDEX') && null === $valueOf('IMAGEVERIFYGLOBALENABLED'));
 $putSetting('IMAGECHUNKINDEX', null);
 $setPerms(['remoteserver.edit', 'settings.edit']);
 list($status) = $call('fixchunkindexPost', ['id' => 1]);
