@@ -17,7 +17,7 @@
  *
  * Unaffected: a signed-in session, a request with no credential, the agent
  * routes, and the routes that need no sign-in (system/status, system/info,
- * bandwidth, a plugin's public path), whatever they carry.
+ * bandwidth, a plugin's public path, FOS progress), whatever they carry.
  *
  * Each case runs in its own process because Route ends the request. The
  * request statics are preset, as in agent-routes-ignore-api-switch.test.php.
@@ -39,7 +39,7 @@ if (null !== $childCase) {
 }
 
 /**
- * Construct Route for one AJAX request and print what it answered.
+ * Construct Route for one request and print what it answered.
  *
  * @param string $encoded base64 of the case JSON.
  *
@@ -172,7 +172,7 @@ function apiAjaxRunChild($encoded)
 }
 
 /**
- * Run one AJAX request in a child process.
+ * Run one request in a child process.
  *
  * @param string $enabled FOG_API_ENABLED.
  * @param array  $server  $_SERVER entries.

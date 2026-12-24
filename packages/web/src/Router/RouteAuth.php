@@ -541,11 +541,16 @@ final class RouteAuth extends FOGBase
          * So with the API off, a request with no session must not reach a
          * token or password sign-in through it.
          *
+         * That gate also lets the whole FOS channel through. A FOS path that
+         * checks its own credential is public here and keeps its answer. Any
+         * other FOS path with an API credential is refused.
+         *
          * A route that needs no sign-in, and a bound agent, test no
          * credential. They keep their answer whatever the request carries.
-         * The token endpoint is itself a sign-in, so it is always refused. A
-         * request with no credential keeps its answer. The web interface
-         * relies on that when a session ends.
+         * The token endpoint is itself a sign-in, so with no session it is
+         * refused whatever the request carries. On other routes a request
+         * with no credential keeps its answer. The web interface relies on
+         * that when a session ends.
          *
          * The refusal comes before RateLimit and every credential test.
          * Nothing is looked up or counted.
