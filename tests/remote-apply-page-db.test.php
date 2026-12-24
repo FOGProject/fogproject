@@ -230,6 +230,8 @@ foreach ([
     $review = $compare();
     $t->check("a review is refused for $what", '' !== $review && 409 === $confirm($review, $change) && [] === $bound());
 }
+[$status] = $call('bindexistinghostPost', ['source' => ''] + $one);
+$t->check("an empty source host is refused as such ($status)", 400 === $status);
 $review = $compare();
 $as(2, ['remoteserver.view', 'remoteserver.edit', 'host.view', 'host.edit']);
 $t->check('a review is refused for another user', 409 === $confirm($review) && [] === $bound());
@@ -286,6 +288,8 @@ $t->check("a reviewed host is bound ($status)", 202 === $status && [11] === $bou
 $t->check("a release needs the confirmation ($status)", 400 === $status && [11] === $bound());
 [$status] = $call('releaseboundhostPost', ['id' => 0, 'host' => 11, 'confirmed' => 1]);
 $t->check("a release without a pairing is refused while the pairing exists ($status)", 409 === $status && [11] === $bound());
+// Release does not contact the source, so a certificate that changed there must not block it.
+$pdo->exec("UPDATE remoteServers SET rsPendingPin = 'changed', rsTokenCipher = '' WHERE rsID = 4");
 [$status] = $call('releaseboundhostPost', ['id' => 4, 'host' => 11, 'confirmed' => 1]);
 $t->check("a confirmed release removes the binding ($status)", 202 === $status && [] === $bound());
 $t->finish();

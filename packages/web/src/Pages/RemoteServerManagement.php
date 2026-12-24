@@ -2545,7 +2545,10 @@ class RemoteServerManagement extends FOGPage
             }
             $expected = RemoteApply::expected($remote);
             $row = self::_serverRow($remote);
-            if ($source < 1 || '' === $expected || 1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
+            if ($source < 1) {
+                throw new \RuntimeException(_('Choose a source host.'), 400);
+            }
+            if ('' === $expected || 1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
                 throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
             }
             set_time_limit(0);

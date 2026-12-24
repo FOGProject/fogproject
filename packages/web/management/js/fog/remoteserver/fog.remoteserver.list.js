@@ -116,20 +116,29 @@
           + e(t('apply-export')) + '</button>'
           + '<ul class="mt-2 remoteserver-apply-result" aria-live="polite"></ul>';
       }
-      if (t('may-bind-host')) {
-        var bindingID = 'remoteserver-binding-' + e(s.id);
-        html += '<details class="remoteserver-host-binding mt-3"><summary>' + e(t('host-binding')) + '</summary>'
-          + '<div class="row g-2 mt-1">'
-          + '<div class="col-sm"><label for="' + bindingID + '-source">' + e(t('source-host-id')) + '</label>'
-          + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-source" id="' + bindingID + '-source"></div>'
-          + '<div class="col-sm"><label for="' + bindingID + '-local">' + e(t('local-host-id')) + '</label>'
-          + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-local" id="' + bindingID + '-local"></div></div>'
-          + '<button type="button" class="btn btn-secondary mt-2 remoteserver-compare-hosts">' + e(t('compare-hosts')) + '</button> '
-          + '<button type="button" class="btn btn-outline-secondary mt-2 remoteserver-release-host">' + e(t('release-host')) + '</button>'
-          + '<div class="remoteserver-host-comparison mt-2" aria-live="polite"></div></details>';
-      }
     }
     return html;
+  }
+
+  /** Release needs no contact with the source, so it stays when the pin or the token is not ready. */
+  function bindingSection(s) {
+    if (!t('may-bind-host')) {
+      return '';
+    }
+    var id = 'remoteserver-binding-' + e(s.id), ready = s.state === states.ready;
+    return '<details class="remoteserver-host-binding mt-3"><summary>' + e(t('host-binding')) + '</summary>'
+      + '<div class="row g-2 mt-1">'
+      + (ready
+        ? '<div class="col-sm"><label for="' + id + '-source">' + e(t('source-host-id')) + '</label>'
+          + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-source" id="' + id + '-source"></div>'
+        : '')
+      + '<div class="col-sm"><label for="' + id + '-local">' + e(t('local-host-id')) + '</label>'
+      + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-local" id="' + id + '-local"></div></div>'
+      + (ready
+        ? '<button type="button" class="btn btn-secondary mt-2 remoteserver-compare-hosts">' + e(t('compare-hosts')) + '</button> '
+        : '')
+      + '<button type="button" class="btn btn-outline-secondary mt-2 remoteserver-release-host">' + e(t('release-host')) + '</button>'
+      + '<div class="remoteserver-host-comparison mt-2" aria-live="polite"></div></details>';
   }
 
   function stateButton(s) {
@@ -202,7 +211,7 @@
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
         + '<div class="card-body">' + settingsTabs(s,
-          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s))
+          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s) + bindingSection(s))
         + '</div>'
         + '<div class="card-footer">'
         + (t('may-delete')
