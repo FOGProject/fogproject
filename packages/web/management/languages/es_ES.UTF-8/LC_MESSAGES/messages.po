@@ -8984,6 +8984,10 @@ msgid "Image %s: not replaced, a task uses it or it changed on this server"
 msgstr ""
 
 #, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
+msgstr ""
+
+#, php-format
 msgid "Image %s: pull paused, continues next cycle"
 msgstr ""
 
@@ -19711,6 +19715,9 @@ msgstr ""
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "No se pudo leer el archivo temporal"
+
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
+msgstr ""
 
 #, fuzzy
 msgid "The image folder holds no files."
