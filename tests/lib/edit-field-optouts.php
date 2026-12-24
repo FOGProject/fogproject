@@ -125,7 +125,7 @@ const RATCHET_OPTOUTS = [
     // tests/edit-field-ratchet.test.php.
     'User' => [
         'password' => ['a secret, never declared; the post writes only the password column', 'columns: password'],
-        'password_name' => ['the password confirm box, never read', 'none'],
+        'password_name' => ['the password confirm box, read only by the create, which refuses it empty', 'none'],
         'authsource' => ['a read-only display, never read', 'none'],
         // #3158 U5a: shown as Enabled, stored as users.uDisabled.
         'enabled' => ['the Enabled box is inverted into the disabled column', 'columns: disabled'],
