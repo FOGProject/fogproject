@@ -153,6 +153,8 @@ class InventoryFacts extends FOGBase
                     'sysproduct' => (string)$Inventory->get('sysproduct'),
                     'sysversion' => (string)$Inventory->get('sysversion'),
                     'mbproductname' => (string)$Inventory->get('mbproductname'),
+                    'sysserial' => (string)$Inventory->get('sysserial'),
+                    'caseasset' => (string)$Inventory->get('caseasset'),
                 ],
                 Principal::AUTH_SOURCE
             );

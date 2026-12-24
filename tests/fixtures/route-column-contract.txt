@@ -319,6 +319,7 @@ image	28	imageWimCompress	wimCompress	-	-
 image	29	imageCleanBootEntries	cleanBootEntries	-	-
 image	30	imageWimIndex	wimIndex	-	-
 image	31	imageWimAppliedBytes	wimAppliedBytes	-	-
+image	32	imageWimRecovery	wimRecovery	-	-
 imageassociation	0	igaID	id	-	-
 imageassociation	1	igaID	DT_RowId	f	-
 imageassociation	2	igaImageID	imageID	-	-

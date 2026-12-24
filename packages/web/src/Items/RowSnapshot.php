@@ -780,6 +780,24 @@ class RowSnapshot extends FOGBase
                         continue;
                     }
                 }
+                // No unique key stops a second rule of any manufacturer, so a
+                // rule made since the delete is checked here (#3584).
+                if ('hardwareModelRules' === $child
+                    && null === ($dependent['hwrManufacturerID'] ?? null)
+                    && HardwareModelRule::anyRuleExists(
+                        (string)($dependent['hwrSource'] ?? ''),
+                        (string)($dependent['hwrMode'] ?? ''),
+                        (string)($dependent['hwrPattern'] ?? '')
+                    )
+                ) {
+                    $report['skipped'][] = [
+                        'type' => self::_label($child),
+                        'id' => (int)($dependent['hwrID'] ?? 0),
+                        'model' => (int)($dependent['hwrModelID'] ?? 0),
+                        'reason' => 'duplicate'
+                    ];
+                    continue;
+                }
                 self::_insertRestored($child, $dependent, null, $pluginKeys);
                 $restored[$child][] = $dependent;
             }

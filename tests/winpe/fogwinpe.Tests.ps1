@@ -330,6 +330,23 @@ Check 'size (fails open): an unknown firmware stops' ('' -ne (Get-FogDeployPlan 
 $r = Get-FogDeployPlan 'UEFI' (999 * $G) @{ WimBytes = 1; AppliedBytes = 1 }
 Check 'size: the staging partition rounds up to whole MiB' (1025 -eq $r.StagingMiB)
 
+# With the recovery partition option (#3578) the staging partition has a
+# minimum, and the disk check counts it.
+$small = @{ WimBytes = 1; AppliedBytes = 1 }
+$r = Get-FogDeployPlan 'UEFI' (999 * $G) $small -Recovery
+Check 'size, recovery: a small image gets 2048 MiB of staging' (2048 -eq $r.StagingMiB)
+$need = (260 + 16) * 1048576 + 1 + 2 * $G + $G
+Check 'size, recovery (edge): the minimum is part of the needed bytes' (
+    $need -eq $r.NeedBytes -and '' -eq (Get-FogDeployPlan 'UEFI' $need $small -Recovery).Error -and '' -ne (Get-FogDeployPlan 'UEFI' ($need - 1) $small -Recovery).Error)
+$r = Get-FogDeployPlan 'BIOS' $biosNeed $img -Recovery
+Check 'size, recovery: a larger staging partition does not change' ('' -eq $r.Error -and 6144 -eq $r.StagingMiB -and $biosNeed -eq $r.NeedBytes)
+$r = Get-FogDeployPlan 'UEFI' (999 * $G) $small -Recovery:$false
+Check 'size, recovery: with the option off the plan is as before' (1025 -eq $r.StagingMiB)
+foreach ($case in @(@(0, 990), @(700, 990), @(720, 990), @(721, 991), @(900, 1170))) {
+    Check "recovery size: a winre.wim of $($case[0]) MiB gives $($case[1]) MiB" ($case[1] -eq (Get-FogRecoveryMiB ($case[0] * 1048576)))
+}
+Check 'recovery size (edge): one byte over 720 MiB rounds up' (991 -eq (Get-FogRecoveryMiB (720 * 1048576 + 1)))
+
 $r = ConvertFrom-FogImageJson '{"format":1,"wim_bytes":5368709120,"applied_bytes":12884901888,"edition":"Pro"}'
 Check 'image.json: a good file is read' ('' -eq $r.Error -and 5368709120 -eq $r.Image.WimBytes -and 12884901888 -eq $r.Image.AppliedBytes)
 foreach ($bad in @('', 'not json', '[1,2]', '{"format":2,"wim_bytes":1,"applied_bytes":1}', '{"format":1,"wim_bytes":1,"applied_bytes":0}',
@@ -362,6 +379,41 @@ foreach ($case in @(@(0, 'ARM', 10), @(0, 'UEFI', 0), @(-1, 'UEFI', 10))) {
 }
 Check 'diskpart: the finish removes the staging volume and extends Windows' (
     "select volume=T`r`ndelete volume`r`nselect volume=W`r`nextend`r`nexit`r`n" -ceq (New-FogDiskpartFinish))
+
+# ----- diskpart, the recovery partition (#3578)
+
+$want = @('select volume=T', 'delete volume', 'select volume=W', 'extend size=4974', 'select disk 2', 'create partition primary',
+    'format quick fs=ntfs label="Recovery"', 'assign letter=R', 'exit') -join "`r`n"
+Check 'recovery: the create script grows Windows and puts the partition after it' (($want + "`r`n") -ceq (New-FogRecoveryCreate 2 6144 1170))
+foreach ($case in @(@(-1, 6144, 1170), @(0, 990, 990), @(0, 989, 990), @(0, 6144, 0))) {
+    $threw = $false
+    try { [void](New-FogRecoveryCreate $case[0] $case[1] $case[2]) } catch { $threw = $true }
+    Check "recovery (fails open): create with disk $($case[0]), staging $($case[1]), recovery $($case[2]) throws" $threw
+}
+Check 'recovery: the UEFI mark has the type ID and the attributes of Microsoft' (
+    "select volume=R`r`nset id=de94bba4-06d1-4d40-a16a-bfd50179d6ac`r`ngpt attributes=0x8000000000000001`r`nremove`r`nexit`r`n" -ceq (New-FogRecoveryMark 'UEFI'))
+Check 'recovery: the BIOS mark has type 27' ("select volume=R`r`nset id=27`r`nremove`r`nexit`r`n" -ceq (New-FogRecoveryMark 'BIOS'))
+$threw = $false
+try { [void](New-FogRecoveryMark 'ARM') } catch { $threw = $true }
+Check 'recovery (fails open): the mark of another firmware throws' $threw
+$undo = @(New-FogRecoveryUndo)
+Check 'recovery: the undo is three scripts, one volume in each' (
+    3 -eq $undo.Count -and
+    "select volume=T`r`ndelete volume`r`nexit`r`n" -ceq $undo[0] -and
+    "select volume=R`r`ndelete partition override`r`nexit`r`n" -ceq $undo[1] -and
+    "select volume=W`r`nextend`r`nexit`r`n" -ceq $undo[2])
+foreach ($text in '\\?\GLOBALROOT\device\harddisk0\partition4\Recovery\WindowsRE', '<WinreLocation path="\recovery\windowsre" id="0"/>', "a`nb \RECOVERY\WINDOWSRE`nc") {
+    Check "recovery: the folder is found in $($text | ConvertTo-Json)" (Test-FogRecoveryPath $text)
+}
+foreach ($text in '', $null, 'Windows RE location:', '\Windows\System32\Recovery', '/Recovery/WindowsRE') {
+    Check "recovery (edge): the folder is not in $($text | ConvertTo-Json)" (-not (Test-FogRecoveryPath $text))
+}
+$sized = Join-Path ([IO.Path]::GetTempPath()) ('fogwinpe-' + [Guid]::NewGuid())
+[IO.File]::WriteAllText($sized, 'abc')
+Check 'recovery: the size of a file, and 0 for a missing file and for a folder' (
+    3 -eq (Get-FogFileSize $sized) -and 0 -eq (Get-FogFileSize "$sized.none") -and 0 -eq (Get-FogFileSize ([IO.Path]::GetTempPath())))
+Remove-Item -LiteralPath $sized
+Check 'recovery: a letter that no drive has is free' (-not (Test-FogDriveLetter 'R'))
 
 # ----- DISM
 
@@ -501,6 +553,10 @@ foreach ($bad in 'lzms', 'recovery', 'FAST', 'fast /Verify') {
 }
 $captureText = (Get-Command Invoke-FogCapture).Definition
 Check 'compress: the capture passes the hostinfo value to dism' ($captureText.Contains('"/Compress:$(Get-FogWimCompress $script:FogInfo[''wimcompress''])"'))
+$found = $captureText.IndexOf('$letter = [string]$windows[0].DriveLetter')
+$asked = $captureText.IndexOf('if (''1'' -ceq [string]$script:FogInfo[''wimrecovery''] -and (Get-FogFileSize "${letter}:\Windows\System32\Recovery\winre.wim") -lt 1)')
+$warned = $captureText.IndexOf("Send-FogWarning 'This Windows volume has no winre.wim, so a deploy of this image makes no recovery partition.'")
+Check 'recovery: a capture with the option on warns when the volume has no winre.wim' ($found -gt 0 -and $asked -gt $found -and $warned -gt $asked)
 
 # ----- a commit that timed out
 
@@ -616,6 +672,94 @@ foreach ($case in @(
     Check "deploy menu, $($case[1]) [$got]" ($case[2] -ceq $got)
 }
 
+# ----- the real Add-FogRecovery and Invoke-FogDeploy (#3578)
+
+$recoveryRunner = Join-Path $PSScriptRoot 'fogwinpe.Recovery.ps1'
+function CheckRecovery {
+    param([string]$Label, [string[]]$Want, [string[]]$Arguments = @())
+    $got = Invoke-Run $Arguments $recoveryRunner
+    Check "recovery, $Label [$got]" (($Want -join '; ') -ceq $got)
+}
+$size = 'size W:\Windows\System32\Recovery\winre.wim'
+$letterR = 'letter R'
+$finish = 'diskpart select volume=T, delete volume, select volume=W, extend, exit'
+$create = 'diskpart select volume=T, delete volume, select volume=W, extend size=4974, select disk {0}, create partition primary, format quick fs=ntfs label="Recovery", assign letter=R, exit'
+$make = $create -f 2
+$copy = @('copy', 'size R:\Recovery\WindowsRE\winre.wim')
+$set = 'W:\Windows\System32\reagentc.exe /setreimage /path R:\Recovery\WindowsRE /target W:\Windows'
+$info = 'W:\Windows\System32\reagentc.exe /info /target W:\Windows'
+$markUefi = 'diskpart select volume=R, set id=de94bba4-06d1-4d40-a16a-bfd50179d6ac, gpt attributes=0x8000000000000001, remove, exit'
+$markBios = 'diskpart select volume=R, set id=27, remove, exit'
+$undoT = 'diskpart select volume=T, delete volume, exit'
+$undoR = 'diskpart select volume=R, delete partition override, exit'
+$undoW = 'diskpart select volume=W, extend, exit'
+$none = 'warning No recovery partition was made: '
+$is = ' Windows is installed.'
+$lost = ' Some disk space was not given back to Windows.'
+$unsure = 'warning The recovery partition was made, but FOG could not confirm that Windows uses it. Run reagentc /info in Windows.'
+
+CheckRecovery 'UEFI: every step in order, no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $markUefi, 'end'))
+CheckRecovery 'BIOS: every step in order, no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $markBios, 'end')) @('-Firmware', 'BIOS')
+CheckRecovery 'the folder is only in ReAgent.xml: no warning' (@($size, $letterR, $make) + $copy + @($set, $info, $markUefi, 'end')) @('-Fail', 'xml')
+
+# Each step fails once with a result, and once with an exception. An
+# exception has no exit code, so its warning says -1.
+foreach ($throw in $false, $true) {
+    $how = 'fails'
+    $more = @()
+    if ($throw) { $how = 'throws'; $more = @('-Throw') }
+    $code = { param($n) if ($throw) { -1 } else { $n } }
+    CheckRecovery "step 1 ${how}: the plain finish" @(
+        $size, $finish, "${none}the image has no winre.wim in \Windows\System32\Recovery.$is", 'end') (@('-Fail', 'size') + $more)
+    CheckRecovery "step 2 ${how}: the plain finish" @(
+        $size, $letterR, $finish, "${none}drive letter R: is in use in WinPE.$is", 'end') (@('-Fail', 'letter') + $more)
+    # R can be another volume here, so no script may select it.
+    CheckRecovery "step 4 ${how}: the undo does not select volume R" @(
+        $size, $letterR, $make, $undoT, $undoW, "${none}diskpart failed (exit $(& $code 5)).$is", 'end') (@('-Fail', 'create') + $more)
+    CheckRecovery "step 5 ${how}: the undo" (@($size, $letterR, $make) + $copy + @(
+            $undoT, $undoR, $undoW, "${none}winre.wim could not be copied.$is", 'end')) (@('-Fail', 'copy') + $more)
+    CheckRecovery "step 6 ${how}: the undo" (@($size, $letterR, $make) + $copy + @(
+            $set, $undoT, $undoR, $undoW, "${none}reagentc failed (exit $(& $code 2)).$is", 'end')) (@('-Fail', 'setreimage') + $more)
+    CheckRecovery "step 7 ${how}: the partition stays and is marked" (@($size, $letterR, $make) + $copy + @(
+            $set, $info, $unsure, $markUefi, 'end')) (@('-Fail', 'info') + $more)
+    CheckRecovery "step 8 ${how}: the partition stays" (@($size, $letterR, $make) + $copy + @(
+            $set, $info, $markUefi, "warning The recovery partition was made, but it could not be hidden (diskpart exit $(& $code 6)).", 'end')) (@('-Fail', 'mark') + $more)
+}
+CheckRecovery 'step 7: no text names the folder' (@($size, $letterR, $make) + $copy + @($set, $info, $unsure, $markUefi, 'end')) @('-Fail', 'path')
+# 1778 MiB + 270 MiB is the 2048 MiB of the staging partition, so nothing is left for Windows.
+$tooLarge = "${none}winre.wim is too large for the reserved space.$is"
+CheckRecovery 'step 3 (edge): a recovery size equal to the staging size, the plain finish' @(
+    $size, $letterR, $finish, $tooLarge, 'end') @('-Bytes', "$(1778 * 1048576)", '-StagingMiB', '2048')
+CheckRecovery 'step 3 (edge): 1 MiB less is made' (@($size, $letterR,
+        'diskpart select volume=T, delete volume, select volume=W, extend size=1, select disk 2, create partition primary, format quick fs=ntfs label="Recovery", assign letter=R, exit') +
+    $copy + @($set, $info, $markUefi, 'end')) @('-Bytes', "$(1777 * 1048576)", '-StagingMiB', '2048')
+foreach ($case in @(
+        @('create', @($undoT, $undoW), 'diskpart failed (exit 5).', @()),
+        @('copy', ($copy + @($undoT, $undoR, $undoW)), 'winre.wim could not be copied.', @()),
+        @('setreimage', ($copy + @($set, $undoT, $undoR, $undoW)), 'reagentc failed (exit 2).', @())
+    )) {
+    CheckRecovery "$($case[0]) and the last undo script fail: the warning says so" (@($size, $letterR, $make) + $case[1] + @(
+            "$none$($case[2])$is$lost", 'end')) @('-Fail', $case[0], '-UndoFails')
+}
+# Only the plain finish can stop the task, with the text it has without the option.
+CheckRecovery 'the plain finish fails: the task stops, as with the option off' @(
+    $size, $finish, 'stop diskpart failed to remove the staging partition (exit 7): one / two') @('-Fail', 'size', '-FinishFails')
+
+$layout = @{
+    UEFI = 'diskpart select disk 0, clean, convert gpt, create partition efi size=260, format quick fs=fat32 label="System", assign letter=S, create partition msr size=16, create partition primary, shrink minimum=6144, format quick fs=ntfs label="Windows", assign letter=W, create partition primary, format quick fs=ntfs label="FOG staging", assign letter=T, exit'
+    BIOS = 'diskpart select disk 0, clean, convert mbr, create partition primary size=100, format quick fs=ntfs label="System", assign letter=S, active, create partition primary, shrink minimum=6144, format quick fs=ntfs label="Windows", assign letter=W, create partition primary, format quick fs=ntfs label="FOG staging", assign letter=T, exit'
+}
+foreach ($firmware in 'UEFI', 'BIOS') {
+    $start = @('manifest', 'save X:\fog-image.json', 'first byte image.wim', $layout[$firmware], 'save T:\image.wim',
+        'dism /Apply-Image /ImageFile:T:\image.wim /Index:1 /ApplyDir:W:\', "bcdboot.exe W:\Windows /s S: /f $firmware")
+    foreach ($value in 'missing', '0', 'yes') {
+        CheckRecovery "deploy $firmware, wimrecovery ${value}: the commands of a deploy without the option" ($start + @($finish, 'end')) @('-Deploy', $value, '-Firmware', $firmware)
+    }
+    $mark = if ('UEFI' -eq $firmware) { $markUefi } else { $markBios }
+    CheckRecovery "deploy $firmware, wimrecovery 1: the recovery steps after bcdboot" (
+        $start + @($size, $letterR, ($create -f 0)) + $copy + @($set, $info, $mark, 'end')) @('-Deploy', '1', '-Firmware', $firmware)
+}
+
 # The header, read by the real Get-FogAnswer from a real response.
 foreach ($value in 'none', '') {
     $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
@@ -706,6 +850,62 @@ foreach ($case in $cases) {
     Check 'first byte: it asks for byte 0 only, with the token' ($asked[0] -match '(?m)^Range: bytes=0-0' -and $asked[0] -match '(?m)^Authorization: Bearer tok')
 }
 Check 'first byte: the URL is the one of the download' ('https://node/content.php?op=file&imageid=14&path=image.wim' -ceq $script:AskedUrl)
+
+# ----- a warning, and the diskpart calls, with only the outside replaced (#3578)
+
+$script:FogMacs = '02:00:00:00:00:01'
+$script:Posted = @()
+$script:Answer = { return @{ Status = 200; Body = ''; Task = '' } }
+function Invoke-FogForm {
+    param([string]$Path, [System.Collections.IDictionary]$Fields)
+    $script:Posted += "$Path $(ConvertTo-FogForm $Fields)"
+    return (& $script:Answer)
+}
+$script:Logged = ''
+Send-FogWarning 'a & b'
+Check "warning: it posts type=warning to taskerror.php ($($script:Posted -join ' | '))" (
+    'service/taskerror.php mac=02%3A00%3A00%3A00%3A00%3A01&type=warning&script=fogwinpe&text=a%20%26%20b' -ceq ($script:Posted -join ' | ') -and
+    'Warning: a & b' -ceq $script:Logged)
+foreach ($case in @(@('an exception', { throw 'no network' }, '*no network*'), @('an HTTP 500', { return @{ Status = 500; Body = ''; Task = '' } }, '*HTTP 500*'))) {
+    $script:Answer = $case[1]
+    $script:Logged = ''
+    $threw = $false
+    try { Send-FogWarning 'x' } catch { $threw = $true }
+    Check "warning (fails open): $($case[0]) is logged and does not stop the task" (-not $threw -and $script:Logged -like $case[2])
+}
+$threw = $false
+$global:LASTEXITCODE = 0
+try { [void](Invoke-FogNative 'fogwinpe-no-such-program.exe' @('/x')) } catch { $threw = $true }
+Check 'native: a program that cannot start throws, so its step fails' $threw
+
+$work = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+$before = [Environment]::CurrentDirectory
+[Environment]::CurrentDirectory = $work
+$logBefore = $script:FogLog
+$script:FogLog = Join-Path $work 'log.txt'
+${function:diskpart.exe} = {
+    $script:DiskpartGot = "$($args -join ' ') $([IO.File]::ReadAllText($args[1]))"
+    $global:LASTEXITCODE = $script:DiskpartExit
+    1..7 | ForEach-Object { "line $_" }
+}
+foreach ($exit in 0, 9) {
+    $script:DiskpartExit = $exit
+    $run = Invoke-FogDiskpartRun "a`r`n"
+    Check "diskpart run: exit $exit and the output come back, the script and the log are written" (
+        $exit -eq $run.Exit -and 'line 1,line 7' -ceq "$($run.Out[0]),$($run.Out[6])" -and "/s X:\fog-diskpart.txt a`r`n" -ceq $script:DiskpartGot -and
+        7 -eq @(Get-Content -LiteralPath $script:FogLog | Where-Object { $_ -like '  diskpart: line *' }).Count)
+    Remove-Item -LiteralPath $script:FogLog
+    $got = ''
+    try { Invoke-FogDiskpart "a`r`n" 'do it' } catch { $got = $_.Exception.Message }
+    $want = if (0 -eq $exit) { '' } else { 'STOP diskpart failed to do it (exit 9): line 3 / line 4 / line 5 / line 6 / line 7' }
+    Check "diskpart: exit $exit gives '$want'" ($want -ceq $got)
+    Remove-Item -LiteralPath $script:FogLog
+}
+Remove-Item -LiteralPath Function:diskpart.exe
+$script:FogLog = $logBefore
+[Environment]::CurrentDirectory = $before
+Remove-Item -LiteralPath $work -Recurse -Force
 
 # ----- the whole deploy, with every outside call replaced (#3574)
 

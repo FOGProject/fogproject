@@ -20,6 +20,7 @@ use FOG\Items\BootPin;
 use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\HardwareModelMatcher;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoredSecret;
@@ -144,6 +145,8 @@ class OpenAPI extends FOGBase
      * additions of 1.7.2: `webhooks` and request examples. It moved again
      * for the additions of #3216 (1.9): the deprecation marks, request ids
      * from the caller, wider Idempotency-Key coverage and the entity events.
+     * 1.2.0 also holds the hardware model rules of #3584: the sources sysserial
+     * and caseasset, and a null manufacturerID (ADR 0050, amended 2026-12-24).
      * The unversioned document is frozen and keeps API_VERSION.
      */
     const API_VERSION_V1 = '1.2.0';
@@ -2773,6 +2776,14 @@ class OpenAPI extends FOGBase
         $required = isset($vars['databaseFieldsRequired'])
             ? array_values((array)$vars['databaseFieldsRequired'])
             : [];
+        // Required on a create, with a 0 or a null that says "none". In the
+        // order of the fields: the unversioned document is frozen.
+        if (isset(RouteFieldPolicy::EXPLICIT_NONE[$class])) {
+            $required = array_values(array_intersect(
+                array_keys($fields),
+                array_merge($required, RouteFieldPolicy::EXPLICIT_NONE[$class])
+            ));
+        }
         $sensitive = self::_sensitiveFields($class);
         // Read through Route for the same reason the sensitive tiers are:
         // a plugin declares its own via API_SERVER_OWNED_FIELDS.
@@ -3445,6 +3456,11 @@ class OpenAPI extends FOGBase
                         . 'uses a changed value. A partclone image ignores '
                         . 'it.'
                 ],
+                'wimrecovery' => [
+                    'description' => 'Whether a WIM deploy makes a recovery '
+                        . 'partition with WinRE. Off by default. A partclone '
+                        . 'image ignores it.'
+                ],
                 'cleanbootentries' => [
                     'description' => 'Whether FOS removes dead UEFI boot '
                         . 'entries after a deploy of this image (1) or not '
@@ -3473,10 +3489,23 @@ class OpenAPI extends FOGBase
             // strings in the column, so the enum is the only place the
             // document can name the values the model accepts.
             'hardwaremodelrule' => [
+                'manufacturerid' => [
+                    'description' => 'The manufacturer whose machines the '
+                        . 'rule matches. null is any manufacturer: the rule is '
+                        . 'then tried only when no rule of the machine\'s own '
+                        . 'manufacturer matches. To ask for it, a create sends '
+                        . '0 or null. A create that leaves the field out or '
+                        . 'sends an empty string is refused with a '
+                        . (self::$_v1 ? '422' : '400') . '. An edit sends 0: '
+                        . 'it ignores a null and keeps the stored value.'
+                ],
                 'source' => [
-                    'enum' => ['sysproduct', 'sysversion', 'mbproductname'],
+                    'enum' => HardwareModelMatcher::SOURCES,
                     'description' => 'The inventory string the pattern is '
-                        . 'compared with.'
+                        . 'compared with. sysserial is the serial number and '
+                        . 'caseasset is the asset tag. The list is open: a '
+                        . 'later release can add a value, so a client must '
+                        . 'accept a value it does not know.'
                 ],
                 'mode' => [
                     'enum' => ['exact', 'prefix', 'suffix', 'contains'],

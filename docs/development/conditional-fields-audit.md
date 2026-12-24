@@ -7,7 +7,8 @@ A later change that converts a page updates its rows here.
 
 The audit reads core as it is on `working-1.9` at `79e5c9fa73`, and fog-plugins
 at `3093455c40`, both from 2026-12-22. It lists 173 core fields and 24
-plugin fields. `cleanBootEntries` (#3567) is newer than that commit.
+plugin fields. `cleanBootEntries` (#3567) and `wimRecovery` (#3578) are newer
+than that commit.
 The last column of the plugin rows is as of FOGProject/fog-plugins#87.
 
 ## Method
@@ -43,6 +44,7 @@ What the columns mean:
 | fogproject | Image add / edit / create modal | `imagemanage` | engine = partclone (hidden for wim) | no | no | yes |
 | fogproject | Image add / edit / create modal | `compression` | engine = partclone (hidden for wim) | no | no | yes |
 | fogproject | Image add / edit / create modal | `wimCompress` | engine = wim | yes | yes | yes |
+| fogproject | Image add / edit / create modal | `wimRecovery` | engine = wim | no | no | yes |
 | fogproject | Image add / edit / create modal | `cleanBootEntries` | engine = partclone (hidden for wim; the server ignores it for wim) | no | no | yes |
 | fogproject | Image edit, Boot PIN modal | `image-boot-pin-amount` | image-boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | Image edit, Boot PIN modal | `image-boot-pin-unit` | image-boot-pin-expires-at empty (disabled when set) | no | no | yes |

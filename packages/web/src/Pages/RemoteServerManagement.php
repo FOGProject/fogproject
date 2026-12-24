@@ -210,6 +210,23 @@ class RemoteServerManagement extends FOGPage
                     // Test and the two Show buttons posts to an edit sub.
                     'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
                     'may-apply-export' => self::mayPost('remoteserver', 'applyexport') ? '1' : '',
+                    'may-bind-host' => self::mayPost('remoteserver', 'bindexistinghost') && Authorization::can('host.edit') ? '1' : '',
+                    'host-binding' => _('Existing host binding'),
+                    'source-host-id' => _('Source host ID'),
+                    'local-host-id' => _('Local host ID'),
+                    'compare-hosts' => _('Compare hosts'),
+                    'bind-host' => _('Bind existing host'),
+                    'release-host' => _('Release host binding'),
+                    'release-host-no-pairing' => _('Release a host whose pairing was deleted'),
+                    'confirm-release-host' => _('Release this host so that it belongs to this server again?'),
+                    'host-source' => _('Source host'),
+                    'host-local' => _('Local host'),
+                    'host-name' => _('Name'),
+                    'host-macs' => _('MAC addresses'),
+                    'host-uuid' => _('System UUID'),
+                    'host-serial' => _('System serial number'),
+                    'host-identity-warning' => _('The system UUID or serial number differs. I confirm these records are for the same host.'),
+                    'host-binding-effect' => _('Binding stops this server from exporting the host as its own. The host does not change now. The next Apply from this source can change it.'),
                     'apply-sites' => json_encode(Site::importDestinationSites()),
                     'apply-export' => _('Apply source export'),
                     'apply-site' => _('Destination site for new records'),
@@ -2502,6 +2519,141 @@ class RemoteServerManagement extends FOGPage
         self::methodNotAllowed();
     }
 
+    /** @return never Host binding uses POST for comparison and confirmation. */
+    public function bindexistinghost()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return void Compare one pair of hosts, or confirm the reviewed evidence. */
+    public function bindexistinghostPost()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        header('Cache-Control: no-store');
+        $title = _('Bind existing host');
+        try {
+            $remote = (int)self::requestParam('id', 0);
+            $source = (int)self::requestParam('source', 0);
+            $host = self::_bindingDestination();
+            $review = (string)self::requestParam('review', '');
+            $selection = [$remote, $source, $host, (int)self::$FOGUser->get('id')];
+            $evidence = '';
+            if ('' !== $review) {
+                $preview = $_SESSION['FOG_HOST_BINDING_PREVIEW'] ?? [];
+                if ($selection !== ($preview['selection'] ?? null) || time() >= ($preview['expires'] ?? 0)
+                    || $review !== ($preview['ref'] ?? null)
+                ) {
+                    throw new \RuntimeException(_('Compare the hosts again before binding.'), 409);
+                }
+                $evidence = $preview['evidence'];
+                unset($_SESSION['FOG_HOST_BINDING_PREVIEW']);
+            }
+            $expected = RemoteApply::expected($remote);
+            $row = self::_serverRow($remote);
+            if ($source < 1) {
+                throw new \RuntimeException(_('Choose a source host.'), 400);
+            }
+            if ('' === $expected || 1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
+                throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
+            }
+            set_time_limit(0);
+            // As in applyexportPost(): a long read must not hold the session lock.
+            $session = session_status() === PHP_SESSION_ACTIVE;
+            if ($session) {
+                session_write_close();
+            }
+            $token = self::_readyToken($row);
+            $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
+                return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
+            }, $expected);
+            $comparison = RemoteApply::existingHost(
+                $remote,
+                $snapshot,
+                $source,
+                $host,
+                self::_applyPairLock($remote, $row),
+                $evidence,
+                '1' === (string)self::requestParam('acknowledged', '')
+            );
+            if ('' === $review) {
+                $ref = bin2hex(random_bytes(16));
+                if ($session) {
+                    // No new cookie: the user can have signed out during the read.
+                    $id = session_id();
+                    session_start(['use_cookies' => 0]);
+                    if (session_id() !== $id) {
+                        session_destroy();
+                        throw new \RuntimeException(_('Compare the hosts again before binding.'), 409);
+                    }
+                }
+                $_SESSION['FOG_HOST_BINDING_PREVIEW'] = [
+                    'selection' => $selection, 'expires' => time() + 600, 'ref' => $ref, 'evidence' => $comparison['review'],
+                ];
+                $comparison['review'] = $ref;
+                static::jsonSend(HTTPResponseCodes::HTTP_SUCCESS, (string)json_encode([
+                    'comparison' => $comparison, 'msg' => _('Review both hosts before binding.'), 'title' => $title,
+                ], JSON_INVALID_UTF8_SUBSTITUTE));
+            }
+            self::_sendDone(_('Host bound.'), $title);
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
+    }
+
+    /** @return never Host release uses POST only. */
+    public function releaseboundhost()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return void Release one existing host from this source. */
+    public function releaseboundhostPost()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $title = _('Release host binding');
+        try {
+            $host = self::_bindingDestination();
+            if ('1' !== (string)self::requestParam('confirmed', '')) {
+                throw new \RuntimeException(_('Confirm release of the selected host first.'), 400);
+            }
+            $remote = (int)self::requestParam('id', 0);
+            $lock = $remote > 0 ? self::_applyPairLock($remote, self::_serverRow($remote)) : null;
+            RemoteApply::releaseHost($remote, $host, $lock);
+            self::_sendDone(_('Host released.'), $title);
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
+    }
+
+    private static function _bindingDestination(): int
+    {
+        $host = filter_var(self::requestParam('host', ''), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (false === $host) {
+            throw new \RuntimeException(_('Choose a local host.'), 400);
+        }
+        if (Authorization::refuses('remoteserver.edit') || Authorization::refuses('host.edit')
+            || !Authorization::objectInScope('host', $host)
+        ) {
+            throw new \RuntimeException(_('You do not have permission to change this host binding.'), 403);
+        }
+        return $host;
+    }
+
+    private static function _applyPairLock(int $id, array $row): callable
+    {
+        return static function () use ($id, $row): string {
+            $current = self::_serverRow($id, true);
+            foreach (['rsURL', 'rsPin', 'rsPendingPin', 'rsTokenCipher', 'rsEnabled'] as $field) {
+                if ($row[$field] !== $current[$field]) {
+                    throw new \RuntimeException(_('The remote pairing changed during the pull.'), 409);
+                }
+            }
+            return (string)$current['rsPin'];
+        };
+    }
+
     /** @return void Read the paired source, then apply its complete export. */
     public function applyexportPost()
     {
@@ -2527,15 +2679,13 @@ class RemoteServerManagement extends FOGPage
             $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
                 return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
             }, RemoteApply::expected($id));
-            $result = RemoteApply::apply($id, $snapshot, $site, static function () use ($id, $row): string {
-                $current = self::_serverRow($id, true);
-                foreach (['rsURL', 'rsPin', 'rsPendingPin', 'rsTokenCipher', 'rsEnabled'] as $field) {
-                    if ($row[$field] !== $current[$field]) {
-                        throw new \RuntimeException(_('The remote pairing changed during the pull.'), 409);
-                    }
-                }
-                return (string)$current['rsPin'];
-            }, (string)self::requestParam('confirmserver', ''));
+            $result = RemoteApply::apply(
+                $id,
+                $snapshot,
+                $site,
+                self::_applyPairLock($id, $row),
+                (string)self::requestParam('confirmserver', '')
+            );
             Audit::identify('remoteserver', $id, (string)$row['rsName']);
             if (isset($result['confirm'])) {
                 Audit::markOutcome(Audit::FAILED, 'the certificate is not the one recorded for server ID ' . $result['confirm']);

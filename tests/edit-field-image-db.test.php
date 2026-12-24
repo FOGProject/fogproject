@@ -341,6 +341,48 @@ $t->check(
     && ['imageAllowRemotePull'] === efdChangedColumns($before, $after)
 );
 
+// The recovery partition box (#3578), on and off. A clear box posts nothing,
+// and a post for a Partclone image, whose form has no box, never stores it.
+$recoveryBox = static function (string $engine, int $from, bool $on, string $stored) use ($pdo, $t): void {
+    efiSeed($pdo, true);
+    $pdo->exec("UPDATE `images` SET `imageEngine` = '$engine', `imageWimRecovery` = $from WHERE `imageID` = 1");
+    $before = efdRow($pdo, 'images', 'imageID');
+    $rows = [];
+    foreach (efdForms(efdParse(efdRender(EfiPage::class, 'image')), 'image') as list($tab, $form)) {
+        if ('image-general' === $tab) {
+            $rows = efdElements($form);
+        }
+    }
+    $boxes = [];
+    foreach ($rows as $r) {
+        if ('wimRecovery' === $r['name']) {
+            $boxes[] = [$r['el']->getAttribute('data-fog-field'), $r['el']->hasAttribute('checked')];
+        }
+    }
+    $t->check(
+        "a $engine image with imageWimRecovery $from: the box " . ('wim' === $engine ? 'shows it' : 'is not on the form')
+        . ', got ' . json_encode($boxes),
+        ('wim' === $engine ? [['wimRecovery', 1 === $from]] : []) === $boxes
+    );
+    $post = efdDefaults($rows);
+    unset($post['wimRecovery']);
+    if ($on) {
+        $post['wimRecovery'] = '';
+    }
+    list($status, $error) = efdPost(EfiPage::class, 'image', 'image-general', $post);
+    $after = efdRow($pdo, 'images', 'imageID');
+    $t->check(
+        "general save, $engine: wimRecovery " . ($on ? 'posted' : 'not posted') . " stores $stored"
+        . ' (got ' . var_export($after['imageWimRecovery'], true) . ", status $status, $error)",
+        202 === $status && $stored === (string)$after['imageWimRecovery']
+        && ((string)$from === $stored ? [] : ['imageWimRecovery']) === efdChangedColumns($before, $after)
+    );
+};
+$recoveryBox('wim', 0, true, '1');
+$recoveryBox('wim', 1, false, '0');
+$recoveryBox('partclone', 0, true, '0');
+$recoveryBox('partclone', 1, false, '1');
+
 // A missing required field is a 400 that names the field, and nothing is
 // written (#3495). The general tab first, then the create page. A name or a
 // path is missing when it is absent or blank; a select also when it is 0.

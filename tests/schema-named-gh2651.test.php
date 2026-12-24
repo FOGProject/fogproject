@@ -93,6 +93,14 @@ foreach (['hardwareManufacturers', 'hardwareManufacturerAliases', 'hardwareModel
             $table['create']
         );
     }
+    // And gh3584-rule-any-manufacturer made this column nullable.
+    if ('hardwareModelRules' === $name && null !== $table) {
+        $table['create'] = str_replace(
+            '`hwrManufacturerID` int(11) DEFAULT NULL,',
+            '`hwrManufacturerID` int(11) NOT NULL,',
+            $table['create']
+        );
+    }
     $t->check("the step creates $name", '' !== $create);
     $t->check("the manifest lists $name", null !== $table);
     $t->check(
@@ -127,11 +135,11 @@ $t->check(
         && false !== strpos($manifest['tables']['hardwareModels']['create'], 'UNIQUE KEY `hwmName` (`hwmName`)')
 );
 $t->check(
-    'the ids match, as a foreign key needs (int(11) NOT NULL)',
+    'the ids match, as a foreign key needs (int(11); the manufacturer of a rule may be NULL)',
     'int(11) NOT NULL' === $manifest['tables']['hardwareModels']['columns']['hwmID']
         && 'int(11) NOT NULL' === $manifest['tables']['hardwareManufacturers']['columns']['hwfID']
         && 'int(11) NOT NULL' === $rules['columns']['hwrModelID']
-        && 'int(11) NOT NULL' === $rules['columns']['hwrManufacturerID']
+        && 'int(11) DEFAULT NULL' === $rules['columns']['hwrManufacturerID']
         && 'int(11) NOT NULL' === $manifest['tables']['hardwareManufacturerAliases']['columns']['hwaManufacturerID']
 );
 
