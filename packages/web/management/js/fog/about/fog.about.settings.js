@@ -288,9 +288,12 @@
         );
       }
     });
-    $('#settings-content .input-group,#settings-content .form-control').css({
-      width: '100%'
-    });
+    // Not a field inside an input group: at full width it drops to a new line,
+    // below its eye button.
+    $('#settings-content .input-group,#settings-content .form-control')
+      .not('.input-group > .form-control').css({
+        width: '100%'
+      });
     Common.iCheck('#settings-content :input');
 
     $('#settings-content .resettoken').off('click.fogset')
