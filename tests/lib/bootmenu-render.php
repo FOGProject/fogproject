@@ -570,6 +570,7 @@ foreach ((array)($scenario['regMenu'] ?? []) as $itemName => $regMenu) {
  * the CLI SAPI.
  */
 FOGBase::$requestMacs = (array)($scenario['requestMacs'] ?? []);
+FOGBase::$postedMacs = (array)($scenario['postedMacs'] ?? []);
 
 /*
  * The client's address, for a scenario that needs it to be IPv6. Left null

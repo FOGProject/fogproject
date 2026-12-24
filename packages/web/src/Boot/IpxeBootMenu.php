@@ -3105,7 +3105,7 @@ class IpxeBootMenu extends BootMenuBase
         // read as a pipeline rather than as a value.
         $mac = self::$Host->isValid()
             ? (string) self::$Host->get('mac')
-            : (string) (self::$requestMacs[0] ?? '');
+            : (string) (self::$requestMacs[0] ?? self::$postedMacs[0] ?? '');
         // A false tasking is a real hostless Task found by a single-use
         // boot token, so FOS can report progress for it (forum 18086). It
         // comes before _printTasking() because that call may end the

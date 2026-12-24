@@ -100,6 +100,13 @@ if ('cli' !== PHP_SAPI) {
     $seen = [];
     $db->responder = hostlessResponder($tasks, $seen);
     $case = (string)($_GET['case'] ?? '');
+    if (isset($_POST['macfilter'])) {
+        // The pending MAC filter of the server (#3599).
+        FogTestHarness::setStatic('FOGBase', '_settingsFileChecked', true);
+        FogTestHarness::setStatic('FOGBase', '_settingsCache', [
+            'FOG_QUICKREG_PENDING_MAC_FILTER' => ['value' => (string)$_POST['macfilter'], 'ts' => time()]
+        ]);
+    }
     $hashQueries = function () use (&$seen) {
         $n = 0;
         foreach ($seen as $one) {
@@ -303,6 +310,22 @@ $t->check(
     'a posted token with its MAC resolves, and the host is left empty'
     . ' (got: ' . implode(' | ', $lines) . ')',
     in_array('RESOLVED id=7 hostValid=0', $lines, true)
+);
+// The filter drops the only address of the machine. FOS still sends it.
+$lines = lookupChild('resolve', $post(['fogtoken' => RAW, 'mac' => MAC, 'macfilter' => 'aa:bb:cc']));
+$t->check(
+    'a filtered address still finds its task (got: ' . implode(' | ', $lines) . ')',
+    in_array('RESOLVED id=7 hostValid=0', $lines, true)
+);
+$lines = lookupChild('resolve', $post(['fogtoken' => $other, 'mac' => MAC, 'macfilter' => 'aa:bb:cc']));
+$t->check(
+    'a filtered address with a wrong token finds nothing (got: ' . implode(' | ', $lines) . ')',
+    in_array('NONE', $lines, true)
+);
+$lines = lookupChild('ack', $post(['fogtoken' => RAW, 'mac' => MAC, 'type' => 'down', 'macfilter' => 'aa:bb:cc']));
+$t->check(
+    'a retried checkout from a filtered address is acked (got: ' . implode(' | ', $lines) . ')',
+    in_array('##', $lines, true)
 );
 $lines = lookupChild('resolve', $post(['fogtoken' => $other, 'mac' => MAC]));
 $t->check(
