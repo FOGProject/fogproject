@@ -3269,6 +3269,11 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
+        // As a host or a group deploy refuses it. The form does not offer a
+        // disabled image, but a posted id can name one.
+        if (!$Image->get('isEnabled')) {
+            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+        }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }

@@ -772,6 +772,15 @@ if ('' === trim((string)@shell_exec('command -v php-cgi 2>/dev/null'))) {
             );
         }
     }
+    // The form does not offer a disabled image. A posted id is refused too.
+    $pdo->exec("UPDATE `images` SET `imageEnabled` = '0' WHERE `imageID` = 950");
+    siteWorld($pdo, []);
+    $answer = $form('', '*');
+    $pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` = 950");
+    $t->check(
+        'create form, a disabled image: ' . $answer['error'],
+        false === $answer['saved'] && 'Image is not enabled' === $answer['error'] && 'none' === $newSite()
+    );
 }
 
 // ----------------------------------------------------------- no sites in use
