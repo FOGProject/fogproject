@@ -158,9 +158,12 @@ class ScheduledTask extends FOGController
      */
     private function _taskChanged(): bool
     {
-        foreach (['imageID', 'taskTypeID', 'isGroupTask', 'hostID', 'isActive'] as $field) {
+        // The flags are read as bool elsewhere: 'y' is on, but (int)'y' is 0.
+        foreach (['imageID' => 'intval', 'taskTypeID' => 'intval', 'hostID' => 'intval',
+            'isGroupTask' => 'boolval', 'isActive' => 'boolval'] as $field => $read
+        ) {
             if (!array_key_exists($field, $this->original)
-                || (int)$this->original[$field] !== (int)$this->get($field)
+                || $read($this->original[$field]) !== $read($this->get($field))
             ) {
                 return true;
             }

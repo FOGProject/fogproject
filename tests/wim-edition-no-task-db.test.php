@@ -351,8 +351,8 @@ $stored = static function (array $row, array $changes) use ($seed, $pdo, $one) {
     $seed();
     $pdo->prepare(
         'INSERT INTO `scheduledTasks` (`stID`, `stName`, `stType`, `stMinute`, `stHour`, `stDOM`, `stMonth`, `stDOW`, `stIsGroup`,'
-        . " `stGroupHostID`, `stTaskTypeID`, `stImageID`, `stActive`) VALUES (5, 'old', 'C', '0', '1', '*', '*', '*', '1', 3, ?, ?, ?)"
-    )->execute($row);
+        . " `stGroupHostID`, `stTaskTypeID`, `stImageID`, `stActive`) VALUES (5, 'old', 'C', '0', '1', '*', '*', '*', ?, 3, ?, ?, ?)"
+    )->execute(array_merge([$row[3] ?? '1'], array_slice($row, 0, 3)));
     $got = wedAsk(static function () use ($changes) {
         $Task = new ScheduledTask(5);
         foreach ($changes as $name => $value) {
@@ -369,6 +369,8 @@ foreach ([
     'an imaging type' => [[10, 2, '1'], ['taskTypeID' => 1], WNT_TEXT, 'old:10:2:1'],
     'Multicast' => [[1, 1, '1'], ['taskTypeID' => 8], WNT_MULTICAST, 'old:1:1:1'],
     'active again' => [[1, 2, '0'], ['isActive' => 1], WNT_TEXT, 'old:1:2:0'],
+    'active again, as text' => [[1, 2, '0'], ['isActive' => 'y'], WNT_TEXT, 'old:1:2:0'],
+    'a group, as text' => [[1, 2, '1', '0'], ['isGroupTask' => 'y'], WNT_TEXT, 'old:1:2:1'],
 ] as $what => list($row, $changes, $text, $left)) {
     $got = $stored($row, $changes);
     $t->check("no hosts: an edit to $what is refused: " . json_encode($got), ["400 $text", $left] === $got);
