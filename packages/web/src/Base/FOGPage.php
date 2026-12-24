@@ -38,6 +38,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
 use FOG\Router\Route;
 use FOG\Util\PasswordPolicy;
+use FOG\Util\UploadLimit;
 
 /**
  * Presents many defaults for the pages and is
@@ -5213,12 +5214,7 @@ abstract class FOGPage extends FOGBase
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'import',
-                _('Import CSV or JSON')
-                . '<br/>('
-                . _('Max Size')
-                . ': '
-                . ini_get('post_max_size')
-                . ')'
+                _('Import CSV or JSON') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',

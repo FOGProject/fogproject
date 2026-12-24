@@ -329,8 +329,7 @@ class PluginManagement extends FOGPage
             self::makeLabel(
                 'col-sm-3 col-form-label',
                 'pluginarchive',
-                _('Plugin archive')
-                . '<br/>(' . _('Max Size') . ': ' . ini_get('post_max_size') . ')'
+                _('Plugin archive') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
