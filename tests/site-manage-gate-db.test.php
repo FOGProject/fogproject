@@ -950,7 +950,7 @@ function smgCreateIn($class, $node, $name, $site)
 {
     $post = [
         $node => $name, 'description' => '', 'site' => $site, 'order' => '0',
-        'password' => 'Efnew-Passw0rd-1!', 'display' => ''
+        'password' => 'Efnew-Passw0rd-1!', 'password_name' => 'Efnew-Passw0rd-1!', 'display' => ''
     ];
     efdRequest($node, '', $post);
     $GLOBALS['sub'] = 'add';

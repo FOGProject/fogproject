@@ -89,8 +89,8 @@ the scheduler, the status page and `content.php`.
   route" for every record on a node, and the PXE boot and image verify of the
   node failed.
 - **D12. The views cover the boot menu.** The tables of the PXE boot menu
-  (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`) and the MAC
-  vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
+  (`pxeMenu`, `pxeMenuPasswords`, `pxeMenuScopes`, `regProfiles`, and since
+  #3584 `hardwareModelImageAssoc`) and the MAC vendor table `oui` have views. `pxeMenuPasswords` returns `pmpHash` as an empty
   string: a node knows which items have a password and never verifies one.
   `pxeMenu` returns `pxeParams` as an empty string for an item that has a
   password, and for every item inside a protected submenu at any depth: the

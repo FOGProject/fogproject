@@ -279,7 +279,19 @@ $rows[] = ['task', 'activemulticast', 'TaskManagement', '_paneButtons', ['active
 $client = (new \FOG\Items\Host())->set('id', 7)->set('sec_tok', 'x')->set('sec_vouched', 0);
 foreach ($rows as list($node, $sub, $class, $method, $args, $mark, $shown, $hidden)) {
     $props = '_legacyClientVouchPanel' === $method ? ['obj' => $client] : [];
-    foreach ([[$shown, true], [$hidden, false], [['*'], true]] as list($perms, $want)) {
+    $cases = [[$shown, true], [$hidden, false], [['*'], true]];
+    // The Multicast Image page sends a '*' user to the Tasks tab, which ends
+    // the request: tests/multicast-session-entry.test.php. Its buttons are
+    // for a user who keeps the page.
+    if ('multicast' === $method) {
+        array_pop($cases);
+        $as($node, $sub, ['*']);
+        $t->check(
+            'image multicast, *: the Tasks tab replaces the page',
+            \FOG\Pages\ImageManagement::tasksTabReplacesPage()
+        );
+    }
+    foreach ($cases as list($perms, $want)) {
         $as($node, $sub, array_merge(["$node.view"], $perms));
         $html = $render($class, $method, $args, $props);
         $t->check(

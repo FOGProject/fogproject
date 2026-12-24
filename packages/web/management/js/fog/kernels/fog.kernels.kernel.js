@@ -157,15 +157,12 @@
       + (companionParts ? ' / ' + companionParts.buildroot : ''));
     companionBlock.toggleClass('d-none', !companionParts);
     companionNone.toggleClass('d-none', !!companionParts);
-    companionCheck.prop('checked', true);
-    $('#companion-input').removeClass('d-none');
+    // change: the rule of the companion's name field reads the box.
+    companionCheck.prop('checked', true).trigger('change');
     confirmDownloadBtn.prop('disabled', false);
     downloadModal.modal('show');
   }
 
-  companionCheck.on('change', function() {
-    $('#companion-input').toggleClass('d-none', !this.checked);
-  });
   downloadSelected.on('click', function(e) {
     e.preventDefault();
     openDownload(table.row({selected: true}));

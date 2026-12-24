@@ -51,7 +51,11 @@ function Get-FogMacList { return '02:00:00:00:00:01' }
 function New-FogRequest { return $null }
 function Get-FogAnswer { return @{ Status = 200; Body = 'test' } }
 function Start-Sleep { param($Seconds) }
-function Start-Process { Note 'cmd.exe' }
+# A new window would cover the reason of the stop, so the prompt must share this one.
+function Start-Process {
+    param([string]$FilePath, [switch]$Wait, [switch]$NoNewWindow)
+    if ($Wait -and $NoNewWindow) { Note 'cmd.exe' } else { Note 'cmd.exe in a new window' }
+}
 function wpeutil.exe { Note "wpeutil $args" }
 # hostinfo.php's reply, read by the real Get-FogTaskInfo.
 function Get-InfoReply {

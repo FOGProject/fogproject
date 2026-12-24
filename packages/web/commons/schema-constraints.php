@@ -681,4 +681,9 @@ return [
     // Archive deployments keep their source until cleanup or archive pruning.
     ['child' => 'imageDeploySources', 'column' => 'idsArchiveID', 'parent' => 'imageArchive', 'pcolumn' => 'iaID', 'class' => 'satellite', 'action' => 'CASCADE', 'enabled' => true, 'group' => 27],
     ['child' => 'imageDeploySources', 'column' => 'idsOwnerID', 'parent' => '(tasks|multicastSessions)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    // The images of a hardware model (gh3584-hardware-model-images, #3584). A
+    // row goes with either its model or its image (`junction`, CASCADE). The
+    // table is new, so there is nothing to sweep.
+    ['child' => 'hardwareModelImageAssoc', 'column' => 'hmiaModelID', 'parent' => 'hardwareModels', 'pcolumn' => 'hwmID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 29],
+    ['child' => 'hardwareModelImageAssoc', 'column' => 'hmiaImageID', 'parent' => 'images', 'pcolumn' => 'imageID', 'class' => 'junction', 'action' => 'CASCADE', 'enabled' => true, 'group' => 29],
 ];

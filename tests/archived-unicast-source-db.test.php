@@ -313,6 +313,7 @@ $db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_PX
 $db->exec("INSERT INTO globalSettings (settingKey, settingValue) VALUES ('FOG_NONREG_DEVICE', 'wwn-0x1234')");
 FogTestHarness::setStatic('FOGBase', 'Host', new Host());
 FogTestHarness::setStatic('FOGBase', 'requestMacs', [$hostlessMac]);
+FogTestHarness::setStatic('FOGBase', 'postedMacs', [$hostlessMac]);
 FogTestHarness::setStatic('FOGBase', 'remoteaddr', '10.0.0.50');
 $menu = new class extends IpxeBootMenu {
     /** @var string The FOS kernel arguments, when a boot was emitted. */
@@ -361,7 +362,7 @@ $checks->check(
     false !== strpos($menu->boot, 'img=.chunks/fog-archived-unicast-test/deploy/' . $id)
     && false !== strpos($menu->boot, 'fogtoken=' . $raw)
     && false !== strpos($menu->boot, 'fdrive=wwn-0x1234')
-    && false !== strpos($menu->boot, 'capone=1') && false === strpos($menu->boot, 'taskinfo=1')
+    && false !== strpos($menu->boot, 'hostless=1') && false === strpos($menu->boot, 'taskinfo=1')
     && false === strpos($menu->boot, 'shutdownforced=1')
 );
 $checkRefusal('hostless deploy refuses an archive with no capture manifest', static function () use ($issueArchive): string {
@@ -405,5 +406,16 @@ $checks->check(
     'a filtered boot NIC queues the task under a MAC that the retry can find',
     false !== strpos($filtered, 'param archiveBoot ')
     && $hostlessMac === (string)$db->query('SELECT taskMAC FROM tasks ORDER BY taskID DESC LIMIT 1')->fetchColumn()
+);
+// The filter drops every address: the task takes the one the machine sent.
+FogTestHarness::setStatic('FOGBase', 'requestMacs', []);
+FogTestHarness::setStatic('FOGBase', 'postedMacs', ['02:bb:00:00:00:07']);
+ob_start();
+$queue->invoke($menu, new Image(30), 0, 'Archive PXE fixture', new \FOG\Items\TaskType(1), '');
+$allFiltered = (string)ob_get_clean();
+$checks->check(
+    'with every address filtered, the task takes the posted one',
+    false !== strpos($allFiltered, 'param archiveBoot ')
+    && '02:bb:00:00:00:07' === (string)$db->query('SELECT taskMAC FROM tasks ORDER BY taskID DESC LIMIT 1')->fetchColumn()
 );
 $checks->finish();

@@ -1472,8 +1472,11 @@ abstract class FOGService extends FOGBase
             }
             // The node pulls this image over HTTPS (ADR 0046, step 2). No
             // FTP push, and no fallback to one: a failed pull shows on the
-            // node's own verification row.
+            // node's own verification row. A push that began before the node
+            // could pull stops here: it writes into the folder that the pull
+            // puts its verified copy in.
             if (in_array((int)$StorageNode->id, $pullNodeIDs, true)) {
+                $this->stopTransfers($itemType, $procKey, $i);
                 self::outall(
                     ' * ' . sprintf(
                         _('Image %1$s: %2$s pulls over HTTPS, no FTP push'),
