@@ -7,11 +7,12 @@
  *
  * - the hosts are the union of the groups' members, each host once: one task
  *   for a host in two groups, and one multicast session for the set;
- * - a group outside the user's sites refuses the whole request, and a member
- *   outside them is not tasked;
- * - a task type the user may not start is refused;
- * - an empty list, a non-numeric id and a missing group refuse; a repeated id
- *   and a group with no hosts do not; groups that are all empty refuse;
+ * - the ids come in one comma separated field, so 1,200 of them all arrive;
+ * - a group outside the user's sites refuses the whole request, on the form
+ *   and on the post, and a member outside them is not tasked;
+ * - a task type, an image, or a cancel the user may not use is refused;
+ * - an empty list, a bad id and a missing group refuse; a repeated id and a
+ *   group with no hosts do not; groups that are all empty refuse;
  * - a host tasked meanwhile is reported with the 409 and can be left out;
  * - a set cannot be scheduled.
  *
@@ -74,6 +75,41 @@ class GltAlwaysOnline
     }
 }
 
+/**
+ * A plugin that puts every image outside the user's scope. Core sites do not
+ * scope images; a plugin does, through this event.
+ */
+class GltImagesDenied
+{
+    public function processEvent($event, $arguments = [])
+    {
+        if ('OBJECT_SCOPE_CHECK' === $event && 'image' === $arguments['node']) {
+            $arguments['allowed'] = false;
+        }
+    }
+
+    public function listenerCount($event)
+    {
+        return (int)('OBJECT_SCOPE_CHECK' === $event);
+    }
+}
+
+/** Records the events fired, and does nothing else. */
+class GltEvents
+{
+    public $fired = [];
+
+    public function processEvent($event, $arguments = [])
+    {
+        $this->fired[] = $event;
+    }
+
+    public function listenerCount($event)
+    {
+        return 0;
+    }
+}
+
 define('GLT_MARKER', 'GLT-RESULT:');
 
 /**
@@ -94,21 +130,27 @@ function gltUser($id, array $perms)
 }
 
 /**
- * Posts, or gets, the set form through the real page.
+ * Posts, or gets, the form through the real page.
  *
- * @param string $method deployMultiPost, deployMulti or deployPost
- * @param int    $type   the task type
- * @param array  $fields the request fields
+ * @param string   $method deployMultiPost, deployMulti or deployPost
+ * @param int      $type   the task type
+ * @param array    $fields the request fields
+ * @param int|null $id     the group of the page, for deployPost
  *
  * @return array [status, decoded body]
  */
-function gltSend($method, $type, array $fields)
+function gltSend($method, $type, array $fields, $id = null)
 {
-    efdRequest('group', '', 'deployMulti' === $method ? [] : $fields);
-    $_GET = 'deployMulti' === $method ? $fields : [];
-    $GLOBALS['sub'] = 'deploymulti';
+    $get = 'deployMulti' === $method;
+    efdRequest('group', '', $get ? [] : $fields);
+    $_GET = $get ? $fields : [];
+    $GLOBALS['sub'] = null === $id ? 'deploymulti' : 'deploy';
     $GLOBALS['type'] = $type;
-    unset($GLOBALS['id']);
+    if (null === $id) {
+        unset($GLOBALS['id']);
+    } else {
+        $GLOBALS['id'] = $id;
+    }
     $GLOBALS['glt_sent'] = null;
     try {
         (new GltPage())->{$method}();
@@ -139,12 +181,12 @@ if (false !== getenv('GLT_CHILD_DB')) {
     );
     efdBind($pdo, (string)getenv('GLT_CHILD_DB'));
     $pdo->exec("SET SESSION sql_mode = ''");
-    gltUser(2, ['group.task', 'tasktype.1']);
-    $answer = gltSend(
-        'deployMultiPost',
-        1,
-        json_decode((string)getenv('GLT_CHILD_POST'), true)
-    );
+    $job = json_decode((string)getenv('GLT_CHILD_JOB'), true);
+    gltUser($job['user'], ['group.task', 'tasktype.1']);
+    if ($job['denyImages']) {
+        FogTestHarness::setStatic('FOGBase', 'HookManager', new GltImagesDenied());
+    }
+    $answer = gltSend($job['method'], 1, $job['fields']);
     echo GLT_MARKER . json_encode($answer) . "\n";
     FogTestHarness::verdict(0);
 }
@@ -232,136 +274,46 @@ function gltTasked(\PDO $pdo)
     );
 }
 
-/** A post naming these groups. */
-function gltPost(array $groups, array $more = [])
+/** A post naming these groups, as the script does. */
+function gltPost($groupIDs, array $more = [])
 {
     return $more + [
-        'groups' => $groups,
+        'groupIDs' => $groupIDs,
         'scheduleType' => 'instant',
         'image' => '1'
     ];
 }
 
-// --- The union: one task for each host. ---
-gltSeed($pdo);
-list($status, $body) = gltSend('deployMultiPost', 1, gltPost(['1', '2', '3']));
-$answer = (string)json_encode($body);
-$t->check("union: 201 (got $status $answer)", 201 === $status);
-$t->check(
-    'union: hosts 1, 2 and 3 get one task each [' . implode(',', gltTasked($pdo)) . ']',
-    [1, 2, 3] === gltTasked($pdo)
-);
-
-// --- One multicast session for the set. ---
-gltSeed($pdo);
-list($status, $body) = gltSend('deployMultiPost', 8, gltPost(['1', '2']));
-$answer = (string)json_encode($body);
-$t->check("multicast: 201 (got $status $answer)", 201 === $status);
-$sessions = $pdo->query('SELECT `msName` FROM `multicastSessions`')->fetchAll(\PDO::FETCH_COLUMN);
-$t->check('multicast: one session [' . count($sessions) . ']', 1 === count($sessions));
-$t->check(
-    'multicast: named for the set [' . ($sessions[0] ?? '') . ']',
-    false !== strpos((string)($sessions[0] ?? ''), '2 selected groups')
-);
-$t->check(
-    'multicast: three hosts, one task each',
-    [1, 2, 3] === gltTasked($pdo)
-    && 3 === (int)$pdo->query('SELECT COUNT(*) FROM `multicastSessionsAssoc`')->fetchColumn()
-);
-
-// --- Edge input. ---
-$refused = [
-    'empty list' => [[], 'No groups are selected'],
-    'a non-numeric id' => [['1', 'x'], 'Invalid group selected'],
-    'a zero id' => [['1', '0'], 'Invalid group selected'],
-    'a nested array' => [['1', ['2']], 'Invalid group selected'],
-    'a missing group' => [['1', '99'], 'A selected group does not exist'],
-    'all groups empty' => [['3'], 'No hosts available to be tasked'],
-];
-foreach ($refused as $name => list($groups, $message)) {
-    gltSeed($pdo);
-    list($status, $body) = gltSend('deployMultiPost', 1, gltPost($groups));
-    $answer = (string)json_encode($body);
-    $t->check("$name: 400 (got $status $answer)", 400 === $status);
-    $t->check("$name: says why (got $answer)", ($body['error'] ?? null) === $message);
+/**
+ * Checks a refusal: its status, its message, and that nothing was created.
+ */
+function gltRefused(FogChecks $t, \PDO $pdo, $name, array $answer, $code, $message)
+{
+    list($status, $body) = $answer;
+    $got = (string)json_encode($body);
+    $t->check("$name: $code (got $status $got)", $code === $status);
+    $t->check("$name: says why (got $got)", ($body['error'] ?? null) === $message);
     $t->check("$name: nothing is created", [] === gltTasked($pdo));
 }
 
-gltSeed($pdo);
-list($status) = gltSend('deployMultiPost', 1, gltPost(['1', '1', '3']));
-$t->check("a repeated id and an empty group: 201 (got $status)", 201 === $status);
-$t->check('a repeated id tasks each host once', [1, 2] === gltTasked($pdo));
-
-// --- A set cannot be scheduled. ---
-gltSeed($pdo);
-list($status, $body) = gltSend(
-    'deployMultiPost',
-    1,
-    gltPost(['1', '2'], ['scheduleType' => 'cron', 'scheduleCronMin' => '0',
-        'scheduleCronHour' => '1', 'scheduleCronDOM' => '*',
-        'scheduleCronMonth' => '*', 'scheduleCronDOW' => '*'])
-);
-$answer = (string)json_encode($body);
-$t->check("scheduled: 400 (got $status $answer)", 400 === $status);
-$t->check(
-    "scheduled: says why (got $answer)",
-    ($body['error'] ?? null) === 'A task for several groups cannot be scheduled'
-);
-$t->check(
-    'scheduled: no task and no scheduled task',
-    [] === gltTasked($pdo)
-    && 0 === (int)$pdo->query('SELECT COUNT(*) FROM `scheduledTasks`')->fetchColumn()
-);
-
-// --- A host tasked meanwhile: the 409 and createImagePackage(). ---
-gltSeed($pdo);
-$pdo->exec('INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES (50, 2, 1, 1)');
-list($status, $body) = gltSend('deployMultiPost', 1, gltPost(['1', '2']));
-$answer = (string)json_encode($body);
-$t->check("conflict: 409 (got $status $answer)", 409 === $status);
-$t->check(
-    "conflict: host 2 is listed once (got $answer)",
-    [2] === array_column((array)($body['conflicts'] ?? []), 'hostID')
-);
-$t->check(
-    "conflict: the message names a set (got $answer)",
-    ($body['error'] ?? null) === '1 hosts in these groups already have a task'
-);
-$t->check('conflict: nothing new is created', [2] === gltTasked($pdo));
-list($status, $body) = gltSend('deployMultiPost', 1, gltPost(['1', '2'], ['conflicts' => 'exclude']));
-$answer = (string)json_encode($body);
-$t->check("conflict, left out: 201 (got $status $answer)", 201 === $status);
-$t->check('conflict, left out: hosts 1 and 3 are tasked', [1, 2, 3] === gltTasked($pdo));
-
-// --- The task type permission. ---
-gltSeed($pdo);
-gltRestrict($pdo, ['group.task', 'tasktype.8']);
-list($status, $body) = gltSend('deployMultiPost', 1, gltPost(['1', '2']));
-$answer = (string)json_encode($body);
-$t->check("task type not held: 403 (got $status $answer)", 403 === $status);
-$t->check('task type not held: nothing is created', [] === gltTasked($pdo));
-list($status) = gltSend('deployMulti', 1, ['groups' => ['1', '2']]);
-$t->check("task type not held: no form either (got $status)", 400 === $status);
-gltSeed($pdo);
-gltRestrict($pdo, ['group.task', 'tasktype.1']);
-list($status, $body) = gltSend('deployMultiPost', 1, gltPost(['1', '2'], ['firmwarefirst' => '1']));
-$t->check("firmware first not held: 403 (got $status " . json_encode($body) . ')', 403 === $status);
-$t->check('firmware first not held: nothing is created', [] === gltTasked($pdo));
-
-// --- Site scope. ---
 /**
- * Posts as the site-limited user 2, in a child process.
+ * Runs one request as another process: a scope refusal ends it.
  *
- * @param \PDO  $pdo  the connection
- * @param array $post the POST fields
+ * @param \PDO   $pdo        the connection
+ * @param string $method     the page method
+ * @param int    $user       the signed in user
+ * @param array  $fields     the request fields
+ * @param bool   $denyImages whether a plugin scopes every image out
  *
  * @return string the child's stdout
  */
-function gltChild(\PDO $pdo, array $post)
+function gltChild(\PDO $pdo, $method, $user, array $fields, $denyImages = false)
 {
     $env = getenv();
     $env['GLT_CHILD_DB'] = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
-    $env['GLT_CHILD_POST'] = (string)json_encode($post);
+    $env['GLT_CHILD_JOB'] = (string)json_encode(
+        compact('method', 'user', 'fields', 'denyImages')
+    );
     $errFile = tmpfile();
     $proc = proc_open(
         [PHP_BINARY, __FILE__],
@@ -377,40 +329,242 @@ function gltChild(\PDO $pdo, array $post)
     return $out;
 }
 
+/** Whether a child was ended by the scope refusal. */
+function gltDenied($out)
+{
+    return false === strpos($out, GLT_MARKER)
+        && false !== strpos($out, 'You do not have permission to perform this action.');
+}
+
+// --- The union: one task for each host. ---
 gltSeed($pdo);
-$out = gltChild($pdo, gltPost(['1', '2']));
+list($status, $body) = gltSend('deployMultiPost', 1, gltPost('1,2,3'));
+$answer = (string)json_encode($body);
+$t->check("union: 201 (got $status $answer)", 201 === $status);
 $t->check(
-    "one group out of scope: refused [$out]",
-    false === strpos($out, GLT_MARKER)
-    && false !== strpos($out, 'You do not have permission')
+    'union: hosts 1, 2 and 3 get one task each [' . implode(',', gltTasked($pdo)) . ']',
+    [1, 2, 3] === gltTasked($pdo)
 );
+
+// --- One multicast session for the set. ---
+gltSeed($pdo);
+list($status, $body) = gltSend('deployMultiPost', 8, gltPost('1,2'));
+$answer = (string)json_encode($body);
+$t->check("multicast: 201 (got $status $answer)", 201 === $status);
+$sessions = $pdo->query('SELECT `msName` FROM `multicastSessions`')->fetchAll(\PDO::FETCH_COLUMN);
+$t->check('multicast: one session [' . count($sessions) . ']', 1 === count($sessions));
+$t->check(
+    'multicast: named for the set [' . ($sessions[0] ?? '') . ']',
+    false !== strpos((string)($sessions[0] ?? ''), '2 selected groups')
+);
+$t->check(
+    'multicast: three hosts, one task each',
+    [1, 2, 3] === gltTasked($pdo)
+    && 3 === (int)$pdo->query('SELECT COUNT(*) FROM `multicastSessionsAssoc`')->fetchColumn()
+);
+
+// --- 1,200 groups, past max_input_vars' 1,000. ---
+gltSeed($pdo);
+$hosts = $groups = $members = [];
+foreach (range(1001, 2200) as $n) {
+    $hosts[] = "($n, 'glt-$n', 1, '0')";
+    $groups[] = "($n, 'glt-g$n')";
+    $members[] = "($n, $n)";
+}
+$pdo->exec('INSERT INTO `hosts` (hostID, hostName, hostImage, hostPending) VALUES ' . implode(',', $hosts));
+$pdo->exec('INSERT INTO `groups` (groupID, groupName) VALUES ' . implode(',', $groups));
+$pdo->exec('INSERT INTO `groupMembers` (gmHostID, gmGroupID) VALUES ' . implode(',', $members));
+gltRestrict($pdo, ['*']);
+list($status, $body) = gltSend('deployMultiPost', 1, gltPost(implode(',', range(1001, 2200))));
+$t->check("1,200 groups: 201 (got $status " . json_encode($body) . ')', 201 === $status);
+$t->check(
+    '1,200 groups: every host is tasked [' . count(gltTasked($pdo)) . ']',
+    range(1001, 2200) === gltTasked($pdo)
+);
+
+// --- Edge input. One bad token among good ones refuses the lot. ---
+$refused = [
+    'empty list' => ['', 'No groups are selected'],
+    'a non-numeric id' => ['1,x,2', 'Invalid group selected'],
+    'a zero id' => ['1,0', 'Invalid group selected'],
+    'a negative id' => ['1,-2', 'Invalid group selected'],
+    'an empty token' => ['1,,2', 'Invalid group selected'],
+    'an array' => [['1'], 'Invalid group selected'],
+    'a missing group' => ['1,99', 'A selected group does not exist'],
+    'all groups empty' => ['3', 'No hosts available to be tasked'],
+];
+foreach ($refused as $name => list($ids, $message)) {
+    gltSeed($pdo);
+    gltRefused($t, $pdo, $name, gltSend('deployMultiPost', 1, gltPost($ids)), 400, $message);
+}
+gltSeed($pdo);
+gltRefused(
+    $t,
+    $pdo,
+    'a count instead of ids',
+    gltSend('deployMultiPost', 1, ['count' => '2', 'scheduleType' => 'instant', 'image' => '1']),
+    400,
+    'No groups are selected'
+);
+
+gltSeed($pdo);
+list($status, $body) = gltSend('deployMultiPost', 1, gltPost('1,1,3'));
+$t->check("a repeated id and an empty group: 201 (got $status " . json_encode($body) . ')', 201 === $status);
+$t->check('a repeated id tasks each host once', [1, 2] === gltTasked($pdo));
+
+// --- A set cannot be scheduled. ---
+gltSeed($pdo);
+gltRefused(
+    $t,
+    $pdo,
+    'scheduled',
+    gltSend(
+        'deployMultiPost',
+        1,
+        gltPost('1,2', ['scheduleType' => 'cron', 'scheduleCronMin' => '0',
+            'scheduleCronHour' => '1', 'scheduleCronDOM' => '*',
+            'scheduleCronMonth' => '*', 'scheduleCronDOW' => '*'])
+    ),
+    400,
+    'A task for several groups cannot be scheduled'
+);
+$t->check(
+    'scheduled: no scheduled task',
+    0 === (int)$pdo->query('SELECT COUNT(*) FROM `scheduledTasks`')->fetchColumn()
+);
+
+// --- A host tasked meanwhile: the 409 and createImagePackage(). ---
+$queued = 'INSERT INTO `tasks` (`taskID`, `taskHostID`, `taskStateID`, `taskTypeID`) VALUES ';
+gltSeed($pdo);
+$pdo->exec($queued . '(50, 2, 1, 1)');
+list($status, $body) = gltSend('deployMultiPost', 1, gltPost('1,2'));
+$answer = (string)json_encode($body);
+$t->check("conflict: 409 (got $status $answer)", 409 === $status);
+$t->check(
+    "conflict: host 2 is listed once (got $answer)",
+    [2] === array_column((array)($body['conflicts'] ?? []), 'hostID')
+);
+$t->check(
+    "conflict: the message names a set, one host (got $answer)",
+    ($body['error'] ?? null) === '1 host in these groups already has a task'
+);
+$t->check('conflict: nothing new is created', [2] === gltTasked($pdo));
+list($status, $body) = gltSend('deployMultiPost', 1, gltPost('1,2', ['conflicts' => 'exclude']));
+$answer = (string)json_encode($body);
+$t->check("conflict, left out: 201 (got $status $answer)", 201 === $status);
+$t->check('conflict, left out: hosts 1 and 3 are tasked', [1, 2, 3] === gltTasked($pdo));
+foreach ([
+    [1, '(50, 1, 1, 1)', '1 host in this group already has a task'],
+    [1, '(50, 1, 1, 1), (51, 2, 1, 1)', '2 hosts in this group already have a task'],
+    [null, '(50, 1, 1, 1), (51, 2, 1, 1)', '2 hosts in these groups already have a task'],
+] as list($id, $tasks, $message)) {
+    gltSeed($pdo);
+    $pdo->exec($queued . $tasks);
+    list($status, $body) = null === $id
+        ? gltSend('deployMultiPost', 1, gltPost('1,2'))
+        : gltSend('deployPost', 1, ['scheduleType' => 'instant', 'image' => '1'], $id);
+    $answer = (string)json_encode($body);
+    $got = (string)($body['error'] ?? '');
+    $t->check("$message (got $status $answer)", 409 === $status && 0 === strcmp($message, $got));
+}
+
+// --- Canceling another task needs task.task. ---
+gltSeed($pdo);
+$pdo->exec($queued . '(50, 2, 1, 1)');
+gltRestrict($pdo, ['group.task', 'tasktype.1']);
+list($status, $body) = gltSend('deployMultiPost', 1, gltPost('1,2', ['conflicts' => 'replace']));
+$answer = (string)json_encode($body);
+$t->check("replace without task.task: 403 (got $status $answer)", 403 === $status);
+$t->check(
+    "replace without task.task: says why (got $answer)",
+    ($body['error'] ?? null) === 'You may not cancel tasks'
+);
+$t->check(
+    'replace without task.task: the queued task stays, nothing is added',
+    [2] === gltTasked($pdo)
+    && 1 === (int)$pdo->query('SELECT `taskStateID` FROM `tasks` WHERE `taskID` = 50')->fetchColumn()
+);
+
+// --- The task type permission. ---
+$noDeploy = 'You do not have permission to start Deploy tasks.';
+gltSeed($pdo);
+gltRestrict($pdo, ['group.task', 'tasktype.8']);
+gltRefused($t, $pdo, 'task type not held', gltSend('deployMultiPost', 1, gltPost('1,2')), 403, $noDeploy);
+foreach (['ids' => ['groupIDs' => '1,2'], 'a count' => ['count' => '900']] as $name => $fields) {
+    gltRefused(
+        $t,
+        $pdo,
+        "task type not held, form by $name",
+        gltSend('deployMulti', 1, $fields),
+        400,
+        $noDeploy
+    );
+}
+gltSeed($pdo);
+gltRestrict($pdo, ['group.task', 'tasktype.1']);
+gltRefused(
+    $t,
+    $pdo,
+    'firmware first not held',
+    gltSend('deployMultiPost', 1, gltPost('1,2', ['firmwarefirst' => '1'])),
+    403,
+    'You do not have permission to start task type 30 tasks.'
+);
+
+// --- Site scope. ---
+gltSeed($pdo);
+$out = gltChild($pdo, 'deployMultiPost', 2, gltPost('1,2'));
+$t->check("one group out of scope: refused [$out]", gltDenied($out));
 $t->check('one group out of scope: nothing is created', [] === gltTasked($pdo));
+$out = gltChild($pdo, 'deployMulti', 2, ['groupIDs' => '1,2']);
+$t->check("form, one group out of scope: refused [$out]", gltDenied($out));
+$out = gltChild($pdo, 'deployMulti', 2, ['groupIDs' => '1,3']);
+$t->check('form, groups in scope: 200', false !== strpos($out, GLT_MARKER . '[200,'));
 // The same user may task a group inside the site, so the refusal above is the
 // scope and not the fixture. A member outside the site is left out (#2384).
 $pdo->exec('INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (3, 1)');
-$out = gltChild($pdo, gltPost(['1', '3']));
+$out = gltChild($pdo, 'deployMultiPost', 2, gltPost('1,3'));
 $t->check("groups in scope: 201 [$out]", false !== strpos($out, GLT_MARKER . '[201,'));
 $t->check(
     'a member outside the site is not tasked [' . implode(',', gltTasked($pdo)) . ']',
     [1, 2] === gltTasked($pdo)
 );
 
-// --- The form for a set. ---
+// --- The image scope. ---
 gltSeed($pdo);
-list($status, $body) = gltSend('deployMulti', 1, ['groups' => ['1', '2']]);
+gltRestrict($pdo, ['group.task', 'tasktype.1']);
+$out = gltChild($pdo, 'deployMultiPost', 1, gltPost('1,2'), true);
+$t->check("image out of scope: refused [$out]", gltDenied($out));
+$t->check('image out of scope: nothing is created', [] === gltTasked($pdo));
+$out = gltChild($pdo, 'deployMultiPost', 1, gltPost('1,2'));
+$t->check("the same post with the image in scope: 201 [$out]", false !== strpos($out, GLT_MARKER . '[201,'));
+
+// --- The form for a set. ---
+$selected = '/<option value="1"[^>]*\sselected/';
+gltSeed($pdo);
+list($status, $body) = gltSend('deployMulti', 1, ['groupIDs' => '1,2']);
 $form = (string)($body['msg'] ?? '');
 $t->check("form: 200 (got $status " . json_encode($body) . ')', 200 === $status);
 foreach ([
     'sub=deploymulti',
-    'name="groups[]" value="1"',
-    'name="groups[]" value="2"',
     'name="scheduleType" value="instant"',
     'name="image"',
     'Every host in these groups receives this image.'
 ] as $needle) {
     $t->check("form holds $needle", false !== stripos($form, $needle));
 }
+$t->check('form names no group: the script posts the ids', false === strpos($form, 'name="groups') && false === strpos($form, 'groupIDs'));
 $t->check('form offers no schedule choice', false === strpos($form, 'scheduleSingleTime') && false === strpos($form, 'type="radio"'));
+$t->check('form by ids preselects the shared image', 1 === preg_match($selected, $form));
+
+// Every host shares the image, so only the missing ids can leave it unpicked.
+list($status, $body) = gltSend('deployMulti', 1, ['count' => '1200']);
+$form = (string)($body['msg'] ?? '');
+$t->check("form by count: 200 (got $status " . json_encode($body) . ')', 200 === $status);
+$t->check(
+    'form by count offers the image and picks none',
+    1 === preg_match('/<option value="1"/', $form) && 0 === preg_match($selected, $form)
+);
 
 // --- The buttons on the list, and the permission of the new sub. ---
 foreach ([true, false] as $post) {
@@ -450,5 +604,14 @@ $t->check(
 );
 $none = $actions(['group.view', 'tasktype.1', 'tasktype.8']);
 $t->check('without group.task there is no quick button', '' === $none['quick']);
+
+$events = new GltEvents();
+FogTestHarness::setStatic('FOGBase', 'HookManager', $events);
+$actions(['*']);
+$t->check(
+    'the picker fires the Tasks tab hooks',
+    in_array('GROUP_BASICTASKS_DATA', $events->fired, true)
+    && in_array('GROUP_ADVANCEDTASKS_DATA', $events->fired, true)
+);
 
 $t->finish();

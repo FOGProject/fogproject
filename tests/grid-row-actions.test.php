@@ -317,6 +317,8 @@ $hostListJs = $src('management/js/fog/host/fog.host.list.js');
 $hostPhp = $src('src/Pages/HostManagement.php');
 $pagePhp = $src('src/Base/FOGPage.php');
 $quickItems = rowActionsBody($hostPhp, '_quickTaskItems');
+// The loop behind it, shared with the group list.
+$quickLoop = rowActionsBody($render, 'quickTaskButtons');
 $t->check(
     'the host list draws no quick task buttons into the grid header',
     false === strpos($hostListJs, 'extraButtons')
@@ -327,12 +329,13 @@ $t->check(
 $t->check(
     'the quick tasks are server-built buttons in the actionbox, read back by class',
     false !== strpos($hostListJs, "$('.btn-actionbox .quicktask')")
-    && 1 === preg_match("/'btn btn-outline-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickItems)
+    && 1 === preg_match("/'btn btn-outline-success quicktask',\s*' type=\"button\" disabled=\"disabled\"/", $quickLoop)
 );
 $t->check(
     'the quick tasks keep host.task and the per-type grant',
-    false !== strpos($quickItems, "Authorization::can('host.task')")
-    && false !== strpos($quickItems, 'Authorization::canTaskType($typeId)')
+    1 === preg_match("/self::quickTaskButtons\(\s*'host\.task',/", $quickItems)
+    && false !== strpos($quickLoop, 'Authorization::can($permission)')
+    && false !== strpos($quickLoop, 'Authorization::canTaskType($typeId)')
 );
 $t->check(
     'FOGPage puts the quick buttons in the actionbox, ahead of Queue Task, not in the modals',

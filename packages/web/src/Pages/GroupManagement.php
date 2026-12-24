@@ -69,7 +69,7 @@ class GroupManagement extends FOGPage
     private $_taskModal = '';
     /**
      * Whether this request tasks a set of groups ticked on the list, rather
-     * than the group of the page. See _deployGroupIDs().
+     * than the group of the page. See _checkAccessAndReplaceObj().
      *
      * @var bool
      */
@@ -3305,7 +3305,9 @@ class GroupManagement extends FOGPage
                     . \Initiator::e($TaskType->name)
                     . '</a>';
             },
-            'queueTaskAccordion'
+            'queueTaskAccordion',
+            'GROUP_BASICTASKS_DATA',
+            'GROUP_ADVANCEDTASKS_DATA'
         );
 
         $button = self::makeButton(
@@ -3315,49 +3317,18 @@ class GroupManagement extends FOGPage
             'disabled'
         );
 
-        $modal = self::makeModal(
-            'queueTaskModal',
-            '<h4 class="card-title">'
-            . _('Queue task on selected groups')
-            . '</h4>',
-            $accordion,
-            self::makeButton(
-                'queueTaskClose',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            ),
-            '',
-            'success',
-            'modal-lg'
+        $modal = self::queueTaskModal(
+            _('Queue task on selected groups'),
+            $accordion
         );
-
-        $quick = '';
-        if (Authorization::can('group.task')) {
-            foreach ([TaskType::DEPLOY, TaskType::MULTICAST] as $typeId) {
-                $TaskType = new TaskType($typeId);
-                if (!$TaskType->isValid()
-                    || !Authorization::canTaskType($typeId)
-                ) {
-                    continue;
-                }
-                $quick .= self::makeButton(
-                    'quicktask-' . (int)$TaskType->get('id'),
-                    '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
-                    . '"></i> ' . \Initiator::e($TaskType->get('name')),
-                    'btn btn-outline-success quicktask',
-                    ' type="button" disabled="disabled"'
-                    . ' data-type="' . (int)$TaskType->get('id') . '"'
-                    . ' data-name="' . \Initiator::e($TaskType->get('name'))
-                    . '"'
-                );
-            }
-        }
 
         return [
             'button' => $button,
             'modal' => $modal . $this->_groupTaskModal(),
-            'quick' => $quick
+            'quick' => self::quickTaskButtons(
+                'group.task',
+                [TaskType::DEPLOY, TaskType::MULTICAST]
+            )
         ];
     }
     /**
@@ -3849,7 +3820,8 @@ class GroupManagement extends FOGPage
     /**
      * Creates the tasking for the groups ticked on the list.
      *
-     * The body is deployPost(), run for the set. See _deployGroupIDs().
+     * The body is deployPost(), run for the set. See
+     * _checkAccessAndReplaceObj().
      *
      * @return void
      */
@@ -3859,39 +3831,56 @@ class GroupManagement extends FOGPage
         $this->deployPost();
     }
     /**
-     * The groups this tasking is for. Call it once, before any other work.
+     * Checks access to the groups of this tasking and, for a set, REPLACES
+     * $this->obj. Call it once, before any other work.
      *
-     * For one group it is the group of the page. For a set, the posted ids are
-     * checked, and $this->obj becomes a group that is never saved. It holds
-     * the hosts of all the groups, each host once, so a host in two groups gets
-     * one task and a multicast gets one session. The hosts come from each
-     * group's targetHostIDs(), never from the browser.
+     * For one group nothing changes: the group of the page was checked at
+     * dispatch. For a set, the ids in `groupIDs` (comma separated, so that
+     * max_input_vars cannot drop any) are checked for site scope, and
+     * $this->obj becomes a group that is never saved. It holds the hosts of all
+     * the groups, each host once, so a host in two groups gets one task and a
+     * multicast gets one session. The hosts come from each group's
+     * targetHostIDs(), never from the browser.
+     *
+     * So for a set, the GROUP_* hooks get an unsaved Group with no id.
      *
      * One refused id refuses the whole request.
      *
+     * @param bool $idsOptional the set form may be fetched with a `count` and
+     *                          no ids, when the ids are too many for the URL.
+     *                          The post always names them.
+     *
      * @throws \Exception when the list is empty, or an id is not a group
      *
-     * @return int[]
+     * @return int[] the checked group ids; [] for a form fetched by count
      */
-    private function _deployGroupIDs()
+    private function _checkAccessAndReplaceObj($idsOptional = false)
     {
         if (!$this->_deploySet) {
             return [(int)$this->obj->get('id')];
         }
-        $ids = [];
-        foreach ((array)self::requestParam('groups', []) as $value) {
-            if (!is_scalar($value)
-                || !ctype_digit((string)$value)
-                || (int)$value < 1
-            ) {
-                throw new \Exception(_('Invalid group selected'));
+        $posted = self::requestParam('groupIDs', '');
+        if ('' === $posted && $idsOptional) {
+            $count = (int)self::requestParam('count', 0);
+            if ($count > 0) {
+                $this->obj = self::_unsavedSet($count, []);
+                return [];
             }
-            $ids[(int)$value] = (int)$value;
         }
-        $ids = array_values($ids);
-        if (count($ids) < 1) {
+        if ('' === $posted) {
             throw new \Exception(_('No groups are selected'));
         }
+        if (!is_string($posted)) {
+            throw new \Exception(_('Invalid group selected'));
+        }
+        $ids = [];
+        foreach (explode(',', $posted) as $token) {
+            if (!ctype_digit($token) || (int)$token < 1) {
+                throw new \Exception(_('Invalid group selected'));
+            }
+            $ids[(int)$token] = (int)$token;
+        }
+        $ids = array_values($ids);
         Authorization::requirePageObjectScopeMass('group', $ids);
         $hosts = [];
         foreach ($ids as $groupID) {
@@ -3901,7 +3890,23 @@ class GroupManagement extends FOGPage
             }
             $hosts = array_merge($hosts, $Group->targetHostIDs());
         }
-        $this->obj = (new Group())
+        $this->obj = self::_unsavedSet(
+            count($ids),
+            array_values(array_unique($hosts))
+        );
+        return $ids;
+    }
+    /**
+     * The unsaved group that stands for a set of groups.
+     *
+     * @param int   $count how many groups
+     * @param int[] $hosts their hosts, each once
+     *
+     * @return Group
+     */
+    private static function _unsavedSet($count, array $hosts)
+    {
+        return (new Group())
             ->set(
                 'name',
                 sprintf(
@@ -3909,13 +3914,12 @@ class GroupManagement extends FOGPage
                         /* translators: %d is a number of groups */
                         '%d selected group',
                         '%d selected groups',
-                        count($ids)
+                        $count
                     ),
-                    count($ids)
+                    $count
                 )
             )
-            ->set('hosts', array_values(array_unique($hosts)));
-        return $ids;
+            ->set('hosts', $hosts);
     }
     /**
      * Refuses Update firmware first unless every group allows it.
@@ -3953,9 +3957,10 @@ class GroupManagement extends FOGPage
                 $type = 1;
             }
 
-            $groupIDs = $this->_deployGroupIDs();
+            $groupIDs = $this->_checkAccessAndReplaceObj(true);
             $TaskType = new TaskType($type);
-            foreach ($groupIDs as $groupID) {
+            // A form fetched by count has no ids; the type is still checked.
+            foreach ($groupIDs ?: [0] as $groupID) {
                 Authorization::assertTaskType($type, 'group', $groupID);
             }
 
@@ -3972,7 +3977,8 @@ class GroupManagement extends FOGPage
             if (!$TaskType->isValid()) {
                 throw new \Exception(_('Task type is invalid'));
             }
-            if (count($hosts ?: []) < 1) {
+            // A form fetched by count knows no hosts yet: the post does.
+            if (count($hosts ?: []) < 1 && [] !== $groupIDs) {
                 throw new \Exception(_('There are no hosts to task'));
             }
             if ($iscapturetask) {
@@ -4066,14 +4072,9 @@ class GroupManagement extends FOGPage
             );
             echo $rendered;
             echo $buttons;
+            // The script adds the set's ids, from the selection.
             if ($this->_deploySet) {
-                // The post names the set again; deployPost() checks it again.
                 echo '<input type="hidden" name="scheduleType" value="instant">';
-                foreach ($groupIDs as $groupID) {
-                    echo '<input type="hidden" name="groups[]" value="'
-                        . (int)$groupID
-                        . '">';
-                }
             }
             echo '</form>';
             $msg = json_encode(
@@ -4111,6 +4112,10 @@ class GroupManagement extends FOGPage
      */
     public static function sharedMemberImageID(array $hosts)
     {
+        // With no hosts, none: an empty id filter matches every host.
+        if (!$hosts) {
+            return 0;
+        }
         $memberImages = [];
         $find = ['id' => $hosts, 'pending' => ['', 0]];
         foreach (Route::getList('host', $find) as $host) {
@@ -4144,10 +4149,10 @@ class GroupManagement extends FOGPage
         $serverFault = false;
         try {
             global $type;
-            if (!is_numeric($type) && $type > 0) {
+            if (!is_numeric($type) || $type < 1) {
                 $type = 1;
             }
-            $groupIDs = $this->_deployGroupIDs();
+            $groupIDs = $this->_checkAccessAndReplaceObj();
             foreach ($groupIDs as $groupID) {
                 Authorization::assertTaskType($type, 'group', $groupID);
             }
@@ -4347,8 +4352,18 @@ class GroupManagement extends FOGPage
                         [
                             'error' => sprintf(
                                 $this->_deploySet
-                                ? _('%d hosts in these groups already have a task')
-                                : _('%d hosts in this group already have a task'),
+                                ? ngettext(
+                                    /* translators: %d is a number of hosts */
+                                    '%d host in these groups already has a task',
+                                    '%d hosts in these groups already have a task',
+                                    count($conflicts)
+                                )
+                                : ngettext(
+                                    /* translators: %d is a number of hosts */
+                                    '%d host in this group already has a task',
+                                    '%d hosts in this group already have a task',
+                                    count($conflicts)
+                                ),
                                 count($conflicts)
                             ),
                             'title' => _('Some hosts already have a task'),

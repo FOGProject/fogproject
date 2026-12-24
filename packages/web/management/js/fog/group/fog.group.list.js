@@ -76,21 +76,24 @@
     $.registerPeerOriginConfirmation(table);
 
     // Opens the group task form: the edit page's own for one group, and the
-    // same form for the set for two or more.
+    // same form for the set for two or more. The ids of the set are the ones
+    // ticked now, when the form opens.
     function openTaskForm(type, name) {
-        var groups = $.getSelectedIds(table),
-            url = '?node=group&sub=deploy&id=' + encodeURIComponent(groups[0])
-                + '&type=' + encodeURIComponent(type);
+        var groups = $.getSelectedIds(table);
         if (groups.length < 1) {
             return;
         }
-        if (groups.length > 1) {
-            url = '?node=group&sub=deployMulti&type='
-                + encodeURIComponent(type)
-                + '&' + $.param({groups: groups});
-        }
-        $.openGroupTaskForm(name, url);
+        $.openGroupTaskForm(
+            name,
+            $.groupTaskFormUrl(groups, type),
+            groups.length > 1 ? groups.join(',') : ''
+        );
     }
+
+    // A created tasking clears the ticks, as on the host list.
+    $('#task-modal').on('fog:groupTasked', function() {
+        table.rows({selected: true}).deselect();
+    });
 
     quickTasks.on('click', function(e) {
         e.preventDefault();
