@@ -545,7 +545,7 @@ class HardwareModelManagement extends FOGPage
         return $this->_fields(true);
     }
     /**
-     * The name and description fields, for create and the General tab.
+     * The fields of a model, for create and the General tab.
      *
      * @param bool $isNew whether this is the create form
      *
@@ -617,6 +617,32 @@ class HardwareModelManagement extends FOGPage
                         $words[$global] ?? $global
                     )
                 )
+                . '</p>',
+            self::makeLabel(
+                $labelClass,
+                'shutdown',
+                _('Shut down after deploy')
+            ) => self::makeInput(
+                'hardwaremodelshutdown-input',
+                'shutdown',
+                '',
+                'checkbox',
+                'shutdown',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                (!$isNew && $this->obj->get('shutdown') ? 'checked' : '')
+                . self::fogFieldIf(!$isNew, 'shutdown')
+            )
+                . '<p class="form-text">'
+                . \Initiator::e(
+                    _(
+                        'Applies to Deploy by Hardware Model on the boot menu '
+                        . 'only, not to the tasks of registered hosts.'
+                    )
+                )
                 . '</p>'
         ];
     }
@@ -659,7 +685,9 @@ class HardwareModelManagement extends FOGPage
                     ->set(
                         'description',
                         trim((string)filter_input(INPUT_POST, 'description'))
-                    );
+                    )
+                    // An unchecked box posts nothing (#3584).
+                    ->set('shutdown', (int)(null !== filter_input(INPUT_POST, 'shutdown')));
                 // A create with a policy is a change from '', so it needs
                 // firmware.approve (the page copy of
                 // RouteEntityWrite::_assertFirmwarePolicyOf). A disabled select posts
@@ -704,7 +732,8 @@ class HardwareModelManagement extends FOGPage
         $this->renderGeneralForm('hardwaremodel', $rendered, $buttons);
     }
     /**
-     * General tab post: the name and the description.
+     * General tab post: the name, the description, the firmware policy and
+     * shut down after deploy.
      *
      * @return void
      */
@@ -716,7 +745,9 @@ class HardwareModelManagement extends FOGPage
             ->set(
                 'description',
                 trim((string)filter_input(INPUT_POST, 'description'))
-            );
+            )
+            // An unchecked box posts nothing (#3584).
+            ->set('shutdown', (int)(null !== filter_input(INPUT_POST, 'shutdown')));
         $this->_applyFirmwarePolicy($this->obj);
     }
     /**

@@ -3219,6 +3219,9 @@ msgstr "ids で指定したすべてのオブジェクトに、同じフィー�
 msgid "Applies to CSV files only; a JSON file names its own columns. Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
 msgstr "ファイルの先頭行に列名がある場合はチェックしてください。チェックしなくてもヘッダー行は自動検出されます。列の順序に従ってインポートする場合は、ファイルにヘッダー行を含めないでください。"
 
+msgid "Applies to Deploy by Hardware Model on the boot menu only, not to the tasks of registered hosts."
+msgstr ""
+
 msgid "Applies to LDAP servers that have group matching disabled. On those servers FOG cannot tell an administrator from any other account, so every user who can authenticate against the directory receives this role."
 msgstr "グループ照合を無効にしている LDAP サーバーに適用されます。この場合、FOG は管理者と一般アカウントを区別できないため、ディレクトリで認証できるすべてのユーザーにこのロールが付与されます。"
 
@@ -4457,7 +4460,7 @@ msgstr "Capone の更新に失敗しました！"
 msgid "Capone updated!"
 msgstr "Capone を更新しました！"
 
-msgid "Capone was set to shut the machine down after the deploy. Deploy by Hardware Model does not do that."
+msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
 
 msgid "Capture"
@@ -17689,6 +17692,14 @@ msgstr ""
 
 msgid "Shut Down"
 msgstr "シャットダウン"
+
+#, fuzzy
+msgid "Shut down after deploy"
+msgstr "展開後にシャットダウン"
+
+#, fuzzy
+msgid "Shut down after deploy must be 0 or 1."
+msgstr "展開後にシャットダウン"
 
 #, fuzzy, php-format
 msgid "Shut down all %d hosts in this group?"

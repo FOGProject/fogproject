@@ -3333,6 +3333,9 @@ msgstr ""
 msgid "Applies to CSV files only; a JSON file names its own columns. Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
 msgstr ""
 
+msgid "Applies to Deploy by Hardware Model on the boot menu only, not to the tasks of registered hosts."
+msgstr ""
+
 msgid "Applies to LDAP servers that have group matching disabled. On those servers FOG cannot tell an administrator from any other account, so every user who can authenticate against the directory receives this role."
 msgstr ""
 
@@ -4607,7 +4610,7 @@ msgstr "Snapin Update fehlgeschlagen"
 msgid "Capone updated!"
 msgstr "Snapin aktualisiert"
 
-msgid "Capone was set to shut the machine down after the deploy. Deploy by Hardware Model does not do that."
+msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
 
 msgid "Capture"
@@ -18443,6 +18446,14 @@ msgstr "Pro Vorgang werden bis zu %d Zeilen angezeigt. Aufgrund der Begrenzung d
 #, fuzzy
 msgid "Shut Down"
 msgstr "Herunterfahren"
+
+#, fuzzy
+msgid "Shut down after deploy"
+msgstr "wurde abgeschlossen"
+
+#, fuzzy
+msgid "Shut down after deploy must be 0 or 1."
+msgstr "wurde abgeschlossen"
 
 #, fuzzy, php-format
 msgid "Shut down all %d hosts in this group?"

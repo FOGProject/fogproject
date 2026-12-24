@@ -27,7 +27,7 @@
 // nothing there.
 return [
     'id' => 'gh3584-retire-capone',
-    'requires' => ['gh3584-rule-any-manufacturer'],
+    'requires' => ['gh3584-rule-any-manufacturer', 'gh3584-model-shutdown'],
     'run' => function (): array {
         // This file loads inside Schema, so self::$DB is the application's
         // handle, as in schema-named.php.
@@ -186,10 +186,14 @@ return [
                 'missed' => [],
                 'notes' => []
             ];
-            if (1 === (int)($settings['FOG_PLUGIN_CAPONE_SHUTDOWN'] ?? 0)) {
+            // Capone had one setting for every rule, so each new model gets it.
+            $shutdown = 1 === (int)($settings['FOG_PLUGIN_CAPONE_SHUTDOWN'] ?? 0);
+            if ($shutdown) {
                 $report['notes'][] = _(
                     'Capone was set to shut the machine down after the deploy. '
-                    . 'Deploy by Hardware Model does not do that.'
+                    . '"Shut down after deploy" is on for each hardware model that '
+                    . 'the upgrade made from a Capone rule. Set it on a model that '
+                    . 'you make yourself.'
                 );
             }
             // Off means that an administrator turned it off. The upgrade must
@@ -369,12 +373,14 @@ return [
                 } while ($read('SELECT 1 FROM `hardwareModels` WHERE `hwmName` = ?', [$name]));
                 $pdo = $db->link();
                 $pdo->prepare(
-                    'INSERT INTO `hardwareModels` (`hwmName`, `hwmDescription`, `hwmCreatedBy`) VALUES (?, ?, ?)'
+                    'INSERT INTO `hardwareModels` (`hwmName`, `hwmDescription`, `hwmCreatedBy`, `hwmShutdown`)'
+                    . ' VALUES (?, ?, ?, ?)'
                 )->execute(
                     [
                         $name,
                         _('Converted from a Capone rule by the upgrade to FOG 1.9.'),
-                        \FOG\Audit\Audit::MACHINE_ACTOR
+                        \FOG\Audit\Audit::MACHINE_ACTOR,
+                        (int)$shutdown
                     ]
                 );
                 $modelID = (int)$pdo->lastInsertId();

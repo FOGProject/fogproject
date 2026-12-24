@@ -79,6 +79,11 @@ class BootToken extends FOGBase
      * @param string                $bootIp    the IP that booted it
      *                                         (REMOTE_ADDR), which owns the
      *                                         task's FOS secrets (#2607).
+     * @param bool                  $shutdown  the "Shut down after deploy"
+     *                                         flag of the hardware model
+     *                                         (#3584). A node does not send it:
+     *                                         a deploy by model always runs on
+     *                                         the main server.
      *
      * @return string|null the raw token, or null if no task was saved.
      */
@@ -89,7 +94,8 @@ class BootToken extends FOGBase
         $mac,
         $createdBy,
         $mc = null,
-        $bootIp = ''
+        $bootIp = '',
+        $shutdown = false
     ) {
         try {
             $mac = strtolower(trim((string)$mac));
@@ -123,7 +129,10 @@ class BootToken extends FOGBase
             // The task flag matches what the kernel line carried for the
             // session. TaskQueue::checkout() sends the flag to FOS, so an
             // unset flag would turn a session's power-off into a reboot
-            // (#2286).
+            // (#2286). A hardware model sets it the same way (#3584).
+            if ($shutdown) {
+                $Task->set('shutdown', 1);
+            }
             if ($mc && $mc->isValid()) {
                 $Task->set('shutdown', $mc->get('shutdown') ? 1 : 0);
                 // Task::save() judges the engine of an archived session, so
