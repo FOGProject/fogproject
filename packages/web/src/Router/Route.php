@@ -1604,6 +1604,27 @@ class Route extends FOGBase
         return [1, $webrootbase . $rest];
     }
     /**
+     * The answer while FOG_API_ENABLED is off: a 308 to the management page,
+     * and the end of the request. Both switch gates in the constructor give
+     * it.
+     *
+     * @return void
+     */
+    private static function _redirectApiDisabled()
+    {
+        header(
+            sprintf(
+                'Location: %s://%s%smanagement/index.php',
+                self::$httpproto,
+                self::$httphost,
+                self::$_webrootbase
+            ),
+            true,
+            308
+        );
+        exit;
+    }
+    /**
      * Initialize element.
      *
      * @return void
@@ -1768,17 +1789,7 @@ class Route extends FOGBase
             && !$isAgentRoute
             && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
         ) {
-            header(
-                sprintf(
-                    'Location: %s://%s%smanagement/index.php',
-                    self::$httpproto,
-                    self::$httphost,
-                    $webrootbase
-                ),
-                true,
-                308
-            );
-            exit;
+            self::_redirectApiDisabled();
         }
         /**
          * DatabaseManager lets a plugin route through while a schema update is
@@ -1919,6 +1930,24 @@ class Route extends FOGBase
          * traffic (the CSRF-able surface) without touching headless clients.
          */
         $sessionAuthed = self::$FOGUser->isValid();
+        /**
+         * The gate above lets an AJAX request through, for the web interface,
+         * which reads the API with its browser session. X-Requested-With is
+         * set by the client, so with the API off a request with no session
+         * must not reach a token or password sign-in through it. The token
+         * endpoint is one, whatever the request presents. Refused before
+         * RateLimit and every credential test: nothing is looked up or
+         * counted. A request with no credential keeps its answer, which the
+         * web interface relies on when a session ends.
+         */
+        if (!self::$_enabled
+            && !$sessionAuthed
+            && !$isAgentRoute
+            && (self::$_oauthTokenPath || self::_presentsApiCredential())
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
+            self::_redirectApiDisabled();
+        }
         /**
          * fog-agent past enrollment authenticates with the client
          * certificate the web server verified -- never a token, never a
