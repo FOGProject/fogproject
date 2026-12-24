@@ -18892,29 +18892,30 @@ _phpIniBytes() {
 # The line of the first [PATH=] or [HOST=] header, or nothing. PHP reads what
 # follows for that path or host only, up to the end of the file: a later plain
 # header does not return to the global part. PHP looks at the first four
-# letters only, so [PATH /x] and [Hosting] count, and "[ PATH=" does not.
+# letters of a longer name, so [PATH /x] and [Hosting] count, and [PATH] and
+# "[ PATH=" do not.
 # sed, not grep: grep prints no line of a file that holds a NUL byte.
 _phpSectionLine() {
-    sed -n "/^[[:space:]]*\[[\"']\{0,1\}[Pp][Aa][Tt][Hh]/{=;q;}; /^[[:space:]]*\[[\"']\{0,1\}[Hh][Oo][Ss][Tt]/{=;q;}" "$1" 2>/dev/null
+    sed -n "/^[[:space:]]*\[[\"']\{0,1\}[Pp][Aa][Tt][Hh][^]]/{=;q;}; /^[[:space:]]*\[[\"']\{0,1\}[Hh][Oo][Ss][Tt][^]]/{=;q;}" "$1" 2>/dev/null
 }
-# The global part of an ini or FPM pool file: the lines before that header.
+# The global part of the ini file $1: the lines before that header. With $2 set
+# the file is an FPM pool file, where [name] is a pool, so all of it counts.
+# sed, not head: BusyBox sed counts a NUL as a line end, and the two must agree.
 _phpIniGlobal() {
-    local header
-    header=$(_phpSectionLine "$1")
-    if [[ -n $header ]]; then
-        head -n $((header - 1)) "$1"
-    else
-        cat "$1" 2>/dev/null
-    fi
+    local header=""
+    [[ -n $2 ]] || header=$(_phpSectionLine "$1")
+    sed -n "${header:+1,${header}}p" "$1" 2>/dev/null | if [[ -n $header ]]; then sed '$d'; else cat; fi
 }
-# True when file $2 sets the key $1, a sed pattern, in its global part.
+# True when file $2 sets the key $1, a sed pattern, in its global part. $3 is
+# set for a pool file.
 _phpIniHas() {
-    _phpIniGlobal "$2" | grep "^[[:space:]]*$1[[:space:]]*=" >/dev/null
+    _phpIniGlobal "$2" "$3" | grep "^[[:space:]]*$1[[:space:]]*=" >/dev/null
 }
 # The last uncommented global value of a key in an ini or FPM pool file, with
-# no comment, quotes or spaces. $1 is the key as a sed pattern, $2 the file.
+# no comment, quotes or spaces. $1 is the key as a sed pattern, $2 the file, $3
+# is set for a pool file.
 _phpIniValue() {
-    _phpIniGlobal "$2" | sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
+    _phpIniGlobal "$2" "$3" | sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
 }
 # The folder this PHP scans for more .ini files. RHEL keeps php.ini in /etc and
 # scans /etc/php.d. The others scan conf.d beside php.ini.
@@ -18971,8 +18972,8 @@ _warnPhpUploadOverrides() {
             name=$key
         done
         for line in php_value php_admin_value; do
-            [[ -f $pool ]] && _phpIniHas "${line}\\[${key}\\]" "$pool" || continue
-            value=$(_phpIniValue "${line}\\[${key}\\]" "$pool")
+            [[ -f $pool ]] && _phpIniHas "${line}\\[${key}\\]" "$pool" pool || continue
+            value=$(_phpIniValue "${line}\\[${key}\\]" "$pool" pool)
             from=$pool
             name="${line}[${key}]"
         done

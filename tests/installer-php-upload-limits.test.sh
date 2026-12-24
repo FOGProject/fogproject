@@ -112,6 +112,10 @@ section "[PATH /x] with no =" '[PHP]\npost_max_size = 8M\n[PATH /x]\npost_max_si
 section "a quoted header" 'post_max_size = 8M\n["PATH=/x"]\npost_max_size = 4G\n'
 section "any header that starts with host" 'post_max_size = 8M\n[Hosting]\npost_max_size = 4G\n'
 section "a NUL byte in a comment" '; a\0b\npost_max_size = 8M\nupload_max_filesize = 2M\n[PATH=/x]\npost_max_size = 4G\n'
+section "two NUL bytes on one line" ';a\0b\0c\npost_max_size = 8M\nupload_max_filesize = 2M\n[PATH=/x]\npost_max_size = 4G\n'
+printf '[PATH]\npost_max_size = 8M\nupload_max_filesize = 2M\n' >"$ini"
+raise
+is "$(php_says post_max_size)/$(php_says upload_max_filesize)" 3000M/3000M "[PATH] alone is a plain header"
 
 # A Latin-1 comment behind the value. sed must work on bytes: in a UTF-8 locale
 # the old text stayed behind the new value, and PHP read 3000 bytes.
@@ -189,6 +193,9 @@ is "$(lines)" 2 "one line for each key"
 printf ';php_admin_value[post_max_size] = 8M\nphp_value[post_max_size] = 48M\n' >"$pool"
 base_scan=$(warn)
 [[ $base_scan == *"$pool: php_value[post_max_size] = 48M"* ]] && ok "pool php_value named" || bad "pool php_value named: $base_scan"
+
+printf '[hosting]\nphp_admin_value[post_max_size] = 8M\n' >"$pool"
+[[ $(warn) == *"$pool: php_admin_value[post_max_size] = 8M"* ]] && ok "a pool named hosting is read" || bad "a pool named hosting is read"
 
 is "$(_phpScanDir /etc/php.ini)" /etc/php.d "RHEL scans /etc/php.d"
 mkdir -p "$WORK/remi/php.d"
