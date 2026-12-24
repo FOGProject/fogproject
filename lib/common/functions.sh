@@ -19320,6 +19320,9 @@ configureHttpd() {
             errorStat $?
         fi
     fi
+    # --oldcopy restored these from the old release. The new source may bring
+    # neither, and they would then name the old build.
+    rm -f "$webdirdest/commons/version.php" "$webdirdest/commons/commit.php" >>$error_log 2>&1
     dots "Copying new files to web folder"
     cp -Rf $webdirsrc/* $webdirdest/
     errorStat $?
