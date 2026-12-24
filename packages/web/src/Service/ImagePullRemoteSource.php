@@ -15,6 +15,7 @@ namespace FOG\Service;
 use FOG\Base\FOGBase;
 use FOG\Items\Image;
 use FOG\Items\RemoteImage;
+use FOG\Items\StorageNode;
 use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
@@ -82,6 +83,18 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * @var bool
      */
     private $_changed = true;
+    /**
+     * Releases the locks of the image files; null when they are not held.
+     *
+     * @var callable|null
+     */
+    private $_unlock = null;
+    /**
+     * The local generation that beforeMove() saw.
+     *
+     * @var int|null
+     */
+    private $_generation = null;
     /**
      * Builds the source of one pull.
      *
@@ -256,68 +269,115 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         return (int)(RemotePull::imageMetadata($image)['wimIndex'] ?? 0);
     }
     /**
-     * The gate of the move: disable the image, then look for a task.
+     * The gate of the move: lock the files, disable the image, then look for
+     * a task and for a local capture.
      *
-     * The order matters. A task that starts after the check but before the
-     * disable would read files while they move, so the image is disabled
-     * first (a deploy of a disabled image is refused) and the check is made
-     * after. When a task uses the image, a pull that was not moving yet puts
-     * the image back and waits; one that already was moving stays disabled
-     * (its folder holds files of two generations) and waits.
+     * The order matters. A capture completes its task before its files land,
+     * and holds the locks for both, so the locks come first. A task that
+     * starts after the check but before the disable would read files while
+     * they move, so the image is disabled before the check (a deploy of a
+     * disabled image is refused). The state is moving only after every check,
+     * because a pull that is moving is never asked for a conflict.
+     *
+     * A pull that was not moving yet puts the image back. One that already
+     * was moving stays disabled (its folder holds files of two generations)
+     * and waits.
      *
      * @param bool $changes True when the move changes the image folder.
      *
-     * @return bool false when a task uses the image
+     * @return bool false when a task uses the image, or a local capture is newer
      */
     public function beforeMove(bool $changes): bool
     {
         $this->_changed = $changes;
+        $imageID = (int)$this->_link['riLocalImageID'];
+        $linkID = (int)$this->_link['riID'];
+        $row = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $linkID])[0] ?? null;
+        $image = RemotePull::rows(
+            'SELECT `imageEnabled`, `imagePath` FROM `images` WHERE `imageID` = :id',
+            [':id' => $imageID]
+        )[0] ?? null;
+        if (null === $row || null === $image) {
+            return false;
+        }
+        $this->_unlock = StorageNode::lockImageFiles(
+            $imageID,
+            (string)$this->_target->ip,
+            $this->_target->ftppath . '/' . $image['imagePath'],
+            0
+        );
+        if (null === $this->_unlock) {
+            RemotePull::set(
+                'remoteImages',
+                'riID',
+                $linkID,
+                ['riMessage' => _('Waiting: a capture is writing the files of this image')]
+            );
+            return false;
+        }
+        $resume = RemoteImage::STATE_MOVING === (string)$row['riState'];
+        $stop = null;
+        $passed = false;
+        try {
+            if ($changes) {
+                RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => 0]);
+                $stop = $this->taskActive($imageID)
+                    ? ['riMessage' => _('Waiting: a task uses this image')]
+                    : null;
+            }
+            $this->_generation = RemotePull::imageGeneration($imageID);
+            if (null === $stop && !$resume) {
+                $reason = RemotePull::conflict(
+                    $row,
+                    $this->_generation,
+                    $this->_pull->localManifest($imageID, $this->_generation)
+                );
+                $stop = null === $reason ? null : ['riState' => RemoteImage::STATE_CONFLICT, 'riMessage' => $reason];
+            }
+            $passed = null === $stop;
+        } finally {
+            // The image goes back to what it was at entry. A first pull
+            // created it disabled: riWasEnabled is the source's value and
+            // must not enable an image with no files yet.
+            if (!$passed && $changes && !$resume) {
+                RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => (int)$image['imageEnabled']]);
+            }
+        }
+        if (null !== $stop) {
+            RemotePull::set('remoteImages', 'riID', $linkID, $stop);
+            return false;
+        }
         // Nothing to move and nothing to delete: the image is not touched.
         if (!$changes) {
             return true;
         }
-        $imageID = (int)$this->_link['riLocalImageID'];
-        $linkID = (int)$this->_link['riID'];
-        $row = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $linkID])[0] ?? null;
-        if (null === $row) {
-            return false;
-        }
-        $resume = RemoteImage::STATE_MOVING === (string)$row['riState'];
-        $enabled = RemotePull::rows(
-            'SELECT `imageEnabled` FROM `images` WHERE `imageID` = :id',
-            [':id' => $imageID]
-        )[0]['imageEnabled'] ?? 0;
         $set = ['riState' => RemoteImage::STATE_MOVING];
         // A resume never overwrites riWasEnabled. Neither does the first pull
         // of a picked image: it was created disabled, and riWasEnabled holds
         // what the source had (ADR 0055, decision 6).
         if (!$resume && null !== $row['riLastSuccess']) {
-            $set['riWasEnabled'] = (int)$enabled;
+            $set['riWasEnabled'] = (int)$image['imageEnabled'];
         }
         RemotePull::set('remoteImages', 'riID', $linkID, $set);
-        RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => 0]);
-        if ($this->taskActive($imageID)) {
-            if (!$resume) {
-                // The image goes back to what it was at entry. A first pull
-                // created it disabled: riWasEnabled is the source's value
-                // and must not enable an image with no files yet.
-                RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => (int)$enabled]);
-                RemotePull::set('remoteImages', 'riID', $linkID, ['riState' => RemoteImage::STATE_PULLING]);
-            }
-            RemotePull::set(
-                'remoteImages',
-                'riID',
-                $linkID,
-                ['riMessage' => _('Waiting: a task uses this image')]
-            );
-            return false;
-        }
         (new ImageVerificationManager())->record(
             $imageID,
             (int)$this->_target->id,
             ['state' => ImageIntegrity::PULLING, 'lastAttempt' => self::storageNow()]
         );
         return true;
+    }
+    /**
+     * Releases the locks of beforeMove(). RemotePull calls it when the
+     * pull has ended, in every way.
+     *
+     * @return void
+     */
+    public function release(): void
+    {
+        if (null !== $this->_unlock) {
+            ($this->_unlock)();
+            $this->_unlock = null;
+        }
     }
     /**
      * Whether a unicast task or a multicast session uses the image. A test
@@ -365,7 +425,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      * @param array $stats      started, readAt, capture (the text of the
      *                          pulled image.json, for a WIM image).
      *
-     * @return string done, or stopped when the link is gone
+     * @return string done, or stopped when the link is gone or a capture ended meanwhile
      */
     public function done(int $generation, array $files, array $stats): string
     {
@@ -374,8 +434,27 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         }
         $imageID = (int)$this->_link['riLocalImageID'];
         $linkID = (int)$this->_link['riID'];
-        self::$DB->transaction(function () use ($generation, $files, $stats, $imageID, $linkID) {
+        $done = true;
+        self::$DB->transaction(function () use ($generation, $files, $stats, $imageID, $linkID, &$done) {
             $row = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $linkID])[0];
+            // The lock went with a lost database connection, or a writer does
+            // not take it. The generation and the file list of that copy stay.
+            $done = null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation;
+            if (!$done) {
+                if (RemoteImage::STATE_MOVING === (string)$row['riState']) {
+                    RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => (int)$row['riWasEnabled']]);
+                }
+                RemotePull::set(
+                    'remoteImages',
+                    'riID',
+                    $linkID,
+                    [
+                        'riState' => RemoteImage::STATE_CONFLICT,
+                        'riMessage' => RemotePull::changedReason()
+                    ]
+                );
+                return;
+            }
             $now = self::storageNow();
             $values = [
                 'riRemoteGeneration' => $generation,
@@ -451,7 +530,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
             }
             RemotePull::set('remoteImages', 'riID', $linkID, $values);
         });
-        return 'done';
+        return $done ? 'done' : 'stopped';
     }
     /**
      * The verification row of a finished pull: Verified, or what

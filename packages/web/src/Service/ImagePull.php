@@ -876,10 +876,10 @@ class ImagePull extends FOGBase
             if (!$src->beforeMove(
                 (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
             )) {
-                // The image is in use. Input that ends at the gate keeps the
-                // staged files, and the next pass asks again.
+                // The image is in use or changed here. Input that ends at the
+                // gate keeps the staged files, and the next pass asks again.
                 $this->_endChild();
-                $this->_line(sprintf(_('Image %s: waiting, a task uses the image'), $name));
+                $this->_line(sprintf(_('Image %s: not replaced, a task uses it or it changed on this server'), $name));
                 return 'waiting';
             }
             $this->_writeAll(json_encode(['move' => true]) . "\n");
@@ -920,7 +920,8 @@ class ImagePull extends FOGBase
         foreach ($files as $file) {
             $byPath[(string)$file['path']] = ['size' => (int)$file['size'], 'sha256' => (string)$file['sha256']];
         }
-        // A source that is no longer eligible records nothing.
+        // A source that is no longer eligible, or an image that changed on this
+        // server, records nothing.
         $result = $src->done(
             $generation,
             $byPath,
@@ -1303,7 +1304,7 @@ class ImagePull extends FOGBase
         return 'paused';
     }
     /**
-     * Logs an image that is no longer eligible.
+     * Logs an image whose pull stopped.
      *
      * @param string $name The image name, escaped.
      *
@@ -1311,7 +1312,7 @@ class ImagePull extends FOGBase
      */
     private function _stopped(string $name): string
     {
-        $this->_line(sprintf(_('Image %s: no longer eligible, pull stopped'), $name));
+        $this->_line(sprintf(_('Image %s: no longer eligible or changed on this server, pull stopped'), $name));
         return 'stopped';
     }
     /**

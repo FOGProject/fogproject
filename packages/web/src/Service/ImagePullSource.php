@@ -70,8 +70,8 @@ interface ImagePullSource
      * @param bool $changes True when the move changes the image folder: a
      *                      staged file to move or an extra file to delete.
      *
-     * @return bool false: the move must wait (the image is in use), and the
-     *              staged files stay
+     * @return bool false: nothing may move, because the image is in use or
+     *              changed on this server
      */
     public function beforeMove(bool $changes): bool;
 
@@ -83,6 +83,7 @@ interface ImagePullSource
      * @param array $stats      started, readAt, fetched, kept.
      *
      * @return string done, or stopped when the source is no longer eligible
+     *                or the image changed on this server
      */
     public function done(int $generation, array $files, array $stats): string;
 
