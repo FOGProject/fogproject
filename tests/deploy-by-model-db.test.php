@@ -815,6 +815,20 @@ $r = $call('PUT', 'hardwaremanufactureralias/join', ['ids' => [$aliasID], 'manuf
 $t->check('bounded: a join edit of an alias is 403, got ' . $r['status'], 403 === $r['status'] && 1 === $held('hardwareManufacturerAliases', "hwaID = $aliasID AND hwaManufacturerID = 2"));
 $r = $call('POST', 'hardwaremanufactureralias', ['manufacturerID' => 3, 'alias' => 'h-two'], $writer);
 $t->check('an allowed caller makes the alias, got ' . $r['status'], $ok($r));
+// A rename widens the rules in the same way.
+$named = static function ($name) use ($held) {
+    return 1 === $held('hardwareManufacturers', "hwfID = 3 AND BINARY hwfName = '$name'");
+};
+$r = $call('PUT', 'hardwaremanufacturer/3', ['name' => 'renamed'], $writerBound);
+$t->check('bounded: a rename of the manufacturer is 403, got ' . $r['status'], 403 === $r['status'] && $named('holder'));
+$r = $call('PUT', 'hardwaremanufacturer/join', ['ids' => [3], 'name' => 'renamed'], $writerBound);
+$t->check('bounded: a join rename is 403, got ' . $r['status'], 403 === $r['status'] && $named('holder'));
+$r = $call('PUT', 'hardwaremanufacturer/3', ['name' => 'Holder'], $writerBound);
+$t->check('bounded: a change of case only is allowed, got ' . $r['status'], $ok($r) && $named('Holder'));
+$r = $call('POST', 'hardwaremanufacturer', ['name' => 'brand new'], $writerBound);
+$t->check('bounded: a new manufacturer is allowed, got ' . $r['status'], $ok($r));
+$r = $call('PUT', 'hardwaremanufacturer/3', ['name' => 'holder'], $writer);
+$t->check('an allowed caller renames it, got ' . $r['status'], $ok($r) && $named('holder'));
 $pdo->exec('DELETE FROM `hardwareModelImageAssoc`');
 $pdo->exec('DELETE FROM `hardwareModelBundleAssoc`');
 
@@ -942,6 +956,30 @@ list($status, $body) = $maker(['alias' => 'page-alias'], $perms, true);
 $t->check('page: bounded cannot add an alias: 403, got ' . $status . ' ' . json_encode($body), 403 === $status && 0 === $held('hardwareManufacturerAliases', "hwaAlias = 'PAGE-ALIAS'"));
 list($status, $body) = $maker(['alias' => 'page-alias'], $perms, false);
 $t->check('page: an allowed caller adds the alias: 201, got ' . $status . ' ' . json_encode($body), 201 === $status);
+
+// The General tab of the same page renames the manufacturer.
+$rename = static function (array $perms, $bound) {
+    efdRequest('hardwaremanufacturer', '', ['hardwaremanufacturer' => 'page-renamed']);
+    $GLOBALS['sub'] = 'edit';
+    $GLOBALS['id'] = 3;
+    $GLOBALS['tab'] = 'hardwaremanufacturer-general';
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
+    FogTestHarness::setStatic('FOGBase', 'HookManager', $bound ? new DeployModelBoundHooks() : new \FOG\Base\HookManager());
+    $p = new DeployModelMakerPage();
+    try {
+        ob_start();
+        $p->editPost();
+        ob_end_clean();
+    } catch (EfdSent $sent) {
+        ob_end_clean();
+        return [$sent->status, $sent->body];
+    }
+    return [0, []];
+};
+list($status, $body) = $rename($perms, true);
+$t->check('page: bounded cannot rename it: 403, got ' . $status . ' ' . json_encode($body), 403 === $status && 0 === $held('hardwareManufacturers', "hwfName = 'page-renamed'"));
+list($status, $body) = $rename($perms, false);
+$t->check('page: an allowed caller renames it, got ' . $status . ' ' . json_encode($body), 1 === $held('hardwareManufacturers', "hwfName = 'page-renamed'"));
 
 // --- WRITES: a restore of what a model holds --------------------------------
 /** The Recently Deleted page with the same stubs. */

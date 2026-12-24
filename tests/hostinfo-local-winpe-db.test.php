@@ -13,6 +13,8 @@
  * against real tables, each in a php-cgi child:
  *   - a group deploy takes the optimal node, not the recorded master, saves
  *     it, and the content token is for that node;
+ *   - a deploy that asks for the target disk is admitted and sends
+ *     diskselect (#3575);
  *   - a node a plugin sets is saved and gets the token;
  *   - a capture in a site scope saves the site master and gets the upload
  *     token;
@@ -315,6 +317,18 @@ $t->check(
     $minted($reply, 'fogcontent', 'taskReadTokenHash', '192.0.2.11')
 );
 
+// --- a target-disk task (#3575) ----------------------------------------------
+foreach ([1 => '1', 2 => 'multi'] as $mode => $want) {
+    $reset();
+    $pdo->exec("UPDATE tasks SET taskDiskSelect = $mode");
+    $reply = $hostinfo($winpe);
+    $t->check(
+        "a target-disk task (mode $mode) is admitted, and the script gets diskselect=$want: " . $reply['text'],
+        $want === ($reply['fields']['diskselect'] ?? null)
+        && $minted($reply, 'fogcontent', 'taskReadTokenHash', '192.0.2.11')
+    );
+}
+
 // --- a plugin's node ---------------------------------------------------------
 $reset();
 $pdo->exec('DELETE FROM tasks WHERE taskID <> 9');
@@ -395,7 +409,6 @@ foreach ([
         ],
         ['DELETE FROM hostMAC WHERE hmIgnoreImaging = 1', 'UPDATE hostMAC SET hmPrimary = 1']
     ],
-    'a target-disk task' => ['target disk', ['UPDATE tasks SET taskDiskSelect = 1'], []],
     'a firmware-first task' => ['firmware-first', ["UPDATE tasks SET taskFirmwareFirst = '1'"], []],
     // Its image was changed to WIM after generation 0 was archived (#3332).
     'an archived task' => ['needs the native FOS deployment runner', ['UPDATE tasks SET taskArchiveGeneration = 0'], []],

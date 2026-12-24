@@ -27,6 +27,7 @@ use FOG\Exception\MulticastSplitRequired;
 use FOG\Items\Bundle;
 use FOG\Items\Group;
 use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareManufacturerAlias;
 use FOG\Items\HardwareModelImageAssociation;
 use FOG\Items\HardwareModelRule;
@@ -2258,6 +2259,10 @@ final class RouteEntityWrite extends FOGBase
         }
         if ('hardwaremanufactureralias' === $classname) {
             HardwareManufacturerAlias::assertWritable($class->get('manufacturerID'));
+            return;
+        }
+        if ('hardwaremanufacturer' === $classname) {
+            HardwareManufacturer::assertRenamable($class->get('id'), $class->get('name'));
             return;
         }
         if ('groupbundleassociation' === $classname) {

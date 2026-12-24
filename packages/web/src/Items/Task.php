@@ -919,7 +919,6 @@ class Task extends TaskType
             || isset($this->dirty['hostID'])
             // The WIM creation rule reads these too (#3029 U5), so an edit
             // of a stored task cannot add what creation refuses.
-            || isset($this->dirty['diskselect'])
             || isset($this->dirty['firmwareFirst'])
             || isset($this->dirty['tokenHash'])
         ) {
@@ -945,14 +944,13 @@ class Task extends TaskType
                 } else {
                     // A WIM task needs a registered host, not a hostless or
                     // boot PIN task (#3029 U5), and the WinPE script has no
-                    // target-disk menu and no firmware-first step.
+                    // firmware-first step.
                     ImagingEngine::assertTaskAllowed(
                         new Image($imageID),
                         (int)$type->get('id'),
                         (bool)$type->isMulticast(),
                         $Host && $Host->isValid() && !$Host->get('pending')
                             && '' === trim((string)$this->get('tokenHash')),
-                        (int)$this->get('diskselect'),
                         (bool)$this->get('firmwareFirst')
                     );
                 }

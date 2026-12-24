@@ -68,6 +68,13 @@ class GroupManagement extends FOGPage
      */
     private $_taskModal = '';
     /**
+     * Whether this request tasks a set of groups ticked on the list, rather
+     * than the group of the page. See _checkAccessAndReplaceObj().
+     *
+     * @var bool
+     */
+    private $_deploySet = false;
+    /**
      * Initializes the group page
      *
      * @param string $name the name to construct with
@@ -3279,9 +3286,59 @@ class GroupManagement extends FOGPage
         );
     }
     /**
+     * The Deploy, Multi-Cast and Queue Task controls for the group list.
+     *
+     * FOGPage::process() picks this up, as for the host list. Every button
+     * starts disabled; fog.group.list.js enables them when a group is ticked,
+     * and opens the group task form. No Capture: deployPost() refuses it.
+     *
+     * @return array ['button' => string, 'modal' => string, 'quick' => string]
+     */
+    public function queueTaskActions()
+    {
+        $accordion = $this->taskTypeAccordion(
+            ['group', 'both'],
+            function ($TaskType) {
+                return '<a href="#" class="taskitem queuetaskitem" '
+                    . 'data-type="' . (int)$TaskType->id . '" '
+                    . 'data-name="' . \Initiator::e($TaskType->name)
+                    . '"><i class="fas fa-'
+                    . \Initiator::e($TaskType->icon)
+                    . ' fa-2x"></i><br/>'
+                    . \Initiator::e($TaskType->name)
+                    . '</a>';
+            },
+            'queueTaskAccordion',
+            'GROUP_BASICTASKS_DATA',
+            'GROUP_ADVANCEDTASKS_DATA'
+        );
+
+        $button = self::makeButton(
+            'queueTask',
+            _('Queue Task'),
+            'btn btn-success',
+            'disabled'
+        );
+
+        $modal = self::queueTaskModal(
+            _('Queue task on selected groups'),
+            $accordion
+        );
+
+        return [
+            'button' => $button,
+            'modal' => $modal . $this->_groupTaskModal(),
+            'quick' => self::quickTaskButtons(
+                'group.task',
+                [TaskType::DEPLOY, TaskType::MULTICAST]
+            )
+        ];
+    }
+    /**
      * The "Create new tasking" modal, which $.openGroupTaskForm() fills.
      *
-     * The group edit page and Groups -> Overview both print it, once each.
+     * The group edit page, the group list and Groups -> Overview each print it
+     * once.
      *
      * @return string
      */
@@ -3750,6 +3807,144 @@ class GroupManagement extends FOGPage
         );
     }
     /**
+     * The task form for the groups ticked on the list, two or more of them.
+     *
+     * The `deploy` prefix is the permission: Authorization::_subToAction()
+     * answers group.task for it, as for deploy() itself. The body is deploy(),
+     * run for the set.
+     *
+     * @return void
+     */
+    public function deployMulti()
+    {
+        $this->_deploySet = true;
+        $this->deploy();
+    }
+    /**
+     * Creates the tasking for the groups ticked on the list.
+     *
+     * The body is deployPost(), run for the set. See
+     * _checkAccessAndReplaceObj().
+     *
+     * @return void
+     */
+    public function deployMultiPost()
+    {
+        $this->_deploySet = true;
+        $this->deployPost();
+    }
+    /**
+     * Checks access to the groups of this tasking and, for a set, REPLACES
+     * $this->obj. Call it once, before any other work.
+     *
+     * For one group nothing changes: the group of the page was checked at
+     * dispatch. For a set, the ids in `groupIDs` (comma separated, so that
+     * max_input_vars cannot drop any) are checked for site scope, and
+     * $this->obj becomes a group that is never saved. It holds the hosts of all
+     * the groups, each host once, so a host in two groups gets one task and a
+     * multicast gets one session. The hosts come from each group's
+     * targetHostIDs(), never from the browser.
+     *
+     * So for a set, the GROUP_* hooks get an unsaved Group with no id.
+     *
+     * One refused id refuses the whole request.
+     *
+     * @param bool $idsOptional the set form may be fetched with a `count` and
+     *                          no ids, when the ids are too many for the URL.
+     *                          The post always names them.
+     *
+     * @throws \Exception when the list is empty, or an id is not a group
+     *
+     * @return int[] the checked group ids; [] for a form fetched by count
+     */
+    private function _checkAccessAndReplaceObj($idsOptional = false)
+    {
+        if (!$this->_deploySet) {
+            return [(int)$this->obj->get('id')];
+        }
+        $posted = self::requestParam('groupIDs', '');
+        if ('' === $posted && $idsOptional) {
+            $count = (int)self::requestParam('count', 0);
+            if ($count > 0) {
+                $this->obj = self::_unsavedSet($count, []);
+                return [];
+            }
+        }
+        if ('' === $posted) {
+            throw new \Exception(_('No groups are selected'));
+        }
+        if (!is_string($posted)) {
+            throw new \Exception(_('Invalid group selected'));
+        }
+        $ids = [];
+        foreach (explode(',', $posted) as $token) {
+            if (!ctype_digit($token) || (int)$token < 1) {
+                throw new \Exception(_('Invalid group selected'));
+            }
+            $ids[(int)$token] = (int)$token;
+        }
+        $ids = array_values($ids);
+        Authorization::requirePageObjectScopeMass('group', $ids);
+        $hosts = [];
+        foreach ($ids as $groupID) {
+            $Group = new Group($groupID);
+            if (!$Group->isValid()) {
+                throw new \Exception(_('A selected group does not exist'));
+            }
+            $hosts = array_merge($hosts, $Group->targetHostIDs());
+        }
+        $this->obj = self::_unsavedSet(
+            count($ids),
+            array_values(array_unique($hosts))
+        );
+        return $ids;
+    }
+    /**
+     * The unsaved group that stands for a set of groups.
+     *
+     * @param int   $count how many groups
+     * @param int[] $hosts their hosts, each once
+     *
+     * @return Group
+     */
+    private static function _unsavedSet($count, array $hosts)
+    {
+        return (new Group())
+            ->set(
+                'name',
+                sprintf(
+                    ngettext(
+                        /* translators: %d is a number of groups */
+                        '%d selected group',
+                        '%d selected groups',
+                        $count
+                    ),
+                    $count
+                )
+            )
+            ->set('hosts', $hosts);
+    }
+    /**
+     * Refuses Update firmware first unless every group allows it.
+     *
+     * @param int[] $groupIDs  the groups being tasked
+     * @param bool  $scheduled whether the task is scheduled
+     *
+     * @return bool whether the task updates firmware first
+     */
+    private function _assertGroupsFirmwareFirst(array $groupIDs, $scheduled = false)
+    {
+        $firmwareFirst = false;
+        foreach ($groupIDs as $groupID) {
+            $firmwareFirst = $this->_assertFirmwareFirstAllowed(
+                'group',
+                $groupID,
+                $scheduled
+            );
+        }
+        return $firmwareFirst;
+    }
+    /**
      * Tasking for this group.
      *
      * @return void
@@ -3765,12 +3960,12 @@ class GroupManagement extends FOGPage
                 $type = 1;
             }
 
+            $groupIDs = $this->_checkAccessAndReplaceObj(true);
             $TaskType = new TaskType($type);
-            Authorization::assertTaskType(
-                $type,
-                'group',
-                $this->obj->get('id')
-            );
+            // A form fetched by count has no ids; the type is still checked.
+            foreach ($groupIDs ?: [0] as $groupID) {
+                Authorization::assertTaskType($type, 'group', $groupID);
+            }
 
             $this->title = $TaskType->get('name')
                 . ' '
@@ -3785,7 +3980,8 @@ class GroupManagement extends FOGPage
             if (!$TaskType->isValid()) {
                 throw new \Exception(_('Task type is invalid'));
             }
-            if (count($hosts ?: []) < 1) {
+            // A form fetched by count knows no hosts yet: the post does.
+            if (count($hosts ?: []) < 1 && [] !== $groupIDs) {
                 throw new \Exception(_('There are no hosts to task'));
             }
             if ($iscapturetask) {
@@ -3797,10 +3993,14 @@ class GroupManagement extends FOGPage
             // Shared with HostManagement::deploy() and deployMulti(); the
             // three forms differ only in which hosts they apply to.
             $fields = $this->taskingOptionFields($type, $labelClass);
-            $fields = self::fastmerge(
-                $fields,
-                $this->scheduleTypeFields($labelClass, $isdebug, $type)
-            );
+            // A scheduled task row holds one host or one group, so a set of
+            // groups cannot be scheduled.
+            if (!$this->_deploySet) {
+                $fields = self::fastmerge(
+                    $fields,
+                    $this->scheduleTypeFields($labelClass, $isdebug, $type)
+                );
+            }
 
             // A deploy or multicast task carries one image for every host
             // (#2213). The admin picks it, first in the form. The members'
@@ -3826,9 +4026,16 @@ class GroupManagement extends FOGPage
                             $imageSelect
                         )
                         . '<p class="form-text">'
-                        . _(
-                            'Every host in this group receives this image. '
-                            . 'Each host keeps its own assigned image.'
+                        . (
+                            $this->_deploySet
+                            ? _(
+                                'Every host in these groups receives this image. '
+                                . 'Each host keeps its own assigned image.'
+                            )
+                            : _(
+                                'Every host in this group receives this image. '
+                                . 'Each host keeps its own assigned image.'
+                            )
                         )
                         . '</p>'
                     ],
@@ -3868,6 +4075,10 @@ class GroupManagement extends FOGPage
             );
             echo $rendered;
             echo $buttons;
+            // The script adds the set's ids, from the selection.
+            if ($this->_deploySet) {
+                echo '<input type="hidden" name="scheduleType" value="instant">';
+            }
             echo '</form>';
             $msg = json_encode(
                 [
@@ -3904,6 +4115,10 @@ class GroupManagement extends FOGPage
      */
     public static function sharedMemberImageID(array $hosts)
     {
+        // With no hosts, none: an empty id filter matches every host.
+        if (!$hosts) {
+            return 0;
+        }
         $memberImages = [];
         $find = ['id' => $hosts, 'pending' => ['', 0]];
         foreach (Route::getList('host', $find) as $host) {
@@ -3937,20 +4152,16 @@ class GroupManagement extends FOGPage
         $serverFault = false;
         try {
             global $type;
-            if (!is_numeric($type) && $type > 0) {
+            if (!is_numeric($type) || $type < 1) {
                 $type = 1;
             }
-            Authorization::assertTaskType(
-                $type,
-                'group',
-                $this->obj->get('id')
-            );
+            $groupIDs = $this->_checkAccessAndReplaceObj();
+            foreach ($groupIDs as $groupID) {
+                Authorization::assertTaskType($type, 'group', $groupID);
+            }
             // Update firmware first needs the deploy permission above and
             // tasktype.30 (#2457). Refused before any task is created.
-            $firmwareFirst = $this->_assertFirmwareFirstAllowed(
-                'group',
-                $this->obj->get('id')
-            );
+            $firmwareFirst = $this->_assertGroupsFirmwareFirst($groupIDs);
             // Host checks. Only the members the user can reach (#2384). An
             // empty id filter matches every host, so none is refused here.
             $hosts = $this->obj->targetHostIDs();
@@ -4069,9 +4280,14 @@ class GroupManagement extends FOGPage
                 'month' => $month,
                 'dow' => $dow
             ] = $this->validateScheduleType();
-            $this->_assertFirmwareFirstAllowed(
-                'group',
-                $this->obj->get('id'),
+            // A scheduledTasks row holds one host or one group.
+            if ($this->_deploySet && 'instant' !== $scheduleType) {
+                throw new \Exception(
+                    _('A task for several groups cannot be scheduled')
+                );
+            }
+            $this->_assertGroupsFirmwareFirst(
+                $groupIDs,
                 $scheduleType != 'instant'
             );
 
@@ -4138,7 +4354,19 @@ class GroupManagement extends FOGPage
                     $conflictMsg = json_encode(
                         [
                             'error' => sprintf(
-                                _('%d hosts in this group already have a task'),
+                                $this->_deploySet
+                                ? ngettext(
+                                    /* translators: %d is a number of hosts */
+                                    '%d host in these groups already has a task',
+                                    '%d hosts in these groups already have a task',
+                                    count($conflicts)
+                                )
+                                : ngettext(
+                                    /* translators: %d is a number of hosts */
+                                    '%d host in this group already has a task',
+                                    '%d hosts in this group already have a task',
+                                    count($conflicts)
+                                ),
                                 count($conflicts)
                             ),
                             'title' => _('Some hosts already have a task'),

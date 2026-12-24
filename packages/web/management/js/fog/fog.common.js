@@ -1813,27 +1813,52 @@ $.bindMulticastGeneration = function(form) {
     }).trigger('change');
 };
 /**
+ * The group task form URL. One group is the form of its edit page. Two or more
+ * are the same form for the set, which names them in groupIDs.
+ *
+ * The form is a GET, so the ids ride in the request line, and Apache refuses a
+ * line over 8190 bytes. Above the cap (PRESELECT_ID_CAP in fog.host.list.js)
+ * only the count goes: the form preselects no image. The post names every id.
+ *
+ * @param {Array} ids  the group ids
+ * @param {*}     type the task type id
+ */
+$.groupTaskFormUrl = function(ids, type) {
+    var cap = 200;
+    if (ids.length === 1) {
+        return '?node=group&sub=deploy&id=' + encodeURIComponent(ids[0])
+            + '&type=' + encodeURIComponent(type);
+    }
+    return '?node=group&sub=deployMulti&type=' + encodeURIComponent(type)
+        + (ids.length > cap
+            ? '&count=' + ids.length
+            : '&groupIDs=' + encodeURIComponent(ids.join(',')));
+};
+/**
  * Opens the group task form for a Deploy or Multi-Cast quick-task button
  * (data-open-form). The edit page's info card and the Groups Overview pane
- * both bind their buttons to this, so the URL is built in one place.
+ * both bind their buttons to this.
  */
 $.openGroupQuickTask = function(btn) {
     btn = $(btn);
     $.openGroupTaskForm(
         btn.text().trim(),
-        '?node=group&sub=deploy&id=' + encodeURIComponent(btn.data('id'))
-        + '&type=' + encodeURIComponent(btn.data('type'))
+        $.groupTaskFormUrl([btn.data('id')], btn.data('type'))
     );
 };
 // The one loader for the group task form. The group edit page (the Tasks tab
-// links and the info card's Deploy and Multi-Cast buttons) and Groups ->
-// Overview (the pane's Deploy and Multi-Cast) both open it, so the image
-// picker, schedule fields and conflict handling live in one place. The page
-// prints #task-modal (GroupManagement::_groupTaskModal()).
+// links and the info card's Deploy and Multi-Cast buttons), the group list and
+// Groups -> Overview (the pane's Deploy and Multi-Cast) all open it, so the
+// image picker, schedule fields and conflict handling live in one place. The
+// page prints #task-modal (GroupManagement::_groupTaskModal()).
+//
+// A created tasking triggers fog:groupTasked on #task-modal.
 //
 // taskName  the title shown after "Create new tasking".
-// url       the ?node=group&sub=deploy&id=N&type=T form fetch.
-$.openGroupTaskForm = function(taskName, url) {
+// url       the form fetch, see $.groupTaskFormUrl().
+// groupIDs  for a set only: the ids to post, comma separated. They are added
+//           to the form, so a 409 re-post keeps them.
+$.openGroupTaskForm = function(taskName, url, groupIDs) {
   var taskModal = $('#task-modal');
   // Show Modal loading
   $('.task-name').text('Loading...');
@@ -1872,6 +1897,10 @@ $.openGroupTaskForm = function(taskName, url) {
           dom = $('#cronDom', $(groupDeployForm)),
           month = $('#cronMonth', $(groupDeployForm)),
           dow = $('#cronDow', $(groupDeployForm));
+        if (groupIDs) {
+          $('<input type="hidden" name="groupIDs">').val(groupIDs)
+            .appendTo($(groupDeployForm));
+        }
         $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
 
@@ -1965,6 +1994,7 @@ $.openGroupTaskForm = function(taskName, url) {
                 return;
               }
               $.hideModal(taskModal);
+              taskModal.trigger('fog:groupTasked');
             });
           };
           send();
@@ -1975,17 +2005,22 @@ $.openGroupTaskForm = function(taskName, url) {
           $('#task-form-holder').empty();
         });
         $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-        $('.fogcron').cron({
-          initial: '* * * * *',
-          onChange: function() {
-            var vals = $(this).cron('value').split(' ');
-            minutes.val(vals[0]);
-            hours.val(vals[1]);
-            dom.val(vals[2]);
-            month.val(vals[3]);
-            dow.val(vals[4]);
-          }
-        });
+        // The form of a set has no schedule fields, and the cron plugin throws
+        // when nothing matched.
+        var cron = $('.fogcron');
+        if (cron.length) {
+          cron.cron({
+            initial: '* * * * *',
+            onChange: function() {
+              var vals = $(this).cron('value').split(' ');
+              minutes.val(vals[0]);
+              hours.val(vals[1]);
+              dom.val(vals[2]);
+              month.val(vals[3]);
+              dow.val(vals[4]);
+            }
+          });
+        }
       },
       error: function(jqXHR, textStatus, errorThrown) {
         if(textStatus == 'abort') return; // Do not show error message on abort.

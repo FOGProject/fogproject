@@ -258,6 +258,7 @@ final class RouteJoining extends FOGBase
                 'hardwaremodelbundleassociation',
                 'hardwaremodelimageassociation',
                 'hardwaremodelrule',
+                'hardwaremanufacturer',
                 'hardwaremanufactureralias'
             ],
             true

@@ -448,10 +448,9 @@ class HardwareManufacturerManagement extends FOGPage
     public function hardwaremanufacturerGeneralPost()
     {
         self::checkAuthAndCSRF();
-        $this->obj->set(
-            'name',
-            trim((string)filter_input(INPUT_POST, 'hardwaremanufacturer'))
-        );
+        $name = trim((string)filter_input(INPUT_POST, 'hardwaremanufacturer'));
+        HardwareManufacturer::assertRenamable($this->obj->get('id'), $name);
+        $this->obj->set('name', $name);
     }
     /**
      * Displays the Aliases tab: the aliases of the manufacturer, and the
