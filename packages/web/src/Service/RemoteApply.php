@@ -295,7 +295,7 @@ final class RemoteApply extends FOGBase
         $host = 'host' === $type;
         $table = $host ? 'hosts' : 'groups';
         $current = $local ? self::query(
-            "SELECT `${type}Name` AS name, `${type}ExportOrigin` AS origin FROM `$table` WHERE `${type}ID` = ? FOR UPDATE",
+            "SELECT `{$type}Name` AS name, `{$type}ExportOrigin` AS origin FROM `$table` WHERE `{$type}ID` = ? FOR UPDATE",
             [$local]
         )->fetch(\PDO::FETCH_ASSOC) : null;
         if ($local && (!$current || 'imported' !== $current['origin'])) {
@@ -304,7 +304,7 @@ final class RemoteApply extends FOGBase
         }
         self::authorize($type, $local ? 'edit' : 'create', $local);
         $duplicate = self::query(
-            "SELECT `${type}ID` FROM `$table` WHERE `${type}Name` = ? AND `${type}ID` <> ?",
+            "SELECT `{$type}ID` FROM `$table` WHERE `{$type}Name` = ? AND `{$type}ID` <> ?",
             [$row['name'], $local]
         )->fetchColumn();
         $primary = array_filter($macs, static fn(array $mac): bool => $mac['primary']);
@@ -473,7 +473,7 @@ final class RemoteApply extends FOGBase
             return 0;
         }
         $table = 'host' === $type ? 'hosts' : 'groups';
-        $origin = self::query("SELECT `${type}ExportOrigin` FROM `$table` WHERE `${type}ID` = ? FOR UPDATE", [$local])
+        $origin = self::query("SELECT `{$type}ExportOrigin` FROM `$table` WHERE `{$type}ID` = ? FOR UPDATE", [$local])
             ->fetchColumn();
         return ($server === $localOrigin ? 'local' : 'imported') === $origin ? $local : 0;
     }

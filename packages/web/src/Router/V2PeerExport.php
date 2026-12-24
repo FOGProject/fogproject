@@ -166,12 +166,12 @@ final class V2PeerExport extends FOGBase
                 . ' AND `raoLocalID` = `groupMembers`.`gmID`)',
         ];
         foreach (['group' => 'groups', 'host' => 'hosts'] as $type => $table) {
-            $column = "`$table`.`${type}ID`";
+            $column = "`$table`.`{$type}ID`";
             $scope = Authorization::scopedObjectWhere($type, $column) ?? '1=1';
             $pending = 'host' === $type ? ' AND `hostPending` = 0' : '';
             $clauses[] = "`groupMembers`.`gm" . ucfirst($type) . "ID` IN (SELECT $column FROM `$table`"
-                . " WHERE ($scope)$pending AND (`${type}ExportOrigin` = 'local'"
-                . " OR (`${type}ExportOrigin` = 'imported' AND EXISTS (SELECT 1 FROM `remoteApplyObjects`"
+                . " WHERE ($scope)$pending AND (`{$type}ExportOrigin` = 'local'"
+                . " OR (`{$type}ExportOrigin` = 'imported' AND EXISTS (SELECT 1 FROM `remoteApplyObjects`"
                 . " WHERE `raoType` = '$type' AND `raoLocalID` = $column))))";
         }
         return implode(' AND ', $clauses);
@@ -189,7 +189,7 @@ final class V2PeerExport extends FOGBase
             $table = 'host' === $type ? 'hosts' : 'groups';
             $bound = self::$DB->link()->query(
                 "SELECT `raoLocalID`, `raoServerID`, `raoSourceID` FROM `remoteApplyObjects`"
-                . " JOIN `$table` ON `${type}ID` = `raoLocalID` AND `${type}ExportOrigin` = 'imported'"
+                . " JOIN `$table` ON `{$type}ID` = `raoLocalID` AND `{$type}ExportOrigin` = 'imported'"
                 . " WHERE `raoType` = '$type' AND `raoLocalID` IN (" . implode(',', $ids) . ')'
             )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
             foreach ($ids as $id) {

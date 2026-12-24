@@ -237,6 +237,10 @@ return [
     // doObjectID is the id of the deleted object, and doType names its table
     // (schema 520, #2445). The object is gone by design, so no constraint.
     ['child' => 'deletedObjects', 'column' => 'doObjectID', 'parent' => '(doType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    // Both IDs depend on the resource type. The source ID belongs to another
+    // database, and a missing local row must leave its binding available for review.
+    ['child' => 'remoteApplyObjects', 'column' => 'raoSourceID', 'parent' => '(raoServerID,raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
+    ['child' => 'remoteApplyObjects', 'column' => 'raoLocalID', 'parent' => '(raoType)', 'pcolumn' => '-', 'class' => 'poly', 'action' => 'none'],
 
     // ---- plugin tables (fog-plugins repo) -------------------------------
     //
