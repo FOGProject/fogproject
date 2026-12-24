@@ -15,6 +15,8 @@ namespace FOG\Util;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGManagerController;
+use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Managers\FirmwareDecisionManager;
 
@@ -625,6 +627,18 @@ class FirmwareApproval extends FOGBase
         }
         return $out;
     }
+    private const HOST_DEVICE_FROM =
+        ' FROM `hostFirmware` '
+        . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
+        . '`hostFirmware`.`hfHostID` '
+        . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
+        . '`hosts`.`hostHardwareModelID` '
+        . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
+        . '`hostFirmware`.`hfHostID` '
+        . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
+        . '`hostFirmware`.`hfHostID` AND `firmwareOffer`.`foDeviceID` = '
+        . '`hostFirmware`.`hfDeviceID`';
+
     /**
      * The Firmware page's Host devices rows: one per reported device and
      * offered release.
@@ -649,21 +663,12 @@ class FirmwareApproval extends FOGBase
         $rows = self::$DB->query(
             'SELECT `hostFirmware`.`hfHostID`, `hosts`.`hostName`, '
             . '`inventory`.`iSysman`, `inventory`.`iSysproduct`, '
-            . '`hardwareModels`.`hwmName`, '
+            . '`' . Host::ASSET_COLUMNS['hardwareModel'] . '`, '
             . '`hardwareModels`.`hwmFirmwarePolicy`, '
             . '`hostFirmware`.`hfName`, `hostFirmware`.`hfVendor`, '
             . '`hostFirmware`.`hfVersion`, `hostFirmware`.`hfDate`, '
             . '`firmwareOffer`.`foGuids`, `firmwareOffer`.`foVersion` '
-            . 'FROM `hostFirmware` '
-            . 'LEFT JOIN `hosts` ON `hosts`.`hostID` = '
-            . '`hostFirmware`.`hfHostID` '
-            . 'LEFT JOIN `hardwareModels` ON `hardwareModels`.`hwmID` = '
-            . '`hosts`.`hostHardwareModelID` '
-            . 'LEFT JOIN `inventory` ON `inventory`.`iHostID` = '
-            . '`hostFirmware`.`hfHostID` '
-            . 'LEFT JOIN `firmwareOffer` ON `firmwareOffer`.`foHostID` = '
-            . '`hostFirmware`.`hfHostID` AND `firmwareOffer`.`foDeviceID` = '
-            . '`hostFirmware`.`hfDeviceID`'
+            . self::HOST_DEVICE_FROM
             . (null === $scope ? '' : ' WHERE (' . $scope . ')')
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $decisions = self::decisionRows();
@@ -686,7 +691,7 @@ class FirmwareApproval extends FOGBase
                 'model' => '' === $model ? _('(blank)') : $model,
                 // The hardware model of the host (#2651), blank for a host
                 // with none.
-                'hardwareModel' => (string)($row['hwmName'] ?? ''),
+                'hardwareModel' => (string)($row[Host::ASSET_COLUMNS['hardwareModel']] ?? ''),
                 'device' => (string)$row['hfName'],
                 'vendor' => (string)$row['hfVendor'],
                 'installed' => (string)$row['hfVersion'],
@@ -711,6 +716,83 @@ class FirmwareApproval extends FOGBase
         }
         return $out;
     }
+    /**
+     * The Host devices grid, with filtering and ordering before pagination.
+     *
+     * @return array DataTables response
+     */
+    public static function hostDeviceGrid(?string $scope, array $request): array
+    {
+        $columns = [];
+        foreach ([
+            'id', 'hostID', 'host', 'manufacturer', 'model',
+            'hardwareModel', 'device', 'vendor', 'installed', 'offered',
+            'decision', 'date', 'policy',
+        ] as $key) {
+            $columns[] = ['db' => $key, 'dt' => $key];
+        }
+        $assetSelect = '';
+        foreach (Host::assetGridColumns($request) as $column) {
+            if ($column['dt'] === 'hardwareModel') {
+                continue;
+            }
+            $assetSelect .= ", `{$column['db']}` AS `{$column['dt']}`";
+            $columns[] = ['db' => $column['dt'], 'dt' => $column['dt']];
+        }
+
+        // FOS records newline-separated GUIDs. Match a whole GUID and the
+        // exact version. As in stateFor(), an exclusion takes precedence.
+        $guids = 'LOWER(REPLACE(REPLACE(REPLACE(REPLACE(`foGuids`,'
+            . ' CONCAT(CHAR(13), CHAR(10)), CHAR(10)), CHAR(13), CHAR(10)), CHAR(9), '
+            . "''), ' ', ''))";
+        $matchingDecision = "FROM `firmwareDecision` WHERE BINARY `fdVersion` = BINARY `foVersion`"
+            . " AND LOCATE(CONCAT(CHAR(10), LOWER(`fdGuid`), CHAR(10)),"
+            . " CONCAT(CHAR(10), $guids, CHAR(10))) > 0";
+        $decision = "CASE WHEN COALESCE(`foVersion`, '') = '' THEN ''"
+            . " WHEN EXISTS (SELECT 1 $matchingDecision AND `fdState` = 'excluded') THEN 'excluded'"
+            . " WHEN EXISTS (SELECT 1 $matchingDecision AND `fdState` = 'approved') THEN 'approved'"
+            . " ELSE '' END";
+        $globalPolicy = self::mode();
+        $policy = 'CASE `hwmFirmwarePolicy`';
+        $labels = self::policyLabels();
+        foreach (array_keys($labels) as $mode) {
+            $effective = self::effectiveMode($globalPolicy, $mode);
+            $hex = bin2hex($labels[$effective]);
+            $policy .= " WHEN '$mode' THEN CONVERT(X'$hex' USING utf8mb4)";
+        }
+        $defaultPolicy = bin2hex($labels[$globalPolicy]);
+        $policy .= " ELSE CONVERT(X'$defaultPolicy' USING utf8mb4) END";
+        $blank = bin2hex(_('(blank)'));
+        $hardwareModel = Host::ASSET_COLUMNS['hardwareModel'];
+
+        // Keep the scope inside the derived table so it restricts both counts
+        // as well as the data. The row id breaks ties between offered releases.
+        $from = "(SELECT CONCAT(`hfID`, ':', COALESCE(`foID`, 0)) AS `id`, "
+            . "`hfHostID` AS `hostID`, COALESCE(`hostName`, '') AS `host`, "
+            . "COALESCE(NULLIF(TRIM(`iSysman`), ''), CONVERT(X'$blank' USING utf8mb4)) AS `manufacturer`, "
+            . "COALESCE(NULLIF(TRIM(`iSysproduct`), ''), CONVERT(X'$blank' USING utf8mb4)) AS `model`, "
+            . "COALESCE(`$hardwareModel`, '') AS `hardwareModel`, "
+            . "`hfName` AS `device`, `hfVendor` AS `vendor`, `hfVersion` AS `installed`, "
+            . "COALESCE(`foVersion`, '') AS `offered`, $decision AS `decision`, "
+            . "`hfDate` AS `date`, $policy AS `policy`$assetSelect"
+            . self::HOST_DEVICE_FROM
+            . ($scope === null ? '' : ' WHERE (' . str_replace('%', '%%', $scope) . ')')
+            . ') AS `%s`';
+
+        return FOGManagerController::complex(
+            $request,
+            'firmwareDevices',
+            'id',
+            $columns,
+            "SELECT `%s` FROM $from %s %s %s",
+            "SELECT COUNT(`%s`) FROM $from %s",
+            "SELECT COUNT(`%s`) FROM $from",
+            ($request['offeredOnly'] ?? '') === 'true' ? "`offered` <> ''" : null,
+            null,
+            'host'
+        );
+    }
+
     /**
      * Every decision with its release facts, as the rows groups() reads.
      *

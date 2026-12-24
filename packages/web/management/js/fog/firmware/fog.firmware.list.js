@@ -91,9 +91,8 @@
       }
     },
     // The shared grid setup, like every other list: Refresh, infinite scroll,
-    // column visibility and a saved layout. No column reorder: each filter
-    // box below is bound to its column by position, and a dragged column
-    // would leave the box filtering the wrong one.
+    // column visibility and a saved layout. The shared column search
+    // sends its filters with the paged request.
     deviceTable = devices.registerTable(null, {
       columns: [
         hostLink,
@@ -109,40 +108,18 @@
         escaped('policy')
       ],
       order: [[0, 'asc']],
-      colReorder: false,
       select: false,
       processing: true,
-      serverSide: false,
+      serverSide: true,
       ajax: {
         url: base + 'getHostDeviceList',
-        type: 'get'
-      },
-      initComplete: function() {
-        var api = this.api(),
-          row = $('<tr class="firmware-filter-row"/>');
-        api.columns().every(function(i) {
-          var cell = $('<th/>');
-          // No click guard: DataTables sorts only from a cell carrying
-          // data-dt-column, which this added row does not have.
-          $('<input type="text" class="form-control form-control-sm"/>')
-            .on('keyup change input', function() {
-              api.column(i).search(this.value).draw();
-            })
-            .appendTo(cell);
-          row.append(cell);
-        });
-        $(api.table().header()).append(row);
+        type: 'post',
+        data: function(request) {
+          request.offeredOnly = offeredOnly.is(':checked');
+        }
       }
     });
 
-  // Keeps only the rows with an offered version when the box is ticked.
-  $.fn.dataTable.ext.search.push(function(settings, data) {
-    if (settings.nTable !== devices[0] || !offeredOnly.is(':checked')) {
-      return true;
-    }
-    // Column 7 is Offered, after the Hardware model column (#2651).
-    return data[7] !== '';
-  });
   offeredOnly.on('change', function() {
     deviceTable.draw();
   });

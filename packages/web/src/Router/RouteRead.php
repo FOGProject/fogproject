@@ -252,7 +252,7 @@ final class RouteRead extends FOGBase
         &$classman,
         $tmpcolumns,
         &$tableID,
-        bool $managementGrid = false
+        array $assetColumns = []
     ) {
         /**
          * Any custom fields that we need removed
@@ -294,11 +294,7 @@ final class RouteRead extends FOGBase
         // The column table itself: see _gridColumns(). $tableID comes
         // back by reference because a class need not have an id column.
         $columns = self::_gridColumns($scope, $classname, $tmpcolumns, $tableID);
-        if ($managementGrid && 'host' === $classname) {
-            foreach (Host::ASSET_COLUMNS as $key => $field) {
-                $columns[] = ['db' => $field, 'dt' => $key];
-            }
-        }
+        $columns = array_merge($columns, $assetColumns);
         self::$HookManager->processEvent(
             'CUSTOMIZE_DT_COLUMNS',
             [
@@ -476,8 +472,25 @@ final class RouteRead extends FOGBase
             $sqlstr = $classman->getQueryStr();
             $fltrstr = $classman->getFilterStr();
             $ttlstr = $classman->getTotalStr();
-            if ($managementGrid && 'host' === $classname) {
-                [$sqlstr, $fltrstr] = Host::assetListQueries();
+            $assetColumns = [];
+            if ($managementGrid && in_array($classname, ['host', 'scheduledtask'], true)) {
+                $assetColumns = Host::assetGridColumns($pass_vars ?? []);
+                // Asked only for a request that names an asset column.
+                if ($assetColumns !== [] && 'host' !== $classname && !Authorization::can('host.view')) {
+                    $assetColumns = [];
+                }
+            }
+            if ($assetColumns !== []) {
+                if ($classname === 'host') {
+                    [$sqlstr, $fltrstr] = Host::assetListQueries();
+                } else {
+                    // Group schedules can have the same numeric id as a host.
+                    [$sqlstr, $fltrstr] = Host::assetGridQueries(
+                        $sqlstr,
+                        $fltrstr,
+                        ' LEFT JOIN `hosts` ON `stIsGroup` = 0 AND `stGroupHostID` = `hostID`'
+                    );
+                }
             }
             $tmpcolumns = $classman->getColumns();
             if ('task' === $classname) {
@@ -548,7 +561,7 @@ final class RouteRead extends FOGBase
                     $classman,
                     $tmpcolumns,
                     $tableID,
-                    $managementGrid
+                    $assetColumns
                 );
             }
             if ('setting' === $classname) {

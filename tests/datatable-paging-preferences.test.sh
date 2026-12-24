@@ -28,6 +28,7 @@ function init(mode, length, {server, local, tableOptions} = {}) {
   let saved, restored, initializedOptions;
   const values = {'#scrollMode': mode, '#pageLength': length};
   const $ = target => ({
+    find: () => ({map: () => ({get: () => []})}),
     val: () => values[target],
     addClass() { return this; },
     off() { return this; },
@@ -54,6 +55,7 @@ function init(mode, length, {server, local, tableOptions} = {}) {
     window: {localStorage: {getItem: () => local ? JSON.stringify(local) : null, setItem() {}}}
   });
   vm.runInContext(extract('function fogStripVolatileState(state) {', '\n}') + '\n' +
+    extract('function fogHostAssetColumns(table, opts) {', '\n}') + '\n' +
     extract('$.fn.registerTable = function(onSelect, opts) {', '\n};'), sandbox);
   assert.throws(() => $.fn.registerTable(null, tableOptions), caught => caught === initialized);
   return {
