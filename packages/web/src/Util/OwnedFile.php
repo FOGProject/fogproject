@@ -22,6 +22,8 @@ namespace FOG\Util;
  * the file that is checked is the file that is read: a separate is_file(),
  * fileowner() and file_get_contents() are three lookups, and a path can change
  * between them. write() is the other half: it makes a file that read() trusts.
+ * A caller that reads what another account writes, such as root's update
+ * status, names that owner.
  *
  * @category OwnedFile
  * @package  FOGProject
@@ -34,13 +36,15 @@ class OwnedFile
     /**
      * The content of a regular file owned by the effective user.
      *
-     * @param string $file the file
+     * @param string   $file  the file
+     * @param int|null $owner the uid that must own it, null for the effective user
+     * @param int|null $limit the largest size in bytes, null for no limit
      *
      * @return string|null null for a symlink, a missing file, a file of
-     *                     another user, or where POSIX is absent (no file is
-     *                     trusted then)
+     *                     another user, a larger file, or where POSIX is
+     *                     absent (no file is trusted then)
      */
-    public static function read(string $file): ?string
+    public static function read(string $file, ?int $owner = null, ?int $limit = null): ?string
     {
         clearstatcache(true, $file);
         // is_file() before the open: to open a planted FIFO waits for a
@@ -65,7 +69,8 @@ class OwnedFile
             && $path['ino'] === $stat['ino']
             && $path['dev'] === $stat['dev']
             && 0100000 === ($stat['mode'] & 0170000)
-            && $stat['uid'] === posix_geteuid()
+            && $stat['uid'] === ($owner ?? posix_geteuid())
+            && (null === $limit || $stat['size'] <= $limit)
         ) {
             $raw = stream_get_contents($handle);
         }

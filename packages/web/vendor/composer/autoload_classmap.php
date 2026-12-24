@@ -649,6 +649,7 @@ return array(
     'FOG\\Util\\Timer' => $baseDir . '/src/Util/Timer.php',
     'FOG\\Util\\TokenIssueForm' => $baseDir . '/src/Util/TokenIssueForm.php',
     'FOG\\Util\\UpdateInformation' => $baseDir . '/src/Util/UpdateInformation.php',
+    'FOG\\Util\\UpdateStatus' => $baseDir . '/src/Util/UpdateStatus.php',
     'FOG\\Util\\WebLogo' => $baseDir . '/src/Util/WebLogo.php',
     'FOG\\Util\\WimFile' => $baseDir . '/src/Util/WimFile.php',
     'FOG\\Util\\WimImport' => $baseDir . '/src/Util/WimImport.php',

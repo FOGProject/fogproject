@@ -38,6 +38,7 @@ use FOG\Util\Mailer;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
+use FOG\Util\UpdateStatus;
 use FOG\Util\WebLogo;
 
 /**
@@ -181,6 +182,8 @@ class FOGConfigurationPage extends FOGPage
 
         echo $this->_box(_('Installed FOS boot files'), $this->_installedFosTable());
 
+        echo $this->_box(_('Automatic updates'), (new UpdateStatus())->panel());
+
         if (Authorization::can('remoteserver.view')) {
             $peers = RemotePull::rows('SELECT `rsID`, `rsName` FROM `remoteServers` ORDER BY `rsName`');
             echo $this->_box(_('Paired FOG Servers'), $this->_peerVersionTable($peers));
@@ -196,6 +199,16 @@ class FOGConfigurationPage extends FOGPage
 
         // End Main Grouping
         echo '</div>';
+    }
+
+    /**
+     * Download the log of the last automatic update.
+     *
+     * @return void
+     */
+    public function updatelog()
+    {
+        (new UpdateStatus())->download();
     }
 
     /**
