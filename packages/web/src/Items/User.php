@@ -75,6 +75,15 @@ class User extends FOGController
      */
     const AUTH_SOURCE_UNKNOWN = 'unknown';
     /**
+     * A hash of random bytes that nobody kept, for _spendPasswordCheck().
+     *
+     * Its algorithm and cost are the ones generateHash() uses. Change them
+     * together: tests/sign-in-same-work.test.php compares the two.
+     *
+     * @var string
+     */
+    private const NO_ACCOUNT_HASH = '$2y$11$8EkVIwoms2hBTshpaKOzoOiujOo46X4D9wZDJTnfngn5ZNObzOZ8a';
+    /**
      * The users table
      *
      * @var string
@@ -234,6 +243,33 @@ class User extends FOGController
                 'renderable' => 1
             ]
         );
+    }
+    /**
+     * Does the work of one password check for a refusal that did none.
+     *
+     * A refusal without a check answers faster than a wrong password does,
+     * and that difference tells a stranger which names exist.
+     *
+     * Returns nothing, so the result can never accept a sign-in.
+     *
+     * @param string $username      the name that was attempted
+     * @param string $password      the password that was attempted
+     * @param bool   $authenticated whether a plugin confirmed the person
+     *
+     * @return void
+     */
+    private static function _spendPasswordCheck($username, $password, $authenticated)
+    {
+        // A confirmed person proved the password to the directory already.
+        if (true === $authenticated) {
+            return;
+        }
+        // An API request with no credentials is no attempt. It is ordinary
+        // traffic and must stay cheap.
+        if ('' === (string)$username && '' === (string)$password) {
+            return;
+        }
+        password_verify((string)$password, self::NO_ACCOUNT_HASH);
     }
     /**
      * Whether this account is barred from interactive sign-in.
@@ -480,6 +516,7 @@ class User extends FOGController
         // USER_TYPE_HOOK rewrote the type it tested one block earlier.
         if ($isExternal && true !== $authenticated) {
             self::_auditLoginFailure($username, $tmpUser);
+            self::_spendPasswordCheck($username, $password, $authenticated);
             return false;
         }
         /*
@@ -500,6 +537,7 @@ class User extends FOGController
          */
         if ($tmpUser->isValid() && $tmpUser->isAPIOnly()) {
             self::_auditLoginFailure($username, $tmpUser);
+            self::_spendPasswordCheck($username, $password, $authenticated);
             return false;
         }
         if (!$isExternal
@@ -545,6 +583,12 @@ class User extends FOGController
             || !$passValid
         ) {
             self::_auditLoginFailure($username, $tmpUser);
+            // password_verify() above does no work when the stored value is
+            // no hash: an unknown name has none, and a 1.5 account can hold
+            // an MD5.
+            if (empty(password_get_info((string)$tmpUser->get('password'))['algo'])) {
+                self::_spendPasswordCheck($username, $password, $authenticated);
+            }
             return false;
         }
         $this
