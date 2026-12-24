@@ -19,7 +19,8 @@ namespace FOG\Util;
  * The version as people read it: 1.8.1-Patches, then the date and the commit.
  *
  * FOG_VERSION keeps the build number, because update checks, the API, release
- * names and advisories order builds by it. The web UI does not show it. Two
+ * names and advisories order builds by it. The web UI shows it in one place,
+ * FOG Configuration, so people can check a server against an advisory. Two
  * builds of one line share a label, so show the commit wherever the version of
  * another machine appears.
  *

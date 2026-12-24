@@ -179,7 +179,10 @@ class FOGConfigurationPage extends FOGPage
         echo $this->_box(
             $this->title,
             '<p><strong>' . _('Installed FOG version') . '</strong> '
-            . VersionLabel::installedHtml() . '</p>',
+            . VersionLabel::installedHtml() . '</p>'
+            // The one place that shows the number: advisories name a fixed build by it.
+            . '<p class="text-body-secondary">' . _('Full build number') . ' '
+            . \Initiator::e(FOG_VERSION) . '</p>',
             [
                 'bodyClass' => 'placehere',
                 'bodyAttrs' => 'vers="' . FOG_VERSION . '"'
