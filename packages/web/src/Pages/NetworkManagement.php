@@ -4307,7 +4307,8 @@ class NetworkManagement extends FOGPage
                 $siteOnly
                     ? _('Leave empty for a site that hosts are pinned to by hand.')
                     : _('For a site that hosts are pinned to by hand, leave the '
-                        . 'network, prefix, range and router empty.')
+                        . 'network, prefix, range, router, DNS servers and '
+                        . 'lease time empty.')
             )
             . $field('prefix', $text('prefix', 2))
             . ($siteOnly ? '' : $field('rangeStart', $text('rangeStart', 45))
@@ -4549,8 +4550,8 @@ class NetworkManagement extends FOGPage
         foreach ($fields as $field) {
             $input[$field] = $read($field);
         }
-        // A server that manages DHCP saves a form with no network, prefix,
-        // range and router the same way: a site with no network (#3688).
+        // A server that manages DHCP saves a form with no address data the
+        // same way: a site with no network (#3688).
         $asSite = $siteOnly || NetworkScopes::asksNoNetwork($input);
         if ($asSite) {
             // A new scope is a site with no DHCP data. An edit keeps the
@@ -4610,14 +4611,10 @@ class NetworkManagement extends FOGPage
             'bootFiles' => '1' === $read('bootFiles')
         ];
         // The rules of a site with no network (#3688). A refused row has no
-        // network either, so they run only on a row that passed.
+        // network either, so they run only on a row that passed. edit() refuses
+        // to clear the network of a menu limit.
         if ([] === $errors) {
-            $errors = NetworkScopes::noNetworkErrors(
-                $values,
-                $stored,
-                null !== $stored && !NetworkScopes::hasNetwork($values)
-                && $manager->isMenuLimit($id)
-            );
+            $errors = NetworkScopes::noNetworkErrors($values, $stored);
         }
         // A site-only scope is always stored disabled: it hands out nothing.
         // An edit has no enabled value, so the stored flag stays.
@@ -4639,8 +4636,8 @@ class NetworkManagement extends FOGPage
                 } elseif ($ex instanceof \InvalidArgumentException
                     && isset(NetworkScopes::CLEAR_REFUSALS[$ex->getMessage()])
                 ) {
-                    // The scope came into use after the checks above, and
-                    // edit() saw that on the locked row (#3688).
+                    // The network is in use, as edit() saw on the locked
+                    // rows (#3688).
                     $errors[NetworkScopes::CLEAR_REFUSALS[$ex->getMessage()]]
                         = $ex->getMessage();
                 } else {

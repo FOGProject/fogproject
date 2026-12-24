@@ -136,11 +136,10 @@ $t->check('add() refuses one with a range', $refuses(function () use ($mgr, $sit
 // The network set and cleared by edit.
 $student = ['name' => 'Student'] + $site;
 $mgr->edit($a, ['network' => '10.30.0.0', 'prefix' => 24] + $site);
-$t->check('edit() sets a network', ['10.30.0.0', 24] === [$raw($a)[0], (int)$raw($a)[1]] && !$mgr->isMenuLimit($a));
+$t->check('edit() sets a network', ['10.30.0.0', 24] === [$raw($a)[0], (int)$raw($a)[1]]);
 $mgr->edit($a, $site);
 $t->check('edit() clears it again', null === $raw($a)[0] && null === $raw($a)[1]);
 $pdo->exec('INSERT INTO `pxeMenuScopes` (`pmsMenuID`,`pmsScopeID`) VALUES (11,2)');
-$t->check('isMenuLimit() finds the limit', $mgr->isMenuLimit(2) && !$mgr->isMenuLimit(1));
 $t->check('edit() refuses to clear the network of a menu limit', $refuses(function () use ($mgr, $student) {
     $mgr->edit(2, $student);
 }));
@@ -155,8 +154,12 @@ $other = new \PDO(
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 // The outer transaction reads both tables first, which fixes its snapshot. A
-// plain read after that would miss the other save.
-$behind = function (string $change, callable $write) use ($pdo, $other, $rows) {
+// plain read after that would miss the other save. MariaDB 11.6+
+// (innodb_snapshot_isolation) refuses the locking read of such a row with
+// error 1020 before the check decides, and nothing is written either way. On
+// any other server a database error means the locking read itself is broken.
+$isMaria = false !== stripos((string)$pdo->query('SELECT VERSION()')->fetchColumn(), 'mariadb');
+$behind = function (string $change, callable $write, string $want) use ($pdo, $other, $rows, $isMaria) {
     $code = '';
     try {
         FogTestHarness::getStatic('FOGBase', 'DB')->transaction(function () use ($pdo, $other, $change, $write, $rows) {
@@ -165,10 +168,10 @@ $behind = function (string $change, callable $write) use ($pdo, $other, $rows) {
             $other->exec($change);
             $write();
         });
-    } catch (\InvalidArgumentException $e) {
+    } catch (\Throwable $e) {
         $code = $e->getMessage();
     }
-    return $code;
+    return $want === $code || ($isMaria && false !== strpos($code, 'General error: 1020 '));
 };
 $branch = $mgr->add(['name' => 'Raced', 'network' => '10.40.0.0', 'prefix' => 24] + $site, 1);
 $clear = function () use ($mgr, $site, $branch) {
@@ -179,28 +182,29 @@ $kept = function () use ($raw, $branch) {
 };
 $t->check(
     'a registration profile bound after the read refuses the clearing',
-    'profile_bound' === $behind("UPDATE `networkScopes` SET `nsRegProfileID` = 7 WHERE `nsID` = $branch", $clear) && $kept()
+    $behind("UPDATE `networkScopes` SET `nsRegProfileID` = 7 WHERE `nsID` = $branch", $clear, 'profile_bound') && $kept()
 );
 $other->exec("UPDATE `networkScopes` SET `nsRegProfileID` = NULL WHERE `nsID` = $branch");
 $t->check(
     'a menu limit set after the read refuses the clearing',
-    'menu_limit' === $behind("INSERT INTO `pxeMenuScopes` (`pmsMenuID`,`pmsScopeID`) VALUES (21,$branch)", $clear) && $kept()
+    $behind("INSERT INTO `pxeMenuScopes` (`pmsMenuID`,`pmsScopeID`) VALUES (21,$branch)", $clear, 'menu_limit') && $kept()
 );
 $other->exec('DELETE FROM `pxeMenuScopes` WHERE `pmsMenuID` = 21');
 $t->check(
     'a range set after the read refuses the clearing',
-    'range_no_network' === $behind(
+    $behind(
         "UPDATE `networkScopes` SET `nsRangeStart` = '10.40.0.5', `nsRangeEnd` = '10.40.0.9' WHERE `nsID` = $branch",
-        $clear
+        $clear,
+        'range_no_network'
     ) && $kept()
 );
 $other->exec("UPDATE `networkScopes` SET `nsRangeStart` = '', `nsRangeEnd` = '' WHERE `nsID` = $branch");
 $mgr->setMenuScopes(22, [2]);
 $t->check(
     'a network cleared after the read refuses the menu limit, and the limits of the entry stay',
-    '' !== $behind("UPDATE `networkScopes` SET `nsNetwork` = NULL, `nsPrefix` = NULL WHERE `nsID` = $branch", function () use ($mgr, $branch) {
+    $behind("UPDATE `networkScopes` SET `nsNetwork` = NULL, `nsPrefix` = NULL WHERE `nsID` = $branch", function () use ($mgr, $branch) {
         $mgr->setMenuScopes(22, [2, $branch]);
-    }) && [2] === $mgr->menuScopeIDs(22)
+    }, get_class($mgr)::noNetworkLimitText()) && [2] === $mgr->menuScopeIDs(22)
 );
 $other->exec("UPDATE `networkScopes` SET `nsNetwork` = '10.40.0.0', `nsPrefix` = 24 WHERE `nsID` = $branch");
 // Both writes hold the scope row until they commit. NOWAIT answers at once.

@@ -74,8 +74,11 @@ if ('' === $own) {
 $t = new FogChecks();
 $db = wsafeSetup();
 $pdo = wsafePdo($db);
-$dir = sys_get_temp_dir() . '/fog-site-post-' . getmypid();
-mkdir($dir);
+$dir = trim((string)shell_exec('mktemp -d'));
+if (!is_dir($dir)) {
+    $t->check('mktemp made a directory', false);
+    $t->finish();
+}
 register_shutdown_function(function () use ($dir) {
     @unlink($dir . '/.fognetwork');
     @rmdir($dir);
@@ -148,6 +151,12 @@ foreach ([
     list($status, $errors) = $post($form($over + ['name' => 'Refused']));
     $t->check("$label is refused", 422 === $status && [] !== $errors && null === $row('Refused'));
 }
+// A typed DNS server or lease time is not dropped: the admin sees that the
+// network is missing.
+foreach (['DNS servers' => ['dns' => '198.18.5.2'], 'lease time' => ['leaseTime' => '3600']] as $label => $over) {
+    list($status, $errors) = $post($form($over + ['name' => 'Refused']));
+    $t->check("only $label typed is refused on the network", 422 === $status && isset($errors['network']) && null === $row('Refused'));
+}
 list($status, $errors) = $post($form(['name' => 'Refused', 'storageNodeIDs' => []]));
 $t->check('a blank form with no nodes is refused on the nodes', 422 === $status && ['storageNodeIDs'] === array_keys($errors));
 list($status, $errors) = $post($form(['name' => 'Refused', 'regProfileID' => '7']));
@@ -175,6 +184,17 @@ $t->check(
     'a blank form on a scope with a range is refused, with the reason',
     422 === $status && 0 === strpos((string)($errors['network'] ?? ''), 'This scope has an address range, so it cannot lose its network.')
     && $now === $row('Annex B')
+);
+
+// A menu limit keeps the network of a site too. Only edit() checks it.
+$pdo->exec("UPDATE `networkScopes` SET `nsName` = 'Limit', `nsFamily` = 'v4', `nsNetwork` = '198.18.6.0', `nsPrefix` = 24 WHERE `nsName` = 'Annex 6'");
+$limit = $row('Limit');
+$pdo->exec('INSERT INTO `pxeMenuScopes` (`pmsMenuID`,`pmsScopeID`) VALUES (1,' . (int)$limit['nsID'] . ')');
+list($status, $errors, $seen) = $post($form(['action' => 'edit', 'id' => (string)$limit['nsID'], 'name' => 'Limit']));
+$t->check(
+    "a blank form on a menu limit is refused on the network, with the reason ($status $seen)",
+    422 === $status && 0 === strpos((string)($errors['network'] ?? ''), 'Menu entries are limited to this network.')
+    && $limit === $row('Limit')
 );
 
 $t->finish();

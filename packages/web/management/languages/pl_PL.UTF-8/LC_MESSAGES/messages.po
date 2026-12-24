@@ -8276,7 +8276,7 @@ msgstr "Aby zarejestrować certyfikat przez Live USB, skopiuj trzy pliki na pami
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Dla udziału sieciowego/SMB użyj ścieżki, np."
 
-msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."

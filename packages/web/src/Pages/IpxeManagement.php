@@ -1242,9 +1242,7 @@ class IpxeManagement extends FOGPage
             throw new \Exception(_('Choose the networks from the list.'));
         }
         if ([] !== array_intersect($posted['ids'], $noNetwork)) {
-            throw new \Exception(
-                _('A site with no network cannot limit a menu entry. Remove it from the networks.')
-            );
+            throw new \Exception(NetworkScopeManager::noNetworkLimitText());
         }
         return $posted['ids'];
     }

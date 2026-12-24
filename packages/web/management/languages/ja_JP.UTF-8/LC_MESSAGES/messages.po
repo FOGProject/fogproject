@@ -8235,7 +8235,7 @@ msgstr "Live USB を使用して登録する場合は、3 つのファイルす�
 msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
 
-msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty."
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
 msgstr ""
 
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."

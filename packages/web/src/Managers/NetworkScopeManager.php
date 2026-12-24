@@ -580,31 +580,6 @@ class NetworkScopeManager extends NetworkRowManager
         return (array)$result->get();
     }
     /**
-     * Whether a menu entry is limited to the network of a scope, so that the
-     * network may not be cleared (#3688). For the message of the form only:
-     * edit() decides, on the locked rows.
-     *
-     * @param int $id the scope id
-     *
-     * @return bool true also when the read failed; false for a scope that has
-     *              no network already
-     */
-    public function isMenuLimit($id)
-    {
-        $result = self::$DB->query(
-            'SELECT `pmsScopeID` FROM `pxeMenuScopes` '
-            . 'INNER JOIN `networkScopes` ON `nsID` = `pmsScopeID` '
-            . 'WHERE `pmsScopeID` = :scope AND `nsNetwork` IS NOT NULL LIMIT 1',
-            [],
-            [':scope' => (int)$id]
-        );
-        if (false !== $result->error) {
-            return true;
-        }
-        $result = $result->fetch(\PDO::FETCH_ASSOC, 'fetch_all');
-        return false !== $result->error || [] !== (array)$result->get();
-    }
-    /**
      * How many menu entries are limited to each scope, in one query.
      *
      * @return array scope id => count; a scope no entry names has no key. A
@@ -794,6 +769,16 @@ class NetworkScopeManager extends NetworkRowManager
             : false;
     }
     /**
+     * Why a scope with no network may not limit a menu entry (#3688), for
+     * setMenuScopes() and for the menu form.
+     *
+     * @return string
+     */
+    public static function noNetworkLimitText(): string
+    {
+        return _('A site with no network cannot limit a menu entry. Remove it from the networks.');
+    }
+    /**
      * Replaces the scopes a menu entry is limited to, in one transaction.
      *
      * It locks the scope rows first, lowest id first, and refuses one with no
@@ -825,7 +810,7 @@ class NetworkScopeManager extends NetworkRowManager
                     foreach ($rows as $row) {
                         if (!NetworkScopes::hasNetwork(['network' => $row['nsNetwork']])) {
                             throw new \InvalidArgumentException(
-                                _('A site with no network cannot limit a menu entry. Remove it from the networks.')
+                                self::noNetworkLimitText()
                             );
                         }
                     }

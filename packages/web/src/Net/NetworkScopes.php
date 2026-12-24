@@ -70,8 +70,9 @@ class NetworkScopes
      * The error codes of a site with no network (#3688), from
      * noNetworkErrors(): it names no storage nodes, it names a registration
      * profile, its stored row still names one, or a menu entry is limited to
-     * the network that the save clears. range_no_network is from siteSave():
-     * the stored scope has an address range.
+     * the network that the save clears. range_no_network is from siteSave(),
+     * and from NetworkScopeManager::edit() on the locked row: the stored
+     * scope has an address range.
      *
      * @var string
      */
@@ -756,9 +757,10 @@ class NetworkScopes
     }
     /**
      * Whether a posted scope form asks for a site with no network (#3688):
-     * the network, prefix, range and router are all empty. A server that
-     * manages DHCP saves such a form with siteSave(), and any other one with
-     * validate().
+     * the network, prefix, range, router, DNS servers and lease time are all
+     * empty. A server that manages DHCP saves such a form with siteSave(),
+     * and any other one with validate(), so nothing typed is dropped. The
+     * kind and the interface have form defaults, so they do not count.
      *
      * @param array $input the posted fields
      *
@@ -766,7 +768,11 @@ class NetworkScopes
      */
     public static function asksNoNetwork(array $input): bool
     {
-        foreach (['network', 'prefix', 'rangeStart', 'rangeEnd', 'router'] as $key) {
+        $keys = [
+            'network', 'prefix', 'rangeStart', 'rangeEnd', 'router', 'dns',
+            'leaseTime'
+        ];
+        foreach ($keys as $key) {
             if ('' !== (string)($input[$key] ?? '')) {
                 return false;
             }

@@ -78,8 +78,9 @@ $t->check('a stored site can lose its network', '' === (N::siteSave($input(), []
 $t->check('a stored site can get a network', '10.40.0.0' === (N::siteSave($input(['network' => '10.40.0.0', 'prefix' => '24']), [], $none)['values']['network'] ?? null));
 $ranged = ['rangeStart' => '10.20.0.10', 'rangeEnd' => '10.20.0.20'] + $real;
 $t->check('a scope with a range can not lose its network', ['network' => 'range_no_network'] === N::siteSave($input(), [], $ranged)['errors']);
-$blank = ['network' => '', 'prefix' => '', 'rangeStart' => '', 'rangeEnd' => '', 'router' => ''];
-$t->check('a form with none of the five fields asks for no network', N::asksNoNetwork($blank) && N::asksNoNetwork([]));
+$blank = ['network' => '', 'prefix' => '', 'rangeStart' => '', 'rangeEnd' => '', 'router' => '', 'dns' => '', 'leaseTime' => ''];
+$t->check('a form with none of these fields asks for no network', N::asksNoNetwork($blank) && N::asksNoNetwork([]));
+$t->check('the kind and the interface do not count', N::asksNoNetwork(['kind' => 'direct', 'interface' => 'eth1'] + $blank));
 foreach (array_keys($blank) as $key) {
     $t->check("a form with $key does not", !N::asksNoNetwork([$key => '0'] + $blank) && !N::asksNoNetwork([$key => ' '] + $blank));
 }
@@ -185,7 +186,7 @@ $modals = new \ReflectionMethod(NetworkManagement::class, '_scopeModals');
 $modals->setAccessible(true);
 foreach ([
     1 => 'Leave empty for a site that hosts are pinned to by hand.',
-    0 => 'For a site that hosts are pinned to by hand, leave the network, prefix, range and router empty.',
+    0 => 'For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty.',
 ] as $siteOnly => $help) {
     $html = (string)$modals->invoke($page, ['NET_interface' => 'no-such-if'], [], [], (bool)$siteOnly);
     $t->check(($siteOnly ? 'the site-only' : 'the DHCP') . ' form has its help line', false !== strpos($html, $help));
