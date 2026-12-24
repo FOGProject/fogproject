@@ -487,6 +487,13 @@ foreach (
 }
 $r = $v2('POST', '/webhooks/801/actions/rotate-secret');
 $t->check('a rotation keeps the old secret for a day', null !== ($r['json']['prevSecretExpires'] ?? null) && !isset($r['json']['prevSecretEnc']));
+// A stored secret is not sent again to a caller who lost the webhook since.
+$key = ['HTTP_IDEMPOTENCY_KEY' => 'v2-lost-802'];
+$first = $v2('POST', '/webhooks/802/actions/rotate-secret', null, $key);
+$again = $v2('POST', '/webhooks/802/actions/rotate-secret', null, $key);
+$t->check('a rotation is replayed while the caller sees the webhook', 200 === $first['status'] && $first['body'] === $again['body']);
+$refused('and not after that', $v2('POST', '/webhooks/802/actions/rotate-secret', null, $key + $perms('webhook.edit')), 404, 'webhook.not_found');
+$pdo->exec('DELETE FROM `apiIdempotencyKeys`');
 // It takes no field, so each one is unknown (ADR 0050).
 $rotate = '/webhooks/801/actions/rotate-secret';
 $stored = $one('SELECT `wepSecretEnc` FROM `webhookEndpoints` WHERE `wepID` = 801');

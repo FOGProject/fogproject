@@ -47,7 +47,7 @@ use FOG\Webhook\SecretBox;
  * SECRETS. A v2 POST whose answer holds a secret (a webhook, a boot PIN, an
  * agent token) stores its answer sealed by SecretBox, with a key that is not
  * in the database. The same caller gets it back for the same 24 hours, and
- * nobody else: the request hash also covers the principal and the token's
+ * nobody else: the request hash also covers the OAuth client or user and the token's
  * scope list, so another OAuth client of the same user, or a token with other
  * scopes, gets 422. With no key file the request answers 503 before it runs.
  * An answer that cannot be sealed is never stored in clear. v1 is frozen: its

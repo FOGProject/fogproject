@@ -90,4 +90,22 @@ foreach ((array)($doc['paths'] ?? []) as $path => $item) {
 }
 $t->check("the lists were found: $lists", $lists > 40);
 
+// ---- the scope of a task type depends on the body, so the text names it.
+$start = $doc['paths']['/hosts/{id}/tasks']['post'] ?? [];
+$needed = (array)($start['security'][1]['clientCredentials'] ?? []);
+$image = (int)$pdo->query('SELECT MIN(`imageID`) FROM `images`')->fetchColumn();
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostImage`, `hostPending`) VALUES (9801, 'scopes', $image, 0)");
+// A token with scopes is limited to the sites of its user.
+$pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (9801, 'scopes')");
+$pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (9801, 2)');
+$pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (9801, 9801)');
+$post = static function (array $scopes) use ($db, $token) {
+    return wsafeRequest(__FILE__, $db, 'POST', '/fog/api/v2/hosts/9801/tasks', '{"taskTypeId":1}', ['HTTP_AUTHORIZATION' => 'Bearer ' . $token($scopes)], false);
+};
+$t->check('the start of a task names tasktype.1', ['host.task'] === $needed && false !== strpos((string)($start['description'] ?? ''), '`tasktype.1`'));
+$t->check('without it the start is a 403', 403 === $post($needed)['status']);
+$r = $post(array_merge($needed, ['tasktype.1']));
+// The image of the fixture has no storage, so the next check refuses it.
+$t->check('with it the permission passes: ' . $r['status'] . ' ' . $r['body'], 422 === $r['status'] && false !== strpos($r['body'], 'Image is not valid'));
+
 $t->finish();

@@ -29,6 +29,13 @@ section 6. See the next section.
 Amended 2026-12-23 (#3089): v2 has a read-only export for Remote FOG peers.
 See "The Remote FOG export" below.
 
+Amended 2026-12-24, v2: `If-Match` compares strongly and each
+body holds its `etag`; a POST that answers a secret takes an
+`Idempotency-Key`; every text and enum field sorts, and the cursor is signed;
+the document names the OAuth scopes. v1 and v2: every 401 has a
+`WWW-Authenticate` header, and the rate limit counts a user or an OAuth
+client, not a token. Each is described where the rule stands.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.
@@ -383,7 +390,7 @@ Each rule breaks a v1 client, so none of them can go into v1.
 | Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |
 | Unknown input | An unknown body field, query parameter, filter, sort or `fields` name is a 422. A read-only field in a body is a 422, unless a `PUT` or `PATCH` sends the value the object already has |
 | `Idempotency-Key` | Read on every POST that changes state. The replay store keeps the answer for 24 hours. An answer that holds a secret is stored encrypted, and only the same caller gets it again. v1 ignores the header there |
-| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` and `If-Match` work as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too. `If-Match` compares strongly, see **The entity tag in the body** |
+| `ETag` | On a single `GET`, and on the answer of `PUT` and `PATCH`. `If-None-Match` works as on v1. The v2 tag also covers the lists of related ids, because they are in the body. For a service class it covers the computed values too. `If-Match` compares strongly, see **The entity tag in the body** |
 | 401 | Has `WWW-Authenticate: Bearer`, with `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3). Amended 2026-12-24: v1 sends it too, because a new header is additive. The unversioned routes send it for an expired token only, as before. `/oauth/token` keeps the `Basic` challenge of RFC 6749 |
 | Rate limit | One limit for each caller, not for each token: an OAuth client by its client id, and a user for all its personal tokens, the legacy headers and basic auth. Amended 2026-12-24, for every prefix. Before, each Bearer token had its own limit, so one client with 100 live tokens had 100 times the limit |
 | Errors | RFC 9457 with `code` and `errors[]`. The legacy `error` key does not exist |
@@ -453,7 +460,7 @@ server changes a body.
 - `etag` in the body of a `PUT` or a `PATCH` works as an `If-Match`: an old
   one is a 412. So a client that sends back what it read is safe with no
   header.
-- A boot PIN and an agent token have no `etag`, because no `GET` gives their
+- A boot PIN, an agent token and an agent enrollment have no `etag`, because no `GET` gives their
   tag.
 - The tag is read before the row it is shown with. A change between the two
   gives an old tag, and a write with it is refused. The other order would hide
@@ -556,8 +563,10 @@ route table.
 - **The document names the scopes.** Added 2026-12-24. The `oauth2` scheme lists
   every scope a client can hold, and each operation names the ones it needs in
   its `security`. An operation that needs a permission no client can hold
-  (ADR 0054 D3) names the personal token only. A boot PIN also needs the scope
-  of its task type, which depends on the body, so its text says that.
+  (ADR 0054 D3) names the personal token only. A boot PIN, a task
+  start and a write of a task or a scheduled task also need the scope of the
+  task type. It depends on the body, so the text of the operation says it, and
+  not its `security`.
 - **The document is generated.** `V2OpenAPI` builds it from the route table,
   the models and the column types. No v2 path or entity schema is written by
   hand. The one exception is a computed value whose column does not say its

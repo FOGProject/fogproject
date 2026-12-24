@@ -82,6 +82,12 @@ class ETag extends FOGBase
      */
     private static $_key = null;
     /**
+     * The hash of a stored key that is sealed and does not open, or null.
+     *
+     * @var string|null
+     */
+    private static $_sealed = null;
+    /**
      * The If-Match header, or '' when the request has none (or a blank one).
      *
      * @return string
@@ -98,6 +104,21 @@ class ETag extends FOGBase
     public static function ifNoneMatch()
     {
         return (string)Route::requestHeader('HTTP_IF_NONE_MATCH');
+    }
+    /**
+     * A key for what a client sends back in a later request (a v2 cursor).
+     *
+     * It is key(), but the same in every request also when the stored key does
+     * not open: key() then answers one that ends with the request, and every
+     * second page would be a 422. The sealed text is as private as the row.
+     *
+     * @return string
+     */
+    public static function lastingKey()
+    {
+        $key = self::key();
+
+        return null === self::$_sealed ? $key : self::$_sealed;
     }
     /**
      * The per-install key of the entity tags, generated on first use.
@@ -134,6 +155,7 @@ class ETag extends FOGBase
             $raw = (string)($rows[0]['settingValue'] ?? '');
             if (StoredSecret::isSealed(trim($raw))) {
                 self::$_key = $key;
+                self::$_sealed = hash('sha256', $raw);
                 return $key;
             }
             (new Setting())

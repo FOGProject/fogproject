@@ -465,7 +465,7 @@ class RateLimit extends FOGBase
      *
      * Called after the credential tests bound the acting user.
      *
-     * @param string $principal The bucket id: b:<token hash> or u:<user id>.
+     * @param string $principal The bucket id: c:<client id> or u:<user id>.
      *
      * @return void
      */

@@ -1194,7 +1194,7 @@ final class RouteQuery extends FOGBase
      */
     private static function _cursorMac($json, $bind)
     {
-        $key = hash_hmac('sha256', 'api cursor', ETag::key(), true);
+        $key = hash_hmac('sha256', 'api cursor', ETag::lastingKey(), true);
 
         return substr(hash_hmac('sha256', hash('sha256', $bind) . $json, $key, true), 0, 16);
     }

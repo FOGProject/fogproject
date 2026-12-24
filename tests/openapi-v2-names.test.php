@@ -136,6 +136,29 @@ $t->check('each operation names its scopes: ' . implode(', ', array_slice($wrong
 $t->check('no client can call the users: ' . count($personal), in_array('GET /users', $personal, true) && !in_array('GET /hosts', $personal, true));
 $t->check('an agent token needs two', ['host.create', 'agent.enroll'] === ($doc['paths']['/agent-tokens']['post']['security'][1]['clientCredentials'] ?? null));
 
+$t->check(
+    'the tag is read-only in an answer and not in a request',
+    true === ($doc['components']['schemas']['Host']['properties']['etag']['readOnly'] ?? null)
+    && isset($doc['components']['schemas']['HostPatch']['properties']['etag'], $doc['components']['schemas']['HostReplace']['properties']['etag'])
+    && !isset($doc['components']['schemas']['HostPatch']['properties']['etag']['readOnly'])
+    && !isset($doc['components']['schemas']['HostReplace']['properties']['etag']['readOnly'])
+);
+$silent = [];
+foreach (['/hosts/{id}/tasks' => 'post', '/groups/{id}/tasks' => 'post', '/tasks/{id}' => 'patch', '/scheduled-tasks' => 'post', '/scheduled-tasks/{id}' => 'put', '/boot-pins' => 'post'] as $path => $verb) {
+    if (false === strpos((string)($doc['paths'][$path][$verb]['description'] ?? ''), '`tasktype.1`')) {
+        $silent[] = $path;
+    }
+}
+$text = static function ($path) use ($doc) {
+    return (string)($doc['paths'][$path]['post']['description'] ?? '');
+};
+$t->check(
+    'a start names the scope of firmwareFirst, and only a group one that of conflicts',
+    false !== strpos($text('/hosts/{id}/tasks'), '`tasktype.30`') && false !== strpos($text('/groups/{id}/tasks'), '`tasktype.30`')
+    && false !== strpos($text('/groups/{id}/tasks'), '`task.task`') && false === strpos($text('/hosts/{id}/tasks'), '`task.task`')
+);
+$t->check('a write of a task type names its scope: ' . implode(', ', $silent), [] === $silent);
+
 // ---- the token URL is the absolute one v1 publishes.
 $t->check(
     'tokenUrl is the v1 one',
@@ -559,7 +582,8 @@ foreach (V2Routes::all() as $route) {
         }
         foreach ($schemas[$noun . $body]['properties'] as $field => $property) {
             $set = in_array($modes[$field], [\FOG\Router\V2Entity::READ_ONLY, \FOG\Router\V2Entity::CREATE_ONLY], true);
-            if ($set !== !empty($property['readOnly'])
+            // The tag is a precondition in a request, so it is not readOnly there.
+            if (($set && \FOG\Router\V2Entity::TAG_FIELD !== $field) !== !empty($property['readOnly'])
                 || (\FOG\Router\V2Entity::CREATE_ONLY === $modes[$field])
                 !== (false !== strpos((string)($property['description'] ?? ''), $once))
             ) {

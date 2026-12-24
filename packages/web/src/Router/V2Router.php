@@ -67,6 +67,11 @@ final class V2Router extends FOGBase
         // A list of a service class is read as every other list is.
         $scope = ReadScope::forRoute('list' === $route['op'] ? 'list' : $route['route'], $route['class']);
         try {
+            if ($route['secret'] && $id) {
+                // Before a stored answer is sent again: the caller may have
+                // lost the object since.
+                V2Scope::assertVisible($route['class'], $id);
+            }
             if ('POST' === $route['method']) {
                 Idempotency::begin(
                     'POST',

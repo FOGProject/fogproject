@@ -119,6 +119,12 @@ final class V2OpenAPI extends FOGBase
             . 'lost and the request had no Idempotency-Key, find the token in GET /agent-tokens by its name, delete it and make it again.',
     ];
     /**
+     * What an operation that writes a task type says. The scope depends on the
+     * body, so `security` cannot name it.
+     */
+    const TASK_TYPE_TEXT = 'The caller also needs the permission of the task type, `tasktype.` and its id: '
+        . '`tasktype.1` for a deploy. A change of the type needs the old and the new one. An OAuth token needs it as a scope.';
+    /**
      * What every operation that answers a secret says.
      */
     const SECRET_TEXT = ' No other operation answers this secret. Send an Idempotency-Key: the same request with '
@@ -333,6 +339,18 @@ final class V2OpenAPI extends FOGBase
         }
         if (isset(V2Routes::ACTIONS[$route['path']])) {
             $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
+        }
+        if ('startTask' === $op
+            || (in_array($class, ['task', 'scheduledtask'], true) && in_array($op, ['create', 'replace', 'patch'], true))
+        ) {
+            $operation['description'] = self::TASK_TYPE_TEXT;
+            // Only a group start takes `conflicts` (V2Handler::GROUP_TASK).
+            if ('startTask' === $op && 'group' === $class) {
+                $operation['description'] .= ' A start with `conflicts` as `replace` also needs `task.task`.';
+            }
+            if ('scheduledtask' !== $class) {
+                $operation['description'] .= ' A task with `firmwareFirst` also needs `tasktype.30`.';
+            }
         }
         if ('peerExport' === $op) {
             $operation['description'] = 'Reads records with verified local ownership, in source ID order. '
@@ -939,7 +957,9 @@ final class V2OpenAPI extends FOGBase
             $read[$field] = V2Entity::READ_ONLY === $def['mode'] ? ['readOnly' => true] + $answer : $answer;
             if (V2Entity::READ_ONLY === $def['mode']) {
                 // Taken back with the value the object has.
-                $update[$field] = ['readOnly' => true] + $answer;
+                // The tag is the exception: it is a precondition there, and a
+                // generator leaves a readOnly field out of a request.
+                $update[$field] = V2Entity::TAG_FIELD === $field ? $answer : ['readOnly' => true] + $answer;
                 continue;
             }
             $create[$field] = $schema;

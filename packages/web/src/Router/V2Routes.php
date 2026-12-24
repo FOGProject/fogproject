@@ -261,8 +261,8 @@ final class V2Routes extends FOGBase
      * holds their fields and their writes.
      *
      * `secret` names the operations whose answer holds a secret, as the key of
-     * the same name does in ACTIONS. Such an operation refuses an
-     * Idempotency-Key, because the store of that key keeps the answer.
+     * the same name does in ACTIONS. The stored answer of an
+     * Idempotency-Key is then encrypted (Idempotency, SECRETS).
      */
     const SERVICES = [
         'webhookendpoint' => [

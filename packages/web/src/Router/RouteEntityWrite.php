@@ -155,6 +155,10 @@ final class RouteEntityWrite extends FOGBase
     /**
      * The entity tag of a loaded object (see ETag).
      *
+     * On v2 only the id of $entity is read: the tag comes from the stored rows
+     * as they are now (V2Entity::tags()), so it does not matter when $entity
+     * was loaded.
+     *
      * @param object $entity    The loaded object.
      * @param string $classname The lowercased class name.
      *
@@ -187,7 +191,8 @@ final class RouteEntityWrite extends FOGBase
      *
      * The tag is computed right after load(), before getter() and the
      * expansions, so it describes the stored row and nothing the response
-     * adds to it.
+     * adds to it. On v2 it also covers the related lists and the computed
+     * values: see _entityTag().
      *
      * @param ReadScope $scope     The scope of the read. It gets the tag.
      * @param object    $entity    The loaded object.
