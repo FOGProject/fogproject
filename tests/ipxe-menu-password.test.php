@@ -417,10 +417,12 @@ foreach ($it as $file) {
     }
 }
 sort($sources);
-$t->check('the hash column is named only by the store, the schema step, the '
+$t->check('the hash column is named only by the store, the schema steps, the '
     . 'manifest and the Recently Deleted snapshot',
     [
         'commons/schema-expected.php',
+        // Copies the row in SQL (#3584), so PHP never holds the hash.
+        'commons/schema-named/gh3584-retire-capone.php',
         'commons/schema.php',
         'src/Items/PxeMenuPassword.php',
         // Copies the hash into the snapshot of a deleted item and writes it

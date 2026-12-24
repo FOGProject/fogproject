@@ -12,9 +12,10 @@
  * WHAT THIS RUNS, on a scratch database that holds the schema at the
  * positional cutoff and the steps this one requires: the step for each limit
  * that is copied, then for each one that is not. Then the step is interrupted
- * after each of its statements and runs again, and the result is compared with
- * a run that was not interrupted. Last, every other named step runs, and
- * requests go to the real boot menu.
+ * after each of its statements, the blank plugins row of a boot is inserted,
+ * and the step runs again. The result is compared with a run that was not
+ * interrupted. Last, every other named step runs, and requests go to the real
+ * boot menu.
  *
  * Needs FOG_TEST_DSN. A run without it prints SKIP.
  *
@@ -186,6 +187,20 @@ $t->check(
     [0, 0] === $rig->leftovers() && 0 === $rig->count("`pxeMenu` WHERE `pxeName` = 'fog.capone'")
 );
 
+// The parameters of an item run in place of its kernel line, so a check of the
+// administrator's own can be in them.
+$item();
+$pdo->exec("UPDATE `pxeMenu` SET `pxeParams` = 'isset \${net9/mac} || goto s3cretMENU' WHERE `pxeID` = 990");
+$none('an item with parameters', 'The limits: its own parameters.');
+$t->check('the report does not hold the parameters', !$rig->says('s3cret'));
+$item();
+$pdo->exec("UPDATE `pxeMenu` SET `pxeParams` = ' \r\n ' WHERE `pxeID` = 990");
+$err = $rig->runStep();
+$t->check(
+    'blank parameters are none: ' . (string)$err,
+    null === $err && 2 === count($rig->models())
+);
+
 $above = 'a submenu above it has a limit';
 $item();
 $lock(992);
@@ -231,7 +246,7 @@ $pdo->exec("INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeRegOnly`) VALUES ('
 $none('two Capone items, one with a password', 'on one Capone item');
 
 // ---------------------------------------------------------------------------
-// An interruption after each statement, then a second run.
+// An interruption after each statement, then a boot and a second run.
 // ---------------------------------------------------------------------------
 $state = static function () use ($rig, $held): array {
     return [
@@ -268,7 +283,9 @@ foreach ([
     );
     for ($n = 1; $n < $statements; $n++) {
         $prepare();
-        $err = $rig->runStep(CaponeRetireRig::STEP, $n) ?? $rig->runStep();
+        $err = $rig->runStep(CaponeRetireRig::STEP, $n);
+        $rig->boot();
+        $err = $err ?? $rig->runStep();
         $now = $state();
         $differs = array_keys(array_filter($whole, static function ($value, $key) use ($now): bool {
             return $value !== $now[$key];

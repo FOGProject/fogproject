@@ -3,11 +3,13 @@
 // models, then removes what it left, except the `capone` table: its rows stay.
 //
 // The first statement is one transaction: the conversion, its Audit Log row
-// and the delete of the plugins row. If it fails, the step stops there with
-// nothing converted and nothing removed. The plugins row is the marker: with
-// no row the conversion was decided before, so a rerun after an interruption
-// converts nothing and reports nothing. The later statements remove what the
-// conversion reads, so it must not run again after them.
+// and the delete of the plugins row and the settings. If it fails, the step
+// stops there with nothing converted and nothing removed. With no active row
+// and no setting, the conversion was decided before, so a rerun after an
+// interruption converts nothing and reports nothing. The row alone does not
+// show that: Plugin::getPlugins() inserts a blank one at each boot while the
+// release still bundles capone. The later statements remove the menu item with
+// its limits, so the conversion must not run again after them.
 //
 // Each distinct key becomes one hardware model with its images and one exact
 // rule of any manufacturer, because Capone compared one DMI value and no
@@ -36,6 +38,7 @@ return [
             $q->execute($values);
             return $q->fetchAll(\PDO::FETCH_ASSOC);
         };
+        $owned = "'FOG_PLUGIN_CAPONE_DMI', 'FOG_PLUGIN_CAPONE_REGEX', 'FOG_PLUGIN_CAPONE_SHUTDOWN'";
         // The limits of the Capone menu item, which fog.deploymodel must not
         // have fewer of. 'carry' is what can be copied from the item 'from' to
         // the item 'to': a menu password, networks and "Not Registered Hosts"
@@ -43,7 +46,7 @@ return [
         // 'blocked' says why nothing may convert, '' when it may.
         $menuLimits = static function () use ($read): array {
             $menu = array_column(
-                $read('SELECT `pxeID`, `pxeName`, `pxeDesc`, `pxeRegOnly`, `pxeParentID` FROM `pxeMenu`'),
+                $read('SELECT `pxeID`, `pxeName`, `pxeDesc`, `pxeParams`, `pxeRegOnly`, `pxeParentID` FROM `pxeMenu`'),
                 null,
                 'pxeID'
             );
@@ -72,8 +75,8 @@ return [
             // fog.deploymodel serves. 0 leaves out a pending machine, and
             // every machine when registration is off.
             $shown = static function (array $item): array {
-                /* translators: %s is who sees a menu item, such as "Registered Hosts" */
                 return 2 === (int)$item['pxeRegOnly'] ? [] : [sprintf(
+                    /* translators: %s is who sees a menu item, such as "Registered Hosts" */
                     _('shown only with "%s"'),
                     \FOG\Managers\PXEMenuOptionsManager::regText((int)$item['pxeRegOnly'])
                         ?: $item['pxeRegOnly']
@@ -92,6 +95,12 @@ return [
                     $carry = array_merge($carry, $shown($menu[$id]));
                 } else {
                     $other = array_merge($other, $shown($menu[$id]));
+                }
+                // Parameters run in place of the item's kernel line, so they
+                // can hold a check. Every Capone version left them empty. They
+                // are not reported: they can hold a secret.
+                if ('' !== trim((string)$menu[$id]['pxeParams'])) {
+                    $other[] = _('its own parameters');
                 }
                 $seen = [];
                 for ($up = (int)$menu[$id]['pxeParentID']; $up > 0; $up = (int)$menu[$up]['pxeParentID']) {
@@ -143,7 +152,7 @@ return [
         };
         // Returns null when there is nothing to convert or to report, else
         // the counts, what did not convert, and what to know about the rest.
-        $convert = static function () use ($db, $read, $menuLimits): ?array {
+        $convert = static function () use ($db, $read, $menuLimits, $owned): ?array {
             if (!$read(
                 'SELECT 1 FROM information_schema.TABLES'
                 . " WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'capone'"
@@ -153,24 +162,23 @@ return [
             // The 1.5 table has 0 for no image. The join gives NULL for that,
             // and for an image that is gone.
             $rows = $read(
-                'SELECT `cKey`, `imageID`, `osName` FROM `capone`'
+                'SELECT `cKey`, `imageID`, `imagePath`, `imageTypeID`, `osName` FROM `capone`'
                 . ' LEFT JOIN `images` ON `imageID` = `cImageID`'
                 . ' LEFT JOIN `os` ON `osID` = `imageOSID` ORDER BY `cID`'
             );
             $plugin = $read(
                 "SELECT `pInstalled`, `pState` FROM `plugins` WHERE LOWER(`pName`) = 'capone'"
             );
-            if (!$rows || !$plugin) {
-                return null;
-            }
+            $active = $plugin && 1 === (int)$plugin[0]['pInstalled'] && 1 === (int)$plugin[0]['pState'];
             $settings = array_column(
-                $read(
-                    'SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ('
-                    . "'FOG_PLUGIN_CAPONE_DMI', 'FOG_PLUGIN_CAPONE_SHUTDOWN', 'FOG_PLUGINSYS_ENABLED')"
-                ),
+                $read("SELECT `settingKey`, `settingValue` FROM `globalSettings` WHERE `settingKey` IN ($owned)"),
                 'settingValue',
                 'settingKey'
             );
+            // The second: decided before, see the top of the file.
+            if (!$rows || (!$active && !$settings)) {
+                return null;
+            }
             $report = [
                 'rows' => count($rows),
                 'converted' => 0,
@@ -189,11 +197,12 @@ return [
             // plugin system turns every plugin off, and no row is off, as in
             // FOGBase::getActivePlugins(). It is read here and not through
             // getSetting(), whose cache can be older than this transaction.
-            if (!trim((string)($settings['FOG_PLUGINSYS_ENABLED'] ?? ''))) {
+            $switch = $read("SELECT `settingValue` FROM `globalSettings` WHERE `settingKey` = 'FOG_PLUGINSYS_ENABLED'");
+            if (!trim((string)($switch[0]['settingValue'] ?? ''))) {
                 $report['missed'][] = _('The plugin system was turned off, so no rule was converted.');
                 return $report;
             }
-            if (1 !== (int)$plugin[0]['pInstalled'] || 1 !== (int)$plugin[0]['pState']) {
+            if (!$active) {
                 $report['missed'][] = _(
                     'The Capone plugin was not installed and active, so no '
                     . 'rule was converted.'
@@ -239,10 +248,13 @@ return [
                 if (null === $why && null === $row['imageID']) {
                     $why = _('The rule has no image, or its image is gone.');
                 }
-                // OS::isValid() needs the row and a name. Capone left such an
-                // image out.
+                // Capone left out an image that Image::isValid() or
+                // OS::isValid() refused. These are the fields they require.
                 if (null === $why && '' === trim((string)$row['osName'])) {
                     $why = _('The operating system of the image is not valid.');
+                }
+                if (null === $why && ('' === trim((string)$row['imagePath']) || (int)$row['imageTypeID'] < 1)) {
+                    $why = _('The image has no path or no image type.');
                 }
                 if (null !== $why) {
                     $report['missed'][] = sprintf('"%s": %s', $typed, $why);
@@ -416,8 +428,14 @@ return [
             }
             return $report;
         };
-        // Writes the Audit Log row. Returns every line, for the error log.
-        $record = static function (array $report): array {
+        $write = static function (array $lines): void {
+            foreach ($lines as $line) {
+                error_log("FOG Capone conversion: $line");
+            }
+        };
+        // Writes the Audit Log row. Returns the lines that are still to be
+        // written to the error log, after the commit.
+        $record = static function (array $report) use ($write): array {
             $text = sprintf(
                 /* translators: %1$d and %2$d count Capone rules, %3$d counts hardware models */
                 _('%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s).'),
@@ -451,8 +469,8 @@ return [
                 }
             }
             // A row that cannot be stored must not stop the upgrade: record()
-            // then answers false, and the error log still has the report.
-            \FOG\Audit\Audit::record(
+            // then answers false.
+            $stored = \FOG\Audit\Audit::record(
                 [
                     'type' => 'schema.capone.convert',
                     'subjectType' => 'schema',
@@ -466,25 +484,30 @@ return [
                     'text' => $text
                 ]
             );
+            if (false === $stored) {
+                // The only report now, so a crash after the commit must not
+                // lose it.
+                $write($log);
+                return [];
+            }
             return $log;
         };
         return [
-            static function () use ($db, $convert, $record) {
+            static function () use ($db, $convert, $record, $write, $owned) {
                 try {
                     $log = $db->transaction(
-                        static function () use ($db, $convert, $record): array {
+                        static function () use ($db, $convert, $record, $owned): array {
                             $report = $convert();
                             $log = null === $report ? [] : $record($report);
                             $db->query("DELETE FROM `plugins` WHERE LOWER(`pName`) = 'capone'");
+                            $db->query("DELETE FROM `globalSettings` WHERE `settingKey` IN ($owned)");
                             return $log;
                         }
                     );
                 } catch (\Throwable $e) {
                     return $e->getMessage();
                 }
-                foreach ($log as $line) {
-                    error_log("FOG Capone conversion: $line");
-                }
+                $write($log);
                 return true;
             },
             static function () use ($db) {
@@ -509,9 +532,6 @@ return [
             },
             // Every foreign key that points at pxeMenu is CASCADE or SET NULL.
             "DELETE FROM `pxeMenu` WHERE `pxeName` = 'fog.capone'",
-            'DELETE FROM `globalSettings` WHERE `settingKey` IN ('
-            . "'FOG_PLUGIN_CAPONE_DMI', 'FOG_PLUGIN_CAPONE_REGEX', "
-            . "'FOG_PLUGIN_CAPONE_SHUTDOWN')",
             // The role grants, as an uninstall removes them
             // (Authorization::purgePermissions()).
             "DELETE FROM `rolePermissions` WHERE `rpName` = 'capone'"

@@ -48,7 +48,7 @@ $t->check('the step requires the step that allows any manufacturer', isset($rig-
 
 // The conversion is one transaction, so each table it writes must have them.
 $tables = [
-    'auditLog', 'hardwareModelImageAssoc', 'hardwareModelRules', 'hardwareModels', 'plugins',
+    'auditLog', 'globalSettings', 'hardwareModelImageAssoc', 'hardwareModelRules', 'hardwareModels', 'plugins',
     'pxeMenu', 'pxeMenuPasswords', 'pxeMenuScopes'
 ];
 $t->check(
@@ -135,8 +135,9 @@ $t->check(
     1 === $rig->count("`capone` WHERE `cImageID` = 900 AND `cKey` = 'Latitude 5400'")
 );
 
+$rig->boot();
 $err = $rig->runStep();
-$t->check('a second run succeeds: ' . (string)$err, null === $err);
+$t->check('a second run after a boot succeeds: ' . (string)$err, null === $err);
 $t->check('a second run keeps the rule row', 1 === $rig->count('`capone`'));
 $t->check('a second run writes no second report', 1 === $rig->count(CaponeRetireRig::AUDITS));
 
@@ -208,20 +209,24 @@ $t->check(
 $t->check('the counts are of rules and of models', $rig->says('5 of 5 Capone rule(s) converted to 3 '));
 
 // Rules that cannot convert. Capone answered no computer that reports "0", and
-// left out an image whose OS row is gone or has no name.
+// left out an image whose OS row is gone or has no name, and an image that has
+// no path or no image type.
 $pdo->exec("SET SESSION sql_mode=''");
 $pdo->exec("INSERT INTO `os` (`osID`, `osName`) VALUES (901, '')");
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 $pdo->exec(
     'INSERT INTO `images` (`imageID`, `imageName`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`)'
-    . " VALUES (904, 'capone904', 999, 1, 1, 1), (905, 'capone905', 901, 1, 1, 1)"
+    . " VALUES (904, 'capone904', 999, 1, 1, 1), (905, 'capone905', 901, 1, 1, 1),"
+    . " (906, 'capone906', 900, 1, 1, 1), (907, 'capone907', 900, 0, 1, 1)"
 );
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+$pdo->exec("UPDATE `images` SET `imagePath` = `imageName` WHERE `imageID` IN (904, 905, 907)");
 $long = str_repeat('x', 251);
 $rig->seed([
     ['  ', 901], [$long, 901], ['No Image', 0], ['Gone Image', 999],
     ['Half', 0], ['Half', 902], ['Smile &#x1F600;', 901],
-    ['0', 901], ['No OS', 904], ['Half', 904], ['Blank OS', 905]
+    ['0', 901], ['No OS', 904], ['Half', 904], ['Blank OS', 905],
+    ['No Path', 906], ['No Type', 907]
 ]);
 $err = $rig->runStep();
 $t->check(
@@ -231,7 +236,7 @@ $t->check(
 $t->check(
     'the report names each rule that did not convert, and why',
     $rig->says(
-        '1 of 11 ',
+        '1 of 13 ',
         'The pattern is empty.',
         "\"$long\": The pattern is longer than 250 characters.",
         '"No Image": The rule has no image',
@@ -249,7 +254,14 @@ $t->check(
         '"Blank OS": The operating system of the image is not valid.'
     )
 );
-$pdo->exec('DELETE FROM `images` WHERE `imageID` IN (904, 905)');
+$t->check(
+    'the report names the images with no path or no image type',
+    $rig->says(
+        '"No Path": The image has no path or no image type.',
+        '"No Type": The image has no path or no image type.'
+    )
+);
+$pdo->exec('DELETE FROM `images` WHERE `imageID` IN (904, 905, 906, 907)');
 
 // Two values for the matcher, one value for the database.
 $rig->seed([['Cafe', 901], ['Café', 902], ['CAFE', 902]]);
@@ -368,8 +380,36 @@ foreach (['system-uuid' => '"system-uuid"', '' => 'no DMI field set'] as $dmi =>
     );
 }
 
+// An active plugin with no settings is a first run: the DMI field is not set.
+$rig->seed([['T580', 901], ['T590', 901]]);
+$pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` LIKE 'FOG\\_PLUGIN\\_CAPONE%'");
+$err = $rig->runStep();
+$t->check(
+    'an active plugin with no settings is reported: ' . (string)$err,
+    null === $err && [] === $rig->models() && $rig->says('0 of 2 ', 'no DMI field set')
+);
+// One setting is enough to show that no run decided before.
+foreach (['DMI', 'REGEX', 'SHUTDOWN'] as $suffix) {
+    $rig->seed([['T580', 901], ['T590', 901]], 'system-product-name', ['0', '0']);
+    $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` LIKE 'FOG\\_PLUGIN\\_CAPONE%'");
+    $pdo->exec(
+        'INSERT INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`)'
+        . " VALUES ('FOG_PLUGIN_CAPONE_$suffix', 'd', '', 'Plugin: Capone')"
+    );
+    $err = $rig->runStep();
+    $t->check(
+        "an inactive plugin with only the setting $suffix is reported: " . (string)$err,
+        null === $err && [0, 0] === $rig->leftovers() && $rig->says('0 of 2 ', 'was not installed and active')
+    );
+}
+
 // The shutdown setting.
-$t->check('no word on the shutdown when it was off', !$rig->says('shut the machine down'));
+$rig->seed([['T580', 901]]);
+$err = $rig->runStep();
+$t->check(
+    'no word on the shutdown when it was off: ' . (string)$err,
+    $rig->says('1 of 1 ') && !$rig->says('shut the machine down')
+);
 $rig->seed([['T580', 901]], 'system-product-name', ['1', '1'], '1');
 $err = $rig->runStep();
 $t->check(
@@ -427,15 +467,48 @@ foreach ([
     );
 }
 
-// A report that cannot be written does not fail the step.
-$rig->seed([['T580', 901]]);
-$pdo->exec('RENAME TABLE `auditLog` TO `auditAway`');
-$err = $rig->runStep();
-$pdo->exec('RENAME TABLE `auditAway` TO `auditLog`');
-$t->check(
-    'a report that fails does not fail the step: ' . (string)$err,
-    null === $err && 1 === count($rig->models()) && [0, 0] === $rig->leftovers()
-);
+// The lines of the report in the error log. With no Audit Log row they are the
+// only report, so they are written before the commit. A plugins row that
+// cannot be deleted stops the step between the two.
+$log = (string)tempnam(sys_get_temp_dir(), 'capone');
+$logged = static function () use ($log): array {
+    preg_match_all('/FOG Capone conversion: (.*)$/m', (string)file_get_contents($log), $found);
+    return $found[1];
+};
+$lines = [
+    '1 of 2 Capone rule(s) converted to 1 hardware model(s).',
+    'Not converted: "No Image": The rule has no image, or its image is gone.'
+];
+$noAudit = ['RENAME TABLE `auditLog` TO `auditAway`', 'RENAME TABLE `auditAway` TO `auditLog`'];
+$noDelete = [
+    'CREATE TRIGGER `caponeStays` BEFORE DELETE ON `plugins` FOR EACH ROW'
+    . " SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'plugins row stays'",
+    'DROP TRIGGER `caponeStays`'
+];
+foreach ([
+    'a stored report is logged once' => [[], true, $lines],
+    'a stored report that is rolled back is not logged' => [[$noDelete], false, []],
+    'a report that is not stored does not fail the step, and is logged once' => [[$noAudit], true, $lines],
+    'a report that is not stored is logged before the commit' => [[$noAudit, $noDelete], false, $lines]
+] as $label => list($breaks, $runs, $expect)) {
+    $rig->seed([['T580', 901], ['No Image', 0]]);
+    foreach ($breaks as $break) {
+        $pdo->exec($break[0]);
+    }
+    file_put_contents($log, '');
+    ini_set('error_log', $log);
+    $err = $rig->runStep();
+    ini_set('error_log', '/dev/null');
+    foreach (array_reverse($breaks) as $break) {
+        $pdo->exec($break[1]);
+    }
+    $t->check(
+        "$label: " . json_encode($logged()) . ' ' . substr((string)$err, 0, 200),
+        $runs === (null === $err) && ($runs ? 1 : 0) === count($rig->models())
+        && ($runs ? [0, 0] : [1, 2]) === $rig->leftovers() && $expect === $logged()
+    );
+}
+unlink($log);
 
 $t->check('no host row changed', $hostsBefore === $hosts());
 

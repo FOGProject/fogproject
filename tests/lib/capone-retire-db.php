@@ -129,8 +129,8 @@ class CaponeRetireRig
         $this->pdo->exec("INSERT IGNORE INTO `os` (`osID`, `osName`) VALUES (900, 'capone test os')");
         foreach ([901 => 1, 902 => 1, 903 => 0] as $id => $enabled) {
             $this->pdo->exec(
-                'INSERT INTO `images` (`imageID`, `imageName`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`)'
-                . " VALUES ($id, 'capone$id', 900, 1, 1, $enabled)"
+                'INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`)'
+                . " VALUES ($id, 'capone$id', 'capone$id', 900, 1, 1, $enabled)"
             );
         }
     }
@@ -175,6 +175,16 @@ class CaponeRetireRig
         $add->execute(['FOG_PLUGIN_CAPONE_SHUTDOWN', $shutdown]);
         $this->pluginSystem('1');
         $pdo->prepare("INSERT INTO `plugins` (`pName`, `pInstalled`, `pState`) VALUES ('capone', ?, ?)")->execute($plugin);
+    }
+
+    /**
+     * The blank row that Plugin::getPlugins() inserts at each boot for a
+     * plugin directory with no row. A release can still bundle capone.
+     */
+    public function boot(): void
+    {
+        $this->pdo->exec("SET SESSION sql_mode=''");
+        $this->pdo->exec("INSERT IGNORE INTO `plugins` (`pName`, `pDescription`) VALUES ('capone', 'd')");
     }
 
     /**
