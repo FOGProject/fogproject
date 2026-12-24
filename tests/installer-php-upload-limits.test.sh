@@ -95,9 +95,9 @@ php_says() { PHP_INI_SCAN_DIR="$scan" php -c "$ini" -r "echo ini_get('$1');" 2>/
 section() {
     printf '%b' "$2" >"$ini"
     local before after
-    before=$(sed -n '/^\[\([Pp][Aa][Tt][Hh]\|[Hh][Oo][Ss][Tt]\) *=/,$p' "$ini")
+    before=$(sed -n '/^\["\{0,1\}\([Pp][Aa][Tt][Hh]\|[Hh][Oo][Ss][Tt]\)/,$p' "$ini")
     raise
-    after=$(sed -n '/^\[\([Pp][Aa][Tt][Hh]\|[Hh][Oo][Ss][Tt]\) *=/,$p' "$ini")
+    after=$(sed -n '/^\["\{0,1\}\([Pp][Aa][Tt][Hh]\|[Hh][Oo][Ss][Tt]\)/,$p' "$ini")
     is "$(php_says post_max_size)/$(php_says upload_max_filesize)" 3000M/3000M "$1: PHP reads 3000M"
     is "$after" "$before" "$1: the section is not edited"
 }
@@ -107,6 +107,19 @@ section "a [Path =] header on line 1" '[Path =/x]\npost_max_size = 1M\n'
 section "a plain header after [PATH=]" '[PATH=/x]\n[Session]\npost_max_size = 8M\n'
 section "plain headers" '[PHP]\nmemory_limit = 128M\n[Date]\npost_max_size = 8M\nupload_max_filesize = 2M\n'
 section "[ PATH= with a space is a plain header" 'post_max_size = 4G\n[ PATH=/x]\npost_max_size = 8M\n'
+
+section "[PATH /x] with no =" '[PHP]\npost_max_size = 8M\n[PATH /x]\npost_max_size = 4G\nupload_max_filesize = 4G\n'
+section "a quoted header" 'post_max_size = 8M\n["PATH=/x"]\npost_max_size = 4G\n'
+section "any header that starts with host" 'post_max_size = 8M\n[Hosting]\npost_max_size = 4G\n'
+section "a NUL byte in a comment" '; a\0b\npost_max_size = 8M\nupload_max_filesize = 2M\n[PATH=/x]\npost_max_size = 4G\n'
+
+# A Latin-1 comment behind the value. sed must work on bytes: in a UTF-8 locale
+# the old text stayed behind the new value, and PHP read 3000 bytes.
+utf8=$(locale -a 2>/dev/null | grep -iE '^(C|en_US)\.utf-?8$' | head -n 1)
+printf 'post_max_size = 8M ; gr\xf6\xdfe\nupload_max_filesize = 2M\n' >"$ini"
+LC_ALL=${utf8:-C} raise
+is "$(php_says post_max_size)" 3000M "a Latin-1 comment: PHP reads 3000M"
+is "$(LC_ALL=C grep -c '^post_max_size = 3000M$' "$ini")" 1 "a Latin-1 comment: the line is replaced whole"
 
 for v in -1 0; do
     run "$v stays" "post_max_size = $v\\nupload_max_filesize = $v\\n" "$v" "$v"
@@ -178,6 +191,8 @@ base_scan=$(warn)
 [[ $base_scan == *"$pool: php_value[post_max_size] = 48M"* ]] && ok "pool php_value named" || bad "pool php_value named: $base_scan"
 
 is "$(_phpScanDir /etc/php.ini)" /etc/php.d "RHEL scans /etc/php.d"
+mkdir -p "$WORK/remi/php.d"
+is "$(_phpScanDir "$WORK/remi/php.ini")" "$WORK/remi/php.d" "a php.d folder beside php.ini"
 is "$(_phpScanDir /etc/php/8.3/fpm/php.ini)" /etc/php/8.3/fpm/conf.d "Debian scans conf.d beside php.ini"
 
 # --- the installer calls them -----------------------------------------------

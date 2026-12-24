@@ -18891,9 +18891,11 @@ _phpIniBytes() {
 }
 # The line of the first [PATH=] or [HOST=] header, or nothing. PHP reads what
 # follows for that path or host only, up to the end of the file: a later plain
-# header does not return to the global part. "[ PATH=" is a plain header.
+# header does not return to the global part. PHP looks at the first four
+# letters only, so [PATH /x] and [Hosting] count, and "[ PATH=" does not.
+# sed, not grep: grep prints no line of a file that holds a NUL byte.
 _phpSectionLine() {
-    grep -n -i -m1 -E '^[[:space:]]*\[(PATH|HOST)[[:space:]]*=' "$1" 2>/dev/null | cut -d: -f1
+    sed -n "/^[[:space:]]*\[[\"']\{0,1\}[Pp][Aa][Tt][Hh]/{=;q;}; /^[[:space:]]*\[[\"']\{0,1\}[Hh][Oo][Ss][Tt]/{=;q;}" "$1" 2>/dev/null
 }
 # The global part of an ini or FPM pool file: the lines before that header.
 _phpIniGlobal() {
@@ -18917,10 +18919,12 @@ _phpIniValue() {
 # The folder this PHP scans for more .ini files. RHEL keeps php.ini in /etc and
 # scans /etc/php.d. The others scan conf.d beside php.ini.
 _phpScanDir() {
-    if [[ $1 == /etc/php.ini ]]; then
-        echo /etc/php.d
+    local dir
+    dir=$(dirname "$1")
+    if [[ $1 == /etc/php.ini || ( -d $dir/php.d && ! -d $dir/conf.d ) ]]; then
+        echo "$dir/php.d"
     else
-        echo "$(dirname "$1")/conf.d"
+        echo "$dir/conf.d"
     fi
 }
 # True when the size $1 is large enough. 0 is no limit for both keys.
@@ -18934,6 +18938,9 @@ _phpUploadEnough() {
 # already large enough stays. The stock text is not the only low value (#3662).
 _raisePhpUploadLimit() {
     local ini="$1" key="$2" header range=""
+    # Bytes, not characters: in a UTF-8 locale the .* below stops at a Latin-1
+    # letter and leaves the rest of the line behind the new value.
+    local -x LC_ALL=C
     header=$(_phpSectionLine "$ini")
     if ! _phpIniHas "$key" "$ini"; then
         # A line after a [PATH=] or [HOST=] header is not global.
@@ -18954,7 +18961,7 @@ _raisePhpUploadLimit() {
 # php_admin_value beats php_value.
 _warnPhpUploadOverrides() {
     local ini="$1" pool="$2" scan="$3" file key line value from name found=""
-    local LC_ALL=C
+    local -x LC_ALL=C
     for key in post_max_size upload_max_filesize; do
         from=""
         for file in "$ini" "$scan"/*.ini; do
