@@ -162,9 +162,9 @@ hold a model code, a marketing name, or a family.
   character: a `%`, an `_` or a `*` is an ordinary character. The pattern, the
   alias and the compared value are normalized the same way: HTML entities
   decoded (the inventory endpoint HTML-escapes what it stores), trimmed, each
-  run of white space made one space, ASCII letters in upper case. A wildcard mode needs at least 4 characters. The columns for
-  source and mode are `varchar`, not `enum`, because an `ALTER` can invert an
-  enum index.
+  run of white space made one space, ASCII letters in upper case. A wildcard
+  mode needs at least 4 characters. The columns for source and mode are
+  `varchar`, not `enum`, because an `ALTER` can invert an enum index.
 - **D5. Exact beats wildcard.** If an exact rule matches, only the exact
   matches count. Otherwise the wildcard matches count. In the winning tier,
   one distinct model is a match, and two or more models are ambiguous. Two
