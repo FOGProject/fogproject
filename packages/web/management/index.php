@@ -133,10 +133,16 @@ if (!isset($node) || (!in_array($node, $nodes) && !$currentUser->isValid())) {
         $loginRedirect = '';
         /** @var bool $redirectConflict a listener can set it */
         $redirectConflict = false;
-        $HookManager->processEvent(
-            'LOGIN_PAGE_REDIRECT',
-            ['redirect' => &$loginRedirect, 'conflict' => &$redirectConflict]
-        );
+        try {
+            $HookManager->processEvent(
+                'LOGIN_PAGE_REDIRECT',
+                ['redirect' => &$loginRedirect, 'conflict' => &$redirectConflict]
+            );
+        } catch (\Throwable $e) {
+            // A plugin that fails must not take the sign-in form away.
+            error_log('FOG sign-in form: no redirect: ' . $e->getMessage());
+            $loginRedirect = '';
+        }
         // Two plugins that both want to redirect: FOG does not pick one. The
         // form says so, and the person chooses.
         if ($redirectConflict) {

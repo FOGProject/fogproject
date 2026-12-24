@@ -389,6 +389,11 @@ namespace {
      * The list.
      */
     $given = [];
+    $hooks->register('LOGIN_PAGE_PROVIDERS', static function () {
+        if (isset($GLOBALS['broken'])) {
+            throw $GLOBALS['broken'];
+        }
+    });
     $hooks->register('LOGIN_PAGE_DOMAINS', static function ($arguments) use (&$given) {
         $arguments['domains'] = $given;
         if (isset($GLOBALS['fail'])) {
@@ -467,6 +472,14 @@ namespace {
         $t->check("$label: the form is there, without a list", false !== strpos($page, 'loginSubmit') && false === strpos($page, 'name="domain"'));
         $t->check("$label: one log line", 1 === count($logged) && false !== strpos($logged[0], $fail->getMessage()));
     }
+
+    unset($fail);
+    $broken = new \Exception('no provider');
+    $GLOBALS['logged'] = [];
+    $page = $form();
+    $t->check('a plugin that fails to give its button: the form is there', false !== strpos($page, 'loginSubmit') && false !== strpos($page, $button));
+    $t->check('and one log line', 1 === count($GLOBALS['logged']) && false !== strpos($GLOBALS['logged'][0], 'no provider'));
+    unset($broken);
 
     $t->finish();
 }

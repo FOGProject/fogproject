@@ -410,10 +410,16 @@ class ProcessLogin extends FOGPage
     {
         $providers = [];
         if (self::$HookManager) {
-            self::$HookManager->processEvent(
-                'LOGIN_PAGE_PROVIDERS',
-                ['providers' => &$providers]
-            );
+            // A plugin that fails must not take the sign-in form away.
+            try {
+                self::$HookManager->processEvent(
+                    'LOGIN_PAGE_PROVIDERS',
+                    ['providers' => &$providers]
+                );
+            } catch (\Throwable $e) {
+                error_log('FOG sign-in form: no buttons of plugins: ' . $e->getMessage());
+                $providers = [];
+            }
         }
         $buttons = [];
         foreach ((array)$providers as $provider) {

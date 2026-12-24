@@ -253,6 +253,14 @@ if (null === $body) {
             . ' two plugins want to redirect';
     }
     /*
+     * A plugin that fails must not take the login page away.
+     */
+    $catch = strpos($body, 'catch(\Throwable$e){');
+    if (false === $catch || $catch < strpos($body, "processEvent('LOGIN_PAGE_REDIRECT'")) {
+        $fails[] = 'index.php no longer catches a plugin that fails in'
+            . ' LOGIN_PAGE_REDIRECT';
+    }
+    /*
      * What a hook put in a variable is not a good enough answer for a
      * Location header. Absolute http(s) only.
      */
