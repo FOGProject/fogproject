@@ -14921,6 +14921,14 @@ msgid "Pushbullet Token"
 msgstr "Jeton Pushbullet"
 
 #, fuzzy
+msgid "Pushbullet did not accept the token"
+msgstr "Impossible d'émettre le jeton !"
+
+#, fuzzy
+msgid "Pushbullet did not answer"
+msgstr "Comptes Pushbullet"
+
+#, fuzzy
 msgid "Put the group and its hosts in site"
 msgstr "Ce groupe n'a pas d'hôtes que vous pouvez modifier"
 
@@ -19115,6 +19123,10 @@ msgstr ""
 #, fuzzy
 msgid "The Kerberos realm list must be 255 characters or fewer"
 msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
+
+#, fuzzy
+msgid "The LDAP server did not answer"
+msgstr "L’archive ne s’est pas extraite comme prévu."
 
 msgid "The MSZIP data does not inflate to its stated size"
 msgstr ""
