@@ -18,6 +18,7 @@ namespace FOG\Base;
 
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Items\Host;
 use FOG\Auth\Redaction;
 use FOG\Db\ConstraintViolation;
 use FOG\Db\DatabaseManager;
@@ -3705,7 +3706,8 @@ abstract class FOGController extends FOGBase
         $qFilterStr = '',
         $qTotalStr = '',
         $assocOrder = '',
-        array $extra = []
+        array $extra = [],
+        bool $hostAssets = false
     ) {
         header('Content-type: application/json');
         parse_str(
@@ -3744,6 +3746,14 @@ abstract class FOGController extends FOGBase
                 $secondRID = $secvars['grant' . $itemassocID];
             } else {
                 $secondRID = $secvars['id'];
+            }
+        }
+
+        if ($hostAssets && Authorization::can('host.view')) {
+            $assetColumns = Host::assetGridColumns($pass_vars);
+            if ($assetColumns !== []) {
+                $join[] = Host::ASSET_JOINS;
+                $addColumns = array_merge($addColumns, $assetColumns);
             }
         }
 
