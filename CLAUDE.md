@@ -169,8 +169,9 @@ Net effect: a typical commit will often include `messages.pot` + `.po` churn and
 
 ### Why `FOG_VERSION` is not written on a branch
 
-`FOG_VERSION` is `git rev-list master..HEAD --count` put through
-`.githooks/lib/fog-version.sh` — a property of the commit graph. Anything that
+`FOG_VERSION` ends in a commit count from `.githooks/lib/fog-version.sh`.
+On `working-*` the count starts at the 1.6.0 release commit, so a release never
+lowers it (#3648). It is a property of the commit graph. Anything that
 writes it into a *tracked* file makes every branch open at the same time hold a
 **different value on the same line**, and each merge then leaves the others with
 a hand-resolved conflict on `System.php` before they can be updated (which the
