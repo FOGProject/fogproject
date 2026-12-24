@@ -110,6 +110,24 @@ final class ImagingEngine
     }
 
     /**
+     * Validate an explicitly supplied recovery partition option (#3578).
+     * The API v1 sends a JSON boolean, a form and a CSV file send text.
+     *
+     * @param mixed $value The supplied value
+     *
+     * @return void
+     */
+    public static function assertWimRecovery($value): void
+    {
+        if (!in_array($value, [0, 1, '0', '1', true, false], true)) {
+            throw new \InvalidArgumentException(
+                _('The recovery partition option must be 0 or 1.'),
+                400
+            );
+        }
+    }
+
+    /**
      * The common admission decision for imaging paths.
      *
      * The FOS paths pass no runner, so they keep the FOS rule, which

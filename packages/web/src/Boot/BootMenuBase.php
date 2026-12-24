@@ -73,7 +73,7 @@ abstract class BootMenuBase extends FOGBase
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
         'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
         'cleanbootentries',
-        'wimindex', 'wimappliedbytes',
+        'wimindex', 'wimappliedbytes', 'wimrecovery',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1346,14 +1346,16 @@ abstract class BootMenuBase extends FOGBase
                     );
                 }
                 // The DISM /Compress level, for the WinPE script only
-                // (#3384), and the index to apply (#3574). FOS never gets
-                // them: its kernel line is unchanged.
+                // (#3384), the index to apply (#3574), and the recovery
+                // partition option (#3578). FOS never gets them: its kernel
+                // line is unchanged.
                 if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
                     $wimindex = (int)$Image->get('wimIndex');
                     // Only an imported file has a size here. Without the
                     // key, the script reads the image.json of a capture.
                     $wimappliedbytes = (int)$Image->get('wimAppliedBytes');
+                    $wimrecovery = 1 === (int)$Image->get('wimRecovery');
                 }
             } else {
                 // These setup so postinit scripts can operate.
@@ -1481,6 +1483,10 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'wimappliedbytes=' . (isset($wimappliedbytes) ? $wimappliedbytes : ''),
                 'active' => isset($wimappliedbytes) && $wimappliedbytes > 0,
+            ],
+            [
+                'value' => 'wimrecovery=1',
+                'active' => isset($wimrecovery) && $wimrecovery,
             ],
             [
                 'value' => 'shutdown=1',

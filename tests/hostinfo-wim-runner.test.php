@@ -280,6 +280,30 @@ foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $t
     );
 }
 
+// ----- the recovery partition option (#3578)
+
+foreach (['capture' => PARITY_CAPTURE, 'deploy' => PARITY_DEPLOY] as $name => $type) {
+    foreach ([1, '1'] as $value) {
+        list($fields) = wimHostinfo($type, 'wim', $winpe, [], ['wimRecovery' => $value]);
+        $t->check(
+            "a WIM $name with the option " . json_encode($value) . ' sends wimrecovery=1',
+            '1' === ($fields['wimrecovery'] ?? null)
+        );
+    }
+    foreach (['0' => ['wimRecovery' => 0], 'no value' => [], '2' => ['wimRecovery' => 2]] as $label => $image) {
+        list($fields) = wimHostinfo($type, 'wim', $winpe, [], $image);
+        $t->check(
+            "a WIM $name with the option at $label sends no wimrecovery",
+            is_array($fields) && !array_key_exists('wimrecovery', $fields)
+        );
+    }
+    list($fields) = wimHostinfo($type, 'partclone', [], [], ['wimRecovery' => 1]);
+    $t->check(
+        "a Partclone $name with the option on sends no wimrecovery",
+        is_array($fields) && !array_key_exists('wimrecovery', $fields)
+    );
+}
+
 // ----- Quick Registration: FOS is refused before it can keep running (#3575)
 
 // A FOS that has just registered asks hostinfo.php for the new WIM task. It
