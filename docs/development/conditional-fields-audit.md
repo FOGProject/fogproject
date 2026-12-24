@@ -6,7 +6,7 @@ marked `yes` in the last column uses the shared rule of `conditional-fields.md`.
 A later change that converts a page updates its rows here.
 
 The audit reads core as it is on `working-1.9` at `79e5c9fa73`, and fog-plugins
-at `3093455c40`, both from 2026-12-22. It lists 168 core fields and 24
+at `3093455c40`, both from 2026-12-22. It lists 172 core fields and 24
 plugin fields.
 
 ## Method
@@ -151,9 +151,11 @@ What the columns mean:
 | fogproject | FOG Settings | `FOG_KEY_SEQUENCE` | FOG_PXE_MENU_HIDDEN on | no | no | yes |
 | fogproject | FOG Settings | `FOG_PXE_MENU_TIMEOUT` | FOG_PXE_MENU_HIDDEN off (or menu opened by key) | no | no | no: the hidden menu uses it too, when a key opens the menu (`IpxeBootMenu.php:1044`) |
 | fogproject | FOG Settings | `FOG_REGISTRATION_SB_SETUP` | FOG_REGISTRATION_ENABLED on | no | no | yes |
+| fogproject | FOG Settings | `FOG_REGISTRATION_SB_CONFIRM_REBOOT` | FOG_REGISTRATION_ENABLED on and FOG_REGISTRATION_SB_SETUP on | no | no | no: FOS asks for it after any db enrollment, and the `sbenroll=true` kernel argument, which a custom iPXE menu entry can carry, enrolls with SB_SETUP off (`secureboot-funcs.sh:1218`, `:1269`; `IpxeBootMenu.php:5082`) |
 | fogproject | FOG Settings | `FOG_QUICKREG_AUTOPOP` | FOG_REGISTRATION_ENABLED on | no | no | yes |
 | fogproject | FOG Settings | `FOG_QUICKREG_PROD_KEY_BIOS` | FOG_REGISTRATION_ENABLED on | no | no | yes |
 | fogproject | FOG Settings | `FOG_QUICKREG_IMG_ID` | FOG_QUICKREG_AUTOPOP on | no | no | yes |
+| fogproject | FOG Settings | `FOG_QUICKREG_OS_ID` | FOG_QUICKREG_AUTOPOP on (read-only, made from FOG_QUICKREG_IMG_ID) | no | no | yes |
 | fogproject | FOG Settings | `FOG_QUICKREG_IMG_WHEN_REG` | FOG_QUICKREG_AUTOPOP on and FOG_QUICKREG_IMG_ID set | no | no | yes, with registration and AUTOPOP. The rule does not name `FOG_QUICKREG_IMG_ID`: with no image, the reader still answers "No image assigned" (`Registration.php:1304`) |
 | fogproject | FOG Settings | `FOG_QUICKREG_GROUP_ASSOC` | FOG_QUICKREG_AUTOPOP on | no | no | yes |
 | fogproject | FOG Settings | `FOG_QUICKREG_SYS_NAME` | FOG_QUICKREG_AUTOPOP on | yes | no | yes |
@@ -180,6 +182,8 @@ What the columns mean:
 | fogproject | FOG Settings | `IMAGEVERIFYSCHEDULE` | IMAGEVERIFYGLOBALENABLED on | no | no | yes |
 | fogproject | FOG Settings | `IMAGEVERIFYMAXJOBS` | IMAGEVERIFYGLOBALENABLED on | no | no | yes |
 | fogproject | FOG Settings | `IMAGEVERIFYREADLIMIT` | IMAGEVERIFYGLOBALENABLED on | no | no | yes |
+| fogproject | FOG Settings | `IMAGEVERIFYREPAIR` | IMAGEVERIFYGLOBALENABLED on | no | no | no: the replicator reads it while verification is off (`FOGService.php:3529`) |
+| fogproject | FOG Settings | `IMAGEVERIFYVALIDDAYS` | IMAGEVERIFYGLOBALENABLED on | no | no | no: the deploy policy reads it while verification is off (`ImageIntegrity.php:255`) |
 | fogproject | FOG Settings | `IMAGECHUNKINDEX` | IMAGEVERIFYGLOBALENABLED on | no | no | no: the remote server readiness check reads it while verification is off (`RemoteServerManagement.php:1782`) |
 | fogproject | FOG Settings | `SYNCREPLICATORIMAGESENABLED` | SYNCREPLICATORGLOBALENABLED on | no | no | no: the remote server readiness check reads it while replication is off (`RemoteServerManagement.php:1752`) |
 | fogproject | FOG Settings | `SYNCREPLICATORSNAPINSENABLED` | SYNCREPLICATORGLOBALENABLED on | no | no | yes |

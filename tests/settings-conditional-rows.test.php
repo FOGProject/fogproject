@@ -48,6 +48,79 @@ $renderAs = function (array $perms) use ($render, $page) {
 $renderAs(['*']);
 $when = $metaMethod->invoke($page)['when'];
 
+// The rules as they are meant to be, written out, so that a lost rule, a wrong
+// controller or a missing link of a chain fails here.
+$expected = [
+    'FOG_PROXY_PORT' => ['FOG_PROXY_IP' => ['not' => ['']]],
+    'FOG_PROXY_USERNAME' => ['FOG_PROXY_IP' => ['not' => ['']]],
+    'FOG_PROXY_PASSWORD' => [
+        'FOG_PROXY_IP' => ['not' => ['']],
+        'FOG_PROXY_USERNAME' => ['not' => ['']]
+    ],
+    'FOG_PXE_HIDDENMENU_TIMEOUT' => ['FOG_PXE_MENU_HIDDEN' => ['checked']],
+    'FOG_KEY_SEQUENCE' => ['FOG_PXE_MENU_HIDDEN' => ['checked']],
+    'FOG_REGISTRATION_SB_SETUP' => ['FOG_REGISTRATION_ENABLED' => ['checked']],
+    'FOG_QUICKREG_AUTOPOP' => ['FOG_REGISTRATION_ENABLED' => ['checked']],
+    'FOG_QUICKREG_PROD_KEY_BIOS' => ['FOG_REGISTRATION_ENABLED' => ['checked']]
+];
+foreach ([
+    'FOG_QUICKREG_IMG_ID', 'FOG_QUICKREG_OS_ID', 'FOG_QUICKREG_IMG_WHEN_REG',
+    'FOG_QUICKREG_GROUP_ASSOC', 'FOG_QUICKREG_SYS_NAME',
+    'FOG_QUICKREG_SYS_NUMBER'
+] as $key) {
+    $expected[$key] = [
+        'FOG_REGISTRATION_ENABLED' => ['checked'],
+        'FOG_QUICKREG_AUTOPOP' => ['checked']
+    ];
+}
+foreach ([
+    'FOG_API_RATE_LIMIT_ENABLED' => [
+        'FOG_API_RATE_LIMIT_PER_MINUTE', 'FOG_API_RATE_LIMIT_ANON_PER_MINUTE',
+        'FOG_API_AUTH_FAIL_LIMIT', 'FOG_API_AUTH_FAIL_WINDOW'
+    ],
+    'PINGHOSTGLOBALENABLED' => [
+        'PINGHOSTPORT', 'PINGHOSTTIMEOUT', 'PINGHOSTUSEICMP'
+    ],
+    'IMAGEVERIFYGLOBALENABLED' => [
+        'IMAGEVERIFYSCHEDULE', 'IMAGEVERIFYMAXJOBS', 'IMAGEVERIFYREADLIMIT'
+    ],
+    'SYNCREPLICATORGLOBALENABLED' => [
+        'SYNCREPLICATORSNAPINSENABLED', 'SYNCREPLICATORSYNCPATHSENABLED'
+    ],
+    'RETENTIONGLOBALENABLED' => [
+        'FOG_AUDIT_RETENTION_DAYS', 'FOG_HISTORY_RETENTION_DAYS',
+        'FOG_TASKLOG_RETENTION_DAYS', 'FOG_HOSTUSERSESSION_RETENTION_DAYS',
+        'FOG_STORAGESCRIPT_HISTORY_RETENTION_DAYS',
+        'FOG_DISKHEALTH_RETENTION_DAYS',
+        'FOG_NETDISCOVERY_HISTORY_RETENTION_DAYS', 'FOG_WEBHOOK_RETENTION_DAYS'
+    ],
+    'AGENTRELEASESYNCGLOBALENABLED' => ['FOG_AGENT_KEEP_VERSIONS'],
+    'MULTICASTGLOBALENABLED' => [
+        'FOG_MULTICAST_ADDRESS', 'FOG_MULTICAST_DUPLEX',
+        'FOG_MULTICAST_BUDGET_ADMISSION'
+    ]
+] as $controller => $ruled) {
+    foreach ($ruled as $key) {
+        $expected[$key] = [$controller => ['checked']];
+    }
+}
+$got = $when;
+ksort($got);
+ksort($expected);
+$different = array_keys(
+    array_filter(
+        $expected + $got,
+        function ($rule, $key) use ($expected, $got) {
+            return ($expected[$key] ?? null) !== ($got[$key] ?? null);
+        },
+        ARRAY_FILTER_USE_BOTH
+    )
+);
+$t->check(
+    'the page has exactly the expected rules: ' . implode(', ', $different),
+    $expected === $got
+);
+
 $controllers = [];
 foreach ($when as $rule) {
     $controllers += $rule;
@@ -91,7 +164,8 @@ $kept = [
     'FOG_USERTRACKING_RETENTION_DAYS', 'FOG_RECYCLEBIN_RETENTION_DAYS',
     'FOG_TFTP_PXE_KERNEL', 'FOG_TFTP_PXE_KERNEL_32', 'FOG_TFTP_PXE_KERNEL_ARM',
     'FOG_PXE_BOOT_IMAGE', 'FOG_PXE_BOOT_IMAGE_32', 'FOG_PXE_BOOT_IMAGE_ARM',
-    'FOG_MEMTEST_KERNEL'
+    'FOG_MEMTEST_KERNEL', 'FOG_REGISTRATION_SB_CONFIRM_REBOOT',
+    'IMAGEVERIFYREPAIR', 'IMAGEVERIFYVALIDDAYS'
 ];
 $t->check(
     'a setting with a reader while its feature is off has no rule: '
@@ -101,7 +175,8 @@ $t->check(
 
 /*
  * The fixtures. The rows go in two categories so that a badge count is per
- * category, plus the email category, which also draws the test email rows.
+ * category, plus the email category, which also draws the test email rows, and
+ * a Ping Host category in which every row has a rule.
  */
 $off = [];
 foreach ($controllers as $key => $condition) {
@@ -118,9 +193,12 @@ $keys = array_merge(
 $rowsFor = function (array $values) use ($keys) {
     $rows = [];
     foreach ($keys as $i => $key) {
-        $category = 0 === strpos($key, 'FOG_EMAIL_')
-            ? 'FOG Email Settings'
-            : ($i % 2 ? 'Second' : 'First');
+        $category = $i % 2 ? 'Second' : 'First';
+        if (0 === strpos($key, 'FOG_EMAIL_')) {
+            $category = 'FOG Email Settings';
+        } elseif (preg_match('/^PINGHOST(PORT|TIMEOUT|USEICMP)$/', $key)) {
+            $category = 'Ping Host Settings';
+        }
         $rows[] = [
             'settingID' => $i + 1,
             'settingKey' => $key,
@@ -157,6 +235,24 @@ $t->check(
     . implode(', ', $notControls),
     [] === $notControls
 );
+$notBoxes = [];
+foreach ($controllers as $key => $condition) {
+    $el = $dom->getElementById($key);
+    if (['checked'] === $condition
+        && (!$el || 'checkbox' !== $el->getAttribute('type'))
+    ) {
+        $notBoxes[] = $key;
+    }
+}
+$t->check(
+    'every controller with a "checked" rule is a checkbox: '
+    . implode(', ', $notBoxes),
+    [] === $notBoxes
+);
+$t->check(
+    'the plugin task runner switch is a checkbox too',
+    isset($metaMethod->invoke($page)['checkbox']['PLUGINRUNNERGLOBALENABLED'])
+);
 
 $t->check(
     'a user without audit.manage gets no retention row',
@@ -191,6 +287,10 @@ $t->check(
     false !== strpos($css, '.settings-when-note{display:none}')
     && false !== strpos($css, '.settings-layout.searching .settings-when.d-none .settings-when-note{display:block}')
 );
+$t->check(
+    'and never shows the empty category line during a search',
+    false !== strpos($css, '.settings-layout.searching .settings-empty-note{display:none !important}')
+);
 
 $node = trim((string)shell_exec('command -v node 2>/dev/null'));
 if ('' === $node) {
@@ -205,7 +305,7 @@ $file = tempnam(sys_get_temp_dir(), 'settingsrows');
 file_put_contents(
     $file,
     json_encode(
-        ['when' => $when, 'fragments' => $fragments],
+        ['when' => $expected, 'fragments' => $fragments],
         JSON_INVALID_UTF8_SUBSTITUTE
     )
 );

@@ -830,6 +830,11 @@ dd {
     display: block;
   }
 }
+// The line of a category with no setting left. A search shows every match, so
+// it is never true then.
+.settings-layout.searching .settings-empty-note {
+  display: none !important;
+}
 
 // Desktop: left side-nav + a single visible panel. A search shows every
 // matching category at once, so only suppress non-active panels when NOT

@@ -2605,6 +2605,11 @@ class FOGConfigurationPage extends FOGPage
             'FOG_AGENT_NAME_FROM_CLIENT' => true,
             // The REST API rate limit switch (schema 553): a 1/0 flag.
             'FOG_API_RATE_LIMIT_ENABLED' => true,
+            // The switches of the retention runner, the agent release sync
+            // and the plugin task runner: 1/0 flags too.
+            'RETENTIONGLOBALENABLED' => true,
+            'AGENTRELEASESYNCGLOBALENABLED' => true,
+            'PLUGINRUNNERGLOBALENABLED' => true,
         ];
         self::$HookManager->processEvent(
             'NEEDSTOBECHECKBOX',
@@ -2763,9 +2768,8 @@ class FOGConfigurationPage extends FOGPage
         // each one that is not. A rule names every controller: if B depends
         // on A and C depends on B, C names A and B.
         $on = ['checked'];
-        // These two switches render as number inputs, not checkboxes.
-        $retention = ['RETENTIONGLOBALENABLED' => ['min' => 1]];
-        $releaseSync = ['AGENTRELEASESYNCGLOBALENABLED' => ['min' => 1]];
+        $retention = ['RETENTIONGLOBALENABLED' => $on];
+        $releaseSync = ['AGENTRELEASESYNCGLOBALENABLED' => $on];
         $filled = ['not' => ['']];
         $registration = ['FOG_REGISTRATION_ENABLED' => $on];
         $quickReg = $registration + ['FOG_QUICKREG_AUTOPOP' => $on];
@@ -2788,6 +2792,8 @@ class FOGConfigurationPage extends FOGPage
             'FOG_QUICKREG_AUTOPOP' => $registration,
             'FOG_QUICKREG_PROD_KEY_BIOS' => $registration,
             'FOG_QUICKREG_IMG_ID' => $quickReg,
+            // Read-only text made from FOG_QUICKREG_IMG_ID.
+            'FOG_QUICKREG_OS_ID' => $quickReg,
             'FOG_QUICKREG_IMG_WHEN_REG' => $quickReg,
             'FOG_QUICKREG_GROUP_ASSOC' => $quickReg,
             'FOG_QUICKREG_SYS_NAME' => $quickReg,
@@ -4571,6 +4577,27 @@ class FOGConfigurationPage extends FOGPage
                 }
             }
             echo '</fieldset>';
+            // When every row of the category can leave the screen, a line
+            // says why the panel is empty; countSettings() shows it.
+            $needs = [];
+            foreach ($catRows as $row) {
+                $rule = $meta['when'][$row['settingKey']] ?? [];
+                if (!$rule) {
+                    $needs = [];
+                    break;
+                }
+                $needs += $rule;
+            }
+            if ($needs) {
+                echo '<div class="form-text text-muted settings-empty-note d-none">'
+                    . \Initiator::e(
+                        sprintf(
+                            _('The settings here have no effect now. They depend on %s.'),
+                            implode(', ', array_keys($needs))
+                        )
+                    )
+                    . '</div>';
+            }
             if (self::EMAIL_CATEGORY === $cat) {
                 echo $this->_renderEmailTest($catRows, $mayEdit);
             }

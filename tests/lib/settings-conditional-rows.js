@@ -180,6 +180,48 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
         same(p.badges(), p.counted())
         && total(p.badges()) === p.w.document.querySelectorAll('fieldset .settings-row').length);
 
+    // A category whose rows are all hidden says so, and names what they
+    // depend on. One with a row on the screen does not.
+    p = page(fragments.off);
+    await p.settle();
+    const line = category => p.w.document.querySelector(
+        '.settings-panel[data-cat="' + category + '"] .settings-empty-note');
+    const ping = 'Ping Host Settings';
+    check('an empty category shows one line that names its controllers',
+        !!line(ping) && !line(ping).classList.contains('d-none')
+        && /no effect now\. They depend on PINGHOSTGLOBALENABLED\./.test(line(ping).textContent));
+    check('a category with a row that has no rule has no such line',
+        !line('First') && !line('FOG Email Settings'));
+    p.turn('PINGHOSTGLOBALENABLED', true);
+    check('the line goes when the rows come back', !!line(ping) && line(ping).classList.contains('d-none'));
+    p.turn('PINGHOSTGLOBALENABLED', false);
+    check('and returns when they leave', !!line(ping) && !line(ping).classList.contains('d-none'));
+
+    // A save that is refused (the apiCall stub never answers success) does not
+    // reload the body. The badge still agrees with the rows.
+    const badge = category => p.badges().filter(one => one[0] === category)[0][1];
+    p.turn('PINGHOSTGLOBALENABLED', true);
+    check('after a refused save the badge counts the rows on the screen: ' + JSON.stringify(p.badges()),
+        badge(ping) === 3 && same(p.badges(), p.counted()));
+    p.turn('PINGHOSTGLOBALENABLED', false);
+    check('and again when the control goes back', badge(ping) === 0 && same(p.badges(), p.counted()));
+    // An AJAX page change runs the script again: the handler does not stack.
+    p.w.eval(read('fog/about/fog.about.settings.js'));
+    const bound = (p.w.jQuery._data(p.el('settings-content'), 'events').change || [])
+        .filter(one => one.namespace === 'fogcount');
+    check('the body has one count handler after the script runs twice', bound.length === 1);
+
+    // A search, then a click on a category the search did not match.
+    p = page(fragments.on);
+    await p.settle();
+    const $ = p.w.jQuery;
+    const pingPanel = p.w.document.querySelector('.settings-panel[data-cat="' + ping + '"]');
+    p.search('FOG_PROXY_PORT');
+    check('the search hides a category with no match', pingPanel.classList.contains('d-none'));
+    $('#settings-nav a[data-cat="' + ping + '"]').trigger('click');
+    check('a click on that category shows its panel',
+        pingPanel.classList.contains('active') && !pingPanel.classList.contains('d-none'));
+
     // A viewer without settings.edit.
     p = page(fragments.viewer);
     await p.settle();
