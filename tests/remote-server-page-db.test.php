@@ -596,6 +596,7 @@ $t->check(
     && 1 === (int)$link['riAuto'] && 1 === (int)$link['riPullRequested'] && 1 === (int)$link['riWasEnabled'] && 'new' === $link['riState']
     && null === $link['riLastSuccess']
 );
+$t->check('pick: no local generation is recorded, so files in the folder stop the first pull (#3647)', null === $link['riLocalGeneration']);
 $assoc = rpfRow($pdo, "SELECT * FROM imageGroupAssoc WHERE igaImageID = $imageID");
 $t->check('pick: the image replicates like any image (imageReplicate keeps its default, 1)', 1 === (int)$img['imageReplicate']);
 $t->check('pick: the storage group is associated and primary', 1 === (int)($assoc['igaStorageGroupID'] ?? 0) && 1 === (int)($assoc['igaPrimary'] ?? 0));
@@ -673,6 +674,10 @@ $t->check('setauto: clears the auto flag', 202 === $status && 0 === (int)rpfRow(
 $pdo->exec("UPDATE remoteImages SET riPullRequested = 0 WHERE riID = $linkID");
 list($status) = $call('pullnowPost', ['link' => $linkID]);
 $t->check('pullnow: asks for a pull at the next pass', 202 === $status && 1 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+$t->check(
+    'setauto and pullnow do not record a local generation: only accept does (#3647)',
+    null === rpfRow($pdo, "SELECT riLocalGeneration FROM remoteImages WHERE riID = $linkID")['riLocalGeneration']
+);
 $pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0 WHERE riID = $linkID");
 list($status) = $call('pullnowPost', ['link' => $linkID]);
 $t->check('pullnow: a conflict is not pulled until the source copy is accepted', 409 === $status && 0 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
@@ -680,6 +685,10 @@ $pdo->exec("UPDATE remoteImages SET riLastSuccess = NULL WHERE riID = $linkID");
 list($status) = $call('acceptPost', ['link' => $linkID]);
 $l = rpfRow($pdo, "SELECT * FROM remoteImages WHERE riID = $linkID");
 $t->check('accept: before the first pull no verified file list is needed', 202 === $status && 'idle' === $l['riState'] && 1 === (int)$l['riPullRequested']);
+$t->check(
+    'accept: before the first pull it records generation 0, not NULL, so the pull may replace the files (#3647)',
+    '0' === (string)$l['riLocalGeneration'] && \FOG\Service\RemotePull::mayReplace($l)
+);
 $pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0, riLastSuccess = '2026-01-01 00:00:00' WHERE riID = $linkID");
 list($status) = $call('acceptPost', ['link' => $linkID]);
 $t->check('accept: a local copy with no verified file list is refused', 409 === $status);

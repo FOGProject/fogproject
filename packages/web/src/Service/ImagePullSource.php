@@ -57,6 +57,20 @@ interface ImagePullSource
     public function eligible(): bool;
 
     /**
+     * Whether a file that is in the image folder already stops the pull.
+     *
+     * @return bool true: the pull changes nothing and calls foundLocalFiles()
+     */
+    public function keepsLocalFiles(): bool;
+
+    /**
+     * Records that the pull stopped for files in the image folder.
+     *
+     * @return void
+     */
+    public function foundLocalFiles(): void;
+
+    /**
      * Called when every file is staged and before the move phase.
      *
      * @param bool $changes True when the move changes the image folder: a
