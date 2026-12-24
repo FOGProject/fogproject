@@ -98,6 +98,8 @@ function eapRender($class, $node, $method, $admin = false, array $args = [])
             FogTestHarness::setStatic('Authorization', '_permCache', $was[3]);
         }
     }
+    // The upload limit comes from this machine's php.ini, so it is masked.
+    $out = preg_replace('/Max Size: \w+/', 'Max Size: N', $out);
     return sha1($out) . ':' . strlen($out) . ':' . (int)(false !== strpos($out, 'data-fog-'));
 }
 
@@ -110,8 +112,10 @@ const PINNED = [
     // 0055, D2), the only change: a checkbox, unticked, with its help text.
     'image add' => '16cc72dceb15ffedb40c2f274127383951a94ece:6215:0',
     'image addModal' => '8d7ad5e182fb8baf24792e9a550df40fce9c8eb2:5886:0',
-    'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
-    'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
+    // The two snapin pages are re-pinned for the upload limit under the file
+    // label (#3662), the only change.
+    'snapin add' => '7e894dd79246cc169dae0906b1d3827ce48b0a24:10928:0',
+    'snapin addModal' => 'f95cb8ffaac229a409468b717274fe03621a03c3:10596:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
     // the only change: a select with a (none) option and its help text; and
     // again for the ids and names in its options, which the fake rows did not
