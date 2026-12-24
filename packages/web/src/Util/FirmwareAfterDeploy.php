@@ -19,6 +19,7 @@ use FOG\Items\ScheduledTask;
 use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
+use FOG\Managers\TaskManager;
 use FOG\Router\Route;
 use FOG\TaskHandling\TaskError;
 
@@ -161,8 +162,43 @@ class FirmwareAfterDeploy extends FOGBase
             $Task->get('shutdown')
             && (int)self::getFailedState() === (int)$Task->get('stateID')
         );
+        self::mark($hostID);
         // The update of an earlier deploy that still waits is this one now.
         self::_dropSchedules(self::_waiting($hostID, ['description' => self::MADE_BY]));
+    }
+    /**
+     * Marks the queued Firmware Update of a host as one that follows a deploy.
+     *
+     * A mark that fails only leaves the prompt of FOS, which ends by itself.
+     *
+     * @param int $hostID the host
+     *
+     * @return void
+     */
+    public static function mark(int $hostID): void
+    {
+        (new TaskManager())->update(
+            [
+                'hostID' => $hostID,
+                'typeID' => TaskType::FIRMWARE_UPDATE,
+                'stateID' => self::getQueuedState()
+            ],
+            '',
+            ['firmwareStage' => FirmwareApproval::STAGE_AFTER_DEPLOY]
+        );
+    }
+    /**
+     * Whether a schedule is one that a deploy made here.
+     *
+     * @param ScheduledTask $Schedule the schedule
+     *
+     * @return bool
+     */
+    public static function madeSchedule($Schedule): bool
+    {
+        return TaskType::FIRMWARE_UPDATE === (int)$Schedule->get('taskTypeID')
+            && !$Schedule->get('isGroupTask')
+            && self::MADE_BY === (string)$Schedule->get('description');
     }
     /**
      * When a firmware update may start.

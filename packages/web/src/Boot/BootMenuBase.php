@@ -71,7 +71,7 @@ abstract class BootMenuBase extends FOGBase
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
-        'diskselect', 'fwfirst', 'captureautorepair', 'wimcompress',
+        'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -1572,6 +1572,12 @@ abstract class BootMenuBase extends FOGBase
             [
                 'value' => 'fwfirst=' . ($TaskType->isMulticast() ? 'mc' : '1'),
                 'active' => FirmwareApproval::isFirmwareFirst($Task),
+            ],
+            // #3147: this Firmware Update follows a deploy, so FOS does not
+            // wait 300 s for a key at its end.
+            [
+                'value' => 'fwafter=1',
+                'active' => FirmwareApproval::isAfterDeploy($Task),
             ],
             // ADR 0023 (fos): FOS reads service/hostinfo.php for the
             // task settings only when it sees this argument. The hostless
