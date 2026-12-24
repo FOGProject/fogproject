@@ -12971,6 +12971,9 @@ msgstr "Nome Storage Node"
 msgid "Nothing to send"
 msgstr "Nome Storage Node"
 
+msgid "Nothing was canceled. The request has no cancelconfirm field."
+msgstr ""
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 

@@ -10,7 +10,8 @@
  *  1. the model: a new image and a changed path, in both directions, in any
  *     spelling. A folder with the same start of its name is allowed;
  *  2. a stored nested path: another change saves, and so does a move out;
- *  3. two images with one path: the model allows it, as before;
+ *  3. the folder of another image, in any spelling, is refused too (#3629).
+ *     Two stored images that share one still save, and keep their text;
  *  4. the REST API: create and edit answer 400 and write nothing;
  *  5. the edit page and the CSV import;
  *  6. the restore of a generation of an inner image: no new image is left.
@@ -146,9 +147,25 @@ foreach ([2 => 'Inner', 3 => 'Outer'] as $id => $name) {
 
 // ------------------------------------------------------------ 3. one path
 
+$used = 'The path requested is already in use by another image!';
+$spellings = ['office/w10', 'office/w10/', '/office//w10', 'Office/W10'];
+foreach ($spellings as $path) {
+    $seed();
+    $got = $save($new($path));
+    $t->check("a new image at $path, the folder of another, is refused ($got)", "400 $used" === $got && $old === $paths());
+    $got = $save((new Image(3))->set('path', $path));
+    $t->check("a change to $path, the folder of another, is refused ($got)", "400 $used" === $got && $old === $paths());
+}
 $seed();
-$got = $save($new('office/w10'));
-$t->check("a second image with the same path is not refused here ($got)", '' === $got);
+$got = $save((new Image(1))->set('path', 'office/w10/'));
+$t->check("an image can change the spelling of its own path ($got)", '' === $got && 'office/w10/' === $paths()[0]);
+$pdo->exec("UPDATE `images` SET `imagePath` = '/office/w10/' WHERE `imageID` = 2");
+$got = $save((new Image(2))->set('description', 'changed'));
+$t->check(
+    "two stored images that share a folder: another change saves, and both paths keep their text ($got)",
+    '' === $got && ['office/w10/', '/office/w10/', 'lab'] === $paths()
+        && 'changed' === $pdo->query('SELECT `imageDesc` FROM `images` WHERE `imageID` = 2')->fetchColumn()
+);
 
 // -------------------------------------------------------------- 4. the API
 
@@ -167,6 +184,20 @@ foreach ([
         400 === $r['status'] && false !== strpos($r['body'], 'the folder of image Alone') && $old === $paths()
     );
 }
+foreach ([
+    'create' => ['POST', '/fog/image', ['path' => 'office/w10/'] + $body],
+    'create, the same text' => ['POST', '/fog/image', ['path' => 'office/w10'] + $body],
+    'create, v1' => ['POST', '/fog/api/v1/image', ['path' => 'office//w10'] + $body],
+    'edit' => ['PUT', '/fog/image/3', ['path' => '/office/w10']],
+    'edit, v1' => ['PATCH', '/fog/api/v1/image/3', ['path' => 'office/w10/']],
+    'bulk edit' => ['PUT', '/fog/image/join', ['ids' => [3], 'path' => 'office/w10/']],
+] as $what => list($method, $uri, $send)) {
+    $r = wsafeRequest(__FILE__, $db, $method, $uri, (string)json_encode($send));
+    $t->check(
+        "API $what, the folder of another image: 400, and nothing is written: {$r['status']} " . substr($r['body'], 0, 300),
+        400 === $r['status'] && false !== strpos($r['body'], $used) && $old === $paths()
+    );
+}
 $r = wsafeRequest(__FILE__, $db, 'PUT', '/fog/image/2', (string)json_encode(['path' => 'lab/win11', 'description' => 'by API']));
 $t->check(
     "API edit: the stored nested path sent back is accepted: {$r['status']} " . substr($r['body'], 0, 200),
@@ -180,16 +211,21 @@ $post = ['image' => 'Alone', 'path' => 'lab/win11/x', 'os' => 1, 'imagetype' => 
 list($status, $error) = efdPost(IpnPage::class, 'image', 'image-general', $post);
 $t->check("the edit page refuses it ($status $error)", $status >= 400 && false !== strpos($error, 'the folder of image Inner') && $old === $paths());
 
-$fh = fopen('php://temp', 'r+');
-$row = ['name' => 'New', 'path' => 'office/w10/x', 'osID' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1];
-fputcsv($fh, array_keys($row), ',', '"', '');
-fputcsv($fh, array_values($row), ',', '"', '');
-rewind($fh);
-list(, $answer) = Route::importExportPage('image', 'import')->importText(stream_get_contents($fh), false);
-$t->check(
-    'the import refuses the row: ' . json_encode($answer),
-    false !== strpos((string)json_encode($answer), 'the folder of image Alone') && $old === $paths()
-);
+list($status, $error) = efdPost(IpnPage::class, 'image', 'image-general', ['path' => 'lab/win11/'] + $post);
+$t->check("the edit page refuses the folder of another image ($status $error)", 400 === $status && $used === $error && $old === $paths());
+
+foreach (['office/w10/x' => 'the folder of image Alone', 'office/w10/' => $used, 'office/w10' => $used] as $path => $text) {
+    $fh = fopen('php://temp', 'r+');
+    $row = ['name' => 'New', 'path' => $path, 'osID' => 1, 'imageTypeID' => 1, 'imagePartitionTypeID' => 1];
+    fputcsv($fh, array_keys($row), ',', '"', '');
+    fputcsv($fh, array_values($row), ',', '"', '');
+    rewind($fh);
+    list(, $answer) = Route::importExportPage('image', 'import')->importText(stream_get_contents($fh), false);
+    $t->check(
+        "the import refuses the row with $path: " . json_encode($answer),
+        false !== strpos((string)json_encode($answer), $text) && $old === $paths()
+    );
+}
 
 // ---------------------------------------------------------- 6. a restore
 
@@ -207,6 +243,22 @@ try {
 $t->check(
     "a restore beside an inner image is refused, and no image is left ($got)",
     0 === strpos($got, '400 ') && false !== strpos($got, 'the folder of image Outer') && $old === $paths()
+);
+
+// The new image of a restore gets the folder <path>_gen<n>. Another image has
+// it, in another spelling.
+$seed();
+$pdo->exec("UPDATE `images` SET `imagePath` = 'w10' WHERE `imageID` = 2");
+$pdo->exec("UPDATE `images` SET `imagePath` = 'w10_gen3/' WHERE `imageID` = 3");
+$got = '';
+try {
+    ImageGenerations::requestRestore(new Image(2), 3);
+} catch (\Exception $e) {
+    $got = $e->getCode() . ' ' . $e->getMessage();
+}
+$t->check(
+    "a restore into the folder of another image is a 409, and no image is left ($got)",
+    "409 $used" === $got && ['office/w10', 'w10', 'w10_gen3/'] === $paths()
 );
 
 $t->finish();

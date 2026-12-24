@@ -13040,6 +13040,9 @@ msgstr "nodo de almacenamiento"
 msgid "Nothing to send"
 msgstr "nodo de almacenamiento"
 
+msgid "Nothing was canceled. The request has no cancelconfirm field."
+msgstr ""
+
 msgid "Nothing was deleted. The items may already be gone."
 msgstr ""
 
