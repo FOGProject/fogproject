@@ -444,12 +444,12 @@ final class RouteFieldPolicy extends FOGBase
      * A third bucket, 'exempt', carries the opposite declaration: a friendly
      * key that matches Redaction::CREDENTIAL_PATTERN and is NOT a credential.
      * Without it a plugin could only ever say "this is a secret", so a name
-     * like capone's 'key' -- a DMI string to match an image on, submitted in
-     * the clear by the unauthenticated capone endpoint -- had nowhere to be
-     * classified. Core's own answers live in Redaction::$patternExempt and
-     * seed this bucket; a plugin appends to it the same way:
+     * like windowskeyassociation's 'windowskeyID' -- a row ID, not a product
+     * key -- had nowhere to be classified. Core's own answers live in
+     * Redaction::$patternExempt and seed this bucket; a plugin appends to it
+     * the same way:
      *
-     *   $arguments['exempt']['capone'][] = 'key';
+     *   $arguments['exempt']['windowskeyassociation'][] = 'windowskeyID';
      *
      * It rides this event rather than one of its own because it is read by
      * the same call, and because a second event would fire every listener

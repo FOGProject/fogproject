@@ -178,7 +178,7 @@ $t->check(
 // The warning on a placeholder starts hidden and carries the whole list, as
 // the matcher compares it. Both rule forms have it.
 $warns = static function (string $page, string $prefix): bool {
-    if (1 !== preg_match('/<p class="form-text text-warning d-none" id="' . $prefix . '-placeholder" data-values="([^"]*)"/', $page, $m)) {
+    if (1 !== preg_match('/<p class="form-text text-warning-emphasis d-none" id="' . $prefix . '-placeholder" data-values="([^"]*)"/', $page, $m)) {
         return false;
     }
     $values = json_decode(html_entity_decode($m[1], ENT_QUOTES, 'UTF-8'), true);

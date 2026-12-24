@@ -62,7 +62,7 @@ class Initiator
     public static function pluginShortMap(): array
     {
         return [
-            'caponetasking' => 'FOG\Plugins\Capone\CaponeTasking',
+            'locationmanager' => 'FOG\Plugins\Location\Managers\LocationManager',
             // A plugin that declares its own Host. It is entitled to the
             // class; it is not entitled to the bare spelling.
             'host'          => 'FOG\Plugins\Rogue\Host',
@@ -90,8 +90,8 @@ $expect = [
     // A bare PLUGIN name becomes qualified the same way a core one does,
     // which is what keeps the ~150 getClass('X') literals inside the plugins
     // working without editing one of them.
-    'CaponeTasking'  => 'FOG\Plugins\Capone\CaponeTasking',
-    'caponetasking'  => 'FOG\Plugins\Capone\CaponeTasking',
+    'LocationManager' => 'FOG\Plugins\Location\Managers\LocationManager',
+    'locationmanager' => 'FOG\Plugins\Location\Managers\LocationManager',
     // Unknown names still pass through, so this widens resolution and never
     // narrows it: a PHP built-in, a lib/ discovery class and a plugin still
     // written in the global namespace all reach the autoloader as themselves.

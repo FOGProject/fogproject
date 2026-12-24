@@ -109,6 +109,9 @@ class PluginManagement extends FOGPage
                 $row->incompatible = Plugin::compatError(
                     Plugin::readManifest((string)$row->location)
                 );
+                // A retired plugin that is still on disk looks like any
+                // other installable one, so its reason goes on the row too.
+                $row->retired = Plugin::retirementReason((string)$row->name);
                 // A row whose directory is gone. Rendered rather than
                 // silently tolerated: it is otherwise indistinguishable from
                 // a plugin that simply has no manifest, and the only route
