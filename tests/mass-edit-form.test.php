@@ -788,6 +788,25 @@ $check(
     false !== strpos($body, 'massEditTabbedFields(')
 );
 
+// The hint shows the label of the picker, never the stored id or code.
+$picker = $call('massEditSelect', ['v', 'v', ['0' => 'No "x" & y', '1' => 'Yes']]);
+foreach (['0' => 'No "x" & y', '1' => 'Yes', '7' => '7'] as $value => $label) {
+    $got = $call('massEditLabel', [$picker, (string)$value]);
+    $check("a stored $value is shown as $label, got " . var_export($got, true), $label === $got);
+}
+$check(
+    'a select that marks its choice is read too, and a text box shows the value',
+    'Lab' === $call('massEditLabel', ['<option value="">- none -</option><option selected value="2" >Lab</option>', '2'])
+        && 'abc' === $call('massEditLabel', ['<input type="text" value="abc"/>', 'abc'])
+);
+$check(
+    'the hint asks the control of its own field',
+    1 === preg_match(
+        '/massEditLabel\(\s*\$this->massEditValueControl\(\$key, \$spec\),/',
+        (string)$hintBody
+    )
+);
+
 if (count($failures)) {
     fwrite(STDERR, "FAIL: the mass edit form is not three-state:\n");
     foreach ($failures as $f) {
