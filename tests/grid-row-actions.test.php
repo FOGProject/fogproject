@@ -349,7 +349,12 @@ $t->check(
     false === strpos($taskJs, 'class="taskitem"')
     && false === strpos($taskJs, "'a.taskitem'")
     && false === strpos($recentPhp, "_('Completed'),\n            ''")
-    && 1 === preg_match("/\\\$this->attributes = \[(?:\s*\[\],){5}\s*\[\]\s*\];\s*echo '<!-- Recent Tasks -->'/", $recentPhp)
+    && 1 === preg_match(
+        "/\\\$this->attributes = \[(?:\s*\[\],){5}\s*\[\]\s*\];\s*"
+        . "(?:if \(Authorization::can\('host\.view'\)\) \{\s*"
+        . "\\\$this->appendHostAssetHeaders\(\);\s*\}\s*)?echo '<!-- Recent Tasks -->'/",
+        $recentPhp
+    )
 );
 $t->check(
     'Run this task again is a primary button below the rows, only for host.task, off until one row is selected',
