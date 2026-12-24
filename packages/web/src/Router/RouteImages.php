@@ -29,6 +29,7 @@ use FOG\Net\ContentToken;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
+use FOG\Util\WimImport;
 
 /**
  * Image routes: pins, integrity, generations and restore, image transfer grants, and boot-pin revoke.
@@ -216,6 +217,51 @@ final class RouteImages extends FOGBase
         return ImageGenerations::listFor((int)$id);
     }
     /**
+     * Reads the editions of the WIM file in the folder of one image (#3574).
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageWim($id)
+    {
+        Authorization::assertApiObjectScope('image', (int)$id);
+        try {
+            return WimImport::read((int)$id);
+        } catch (\Exception $e) {
+            throw self::_refusal('imagewim', $e);
+        }
+    }
+    /**
+     * Imports one index of that file. The answer is 202: a storage node must
+     * verify the image before it can deploy.
+     *
+     * @param int $id the image
+     *
+     * @return array
+     */
+    public static function imageWimImport($id)
+    {
+        Authorization::assertApiObjectScope('image', (int)$id);
+        $index = RouteRequest::_requestObject()->index ?? null;
+        if (!is_int($index) || $index < 1) {
+            throw RouteProblem::coded(
+                HTTPResponseCodes::HTTP_BAD_REQUEST,
+                'imagewim.bad_request',
+                _('index must be a whole number, 1 or more.')
+            );
+        }
+        // As the page does (ImageManagement::importwimPost()).
+        try {
+            $body = WimImport::import((int)$id, $index);
+        } catch (\Exception $e) {
+            throw self::_refusal('imagewim', $e);
+        }
+        Audit::record(WimImport::auditRow((int)$id, (string)(new Image((int)$id))->get('name'), $index));
+
+        return $body;
+    }
+    /**
      * Asks for one archived generation to be restored as a new image.
      *
      * The new image is disabled until the service has rebuilt and checked
@@ -313,22 +359,23 @@ final class RouteImages extends FOGBase
         try {
             $body = $work($Image);
         } catch (\Exception $e) {
-            throw self::_generationRefusal($e);
+            throw self::_refusal('imagegeneration', $e);
         }
         Audit::record($audit((int)$id, $Image->get('name'), (int)$gen));
 
         return $body;
     }
     /**
-     * The answer for a refusal of ImageGenerations: its exception code is
-     * the status. A 400 (Image::save() refusing the derived name or path)
-     * stays a 400.
+     * The answer for a refusal of ImageGenerations or WimImport: its
+     * exception code is the status. A 400 (Image::save() refusing the derived
+     * name or path) stays a 400.
      *
-     * @param \Exception $e the refusal
+     * @param string     $prefix the first part of the problem code
+     * @param \Exception $e      the refusal
      *
      * @return RouteProblem
      */
-    private static function _generationRefusal(\Exception $e)
+    private static function _refusal(string $prefix, \Exception $e)
     {
         $status = (int)$e->getCode();
         $names = [
@@ -341,7 +388,7 @@ final class RouteImages extends FOGBase
         }
         return RouteProblem::coded(
             $status,
-            'imagegeneration.' . ($names[$status] ?? 'failed'),
+            $prefix . '.' . ($names[$status] ?? 'failed'),
             $e->getMessage()
         );
     }

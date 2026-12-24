@@ -22,6 +22,61 @@ strings of another host, and so that host's automatic model. Under ADR 0057
 the other host moves only between the global setting and a stricter model
 policy, never below the global setting.
 
+## Amended 2026-12-24 — a model holds images, and a machine deploys them with no login
+
+The maintainer approved the login-free path on 2026-12-24 (#3584).
+
+An administrator puts images on a hardware model
+(`hardwareModelImageAssoc`). The boot menu entry Deploy by Hardware Model
+takes the four SMBIOS strings of an unregistered or pending machine, matches
+the model with the rules of this ADR, and deploys an image of that model with
+no login.
+
+The limits of the path:
+
+- A registered machine does not see the entry and is refused. A machine is
+  registered when the boot resolves it to a host, when the firmware is read
+  (`FOG_HOST_IDENTIFY_SMBIOS` is not `off`) and names a host, or when an
+  address it posts belongs to a host, whatever the flags of the address are.
+  An address does not count when the firmware is read and its serial is not
+  the serial of the host: another machine uses it. A pending host is not
+  registered.
+- A request with no valid address is refused, and so is a deploy whose task
+  cannot be saved. The machine never boots this deploy without a boot token.
+- The later requests of FOS look the token up by every address the machine
+  sent, not by the filtered list. A machine whose only address is filtered or
+  ignored could start the deploy and then wait forever. The token and the
+  address of the task must still match.
+- The task is the hostless task of the menu's other deploys. No host row is
+  written.
+- The image must be an enabled image of the matched model. A pick from a list
+  posts the strings again, and the server matches again.
+- A change to the images of a model needs `image.edit` and
+  `hardwaremodel.edit`, and a caller bounded to sites is refused.
+- A create or edit of a rule of a model that holds images needs the same
+  check. So does a rename of a manufacturer that such a model has a rule for,
+  and a create or edit of an alias of it. A model that
+  holds bundles needs the bundle grant check the same way. A restore from
+  Recently Deleted leaves these rows out for a caller who fails the check.
+- Audit rows with the reported strings: each started deploy, and the refusals
+  for no valid address, no enabled image (on any model or on the matched one),
+  no match, two matches, blank strings, an image that is not one of the
+  model's, a deploy the server refuses, and a task that cannot be saved. No
+  row: `FOG_NO_MENU`, an entry this machine is not shown (network limit,
+  menu setting), a registered machine, and a menu password (the
+  password check writes its own audit rows).
+
+**Accepted gap: SMBIOS strings can be faked.** The strings are not a
+credential. Anyone who can PXE boot on a network that reaches FOG, and who
+knows or guesses the strings of a model, can deploy an image of that model to
+a machine they control, and so read what the image holds. Put no image on a
+model that must not be handed to any machine on the boot network. A password
+on the menu entry and a network limit on it narrow who can use it. The entry
+is shown only while some model holds an enabled image.
+
+A forged network address can also hide that a machine is registered. It gives
+no more than faked strings from an unregistered machine give.
+
 ## Context
 
 An administrator wants to say "these 40 machines are a T580" and act on the

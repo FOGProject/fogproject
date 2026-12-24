@@ -24,7 +24,9 @@ use FOG\Items\Bundle;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\HardwareModelImageAssociation;
 use FOG\Items\HardwareModelRule;
+use FOG\Items\Image;
 use FOG\Items\User;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
@@ -308,6 +310,8 @@ class HardwareModelManagement extends FOGPage
             'by-rule' => _('Rules'),
             'by-person' => _('A person'),
             'any-os' => _('Any'),
+            'yes' => _('Yes'),
+            'no' => _('No'),
             // What the Delete selected confirm button names: "hardware
             // models". The node name reads badly there.
             'noun' => _('hardware model'),
@@ -1151,6 +1155,266 @@ class HardwareModelManagement extends FOGPage
         );
     }
     /**
+     * Displays the Images tab: the images of the model, and the form that
+     * adds one (#3584).
+     *
+     * The boot menu deploys these images, with no login, to any unregistered
+     * or pending machine that reports the model. The form and the Remove
+     * button show only to a caller who may change them
+     * (HardwareModelImageAssociation::canChange()).
+     *
+     * @return void
+     */
+    public function hardwaremodelImages()
+    {
+        $canChange = HardwareModelImageAssociation::canChange();
+        echo '<div id="hardwaremodel-images" data-model="'
+            . (int)$this->obj->get('id') . '" data-can-change="'
+            . ($canChange ? '1' : '0') . '"'
+            . self::_scriptTexts() . '>';
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header"><h4 class="card-title">'
+            . _('Images') . '</h4></div>';
+        echo '<div class="card-body">';
+        echo '<p>'
+            . \Initiator::e(
+                _(
+                    'These images deploy with no login to any unregistered '
+                    . 'machine that reports this model.'
+                )
+            )
+            . '</p>';
+        $this->headerData = [_('Image'), _('Enabled')];
+        $this->attributes = [[], []];
+        // Add is emitted first: it lands rightmost, and the destructive
+        // button sits on the left.
+        $buttons = '';
+        if ($canChange) {
+            $buttons = self::makeButton(
+                'hardwaremodel-image-add',
+                _('Add image'),
+                'btn btn-primary float-end'
+            );
+            $buttons .= self::makeButton(
+                'hardwaremodel-image-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start'
+            );
+        }
+        $this->render(
+            12,
+            'hardwaremodel-images-table',
+            $buttons,
+            'display table table-bordered table-striped',
+            false
+        );
+        echo '</div>';
+        echo '</div>';
+        if ($canChange) {
+            $images = [
+                '' => '- ' . _('Please select an option') . ' -'
+            ];
+            foreach (
+                HardwareCatalogJson::rows(
+                    'SELECT `imageID`, `imageName` FROM `images` '
+                    . 'ORDER BY `imageName`'
+                ) as $row
+            ) {
+                $images[(int)$row['imageID']] = (string)$row['imageName'];
+            }
+            // Outside any form: the modals post through the page script.
+            echo self::_addModal(
+                'hardwaremodel-image',
+                _('Add an image'),
+                self::formFields(
+                    [
+                        self::makeLabel(
+                            'col-sm-3 col-form-label',
+                            'hwm-image-image',
+                            _('Image')
+                        ) => self::_select('hwm-image-image', $images)
+                    ]
+                ),
+                _('Add image')
+            );
+            echo self::_removeModal(
+                'hardwaremodel-image',
+                _('Remove the selected images from this model? The boot menu no longer deploys them to it.')
+            );
+        }
+        echo '</div>';
+    }
+    /**
+     * Answers 403 to the image list for a caller without image.view.
+     *
+     * @return void
+     */
+    private function _requireImageView()
+    {
+        // refuses() records the inline DENIED row (#2559).
+        if (!Authorization::refuses('image.view')) {
+            return;
+        }
+        header('Content-type: application/json');
+        $this->jsonSend(
+            HTTPResponseCodes::HTTP_FORBIDDEN,
+            (string)json_encode(
+                [
+                    'error' => _(
+                        'Listing images needs the permission to view images.'
+                    ),
+                    'title' => _('Images Fail')
+                ]
+            )
+        );
+    }
+    /**
+     * Serves the images of the model as one JSON list.
+     *
+     * @return void
+     */
+    public function getImageList()
+    {
+        $this->_requireImageView();
+        $data = [];
+        foreach (
+            HardwareCatalogJson::rows(
+                'SELECT `hmiaID`, `hmiaImageID`, `imageName`, `imageEnabled` '
+                . 'FROM `hardwareModelImageAssoc` '
+                . 'INNER JOIN `images` ON `imageID` = `hmiaImageID` '
+                . 'WHERE `hmiaModelID` = ? ORDER BY `imageName`',
+                [(int)$this->obj->get('id')]
+            ) as $row
+        ) {
+            $data[] = [
+                'id' => (int)$row['hmiaID'],
+                'imageID' => (int)$row['hmiaImageID'],
+                'image' => (string)$row['imageName'],
+                'enabled' => (int)$row['imageEnabled']
+            ];
+        }
+        $this->jsonSend(...HardwareCatalogJson::listing($data));
+    }
+    /**
+     * Dispatch anchor for sub=addimage. A GET never does the work.
+     *
+     * @return void
+     */
+    public function addimage()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Adds an image to a model.
+     *
+     * The caller must be allowed to change the images
+     * (HardwareModelImageAssociation::assertChangeable()). The model and the
+     * image must exist (404). An id that is not a whole number is a 400. An
+     * image the model already has gives a 409.
+     *
+     * @return void
+     */
+    public function addimagePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            HardwareModelImageAssociation::assertChangeable();
+            $raw = [
+                'modelID' => filter_input(INPUT_POST, 'modelID'),
+                'imageID' => filter_input(INPUT_POST, 'imageID')
+            ];
+            HardwareModelImageAssociation::assertWholeIds(array_values($raw));
+            $model = new HardwareModel((int)$raw['modelID']);
+            if (!$model->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The hardware model does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $image = new Image((int)$raw['imageID']);
+            if (!$image->isValid()) {
+                throw new \InvalidArgumentException(
+                    _('The image does not exist.'),
+                    HTTPResponseCodes::HTTP_NOT_FOUND
+                );
+            }
+            $row = (new HardwareModelImageAssociation())
+                ->plainInsert()
+                ->set('modelID', (int)$model->get('id'))
+                ->set('imageID', (int)$image->get('id'));
+            try {
+                $saved = $row->save();
+            } catch (DuplicateKey $e) {
+                // Say it in words: DuplicateKey::sentence() names columns.
+                throw new \InvalidArgumentException(
+                    _('This model already has this image.'),
+                    HTTPResponseCodes::HTTP_CONFLICT
+                );
+            }
+            if (!$saved) {
+                throw new \Exception(_('Add image failed!'));
+            }
+        } catch (\Throwable $e) {
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Image Add Fail')
+                )
+            );
+        }
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Image added!'),
+                _('Hardware Model Image Add Success'),
+                [],
+                HTTPResponseCodes::HTTP_CREATED
+            )
+        );
+    }
+    /**
+     * Dispatch anchor for sub=deleteimage. A GET never does the work.
+     *
+     * @return void
+     */
+    public function deleteimage()
+    {
+        self::methodNotAllowed();
+    }
+    /**
+     * Removes the selected images from this model. The caller must be
+     * allowed to change them.
+     *
+     * @return void
+     */
+    public function deleteimagePost()
+    {
+        self::checkAuthAndCSRF();
+        try {
+            HardwareModelImageAssociation::assertChangeable();
+            Route::deletemass(
+                'hardwaremodelimageassociation',
+                $this->_ownedRows(
+                    'hardwaremodelimageassociation',
+                    _('The model does not have this image.'),
+                    true
+                )
+            );
+        } catch (\Throwable $e) {
+            $this->jsonSend(
+                ...HardwareCatalogJson::failure(
+                    $e,
+                    _('Hardware Model Image Remove Fail')
+                )
+            );
+        }
+        $this->jsonSend(
+            ...HardwareCatalogJson::done(
+                _('Selected images removed!'),
+                _('Hardware Model Image Remove Success')
+            )
+        );
+    }
+    /**
      * Displays the Hosts tab: the hosts that hold the model.
      *
      * @return void
@@ -1237,6 +1501,16 @@ class HardwareModelManagement extends FOGPage
                 }
             ];
         }
+        // The Images tab (#3584) lists images, so it needs image.view.
+        if (Authorization::can('image.view')) {
+            $tabData[] = [
+                'name' => _('Images'),
+                'id' => 'hardwaremodel-images-tab',
+                'generator' => function () {
+                    $this->hardwaremodelImages();
+                }
+            ];
+        }
         // The Hosts tab lists hosts, so it also needs host.view.
         if (self::canSeeHosts()) {
             $tabData[] = [
@@ -1319,6 +1593,10 @@ class HardwareModelManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
+            HardwareModelRule::assertWritable(
+                $model->get('id'),
+                $maker->get('id')
+            );
             $rule = (new HardwareModelRule())
                 ->plainInsert()
                 ->set('modelID', (int)$model->get('id'))

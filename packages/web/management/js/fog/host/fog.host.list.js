@@ -963,16 +963,6 @@
                     var form = $('#host-deploy-multi-form');
                     Common.iCheck('#queue-task-form-holder input');
 
-                    // Debug hides the schedule fields on the single-host
-                    // form; there are none here, but the same checkbox still
-                    // gates the shutdown row.
-                    $('#checkdebug', form).on('change', function() {
-                        $('.hideFromDebug', form).toggleClass(
-                            'd-none',
-                            this.checked
-                        );
-                    });
-
                     queueSend.removeClass('d-none').off('click').on(
                         'click',
                         function(e) {

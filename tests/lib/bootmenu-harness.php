@@ -737,6 +737,18 @@ class VerifyDb extends \VerifiedSetDb
     /** @var int[] Nodes for which the open verification query finds work. */
     public static $openVerifyNodes = [];
     /**
+     * How many model images are offered (#3584).
+     *
+     * @var int
+     */
+    public static $modelImages = 0;
+    /**
+     * The one value of the last count query, or null.
+     *
+     * @var int|null
+     */
+    private $_count = null;
+    /**
      * Answers a firmwareDecision query and the model policy query itself;
      * any other goes to the policy.
      *
@@ -748,6 +760,11 @@ class VerifyDb extends \VerifiedSetDb
      */
     public function query($sql, $flags = [], $binds = [])
     {
+        $this->_count = null;
+        if (false !== strpos((string)$sql, '`hardwareModelImageAssoc`')) {
+            $this->_count = self::$modelImages;
+            return $this;
+        }
         if (false !== strpos((string)$sql, '`hwmFirmwarePolicy`')) {
             if (self::$firmwarePolicyThrows) {
                 throw new \PDOException('policy read failed');
@@ -784,10 +801,13 @@ class VerifyDb extends \VerifiedSetDb
     /**
      * The rows of the last query.
      *
-     * @return array
+     * @return array|int
      */
     public function get()
     {
+        if (null !== $this->_count) {
+            return $this->_count;
+        }
         return null !== $this->_firmware ? $this->_firmware : parent::get();
     }
 }
@@ -2175,13 +2195,19 @@ class NodeWrites
         return true;
     }
     /**
-     * This is not a storage node.
+     * Set by a scenario that renders on a storage node (#3584).
+     *
+     * @var bool
+     */
+    public static $onNode = false;
+    /**
+     * This is not a storage node, unless a scenario says so.
      *
      * @return bool
      */
     public static function active(): bool
     {
-        return false;
+        return self::$onNode;
     }
     /**
      * Nothing was sent, so nothing was accepted.

@@ -233,10 +233,10 @@ class HardwareModel extends FOGController
         EntityEvents::updatedEach('host', $fields);
     }
     /**
-     * Removes the rules and bundle grants whose model is gone.
+     * Removes the rules, bundle grants and images whose model is gone.
      *
-     * The hwrModelID and hmbaModelID foreign keys (ON DELETE CASCADE) remove
-     * a model's rules and bundle grants in the same statement as the model. The reconciler logs and goes on
+     * The hwrModelID, hmbaModelID and hmiaModelID foreign keys (ON DELETE
+     * CASCADE) remove these rows in the same statement as the model. The reconciler logs and goes on
      * when it cannot add a key, so a server can lack it; there this sweep
      * removes them once the model delete has landed. With the key it finds
      * nothing.
@@ -264,7 +264,11 @@ class HardwareModel extends FOGController
             // The bundle grants of a deleted model (#3178), likewise.
             'DELETE `a` FROM `hardwareModelBundleAssoc` `a` '
             . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `a`.`hmbaModelID` '
-            . 'WHERE `a`.`hmbaModelID` IN (' . $marks . ') AND `m`.`hwmID` IS NULL'
+            . 'WHERE `a`.`hmbaModelID` IN (' . $marks . ') AND `m`.`hwmID` IS NULL',
+            // The images of a deleted model (#3584), likewise.
+            'DELETE `a` FROM `hardwareModelImageAssoc` `a` '
+            . 'LEFT JOIN `hardwareModels` `m` ON `m`.`hwmID` = `a`.`hmiaModelID` '
+            . 'WHERE `a`.`hmiaModelID` IN (' . $marks . ') AND `m`.`hwmID` IS NULL'
         ] as $sql) {
             $q = self::$DB->link()->prepare($sql);
             $q->execute($modelIDs);

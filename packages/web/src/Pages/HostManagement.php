@@ -9102,6 +9102,26 @@ class HostManagement extends FOGPage
     ) {
         $labelClass = 'col-sm-3 col-form-label';
         $fields = [];
+        // The value control is enabled only while its action says SET, so the
+        // form shows "leave alone" as a gray box. The rule is on a wrapper: it
+        // disables every control inside, whatever a plugin puts there.
+        $cell = function ($key, array $spec, $value, $hint) {
+            return '<div class="row g-2">'
+                . '<div class="col-sm-4">'
+                . $this->massEditActionControl($key, $spec)
+                . '</div>'
+                . '<div class="col-sm-8">'
+                . '<div' . self::fieldWhen(
+                    [],
+                    [],
+                    [self::massEditControlId('action', $key) => [MassEdit::SET]]
+                ) . '>'
+                . $value
+                . '</div>'
+                . $hint
+                . '</div>'
+                . '</div>';
+        };
         foreach (array_merge($core, $rows) as $key => $spec) {
             $fields[$this->massEditTabFor($spec)][
                 self::makeLabel(
@@ -9109,15 +9129,12 @@ class HostManagement extends FOGPage
                     self::massEditControlId('value', $key),
                     $spec['label'] ?? $key
                 )
-            ] = '<div class="row g-2">'
-                . '<div class="col-sm-4">'
-                . $this->massEditActionControl($key, $spec)
-                . '</div>'
-                . '<div class="col-sm-8">'
-                . $this->massEditValueControl($key, $spec)
-                . ($hints[$key] ?? '')
-                . '</div>'
-                . '</div>';
+            ] = $cell(
+                $key,
+                $spec,
+                $this->massEditValueControl($key, $spec),
+                $hints[$key] ?? ''
+            );
         }
         foreach ($plugins as $key => $spec) {
             $fields['plugins'][
@@ -9126,15 +9143,12 @@ class HostManagement extends FOGPage
                     self::massEditControlId('value', $key),
                     $spec['label'] ?? $key
                 )
-            ] = '<div class="row g-2">'
-                . '<div class="col-sm-4">'
-                . $this->massEditActionControl($key, $spec)
-                . '</div>'
-                . '<div class="col-sm-8">'
-                . ($spec['input'] ?? '')
-                . ($spec['hint'] ?? '')
-                . '</div>'
-                . '</div>';
+            ] = $cell(
+                $key,
+                $spec,
+                $spec['input'] ?? '',
+                $spec['hint'] ?? ''
+            );
         }
 
         // A tab with nothing on it is not drawn -- Plugins is the one that is
@@ -10769,7 +10783,7 @@ class HostManagement extends FOGPage
                 );
             } elseif ($TaskType->isDeploy() && '' !== $defaultID && Authorization::objectInScope('image', $defaultID)) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = self::selectForm('archiveGeneration', self::archiveChoices($defaultID), 'current', true)
+                    = self::generationWhen(self::selectForm('archiveGeneration', self::archiveChoices($defaultID), 'current', true))
                     . '<input type="hidden" name="archiveImageID" value="' . (int)$defaultID . '">';
             }
 
@@ -11224,11 +11238,11 @@ class HostManagement extends FOGPage
             // three forms differ only in which hosts they apply to.
             $fields = $this->taskingOptionFields($type, $labelClass);
             // #2419: a single-host unicast Deploy can let the person at the
-            // client choose the target disk. Not wrapped in hideFromDebug: a
-            // debug Deploy reads the disk through the same FOS path.
+            // client choose the target disk. Shown on a debug Deploy too: it
+            // reads the disk through the same FOS path.
             if ($TaskType->isDeploy) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
-                    = ($TaskType->isMulticast
+                    = self::generationWhen($TaskType->isMulticast
                         ? self::multicastArchiveSelect((int)$image->get('id'))
                         : self::selectForm('archiveGeneration', self::archiveChoices((int)$image->get('id')), 'current', true))
                     . '<input type="hidden" name="archiveImageID" value="' . (int)$image->get('id') . '">';
@@ -11252,7 +11266,13 @@ class HostManagement extends FOGPage
                             false,
                             -1,
                             -1,
-                            ''
+                            // Only an instant task takes a disk choice. A
+                            // ticked box stays on the screen and posts, so the
+                            // server refuses it instead of dropping it.
+                            self::fieldWhen([
+                                ['instant' => ['checked']],
+                                ['diskselect' => ['checked']]
+                            ])
                         )
                     ]
                 );

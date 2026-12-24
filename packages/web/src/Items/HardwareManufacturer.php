@@ -123,6 +123,31 @@ class HardwareManufacturer extends FOGController
         }
     }
     /**
+     * Refuses a rename that the caller may not make (#3584). The new name
+     * makes the rules of the manufacturer match other machines, as an alias
+     * does. A new manufacturer has no rule, and a name that normalizes to the
+     * same value matches the same machines, so both pass.
+     *
+     * @param mixed $id   the manufacturer id, 0 for a new one
+     * @param mixed $name the name as sent
+     *
+     * @throws \Exception code 403 for a caller who may not
+     *
+     * @return void
+     */
+    public static function assertRenamable($id, $name)
+    {
+        if ((int)$id < 1) {
+            return;
+        }
+        $stored = (string)(new self((int)$id))->get('name');
+        if (HardwareModelMatcher::normalize($stored)
+            !== HardwareModelMatcher::normalize((string)$name)
+        ) {
+            HardwareManufacturerAlias::assertWritable((int)$id);
+        }
+    }
+    /**
      * Stores the manufacturer.
      *
      * @return bool|object

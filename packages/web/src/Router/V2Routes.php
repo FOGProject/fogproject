@@ -115,6 +115,7 @@ final class V2Routes extends FOGBase
             'hardwaremanufactureralias' => 'hardware-manufacturer-aliases',
             'hardwaremodel' => 'hardware-models',
             'hardwaremodelrule' => 'hardware-model-rules',
+            'hardwaremodelimageassociation' => 'hardware-model-image-associations',
         ],
         'users' => [
             'user' => 'users',
@@ -228,6 +229,14 @@ final class V2Routes extends FOGBase
         '/images/{id}/actions/verify' => [
             'class' => 'image', 'route' => 'imageverify', 'op' => 'verify',
             'why' => 'It asks every storage node that holds the image to check its copy. The rows of /image-verifications show the results.',
+        ],
+        '/images/{id}/actions/read-wim' => [
+            'class' => 'image', 'route' => 'imagewim', 'op' => 'readWim',
+            'why' => 'It opens the image.wim in the folder of the image on the storage node, and lists its editions. The server stores none of them, so they are no object to read. It needs the edit permission. The answer is a 409 when the file cannot be used.',
+        ],
+        '/images/{id}/actions/import-wim' => [
+            'class' => 'image', 'route' => 'imagewimimport', 'op' => 'importWim',
+            'why' => 'It reads the applied size and the architecture from the file, so a write of the fields would not do. The image can deploy after a storage node has verified the file. When the file changes before that, the image needs a new import. The answer is a 409 when the file or the image is not ready.',
         ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',

@@ -23,7 +23,7 @@ function fogInitializeClone(\PDO $pdo, string $expected): array
 {
     $tables = [
         'peerExportIdentity', 'hosts', 'groups', 'deletedObjects', 'remoteServers',
-        'remoteImages', 'apiTokens', 'oauthClients', 'globalSettings', 'users',
+        'remoteImages', 'remoteApplyPeers', 'remoteApplyObjects', 'apiTokens', 'oauthClients', 'globalSettings', 'users',
     ];
     $engine = $pdo->prepare(
         'SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('
@@ -70,6 +70,9 @@ function fogInitializeClone(\PDO $pdo, string $expected): array
         // riWasEnabled stays: the first pull of a new pairing enables the image
         // by it, so a 0 would leave a good image disabled.
         $pdo->exec('UPDATE remoteImages SET riAuto = 0, riPullRequested = 0');
+        // The clone has a new identity, so the source's bindings are not its own.
+        $pdo->exec('DELETE FROM remoteApplyPeers');
+        $pdo->exec('DELETE FROM remoteApplyObjects');
         $tokens = $pdo->exec('DELETE FROM apiTokens');
         $clients = $pdo->exec('DELETE FROM oauthClients');
         $pdo->exec("UPDATE users SET uAPIToken = '' WHERE uAPIToken <> ''");

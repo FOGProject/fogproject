@@ -28,6 +28,7 @@ use FOG\Items\Group;
 use FOG\Items\HardwareManufacturer;
 use FOG\Items\HardwareModel;
 use FOG\Items\HardwareModelBundleAssociation;
+use FOG\Items\HardwareModelImageAssociation;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\NodeAddress;
@@ -305,6 +306,11 @@ final class RouteEntityDelete extends FOGBase
             )) {
                 self::_assertBundleDeleteInScope($classname, $whereItems, 'AND');
             }
+            // A model's image deploys to every machine of the model (#3584),
+            // so removing one is refused as adding one is.
+            if ('hardwaremodelimageassociation' === $classname) {
+                HardwareModelImageAssociation::assertChangeable();
+            }
             // Funnel REST single-delete through the shared cascade authority so it
             // runs the same removeItems map and fires DELETEMASS_API for plugins,
             // instead of a bare row delete that orphaned every association.
@@ -465,7 +471,9 @@ final class RouteEntityDelete extends FOGBase
                 break;
             case 'image':
                 $removeItems = [
-                    'imageassociation' => ['imageID' => $itemIDs]
+                    'imageassociation' => ['imageID' => $itemIDs],
+                    // The hardware models that deploy it (#3584).
+                    'hardwaremodelimageassociation' => ['imageID' => $itemIDs]
                 ];
                 break;
             case 'module':
@@ -1104,8 +1112,11 @@ final class RouteEntityDelete extends FOGBase
             'role' => null,
             'usergroup' => null,
             // A bounded caller cannot delete a model that grants bundles
-            // (#3178): the grants go with it.
-            'hardwaremodel' => [HardwareModelBundleAssociation::class, 'assertModelsDeletable'],
+            // (#3178) or holds images (#3584): both go with it.
+            'hardwaremodel' => static function (array $ids) {
+                HardwareModelBundleAssociation::assertModelsDeletable($ids);
+                HardwareModelImageAssociation::assertModelsDeletable($ids);
+            },
             // A rule that still names the manufacturer refuses the delete
             // with a 409 that counts them (#2651). The foreign key is
             // RESTRICT, so it would refuse too, with no count.

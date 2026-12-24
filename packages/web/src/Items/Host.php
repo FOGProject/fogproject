@@ -653,6 +653,11 @@ class Host extends FOGController
         }
     }
     /**
+     * A host name. `$` also matches before a final newline: add the D modifier
+     * for a value that nothing trims first.
+     */
+    const NAME_PATTERN = "/^[\w!@#$%^()\-'{}\.~]{1,15}$/";
+    /**
      * The host table
      *
      * @var string
@@ -1431,8 +1436,7 @@ class Host extends FOGController
         if (empty($hostname)) {
             $hostname = $this->get('name');
         }
-        $pattern = "/^[\w!@#$%^()\-'{}\.~]{1,15}$/";
-        return (bool)preg_match($pattern, $hostname);
+        return (bool)preg_match(self::NAME_PATTERN, $hostname);
     }
     /**
      * Returns if the printer is the default

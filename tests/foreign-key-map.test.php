@@ -471,6 +471,7 @@ $expected = [
     // server's storage group is config, SET NULL: the server stays, with none.
     'remoteImages.riRemoteServerID',
     'remoteImages.riLocalImageID',
+    'remoteApplyPeers.rapRemoteID',
     'remoteServers.rsStorageGroupID',
     'remoteServers.rsPeerApprovalTokenID',
     // A restore request of the archive tier (schema 564, #2331). satellite,
@@ -498,6 +499,10 @@ $expected = [
     'hardwareModelBundleAssoc.hmbaModelID',
     'hardwareModelBundleAssoc.hmbaBundleID',
     'hardwareModelBundleAssoc.hmbaOSID',
+    // The images of a hardware model (named step gh3584-hardware-model-images,
+    // #3584). A row goes with its model or its image (`junction`, CASCADE).
+    'hardwareModelImageAssoc.hmiaModelID',
+    'hardwareModelImageAssoc.hmiaImageID',
     // A file delete that Recently Deleted holds (named step
     // gh3158-held-file-deletes, #3158). SET NULL: the entry going releases it.
     'fileDeleteQueue.fdqHoldDoID',

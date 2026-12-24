@@ -68,6 +68,8 @@ route that is not in it.
 | `POST /image/{id}/generations/{gen}/restore` | `POST /image-restores` with `sourceImageId` and `generation`. A restore is a row, so it is a resource and not an action |
 | `GET /image/{id}/integrity` | `/image-verifications?filter[imageId]=`. A node with no row was never verified |
 | `POST /image/{id}/verify` | `POST /images/{id}/actions/verify` |
+| `GET /image/{id}/wim` | `POST /images/{id}/actions/read-wim`. It reads a file on a storage node, and the server stores no answer, so it is an action and not a resource |
+| `POST /image/{id}/wim` | `POST /images/{id}/actions/import-wim` |
 | `POST /storagegroup/{id}/uploadsnapinfiles` | `POST /storage-groups/{id}/snapin-files`, multipart |
 | `POST /plugin/{id}/install` | `POST /plugins/{id}/actions/install` |
 | `GET /whoami`, `/system/status`, `/system/info` | `GET /server-information`: the version and the facts of the server that answers: `version`, `ip`, `hostname`, `osName`, `installType`. The list limits of `/system/status` are in the v2 document, and they are part of the contract |
@@ -118,6 +120,7 @@ transfer stay on v1.
 | `GET /remote-export/groups` | Groups |
 | `GET /remote-export/mac-address-associations` | The MAC addresses of the hosts |
 | `GET /remote-export/inventories` | The inventory of the hosts |
+| `GET /remote-export/group-memberships` | Which host is in which group |
 
 - **No version in the path.** Section 1 puts only the major version of the API
   in a path. The body has `version`, the version of the export contract, so a
@@ -130,6 +133,12 @@ transfer stay on v1.
   model is not in the export until someone adds it there.
 - **The gates are those of the list of the class**: the token scope, the
   permission and the site scope.
+- **A membership passes two scopes.** Its path needs `group.view` and
+  `host.view`, in the token scope and in the permissions. A row is sent, and
+  counted, only when the group and the host are both in the sites of the user.
+  A row has `ownerServerId`, and the server ID, type and ID of the group and of
+  the host. Its path does not end in the path of a v2 resource: v2 has none for
+  a membership. A membership that an apply made here is not sent.
 - It takes `limit` and `cursor`. It takes no filter, no sort and no `fields`.
 
 ### Routes that give or end a credential
@@ -256,6 +265,7 @@ parent writes it.
 | `softwareassociation`, `groupsoftwareassociation` | sequence, state | The resource: no parent has a list |
 | `bundleitem`, `bundleassociation`, `groupbundleassociation` | sequence or type | The resource |
 | `hardwaremodelbundleassociation` | operating system | The resource |
+| `hardwaremodelimageassociation` | none; the parent has no list | The resource |
 | `syncpathassociation` | primary | Read-only, as on v1 |
 | `rolepermission` | The permission is text and not an id | The resource |
 

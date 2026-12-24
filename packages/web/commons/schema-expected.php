@@ -613,6 +613,14 @@ return [
                 'hmbaOSID' => 'mediumint(9) DEFAULT NULL',
             ],
         ],
+        'hardwareModelImageAssoc' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelImageAssoc` ( `hmiaID` int(11) NOT NULL AUTO_INCREMENT, `hmiaModelID` int(11) NOT NULL, `hmiaImageID` int(11) NOT NULL, PRIMARY KEY (`hmiaID`), UNIQUE KEY `hmiaModelImage` (`hmiaModelID`,`hmiaImageID`), KEY `hmiaImageID` (`hmiaImageID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'hmiaID' => 'int(11) NOT NULL',
+                'hmiaModelID' => 'int(11) NOT NULL',
+                'hmiaImageID' => 'int(11) NOT NULL',
+            ],
+        ],
         'hardwareModelRules' => [
             'create' => 'CREATE TABLE IF NOT EXISTS `hardwareModelRules` ( `hwrID` int(11) NOT NULL AUTO_INCREMENT, `hwrModelID` int(11) NOT NULL, `hwrManufacturerID` int(11) NOT NULL, `hwrSource` varchar(20) NOT NULL, `hwrMode` varchar(10) NOT NULL, `hwrPattern` varchar(250) NOT NULL, PRIMARY KEY (`hwrID`), UNIQUE KEY `hwrRule` (`hwrManufacturerID`,`hwrSource`,`hwrMode`,`hwrPattern`), KEY `hwrModelID` (`hwrModelID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
@@ -1066,7 +1074,7 @@ return [
             ],
         ],
         'images' => [
-            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, `imageArchiveKeep` int(11) DEFAULT NULL, `imageEngine` varchar(16) NOT NULL DEFAULT \'partclone\', `imageCaptureSettings` text DEFAULT NULL, `imageWimCompress` varchar(8) NOT NULL DEFAULT \'max\', `imageCleanBootEntries` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'create' => 'CREATE TABLE IF NOT EXISTS `images` ( `imageID` int(11) NOT NULL AUTO_INCREMENT, `imageName` varchar(40) NOT NULL, `imageDesc` longtext NOT NULL DEFAULT \'\', `imagePath` longtext NOT NULL, `imageProtect` mediumint(9) NOT NULL DEFAULT 0, `imageMagnetUri` longtext NOT NULL DEFAULT \'\', `imageDateTime` timestamp NOT NULL DEFAULT current_timestamp(), `imageCreateBy` varchar(50) NOT NULL DEFAULT \'\', `imageBuilding` int(11) NOT NULL DEFAULT 0, `imageSize` varchar(255) NOT NULL DEFAULT \'\', `imageTypeID` mediumint(9) NOT NULL, `imagePartitionTypeID` mediumint(9) NOT NULL, `imageOSID` mediumint(9) DEFAULT NULL, `imageFormat` char(1) DEFAULT NULL, `imageLastDeploy` datetime DEFAULT NULL, `imageCompress` int(11) DEFAULT NULL, `imageEnabled` tinyint(1) NOT NULL DEFAULT 1, `imageReplicate` tinyint(1) NOT NULL DEFAULT 1, `imageServerSize` bigint(20) unsigned NOT NULL DEFAULT 0, `imageSectorSize` int(11) DEFAULT NULL, `imageArchID` mediumint(9) DEFAULT NULL, `imageGeneration` int(10) unsigned NOT NULL DEFAULT 0, `imageAllowRemotePull` tinyint(1) NOT NULL DEFAULT 0, `imageArchiveKeep` int(11) DEFAULT NULL, `imageEngine` varchar(16) NOT NULL DEFAULT \'partclone\', `imageCaptureSettings` text DEFAULT NULL, `imageWimCompress` varchar(8) NOT NULL DEFAULT \'max\', `imageCleanBootEntries` tinyint(1) NOT NULL DEFAULT 0, `imageWimIndex` int(10) unsigned NOT NULL DEFAULT 1, `imageWimAppliedBytes` bigint(20) unsigned NOT NULL DEFAULT 0, PRIMARY KEY (`imageID`), UNIQUE KEY `imageName` (`imageName`), KEY `new_index` (`imageName`), KEY `new_index1` (`imageBuilding`), KEY `new_index2` (`imageTypeID`), KEY `fk_images_imageOSID` (`imageOSID`), KEY `fk_images_imagePartitionTypeID` (`imagePartitionTypeID`), KEY `fk_images_imageArchID` (`imageArchID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
             'columns' => [
                 'imageID' => 'int(11) NOT NULL',
                 'imageName' => 'varchar(40) NOT NULL',
@@ -1096,6 +1104,8 @@ return [
                 'imageCaptureSettings' => 'text DEFAULT NULL',
                 'imageWimCompress' => 'varchar(8) NOT NULL DEFAULT \'max\'',
                 'imageCleanBootEntries' => 'tinyint(1) NOT NULL DEFAULT 0',
+                'imageWimIndex' => 'int(10) unsigned NOT NULL DEFAULT 1',
+                'imageWimAppliedBytes' => 'bigint(20) unsigned NOT NULL DEFAULT 0',
             ],
         ],
         'imageTypes' => [
@@ -1633,6 +1643,26 @@ return [
                 'rpCreatedBy' => 'varchar(50) NOT NULL DEFAULT \'\'',
                 'rpManageMenu' => 'tinyint(1) NOT NULL DEFAULT 1',
                 'rpMenuID' => 'mediumint(9) DEFAULT NULL',
+            ],
+        ],
+        'remoteApplyObjects' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteApplyObjects` ( `raoServerID` char(32) NOT NULL, `raoType` varchar(24) NOT NULL, `raoSourceID` int(11) NOT NULL, `raoLocalID` int(11) DEFAULT NULL, `raoSeen` longtext NOT NULL, `raoApplied` longtext NOT NULL, `raoMissing` tinyint(1) NOT NULL DEFAULT 0, PRIMARY KEY (`raoServerID`,`raoType`,`raoSourceID`), UNIQUE KEY `raoLocalObject` (`raoType`,`raoLocalID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'raoServerID' => 'char(32) NOT NULL',
+                'raoType' => 'varchar(24) NOT NULL',
+                'raoSourceID' => 'int(11) NOT NULL',
+                'raoLocalID' => 'int(11) DEFAULT NULL',
+                'raoSeen' => 'longtext NOT NULL',
+                'raoApplied' => 'longtext NOT NULL',
+                'raoMissing' => 'tinyint(1) NOT NULL DEFAULT 0',
+            ],
+        ],
+        'remoteApplyPeers' => [
+            'create' => 'CREATE TABLE IF NOT EXISTS `remoteApplyPeers` ( `rapServerID` char(32) NOT NULL, `rapRemoteID` int(11) DEFAULT NULL, `rapPin` varchar(64) NOT NULL DEFAULT \'\', PRIMARY KEY (`rapServerID`), UNIQUE KEY `rapRemoteID` (`rapRemoteID`) ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3 COLLATE=utf8mb3_general_ci ROW_FORMAT=DYNAMIC',
+            'columns' => [
+                'rapServerID' => 'char(32) NOT NULL',
+                'rapRemoteID' => 'int(11) DEFAULT NULL',
+                'rapPin' => 'varchar(64) NOT NULL DEFAULT \'\'',
             ],
         ],
         'remoteImages' => [

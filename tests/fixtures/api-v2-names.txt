@@ -368,6 +368,8 @@ image.archiveKeep archiveKeep
 image.engine engine
 image.wimCompress wimCompress
 image.cleanBootEntries cleanBootEntries
+image.wimIndex wimIndex
+image.wimAppliedBytes wimAppliedBytes
 imageassociation.id id
 imageassociation.imageID imageId
 imageassociation.storagegroupID storageGroupId
@@ -590,6 +592,9 @@ hardwaremodelrule.manufacturerID manufacturerId
 hardwaremodelrule.source source
 hardwaremodelrule.mode mode
 hardwaremodelrule.pattern pattern
+hardwaremodelimageassociation.id id
+hardwaremodelimageassociation.modelID modelId
+hardwaremodelimageassociation.imageID imageId
 user.id id
 user.name name
 user.password password

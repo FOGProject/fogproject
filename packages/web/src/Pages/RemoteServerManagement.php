@@ -35,6 +35,7 @@ use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Service\RemoteApply;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\RemoteSecret;
@@ -208,6 +209,12 @@ class RemoteServerManagement extends FOGPage
                     // Which controls the script draws. Every one but Delete,
                     // Test and the two Show buttons posts to an edit sub.
                     'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
+                    'may-apply-export' => self::mayPost('remoteserver', 'applyexport') ? '1' : '',
+                    'apply-sites' => json_encode(Site::importDestinationSites()),
+                    'apply-export' => _('Apply source export'),
+                    'apply-site' => _('Destination site for new records'),
+                    'apply-no-site' => _('No destination site selected'),
+                    'confirm-apply-export' => _('Apply the visible export from this source server?'),
                     'may-delete' => self::mayPost('remoteserver', 'deleteserver') ? '1' : '',
                     // A pull creates items here, so these two also check what
                     // pickPost() and pullgroupPost() check.
@@ -912,6 +919,13 @@ class RemoteServerManagement extends FOGPage
                 self::_clearPeerApproval($server, $row);
             }
             self::_save($server);
+            // A new certificate at the same address answers the question of
+            // Apply too. A new address does not: it has no old pin, so the
+            // recorded one stays and Apply asks.
+            if ('' !== (string)$row['rsPin']) {
+                self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapPin` = ? WHERE `rapRemoteID` = ? AND `rapPin` = ?')
+                    ->execute([$pending, (int)$row['rsID'], (string)$row['rsPin']]);
+            }
             Audit::identify('remoteserver', (int)$row['rsID'], (string)$row['rsName']);
             Audit::markOutcome(Audit::ALLOWED, 'confirmed the pin');
             self::_sendDone(_('Pin confirmed.'), _('Pin Confirm Success'));
@@ -1366,6 +1380,12 @@ class RemoteServerManagement extends FOGPage
                             );
                         }
                     }
+                    // The recorded server ID and its pin stay without a
+                    // pairing, as remoteApplyObjects does. The same server
+                    // can be paired again and finds its objects. A server
+                    // with another pin has to be confirmed first.
+                    self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapRemoteID` = NULL WHERE `rapRemoteID` = ?')
+                        ->execute([(int)$row['rsID']]);
                     if (!(new RemoteServer((int)$row['rsID']))->destroy()) {
                         throw new \Exception(
                             _('The server could not be deleted.'),
@@ -2468,6 +2488,90 @@ class RemoteServerManagement extends FOGPage
     public function pullgroup()
     {
         self::methodNotAllowed();
+    }
+
+    /** @return never Apply accepts POST only. */
+    public function applyexport()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return void Read the paired source, then apply its complete export. */
+    public function applyexportPost()
+    {
+        static::checkAuthAndCSRF();
+        set_time_limit(0);
+        // As in pullfirmwarePost(): a long read must not hold the session lock.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-Type: application/json');
+        $title = _('Apply source export');
+        try {
+            if (Authorization::refuses('remoteserver.edit')) {
+                throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
+            }
+            $id = (int)self::requestParam('id', 0);
+            $site = (int)self::requestParam('site', 0);
+            $row = self::_serverRow($id);
+            if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
+                throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
+            }
+            $token = self::_readyToken($row);
+            $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
+                return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
+            }, RemoteApply::expected($id));
+            $result = RemoteApply::apply($id, $snapshot, $site, static function () use ($id, $row): string {
+                $current = self::_serverRow($id, true);
+                foreach (['rsURL', 'rsPin', 'rsPendingPin', 'rsTokenCipher', 'rsEnabled'] as $field) {
+                    if ($row[$field] !== $current[$field]) {
+                        throw new \RuntimeException(_('The remote pairing changed during the pull.'), 409);
+                    }
+                }
+                return (string)$current['rsPin'];
+            }, (string)self::requestParam('confirmserver', ''));
+            Audit::identify('remoteserver', $id, (string)$row['rsName']);
+            if (isset($result['confirm'])) {
+                Audit::markOutcome(Audit::FAILED, 'the certificate is not the one recorded for server ID ' . $result['confirm']);
+                static::jsonSend(HTTPResponseCodes::HTTP_CONFLICT, (string)json_encode([
+                    'error' => sprintf(
+                        _('Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here.'),
+                        $result['confirm']
+                    ),
+                    'title' => $title, 'confirmserver' => $result['confirm'],
+                ]));
+            }
+            if ($result['confirmed']) {
+                Audit::markOutcome(Audit::ALLOWED, 'confirmed a new certificate for server ID ' . $snapshot['serverId']);
+            }
+            $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
+            foreach ($result['conflicts'] as $item) {
+                $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];
+                $lines[] = sprintf(
+                    _('Conflict: %s %d %s (%s)'),
+                    $item['type'],
+                    $item['id'],
+                    $source['name'] ?? '',
+                    implode(', ', $item['fields'])
+                );
+            }
+            foreach ($result['pending'] as $item) {
+                $lines[] = sprintf(
+                    _('Pending membership: %d (group %d of server %s, host %d of server %s)'),
+                    $item['id'],
+                    $item['group']['id'],
+                    $item['group']['serverId'],
+                    $item['host']['id'],
+                    $item['host']['serverId']
+                );
+            }
+            foreach ($result['missing'] as $item) {
+                $lines[] = sprintf('%s: %s %d', _('No longer in the export of this server'), $item['type'], $item['id']);
+            }
+            self::_sendDone($lines[0], $title, ['details' => $lines] + $result);
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
     }
     /**
      * Pulls one host group and its hosts from a source (ADR 0055 D10).

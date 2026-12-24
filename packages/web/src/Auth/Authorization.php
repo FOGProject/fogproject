@@ -299,6 +299,7 @@ class Authorization extends FOGBase
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',
             'pullgroup' => 'remoteserver.edit',
+            'applyexport' => 'remoteserver.edit',
             'addserver' => 'remoteserver.create',
             'confirmpin' => 'remoteserver.edit',
             'settoken' => 'remoteserver.edit',
@@ -341,6 +342,11 @@ class Authorization extends FOGBase
             'getbundlelist' => 'hardwaremodel.view',
             'addbundle' => 'hardwaremodel.edit',
             'deletebundle' => 'hardwaremodel.edit',
+            // The Images tab (#3584). Each write sub also calls
+            // HardwareModelImageAssociation::assertChangeable().
+            'getimagelist' => 'hardwaremodel.view',
+            'addimage' => 'hardwaremodel.edit',
+            'deleteimage' => 'hardwaremodel.edit',
             // The old Manufacturers page, now a redirect to the
             // hardwaremanufacturer node (the keys below are shared by it).
             'manufacturers' => 'hardwaremodel.view',
@@ -465,6 +471,11 @@ class Authorization extends FOGBase
             // it makes every storage node rehash the image's files, which is
             // an action on the image and not a read.
             'verifyimage' => 'image.edit',
+            // The WIM File tab (#3574). POST only, anchored on the base
+            // method. image.edit for the read too: it opens an SSH session to
+            // the storage node.
+            'readwim' => 'image.edit',
+            'importwim' => 'image.edit',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.
@@ -775,6 +786,10 @@ class Authorization extends FOGBase
         // the image; asking the nodes to verify it is editing it.
         'imageintegrity' => 'image.view',
         'imageverify' => 'image.edit',
+        // A WIM file in the image's folder (#3574). The read opens an SSH
+        // session to the storage node, so it needs the edit permission too.
+        'imagewim' => 'image.edit',
+        'imagewimimport' => 'image.edit',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',
@@ -995,6 +1010,10 @@ class Authorization extends FOGBase
         // write also needs hardwaremodel.edit and an unbounded caller
         // (HardwareModelBundleAssociation::assertChangeable()).
         'hardwaremodelbundleassociation' => 'bundle',
+        // A hardware model's image (#3584): gated on image.*, and every
+        // write also needs hardwaremodel.edit and an unbounded caller
+        // (HardwareModelImageAssociation::assertChangeable()).
+        'hardwaremodelimageassociation' => 'image',
         'storagegroup' => 'storagegroup',
         'storagenode' => 'storagenode',
         // Sync paths (#2322). Both classes map to the node `syncpath`. The

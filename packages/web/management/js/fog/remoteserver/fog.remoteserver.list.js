@@ -100,6 +100,22 @@
         + 'autocomplete="new-password" spellcheck="false" placeholder="' + e(t('token-placeholder')) + '">';
     } else {
       html += '<div class="remoteserver-images"></div><div class="remoteserver-groups"></div>';
+      if (t('may-apply-export')) {
+        var sites = JSON.parse(t('apply-sites') || '[]');
+        var siteID = 'remoteserver-apply-site-' + e(s.id);
+        if (sites.length) {
+          html += '<label for="' + siteID + '">' + e(t('apply-site')) + '</label>'
+            + '<select class="form-select remoteserver-apply-site" id="' + siteID + '">'
+            + '<option value="">' + e(t('apply-no-site')) + '</option>';
+          $.each(sites, function(i, site) {
+            html += '<option value="' + e(site.id) + '">' + e(site.name) + '</option>';
+          });
+          html += '</select>';
+        }
+        html += '<button type="button" class="btn btn-secondary mt-2 remoteserver-apply-export">'
+          + e(t('apply-export')) + '</button>'
+          + '<ul class="mt-2 remoteserver-apply-result" aria-live="polite"></ul>';
+      }
     }
     return html;
   }
@@ -522,6 +538,33 @@
     }, function() {
       btn.prop('disabled', false);
     });
+  });
+
+  // confirmServer is the server ID that the user accepts with its new certificate.
+  function applyExport(btn, confirmServer) {
+    var card = btn.closest('.remoteserver-card');
+    btn.prop('disabled', true);
+    var result = card.find('.remoteserver-apply-result').empty();
+    post('applyexport', {
+      id: card.data('id'),
+      site: card.find('.remoteserver-apply-site').val() || '',
+      confirmserver: confirmServer
+    }, function(err, response) {
+      btn.prop('disabled', false);
+      if (!err) {
+        $.each(response.details || [], function(i, line) {
+          $('<li>').text(line).appendTo(result);
+        });
+      } else if (!confirmServer && response && response.confirmserver && window.confirm(response.error)) {
+        applyExport(btn, response.confirmserver);
+      }
+    });
+  }
+
+  root.on('click', '.remoteserver-apply-export', function() {
+    if (window.confirm(t('confirm-apply-export'))) {
+      applyExport($(this), '');
+    }
   });
 
   root.on('click', '.remoteserver-delete', function() {

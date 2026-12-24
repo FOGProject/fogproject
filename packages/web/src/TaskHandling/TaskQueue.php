@@ -42,6 +42,7 @@ use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
+use FOG\Util\ImageFolderLock;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
 use FOG\Webhook\Outbox;
@@ -1719,44 +1720,28 @@ class TaskQueue extends TaskingElement
      * Lets one capture at a time replace the files of a folder (#3532).
      *
      * Two landings in one folder delete the copy that the other one just
-     * moved aside. The key is the folder and the address of its node, not the
-     * image: two images can have one path, and two node records one folder.
-     *
-     * Limit: two node records that name one machine in two ways (an address
-     * and a host name, or two mounts of one disk) get two locks. Nothing in
-     * the database says that they are one folder, and itemsAt() has the same
-     * limit.
+     * moved aside. ImageFolderLock says what the key of the lock is.
      *
      * checkout() calls this before the commit, so a wait or a refusal leaves
-     * the task as it was. No caller has a transaction open, and nothing else
-     * takes this lock, so it cannot wait in a circle with a row lock. MySQL
-     * frees it when the request dies.
+     * the task as it was. WimImport takes this lock too. Each of the two
+     * takes it with no transaction open, so it cannot wait in a circle with a
+     * row lock. MySQL frees it when the request dies.
      *
      * @throws \Exception when the lock does not come in time, or the database
      *                    cannot lock
      *
-     * @return callable releases the lock. It keeps the connection that has the
-     *                  lock, so a reconnect of PDODB does not lose it.
+     * @return callable releases the lock
      */
     private function _lockLanding(): callable
     {
         $folder = $this->StorageNode->get('ftppath') . '/' . $this->Image->get('path');
-        // A lock name has 64 characters at the most.
-        $name = 'fog_landing_' . md5(
-            strtolower((string)$this->StorageNode->get('ip')) . '|' . StorageNode::plainPath($folder)
-        );
-        $link = self::$DB->link();
-        $got = null;
+        $free = null;
         try {
-            $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
-            $lock->execute([':name' => $name, ':wait' => self::$_landingWait]);
-            $got = $lock->fetchColumn();
-            $lock->closeCursor();
+            $free = ImageFolderLock::take((string)$this->StorageNode->get('ip'), $folder, self::$_landingWait);
         } catch (\Throwable $e) {
             self::logFault('Capture landing lock: ' . $e->getMessage());
         }
-        // 0 is a timeout, NULL is a database that cannot lock.
-        if ('1' !== (string)$got) {
+        if (null === $free) {
             throw new \Exception(
                 sprintf(
                     _('Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
@@ -1765,16 +1750,7 @@ class TaskQueue extends TaskingElement
                 )
             );
         }
-        return static function () use ($link, $name) {
-            try {
-                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
-                $free->execute([':name' => $name]);
-                $free->closeCursor();
-            } catch (\Throwable $e) {
-                // The lock goes with the connection.
-                unset($e);
-            }
-        };
+        return $free;
     }
     /**
      * Refuses the capture when another image has its folder inside the folder
@@ -2227,6 +2203,9 @@ class TaskQueue extends TaskingElement
         // ties a manifest to a capture.
         $generation = (int)$this->Image->get('generation') + 1;
         $this->Image->set('generation', $generation);
+        // #3574: the capture replaced an imported WIM file. Its own file has
+        // one index and an image.json.
+        $this->Image->set('wimIndex', 1)->set('wimAppliedBytes', 0);
         $generationSaved = $this->Image
             ->set(
                 'deployed',
