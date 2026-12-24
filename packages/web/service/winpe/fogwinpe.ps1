@@ -1643,11 +1643,150 @@ function Read-FogSector {
     }
 }
 
+# Opens a file with the backup privilege, as a backup program does. C# 5: the
+# csc.exe of .NET Framework reads no later syntax. AdjustTokenPrivileges
+# returns true when it did not enable the privilege; only the last error tells.
+$script:FogBackupSource = @'
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class FogBackupFile
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint Low;
+        public int High;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivileges
+    {
+        public uint Count;
+        public Luid Id;
+        public uint Attributes;
+    }
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool LookupPrivilegeValueW(string system, string name, out Luid id);
+
+    [DllImport("advapi32.dll", ExactSpelling = true, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AdjustTokenPrivileges(IntPtr token, [MarshalAs(UnmanagedType.Bool)] bool disableAll,
+        ref TokenPrivileges state, uint length, IntPtr previous, IntPtr previousLength);
+
+    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security,
+        uint disposition, uint flags, IntPtr template);
+
+    private static IOException Failure(string call, int error)
+    {
+        return new IOException(call + ": " + new Win32Exception(error).Message + " (error " + error + ")");
+    }
+
+    private static void EnableBackupPrivilege()
+    {
+        IntPtr token;
+        // TOKEN_ADJUST_PRIVILEGES and TOKEN_QUERY.
+        if (!OpenProcessToken(GetCurrentProcess(), 0x28, out token))
+        {
+            throw Failure("OpenProcessToken", Marshal.GetLastWin32Error());
+        }
+        try
+        {
+            TokenPrivileges state = new TokenPrivileges();
+            state.Count = 1;
+            // SE_PRIVILEGE_ENABLED.
+            state.Attributes = 2;
+            if (!LookupPrivilegeValueW(null, "SeBackupPrivilege", out state.Id))
+            {
+                throw Failure("LookupPrivilegeValue", Marshal.GetLastWin32Error());
+            }
+            bool done = AdjustTokenPrivileges(token, false, ref state, 0, IntPtr.Zero, IntPtr.Zero);
+            int error = Marshal.GetLastWin32Error();
+            // ERROR_NOT_ALL_ASSIGNED comes with a true result.
+            if (!done || error != 0)
+            {
+                throw Failure("AdjustTokenPrivileges", error);
+            }
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
+    public static FileStream OpenRead(string path)
+    {
+        EnableBackupPrivilege();
+        // GENERIC_READ; share read, write and delete; OPEN_EXISTING;
+        // FILE_FLAG_BACKUP_SEMANTICS.
+        SafeFileHandle handle = CreateFileW(path, 0x80000000, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero);
+        int error = Marshal.GetLastWin32Error();
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            throw Failure("CreateFile", error);
+        }
+        try
+        {
+            return new FileStream(handle, FileAccess.Read);
+        }
+        catch
+        {
+            handle.Dispose();
+            throw;
+        }
+    }
+}
+'@
+
+<#
+.SYNOPSIS
+Opens a file for reading with the backup privilege, or throws the Windows
+error. The C# is compiled here, so only a run that needs it pays for it.
+#>
+function Open-FogBackupFile {
+    param([string]$Path)
+    if ($null -eq ('FogBackupFile' -as [type])) {
+        Add-Type -TypeDefinition $script:FogBackupSource
+    }
+    return [FogBackupFile]::OpenRead($Path)
+}
+
+<#
+.SYNOPSIS
+The first bytes of a file, or $null when they cannot be read.
+.DESCRIPTION
+The access list of hiberfil.sys gives SYSTEM no read right on Windows 11, so
+an open that fails is tried again as a backup program does it. The file, its
+access list and its owner are never changed.
+#>
 function Read-FogFileHead {
     param([string]$Path, [int]$Length)
     $fs = $null
     try {
-        $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        try {
+            $fs = New-Object IO.FileStream($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+        } catch {
+            Write-FogLog "  $Path did not open ($($_.Exception.GetBaseException().Message)); trying with the backup privilege."
+            $fs = Open-FogBackupFile $Path
+        }
         $buf = New-Object byte[] $Length
         $got = $fs.Read($buf, 0, $Length)
         if ($got -lt $Length) {
@@ -1657,6 +1796,7 @@ function Read-FogFileHead {
         }
         return , $buf
     } catch {
+        Write-FogLog "  Could not read ${Path}: $($_.Exception.GetBaseException().Message)"
         return $null
     } finally {
         if ($null -ne $fs) { $fs.Dispose() }

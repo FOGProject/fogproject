@@ -907,6 +907,56 @@ $script:FogLog = $logBefore
 [Environment]::CurrentDirectory = $before
 Remove-Item -LiteralPath $work -Recurse -Force
 
+# ----- the read of hiberfil.sys: a normal open, then the backup open
+
+# -langversion:5 and warnings as errors: the csc.exe of .NET Framework reads
+# C# 5, and Add-Type of PowerShell 5.1 stops on a warning.
+$got = 'there is no C# text'
+if ($script:FogBackupSource) {
+    try {
+        Add-Type -TypeDefinition $script:FogBackupSource -CompilerOptions '-langversion:5', '-warnaserror+'
+        $got = if ('FogBackupFile' -as [type]) { '' } else { 'the type is missing' }
+    } catch {
+        $got = $_.Exception.Message
+    }
+}
+Check "backup open: the C# text compiles as C# 5 with no warning [$got]" ('' -ceq $got)
+
+$work = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($work)
+$closed = Join-Path $work 'closed'
+$script:BackupFile = Join-Path $work 'head'
+$script:BackupAsked = @()
+$script:BackupError = ''
+function Open-FogBackupFile {
+    param([string]$Path)
+    $script:BackupAsked += $Path
+    if ('' -ne $script:BackupError) { throw [IO.IOException]$script:BackupError }
+    return [IO.File]::OpenRead($script:BackupFile)
+}
+# $closed does not exist, so the normal open of it fails.
+[IO.File]::WriteAllBytes($script:BackupFile, (Bytes 'RSTRxxxx'))
+$direct = Read-FogFileHead $script:BackupFile 4
+$askedDirect = $script:BackupAsked.Count
+$head = Read-FogFileHead $closed 4
+Check 'backup open: only a normal open that fails calls it, and its bytes come back' (
+    0 -eq $askedDirect -and 'RSTR' -ceq [Text.Encoding]::ASCII.GetString($direct) -and
+    $closed -ceq ($script:BackupAsked -join '|') -and $null -ne $head -and 'RSTR' -ceq [Text.Encoding]::ASCII.GetString($head))
+foreach ($case in @{ Bytes = 'hibrxxxx'; Want = '*Fast Startup*' }, @{ Bytes = "`0`0`0`0`0`0`0`0"; Want = '' }) {
+    [IO.File]::WriteAllBytes($script:BackupFile, (Bytes $case.Bytes))
+    $head = Read-FogFileHead $closed 4
+    $r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = $head } $false $false
+    Check "backup open: a head of $(ConvertTo-Json $case.Bytes) gives the refusal '$($case.Want)'" ($r.Error -clike $case.Want)
+}
+$script:Logged = ''
+$script:BackupError = 'CreateFile: Access is denied. (error 5)'
+$head = Read-FogFileHead $closed 4
+$r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = $head } $false $false
+Check 'backup open (fails open): one that fails gives nothing, the capture stops, and the log has the Windows error' (
+    $null -eq $head -and $r.Error -like '*hiberfil.sys exists but could not be read*' -and
+    $script:Logged -clike "*Could not read ${closed}: CreateFile: Access is denied. (error 5)*")
+Remove-Item -LiteralPath $work -Recurse -Force
+
 # ----- the whole deploy, with every outside call replaced (#3574)
 
 $script:Calls = @()
