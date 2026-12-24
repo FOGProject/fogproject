@@ -808,11 +808,10 @@ final class RouteAuth extends FOGBase
         // with no headers at all came back 403 while a merely wrong Bearer
         // token came back 401.
         //
-        // Deliberately no WWW-Authenticate header, which RFC 7235 would
-        // otherwise want on a 401: it is what makes a browser throw up a
-        // native basic-auth prompt, and the management UI reaches these same
-        // routes over XHR. That is a real regression traded against a header
-        // no FOG client reads.
+        // No WWW-Authenticate header here. sendResponse() adds a Bearer one on
+        // the versioned prefixes. It must never be Basic: that makes a browser
+        // open its own sign-in box, and the management UI reaches these same
+        // routes over XHR.
         //
         // ADR 0049: the body names the reason without saying which part of
         // the credential failed, so it is no oracle. A presented token is
@@ -1259,6 +1258,15 @@ final class RouteAuth extends FOGBase
                     'WWW-Authenticate: Bearer error="invalid_token", '
                     . 'error_description="The access token expired"'
                 ]
+            );
+        }
+        // RFC 6750 section 3.1. A bare "Bearer" header presented no token, so
+        // sendResponse() sends the challenge with no error. The unversioned
+        // routes are frozen.
+        if ('' !== $token && ApiVersion::typed() && !headers_sent()) {
+            header(
+                'WWW-Authenticate: Bearer error="invalid_token", '
+                . 'error_description="The access token is not valid"'
             );
         }
         RouteResponse::sendResponse(

@@ -572,6 +572,9 @@ final class V2OpenAPI extends FOGBase
             if (401 !== $status) {
                 $headers += ['RateLimit-Policy' => 'RateLimitPolicy', 'RateLimit' => 'RateLimit'];
             }
+            if (401 === $status) {
+                $headers['WWW-Authenticate'] = 'WWWAuthenticate';
+            }
             // A 503 has it when a lock was busy. Only these take a lock. A
             // POST answers 409 with it while its Idempotency-Key is in use.
             if (429 === $status
@@ -1511,6 +1514,7 @@ final class V2OpenAPI extends FOGBase
             'CacheControl' => $header('`no-store`: the answer holds a secret.'),
             'RequestId' => $header('The id of this request, for support.'),
             'Stability' => $header('`preview`: version 2 can change without notice.'),
+            'WWWAuthenticate' => $header('`Bearer`. With `error="invalid_token"` when a token was sent and refused (RFC 6750 section 3).'),
             'RetryAfter' => [
                 'description' => 'Seconds to wait before the same request is tried again.',
                 'schema' => ['type' => 'integer'],
