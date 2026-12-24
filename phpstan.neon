@@ -52,6 +52,7 @@ parameters:
     dynamicConstantNames:
         - FOG_COMMIT
         - FOG_COMMIT_TIME
+        - FOG_VERSION
 
     paths:
         - packages/web/src

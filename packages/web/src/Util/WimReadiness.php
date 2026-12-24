@@ -108,11 +108,7 @@ class WimReadiness extends FOGBase
                 'key' => 'upload',
                 'label' => _('PHP upload limit'),
                 'state' => self::INFO,
-                'text' => sprintf(
-                    _('PHP accepts at most %1$s for one file and %2$s for one request.'),
-                    (string)ini_get('upload_max_filesize'),
-                    (string)ini_get('post_max_size')
-                ),
+                'text' => UploadLimit::maxFileSize() ?: _('No limit'),
                 'url' => ''
             ]
         ];
@@ -211,6 +207,9 @@ class WimReadiness extends FOGBase
      * A node whose storage group is gone is in the list, but no image can use
      * it.
      *
+     * An edition is deployed from the storage groups of the image that holds
+     * its file (WimEdition::forTask()), and FOG captures no edition.
+     *
      * @param Image|null $Image the image, or null for every node
      *
      * @throws \Throwable when a read fails
@@ -225,8 +224,11 @@ class WimReadiness extends FOGBase
             $groups[(int)$row['ngmGroupID']][(int)$row['ngmID']] = $row;
         }
         $taskGroups = array_keys($groups);
+        $isEdition = null !== $Image && WimEdition::isEdition($Image);
         if (null !== $Image) {
-            list($groupIDs, $primaryID) = self::_groupsOf((int)$Image->get('id'));
+            list($groupIDs, $primaryID) = self::_groupsOf(
+                (int)$Image->get($isEdition ? 'wimSourceID' : 'id')
+            );
             $groups = array_intersect_key($groups, array_flip($groupIDs));
             $taskGroups = [$primaryID];
         }
@@ -261,7 +263,7 @@ class WimReadiness extends FOGBase
             $nodes[$id] = [
                 'name' => (string)$row['ngmMemberName'],
                 'deploy' => in_array($id, $deploy, true),
-                'capture' => in_array($id, $capture, true)
+                'capture' => !$isEdition && in_array($id, $capture, true)
             ];
         }
         uasort(
@@ -343,6 +345,7 @@ class WimReadiness extends FOGBase
             $warning = ['warning' => $text];
             if (Authorization::can('image.view')
                 && Authorization::objectInScope('image', $imageID)
+                && WimEdition::mayGive($imageID)
             ) {
                 $warning['link'] = [
                     'url' => '?node=image&sub=edit&id=' . $imageID . '#image-wimreadiness',

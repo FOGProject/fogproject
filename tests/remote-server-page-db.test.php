@@ -783,6 +783,9 @@ $t->check('pick: a folder that exists on the storage node is refused', 409 === $
 $pdo->exec("INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageTypeID`, `imagePartitionTypeID`, `imageOSID`) VALUES (900, 'other', 'usedpath', 1, 1, 1)");
 list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
 $t->check('pick: another image\'s path is refused', 409 === $status && 1 === $count('images'));
+$pdo->exec("UPDATE `images` SET `imagePath` = 'usedpath/' WHERE `imageID` = 900");
+list($status) = $call('pickPost', ['path' => 'usedpath'] + $pick);
+$t->check('pick: another image\'s folder is refused in any spelling', 409 === $status && 1 === $count('images'));
 list($status, $body) = $call('pickPost', ['name' => 'other'] + $pick);
 $t->check('pick: a name that exists is 409 and the answer names it', 409 === $status && false !== strpos((string)($body['error'] ?? ''), 'other') && 1 === $count('images'));
 // images.imageName is varchar(40): a longer name is refused, naming the limit.

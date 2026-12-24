@@ -25,6 +25,7 @@ use FOG\Net\NetworkServices;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Util\StoredSecret;
+use FOG\Util\VersionLabel;
 
 /**
  * Presents the home/dashboard page.
@@ -952,7 +953,12 @@ class DashboardPage extends FOGPage
                 // Only accept a plausible version string; otherwise leave it
                 // blank (unreachable node returns empty/garbage).
                 if ($ver !== '' && preg_match('#^[0-9][0-9A-Za-z._-]*$#', $ver)) {
-                    $versions[$id] = $ver;
+                    // A node on this same build gets the label. Another build
+                    // keeps its number, because the label would hide that the
+                    // node does not match.
+                    $versions[$id] = $ver === FOG_VERSION
+                        ? VersionLabel::label(FOG_VERSION, FOG_CHANNEL)
+                        : $ver;
                 }
             }
         }

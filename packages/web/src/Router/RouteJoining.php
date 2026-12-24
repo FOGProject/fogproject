@@ -301,6 +301,7 @@ final class RouteJoining extends FOGBase
                     $classVars,
                     $schedBefore
                 );
+                RouteEntityWrite::_assertScheduledDeployInScope($copy, $classname, $schedBefore);
                 RouteEntityWrite::_assertGroupGrantRowInScope(
                     $copy,
                     $classname,

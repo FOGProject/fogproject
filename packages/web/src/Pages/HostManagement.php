@@ -10832,7 +10832,7 @@ class HostManagement extends FOGPage
             // with no image.
             $imageID = 0;
             // The images of the hosts that a unicast imaging task uses.
-            $hostImageIDs = [];
+            $imageIDs = [];
             if (null !== $generation) {
                 $imageID = (int)filter_input(INPUT_POST, 'archiveImageID', FILTER_VALIDATE_INT);
                 if ($imageID < 1 || count($hosts) !== $submittedCount
@@ -10855,10 +10855,13 @@ class HostManagement extends FOGPage
                         continue;
                     }
                     $withImage[] = (int)$Host->id;
-                    $hostImageIDs[] = (int)$Host->imageID;
+                    $imageIDs[] = (int)$Host->imageID;
                 }
                 if (count($withImage) < 1) {
                     throw new \Exception(_('No hosts are assigned an image'));
+                }
+                if (WimEdition::isUnicastDeploy($TaskType)) {
+                    WimEdition::requirePageMayDeploy($imageIDs);
                 }
                 $hosts = $withImage;
             }
@@ -11000,7 +11003,7 @@ class HostManagement extends FOGPage
                         count($hosts)
                     ),
                     'title' => _('Create Task Success')
-                ] + WimReadiness::taskWarning($hostImageIDs, $TaskType->isCapture())
+                ] + WimReadiness::taskWarning($imageIDs, $TaskType->isCapture())
             );
         } catch (MulticastSplitRequired $e) {
             // The selection spans storage groups and nothing was created.
@@ -11431,6 +11434,9 @@ class HostManagement extends FOGPage
                 }
                 if ($TaskType->isCapture) {
                     $Image->assertCapturable();
+                }
+                if ($TaskType->isDeploy && !$TaskType->isMulticast) {
+                    WimEdition::requirePageMayDeploy([(int)$Image->get('id')]);
                 }
             }
 

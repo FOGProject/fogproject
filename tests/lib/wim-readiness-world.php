@@ -79,7 +79,8 @@ function wrwPin($letter)
  * an address that is not this machine, so no TLS connection is made.
  *
  * Image 1 is Partclone. Image 2 is WIM in group 1. Image 3 is WIM in groups 1
- * and 2, and 1 is its primary group. Image 4 is an edition of image 2.
+ * and 2, and 1 is its primary group. Image 4 is an edition of image 2, which
+ * has an imported file; it is in no group.
  *
  * @param \PDO $pdo the connection
  *
@@ -100,13 +101,13 @@ function wrwSeed(\PDO $pdo)
         'globalSettings (settingKey, settingValue)' => "('FOG_WEB_HOST', '10.254.254.1'), ('FOG_WEB_ROOT', '/fog/')",
         'nfsGroups (ngID, ngName)' => "(1, 'g1'), (2, 'g2')",
         'imageTypes (imageTypeID, imageTypeName, imageTypeValue)' => "(1, 'Single Disk', 'n')",
-        'images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageOSID, imageEnabled, imageEngine, imageWimSourceID)'
-            => "(1, 'pc', 'pc', 1, 1, 9, 1, 'partclone', NULL), (2, 'w2', 'w2', 1, 1, 9, 1, 'wim', NULL),"
-            . " (3, 'w3', 'w3', 1, 1, 9, 1, 'wim', NULL), (4, 'w4', 'w4', 1, 1, 9, 1, 'wim', 2)",
-        'imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary)' => '(1, 1, 1), (2, 1, 1), (3, 2, 0), (3, 1, 1), (4, 1, 1)',
+        'images (imageID, imageName, imagePath, imageTypeID, imagePartitionTypeID, imageOSID, imageEnabled, imageEngine, imageGeneration, imageWimSourceID, imageWimIndex, imageWimAppliedBytes)'
+            => "(1, 'pc', 'pc', 1, 1, 9, 1, 'partclone', 4, NULL, 0, 0), (2, 'w2', 'w2', 1, 1, 9, 1, 'wim', 4, NULL, 1, 1000),"
+            . " (3, 'w3', 'w3', 1, 1, 9, 1, 'wim', 4, NULL, 0, 0), (4, 'w4', 'w4', 1, 1, 9, 1, 'wim', 4, 2, 2, 2000)",
+        'imageGroupAssoc (igaImageID, igaStorageGroupID, igaPrimary)' => '(1, 1, 1), (2, 1, 1), (3, 2, 0), (3, 1, 1)',
         'winpeMedia (wpmID, wpmName, wpmBcdSHA256, wpmBcdSize, wpmSdiSHA256, wpmSdiSize, wpmWimSHA256, wpmWimSize, wpmWimImaging)'
             => "(1, 'pe', '" . str_repeat('1', 64) . "', 1, '" . str_repeat('2', 64) . "', 2, '" . str_repeat('3', 64) . "', 3, 1)",
-        'hosts (hostID, hostName, hostImage, hostPending)' => "(1, 'h1', 1, '0'), (2, 'h2', 2, '0'), (3, 'h3', 3, '0')",
+        'hosts (hostID, hostName, hostImage, hostPending)' => "(1, 'h1', 1, '0'), (2, 'h2', 2, '0'), (3, 'h3', 3, '0'), (4, 'h4', 4, '0')",
         '`groups` (groupID, groupName)' => "(1, 'hg')",
         'groupMembers (gmHostID, gmGroupID)' => '(1, 1), (2, 1)',
         'taskTypes (ttID, ttName, ttIcon, ttType, ttIsAccess, ttInitrd, ttKernelArgs, ttKernel, ttIsAdvanced)'

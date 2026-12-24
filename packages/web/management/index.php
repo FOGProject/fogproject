@@ -131,10 +131,28 @@ if (!isset($node) || (!in_array($node, $nodes) && !$currentUser->isValid())) {
         );
     if (!defined('FOG_LOCAL_LOGIN') && $browserNavigation) {
         $loginRedirect = '';
-        $HookManager->processEvent(
-            'LOGIN_PAGE_REDIRECT',
-            ['redirect' => &$loginRedirect]
-        );
+        /** @var bool $redirectConflict a listener can set it */
+        $redirectConflict = false;
+        try {
+            $HookManager->processEvent(
+                'LOGIN_PAGE_REDIRECT',
+                ['redirect' => &$loginRedirect, 'conflict' => &$redirectConflict]
+            );
+        } catch (\Throwable $e) {
+            // A plugin that fails must not take the sign-in form away.
+            error_log('FOG sign-in form: no redirect: ' . $e->getMessage());
+            $loginRedirect = '';
+        }
+        // Two plugins that both want to redirect: FOG does not pick one. The
+        // form says so, and the person chooses. $login has the form from
+        // before this event, so make it again.
+        if ($redirectConflict) {
+            $loginRedirect = '';
+            ProcessLogin::$redirectConflict = true;
+            ob_start();
+            ProcessLogin::mainLoginForm();
+            $login = ob_get_clean();
+        }
         // Absolute http(s) only. This reaches a Location header, and
         // "whatever a hook put there" is not a good enough answer for one.
         // 302, not redirect()'s cacheable 308 default: a browser that

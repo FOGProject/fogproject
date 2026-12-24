@@ -117,6 +117,12 @@ msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
 msgstr[1] ""
 
+#, php-format
+msgid "%1$d image uses the WIM file of image %2$s. Delete it first."
+msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
+msgstr[0] ""
+msgstr[1] ""
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -501,6 +507,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d image outside your scope uses this file too."
+msgid_plural "%d images outside your scope use this file too."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d item waits while its image or snapin is in Recently Deleted."
 msgid_plural "%d items wait while their image or snapin is in Recently Deleted."
 msgstr[0] ""
@@ -741,6 +753,10 @@ msgid "%s (master node, disabled)"
 msgstr ""
 
 #, php-format
+msgid "%s (no network)"
+msgstr ""
+
+#, php-format
 msgid "%s (unavailable type)"
 msgstr ""
 
@@ -969,6 +985,10 @@ msgstr ""
 
 #, php-format
 msgid "%s takes true or false."
+msgstr ""
+
+#, php-format
+msgid "%s to %s"
 msgstr ""
 
 #, php-format
@@ -1271,6 +1291,10 @@ msgstr ""
 msgid "A capture of this image is still landing. Try again when it is done."
 msgstr ""
 
+#, php-format
+msgid "A capture, a WIM import or a remote pull is changing the files of the image %s. Try again."
+msgstr ""
+
 msgid "A client ID is required"
 msgstr ""
 
@@ -1334,14 +1358,7 @@ msgstr ""
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
-msgid "A dmi field must be set!"
-msgstr ""
-
 msgid "A domain already exists with this name!"
-msgstr ""
-
-#, php-format
-msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
 msgstr ""
 
 msgid "A field is missing or out of range. The reason names it."
@@ -1612,7 +1629,7 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
-msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it reserves nothing."
 msgstr ""
 
 msgid "A permission in the list does not exist."
@@ -1816,6 +1833,15 @@ msgid "A signing request for %s is ready to download. Have your CA sign it, then
 msgstr ""
 
 msgid "A site already exists with this name!"
+msgstr ""
+
+msgid "A site with no network cannot have a registration profile."
+msgstr ""
+
+msgid "A site with no network cannot limit a menu entry. Remove it from the networks."
+msgstr ""
+
+msgid "A site with no network needs site storage nodes or a storage group."
 msgstr ""
 
 msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
@@ -2287,9 +2313,6 @@ msgstr ""
 msgid "Add bundle failed!"
 msgstr ""
 
-msgid "Add capone failed!"
-msgstr ""
-
 msgid "Add domain failed!"
 msgstr ""
 
@@ -2481,6 +2504,9 @@ msgid "Advanced Tasks"
 msgstr ""
 
 msgid "After a deploy of the whole image, FOS removes a UEFI boot entry when this deploy removed its partition, or when its boot file is missing from the disk. It keeps every other entry, such as one that an earlier deploy left. It does nothing on a computer that starts in BIOS mode."
+msgstr ""
+
+msgid "After an import, choose the edition of each of these images again."
 msgstr ""
 
 msgid "After every deploy"
@@ -2988,12 +3014,6 @@ msgstr ""
 msgid "Another DHCP server"
 msgstr ""
 
-msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
-msgid "Another LDAP server has this domain already"
-msgstr ""
-
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
@@ -3002,10 +3022,6 @@ msgstr ""
 
 #, php-format
 msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
-msgstr ""
-
-#, php-format
-msgid "Another capture or import is changing the folder %s. Try again."
 msgstr ""
 
 msgid "Another change is not finished. Wait for it, then try again."
@@ -3614,6 +3630,9 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+msgid "Automatic updates"
+msgstr ""
+
 #, php-format
 msgid "Automatic, by language (%s)"
 msgstr ""
@@ -4204,30 +4223,6 @@ msgstr ""
 msgid "Capability"
 msgstr ""
 
-msgid "Capone"
-msgstr ""
-
-msgid "Capone Create Fail"
-msgstr ""
-
-msgid "Capone Create Success"
-msgstr ""
-
-msgid "Capone Deploy"
-msgstr ""
-
-msgid "Capone Management"
-msgstr ""
-
-msgid "Capone Update Fail"
-msgstr ""
-
-msgid "Capone Update Success"
-msgstr ""
-
-msgid "Capone added!"
-msgstr ""
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4240,15 +4235,6 @@ msgid "Capone read this key as no key."
 msgstr ""
 
 msgid "Capone rules"
-msgstr ""
-
-msgid "Capone schema"
-msgstr ""
-
-msgid "Capone update failed!"
-msgstr ""
-
-msgid "Capone updated!"
 msgstr ""
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
@@ -4474,6 +4460,9 @@ msgstr ""
 msgid "Choose a destination site that you can manage."
 msgstr ""
 
+msgid "Choose a domain"
+msgstr ""
+
 msgid "Choose a file name that does not end in .php."
 msgstr ""
 
@@ -4538,6 +4527,9 @@ msgid "Choose how dates and times are written for you. This changes only what yo
 msgstr ""
 
 msgid "Choose site storage nodes or a storage group, not both."
+msgstr ""
+
+msgid "Choose the edition again"
 msgstr ""
 
 msgid "Choose the networks from the list."
@@ -4721,6 +4713,9 @@ msgstr ""
 msgid "Click Here"
 msgstr ""
 
+msgid "Click Read file, then select an edition."
+msgstr ""
+
 msgid "Client Authentication Failures"
 msgstr ""
 
@@ -4812,6 +4807,9 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr ""
+
+msgid "Commit"
 msgstr ""
 
 msgid "Common name"
@@ -5306,9 +5304,6 @@ msgstr ""
 msgid "Create New Bundle"
 msgstr ""
 
-msgid "Create New Capone"
-msgstr ""
-
 msgid "Create New Domain"
 msgstr ""
 
@@ -5659,9 +5654,6 @@ msgstr ""
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
 
-msgid "DMI Field"
-msgstr ""
-
 msgid "DNF Log"
 msgstr ""
 
@@ -5693,6 +5685,9 @@ msgid "DNS servers for DHCP clients (IPv4, separated by commas, up to 4)"
 msgstr ""
 
 msgid "Daily"
+msgstr ""
+
+msgid "Daily, between 03:00 and 04:00 server time"
 msgstr ""
 
 msgid "Dark"
@@ -6146,6 +6141,9 @@ msgstr ""
 msgid "Directory rejoin result: true is required for verified."
 msgstr ""
 
+msgid "Directory sign-in"
+msgstr ""
+
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr ""
 
@@ -6406,12 +6404,6 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
-msgid "Edit Capone"
-msgstr ""
-
-msgid "Edit Capone ID"
-msgstr ""
-
 msgid "Edit MAC Address"
 msgstr ""
 
@@ -6436,12 +6428,6 @@ msgstr ""
 #. translators: %d is the number of selected hosts
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
-msgstr ""
-
-msgid "Editing Capone ID"
-msgstr ""
-
-msgid "Editing Global Capone Settings"
 msgstr ""
 
 msgid "Editing Global LDAP Settings"
@@ -6780,9 +6766,6 @@ msgstr ""
 msgid "Export Broadcasts"
 msgstr ""
 
-msgid "Export Capones"
-msgstr ""
-
 msgid "Export Complete"
 msgstr ""
 
@@ -7000,13 +6983,28 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
+msgstr ""
+
+msgid "FOG cannot run a task with this image yet."
+msgstr ""
+
 msgid "FOG cannot store this subject."
+msgstr ""
+
+msgid "FOG channel"
 msgstr ""
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -7101,6 +7099,14 @@ msgid "FOG sends all email through this command. It is sendmail_path in php.ini.
 msgstr ""
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
+
+#. translators: %s is a list of server names, each with its domain
+#, php-format
+msgid "FOG set the domain of these LDAP servers: %s."
+msgstr ""
+
+msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
@@ -7650,6 +7656,9 @@ msgstr ""
 msgid "For a network/SMB share use its path, e.g."
 msgstr ""
 
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
+msgstr ""
+
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
 msgstr ""
 
@@ -7768,6 +7777,9 @@ msgid "Full access"
 msgstr ""
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgstr ""
+
+msgid "Full build number"
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -8965,6 +8977,10 @@ msgid "Image %s has no verified copy on any storage node (policy Require Verifie
 msgstr ""
 
 #, php-format
+msgid "Image %s is pulled from another FOG server, so it cannot use the WIM file of another image."
+msgstr ""
+
+#, php-format
 msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
 msgstr ""
 
@@ -8977,11 +8993,31 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot be pulled from another FOG server."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot have a storage group."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change."
+msgstr ""
+
+#, php-format
 msgid "Image %s: no longer eligible or changed on this server, pull stopped"
 msgstr ""
 
 #, php-format
 msgid "Image %s: not replaced, a task uses it or it changed on this server"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
 msgstr ""
 
 #, php-format
@@ -9177,6 +9213,9 @@ msgstr ""
 msgid "Image replication is turned off."
 msgstr ""
 
+msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
+msgstr ""
+
 msgid "Image to deploy"
 msgstr ""
 
@@ -9306,9 +9345,6 @@ msgid "Import Broadcasts"
 msgstr ""
 
 msgid "Import CSV or JSON"
-msgstr ""
-
-msgid "Import Capones"
 msgstr ""
 
 msgid "Import Database"
@@ -9471,7 +9507,15 @@ msgid "Index"
 msgstr ""
 
 #, php-format
+msgid "Index %1$d of the pulled image.wim has an applied size of %2$d bytes, but the source says %3$d. Nothing was changed."
+msgstr ""
+
+#, php-format
 msgid "Index %d has no Windows installation that FOG can deploy."
+msgstr ""
+
+#, php-format
+msgid "Index %d is for another processor architecture than this image."
 msgstr ""
 
 msgid "Index available"
@@ -10044,9 +10088,6 @@ msgstr ""
 msgid "Key must be an array of keys or a string."
 msgstr ""
 
-msgid "Key to match"
-msgstr ""
-
 msgid "Keys cached"
 msgstr ""
 
@@ -10150,11 +10191,6 @@ msgid "LDAP Server updated!"
 msgstr ""
 
 msgid "LDAP Servers"
-msgstr ""
-
-#. translators: %d is a number of accounts
-#, php-format
-msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
 msgstr ""
 
 msgid "Label"
@@ -10272,11 +10308,17 @@ msgstr ""
 msgid "Last ring"
 msgstr ""
 
+msgid "Last run"
+msgstr ""
+
 msgid "Last seen"
 msgstr ""
 
 #, php-format
 msgid "Last service cycle: %s"
+msgstr ""
+
+msgid "Last successful update"
 msgstr ""
 
 msgid "Last successful version check"
@@ -10332,6 +10374,9 @@ msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
+msgstr ""
+
+msgid "Leave empty for a site that hosts are pinned to by hand."
 msgstr ""
 
 msgid "Leave empty or enter 0 for unlimited image pulls."
@@ -10504,9 +10549,6 @@ msgid "List All Broadcasts"
 msgstr ""
 
 msgid "List All Bundles"
-msgstr ""
-
-msgid "List All Capones"
 msgstr ""
 
 msgid "List All Domains"
@@ -10921,10 +10963,16 @@ msgstr ""
 msgid "Make and model"
 msgstr ""
 
+msgid "Make another image from a WIM file"
+msgstr ""
+
 msgid "Make default"
 msgstr ""
 
 msgid "Make primary"
+msgstr ""
+
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
 msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
@@ -11135,6 +11183,9 @@ msgid "Menu added!"
 msgstr ""
 
 msgid "Menu cloned!"
+msgstr ""
+
+msgid "Menu entries are limited to this network. Remove it from those entries first, then clear it here."
 msgstr ""
 
 msgid "Menu limits"
@@ -11416,6 +11467,9 @@ msgstr ""
 msgid "Name for the new kernel"
 msgstr ""
 
+msgid "Name of the new image"
+msgstr ""
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -11557,6 +11611,9 @@ msgstr ""
 msgid "New image"
 msgstr ""
 
+msgid "New image from this edition"
+msgstr ""
+
 msgid "New key must be a string"
 msgstr ""
 
@@ -11603,6 +11660,9 @@ msgid "Next Run"
 msgstr ""
 
 msgid "Next problem"
+msgstr ""
+
+msgid "Next window"
 msgstr ""
 
 msgid "No"
@@ -11887,6 +11947,9 @@ msgstr ""
 msgid "No imaging run in the last %d days."
 msgstr ""
 
+msgid "No information"
+msgstr ""
+
 msgid "No inventory"
 msgstr ""
 
@@ -11933,6 +11996,9 @@ msgid "No more addresses"
 msgstr ""
 
 msgid "No need to sync"
+msgstr ""
+
+msgid "No network"
 msgstr ""
 
 msgid "No network discovery yet. Run the Network Discovery task."
@@ -12150,6 +12216,9 @@ msgstr ""
 msgid "No storage node with that id."
 msgstr ""
 
+msgid "No storage nodes"
+msgstr ""
+
 msgid "No storage nodes assigned to this storage group"
 msgstr ""
 
@@ -12289,16 +12358,6 @@ msgstr ""
 msgid "No viable storage groups found"
 msgstr ""
 
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
-msgstr ""
-
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
-msgstr ""
-
 #, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr ""
@@ -12350,6 +12409,9 @@ msgid "None of the selected hosts can be retried."
 msgstr ""
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
+msgstr ""
+
+msgid "None yet. FOG sets it when somebody opens the sign-in page."
 msgstr ""
 
 msgid "None: use the host address"
@@ -12425,6 +12487,10 @@ msgid "Not confirmed. MokManager was opened for this certificate, and nothing re
 msgstr ""
 
 msgid "Not converted:"
+msgstr ""
+
+#, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
 msgstr ""
 
 #, php-format
@@ -12572,6 +12638,10 @@ msgid "Not restored: restore its parent menu %1$s first (%2$s)."
 msgstr ""
 
 #, php-format
+msgid "Not restored: scope(s) %1$s have no network (%2$s)."
+msgstr ""
+
+#, php-format
 msgid "Not restored: the %s plugin that owns this item is not installed."
 msgstr ""
 
@@ -12580,6 +12650,9 @@ msgid "Not restored: the WinPE media of %s no longer exists."
 msgstr ""
 
 msgid "Not restored: the boot menu entry of the profile could not be made."
+msgstr ""
+
+msgid "Not restored: the image that holds its WIM file no longer exists or is outside your scope."
 msgstr ""
 
 msgid "Not restored: the saved id or a saved unique value is already in use."
@@ -12699,6 +12772,10 @@ msgstr ""
 msgid "Nothing to check against"
 msgstr ""
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 msgid "Nothing to do on Storage Node Named"
 msgstr ""
 
@@ -12713,6 +12790,9 @@ msgstr ""
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -13200,9 +13280,6 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr ""
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
-msgstr ""
-
-msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -14433,9 +14510,6 @@ msgstr ""
 msgid "Reboot After Deploy"
 msgstr ""
 
-msgid "Reboot after deploy"
-msgstr ""
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -14647,7 +14721,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -15590,6 +15664,9 @@ msgstr ""
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr ""
+
 msgid "Schedule Crontab Style"
 msgstr ""
 
@@ -15729,9 +15806,6 @@ msgid "Search DN"
 msgstr ""
 
 msgid "Search DN did not return any results"
-msgstr ""
-
-msgid "Search Key"
 msgstr ""
 
 msgid "Search Method"
@@ -16522,6 +16596,12 @@ msgstr ""
 msgid "Sign in with Kerberos"
 msgstr ""
 
+msgid "Sign in with a FOG account"
+msgstr ""
+
+msgid "Sign in with your directory account"
+msgstr ""
+
 msgid "Sign-in failed"
 msgstr ""
 
@@ -16651,6 +16731,9 @@ msgid "Size or hash does not match the manifest"
 msgstr ""
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
+msgstr ""
+
+msgid "Skipped"
 msgstr ""
 
 #, php-format
@@ -18294,6 +18377,9 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr ""
 
+msgid "The WIM file changed while FOG read it. Try again."
+msgstr ""
+
 msgid "The WinPE media does not exist."
 msgstr ""
 
@@ -18325,9 +18411,6 @@ msgid "The account sign-in sources could not be read, so this change is refused.
 msgstr ""
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
-msgstr ""
-
-msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
 msgstr ""
 
 msgid "The address is no longer kept for this client."
@@ -18714,6 +18797,9 @@ msgstr ""
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
 
+msgid "The database did not store the change. Try again."
+msgstr ""
+
 msgid "The database refused a read. Nothing was restored."
 msgstr ""
 
@@ -18884,6 +18970,10 @@ msgid "The file could not be deleted."
 msgstr ""
 
 #, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr ""
+
+#, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
 
@@ -18895,6 +18985,10 @@ msgid "The file has a field that this version does not know."
 msgstr ""
 
 msgid "The file has no rows to import."
+msgstr ""
+
+#, php-format
+msgid "The file is larger than the %1$s limit for a database import."
 msgstr ""
 
 #, php-format
@@ -19209,10 +19303,11 @@ msgstr ""
 msgid "The ids of the task. Nothing else is sent."
 msgstr ""
 
-msgid "The image OS does not exist."
+#, php-format
+msgid "The image %s changed during the import. Nothing was imported. Try again."
 msgstr ""
 
-msgid "The image associated does not have a valid OS!"
+msgid "The image OS does not exist."
 msgstr ""
 
 msgid "The image changed during the check, so no result is written"
@@ -19221,7 +19316,7 @@ msgstr ""
 msgid "The image could not be unlinked."
 msgstr ""
 
-msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
+msgid "The image definition, in the shape GET /image/export gives one row. References go by name. It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out."
 msgstr ""
 
 msgid "The image does not exist."
@@ -19231,6 +19326,9 @@ msgid "The image file on this node is a symlink, and a symlink is not copied."
 msgstr ""
 
 msgid "The image folder cannot be read on this node."
+msgstr ""
+
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
 msgstr ""
 
 msgid "The image folder holds no files."
@@ -19326,6 +19424,10 @@ msgstr ""
 msgid "The image storage group assigned is not valid"
 msgstr ""
 
+#, php-format
+msgid "The image that holds the WIM file of %s has no imported file."
+msgstr ""
+
 msgid "The image verification schedule is due"
 msgstr ""
 
@@ -19345,6 +19447,9 @@ msgid "The images."
 msgstr ""
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging engines the caller can pull, joined with commas. Only the exact name `wim` has an effect: without it, the list leaves out every WIM image and the grant of one answers 409. A Partclone image needs no value."
 msgstr ""
 
 msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
@@ -19697,6 +19802,9 @@ msgstr ""
 msgid "The name is not allowed for a user name."
 msgstr ""
 
+msgid "The name is used, or the file is not the one that was imported and verified."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
@@ -19729,6 +19837,9 @@ msgid "The name of the external DHCP server."
 msgstr ""
 
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
+msgstr ""
+
+msgid "The name of the new image."
 msgstr ""
 
 #, php-format
@@ -19767,6 +19878,9 @@ msgid "The new image or the restore request could not be saved. Nothing is left 
 msgstr ""
 
 msgid "The new image or the source image is gone"
+msgstr ""
+
+msgid "The new image."
 msgstr ""
 
 #, php-format
@@ -20137,6 +20251,17 @@ msgid "The pull from the remote server %1$s stopped: %2$s"
 msgstr ""
 
 msgid "The pull starts at the next pass."
+msgstr ""
+
+#, php-format
+msgid "The pulled image.wim cannot be used: %s"
+msgstr ""
+
+#, php-format
+msgid "The pulled image.wim has no index %d. Nothing was changed."
+msgstr ""
+
+msgid "The pulling server did not name the imaging engine of this image"
 msgstr ""
 
 msgid "The record could not be written."
@@ -20695,6 +20820,9 @@ msgstr ""
 msgid "The source has no verified copy of this image now."
 msgstr ""
 
+msgid "The source image uses another imaging engine than the local image. Pick the image again."
+msgstr ""
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -20718,7 +20846,13 @@ msgstr ""
 msgid "The source returned an invalid or incomplete export."
 msgstr ""
 
+msgid "The source sent WIM settings that this server cannot use."
+msgstr ""
+
 msgid "The source sent a grant that cannot be used."
+msgstr ""
+
+msgid "The source sent an imaging engine that this server does not know."
 msgstr ""
 
 msgid "The source sent an invalid settings response."
@@ -20939,6 +21073,13 @@ msgstr ""
 
 #, php-format
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
+msgstr ""
+
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
 msgstr ""
 
 #, php-format
@@ -21485,8 +21626,14 @@ msgstr ""
 msgid "This image stays disabled until its first pull finishes, and while its files move."
 msgstr ""
 
+msgid "This image uses an imaging engine that the pulling server did not name."
+msgstr ""
+
 #, php-format
 msgid "This image uses index %d of the imported file."
+msgstr ""
+
+msgid "This image uses the WIM file of another image. Create the edition from that image."
 msgstr ""
 
 msgid "This installation process may take a few minutes"
@@ -21769,7 +21916,16 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr ""
 
+msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
+msgstr ""
+
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
+
+msgid "This scope has no network, so it cannot limit a menu entry."
 msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
@@ -21967,9 +22123,6 @@ msgstr ""
 msgid "This version is the same as the text in the editor."
 msgstr ""
 
-msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
-msgstr ""
-
 msgid "This version of FOG has no network scopes."
 msgstr ""
 
@@ -22043,6 +22196,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -22206,9 +22363,6 @@ msgstr ""
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr ""
 
-msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr ""
 
@@ -22362,12 +22516,6 @@ msgid "Unable to remove protected items"
 msgstr ""
 
 msgid "Unable to set LDAP role mapping."
-msgstr ""
-
-msgid "Unable to set action field"
-msgstr ""
-
-msgid "Unable to set dmi field"
 msgstr ""
 
 msgid "Unable to set ldap ports."
@@ -22736,6 +22884,9 @@ msgstr ""
 msgid "Update firmware first"
 msgstr ""
 
+msgid "Update log"
+msgstr ""
+
 msgid "Update not required"
 msgstr ""
 
@@ -22758,6 +22909,9 @@ msgstr ""
 msgid "Upload"
 msgstr ""
 
+msgid "Upload Failed"
+msgstr ""
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr ""
 
@@ -22777,9 +22931,6 @@ msgid "Upload snapin files to a storage group"
 msgstr ""
 
 msgid "Upload the certificate your CA issued from the request"
-msgstr ""
-
-msgid "Uploaded file too large."
 msgstr ""
 
 msgid "Uptime"
@@ -22844,6 +22995,9 @@ msgstr ""
 
 #, php-format
 msgid "Use the server default (now: %s)"
+msgstr ""
+
+msgid "Use this edition"
 msgstr ""
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
@@ -23017,6 +23171,13 @@ msgstr ""
 msgid "Uses left"
 msgstr ""
 
+msgid "Uses the WIM file of another image."
+msgstr ""
+
+#, php-format
+msgid "Uses the WIM file of image %s."
+msgstr ""
+
 msgid "Using the group match function"
 msgstr ""
 
@@ -23093,10 +23254,19 @@ msgstr ""
 msgid "Version %s"
 msgstr ""
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 msgid "Version comparison unavailable"
 msgstr ""
 
 msgid "Version information and paging bounds."
+msgstr ""
+
+msgid "Version of the last successful update"
 msgstr ""
 
 msgid "Version policy"
@@ -23139,9 +23309,6 @@ msgstr ""
 
 #, php-format
 msgid "WIM deploy needs a verified copy of the image on the storage node %s."
-msgstr ""
-
-msgid "WIM images cannot be offered for remote pull yet."
 msgstr ""
 
 msgid "WIM images do not support multicast."
@@ -23240,7 +23407,7 @@ msgstr ""
 msgid "Waiting to be chunked (full size)"
 msgstr ""
 
-msgid "Waiting: a capture is writing the files of this image"
+msgid "Waiting: a capture, a WIM import or a remote pull is writing the files of this image"
 msgstr ""
 
 msgid "Waiting: a task uses this image"
@@ -23605,12 +23772,6 @@ msgstr ""
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
 msgstr ""
 
-msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
-msgstr ""
-
-msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
-msgstr ""
-
 msgid "Within 30 days"
 msgstr ""
 
@@ -23947,7 +24108,7 @@ msgstr ""
 msgid "`hosts` is sent and is not a list: a string, a number, true or an object answers `validation.invalid`, with `hosts` in `errors`. Nothing is written, and no group is created. `null`, `false`, `\"\"`, `0`, `\"0\"` and `[]` are a no-op."
 msgstr ""
 
-msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin. `imagetransfer.engine_unsupported`: the image is a WIM image and `engines` does not name `wim`."
 msgstr ""
 
 msgid "`names` is sent and is not a list of strings: a string, a number, true, an object, or a list with an element that is not a string answers `validation.invalid`, with `names` in `errors`. Nothing is written, and no group is created."
@@ -24457,6 +24618,9 @@ msgid "image.wim is not a WIM file."
 msgstr ""
 
 msgid "image.wim is not complete. Wait until the copy is done, or copy it again."
+msgstr ""
+
+msgid "image.wim is not the file that was imported and verified. Import it and wait for the verification."
 msgstr ""
 
 msgid "imageID (with hosts)"

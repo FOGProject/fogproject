@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Router\HTTPResponseCodes;
+use FOG\Util\WimEdition;
 use FOG\Util\WimReadiness;
 
 /**
@@ -123,13 +124,19 @@ trait WimReadinessPage
                 }
                 if ($others) {
                     $html .= '<p>' . _('Other storage nodes are not shown') . '</p>';
-                } elseif (!in_array(true, array_column($all, 'capture'), true)) {
-                    $none = null === $image
-                        ? _('There is no enabled storage node.')
-                        : _('The storage groups of this image have no enabled storage node.');
+                } elseif ([] === $all) {
                     $html .= self::_wimNodesLine(
                         WimReadiness::MISSING,
-                        [] === $all ? $none : _('No enabled storage node takes captures.')
+                        null === $image
+                            ? _('There is no enabled storage node.')
+                            : _('There is no enabled storage node for this image.')
+                    );
+                } elseif ((null === $image || !WimEdition::isEdition($image))
+                    && !in_array(true, array_column($all, 'capture'), true)
+                ) {
+                    $html .= self::_wimNodesLine(
+                        WimReadiness::MISSING,
+                        _('No enabled storage node takes captures.')
                     );
                 }
                 $plan = $this->_mayTurnOnWim() ? self::_wimPlan($nodes) : [];

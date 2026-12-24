@@ -600,6 +600,10 @@ $classJob = static function ($class, $info) use ($walk, $rowIds, $doc, $needsIso
     if ('imagetype' === $class) {
         $body['type'] = 'cfw' . substr(md5($class), 0, 6);
     }
+    // The template is a fixture image, and two images cannot have one folder (#3629).
+    if ('image' === $class) {
+        $body['path'] = $name;
+    }
     if (array_key_exists('slug', $body)) {
         $body['slug'] = $name;
     }

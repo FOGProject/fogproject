@@ -18,6 +18,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\Identity;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGBase;
+use FOG\Net\NetworkScopes;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -1445,7 +1446,7 @@ class RecycleBin extends FOGBase
                 $bind[':s' . $n] = $scope;
             }
             $have = self::_rows(
-                'SELECT `nsID` FROM `networkScopes` WHERE `nsID` IN ('
+                'SELECT `nsID`,`nsNetwork` FROM `networkScopes` WHERE `nsID` IN ('
                 . implode(',', $marks) . ') FOR UPDATE',
                 $bind
             );
@@ -1453,8 +1454,23 @@ class RecycleBin extends FOGBase
                 return $refuse($dbFault);
             }
             $present = [];
+            $noNetwork = [];
             foreach ($have as $found) {
                 $present[(int)$found['nsID']] = true;
+                if (!NetworkScopes::hasNetwork(['network' => $found['nsNetwork']])) {
+                    $noNetwork[] = (int)$found['nsID'];
+                }
+            }
+            // The network was cleared after the delete, so the scope can not
+            // be a menu limit any more (#3688).
+            if (count($noNetwork) > 0) {
+                return $refuse(
+                    sprintf(
+                        _('Not restored: scope(s) %1$s have no network (%2$s).'),
+                        implode(', ', $noNetwork),
+                        $name
+                    )
+                );
             }
             $gone = [];
             foreach ($scopes as $scope) {

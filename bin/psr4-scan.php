@@ -218,6 +218,8 @@ const TABLE = [
     'WinpeStore' => 'Util',
     'WinpeTransport' => 'Util',
     'WinpeSshTransport' => 'Util',
+    // The PHP upload limits (#3662). Static, extends nothing.
+    'UploadLimit' => 'Util',
     // The chunk index of a storage node (#2487). It extends nothing, so no
     // RULES ancestry rule places it, and chunk-index.php requires it by its
     // installed path, src/Util/ImageChunker.php. Util: no entity, no page.
@@ -244,6 +246,7 @@ const TABLE = [
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.
     'TokenIssueForm' => 'Util',
+    'VersionLabel' => 'Util',
     // The reader of a key file under FOG_PKI_DIR/secrets (boot PIN and
     // webhook keys). Static, no parent, so no RULES ancestry rule places it.
     // Util: BootPin and SecretBox both read through it, and neither owns it.

@@ -311,6 +311,11 @@ foreach ([
     'a host, Capture' => ['host', 'deployPost', 2, 2, [], '2:2:2', 2],
     'the host list, Deploy' => ['host', 'deployMultiPost', 1, 0, ['hosts' => ['1', '2']], '1:1:1,2:1:2', 2],
     'a group, Deploy' => ['group', 'deployPost', 1, 1, ['image' => '3'], '1:1:3,2:1:3', 3],
+    // The task of an edition names the image that holds the file, 2. The link
+    // is for the image that the user picked.
+    'a host with an edition, Deploy' => ['host', 'deployPost', 1, 4, [], '4:1:2', 4],
+    'the host list with an edition, Deploy' => ['host', 'deployMultiPost', 1, 0, ['hosts' => ['4']], '4:1:2', 4],
+    'a group, Deploy of an edition' => ['group', 'deployPost', 1, 1, ['image' => '4'], '1:1:2,2:1:2', 4],
 ] as $what => list($on, $method, $typeID, $objectID, $post, $tasks, $imageID)) {
     wrwSeed($pdo);
     $got = $deploy($on, $method, $typeID, $objectID, $post);
@@ -369,7 +374,10 @@ $t->check('warning: without image.view there is no link', ['warning' => $notRead
 wrwUser(['image.view']);
 $GLOBALS['wrw_hidden'] = ['image' => [3]];
 $t->check('warning: an image out of scope has no link', ['warning' => $notReady] === $warning([3]));
+$GLOBALS['wrw_hidden'] = ['image' => [2]];
+$t->check('warning: an edition whose owner is hidden has no link, because it has no box', ['warning' => $notReady] === $warning([4]));
 $GLOBALS['wrw_hidden'] = [];
+$t->check('warning: an edition has a link', $link(4) === ($warning([4])['link'] ?? []));
 $t->check('warning: with image.view there is a link', $link(3) === ($warning([3])['link'] ?? []));
 
 // A failure is said and never thrown, because the task exists.

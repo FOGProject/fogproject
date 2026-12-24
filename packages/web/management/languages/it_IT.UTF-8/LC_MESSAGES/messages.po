@@ -123,6 +123,12 @@ msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
 msgstr[1] ""
 
+#, php-format
+msgid "%1$d image uses the WIM file of image %2$s. Delete it first."
+msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
+msgstr[0] ""
+msgstr[1] ""
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -507,6 +513,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, fuzzy, php-format
+msgid "%d image outside your scope uses this file too."
+msgid_plural "%d images outside your scope use this file too."
+msgstr[0] "Un host già esiste con questo nome!"
+msgstr[1] "Un host già esiste con questo nome!"
+
+#, fuzzy, php-format
 msgid "%d item waits while its image or snapin is in Recently Deleted."
 msgid_plural "%d items wait while their image or snapin is in Recently Deleted."
 msgstr[0] "Non ci sono immagini su questo server"
@@ -746,6 +758,10 @@ msgstr "Maestro Node"
 msgid "%s (master node, disabled)"
 msgstr "Percorso non disponibile"
 
+#, php-format
+msgid "%s (no network)"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "%s (unavailable type)"
 msgstr "non disponibile"
@@ -976,6 +992,10 @@ msgstr "Nessun file è stato caricato"
 #, fuzzy, php-format
 msgid "%s takes true or false."
 msgstr "fallito il salvataggio"
+
+#, php-format
+msgid "%s to %s"
+msgstr ""
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1286,6 +1306,10 @@ msgstr ""
 msgid "A capture of this image is still landing. Try again when it is done."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "A capture, a WIM import or a remote pull is changing the files of the image %s. Try again."
+msgstr "non è più in esecuzione"
+
 #, fuzzy
 msgid "A client ID is required"
 msgstr "È richiesto un nome di gruppo!"
@@ -1356,16 +1380,8 @@ msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
 #, fuzzy
-msgid "A dmi field must be set!"
-msgstr "Campo chiave deve essere una stringa"
-
-#, fuzzy
 msgid "A domain already exists with this name!"
 msgstr "Esiste già un snapin con questo nome!"
-
-#, php-format
-msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
-msgstr ""
 
 msgid "A field is missing or out of range. The reason names it."
 msgstr ""
@@ -1667,7 +1683,7 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
-msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it reserves nothing."
 msgstr ""
 
 #, fuzzy
@@ -1897,6 +1913,16 @@ msgstr ""
 #, fuzzy
 msgid "A site already exists with this name!"
 msgstr "Un host già esiste con questo nome!"
+
+msgid "A site with no network cannot have a registration profile."
+msgstr ""
+
+msgid "A site with no network cannot limit a menu entry. Remove it from the networks."
+msgstr ""
+
+#, fuzzy
+msgid "A site with no network needs site storage nodes or a storage group."
+msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 
 msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
 msgstr ""
@@ -2437,10 +2463,6 @@ msgid "Add bundle failed!"
 msgstr "Aggiunta utente fallita!"
 
 #, fuzzy
-msgid "Add capone failed!"
-msgstr "Aggiunta posizione non riuscita!"
-
-#, fuzzy
 msgid "Add domain failed!"
 msgstr "Aggiunta posizione non riuscita!"
 
@@ -2670,6 +2692,9 @@ msgid "Advanced Tasks"
 msgstr "Avanzate"
 
 msgid "After a deploy of the whole image, FOS removes a UEFI boot entry when this deploy removed its partition, or when its boot file is missing from the disk. It keeps every other entry, such as one that an earlier deploy left. It does nothing on a computer that starts in BIOS mode."
+msgstr ""
+
+msgid "After an import, choose the edition of each of these images again."
 msgstr ""
 
 msgid "After every deploy"
@@ -3245,13 +3270,6 @@ msgstr "Annualmente"
 msgid "Another DHCP server"
 msgstr "Si prega di inserire un nome host valido"
 
-msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
-#, fuzzy
-msgid "Another LDAP server has this domain already"
-msgstr "Un nome host con questo nome esiste già"
-
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
@@ -3261,10 +3279,6 @@ msgstr ""
 #, php-format
 msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
-
-#, fuzzy, php-format
-msgid "Another capture or import is changing the folder %s. Try again."
-msgstr "non è più in esecuzione"
 
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
@@ -3960,6 +3974,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr ""
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "automaticamente"
+
 #, fuzzy, php-format
 msgid "Automatic, by language (%s)"
 msgstr "automaticamente"
@@ -4632,37 +4650,6 @@ msgstr "Record non trovato"
 msgid "Capability"
 msgstr ""
 
-#, fuzzy
-msgid "Capone"
-msgstr "Capone Deploy"
-
-#, fuzzy
-msgid "Capone Create Fail"
-msgstr "Creazione Snapin fallita"
-
-#, fuzzy
-msgid "Capone Create Success"
-msgstr "Creazione Snapin completata"
-
-msgid "Capone Deploy"
-msgstr "Capone Deploy"
-
-#, fuzzy
-msgid "Capone Management"
-msgstr "Gestione Snapin"
-
-#, fuzzy
-msgid "Capone Update Fail"
-msgstr "Aggiornamento Snapin fallito"
-
-#, fuzzy
-msgid "Capone Update Success"
-msgstr "Modifica Snapin riuscita"
-
-#, fuzzy
-msgid "Capone added!"
-msgstr "Snapin aggiunto!"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4678,18 +4665,6 @@ msgstr "Rimozione fallita"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Crea nuovo %s"
-
-#, fuzzy
-msgid "Capone schema"
-msgstr "sedi"
-
-#, fuzzy
-msgid "Capone update failed!"
-msgstr "Aggiornamento Snapin fallito!"
-
-#, fuzzy
-msgid "Capone updated!"
-msgstr "Snap-in aggiornato!"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -4945,6 +4920,10 @@ msgid "Choose a destination site that you can manage."
 msgstr "L'immagine non è abilitato"
 
 #, fuzzy
+msgid "Choose a domain"
+msgstr "Immagini in un gruppo di archiviazione"
+
+#, fuzzy
 msgid "Choose a file name that does not end in .php."
 msgstr "Impossibile leggere il file temporaneo"
 
@@ -5026,6 +5005,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose site storage nodes or a storage group, not both."
 msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
+
+#, fuzzy
+msgid "Choose the edition again"
+msgstr "Questo non è il gruppo primario"
 
 #, fuzzy
 msgid "Choose the networks from the list."
@@ -5229,6 +5212,10 @@ msgid "Click Here"
 msgstr "Clicca qui"
 
 #, fuzzy
+msgid "Click Read file, then select an edition."
+msgstr "per favore selezionate un'opzione"
+
+#, fuzzy
 msgid "Client Authentication Failures"
 msgstr "Impossibile contattare il server"
 
@@ -5330,6 +5317,10 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr "Comando"
+
+#, fuzzy
+msgid "Commit"
 msgstr "Comando"
 
 #, fuzzy
@@ -5911,10 +5902,6 @@ msgid "Create New Bundle"
 msgstr "Crea nuovo %s"
 
 #, fuzzy
-msgid "Create New Capone"
-msgstr "Crea nuovo snapin"
-
-#, fuzzy
 msgid "Create New Domain"
 msgstr "Crea nuova posizione"
 
@@ -6319,9 +6306,6 @@ msgstr ""
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
 
-msgid "DMI Field"
-msgstr ""
-
 msgid "DNF Log"
 msgstr ""
 
@@ -6360,6 +6344,9 @@ msgstr ""
 
 msgid "Daily"
 msgstr "Quotidiano"
+
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
 
 msgid "Dark"
 msgstr ""
@@ -6890,6 +6877,10 @@ msgstr ""
 msgid "Directory rejoin result: true is required for verified."
 msgstr ""
 
+#, fuzzy
+msgid "Directory sign-in"
+msgstr "Active Directory"
+
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr ""
 
@@ -7195,14 +7186,6 @@ msgid "Edit"
 msgstr "Modifica"
 
 #, fuzzy
-msgid "Edit Capone"
-msgstr "Export Snapins"
-
-#, fuzzy
-msgid "Edit Capone ID"
-msgstr "Export Snapins"
-
-#, fuzzy
 msgid "Edit MAC Address"
 msgstr "Indirizzo MAC"
 
@@ -7232,14 +7215,6 @@ msgstr "Non ci sono gruppi su questo server"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr ""
-
-#, fuzzy
-msgid "Editing Capone ID"
-msgstr "Impostazioni modulo del gruppo"
-
-#, fuzzy
-msgid "Editing Global Capone Settings"
-msgstr "Impostazioni modulo del gruppo"
 
 #, fuzzy
 msgid "Editing Global LDAP Settings"
@@ -7608,10 +7583,6 @@ msgstr "Esportare"
 msgid "Export Broadcasts"
 msgstr "Host Export"
 
-#, fuzzy
-msgid "Export Capones"
-msgstr "Export Snapins"
-
 msgid "Export Complete"
 msgstr "Esportazione Completata"
 
@@ -7870,13 +7841,29 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
+msgstr ""
+
+msgid "FOG cannot run a task with this image yet."
+msgstr ""
+
 msgid "FOG cannot store this subject."
 msgstr ""
+
+#, fuzzy
+msgid "FOG channel"
+msgstr "nocciolo"
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -7976,6 +7963,14 @@ msgid "FOG sends all email through this command. It is sendmail_path in php.ini.
 msgstr ""
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
+
+#. translators: %s is a list of server names, each with its domain
+#, fuzzy, php-format
+msgid "FOG set the domain of these LDAP servers: %s."
+msgstr "fallito il salvataggio"
+
+msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
@@ -8602,6 +8597,9 @@ msgstr ""
 msgid "For a network/SMB share use its path, e.g."
 msgstr ""
 
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
+msgstr ""
+
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
 msgstr ""
 
@@ -8733,6 +8731,10 @@ msgstr "Accesso"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "Numero di serie"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr ""
@@ -10111,6 +10113,10 @@ msgid "Image %s has no verified copy on any storage node (policy Require Verifie
 msgstr ""
 
 #, php-format
+msgid "Image %s is pulled from another FOG server, so it cannot use the WIM file of another image."
+msgstr ""
+
+#, php-format
 msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
 msgstr ""
 
@@ -10123,11 +10129,31 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot be pulled from another FOG server."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot have a storage group."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change."
+msgstr ""
+
+#, php-format
 msgid "Image %s: no longer eligible or changed on this server, pull stopped"
 msgstr ""
 
 #, php-format
 msgid "Image %s: not replaced, a task uses it or it changed on this server"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
 msgstr ""
 
 #, php-format
@@ -10354,6 +10380,9 @@ msgstr ""
 msgid "Image replication is turned off."
 msgstr "Replica snapin"
 
+msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
+msgstr ""
+
 #, fuzzy
 msgid "Image to deploy"
 msgstr "immagini"
@@ -10511,10 +10540,6 @@ msgstr "Importa Host"
 #, fuzzy
 msgid "Import CSV or JSON"
 msgstr "Importa CSV"
-
-#, fuzzy
-msgid "Import Capones"
-msgstr "Importa Snapins"
 
 msgid "Import Database"
 msgstr "Importa database"
@@ -10705,7 +10730,15 @@ msgid "Index"
 msgstr ""
 
 #, php-format
+msgid "Index %1$d of the pulled image.wim has an applied size of %2$d bytes, but the source says %3$d. Nothing was changed."
+msgstr ""
+
+#, php-format
 msgid "Index %d has no Windows installation that FOG can deploy."
+msgstr ""
+
+#, php-format
+msgid "Index %d is for another processor architecture than this image."
 msgstr ""
 
 #, fuzzy
@@ -11353,10 +11386,6 @@ msgstr "Chiave deve essere una stringa o un indice"
 msgid "Key must be an array of keys or a string."
 msgstr "Chiave deve essere un array o una stringa."
 
-#, fuzzy
-msgid "Key to match"
-msgstr "I file non corrispondono"
-
 msgid "Keys cached"
 msgstr ""
 
@@ -11481,11 +11510,6 @@ msgstr "LDAP Server modificato!"
 
 msgid "LDAP Servers"
 msgstr "LDAP Servers"
-
-#. translators: %d is a number of accounts
-#, php-format
-msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
-msgstr ""
 
 msgid "Label"
 msgstr ""
@@ -11628,12 +11652,20 @@ msgid "Last ring"
 msgstr "immagini"
 
 #, fuzzy
+msgid "Last run"
+msgstr "Ultima cattura"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "Ultima cattura"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "Ultima cattura"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "è stato aggiornato con successo"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -11694,6 +11726,9 @@ msgid "Leases the server has read."
 msgstr ""
 
 msgid "Leave blank to keep the current password"
+msgstr ""
+
+msgid "Leave empty for a site that hosts are pinned to by hand."
 msgstr ""
 
 msgid "Leave empty or enter 0 for unlimited image pulls."
@@ -11881,10 +11916,6 @@ msgstr "Elencare tutti Hosts"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Elencare tutti %s"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Elencare tutti Snapins"
 
 #, fuzzy
 msgid "List All Domains"
@@ -12364,6 +12395,9 @@ msgstr ""
 msgid "Make and model"
 msgstr "Aggiorna la stampante predefinita"
 
+msgid "Make another image from a WIM file"
+msgstr ""
+
 #, fuzzy
 msgid "Make default"
 msgstr "Aggiorna la stampante predefinita"
@@ -12371,6 +12405,9 @@ msgstr "Aggiorna la stampante predefinita"
 #, fuzzy
 msgid "Make primary"
 msgstr "MAC primaria"
+
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
+msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
 msgstr ""
@@ -12534,6 +12571,7 @@ msgstr ""
 msgid "Max Clients"
 msgstr "clienti max"
 
+#, fuzzy
 msgid "Max Size"
 msgstr "Dimensione massima"
 
@@ -12620,6 +12658,9 @@ msgstr "aggiornato stampante!"
 #, fuzzy
 msgid "Menu cloned!"
 msgstr "aggiornato stampante!"
+
+msgid "Menu entries are limited to this network. Remove it from those entries first, then clear it here."
+msgstr ""
 
 #, fuzzy
 msgid "Menu limits"
@@ -12942,6 +12983,10 @@ msgstr ""
 msgid "Name for the new kernel"
 msgstr "Aggiorna la stampante predefinita"
 
+#, fuzzy
+msgid "Name of the new image"
+msgstr "Aggiorna la stampante predefinita"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -13111,6 +13156,10 @@ msgstr "Indirizzo IP"
 msgid "New image"
 msgstr "Immagine"
 
+#, fuzzy
+msgid "New image from this edition"
+msgstr "che è vuoto"
+
 msgid "New key must be a string"
 msgstr "Nuova chiave deve essere una stringa"
 
@@ -13165,6 +13214,10 @@ msgstr ""
 #, fuzzy
 msgid "Next problem"
 msgstr "Non è un numero"
+
+#, fuzzy
+msgid "Next window"
+msgstr "finestra"
 
 #, fuzzy
 msgid "No"
@@ -13498,6 +13551,10 @@ msgid "No imaging run in the last %d days."
 msgstr "Imaging Negli ultimi 30 giorni"
 
 #, fuzzy
+msgid "No information"
+msgstr "Informazioni"
+
+#, fuzzy
 msgid "No inventory"
 msgstr "Inventario"
 
@@ -13552,6 +13609,10 @@ msgstr "Indirizzo IP"
 
 msgid "No need to sync"
 msgstr "Non è necessario sincronizzare"
+
+#, fuzzy
+msgid "No network"
+msgstr "stampante di rete"
 
 msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
@@ -13812,6 +13873,10 @@ msgid "No storage node with that id."
 msgstr "Non sono stati trovati compiti validi"
 
 #, fuzzy
+msgid "No storage nodes"
+msgstr "Storage Node"
+
+#, fuzzy
 msgid "No storage nodes assigned to this storage group"
 msgstr "c'è uno abilitato all'interno di questo gruppo di archiviazione"
 
@@ -13971,16 +14036,6 @@ msgstr "Nessun MAC valido da usare"
 msgid "No viable storage groups found"
 msgstr "Nessun gruppo di storage disponibile trovato"
 
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
-msgstr ""
-
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "Non sincronizzazione gli Snapin"
@@ -14038,6 +14093,9 @@ msgid "None of the selected hosts can be retried."
 msgstr "Nessun host disponibile per task"
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
+msgstr ""
+
+msgid "None yet. FOG sets it when somebody opens the sign-in page."
 msgstr ""
 
 #, fuzzy
@@ -14124,6 +14182,10 @@ msgstr ""
 #, fuzzy
 msgid "Not converted:"
 msgstr "Consigliato"
+
+#, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
 
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
@@ -14286,6 +14348,10 @@ msgid "Not restored: restore its parent menu %1$s first (%2$s)."
 msgstr ""
 
 #, php-format
+msgid "Not restored: scope(s) %1$s have no network (%2$s)."
+msgstr ""
+
+#, php-format
 msgid "Not restored: the %s plugin that owns this item is not installed."
 msgstr ""
 
@@ -14294,6 +14360,9 @@ msgid "Not restored: the WinPE media of %s no longer exists."
 msgstr ""
 
 msgid "Not restored: the boot menu entry of the profile could not be made."
+msgstr ""
+
+msgid "Not restored: the image that holds its WIM file no longer exists or is outside your scope."
 msgstr ""
 
 msgid "Not restored: the saved id or a saved unique value is already in use."
@@ -14423,6 +14492,10 @@ msgstr "Nome Storage Node"
 msgid "Nothing to check against"
 msgstr "Nome Storage Node"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
 msgstr "Nome Storage Node"
@@ -14441,6 +14514,9 @@ msgstr "Nome Storage Node"
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -14983,9 +15059,6 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr ""
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
-msgstr ""
-
-msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -16398,10 +16471,6 @@ msgstr "Riavvio"
 msgid "Reboot After Deploy"
 msgstr "è stato completato"
 
-#, fuzzy
-msgid "Reboot after deploy"
-msgstr "è stato completato"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -16651,7 +16720,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -17715,6 +17784,9 @@ msgstr "Aggiornamento della stampante non è riuscito!"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "Programmazione"
+
 #, fuzzy
 msgid "Schedule Crontab Style"
 msgstr "Pianifica cron-style"
@@ -17884,10 +17956,6 @@ msgstr "Search DN"
 
 msgid "Search DN did not return any results"
 msgstr "Ricerca DN non ha restituito alcun risultato"
-
-#, fuzzy
-msgid "Search Key"
-msgstr "Ricerca"
 
 msgid "Search Method"
 msgstr "Metodo di ricerca"
@@ -18811,6 +18879,13 @@ msgid "Sign in with Kerberos"
 msgstr ""
 
 #, fuzzy
+msgid "Sign in with a FOG account"
+msgstr "Si è verificato errore di caricamento sconosciuto"
+
+msgid "Sign in with your directory account"
+msgstr ""
+
+#, fuzzy
 msgid "Sign-in failed"
 msgstr "Caricamento non riuscito"
 
@@ -18967,6 +19042,9 @@ msgid "Size or hash does not match the manifest"
 msgstr "Metodo non esiste"
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
+msgstr ""
+
+msgid "Skipped"
 msgstr ""
 
 #, php-format
@@ -20861,6 +20939,9 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr "Non ci sono gruppi su questo server"
 
+msgid "The WIM file changed while FOG read it. Try again."
+msgstr ""
+
 #, fuzzy
 msgid "The WinPE media does not exist."
 msgstr "Metodo non esiste"
@@ -20898,9 +20979,6 @@ msgid "The account sign-in sources could not be read, so this change is refused.
 msgstr "Impossibile leggere il file temporaneo"
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
-msgstr ""
-
-msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
 msgstr ""
 
 msgid "The address is no longer kept for this client."
@@ -21341,6 +21419,10 @@ msgid "The database did not store the change. The FOG fault log has the details.
 msgstr ""
 
 #, fuzzy
+msgid "The database did not store the change. Try again."
+msgstr "Impossibile leggere il file temporaneo"
+
+#, fuzzy
 msgid "The database refused a read. Nothing was restored."
 msgstr "Impossibile leggere il file temporaneo"
 
@@ -21530,6 +21612,10 @@ msgid "The file could not be deleted."
 msgstr "Impossibile leggere il file temporaneo"
 
 #, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr ""
+
+#, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
 
@@ -21543,6 +21629,10 @@ msgstr ""
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "Nessun compito attivo trovato per Host"
+
+#, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -21895,13 +21985,13 @@ msgstr ""
 msgid "The ids of the task. Nothing else is sent."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The image %s changed during the import. Nothing was imported. Try again."
+msgstr "Impossibile leggere il file temporaneo"
+
 #, fuzzy
 msgid "The image OS does not exist."
 msgstr "Metodo non esiste"
-
-#, fuzzy
-msgid "The image associated does not have a valid OS!"
-msgstr "Il nodo di archiviazione gruppi di archiviazione associato non è valido"
 
 msgid "The image changed during the check, so no result is written"
 msgstr ""
@@ -21910,7 +22000,7 @@ msgstr ""
 msgid "The image could not be unlinked."
 msgstr "Impossibile leggere il file temporaneo"
 
-msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
+msgid "The image definition, in the shape GET /image/export gives one row. References go by name. It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out."
 msgstr ""
 
 #, fuzzy
@@ -21923,6 +22013,9 @@ msgstr ""
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "Impossibile raggiungere il file o il percorso"
+
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
+msgstr ""
 
 #, fuzzy
 msgid "The image folder holds no files."
@@ -22030,6 +22123,10 @@ msgstr ""
 msgid "The image storage group assigned is not valid"
 msgstr "Il gruppo di archiviazione immagine assegnato non è valido"
 
+#, fuzzy, php-format
+msgid "The image that holds the WIM file of %s has no imported file."
+msgstr "Nessun compito attivo trovato per Host"
+
 #, fuzzy
 msgid "The image verification schedule is due"
 msgstr "Prova della dimensione dell'immagine per"
@@ -22053,6 +22150,9 @@ msgid "The images."
 msgstr "immagini"
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging engines the caller can pull, joined with commas. Only the exact name `wim` has an effect: without it, the list leaves out every WIM image and the grant of one answers 409. A Partclone image needs no value."
 msgstr ""
 
 msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
@@ -22448,6 +22548,9 @@ msgstr "fallito il salvataggio"
 msgid "The name is not allowed for a user name."
 msgstr ""
 
+msgid "The name is used, or the file is not the one that was imported and verified."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
@@ -22485,6 +22588,10 @@ msgstr "Si prega di inserire un nome host valido"
 
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
 msgstr ""
+
+#, fuzzy
+msgid "The name of the new image."
+msgstr "immagini"
 
 #, fuzzy, php-format
 msgid "The named schema steps file cannot be used: %s"
@@ -22527,6 +22634,10 @@ msgstr "Impossibile leggere il file temporaneo"
 
 msgid "The new image or the source image is gone"
 msgstr ""
+
+#, fuzzy
+msgid "The new image."
+msgstr "immagini"
 
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
@@ -22925,6 +23036,17 @@ msgid "The pull from the remote server %1$s stopped: %2$s"
 msgstr ""
 
 msgid "The pull starts at the next pass."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The pulled image.wim cannot be used: %s"
+msgstr "Impossibile raggiungere il file o il percorso"
+
+#, fuzzy, php-format
+msgid "The pulled image.wim has no index %d. Nothing was changed."
+msgstr "Impossibile leggere il file temporaneo"
+
+msgid "The pulling server did not name the imaging engine of this image"
 msgstr ""
 
 #, fuzzy
@@ -23567,6 +23689,9 @@ msgstr " | Questo non è il nodo master"
 msgid "The source has no verified copy of this image now."
 msgstr "Un host già esiste con questo nome!"
 
+msgid "The source image uses another imaging engine than the local image. Pick the image again."
+msgstr ""
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -23594,8 +23719,16 @@ msgid "The source returned an invalid or incomplete export."
 msgstr "Metodo non esiste"
 
 #, fuzzy
+msgid "The source sent WIM settings that this server cannot use."
+msgstr "Impossibile raggiungere il file o il percorso"
+
+#, fuzzy
 msgid "The source sent a grant that cannot be used."
 msgstr "Impossibile raggiungere il file o il percorso"
+
+#, fuzzy
+msgid "The source sent an imaging engine that this server does not know."
+msgstr "L'immagine è protetta e non può essere cancellato"
 
 #, fuzzy
 msgid "The source sent an invalid settings response."
@@ -23839,6 +23972,13 @@ msgstr ""
 
 #, php-format
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
+msgstr ""
+
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
 msgstr ""
 
 #, fuzzy, php-format
@@ -24438,9 +24578,15 @@ msgstr "L'immagine non è abilitato"
 msgid "This image stays disabled until its first pull finishes, and while its files move."
 msgstr ""
 
+msgid "This image uses an imaging engine that the pulling server did not name."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "This image uses index %d of the imported file."
 msgstr "Nessun compito attivo trovato per Host"
+
+msgid "This image uses the WIM file of another image. Create the edition from that image."
+msgstr ""
 
 msgid "This installation process may take a few minutes"
 msgstr "Questo processo di installazione impiegherà alcuni minuti"
@@ -24750,7 +24896,16 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "Metodo non esiste"
 
+msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
+msgstr ""
+
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
+
+msgid "This scope has no network, so it cannot limit a menu entry."
 msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
@@ -24964,9 +25119,6 @@ msgstr ""
 msgid "This version is the same as the text in the editor."
 msgstr ""
 
-msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
-msgstr ""
-
 #, fuzzy
 msgid "This version of FOG has no network scopes."
 msgstr "Metodo non esiste"
@@ -25044,6 +25196,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -25222,9 +25378,6 @@ msgid "Turning this on stops every script that signs in to the API with a user n
 msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
-msgstr ""
-
-msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
 msgstr ""
 
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
@@ -25417,14 +25570,6 @@ msgstr "Impossibile aggiornare compito"
 
 #, fuzzy
 msgid "Unable to set LDAP role mapping."
-msgstr "Impossibile aprire il file per la lettura"
-
-#, fuzzy
-msgid "Unable to set action field"
-msgstr "Impossibile contattare il server"
-
-#, fuzzy
-msgid "Unable to set dmi field"
 msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
@@ -25855,6 +26000,10 @@ msgid "Update firmware first"
 msgstr "Aggiornamento gruppo primario"
 
 #, fuzzy
+msgid "Update log"
+msgstr "Aggiornare"
+
+#, fuzzy
 msgid "Update not required"
 msgstr "È richiesto un nome!"
 
@@ -25880,6 +26029,10 @@ msgstr ""
 msgid "Upload"
 msgstr "Carica Report"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "Scaricamento fallito"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr ""
 
@@ -25900,9 +26053,6 @@ msgid "Upload snapin files to a storage group"
 msgstr "Snap in un gruppo di archiviazione"
 
 msgid "Upload the certificate your CA issued from the request"
-msgstr ""
-
-msgid "Uploaded file too large."
 msgstr ""
 
 msgid "Uptime"
@@ -25976,6 +26126,10 @@ msgstr ""
 #, fuzzy, php-format
 msgid "Use the server default (now: %s)"
 msgstr "Informazione generale"
+
+#, fuzzy
+msgid "Use this edition"
+msgstr "Versione client"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
 msgstr ""
@@ -26173,6 +26327,14 @@ msgstr ""
 msgid "Uses left"
 msgstr ""
 
+#, fuzzy
+msgid "Uses the WIM file of another image."
+msgstr "immagini"
+
+#, php-format
+msgid "Uses the WIM file of image %s."
+msgstr ""
+
 msgid "Using the group match function"
 msgstr "Utilizzo della funzione di corrispondenza gruppo"
 
@@ -26257,6 +26419,12 @@ msgstr "Versione"
 msgid "Version %s"
 msgstr "Versione"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "Percorso non disponibile"
@@ -26264,6 +26432,10 @@ msgstr "Percorso non disponibile"
 #, fuzzy
 msgid "Version information and paging bounds."
 msgstr "FOG Informazioni sulla versione"
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "è stato aggiornato con successo"
 
 #, fuzzy
 msgid "Version policy"
@@ -26311,9 +26483,6 @@ msgstr ""
 #, fuzzy, php-format
 msgid "WIM deploy needs a verified copy of the image on the storage node %s."
 msgstr "Un host già esiste con questo nome!"
-
-msgid "WIM images cannot be offered for remote pull yet."
-msgstr ""
 
 msgid "WIM images do not support multicast."
 msgstr ""
@@ -26415,7 +26584,7 @@ msgstr ""
 msgid "Waiting to be chunked (full size)"
 msgstr ""
 
-msgid "Waiting: a capture is writing the files of this image"
+msgid "Waiting: a capture, a WIM import or a remote pull is writing the files of this image"
 msgstr ""
 
 msgid "Waiting: a task uses this image"
@@ -26817,12 +26986,6 @@ msgstr ""
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
 msgstr ""
 
-msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
-msgstr ""
-
-msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
-msgstr ""
-
 msgid "Within 30 days"
 msgstr ""
 
@@ -27209,7 +27372,7 @@ msgstr ""
 msgid "`hosts` is sent and is not a list: a string, a number, true or an object answers `validation.invalid`, with `hosts` in `errors`. Nothing is written, and no group is created. `null`, `false`, `\"\"`, `0`, `\"0\"` and `[]` are a no-op."
 msgstr ""
 
-msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin. `imagetransfer.engine_unsupported`: the image is a WIM image and `engines` does not name `wim`."
 msgstr ""
 
 msgid "`names` is sent and is not a list of strings: a string, a number, true, an object, or a list with an element that is not a string answers `validation.invalid`, with `names` in `errors`. Nothing is written, and no group is created."
@@ -27770,6 +27933,9 @@ msgid "image.wim is not a WIM file."
 msgstr "L'immagine non è abilitato"
 
 msgid "image.wim is not complete. Wait until the copy is done, or copy it again."
+msgstr ""
+
+msgid "image.wim is not the file that was imported and verified. Import it and wait for the verification."
 msgstr ""
 
 msgid "imageID (with hosts)"
@@ -28665,6 +28831,10 @@ msgstr[1] "Non è un numero"
 #~ msgstr "%s è richiesto"
 
 #, fuzzy
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Campo chiave deve essere una stringa"
+
+#, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "deve essere specificato"
 
@@ -28796,6 +28966,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Aggiunta posizione non riuscita!"
 
+#, fuzzy
+#~ msgid "Add capone failed!"
+#~ msgstr "Aggiunta posizione non riuscita!"
+
 #~ msgid "Advanced"
 #~ msgstr "Avanzate"
 
@@ -28828,6 +29002,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "An image was created."
 #~ msgstr "L'immagine assegnata è protetta"
 
+#, fuzzy
+#~ msgid "Another LDAP server has this domain already"
+#~ msgstr "Un nome host con questo nome esiste già"
+
 #~ msgid "Applications"
 #~ msgstr "Applicazioni"
 
@@ -28855,6 +29033,49 @@ msgstr[1] "Non è un numero"
 #~ msgstr "Impossibile connettersi al server ftp"
 
 #, fuzzy
+#~ msgid "Capone"
+#~ msgstr "Capone Deploy"
+
+#, fuzzy
+#~ msgid "Capone Create Fail"
+#~ msgstr "Creazione Snapin fallita"
+
+#, fuzzy
+#~ msgid "Capone Create Success"
+#~ msgstr "Creazione Snapin completata"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Capone Deploy"
+
+#, fuzzy
+#~ msgid "Capone Management"
+#~ msgstr "Gestione Snapin"
+
+#, fuzzy
+#~ msgid "Capone Update Fail"
+#~ msgstr "Aggiornamento Snapin fallito"
+
+#, fuzzy
+#~ msgid "Capone Update Success"
+#~ msgstr "Modifica Snapin riuscita"
+
+#, fuzzy
+#~ msgid "Capone added!"
+#~ msgstr "Snapin aggiunto!"
+
+#, fuzzy
+#~ msgid "Capone schema"
+#~ msgstr "sedi"
+
+#, fuzzy
+#~ msgid "Capone update failed!"
+#~ msgstr "Aggiornamento Snapin fallito!"
+
+#, fuzzy
+#~ msgid "Capone updated!"
+#~ msgstr "Snap-in aggiornato!"
+
+#, fuzzy
 #~ msgid "Channel not found"
 #~ msgstr "Record non trovato"
 
@@ -28879,15 +29100,15 @@ msgstr[1] "Non è un numero"
 #~ msgstr "Salva configurazione"
 
 #, fuzzy
-#~ msgid "Confirm your FOG account"
-#~ msgstr "Si è verificato errore di caricamento sconosciuto"
-
-#, fuzzy
 #~ msgid "Could not create a temporary file."
 #~ msgstr "Impossibile leggere il file tmp."
 
 #~ msgid "Could not read snapin file"
 #~ msgstr "Impossibile leggere il file snapin"
+
+#, fuzzy
+#~ msgid "Create New Capone"
+#~ msgstr "Crea nuovo snapin"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -28940,8 +29161,24 @@ msgstr[1] "Non è un numero"
 #~ msgstr "dominio Nome utente"
 
 #, fuzzy
+#~ msgid "Edit Capone"
+#~ msgstr "Export Snapins"
+
+#, fuzzy
+#~ msgid "Edit Capone ID"
+#~ msgstr "Export Snapins"
+
+#, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Descrizione Sito"
+
+#, fuzzy
+#~ msgid "Editing Capone ID"
+#~ msgstr "Impostazioni modulo del gruppo"
+
+#, fuzzy
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Impostazioni modulo del gruppo"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -28968,6 +29205,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Event and data are not set"
 #~ msgstr "Event e data non sono impostati"
+
+#, fuzzy
+#~ msgid "Export Capones"
+#~ msgstr "Export Snapins"
 
 #~ msgid "Export Configuration"
 #~ msgstr "Esporta configurazione"
@@ -29286,6 +29527,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "Imaging History"
 #~ msgstr "Host Imaging Storia"
 
+#, fuzzy
+#~ msgid "Import Capones"
+#~ msgstr "Importa Snapins"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Importa configurazione"
 
@@ -29352,6 +29597,10 @@ msgstr[1] "Non è un numero"
 #~ msgid "Kernels present on disk"
 #~ msgstr "versioni del kernel"
 
+#, fuzzy
+#~ msgid "Key to match"
+#~ msgstr "I file non corrispondono"
+
 #~ msgid "Kill"
 #~ msgstr "Uccidere"
 
@@ -29379,6 +29628,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "List"
 #~ msgstr "Elenca"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Elencare tutti Snapins"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -29536,6 +29789,10 @@ msgstr[1] "Non è un numero"
 #~ msgstr "Gruppo primario"
 
 #, fuzzy
+#~ msgid "Reboot after deploy"
+#~ msgstr "è stato completato"
+
+#, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Cancellare i file"
 
@@ -29614,15 +29871,16 @@ msgstr[1] "Non è un numero"
 #~ msgid "Save Changes"
 #~ msgstr "Salva i cambiamenti"
 
-#~ msgid "Schedule"
-#~ msgstr "Programmazione"
-
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "Data prevista è nel passato"
 
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Predefinito: frequenza aggiornamento"
+
+#, fuzzy
+#~ msgid "Search Key"
+#~ msgstr "Ricerca"
 
 #~ msgid "Server Shell"
 #~ msgstr "Server Shell"
@@ -29632,6 +29890,14 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Qualsiasi cosa andasse storto"
+
+#, fuzzy
+#~ msgid "Sign in to"
+#~ msgstr "firmato"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "Nome sessione"
 
 #~ msgid "Site Association"
 #~ msgstr "Associazione Sito"
@@ -29752,6 +30018,10 @@ msgstr[1] "Non è un numero"
 #~ msgstr "Non ci sono gruppi su questo server"
 
 #, fuzzy
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "Il nodo di archiviazione gruppi di archiviazione associato non è valido"
+
+#, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "Nessun FOGPage Classe trovato per questo nodo"
 
@@ -29775,6 +30045,10 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "There are no snapins associated with this host"
 #~ msgstr "Non ci sono snapins associati con questo host"
+
+#, fuzzy
+#~ msgid "This FOG server"
+#~ msgstr "IP di questo server"
 
 #, fuzzy
 #~ msgid "This host"
@@ -29817,6 +30091,14 @@ msgstr[1] "Non è un numero"
 
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
+#~ msgstr "Impossibile aprire il file per la lettura"
+
+#, fuzzy
+#~ msgid "Unable to set action field"
+#~ msgstr "Impossibile contattare il server"
+
+#, fuzzy
+#~ msgid "Unable to set dmi field"
 #~ msgstr "Impossibile aprire il file per la lettura"
 
 #, fuzzy
@@ -29970,9 +30252,6 @@ msgstr[1] "Non è un numero"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "è stato distrutta con successo"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "è stato aggiornato con successo"
-
 #~ msgid "has failed to destroy"
 #~ msgstr "è fallita la distruzione"
 
@@ -30070,9 +30349,6 @@ msgstr[1] "Non è un numero"
 #, fuzzy
 #~ msgid "username"
 #~ msgstr "Nome utente"
-
-#~ msgid "window"
-#~ msgstr "finestra"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "cancellare tutte le immagini archiviate in"

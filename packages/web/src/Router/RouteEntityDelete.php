@@ -673,16 +673,17 @@ final class RouteEntityDelete extends FOGBase
                 // is what already reissues the host token, unwinds any
                 // multicast session behind the task and records the
                 // state change in the task log.
-                $activeImageTaskIDs = Route::getIds(
-                    'task',
-                    [
-                        'imageID' => $itemIDs,
-                        'stateID' => self::fastmerge(
-                            (array)self::getQueuedStates(),
-                            (array)self::getProgressState()
-                        )
-                    ]
+                //
+                // The task of an edition (#3571) names the edition in
+                // wimEditionID, and the image that holds the file in imageID.
+                $activeStates = self::fastmerge(
+                    (array)self::getQueuedStates(),
+                    (array)self::getProgressState()
                 );
+                $activeImageTaskIDs = array_values(array_unique(self::fastmerge(
+                    Route::getIds('task', ['imageID' => $itemIDs, 'stateID' => $activeStates]),
+                    Route::getIds('task', ['wimEditionID' => $itemIDs, 'stateID' => $activeStates])
+                )));
                 if (count($activeImageTaskIDs ?: [])) {
                     if (self::$DB->hasActiveTransaction()) {
                         Host::lockRows(Route::getIds('task', ['id' => $activeImageTaskIDs], 'hostID'));

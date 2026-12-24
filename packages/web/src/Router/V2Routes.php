@@ -240,7 +240,7 @@ final class V2Routes extends FOGBase
         ],
         '/images/{id}/actions/create-wim-edition' => [
             'class' => 'image', 'route' => 'imagewimedition', 'op' => 'createWimEdition',
-            'why' => 'It makes another image of one index of the WIM file of this image. The new image has no files of its own, so a create of /images would not do. It needs the create and the edit permission. FOG cannot run a task with the new image yet. The answer is a 409 when the file or the image is not ready, or when the name is used.',
+            'why' => 'It makes another image of one index of the WIM file of this image. The new image has no files of its own, so a create of /images would not do. It needs the create and the edit permission. Only a unicast deploy can use the new image. The answer is a 409 when the file or the image is not ready, or when the name is used.',
         ],
         '/plugins/{id}/actions/install' => [
             'class' => 'plugin', 'route' => 'pluginInstall', 'op' => 'install',

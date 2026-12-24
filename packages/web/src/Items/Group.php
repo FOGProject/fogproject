@@ -40,6 +40,7 @@ use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\ImageSource;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 
 /**
  * Main class for group objects.
@@ -1716,7 +1717,9 @@ class Group extends FOGController
      * (ImagingEngine::taskRefusal()). A WIM image needs a registered host,
      * so a pending member refuses a group task that would give it a WIM
      * image (#3029 U5). A scheduled group task asks the same (#3029 U5). With
-     * no host, the picked image is judged for a registered host.
+     * no host, the picked image is judged for a registered host. In a unicast
+     * deploy an edition is judged by the image that holds its file, so one
+     * edition that cannot be deployed refuses the group (#3571).
      *
      * @param array  $hostIDs       the hosts the task rows are for
      * @param object $TaskType      the tasktype getter's object or a TaskType
@@ -1735,6 +1738,12 @@ class Group extends FOGController
             ? $TaskType->get('id') : $TaskType->id);
         $multicast = (bool)($TaskType instanceof TaskType
             ? $TaskType->isMulticast() : $TaskType->isMulticast);
+        $deploy = (bool)($TaskType instanceof TaskType
+            ? $TaskType->isDeploy() : $TaskType->isDeploy);
+        $imageOf = static function (int $imageID) use ($deploy, $multicast): Image {
+            $Image = new Image($imageID);
+            return $deploy && !$multicast ? WimEdition::forTask($Image)['image'] : $Image;
+        };
         // The firmware-first flag is stored for a Deploy only.
         $firmwareFirst = $firmwareFirst && TaskType::DEPLOY === $typeID;
         if (count($hostIDs) < 1) {
@@ -1742,7 +1751,7 @@ class Group extends FOGController
             // may run (#3592). A host that joins later can be registered.
             if ($chosenImageID > 0) {
                 ImagingEngine::assertTaskAllowed(
-                    new Image($chosenImageID),
+                    $imageOf($chosenImageID),
                     $typeID,
                     $multicast,
                     true,
@@ -1766,7 +1775,7 @@ class Group extends FOGController
             }
             $seen[$key] = true;
             ImagingEngine::assertTaskAllowed(
-                new Image($imageID),
+                $imageOf($imageID),
                 $typeID,
                 $multicast,
                 $registered,
@@ -2005,6 +2014,13 @@ class Group extends FOGController
                     $chosenImageID,
                     (bool)$firmwareFirst
                 );
+            }
+            // The task of an edition names the image that holds the WIM file
+            // (#3571). Its storage group and its verified copies are the ones
+            // that count. An archived generation is multicast only.
+            $isUnicastDeploy = $TaskType->isDeploy && !$TaskType->isMulticast;
+            if ($isUnicastDeploy) {
+                $Image = WimEdition::forTask($Image)['image'];
             }
             if (!$Image->get('isEnabled')) {
                 throw new \Exception(_('Image is not enabled'));
@@ -2290,6 +2306,29 @@ class Group extends FOGController
                 if ($TaskType->isDeploy) {
                     DeployPolicy::assertImageHasVerifiedCopy($Image);
                 }
+                // The image of each row, read before the cancels below: a
+                // refused edition (#3571) must cancel nothing. The row loop
+                // reads only these two maps.
+                //
+                // A picked image (#2213) goes on every row; otherwise each
+                // row keeps its host's own image as before.
+                $imageMap = array_fill_keys($hostids, $chosenImageID);
+                if ($chosenImageID < 1) {
+                    foreach (Route::getList('host', ['id' => array_values($hostids)]) as $Host) {
+                        $imageMap[$Host->id] = (int)$Host->imageID;
+                    }
+                }
+                $rowImages = [0 => ['imageID' => 0] + WimEdition::TASK_FIELDS];
+                foreach (array_filter(array_unique($imageMap)) as $rowImageID) {
+                    $rowImages[$rowImageID] = ['imageID' => $rowImageID] + WimEdition::TASK_FIELDS;
+                    if (!$isUnicastDeploy) {
+                        continue;
+                    }
+                    $edition = WimEdition::forTask(new Image($rowImageID));
+                    if ($edition['wimIndex'] > 0) {
+                        $rowImages[$rowImageID] = ['imageID' => (int)$edition['image']->get('id')] + $edition;
+                    }
+                }
                 // Past the one-host check: cancel the leftover snapins of the
                 // hosts being tasked, just before their task rows are written
                 // (forum 18325). The tasks to replace go first, in the same
@@ -2305,14 +2344,6 @@ class Group extends FOGController
                 }
                 $hostIDs = array_values($hostids);
                 $hostCount = count($hostIDs);
-                $Hosts = Route::getList(
-                    'host',
-                    ['id' => $hostIDs]
-                );
-                $imageMap = [];
-                foreach ($Hosts as $Host) {
-                    $imageMap[$Host->id] = $Host->imageID;
-                }
                 $batchFields = [
                     'name',
                     'createdBy',
@@ -2329,18 +2360,19 @@ class Group extends FOGController
                     'passreset',
                     'NFSLastMemberID',
                     'firmwareFirst',
-                    'firmwareBySetting'
+                    'firmwareBySetting',
+                    'wimIndex',
+                    'wimAppliedBytes',
+                    'wimGeneration',
+                    'wimEditionID'
                 ];
                 // #2457: only a type 1 Deploy keeps the flag. #3147: the
                 // global setting can add it, by image: image id => flags.
                 $fwFirst = [];
                 $batchTask = [];
                 for ($i = 0; $i < $hostCount; ++$i) {
-                    // A picked image (#2213) goes on every row; otherwise
-                    // each row keeps its host's own image as before.
-                    $rowImageID = (int)($chosenImageID > 0
-                        ? $chosenImageID
-                        : ($imageMap[$hostIDs[$i]] ?? 0));
+                    $row = $rowImages[$imageMap[$hostIDs[$i]]];
+                    $rowImageID = $row['imageID'];
                     $fwFirst[$rowImageID] = $fwFirst[$rowImageID]
                         ?? FirmwareApproval::flagsFor(
                             (bool)$firmwareFirst,
@@ -2364,7 +2396,11 @@ class Group extends FOGController
                         $passreset,
                         $StorageNode->get('id'),
                         $fwFirst[$rowImageID]['firmwareFirst'],
-                        $fwFirst[$rowImageID]['firmwareBySetting']
+                        $fwFirst[$rowImageID]['firmwareBySetting'],
+                        $row['wimIndex'],
+                        $row['wimAppliedBytes'],
+                        $row['wimGeneration'],
+                        $row['wimEditionID']
                     ];
                 }
                 if (count($batchTask ?: []) > 0) {

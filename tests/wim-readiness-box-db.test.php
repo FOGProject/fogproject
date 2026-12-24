@@ -17,8 +17,10 @@
  *    no name, no number, and the sentence that others are not shown;
  *  - HTML in a node name is text;
  *  - a read that fails is "Could not check", never Ready;
+ *  - an edition (#3571) has the storage nodes of the image that holds its file
+ *    and no capture line, and no box for a user who may not see that image;
  *  - the edit pages draw the box empty and outside a form, and a Partclone
- *    image and an edition have none.
+ *    image has none.
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * It makes its own scratch database, fog_editfield_wimbox_<pid>.
@@ -45,6 +47,8 @@ use FOG\Items\Task;
 use FOG\Items\TaskType;
 use FOG\Pages\WinpeManagement;
 use FOG\Util\ImagingEngine;
+use FOG\Util\UploadLimit;
+use FOG\Util\WimEdition;
 use FOG\Util\WimReadiness;
 
 if (!getenv('FOG_TEST_DSN')) {
@@ -84,9 +88,8 @@ $ready = ['web' => 'ready', 'media' => 'ready', 'upload' => 'info'];
 $server = WimReadiness::server();
 $t->check('server: ready, and the guard admits: ' . json_encode($server), $ready === $state($server) && '' === $guard());
 $t->check(
-    'the PHP upload limit names both limits',
-    false !== strpos($server[2]['text'], (string)ini_get('upload_max_filesize'))
-    && false !== strpos($server[2]['text'], (string)ini_get('post_max_size'))
+    'the PHP upload limit is the one that the upload fields name: ' . $server[2]['text'],
+    $server[2]['text'] === (UploadLimit::maxFileSize() ?: 'No limit')
 );
 foreach ([
     'the web host has no pin' => "UPDATE `nfsGroupMembers` SET `ngmTlsPin` = '' WHERE `ngmID` = 1",
@@ -140,9 +143,24 @@ $nodes = static function (?int $imageID = null): string {
     }
     return implode(',', $out);
 };
+/** The IDs that a deploy, or a capture, of an image can use. */
+$usable = static function (string $use, int $imageID): string {
+    $ids = array_keys(array_filter(WimReadiness::nodes(new Image($imageID)), static function (array $node) use ($use): bool {
+        return $node[$use];
+    }));
+    sort($ids);
+    return implode(',', $ids);
+};
 $t->check('nodes: every enabled node, and the master of each group: ' . $nodes(), '1*,2,3,5*' === $nodes());
 $t->check('nodes: an image in one group: ' . $nodes(2), '1*,2,3' === $nodes(2));
 $t->check('nodes: an image in two groups is captured to its primary one: ' . $nodes(3), '1*,2,3,5' === $nodes(3));
+// An edition is in no storage group. FOG deploys the file of its owner.
+$t->check('nodes: an edition has those of its owner, and takes no captures: ' . $nodes(4), '1,2,3' === $nodes(4));
+$owner = WimEdition::forTask(new Image(4))['image'];
+$t->check(
+    'nodes: a deploy of an edition uses the ones that a deploy of its owner uses',
+    2 === (int)$owner->get('id') && '1,2,3' === $usable('deploy', 4) && $usable('deploy', 2) === $usable('deploy', 4)
+);
 // A node whose group is gone. No image can use it, so it takes no captures.
 const WRX_LOST = "INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmGroupID`, `ngmIsMasterNode`, `ngmIsEnabled`, "
     . "`ngmHostname`, `ngmTlsPin`, `ngmRootPath`, `ngmFTPPath`, `ngmMaxClients`) "
@@ -154,14 +172,6 @@ $pdo->exec('UPDATE `imageGroupAssoc` SET `igaPrimary` = 0 WHERE `igaImageID` = 3
 $t->check('nodes: with no primary group, the first one: ' . $nodes(3), '1*,2,3,5' === $nodes(3));
 $pdo->exec('DELETE FROM `imageGroupAssoc` WHERE `igaImageID` = 2');
 $t->check('nodes: an image in no group has none', '' === $nodes(2));
-/** The IDs that a deploy, or a capture, of an image can use. */
-$usable = static function (string $use, int $imageID): string {
-    $ids = array_keys(array_filter(WimReadiness::nodes(new Image($imageID)), static function (array $node) use ($use): bool {
-        return $node[$use];
-    }));
-    sort($ids);
-    return implode(',', $ids);
-};
 $t->check('nodes: a deploy uses the primary group only: ' . $usable('deploy', 3), '1,2,3' === $usable('deploy', 3));
 $scope = static function (int $nodeID) use ($pdo) {
     $pdo->exec('DELETE FROM `networkScopeNodes`');
@@ -385,12 +395,33 @@ $pdo->exec('DELETE FROM `nfsGroupMembers`');
 list(, $body) = $box();
 $t->check('box: no node at all is missing', wrwHas($body, 'There is no enabled storage node.'));
 list(, $body) = $box('image', 2);
-$t->check('box of an image: its groups have no node', wrwHas($body, 'The storage groups of this image have no enabled storage node.'));
+$t->check('box of an image: its groups have no node', wrwHas($body, 'There is no enabled storage node for this image.'));
+
+// An edition: the nodes of its owner, for a deploy only.
+wrwSeed($pdo);
+list($status, $body) = $box('image', 4);
+$t->check(
+    'box of an edition: the nodes of its owner, with no capture line and no acceptUpload in the plan: ' . $body['plan'],
+    200 === $status && wrwHas($body, 'node-one') && !wrwHas($body, WRW_IMG) && !wrwHas($body, 'Accept captures over HTTPS')
+    && !wrwHas($body, 'takes captures') && !wrwHas($body, 'Takes captures') && '1:serveHttps,2:serveHttps' === $body['plan']
+);
+$t->check('box of an edition: it does not name the image that holds the file', !wrwHas($body, 'w2'));
+// A user who may not see the owner cannot deploy the edition.
+wrwUser(['image.view', 'image.edit', 'storagenode.view', 'storagenode.edit']);
+$GLOBALS['wrw_hidden'] = ['image' => [2]];
+foreach (['getWimReadiness', 'wimturnonPost'] as $method) {
+    list($status) = wrwAsk('image', $method, 4, ['plan' => '1:serveHttps,2:serveHttps']);
+    $t->check("$method of an edition whose owner is hidden: 404 (got $status)", 404 === $status && WRW_START === wrwSwitches($pdo));
+}
+$GLOBALS['wrw_hidden'] = [];
+list($status) = $box('image', 4);
+$t->check("box of an edition whose owner is not hidden: 200 (got $status)", 200 === $status);
+wrwUser();
 
 // An image with no box, and a request that names no object.
 wrwSeed($pdo);
 foreach ([
-    'a Partclone image' => ['image', 1], 'an edition' => ['image', 4], 'no image' => ['image', 0], 'no media' => ['winpe', 0]
+    'a Partclone image' => ['image', 1], 'no image' => ['image', 0], 'no media' => ['winpe', 0]
 ] as $what => list($on, $objectID)) {
     foreach (['getWimReadiness', 'wimturnonPost'] as $method) {
         list($status) = wrwAsk($on, $method, $objectID, ['plan' => WRW_PLAN]);
@@ -439,8 +470,14 @@ foreach (['winpe' => 1, 'image' => 2] as $on => $objectID) {
     );
 }
 wrwUser();
-foreach (['a Partclone image' => 1, 'an edition' => 4] as $what => $objectID) {
-    $t->check("image page of $what: no box", null === $render('image', $objectID)->getElementById('wim-readiness'));
-}
+$t->check('image page of a Partclone image: no box', null === $render('image', 1)->getElementById('wim-readiness'));
+$t->check('image page of an edition: the box', null !== $render('image', 4)->getElementById('wim-readiness'));
+wrwUser(['image.view', 'image.edit', 'storagenode.view', 'storagenode.edit']);
+$GLOBALS['wrw_hidden'] = ['image' => [2]];
+$doc = $render('image', 4);
+$t->check(
+    'image page of an edition whose owner is hidden: no box and no dialog',
+    null === $doc->getElementById('wim-readiness') && null === $doc->getElementById('wim-readiness-modal')
+);
 
 $t->finish();

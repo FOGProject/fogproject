@@ -111,6 +111,11 @@ msgid "%1$d host already had a task and was left out: %2$s."
 msgid_plural "%1$d hosts already had a task and were left out: %2$s."
 msgstr[0] ""
 
+#, php-format
+msgid "%1$d image uses the WIM file of image %2$s. Delete it first."
+msgid_plural "%1$d images use the WIM file of image %2$s. Delete them first."
+msgstr[0] ""
+
 #. translators: %1$d and %2$d count Capone rules, %3$d counts hardware models
 #, php-format
 msgid "%1$d of %2$d Capone rule(s) converted to %3$d hardware model(s)."
@@ -484,6 +489,11 @@ msgid_plural "%d images of this server pull each new generation, and no chunk in
 msgstr[0] ""
 
 #, fuzzy, php-format
+msgid "%d image outside your scope uses this file too."
+msgid_plural "%d images outside your scope use this file too."
+msgstr[0] "このモジュールには設定可能な項目がありません。"
+
+#, fuzzy, php-format
 msgid "%d item waits while its image or snapin is in Recently Deleted."
 msgid_plural "%d items wait while their image or snapin is in Recently Deleted."
 msgstr[0] "アップロードしたデータは既に利用できません。"
@@ -695,6 +705,10 @@ msgstr "マスターノード"
 #, fuzzy, php-format
 msgid "%s (master node, disabled)"
 msgstr "利用可能なマスターノードがありません"
+
+#, php-format
+msgid "%s (no network)"
+msgstr ""
 
 #, fuzzy, php-format
 msgid "%s (unavailable type)"
@@ -926,6 +940,10 @@ msgstr "フィルターを更新しました。"
 #, fuzzy, php-format
 msgid "%s takes true or false."
 msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+#, php-format
+msgid "%s to %s"
+msgstr ""
 
 #, php-format
 msgid "%s value \"%s\" did not match any %s by id or name; left unset"
@@ -1231,6 +1249,10 @@ msgstr ""
 msgid "A capture of this image is still landing. Try again when it is done."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "A capture, a WIM import or a remote pull is changing the files of the image %s. Try again."
+msgstr "これ以上参加できません"
+
 msgid "A client ID is required"
 msgstr "クライアント ID は必須です"
 
@@ -1299,15 +1321,8 @@ msgstr "無効にした項目は管理対象から外れますが、パッケー
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
-msgid "A dmi field must be set!"
-msgstr "DMI フィールドを設定する必要があります！"
-
 msgid "A domain already exists with this name!"
 msgstr "この名前のドメインは既に存在します！"
-
-#, php-format
-msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
-msgstr ""
 
 msgid "A field is missing or out of range. The reason names it."
 msgstr ""
@@ -1603,7 +1618,7 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
-msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it reserves nothing."
 msgstr ""
 
 #, fuzzy
@@ -1826,6 +1841,16 @@ msgstr "%s の証明書署名要求をダウンロードできます。CA で署
 
 msgid "A site already exists with this name!"
 msgstr "この名前のサイトは既に存在します！"
+
+msgid "A site with no network cannot have a registration profile."
+msgstr ""
+
+msgid "A site with no network cannot limit a menu entry. Remove it from the networks."
+msgstr ""
+
+#, fuzzy
+msgid "A site with no network needs site storage nodes or a storage group."
+msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
 msgid "A slug that is not lower case letters, digits and hyphens starting with a letter or a digit, or a mask with no *, is refused with `validation.invalid`."
 msgstr ""
@@ -2333,9 +2358,6 @@ msgstr "ブロードキャストの追加に失敗しました！"
 msgid "Add bundle failed!"
 msgstr "モジュールの追加に失敗しました！"
 
-msgid "Add capone failed!"
-msgstr "Capone の追加に失敗しました！"
-
 msgid "Add domain failed!"
 msgstr "ドメインの追加に失敗しました！"
 
@@ -2541,6 +2563,9 @@ msgid "Advanced Tasks"
 msgstr "詳細タスク"
 
 msgid "After a deploy of the whole image, FOS removes a UEFI boot entry when this deploy removed its partition, or when its boot file is missing from the disk. It keeps every other entry, such as one that an earlier deploy left. It does nothing on a computer that starts in BIOS mode."
+msgstr ""
+
+msgid "After an import, choose the edition of each of these images again."
 msgstr ""
 
 msgid "After every deploy"
@@ -3096,13 +3121,6 @@ msgstr "毎年"
 msgid "Another DHCP server"
 msgstr "有効な %s 名を入力してください"
 
-msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
-#, fuzzy
-msgid "Another LDAP server has this domain already"
-msgstr "この名前のロールは既に存在します！"
-
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
 
@@ -3112,10 +3130,6 @@ msgstr ""
 #, php-format
 msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
-
-#, fuzzy, php-format
-msgid "Another capture or import is changing the folder %s. Try again."
-msgstr "これ以上参加できません"
 
 msgid "Another change is not finished. Wait for it, then try again."
 msgstr ""
@@ -3788,6 +3802,10 @@ msgstr ""
 msgid "Automatic enrollment (Setup/Custom Mode)"
 msgstr "自動登録（セットアップ/カスタムモード）"
 
+#, fuzzy
+msgid "Automatic updates"
+msgstr "自動的に"
+
 #, fuzzy, php-format
 msgid "Automatic, by language (%s)"
 msgstr "自動的に"
@@ -4430,30 +4448,6 @@ msgstr "書き込めません"
 msgid "Capability"
 msgstr "機能"
 
-msgid "Capone"
-msgstr "Capone"
-
-msgid "Capone Create Fail"
-msgstr "Capone の作成に失敗しました"
-
-msgid "Capone Create Success"
-msgstr "Capone を作成しました"
-
-msgid "Capone Deploy"
-msgstr "Capone 展開"
-
-msgid "Capone Management"
-msgstr "Capone 管理"
-
-msgid "Capone Update Fail"
-msgstr "Capone の更新に失敗しました"
-
-msgid "Capone Update Success"
-msgstr "Capone を更新しました"
-
-msgid "Capone added!"
-msgstr "Capone を追加しました！"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4469,15 +4463,6 @@ msgstr "削除 "
 #, fuzzy
 msgid "Capone rules"
 msgstr "ルールを作成しますか？"
-
-msgid "Capone schema"
-msgstr "Capone スキーマ"
-
-msgid "Capone update failed!"
-msgstr "Capone の更新に失敗しました！"
-
-msgid "Capone updated!"
-msgstr "Capone を更新しました！"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -4720,6 +4705,10 @@ msgid "Choose a destination site that you can manage."
 msgstr "イメージが有効ではありません"
 
 #, fuzzy
+msgid "Choose a domain"
+msgstr "イメージをストレージグループへ"
+
+#, fuzzy
 msgid "Choose a file name that does not end in .php."
 msgstr "インポート済みのルート CA 証明書を削除しました。"
 
@@ -4803,6 +4792,10 @@ msgstr "日付と時刻の表示に使用するタイムゾーンを選択して
 #, fuzzy
 msgid "Choose site storage nodes or a storage group, not both."
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
+
+#, fuzzy
+msgid "Choose the edition again"
+msgstr "このノードはこのグループのマスターではありません"
 
 #, fuzzy
 msgid "Choose the networks from the list."
@@ -5005,6 +4998,10 @@ msgid "Click Here"
 msgstr "ここをクリック"
 
 #, fuzzy
+msgid "Click Read file, then select an edition."
+msgstr "オプションを選択してください"
+
+#, fuzzy
 msgid "Client Authentication Failures"
 msgstr "認証できません"
 
@@ -5103,6 +5100,10 @@ msgid "Comma-separated, for example CORP.EXAMPLE.COM"
 msgstr ""
 
 msgid "Command"
+msgstr "コマンド"
+
+#, fuzzy
+msgid "Commit"
 msgstr "コマンド"
 
 #, fuzzy
@@ -5648,9 +5649,6 @@ msgstr "新しいブロードキャストを作成"
 msgid "Create New Bundle"
 msgstr "新しいモジュールを作成"
 
-msgid "Create New Capone"
-msgstr "新しい Capone を作成"
-
 msgid "Create New Domain"
 msgstr "新しいドメインを作成"
 
@@ -6028,9 +6026,6 @@ msgstr ""
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
 
-msgid "DMI Field"
-msgstr "DMI フィールド"
-
 msgid "DNF Log"
 msgstr "DNF ログ"
 
@@ -6069,6 +6064,9 @@ msgstr ""
 
 msgid "Daily"
 msgstr "毎日"
+
+msgid "Daily, between 03:00 and 04:00 server time"
+msgstr ""
 
 msgid "Dark"
 msgstr "ダーク"
@@ -6562,6 +6560,10 @@ msgstr ""
 msgid "Directory rejoin result: true is required for verified."
 msgstr ""
 
+#, fuzzy
+msgid "Directory sign-in"
+msgstr "ディレクトリのドメイン"
+
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr ""
 
@@ -6836,12 +6838,6 @@ msgstr ""
 msgid "Edit"
 msgstr "編集"
 
-msgid "Edit Capone"
-msgstr "Capone を編集"
-
-msgid "Edit Capone ID"
-msgstr "Capone ID を編集"
-
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC アドレス"
@@ -6870,12 +6866,6 @@ msgstr "また、サーバーへの負荷も大幅に軽減されます"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "選択した %d 台のホストを編集中です。変更を指定しなかったフィールドは、そのまま維持されます。"
-
-msgid "Editing Capone ID"
-msgstr "Capone ID を編集中"
-
-msgid "Editing Global Capone Settings"
-msgstr "Capone の全体設定を編集"
 
 msgid "Editing Global LDAP Settings"
 msgstr "LDAP の全体設定を編集"
@@ -7231,9 +7221,6 @@ msgstr "%s をエクスポート"
 msgid "Export Broadcasts"
 msgstr "ブロードキャストをエクスポート"
 
-msgid "Export Capones"
-msgstr "Capone をエクスポート"
-
 msgid "Export Complete"
 msgstr "エクスポートが完了しました"
 
@@ -7476,13 +7463,30 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
+msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
+msgstr ""
+
+#, fuzzy
+msgid "FOG cannot run a task with this image yet."
+msgstr "イメージが有効ではないためタスクを作成できません"
+
 msgid "FOG cannot store this subject."
 msgstr ""
+
+#, fuzzy
+msgid "FOG channel"
+msgstr "チャンネル"
 
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -7583,6 +7587,14 @@ msgid "FOG sends all email through this command. It is sendmail_path in php.ini.
 msgstr ""
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
+
+#. translators: %s is a list of server names, each with its domain
+#, fuzzy, php-format
+msgid "FOG set the domain of these LDAP servers: %s."
+msgstr "そのファイルは証明書としてはサイズが大きすぎます"
+
+msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
@@ -8174,6 +8186,9 @@ msgstr "Live USB を使用して登録する場合は、3 つのファイルす�
 msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
 
+msgid "For a site that hosts are pinned to by hand, leave the network, prefix, range, router, DNS servers and lease time empty."
+msgstr ""
+
 msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
 msgstr ""
 
@@ -8301,6 +8316,10 @@ msgstr "アクセス"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "シリアル番号"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr "この方法と、USB メモリを使わずに PXE ブートメニューから直接登録する方法についての詳しい手順は、Secure Boot ガイドを参照してください:"
@@ -9583,6 +9602,10 @@ msgid "Image %s has no verified copy on any storage node (policy Require Verifie
 msgstr ""
 
 #, php-format
+msgid "Image %s is pulled from another FOG server, so it cannot use the WIM file of another image."
+msgstr ""
+
+#, php-format
 msgid "Image %s on master node %s is not verified (%s); the multicast session is refused (policy Require Verified)"
 msgstr ""
 
@@ -9595,11 +9618,31 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot be pulled from another FOG server."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image, so it cannot have a storage group."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgstr ""
+
+#, php-format
+msgid "Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change."
+msgstr ""
+
+#, php-format
 msgid "Image %s: no longer eligible or changed on this server, pull stopped"
 msgstr ""
 
 #, php-format
 msgid "Image %s: not replaced, a task uses it or it changed on this server"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, its folder holds files that no pull put there"
 msgstr ""
 
 #, php-format
@@ -9807,6 +9850,9 @@ msgstr ""
 msgid "Image replication is turned off."
 msgstr "スナップインレプリケーション"
 
+msgid "Image skipped: it needs a FOG login that may use this image and the image that holds its WIM file."
+msgstr ""
+
 #, fuzzy
 msgid "Image to deploy"
 msgstr "イメージのみ"
@@ -9946,9 +9992,6 @@ msgstr "ブロードキャストをインポート"
 #, fuzzy
 msgid "Import CSV or JSON"
 msgstr "CSV をインポート"
-
-msgid "Import Capones"
-msgstr "Capone をインポート"
 
 msgid "Import Database"
 msgstr "データベースをインポート"
@@ -10129,7 +10172,15 @@ msgid "Index"
 msgstr ""
 
 #, php-format
+msgid "Index %1$d of the pulled image.wim has an applied size of %2$d bytes, but the source says %3$d. Nothing was changed."
+msgstr ""
+
+#, php-format
 msgid "Index %d has no Windows installation that FOG can deploy."
+msgstr ""
+
+#, php-format
+msgid "Index %d is for another processor architecture than this image."
 msgstr ""
 
 #, fuzzy
@@ -10731,9 +10782,6 @@ msgstr "キーは文字列またはインデックスで指定してください
 msgid "Key must be an array of keys or a string."
 msgstr "キーはキーの配列または文字列で指定してください。"
 
-msgid "Key to match"
-msgstr "照合するキー"
-
 msgid "Keys cached"
 msgstr "キャッシュ済みキー"
 
@@ -10838,11 +10886,6 @@ msgstr "LDAP サーバーを更新しました！"
 
 msgid "LDAP Servers"
 msgstr "LDAP サーバー"
-
-#. translators: %d is a number of accounts
-#, php-format
-msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
-msgstr ""
 
 msgid "Label"
 msgstr ""
@@ -10977,12 +11020,20 @@ msgid "Last ring"
 msgstr "前回の更新リング"
 
 #, fuzzy
+msgid "Last run"
+msgstr "最終 Ping 実行日時"
+
+#, fuzzy
 msgid "Last seen"
 msgstr "最終確認日時"
 
 #, fuzzy, php-format
 msgid "Last service cycle: %s"
 msgstr "最終イベント"
+
+#, fuzzy
+msgid "Last successful update"
+msgstr "更新されました"
 
 #, fuzzy
 msgid "Last successful version check"
@@ -11047,6 +11098,9 @@ msgstr "サービス起動時。"
 
 msgid "Leave blank to keep the current password"
 msgstr "現在のパスワードを維持する場合は空欄にしてください"
+
+msgid "Leave empty for a site that hosts are pinned to by hand."
+msgstr ""
 
 msgid "Leave empty or enter 0 for unlimited image pulls."
 msgstr ""
@@ -11230,10 +11284,6 @@ msgstr "すべてのホストを一覧表示"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "すべてのモジュールを一覧表示"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "すべてのスナップインを一覧表示"
 
 #, fuzzy
 msgid "List All Domains"
@@ -11685,11 +11735,17 @@ msgstr "この値はサーバーが管理します。変更せずにそのまま
 msgid "Make and model"
 msgstr "メーカーとモデル"
 
+msgid "Make another image from a WIM file"
+msgstr ""
+
 msgid "Make default"
 msgstr "既定に設定"
 
 msgid "Make primary"
 msgstr "プライマリに設定"
+
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
+msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
 msgstr ""
@@ -11840,6 +11896,7 @@ msgstr "このサーバーの現在の証明書と一致します"
 msgid "Max Clients"
 msgstr "最大クライアント数"
 
+#, fuzzy
 msgid "Max Size"
 msgstr "最大サイズ"
 
@@ -11919,6 +11976,9 @@ msgstr "メニューを追加しました！"
 #, fuzzy
 msgid "Menu cloned!"
 msgstr "メニューを追加しました！"
+
+msgid "Menu entries are limited to this network. Remove it from those entries first, then clear it here."
+msgstr ""
 
 #, fuzzy
 msgid "Menu limits"
@@ -12213,6 +12273,10 @@ msgstr ""
 msgid "Name for the new kernel"
 msgstr "既定のカーネルを使用"
 
+#, fuzzy
+msgid "Name of the new image"
+msgstr "既定のカーネルを使用"
+
 msgid "Name of the new script"
 msgstr ""
 
@@ -12373,6 +12437,10 @@ msgstr "アドレス"
 msgid "New image"
 msgstr "イメージ"
 
+#, fuzzy
+msgid "New image from this edition"
+msgstr "ファイル本体。"
+
 msgid "New key must be a string"
 msgstr "新しいキーは文字列である必要があります"
 
@@ -12427,6 +12495,10 @@ msgstr ""
 #, fuzzy
 msgid "Next problem"
 msgstr "数値ではありません"
+
+#, fuzzy
+msgid "Next window"
+msgstr "期間"
 
 msgid "No"
 msgstr "いいえ"
@@ -12747,6 +12819,10 @@ msgstr "このグループにマスターとして関連付けられたイメー
 msgid "No imaging run in the last %d days."
 msgstr "イメージ処理の対象期間: 過去 "
 
+#, fuzzy
+msgid "No information"
+msgstr "情報"
+
 msgid "No inventory"
 msgstr "インベントリ情報がありません"
 
@@ -12801,6 +12877,10 @@ msgstr "自宅住所"
 
 msgid "No need to sync"
 msgstr "同期は不要です"
+
+#, fuzzy
+msgid "No network"
+msgstr "ネットワークプリンター"
 
 msgid "No network discovery yet. Run the Network Discovery task."
 msgstr ""
@@ -13052,6 +13132,10 @@ msgstr "この名前のメニュー項目は既に存在します！"
 msgid "No storage node with that id."
 msgstr "指定した ID のプラグインは存在しません。"
 
+#, fuzzy
+msgid "No storage nodes"
+msgstr "ストレージノード"
+
 msgid "No storage nodes assigned to this storage group"
 msgstr "このストレージグループに割り当てられたストレージノードがありません"
 
@@ -13208,16 +13292,6 @@ msgstr "使用可能な MAC アドレスがありません"
 msgid "No viable storage groups found"
 msgstr "使用可能なストレージグループが見つかりません"
 
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
-msgstr ""
-
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "%3$s 上の %2$s の %1$s: %4$s"
@@ -13272,6 +13346,9 @@ msgid "None of the selected hosts can be retried."
 msgstr "追加するホストが選択されていません"
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
+msgstr ""
+
+msgid "None yet. FOG sets it when somebody opens the sign-in page."
 msgstr ""
 
 #, fuzzy
@@ -13357,6 +13434,10 @@ msgstr "未確認です。この証明書の登録用に MokManager が開かれ
 #, fuzzy
 msgid "Not converted:"
 msgstr "未記録"
+
+#, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
 
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
@@ -13516,6 +13597,10 @@ msgid "Not restored: restore its parent menu %1$s first (%2$s)."
 msgstr ""
 
 #, php-format
+msgid "Not restored: scope(s) %1$s have no network (%2$s)."
+msgstr ""
+
+#, php-format
 msgid "Not restored: the %s plugin that owns this item is not installed."
 msgstr ""
 
@@ -13524,6 +13609,9 @@ msgid "Not restored: the WinPE media of %s no longer exists."
 msgstr ""
 
 msgid "Not restored: the boot menu entry of the profile could not be made."
+msgstr ""
+
+msgid "Not restored: the image that holds its WIM file no longer exists or is outside your scope."
 msgstr ""
 
 msgid "Not restored: the saved id or a saved unique value is already in use."
@@ -13652,6 +13740,10 @@ msgstr "期限切れによる削除対象はありません"
 msgid "Nothing to check against"
 msgstr "期限切れによる削除対象はありません"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 msgid "Nothing to do on Storage Node Named"
 msgstr "指定されたストレージノードで実行する処理はありません"
 
@@ -13669,6 +13761,9 @@ msgstr "期限切れによる削除対象はありません"
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -14189,9 +14284,6 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr "任意。空欄の場合は、上で指定した種類とアドレスから自動生成します。例:"
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
-msgstr ""
-
-msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -15505,9 +15597,6 @@ msgstr "再起動"
 msgid "Reboot After Deploy"
 msgstr "展開後に再起動"
 
-msgid "Reboot after deploy"
-msgstr "展開後に再起動"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -15752,7 +15841,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -16779,6 +16868,9 @@ msgstr "サイトの更新に失敗しました！"
 msgid "Scanning remote master"
 msgstr ""
 
+msgid "Schedule"
+msgstr "スケジュール"
+
 msgid "Schedule Crontab Style"
 msgstr "Crontab 形式でスケジュール"
 
@@ -16939,9 +17031,6 @@ msgstr "検索 DN"
 
 msgid "Search DN did not return any results"
 msgstr "検索 DN から結果が返されませんでした"
-
-msgid "Search Key"
-msgstr "検索キー"
 
 msgid "Search Method"
 msgstr "検索方法"
@@ -17826,6 +17915,14 @@ msgstr "%s でサインイン"
 msgid "Sign in with Kerberos"
 msgstr "%s でサインイン"
 
+#, fuzzy
+msgid "Sign in with a FOG account"
+msgstr "%s でサインイン"
+
+#, fuzzy
+msgid "Sign in with your directory account"
+msgstr "%s でサインイン"
+
 msgid "Sign-in failed"
 msgstr "サインインに失敗しました"
 
@@ -17962,6 +18059,10 @@ msgstr "サイズまたはハッシュ値がマニフェストと一致しませ
 
 msgid "Sizes are what each group is configured to hold, not current node usage. The range selects images added inside it, and marks an image stale if it has not been deployed since it opened."
 msgstr "表示されるサイズは各グループに設定された保存容量であり、現在のノードの使用量ではありません。指定期間内に追加されたイメージが対象となり、その期間の開始以降に展開されていないイメージは「期間内未展開」として判定されます。"
+
+#, fuzzy
+msgid "Skipped"
+msgstr "スキップ済み"
 
 #, php-format
 msgid "Skipped unknown %s: %s"
@@ -19734,6 +19835,9 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr "また、サーバーへの負荷も大幅に軽減されます"
 
+msgid "The WIM file changed while FOG read it. Try again."
+msgstr ""
+
 #, fuzzy
 msgid "The WinPE media does not exist."
 msgstr "ファイルが存在しません"
@@ -19771,9 +19875,6 @@ msgid "The account sign-in sources could not be read, so this change is refused.
 msgstr "レコードを書き込めませんでした。"
 
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
-msgstr ""
-
-msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
 msgstr ""
 
 #, fuzzy
@@ -20212,6 +20313,10 @@ msgid "The database did not store the change. The FOG fault log has the details.
 msgstr ""
 
 #, fuzzy
+msgid "The database did not store the change. Try again."
+msgstr "アーカイブを読み取れませんでした。"
+
+#, fuzzy
 msgid "The database refused a read. Nothing was restored."
 msgstr "データベースが更新を拒否したため、変更はありませんでした"
 
@@ -20401,6 +20506,10 @@ msgstr ""
 msgid "The file could not be deleted."
 msgstr "アーカイブを展開できませんでした。"
 
+#, fuzzy, php-format
+msgid "The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini."
+msgstr "スナップインファイルが大きすぎます。php.ini の post_max_size を増やしてください。"
+
 #, php-format
 msgid "The file for %s is not the right kind of file. Its first bytes do not match."
 msgstr ""
@@ -20416,6 +20525,10 @@ msgstr "このエージェントは、サーバーが対応していない通信
 #, fuzzy
 msgid "The file has no rows to import."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+#, fuzzy, php-format
+msgid "The file is larger than the %1$s limit for a database import."
+msgstr "アーカイブのサイズが上限の %s を超えています。"
 
 #, fuzzy, php-format
 msgid "The file is not valid JSON: %s"
@@ -20764,12 +20877,13 @@ msgstr "ID プロバイダーから認可コードが返されませんでした
 msgid "The ids of the task. Nothing else is sent."
 msgstr ""
 
+#, fuzzy, php-format
+msgid "The image %s changed during the import. Nothing was imported. Try again."
+msgstr "インポート済みのルート CA 証明書を削除しました。"
+
 #, fuzzy
 msgid "The image OS does not exist."
 msgstr "ファイルが存在しません"
-
-msgid "The image associated does not have a valid OS!"
-msgstr "関連付けられたイメージに有効な OS が設定されていません！"
 
 msgid "The image changed during the check, so no result is written"
 msgstr ""
@@ -20778,7 +20892,7 @@ msgstr ""
 msgid "The image could not be unlinked."
 msgstr "アーカイブを展開できませんでした。"
 
-msgid "The image definition, in the shape GET /image/export gives one row. References go by name."
+msgid "The image definition, in the shape GET /image/export gives one row. References go by name. It also has `wimIndex` and `wimAppliedBytes`, which the export leaves out."
 msgstr ""
 
 #, fuzzy
@@ -20791,6 +20905,9 @@ msgstr ""
 #, fuzzy
 msgid "The image folder cannot be read on this node."
 msgstr "ファイルを読み取れません"
+
+msgid "The image folder holds files that no pull put there. Accept the source copy to replace them."
+msgstr ""
 
 #, fuzzy
 msgid "The image folder holds no files."
@@ -20898,6 +21015,10 @@ msgstr ""
 msgid "The image storage group assigned is not valid"
 msgstr "割り当てられたイメージのストレージグループが無効です"
 
+#, fuzzy, php-format
+msgid "The image that holds the WIM file of %s has no imported file."
+msgstr "この項目は対象ホストの有効なレコードではありません。"
+
 #, fuzzy
 msgid "The image verification schedule is due"
 msgstr "次のイメージのサイズを取得しています:"
@@ -20921,6 +21042,9 @@ msgid "The images."
 msgstr "イメージ"
 
 msgid "The imaging engine cannot change after an image is created."
+msgstr ""
+
+msgid "The imaging engines the caller can pull, joined with commas. Only the exact name `wim` has an effect: without it, the list leaves out every WIM image and the grant of one answers 409. A Partclone image needs no value."
 msgstr ""
 
 msgid "The imaging or other task that needs the host to boot for it, with the taskreboot capability. Null when none waits."
@@ -21316,6 +21440,9 @@ msgstr "報告されたソフトウェア一覧のサイズが、サーバーで
 msgid "The name is not allowed for a user name."
 msgstr ""
 
+msgid "The name is used, or the file is not the one that was imported and verified."
+msgstr ""
+
 msgid "The name is what the manufacturer string of the inventory reports, such as Dell Inc. An alias is another spelling of the same name."
 msgstr ""
 
@@ -21354,6 +21481,10 @@ msgstr "有効な %s 名を入力してください"
 
 msgid "The name of the machine itself. The server renames the host to it only when FOG_AGENT_NAME_FROM_CLIENT is on, Hostname Changer and AD join are off for the host, and the request comes from the host directory seat."
 msgstr ""
+
+#, fuzzy
+msgid "The name of the new image."
+msgstr "イメージ"
 
 #, fuzzy, php-format
 msgid "The named schema steps file cannot be used: %s"
@@ -21396,6 +21527,10 @@ msgstr "レコードを書き込めませんでした。"
 
 msgid "The new image or the source image is gone"
 msgstr ""
+
+#, fuzzy
+msgid "The new image."
+msgstr "イメージ"
 
 #, php-format
 msgid "The next number changed after this page loaded. It is now %s. Reload the page and try again."
@@ -21797,6 +21932,17 @@ msgid "The pull from the remote server %1$s stopped: %2$s"
 msgstr ""
 
 msgid "The pull starts at the next pass."
+msgstr ""
+
+#, fuzzy, php-format
+msgid "The pulled image.wim cannot be used: %s"
+msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy, php-format
+msgid "The pulled image.wim has no index %d. Nothing was changed."
+msgstr "署名サービスを利用できないため、変更はありませんでした。"
+
+msgid "The pulling server did not name the imaging engine of this image"
 msgstr ""
 
 msgid "The record could not be written."
@@ -22437,6 +22583,9 @@ msgstr "このサーバーはマスターノードではありません"
 msgid "The source has no verified copy of this image now."
 msgstr "このイメージに割り当てられたストレージグループがありません"
 
+msgid "The source image uses another imaging engine than the local image. Pick the image again."
+msgstr ""
+
 msgid "The source must be sysproduct, sysversion, mbproductname, sysserial or caseasset."
 msgstr ""
 
@@ -22464,8 +22613,16 @@ msgid "The source returned an invalid or incomplete export."
 msgstr "ファイルが存在しません"
 
 #, fuzzy
+msgid "The source sent WIM settings that this server cannot use."
+msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy
 msgid "The source sent a grant that cannot be used."
 msgstr "ファイルまたはパスにアクセスできません"
+
+#, fuzzy
+msgid "The source sent an imaging engine that this server does not know."
+msgstr "このエージェントは、サーバーが対応していない通信プロトコルを使用しています。"
 
 #, fuzzy
 msgid "The source sent an invalid settings response."
@@ -22709,6 +22866,13 @@ msgstr "アップロードデータが届きませんでした。"
 #, php-format
 msgid "The upload failed (error %s). It may be larger than post_max_size, currently %s."
 msgstr "アップロードに失敗しました（エラー %s）。ファイルが post_max_size の設定値（現在 %s）を超えている可能性があります。"
+
+msgid "The upload is larger than post_max_size in php.ini. Nothing is written."
+msgstr ""
+
+#, php-format
+msgid "The upload is larger than this server accepts (%1$s). Raise post_max_size and upload_max_filesize in php.ini."
+msgstr ""
 
 #, fuzzy, php-format
 msgid "The upload of %s failed. The file may be larger than the server accepts."
@@ -23307,9 +23471,15 @@ msgstr "イメージが有効ではありません"
 msgid "This image stays disabled until its first pull finishes, and while its files move."
 msgstr ""
 
+msgid "This image uses an imaging engine that the pulling server did not name."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "This image uses index %d of the imported file."
 msgstr "この項目は対象ホストの有効なレコードではありません。"
+
+msgid "This image uses the WIM file of another image. Create the edition from that image."
+msgstr ""
 
 msgid "This installation process may take a few minutes"
 msgstr "このインストール処理には数分かかる場合があります"
@@ -23624,7 +23794,16 @@ msgstr ""
 msgid "This scope does not exist."
 msgstr "ファイルが存在しません"
 
+msgid "This scope has a registration profile. Save it with no registration profile first, then clear the network."
+msgstr ""
+
+msgid "This scope has an address range, so it cannot lose its network. To make it a site with no network, delete it and add it again."
+msgstr ""
+
 msgid "This scope has an address range. Its network cannot change while FOG does not hand out addresses."
+msgstr ""
+
+msgid "This scope has no network, so it cannot limit a menu entry."
 msgstr ""
 
 msgid "This scope is disabled. Enable it on the DHCP Scopes page."
@@ -23841,9 +24020,6 @@ msgstr "その名前は長すぎます"
 msgid "This version is the same as the text in the editor."
 msgstr "このサーバーの証明書に記載されているホスト名です。"
 
-msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
-msgstr ""
-
 #, fuzzy
 msgid "This version of FOG has no network scopes."
 msgstr "ファイルが存在しません"
@@ -23920,6 +24096,10 @@ msgid "To link an identity to it again, use the REST API class oidcidentity."
 msgstr ""
 
 msgid "To restore a profile, import the file you exported earlier. Choose the file and click Preview. Nothing is written until you click Apply."
+msgstr ""
+
+#, php-format
+msgid "To turn on automatic updates, run %s as root on the FOG server. The channel is stable, patches or beta."
 msgstr ""
 
 msgid "Toggle Dropdown"
@@ -24089,9 +24269,6 @@ msgid "Turning this on stops every script that signs in to the API with a user n
 msgstr ""
 
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
-msgstr ""
-
-msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
 msgstr ""
 
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
@@ -24275,12 +24452,6 @@ msgstr "保護された項目を削除できません"
 
 msgid "Unable to set LDAP role mapping."
 msgstr "LDAP のロールマッピングを設定できません。"
-
-msgid "Unable to set action field"
-msgstr "操作フィールドを設定できません"
-
-msgid "Unable to set dmi field"
-msgstr "dmi フィールドを設定できません"
 
 msgid "Unable to set ldap ports."
 msgstr "LDAP ポートを設定できません。"
@@ -24685,6 +24856,10 @@ msgstr "利用不可"
 msgid "Update firmware first"
 msgstr "%s を更新"
 
+#, fuzzy
+msgid "Update log"
+msgstr "更新"
+
 msgid "Update not required"
 msgstr "更新は不要です"
 
@@ -24709,6 +24884,10 @@ msgstr "アップグレード済み"
 msgid "Upload"
 msgstr "アップロード"
 
+#, fuzzy
+msgid "Upload Failed"
+msgstr "ダウンロードに失敗しました"
+
 msgid "Upload a certificate and its key, or one PKCS#12 file carrying both"
 msgstr "証明書と秘密鍵、または両方を含む PKCS#12 ファイルをアップロード"
 
@@ -24729,9 +24908,6 @@ msgstr "スナップインファイルをストレージグループへアップ
 
 msgid "Upload the certificate your CA issued from the request"
 msgstr "署名要求に基づいて CA が発行した証明書をアップロード"
-
-msgid "Uploaded file too large."
-msgstr "アップロードしたファイルが大きすぎます。"
 
 msgid "Uptime"
 msgstr "稼働時間"
@@ -24800,6 +24976,10 @@ msgstr "セレクターでエクスポートする項目数を指定してくだ
 #, fuzzy, php-format
 msgid "Use the server default (now: %s)"
 msgstr "サーバーの既定値（%s）"
+
+#, fuzzy
+msgid "Use this edition"
+msgstr "目標エージェントバージョン"
 
 msgid "Use this only to move users to another FOG server. The hashes are not the passwords, but anyone who holds the file can try to crack them offline. API tokens are never exported; issue new ones on the other server."
 msgstr ""
@@ -24972,6 +25152,14 @@ msgstr "使用回数"
 msgid "Uses left"
 msgstr "残り使用回数"
 
+#, fuzzy
+msgid "Uses the WIM file of another image."
+msgstr "イメージ"
+
+#, php-format
+msgid "Uses the WIM file of image %s."
+msgstr ""
+
 msgid "Using the group match function"
 msgstr "グループ照合機能を使用しています"
 
@@ -25057,12 +25245,22 @@ msgstr "バージョン"
 msgid "Version %s"
 msgstr "バージョン"
 
+msgid "Version after the last run"
+msgstr ""
+
+msgid "Version before the last run"
+msgstr ""
+
 #, fuzzy
 msgid "Version comparison unavailable"
 msgstr "ノードは利用できません"
 
 msgid "Version information and paging bounds."
 msgstr "バージョン情報とページング上限。"
+
+#, fuzzy
+msgid "Version of the last successful update"
+msgstr "更新されました"
 
 msgid "Version policy"
 msgstr "バージョンポリシー"
@@ -25109,9 +25307,6 @@ msgstr ""
 #, fuzzy, php-format
 msgid "WIM deploy needs a verified copy of the image on the storage node %s."
 msgstr "このイメージに割り当てられたストレージグループがありません"
-
-msgid "WIM images cannot be offered for remote pull yet."
-msgstr ""
 
 msgid "WIM images do not support multicast."
 msgstr ""
@@ -25212,7 +25407,7 @@ msgstr ""
 msgid "Waiting to be chunked (full size)"
 msgstr ""
 
-msgid "Waiting: a capture is writing the files of this image"
+msgid "Waiting: a capture, a WIM import or a remote pull is writing the files of this image"
 msgstr ""
 
 msgid "Waiting: a task uses this image"
@@ -25604,12 +25799,6 @@ msgstr ""
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
 msgstr ""
 
-msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
-msgstr ""
-
-msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
-msgstr ""
-
 msgid "Within 30 days"
 msgstr "30 日以内"
 
@@ -25994,7 +26183,7 @@ msgstr ""
 msgid "`hosts` is sent and is not a list: a string, a number, true or an object answers `validation.invalid`, with `hosts` in `errors`. Nothing is written, and no group is created. `null`, `false`, `\"\"`, `0`, `\"0\"` and `[]` are a no-op."
 msgstr ""
 
-msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin."
+msgid "`imagetransfer.not_verified`: no node holds a verified copy of the current generation. `imagetransfer.no_serving_node`: a verified copy exists, but no node that holds it has serveHttps and a pin. `imagetransfer.engine_unsupported`: the image is a WIM image and `engines` does not name `wim`."
 msgstr ""
 
 msgid "`names` is sent and is not a list of strings: a string, a number, true, an object, or a list with an element that is not a string answers `validation.invalid`, with `names` in `errors`. Nothing is written, and no group is created."
@@ -26518,6 +26707,9 @@ msgid "image.wim is not a WIM file."
 msgstr "イメージが有効ではありません"
 
 msgid "image.wim is not complete. Wait until the copy is done, or copy it again."
+msgstr ""
+
+msgid "image.wim is not the file that was imported and verified. Import it and wait for the verification."
 msgstr ""
 
 msgid "imageID (with hosts)"
@@ -27407,6 +27599,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "<p>Version 1.5.5"
 #~ msgstr "<p>バージョン 1.5.5"
 
+#~ msgid "A dmi field must be set!"
+#~ msgstr "DMI フィールドを設定する必要があります！"
+
 #~ msgid "A filter must be specified"
 #~ msgstr "フィルターを指定してください"
 
@@ -27497,6 +27692,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Add any custom text you would like"
 #~ msgstr "任意のカスタムテキストを入力してください"
 
+#~ msgid "Add capone failed!"
+#~ msgstr "Capone の追加に失敗しました！"
+
 #, php-format
 #~ msgid "Add new role"
 #~ msgstr "新しいロールを追加"
@@ -27560,6 +27758,10 @@ msgstr[0] "数値ではありません"
 #, fuzzy
 #~ msgid "An image was created."
 #~ msgstr "割り当てられたイメージは保護されています"
+
+#, fuzzy
+#~ msgid "Another LDAP server has this domain already"
+#~ msgstr "この名前のロールは既に存在します！"
 
 #~ msgid "Applications"
 #~ msgstr "アプリケーション"
@@ -27644,6 +27846,39 @@ msgstr[0] "数値ではありません"
 #~ msgid "Cannot view from browser"
 #~ msgstr "ブラウザーから表示できません"
 
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Capone の作成に失敗しました"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Capone を作成しました"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Capone 展開"
+
+#~ msgid "Capone Management"
+#~ msgstr "Capone 管理"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Capone の更新に失敗しました"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Capone を更新しました"
+
+#~ msgid "Capone added!"
+#~ msgstr "Capone を追加しました！"
+
+#~ msgid "Capone schema"
+#~ msgstr "Capone スキーマ"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "Capone の更新に失敗しました！"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Capone を更新しました！"
+
 #~ msgid "Channel not found"
 #~ msgstr "チャンネルが見つかりません"
 
@@ -27716,6 +27951,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Could not read snapin file"
 #~ msgstr "スナップインファイルを読み取れませんでした"
 
+#~ msgid "Create New Capone"
+#~ msgstr "新しい Capone を作成"
+
 #, fuzzy
 #~ msgid "Create host"
 #~ msgstr "新しいホストを作成"
@@ -27734,6 +27972,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Currently imported"
 #~ msgstr "現在インポート済み"
+
+#~ msgid "DMI Field"
+#~ msgstr "DMI フィールド"
 
 #~ msgid "DMI Key"
 #~ msgstr "DMI キー"
@@ -27822,6 +28063,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "ESC is defaulted"
 #~ msgstr "ESC が既定です"
 
+#~ msgid "Edit Capone"
+#~ msgstr "Capone を編集"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Capone ID を編集"
+
 #~ msgid "Edit Image"
 #~ msgstr "イメージを編集"
 
@@ -27834,6 +28081,12 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Editable"
 #~ msgstr "編集可能"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Capone ID を編集中"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Capone の全体設定を編集"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -27919,6 +28172,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Export CSV"
 #~ msgstr "CSV をエクスポート"
+
+#~ msgid "Export Capones"
+#~ msgstr "Capone をエクスポート"
 
 #~ msgid "Export Checksums"
 #~ msgstr "チェックサムをエクスポート"
@@ -28445,6 +28701,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Import CSV?"
 #~ msgstr "CSV をインポートしますか？"
 
+#~ msgid "Import Capones"
+#~ msgstr "Capone をインポート"
+
 #~ msgid "Import Configuration"
 #~ msgstr "構成をインポート"
 
@@ -28580,6 +28839,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "Key must be a string"
 #~ msgstr "キーは文字列で指定してください"
 
+#~ msgid "Key to match"
+#~ msgstr "照合するキー"
+
 #~ msgid "Kill"
 #~ msgstr "強制終了"
 
@@ -28619,6 +28881,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "List"
 #~ msgstr "一覧"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "すべてのスナップインを一覧表示"
 
 #, php-format
 #~ msgid "List all roles"
@@ -29123,6 +29389,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "RESOURCES"
 #~ msgstr "リソース"
 
+#~ msgid "Reboot after deploy"
+#~ msgstr "展開後に再起動"
+
 #~ msgid "Rebranding element has been successfully updated!"
 #~ msgstr "ブランド表示の設定を更新しました！"
 
@@ -29235,9 +29504,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "Save Changes"
 #~ msgstr "変更を保存"
 
-#~ msgid "Schedule"
-#~ msgstr "スケジュール"
-
 #~ msgid "Schedule as debug task"
 #~ msgstr "デバッグタスクとしてスケジュール"
 
@@ -29258,6 +29524,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Screen Width"
 #~ msgstr "画面の幅（ピクセル）"
+
+#~ msgid "Search Key"
+#~ msgstr "検索キー"
 
 #~ msgid "Search pattern"
 #~ msgstr "検索パターン"
@@ -29322,6 +29591,14 @@ msgstr[0] "数値ではありません"
 #~ msgid "Shutdown after install"
 #~ msgstr "インストール後にシャットダウン"
 
+#, fuzzy
+#~ msgid "Sign in to"
+#~ msgstr "%s でサインイン"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "有効期限"
+
 #~ msgid "Site Association"
 #~ msgstr "サイトの関連付け"
 
@@ -29360,9 +29637,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Snapin Task is invalid"
 #~ msgstr "スナップインタスクが無効です"
-
-#~ msgid "Snapin file is too big, increase post_max_size in php.ini."
-#~ msgstr "スナップインファイルが大きすぎます。php.ini の post_max_size を増やしてください。"
 
 #~ msgid "Snapin is invalid"
 #~ msgstr "スナップインが無効です"
@@ -29527,6 +29801,9 @@ msgstr[0] "数値ではありません"
 #~ msgid "The host this certificate is, and the capabilities this server offers."
 #~ msgstr "この証明書が識別するホストと、このサーバーが提供する機能。"
 
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "関連付けられたイメージに有効な OS が設定されていません！"
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "これらの値を適用するオブジェクトの一覧です。空の一覧または一覧の省略はどのオブジェクトにも一致せず、何も編集されません。"
 
@@ -29574,6 +29851,10 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "There were errors during import!"
 #~ msgstr "インポート中にエラーが発生しました！"
+
+#, fuzzy
+#~ msgid "This FOG server"
+#~ msgstr "この FOG サーバー"
 
 #~ msgid "This area will allow the host checking in to tell"
 #~ msgstr "この項目では、チェックインしてきたホストから"
@@ -29686,6 +29967,12 @@ msgstr[0] "数値ではありません"
 #~ msgid "Unable to load remote image synchronization status."
 #~ msgstr "ネストされたグループの階層数を設定できません。"
 
+#~ msgid "Unable to set action field"
+#~ msgstr "操作フィールドを設定できません"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "dmi フィールドを設定できません"
+
 #~ msgid "Unable to set user filter."
 #~ msgstr "ユーザーフィルターを設定できません。"
 
@@ -29742,6 +30029,9 @@ msgstr[0] "数値ではありません"
 #, php-format
 #~ msgid "Upload failed for \"%s\" (error code %d)"
 #~ msgstr "\"%s\" のアップロードに失敗しました（エラーコード: %d）"
+
+#~ msgid "Uploaded file too large."
+#~ msgstr "アップロードしたファイルが大きすぎます。"
 
 #~ msgid "Use extreme caution with this setting"
 #~ msgstr "この設定は十分注意して使用してください"
@@ -29984,9 +30274,6 @@ msgstr[0] "数値ではありません"
 #~ msgid "has been successfully destroyed"
 #~ msgstr "削除されました"
 
-#~ msgid "has been successfully updated"
-#~ msgstr "更新されました"
-
 #~ msgid "has failed to destroy"
 #~ msgstr "削除に失敗しました"
 
@@ -30201,9 +30488,6 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "username"
 #~ msgstr "ユーザー名"
-
-#~ msgid "window"
-#~ msgstr "期間"
 
 #~ msgid "wipe out all of your images stored on"
 #~ msgstr "次の場所に保存されているすべてのイメージを消去します"
