@@ -86,8 +86,9 @@ class HardwareModelImageAssociation extends FOGController
         }
     }
     /**
-     * Refuses a write that widens which machines match some models (a rule
-     * or a manufacturer alias), when those models hold images or bundles.
+     * Refuses a write that widens which machines match some models (a rule,
+     * a manufacturer alias or a manufacturer rename), when those models hold
+     * images or bundles.
      * The write reaches new machines with them, so it needs the same check as
      * changing them.
      *

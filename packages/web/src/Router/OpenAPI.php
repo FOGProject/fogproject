@@ -5930,6 +5930,24 @@ class OpenAPI extends FOGBase
                 . 'To stop such a row, use /filedeletequeue/{id}/cancel, which does not make this check. '
                 . 'The files stay on a node while an image or a snapin there uses them, and the row is still completed.');
         }
+        if ('hardwaremodelimageassociation' === $class) {
+            return ' ' . _('The caller must also hold image.edit and must not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if ('hardwaremodelbundleassociation' === $class) {
+            return ' ' . _('The caller must also hold bundle.edit and must not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
+        if (in_array(
+            $class,
+            ['hardwaremodelrule', 'hardwaremanufactureralias', 'hardwaremanufacturer'],
+            true
+        )) {
+            return ' ' . _('A write that changes which machines match a model that holds images also needs hardwaremodel.edit and image.edit. '
+                . 'For a model that holds bundles it needs hardwaremodel.edit and bundle.edit. '
+                . 'The caller must also not be limited to sites. '
+                . 'Otherwise the answer is 403 and nothing is written.');
+        }
         if (!in_array(
             $class,
             ['roleuserassociation', 'roleusergroupassociation', 'usergroupmember'],

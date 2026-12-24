@@ -38,8 +38,9 @@ The limits of the path:
   registered when the boot resolves it to a host, when the firmware is read
   (`FOG_HOST_IDENTIFY_SMBIOS` is not `off`) and names a host, or when an
   address it posts belongs to a host, whatever the flags of the address are.
-  An address does not count when the firmware serial is not the serial of its
-  host: another machine uses it. A pending host is not registered.
+  An address does not count when the firmware is read and its serial is not
+  the serial of the host: another machine uses it. A pending host is not
+  registered.
 - A request with no valid address is refused, and so is a deploy whose task
   cannot be saved. The machine never boots this deploy without a boot token.
 - The task is the hostless task of the menu's other deploys. No host row is
@@ -48,8 +49,9 @@ The limits of the path:
   posts the strings again, and the server matches again.
 - A change to the images of a model needs `image.edit` and
   `hardwaremodel.edit`, and a caller bounded to sites is refused.
-- A create or edit of a rule of a model that holds images, or of an alias of a
-  manufacturer such a model has a rule for, needs the same check. A model that
+- A create or edit of a rule of a model that holds images needs the same
+  check. So does a rename of a manufacturer that such a model has a rule for,
+  and a create or edit of an alias of it. A model that
   holds bundles needs the bundle grant check the same way. A restore from
   Recently Deleted leaves these rows out for a caller who fails the check.
 - Audit rows with the reported strings: each started deploy, and the refusals
