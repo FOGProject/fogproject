@@ -68,6 +68,11 @@ msgstr ""
 msgid "\"%1$s\": The database treats this value as equal to the rule \"%2$s\", so it cannot have its own rule. A computer that reports it does not match that rule."
 msgstr ""
 
+#. translators: %s is the rejected address
+#, php-format
+msgid "\"%s\" is not a host name or an IP address"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "\"%s\" is not a valid Kerberos realm name"
 msgstr "%s n'est pas une adresse IP ou une plage CIDR valide."
@@ -823,6 +828,10 @@ msgstr "%1$s sur %2$s"
 #, php-format
 msgid "%s images"
 msgstr "%s images"
+
+#, php-format
+msgid "%s is a link, or not a folder. Copy the folder itself, not a link."
+msgstr ""
 
 #, php-format
 msgid "%s is in use as %s. Point that at another file first."
@@ -2898,6 +2907,10 @@ msgstr ""
 msgid "An LDAP server already exists with this name!"
 msgstr "Un serveur LDAP existe déjà sous ce nom !"
 
+#, fuzzy
+msgid "An LDAP server needs at least one address"
+msgstr "Un serveur LDAP existe déjà sous ce nom !"
+
 msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
 msgstr ""
 
@@ -3119,7 +3132,7 @@ msgid "Another `path` for a wim image that has an active task answers this too, 
 msgstr ""
 
 #, php-format
-msgid "Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
 
 #, fuzzy, php-format
@@ -7456,6 +7469,10 @@ msgstr "Informations sur la version de FOG"
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "qu’occupe cette image sur le serveur."
 
+#, php-format
+msgid "FOG cannot open %1$s on the storage node %2$s. Give the FOG user of that node read access to it."
+msgstr ""
+
 msgid "FOG cannot read the list of editions in image.wim."
 msgstr ""
 
@@ -7468,6 +7485,9 @@ msgid "FOG cannot record the file name %s, so it cannot verify this image. Renam
 msgstr ""
 
 msgid "FOG cannot store this subject."
+msgstr ""
+
+msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -8147,6 +8167,9 @@ msgstr "Pour une inscription via une clé USB live, copiez les trois fichiers su
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "Pour un partage réseau/SMB, indiquez son chemin, par exemple"
+
+msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
+msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "Pour les comptes de service et les intégrations automatisées, le jeton est associé aux rôles de l'utilisateur et le journal d'audit indique que vous l'avez émis pour lui."
@@ -9362,6 +9385,9 @@ msgstr "Identifiant du groupe de stockage dont le maître reçoit le fichier."
 msgid "Idempotency-Key is not read on this route, because the replay store would keep the secret."
 msgstr ""
 
+msgid "Identifies the file that was read. Send it with the import. Do not parse it."
+msgstr ""
+
 msgid "Identity"
 msgstr "Identité"
 
@@ -9557,15 +9583,15 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
-msgid "Image %s: no longer eligible, pull stopped"
+msgid "Image %s: no longer eligible or changed on this server, pull stopped"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, a task uses it or it changed on this server"
 msgstr ""
 
 #, php-format
 msgid "Image %s: pull paused, continues next cycle"
-msgstr ""
-
-#, php-format
-msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
@@ -17719,8 +17745,16 @@ msgstr "Arrête les machines sélectionnées. Le client FOG effectue cette opér
 msgid "Sign In"
 msgstr "Se connecter"
 
+#, fuzzy
+msgid "Sign in to"
+msgstr "Connectez-vous avec %s"
+
 msgid "Sign in to start your session"
 msgstr "Connectez-vous pour démarrer votre session"
+
+#, fuzzy
+msgid "Sign in to..."
+msgstr "Connectez-vous avec %s"
 
 #, php-format
 msgid "Sign in with %s"
@@ -19640,6 +19674,9 @@ msgstr ""
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
+msgid "The `fileId` of the `GET /image/{id}/wim` answer. Recommended: the import is then refused with 409 when the folder or the file changed after the read."
+msgstr ""
+
 #, fuzzy
 msgid "The access token."
 msgstr "Jeton d'accès"
@@ -20425,6 +20462,10 @@ msgstr ""
 msgid "The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own."
 msgstr ""
 
+#, fuzzy
+msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
+msgstr "La clé du client FOG a changé depuis le chargement de cette page. Veuillez recharger la page et vérifier à nouveau."
+
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
@@ -20789,6 +20830,10 @@ msgstr "Calcul de la taille de l'image pour"
 msgid "The image verification schedule is not valid and is off"
 msgstr "L'image n'est pas activée."
 
+#, fuzzy
+msgid "The image.json of this image cannot be read on this node."
+msgstr "Le fichier est illisible."
+
 msgid "The images of a hardware model deploy to every machine of the model, in every site. You cannot change them. Ask an administrator."
 msgstr ""
 
@@ -20967,6 +21012,10 @@ msgstr "L'hôte n'existe plus."
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
 
+#, fuzzy
+msgid "The list of LDAP server addresses must be 255 characters or fewer"
+msgstr "La liste des réseaux autorisés est plus longue que %d caractères."
+
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr "Identité SMBIOS et MAC courante, signalée par fog-agent."
 
@@ -20983,6 +21032,9 @@ msgid "The local copy was changed since the last pull. Accept the source copy to
 msgstr ""
 
 msgid "The local domain needs FOG DNS to be on."
+msgstr ""
+
+msgid "The local image was captured before its first pull. Accept the source copy to replace it."
 msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
@@ -22844,6 +22896,10 @@ msgstr ""
 #, fuzzy
 msgid "This DNS record does not exist."
 msgstr "Le fichier n'existe pas."
+
+#, fuzzy
+msgid "This FOG server"
+msgstr "Ce serveur FOG"
 
 msgid "This Idempotency-Key was used for a different request."
 msgstr ""
@@ -25070,6 +25126,9 @@ msgstr ""
 msgid "Waiting to be chunked (full size)"
 msgstr ""
 
+msgid "Waiting: a capture is writing the files of this image"
+msgstr ""
+
 msgid "Waiting: a task uses this image"
 msgstr ""
 
@@ -26174,6 +26233,9 @@ msgstr "Échec depuis"
 
 msgid "file to"
 msgstr "fichier à"
+
+msgid "fileId must be the text that the read of the file gave."
+msgstr ""
 
 msgid "files in the manifest"
 msgstr "fichiers dans le manifeste"

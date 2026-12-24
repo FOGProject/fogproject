@@ -48,6 +48,20 @@ class User extends FOGController
      */
     const SIGN_IN_KEEPS_ACCOUNT = true;
     /**
+     * The choice "This FOG server" on the sign-in form. No directory is asked.
+     *
+     * The colon keeps it apart from every domain: SIGN_IN_DOMAIN refuses it.
+     *
+     * @var string
+     */
+    const SIGN_IN_LOCAL = ':local';
+    /**
+     * What a domain on the sign-in form can look like.
+     *
+     * @var string
+     */
+    const SIGN_IN_DOMAIN = '/^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,62}[A-Za-z0-9])?$/D';
+    /**
      * A session established by presenting a local password.
      *
      * The default, and the one that must never stop working: break-glass
@@ -176,21 +190,6 @@ class User extends FOGController
         return !empty(password_get_info($value)['algo'])
             || (bool)preg_match('#^[a-f0-9]{32}$#i', $value);
     }
-    /**
-     * Validates the users password and user
-     *
-     * The $adminTest parameter is gone. It made the credential typed into
-     * the old delete re-authentication prompt belong to a uType 0 account --
-     * pre-RBAC shorthand for "not a mobile user". Under roles the tiering is
-     * the role's job. That prompt is gone too: delete now asks for
-     * confirmation, not a password.
-     *
-     * @param string $username the username to test
-     * @param string $password the password to test
-     * @param bool   $remember Are we remembering user?
-     *
-     * @return bool
-     */
     /**
      * Records a refused credential.
      *
@@ -542,10 +541,86 @@ class User extends FOGController
         }
         return Role::networkListAllows($ip, $list);
     }
+    /**
+     * The domain that a person chose on the sign-in form, in one spelling.
+     *
+     * @param mixed $domain the choice, null for none
+     *
+     * @return string|false '' for no choice, SIGN_IN_LOCAL, a domain in lower
+     *                      case, or false for a value that no form offers
+     */
+    private static function _signInDomain($domain)
+    {
+        if (null === $domain) {
+            return '';
+        }
+        if (!is_string($domain)) {
+            return false;
+        }
+        $domain = strtolower(trim($domain));
+        return '' === $domain
+            || self::SIGN_IN_LOCAL === $domain
+            || 1 === preg_match(self::SIGN_IN_DOMAIN, $domain)
+            ? $domain
+            : false;
+    }
+    /**
+     * Refuses a sign-in with a domain that no plugin vouched for.
+     *
+     * A person who chose a domain means the account of that directory. So
+     * the typed name must not lead to a local account with the same name, and
+     * the password is not compared with one. A plugin can vouch only for an
+     * account of a directory, as in every other sign-in.
+     *
+     * The refusal does the work of a wrong password, and gives no reason.
+     *
+     * @param string|false $domain        the result of _signInDomain()
+     * @param string       $username      the name that was attempted
+     * @param string       $password      the password that was attempted
+     * @param mixed        $account       the account that a plugin gave
+     * @param mixed        $authenticated whether a plugin vouched for it
+     *
+     * @return bool
+     */
+    private static function _refusesDomain($domain, $username, $password, $account, $authenticated)
+    {
+        if ('' === $domain || self::SIGN_IN_LOCAL === $domain) {
+            return false;
+        }
+        if (true === $authenticated
+            && $account instanceof self
+            && $account->isValid()
+            && '' !== trim((string)$account->get('authsource'))
+        ) {
+            return false;
+        }
+        self::_auditLoginFailure($username, $account);
+        self::_spendPasswordCheck($username, $password, false);
+        return true;
+    }
+    /**
+     * Validates the users password and user
+     *
+     * The $adminTest parameter is gone. It made the credential typed into
+     * the old delete re-authentication prompt belong to a uType 0 account --
+     * pre-RBAC shorthand for "not a mobile user". Under roles the tiering is
+     * the role's job. That prompt is gone too: delete now asks for
+     * confirmation, not a password.
+     *
+     * @param string      $username the username to test
+     * @param string      $password the password to test
+     * @param bool        $remember Are we remembering user?
+     * @param string|null $domain   the domain that the person chose on the
+     *                              sign-in form, SIGN_IN_LOCAL for this FOG
+     *                              server, null or '' for no choice
+     *
+     * @return bool
+     */
     public function passwordValidate(
         $username,
         $password,
-        $remember = false
+        $remember = false,
+        $domain = null
     ) {
         /**
          * Test the username for funky characters and return
@@ -566,21 +641,29 @@ class User extends FOGController
         // authsource stamp, so it can never be used to bypass the password
         // of a local account.
         $authenticated = false;
-        // asSignIn(): a directory plugin stores the roles the directory
-        // grants here. An account still signed in does not judge them.
-        Authorization::asSignIn(
-            static function () use ($username, $password, &$tmpUser, &$authenticated) {
-                self::$HookManager->processEvent(
-                    'USER_LOGGING_IN',
-                    [
-                        'username' => $username,
-                        'password' => $password,
-                        'user' => &$tmpUser,
-                        'authenticated' => &$authenticated
-                    ]
-                );
-            }
-        );
+        $domain = self::_signInDomain($domain);
+        // Only then may a directory get the password.
+        if (false !== $domain && self::SIGN_IN_LOCAL !== $domain) {
+            // asSignIn(): a directory plugin stores the roles the directory
+            // grants here. An account still signed in does not judge them.
+            Authorization::asSignIn(
+                static function () use ($username, $password, $domain, &$tmpUser, &$authenticated) {
+                    self::$HookManager->processEvent(
+                        'USER_LOGGING_IN',
+                        [
+                            'username' => $username,
+                            'password' => $password,
+                            'domain' => $domain,
+                            'user' => &$tmpUser,
+                            'authenticated' => &$authenticated
+                        ]
+                    );
+                }
+            );
+        }
+        if (self::_refusesDomain($domain, $username, $password, $tmpUser, $authenticated)) {
+            return false;
+        }
         $typeIsValid = true;
         $ident = (int)$tmpUser->get('id');
         if (!$tmpUser->isValid()) {
@@ -1006,16 +1089,18 @@ class User extends FOGController
      * caller expects. Kept whole so third-party callers keep working; the
      * two halves are available separately above.
      *
-     * @param string $username the username
-     * @param string $password the password
-     * @param bool   $remember Are we remembering user?
+     * @param string      $username the username
+     * @param string      $password the password
+     * @param bool        $remember Are we remembering user?
+     * @param string|null $domain   as for passwordValidate()
      *
      * @return object
      */
     public function validatePw(
         $username,
         $password,
-        $remember = false
+        $remember = false,
+        $domain = null
     ) {
         if (session_status() !== PHP_SESSION_ACTIVE) {
             session_start();
@@ -1031,7 +1116,7 @@ class User extends FOGController
         // $remember is passed as false: the remember-me credential is issued
         // below, after establishSession() has accepted the sign-in, so a
         // sign-in refused by the role network gate leaves none behind.
-        if ($this->passwordValidate($username, $password, false)) {
+        if ($this->passwordValidate($username, $password, false, $domain)) {
             if (!$test) {
                 return new self(0);
             }

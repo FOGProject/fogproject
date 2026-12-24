@@ -62,6 +62,12 @@ class ProcessLogin extends FOGPage
             $uname = filter_input(INPUT_POST, 'uname');
             $upass = filter_input(INPUT_POST, 'upass');
             $rememberme = isset($_POST['remember-me']);
+            // null without the list. The form never posts an array, which
+            // reads as false.
+            $domain = filter_input(INPUT_POST, 'domain');
+            if (false === $domain) {
+                throw new \Exception(_('Invalid Login'));
+            }
             $type = self::$FOGUser->get('type');
             self::$HookManager->processEvent(
                 'USER_TYPE_HOOK',
@@ -70,7 +76,8 @@ class ProcessLogin extends FOGPage
             self::$FOGUser = self::attemptLogin(
                 $uname,
                 $upass,
-                $rememberme
+                $rememberme,
+                $domain
             );
             if (!self::$FOGUser->isValid()) {
                 throw new \Exception(_('Invalid Login'));
@@ -241,6 +248,7 @@ class ProcessLogin extends FOGPage
             . ' aria-pressed="false" tabindex="-1">'
             . '<span class="far fa-eye"></span></button>';
         echo '</div>';
+        echo self::loginDomains();
         echo '<div class="row align-items-center">';
         echo '<div class="col-7">';
         echo '<div class="form-check">';
@@ -287,6 +295,52 @@ class ProcessLogin extends FOGPage
         echo '</div>';
         echo '</div>';
         echo '</div>';
+    }
+    /**
+     * The "Sign in to" list of the domains that directory plugins give.
+     *
+     * A plugin adds names to $domains. With fewer than two there is nothing
+     * to choose, so there is no list. It is the same for every visitor and
+     * chooses nothing itself, so it says nothing about a username.
+     *
+     * A plugin that fails must not take the sign-in form away.
+     *
+     * @return string
+     */
+    public static function loginDomains()
+    {
+        /** @var mixed $domains a listener can put anything in it */
+        $domains = [];
+        try {
+            self::$HookManager->processEvent(
+                'LOGIN_PAGE_DOMAINS',
+                ['domains' => &$domains]
+            );
+        } catch (\Throwable $e) {
+            error_log('FOG sign-in form: no list of domains: ' . $e->getMessage());
+            return '';
+        }
+        $names = [];
+        foreach ((array)$domains as $domain) {
+            if (is_string($domain) && 1 === preg_match(User::SIGN_IN_DOMAIN, $domain)) {
+                $names[] = strtolower($domain);
+            }
+        }
+        $names = array_unique($names);
+        if (count($names) < 2) {
+            return '';
+        }
+        sort($names, SORT_STRING);
+        $options = '<option value="">' . \Initiator::e(_('Sign in to...')) . '</option>';
+        foreach ($names as $name) {
+            $options .= '<option value="' . \Initiator::e($name) . '">' . \Initiator::e($name) . '</option>';
+        }
+        $options .= '<option value="' . \Initiator::e(User::SIGN_IN_LOCAL) . '">'
+            . \Initiator::e(_('This FOG server')) . '</option>';
+        return '<div class="mb-3">'
+            . self::makeLabel('visually-hidden', 'domain', \Initiator::e(_('Sign in to')))
+            . '<select class="form-select" name="domain" id="domain">' . $options . '</select>'
+            . '</div>';
     }
     /**
      * "Sign in with ..." buttons contributed by authentication plugins.

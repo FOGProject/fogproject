@@ -877,6 +877,23 @@ refused — this is the one page every unauthenticated visitor sees. Label and
 icon are escaped; the icon is additionally restricted to plain class
 characters.
 
+### A list of domains on the sign-in form: `LOGIN_PAGE_DOMAINS`
+
+```php
+self::$HookManager->register('LOGIN_PAGE_DOMAINS', function ($args) {
+    $args['domains'][] = 'example1';
+});
+```
+
+With two or more names, the form shows a "Sign in to" list with the names and
+"This FOG server". A name has letters, digits, dots and hyphens, 64 characters
+or fewer. Core drops every other value.
+
+`USER_LOGGING_IN` gets the choice as `domain`, and `''` when there is none.
+With a domain, core accepts only an account of a directory that your plugin put
+in `user` with `authenticated` set to true. It never compares a local password.
+With "This FOG server", core does not fire the event.
+
 ### Turning a proven identity into a session — `establishSession($source)`
 
 Once your callback has proven who somebody is, hand the identity to FOG and

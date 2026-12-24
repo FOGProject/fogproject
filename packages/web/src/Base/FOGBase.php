@@ -5460,19 +5460,21 @@ abstract class FOGBase
     /**
      * Attempts to login
      *
-     * @param string $username the username to attempt
-     * @param string $password the password to attempt
-     * @param bool   $remember Are we remembering user?
+     * @param string      $username the username to attempt
+     * @param string      $password the password to attempt
+     * @param bool        $remember Are we remembering user?
+     * @param string|null $domain   as for User::passwordValidate()
      *
      * @return object
      */
     public static function attemptLogin(
         $username,
         $password,
-        $remember = false
+        $remember = false,
+        $domain = null
     ) {
         return (new User())
-            ->validatePw($username, $password, $remember);
+            ->validatePw($username, $password, $remember, $domain);
     }
     /**
      * Proves a credential without establishing a session.
