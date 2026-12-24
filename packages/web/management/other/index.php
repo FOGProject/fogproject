@@ -19,6 +19,7 @@ use FOG\Auth\CSRF;
 use FOG\Base\FOGPage;
 use FOG\Base\Page;
 use FOG\Items\Setting;
+use FOG\Util\VersionLabel;
 use FOG\Util\WebLogo;
 
 // Not an entry point: this is the page shell, included by Page::render()
@@ -687,8 +688,7 @@ if ($showNoRoleBanner):
             <!-- Footer -->
             <footer class="app-footer">
                 <div class="float-end d-none d-sm-inline">
-                    <b><?= _('Channel'); ?></b>&nbsp;<?= FOG_CHANNEL; ?> |
-                    <a href="../management/index.php?node=about&sub=home" style="text-decoration: none"><b><?= _('Version'); ?></b>&nbsp;<?= FOG_VERSION; ?></a>
+                    <a href="../management/index.php?node=about&sub=home" style="text-decoration: none"><b><?= _('Version'); ?></b>&nbsp;<?= \Initiator::e(VersionLabel::label(FOG_VERSION, FOG_CHANNEL)); ?></a>
                 </div>
                 <strong>
                     <?= _('Copyright'); ?> &copy; 2012-<?php echo self::formatTime('now', 'Y'); ?> <a href="https://fogproject.org">FOG Project</a>.

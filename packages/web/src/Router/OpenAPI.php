@@ -9502,6 +9502,8 @@ class OpenAPI extends FOGBase
                                 'properties' => [
                                     'version' => $string,
                                     'channel' => $string,
+                                    'commit' => $string,
+                                    'commitTime' => $string,
                                     'hasBuild' => ['type' => 'boolean'],
                                     'files' => ['type' => 'array', 'items' => [
                                         'type' => 'object',
@@ -10059,7 +10061,7 @@ class OpenAPI extends FOGBase
                         . 'had landed.'),
                     'content' => self::_problemContent()
                 ]
-            ],
+            ] + self::_uploadTooLargeResponse(),
             [],
             [
                 'required' => true,
@@ -10159,6 +10161,22 @@ class OpenAPI extends FOGBase
     }
 
     /**
+     * The 413 of the two upload routes (#3662). v1 only: the unversioned
+     * document gains no status code (ADR 0050).
+     *
+     * @return array
+     */
+    private static function _uploadTooLargeResponse()
+    {
+        return self::$_v1 ? [
+            '413' => [
+                'description' => _('The upload is larger than post_max_size in php.ini. Nothing is written.'),
+                'content' => self::_problemContent()
+            ]
+        ] : [];
+    }
+
+    /**
      * POST /storagegroup/{id}/uploadsnapinfiles.
      *
      * @return array
@@ -10194,7 +10212,7 @@ class OpenAPI extends FOGBase
                         . 'reachable master node.'),
                     'content' => self::_problemContent()
                 ]
-            ],
+            ] + self::_uploadTooLargeResponse(),
             [],
             [
                 'required' => true,

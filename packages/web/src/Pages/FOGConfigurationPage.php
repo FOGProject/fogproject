@@ -39,6 +39,8 @@ use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
 use FOG\Util\UpdateStatus;
+use FOG\Util\UploadLimit;
+use FOG\Util\VersionLabel;
 use FOG\Util\WebLogo;
 use FOG\Util\WimEdition;
 
@@ -59,6 +61,12 @@ class FOGConfigurationPage extends FOGPage
      * @var string
      */
     const EMAIL_CATEGORY = 'FOG Email Settings';
+    /**
+     * The largest database dump an import accepts, as an ini size.
+     *
+     * @var string
+     */
+    const DB_IMPORT_MAX = '10M';
     /**
      * The settings the retired iPXE Menu Configuration page saved (#3040).
      * settingsPost() fires PXEMENU_POST when a save includes one of them, so
@@ -177,7 +185,7 @@ class FOGConfigurationPage extends FOGPage
         $renderNodes = ob_get_clean();
 
         // Main Grouping
-        echo '<div id="fogversion">';
+        echo '<div id="fogversion" data-commit-label="' . \Initiator::e(_('Commit')) . '">';
 
         echo $this->_box($this->title, $this->_localVersionPanel());
 
@@ -213,24 +221,6 @@ class FOGConfigurationPage extends FOGPage
     }
 
     /**
-     * The date and commit of the installed build, for a bug report.
-     *
-     * @return string Empty for an install from a source archive or a shallow clone
-     */
-    private function _installedCommit()
-    {
-        $commit = (string)FOG_COMMIT;
-        $time = (string)FOG_COMMIT_TIME;
-        if (!preg_match('/\A[0-9a-f]{40}\z/', $commit) || !ctype_digit($time)) {
-            return '';
-        }
-        return ' &middot; ' . gmdate('Y-m-d', (int)$time)
-            . ' &middot; ' . _('Commit')
-            . ' <a href="https://github.com/FOGProject/fogproject/commit/' . $commit
-            . '" target="_blank" rel="noopener noreferrer"><code>' . substr($commit, 0, 10) . '</code></a>';
-    }
-
-    /**
      * The installed FOG version and the asynchronous channel summary.
      *
      * @return string
@@ -238,7 +228,10 @@ class FOGConfigurationPage extends FOGPage
     private function _localVersionPanel()
     {
         return '<p><strong>' . _('Installed FOG version') . '</strong> '
-            . \Initiator::e(FOG_VERSION) . $this->_installedCommit() . '</p>'
+            . VersionLabel::installedHtml() . '</p>'
+            // Advisories name a fixed build by this number.
+            . '<p class="text-body-secondary">' . _('Full build number') . ' '
+            . \Initiator::e(FOG_VERSION) . '</p>'
             . '<div id="fog-update-information" aria-live="polite">'
             . '<p class="fog-update-loading">' . _('Checking available versions…') . '</p>'
             . '<p class="fog-update-unavailable d-none">' . _('Available versions could not be loaded.') . '</p>'
@@ -5028,6 +5021,9 @@ class FOGConfigurationPage extends FOGPage
                 $labelClass,
                 'import',
                 _('Import Database')
+                . UploadLimit::maxSizeNote(
+                    UploadLimit::cappedFileSize(self::DB_IMPORT_MAX)
+                )
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -5194,9 +5190,16 @@ class FOGConfigurationPage extends FOGPage
                     throw new UploadException($_FILES['dbFile']['error']);
                 }
 
-                // Basic size sanity (e.g., 10 MB cap; adjust as you like)
-                if (!isset($_FILES['dbFile']['size']) || $_FILES['dbFile']['size'] > (10 * 1024 * 1024)) {
-                    throw new \Exception(_('Uploaded file too large.'));
+                // Basic size sanity
+                if (!isset($_FILES['dbFile']['size'])
+                    || $_FILES['dbFile']['size'] > UploadLimit::bytes(self::DB_IMPORT_MAX)
+                ) {
+                    throw new \Exception(
+                        sprintf(
+                            _('The file is larger than the %1$s limit for a database import.'),
+                            self::DB_IMPORT_MAX
+                        )
+                    );
                 }
 
                 // Must be an uploaded file

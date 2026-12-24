@@ -486,6 +486,25 @@ trait FOGPagePost
         );
     }
     /**
+     * Refuses a cancel request that does not have the cancelconfirm field.
+     *
+     * Such a request cancels nothing, so it must not answer a success (#3629).
+     *
+     * @throws \Exception code 400
+     *
+     * @return void
+     */
+    protected static function requireCancelConfirm()
+    {
+        if (!isset($_POST['cancelconfirm'])) {
+            throw new \Exception(
+                _('Nothing was canceled. The request has no cancelconfirm field.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+    }
+
+    /**
      * Answers a GET that reached a POST-only endpoint.
      *
      * WHY THIS EXISTS, and it is a dispatcher constraint rather than a

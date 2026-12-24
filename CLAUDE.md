@@ -190,6 +190,8 @@ is:
 | | |
 |---|---|
 | `packages/web/commons/version.php` | **generated, gitignored**. Written by `.githooks/lib/write-version-file.sh` |
+| `packages/web/commons/commit.php` | **generated, gitignored**. The installed commit, by the same script, also in a shallow clone |
+| `packages/web/commons/archive-commit.php` | tracked. `git archive` fills in the commit of a downloaded source (`export-subst`) |
 | Written on | commit, checkout, merge (`.githooks/post-*`), and by `bin/installfog.sh` |
 | `packages/web/src/Base/System.php` | includes it when readable, else falls back to the **release** constants it carries |
 | Rewrites the fallback | only a release. Not a commit, not a merge, not CI |

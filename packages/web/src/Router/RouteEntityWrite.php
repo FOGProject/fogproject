@@ -49,6 +49,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\ImagingEngine;
 use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
+use FOG\Util\UploadLimit;
 use FOG\Util\WimEdition;
 use FOG\Webhook\Outbox;
 
@@ -4117,6 +4118,24 @@ final class RouteEntityWrite extends FOGBase
         );
     }
     /**
+     * Answers 413 when PHP dropped the body of an upload over post_max_size,
+     * so the handler does not report that no file was sent (#3662).
+     *
+     * @throws RouteProblem
+     *
+     * @return void
+     */
+    private static function _refuseDroppedUpload()
+    {
+        $limit = (string)ini_get('post_max_size');
+        if (UploadLimit::postDropped($_SERVER, $_POST, $_FILES, $limit)) {
+            throw new RouteProblem(
+                HTTPResponseCodes::HTTP_PAYLOAD_TOO_LARGE,
+                json_encode(['error' => UploadLimit::tooLargeMessage($limit)])
+            );
+        }
+    }
+    /**
      * Creates a Snapin from a multipart/form-data POST that includes
      * the snapin file. The UI's snapin add flow accepts an uploaded
      * file; the generic JSON `create` endpoint does not, so this is
@@ -4133,6 +4152,7 @@ final class RouteEntityWrite extends FOGBase
     public static function createSnapinWithFile()
     {
         try {
+            self::_refuseDroppedUpload();
             if (empty($_FILES['snapinfile']['name'])
                 || (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE
             ) {
@@ -4190,6 +4210,7 @@ final class RouteEntityWrite extends FOGBase
     public static function uploadSnapinFiles($id)
     {
         try {
+            self::_refuseDroppedUpload();
             $StorageGroup = new StorageGroup((int)$id);
             if (!$StorageGroup->isValid()) {
                 throw new RouteProblem(

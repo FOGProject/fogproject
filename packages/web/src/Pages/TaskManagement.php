@@ -3296,22 +3296,21 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                // Every id first: one out of scope refuses the request.
-                Authorization::requirePageObjectScopeMass('task', (array)$tasks);
-                if (!(new TaskManager())->cancel($tasks)) {
-                    $serverFault = true;
-                    throw new \Exception(_('The cancel did not finish. Try again.'));
-                }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            // Every id first: one out of scope refuses the request.
+            Authorization::requirePageObjectScopeMass('task', (array)$tasks);
+            if (!(new TaskManager())->cancel($tasks)) {
+                $serverFault = true;
+                throw new \Exception(_('The cancel did not finish. Try again.'));
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3357,33 +3356,32 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                $mtasks = $tasks;
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('multicastsession', (array)$mtasks)
-                );
-                $find = ['msID' => $mtasks];
-                $tasks = Route::getIds(
-                    'multicastsessionassociation',
-                    $find,
-                    'taskID'
-                );
-                if (!(new TaskManager())->cancel($tasks)
-                    || !(new MulticastSessionManager())->cancel($mtasks)
-                ) {
-                    $serverFault = true;
-                    throw new \Exception(_('The cancel did not finish. Try again.'));
-                }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            $mtasks = $tasks;
+            Authorization::requirePageObjectScopeMass(
+                'host',
+                Route::rowHostIDs('multicastsession', (array)$mtasks)
+            );
+            $find = ['msID' => $mtasks];
+            $tasks = Route::getIds(
+                'multicastsessionassociation',
+                $find,
+                'taskID'
+            );
+            if (!(new TaskManager())->cancel($tasks)
+                || !(new MulticastSessionManager())->cancel($mtasks)
+            ) {
+                $serverFault = true;
+                throw new \Exception(_('The cancel did not finish. Try again.'));
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3429,24 +3427,23 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('snapintask', (array)$tasks)
-                );
-                if (!(new SnapinTaskManager())->cancel($tasks)) {
-                    $serverFault = true;
-                    throw new \Exception(_('The cancel did not finish. Try again.'));
-                }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            Authorization::requirePageObjectScopeMass(
+                'host',
+                Route::rowHostIDs('snapintask', (array)$tasks)
+            );
+            if (!(new SnapinTaskManager())->cancel($tasks)) {
+                $serverFault = true;
+                throw new \Exception(_('The cancel did not finish. Try again.'));
             }
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
@@ -3492,22 +3489,21 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                Authorization::requirePageObjectScopeMass(
-                    'host',
-                    Route::rowHostIDs('scheduledtask', (array)$tasks)
-                );
-                (new ScheduledTaskManager())->cancel($tasks);
-            }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            Authorization::requirePageObjectScopeMass(
+                'host',
+                Route::rowHostIDs('scheduledtask', (array)$tasks)
+            );
+            (new ScheduledTaskManager())->cancel($tasks);
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'TASK_CANCEL_SUCCESS';
             $msg = json_encode(
@@ -3550,18 +3546,17 @@ class TaskManagement extends FOGPage
         );
         $serverFault = false;
         try {
-            if (isset($_POST['cancelconfirm'])) {
-                $tasks = filter_input_array(
-                    INPUT_POST,
-                    [
-                        'tasks' => [
-                            'flags' => FILTER_REQUIRE_ARRAY
-                        ]
+            self::requireCancelConfirm();
+            $tasks = filter_input_array(
+                INPUT_POST,
+                [
+                    'tasks' => [
+                        'flags' => FILTER_REQUIRE_ARRAY
                     ]
-                );
-                $tasks = $tasks['tasks'];
-                (new FileDeleteQueueManager())->cancel($tasks);
-            }
+                ]
+            );
+            $tasks = $tasks['tasks'];
+            (new FileDeleteQueueManager())->cancel($tasks);
             $code = HTTPResponseCodes::HTTP_ACCEPTED;
             $hook = 'QUEUED_DELETION_CANCEL_SUCCESS';
             $msg = json_encode(

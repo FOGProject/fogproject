@@ -40,11 +40,11 @@
         this.setSelectionRange(start,end);
         e.preventDefault();
     });
-    // An image that uses the WIM file of another image has no path field.
+    // Only for an image with no path: a stored path names files that exist, so
+    // it never follows the name. An image that uses the WIM file of another
+    // image has no path field.
     if ($('.imagepath-input').val() === '') {
-        $('.imagename-input').on('keyup change blur focus focusout', function(e) {
-            $('.imagepath-input').val(this.value).trigger('change');
-        });
+        $('.imagename-input').mirror('.imagepath-input', /[^\w+\/\.-]/g);
     }
 
     $('.slider').slider();

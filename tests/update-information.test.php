@@ -75,6 +75,24 @@ $t->check(
         "\nbeta_base=" . UpdateInformation::BETA_BASE . "\n"
     ) !== false
 );
+$sha = str_repeat('0123456789', 4);
+$commits = UpdateInformation::channelCommits(static function () use ($sha): string {
+    return json_encode([
+        ['ref' => 'refs/heads/dev-branch', 'object' => ['sha' => $sha]],
+        ['ref' => 'refs/heads/working-1.10', 'object' => ['sha' => strrev($sha)]],
+        ['ref' => 'refs/heads/working-1.9', 'object' => ['sha' => $sha]],
+        ['ref' => 'refs/heads/working-1.11-hotfix', 'object' => ['sha' => $sha]],
+        ['ref' => 'refs/heads/stable', 'object' => ['sha' => '"><script>']],
+    ]);
+});
+$t->check(
+    'names the head of dev-branch and of the newest working-X.Y, and drops a bad commit',
+    $commits === ['Patches' => $sha, 'Beta' => strrev($sha)]
+);
+$t->check(
+    'a failed branch lookup names no commit',
+    UpdateInformation::channelCommits(static function () { return null; }) === []
+);
 $t->check(
     'does not use a release from another branch as Stable',
     UpdateInformation::channelVersions($channelFixture([
@@ -133,6 +151,17 @@ $t->check(
     && UpdateInformation::compareChannel('1.8.1.2', 'Development', '1.8.1.30', 'Stable') === null
 );
 $remote = UpdateInformation::peerVersions('{"version":"1.9.0-beta.4","channel":"Beta","hasBuild":true,"files":[{"name":"init.xz","role":"init","version":false,"release":"1.9"},{"name":"noise","role":"payload"}]}');
+$t->check(
+    'a peer without a commit shows the label alone',
+    $remote['label'] === '1.9.0-Beta' && $remote['build'] === ['commit' => '', 'date' => '']
+);
+$withCommit = UpdateInformation::peerVersions(json_encode([
+    'version' => '1.8.1.879', 'channel' => 'Patches', 'commit' => $sha, 'commitTime' => '1798135617',
+]));
+$t->check(
+    'a peer that sends its commit shows it',
+    $withCommit['label'] === '1.8.1-Patches' && $withCommit['build'] === ['commit' => $sha, 'date' => '2026-12-24']
+);
 $t->check(
     'peer versions share the comparison key and discard invalid inventory fields',
     $remote !== null && $remote['key'] === UpdateInformation::comparisonKey('1.9.0-beta.4', 'Beta')
