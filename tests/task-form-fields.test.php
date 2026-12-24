@@ -132,6 +132,21 @@ $forms = [
     'manymulticast' => $render('deployMulti', TaskType::MULTICAST)
 ];
 
+// The page half calls $.wireTaskSchedule() itself. Without the call in a real
+// page, the cron widget never fills its five required inputs.
+foreach ([
+    'fog.common.js' => 'groupDeployForm',
+    'host/fog.host.edit.js' => 'hostDeployForm',
+    'task/fog.task.list.js' => 'hostDeployForm'
+] as $script => $form) {
+    $source = (string)file_get_contents(dirname(__DIR__) . '/packages/web/management/js/fog/' . $script);
+    $filled = strpos($source, "$('#task-form-holder').html(");
+    $t->check(
+        "$script wires the schedule of the form it puts in the task modal",
+        false !== $filled && false !== strpos($source, "$.wireTaskSchedule($($form));", $filled)
+    );
+}
+
 $node = trim((string)shell_exec('command -v node 2>/dev/null'));
 if ('' === $node) {
     if (getenv('CI')) {
