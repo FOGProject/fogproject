@@ -46,6 +46,7 @@ require_once __DIR__ . '/lib/fog-test-harness.php';
 FogTestHarness::boot('remote-pull-request');
 
 use FOG\Service\ImagePull;
+use FOG\Service\ImagePullRateLimit;
 use FOG\Service\ImagePullRemoteSource;
 use FOG\Service\RemotePull;
 use FOG\Webhook\UrlGuard;
@@ -427,6 +428,70 @@ $refusedSource = new CheckedSource($pull, $srv, $link, $grantFor($clock + 3600),
 $queue = [['status' => 403], ['status' => 403]];
 $result = $mp->pullImage($target, $refusedSource, 10);
 $t->check('a 403 on the manifest request fails the image', 'failed' === $result);
+
+// Exercise the real request path with a clock shared by the test peers.
+$nowSeconds = 0.0;
+$monotonic = static function () use (&$nowSeconds): float {
+    return $nowSeconds;
+};
+$sleepFor = static function (int $us) use (&$nowSeconds): void {
+    $nowSeconds += $us / 1000000;
+};
+$limited = $srv + ['rateLimit' => new ImagePullRateLimit(1, $monotonic, $sleepFor)];
+$first = new ImagePullRemoteSource($pull, $limited, $link, $grantFor($clock + 3600), $target);
+$second = new ImagePullRemoteSource(
+    $pull,
+    $limited,
+    array_replace($link, ['riID' => 10, 'riRemoteImageID' => 42]),
+    $grantFor($clock + 3600),
+    $target
+);
+$accept = static function (): bool {
+    return true;
+};
+$calls = $fresh([]);
+$queue = array_fill(0, 48, ['status' => 206, 'body' => str_repeat('a', 8)]);
+for ($i = 0; $i < 24; $i++) {
+    $first->request('file', 'a.img', $accept, [CURLOPT_RANGE => '0-7']);
+    $second->request('file', 'b.img', $accept, [CURLOPT_RANGE => '0-7']);
+}
+$t->check(
+    'short range requests from two images share the peer budget',
+    48 === count($calls) && $nowSeconds >= 3.0 && $nowSeconds < 3.001
+);
+$o = $calls[0]['options'];
+$t->check(
+    'a low receive rate retains stall detection below the cap and bounds its read buffer',
+    128 === $o[CURLOPT_MAX_RECV_SPEED_LARGE] && 64 === $o[CURLOPT_LOW_SPEED_LIMIT]
+    && ImagePull::LOW_SPEED_TIME === $o[CURLOPT_LOW_SPEED_TIME]
+    && 1024 === $o[CURLOPT_BUFFERSIZE] && '0-7' === $o[CURLOPT_RANGE]
+);
+
+$fastPeer = array_replace($srv, [
+    'id' => 4,
+    'rateLimit' => new ImagePullRateLimit(4, $monotonic, $sleepFor),
+]);
+$fast = new ImagePullRemoteSource($pull, $fastPeer, $link, $grantFor($clock + 3600), $target);
+$calls = $fresh([]);
+$queue = [['status' => 200, 'body' => str_repeat('b', 512)]];
+$started = $nowSeconds;
+$fast->request('file', 'a.img', $accept);
+$t->check(
+    'a whole file on a different peer gets its own fresh rate',
+    512 === $calls[0]['options'][CURLOPT_MAX_RECV_SPEED_LARGE]
+    && $nowSeconds - $started >= 1.0 && $nowSeconds - $started < 1.001
+);
+$calls = $fresh([]);
+$queue = array_fill(0, 2, ['status' => 200, 'body' => str_repeat('c', 256)]);
+$started = $nowSeconds;
+$first->request('manifest', '', $accept);
+$source->request('file', 'a.img', $accept);
+$t->check(
+    'control requests and unlimited peers retain the existing transport options',
+    $nowSeconds === $started && $calls[0]['options'] === $calls[1]['options']
+    && !isset($calls[1]['options'][CURLOPT_MAX_RECV_SPEED_LARGE])
+    && ImagePull::LOW_SPEED_LIMIT === $calls[1]['options'][CURLOPT_LOW_SPEED_LIMIT]
+);
 
 ImagePull::$fetcher = null;
 RemotePull::$resolver = null;
