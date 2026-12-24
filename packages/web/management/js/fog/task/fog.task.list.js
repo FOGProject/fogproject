@@ -1158,44 +1158,10 @@
           $('.task-name').text(taskName);
           // END: Hide modal loading
 
-          var hostDeployForm = '#host-deploy-form',
-            minutes = $('#cronMin', $(hostDeployForm)),
-            hours = $('#cronHour', $(hostDeployForm)),
-            dom = $('#cronDom', $(hostDeployForm)),
-            month = $('#cronMonth', $(hostDeployForm)),
-            dow = $('#cronDow', $(hostDeployForm));
+          var hostDeployForm = '#host-deploy-form';
           Common.iCheck('#task-form-holder input');
+          $.wireTaskSchedule($(hostDeployForm));
 
-          $('#checkdebug').on('change', function(e) {
-            if (!this.checked) {
-              return;
-            }
-            $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-            $('.instant').prop('checked', true).trigger('change');
-          }).on('change', function(e) {
-            if (this.checked) {
-              return;
-            }
-            $('.hideFromDebug').removeClass('d-none');
-          });
-          $('input[name="scheduleType"]').on('change', function(e) {
-            // A scheduled task cannot carry Update firmware first.
-            $('#firmwarefirst', $(hostDeployForm)).prop('disabled', this.value !== 'instant');
-            switch (this.value) {
-              case 'instant':
-                $('.delayedinput,.croninput').addClass('d-none');
-                break;
-              case 'single':
-                $('.delayedinput').removeClass('d-none');
-                $('.croninput').addClass('d-none');
-                $('#delayedinput').datetimepicker('show');
-                break;
-              case 'cron':
-                $('.delayedinput').addClass('d-none');
-                $('.croninput').removeClass('d-none');
-                break;
-            }
-          });
           $('#tasking-send').on('click', function(e) {
             e.stopImmediatePropagation();
             $(hostDeployForm).processForm(function(err) {
@@ -1208,18 +1174,6 @@
           taskModal.on('hidden.bs.modal', function(e) {
             $(hostDeployForm).remove();
             $('#task-form-holder').empty();
-          });
-          $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-          $('.fogcron').cron({
-            initial: '* * * * *',
-            onChange: function() {
-              var vals = $(this).cron('value').split(' ');
-              minutes.val(vals[0]);
-              hours.val(vals[1]);
-              dom.val(vals[2]);
-              month.val(vals[3]);
-              dow.val(vals[4]);
-            }
           });
         },
         error: function(jqXHR, textStatus, errorThrown) {

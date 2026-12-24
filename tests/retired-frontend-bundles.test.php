@@ -25,7 +25,7 @@
  *     something in FOG's own code took over their job, and if that code is
  *     removed the call sites break with no library to fall back to:
  *       - js/fog/datetimepicker-shim.js re-implements $.fn.datetimepicker
- *         for the four call sites that still use the BS3-era API
+ *         for the call sites that still use the BS3-era API
  *       - shade() in js/fog/dashboard/fog.dashboard.js replaces
  *         jQuery.Color().lightness() for bandwidth shading
  *       - css/datatables.min.css is a combined DataTables build that
@@ -134,7 +134,13 @@ $t->check(
 // The call sites the shim exists for. If these ever go away the shim can go
 // too -- but while they are here, so must it.
 $callSites = 0;
-foreach (glob($mgmt . '/js/fog/*/*.js') as $js) {
+// The page scripts, and fog.common.js, which wires the create-task form. Not
+// the shim itself: its own comments name the method.
+$pageScripts = array_merge(
+    glob($mgmt . '/js/fog/*/*.js'),
+    [$mgmt . '/js/fog/fog.common.js']
+);
+foreach ($pageScripts as $js) {
     $callSites += substr_count((string)file_get_contents($js), '.datetimepicker(');
 }
 $t->check(
