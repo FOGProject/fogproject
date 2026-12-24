@@ -69,6 +69,7 @@ use FOG\Util\HardwareModelMatcher;
 use FOG\Util\MassEdit;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
+use FOG\Util\WimEdition;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -2289,7 +2290,7 @@ class HostManagement extends FOGPage
                 $enforce = filter_has_var(INPUT_POST, 'enforce') ? 1 : 0;
                 $image = (int)filter_input(INPUT_POST, 'image');
                 // The id comes from the browser: checked like the image page.
-                Authorization::requirePageObjectScope('image', $image);
+                WimEdition::requirePageMayGive($image);
                 $kernel = trim(
                     (string)filter_input(INPUT_POST, 'kernel')
                 );
@@ -3172,7 +3173,7 @@ class HostManagement extends FOGPage
         if ('' !== $imageID) {
             $imageID = (int)$imageID;
             if ($imageID !== (int)$this->obj->get('imageID')) {
-                Authorization::requirePageObjectScope('image', $imageID);
+                WimEdition::requirePageMayGive($imageID);
             }
         }
         $key = trim(
@@ -9283,7 +9284,7 @@ class HostManagement extends FOGPage
             if (!empty($updates['imageID'])) {
                 $updates['imageID'] = (int)$updates['imageID'];
                 if (Image::isNewFor($updates['imageID'], $hosts)) {
-                    Authorization::requirePageObjectScope('image', $updates['imageID']);
+                    WimEdition::requirePageMayGive($updates['imageID']);
                 }
             }
             $affected = 0;

@@ -47,7 +47,16 @@ final class V2Handler extends FOGBase
      * The operations that take a body. Any other one refuses a body that is
      * more than an empty object, so a new action does too.
      */
-    const WITH_BODY = ['create', 'replace', 'patch', 'startTask', 'removeAgentSeat', 'uploadSnapinFiles', 'importWim'];
+    const WITH_BODY = [
+        'create',
+        'replace',
+        'patch',
+        'startTask',
+        'removeAgentSeat',
+        'uploadSnapinFiles',
+        'importWim',
+        'createWimEdition'
+    ];
     /**
      * The body of a task start: v1 key => JSON types. The keys of GROUP_TASK
      * are for a group only.

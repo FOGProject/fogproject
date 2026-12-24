@@ -40,6 +40,10 @@ use FOG\Service\ImageVerify;
  * admin. A fault has code 500 and no detail. The caller checks the permission
  * and the object scope.
  *
+ * An edition (WimEdition, #3571) has no folder: read() and place() use the
+ * folder of its owner, and import() chooses an index there. This class checks
+ * the object scope of the owner. Out of scope is answered as a missing image.
+ *
  * @category WimImport
  * @package  FOGProject
  * @author   Tom Elliott <tommygunsster@gmail.com>
@@ -78,11 +82,12 @@ class WimImport extends FOGBase
      * @throws \Exception
      *
      * @return array ['folder', 'nodeName', 'fileBytes', 'index' (0 when the
-     *               image has no imported file), 'editions' (WimFile::parse())]
+     *               image has no imported file, or is an edition that is not
+     *               current), 'editions' (WimFile::parse())]
      */
     public static function read(int $imageID): array
     {
-        return self::_guard(static function () use ($imageID) {
+        return self::guard(static function () use ($imageID) {
             return self::_read($imageID);
         });
     }
@@ -97,7 +102,13 @@ class WimImport extends FOGBase
      */
     private static function _read(int $imageID): array
     {
-        $Image = self::_image($imageID);
+        $Image = self::image($imageID);
+        if (WimEdition::isEdition($Image)) {
+            return array_merge(
+                self::_read(WimEdition::requireOwnerID($Image)),
+                ['index' => self::importedIndex($Image)]
+            );
+        }
         $Node = self::_node($imageID);
         $folder = self::_folder($Image, $Node);
         try {
@@ -127,8 +138,10 @@ class WimImport extends FOGBase
      */
     public static function import(int $imageID, int $index): array
     {
-        return self::_guard(static function () use ($imageID, $index) {
-            return self::_lockAndImport($imageID, $index);
+        return self::guard(static function () use ($imageID, $index) {
+            return WimEdition::isEdition(self::image($imageID))
+                ? WimEdition::choose($imageID, $index)
+                : self::_lockAndImport($imageID, $index);
         });
     }
     /**
@@ -143,7 +156,7 @@ class WimImport extends FOGBase
      */
     private static function _lockAndImport(int $imageID, int $index): array
     {
-        $Image = self::_image($imageID);
+        $Image = self::image($imageID);
         $Node = self::_node($imageID);
         $folder = self::_folder($Image, $Node);
         $free = ImageFolderLock::take((string)$Node->get('ip'), $folder, self::LOCK_WAIT);
@@ -154,7 +167,7 @@ class WimImport extends FOGBase
             // A capture that had the lock can have changed the image, its
             // path or its newest copy.
             $nodeID = (int)$Node->get('id');
-            $Image = self::_image($imageID);
+            $Image = self::image($imageID);
             $Node = self::_node($imageID);
             if ($nodeID !== (int)$Node->get('id') || $folder !== self::_folder($Image, $Node)) {
                 throw self::_busy($folder);
@@ -176,8 +189,11 @@ class WimImport extends FOGBase
      */
     public static function place(int $imageID): array
     {
-        return self::_guard(static function () use ($imageID) {
-            $Image = self::_image($imageID);
+        return self::guard(static function () use ($imageID) {
+            $Image = self::image($imageID);
+            if (WimEdition::isEdition($Image)) {
+                return self::place(WimEdition::requireOwnerID($Image));
+            }
             $Node = self::_node($imageID);
             return [
                 'folder' => self::_folder($Image, $Node),
@@ -190,10 +206,13 @@ class WimImport extends FOGBase
      *
      * @param Image $Image The image.
      *
-     * @return int 0 for a FOG capture
+     * @return int 0 for a FOG capture, and for an edition that is not current
      */
     public static function importedIndex(Image $Image): int
     {
+        if (WimEdition::isEdition($Image) && !WimEdition::isCurrent($Image)) {
+            return 0;
+        }
         return (int)$Image->get('wimAppliedBytes') > 0 ? (int)$Image->get('wimIndex') : 0;
     }
     /**
@@ -231,9 +250,9 @@ class WimImport extends FOGBase
      *
      * @throws \Exception
      *
-     * @return array what the work returns
+     * @return mixed what the work returns
      */
-    private static function _guard(callable $work): array
+    public static function guard(callable $work)
     {
         $refusals = [
             HTTPResponseCodes::HTTP_BAD_REQUEST,
@@ -269,7 +288,7 @@ class WimImport extends FOGBase
      *
      * @return Image
      */
-    private static function _image(int $imageID): Image
+    public static function image(int $imageID): Image
     {
         $Image = new Image($imageID);
         // An old row with no path is not valid either, but it is there. The
@@ -393,7 +412,7 @@ class WimImport extends FOGBase
         try {
             self::_connect($Node);
             $found = self::_checkFolder($Node, $folder);
-            $edition = self::_edition(self::_editions($Node, $folder, $found['file']), $index);
+            $edition = self::edition(self::_editions($Node, $folder, $found['file']), $index);
             self::_openToWebServer($Node, $folder, $found['folder'], 05, $modes);
             self::_openToWebServer($Node, $folder . '/' . self::FILE, $found['file'], 04, $modes);
             $bytes = (int)self::_ssh($Node, static function () use ($folder) {
@@ -699,7 +718,7 @@ class WimImport extends FOGBase
         return $editions;
     }
     /**
-     * The edition to import.
+     * The edition with this index.
      *
      * @param array[] $editions The editions of the file.
      * @param int     $index    The index.
@@ -708,7 +727,7 @@ class WimImport extends FOGBase
      *
      * @return array
      */
-    private static function _edition(array $editions, int $index): array
+    public static function edition(array $editions, int $index): array
     {
         foreach ($editions as $edition) {
             if ($index !== $edition['index']) {

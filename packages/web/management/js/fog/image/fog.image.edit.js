@@ -34,7 +34,8 @@
         this.setSelectionRange(start,end);
         e.preventDefault();
     });
-    if ($('.imagepath-input').val().length <= 0) {
+    // An image that uses the WIM file of another image has no path field.
+    if ($('.imagepath-input').val() === '') {
         $('.imagename-input').on('keyup change blur focus focusout', function(e) {
             $('.imagepath-input').val(this.value).trigger('change');
         });
@@ -62,15 +63,17 @@
     });
 
     // ---------------------------------------------------------------
-    // STORAGEGROUP TAB
-    var imageStoragegroupsTable = $.registerAssociationTab({
-        slug: 'image-storagegroup',
-        item: 'storagegroup',
-        sub: 'getStoragegroupsList',
-        afterCommit: function() {
-            setTimeout(imageStoragegroupPrimarySelectorUpdate, 1000);
-        }
-    });
+    // STORAGEGROUP TAB. An image that uses the WIM file of another image has
+    // no such tab (#3571).
+    var hasStoragegroups = $('#image-storagegroup-table').length > 0,
+        imageStoragegroupsTable = hasStoragegroups && $.registerAssociationTab({
+            slug: 'image-storagegroup',
+            item: 'storagegroup',
+            sub: 'getStoragegroupsList',
+            afterCommit: function() {
+                setTimeout(imageStoragegroupPrimarySelectorUpdate, 1000);
+            }
+        });
 
     // Primary area
     var imageStoragegroupPrimaryUpdateBtn = $('#image-storagegroup-primary-send'),
@@ -155,7 +158,9 @@
         imageStoragegroupPrimaryUpdateBtn.prop('disabled', disable);
     }
 
-    imageStoragegroupPrimarySelectorUpdate();
+    if (hasStoragegroups) {
+        imageStoragegroupPrimarySelectorUpdate();
+    }
 
     imageStoragegroupPrimaryUpdateBtn.on('click', function(e) {
         e.preventDefault();
@@ -459,10 +464,22 @@
     var wimTable = $('#image-wim-table'),
         wimI18n = wimTable.data('i18n') || {},
         wimRead = $('#image-wim-read'),
-        wimImport = $('#image-wim-import');
+        wimImport = $('#image-wim-import'),
+        // Another image of the same file (#3571). Not there for an image
+        // that uses the file of another one.
+        wimNew = $('#image-wim-new'),
+        wimName = $('#image-wim-name'),
+        wimBusy = false;
 
     function wimSelected() {
         return parseInt(wimTable.find('input:checked').val(), 10) || 0;
+    }
+
+    function wimButtons() {
+        var none = wimBusy || !wimSelected();
+        wimRead.prop('disabled', wimBusy);
+        wimImport.prop('disabled', none);
+        wimNew.prop('disabled', none || $.trim(wimName.val()) === '');
     }
 
     function wimStatus(index) {
@@ -489,9 +506,10 @@
         wimTable.toggleClass('d-none', html === '').find('tbody').html(html);
     }
 
-    // Posts to one sub. Both buttons stay disabled while it runs.
+    // Posts to one sub. All the buttons stay disabled while it runs.
     function wimCall(sub, data, done) {
-        wimRead.add(wimImport).prop('disabled', true);
+        wimBusy = true;
+        wimButtons();
         $.apiCall(
             'post',
             '../management/index.php?node=' + Common.node + '&sub=' + sub,
@@ -499,15 +517,14 @@
             $.extend({imageid: Common.id}, data),
             function(err, answer) {
                 done(err || !answer ? null : answer);
-                wimRead.prop('disabled', false);
-                wimImport.prop('disabled', !wimSelected());
+                wimBusy = false;
+                wimButtons();
             }
         );
     }
 
-    wimTable.on('change', 'input', function() {
-        wimImport.prop('disabled', !wimSelected());
-    });
+    wimTable.on('change', 'input', wimButtons);
+    wimName.on('input', wimButtons);
     wimRead.on('click', function(e) {
         e.preventDefault();
         // A read that fails clears the list: it is of another file.
@@ -523,7 +540,24 @@
         wimCall('importwim', {index: wimSelected()}, function(answer) {
             if (answer) {
                 wimStatus(answer.index);
+                // The file changed, so each image of the list needs a choice.
+                $('.image-wim-again').text(wimI18n.again || '');
             }
+        });
+    });
+    wimNew.on('click', function(e) {
+        e.preventDefault();
+        wimCall('createwimedition', {index: wimSelected(), name: wimName.val()}, function(answer) {
+            if (!answer) {
+                return;
+            }
+            wimName.val('');
+            // The new image, with a link to it.
+            $('#image-wim-editions').removeClass('d-none').find('tbody').append(
+                '<tr><td><a href="?node=image&sub=edit&id=' + (parseInt(answer.id, 10) || 0) + '">'
+                    + $.escapeHtml(answer.name) + '</a></td><td>' + (parseInt(answer.index, 10) || 0)
+                    + '</td><td class="image-wim-again"></td></tr>'
+            );
         });
     });
 
@@ -755,7 +789,9 @@
     }
 
     if (Common.search && Common.search.length > 0) {
-        imageStoragegroupsTable.search(Common.search).draw();
+        if (hasStoragegroups) {
+            imageStoragegroupsTable.search(Common.search).draw();
+        }
         imageHostsTable.search(Common.search).draw();
     }
 })(jQuery);

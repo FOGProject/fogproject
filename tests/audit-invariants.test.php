@@ -599,6 +599,9 @@ foreach ([
     // The import of a WIM file (#3574), with the same row at both.
     ['packages/web/src/Pages/ImageManagement.php', 'public function importwimPost(', 'WimImport::auditRow('],
     ['packages/web/src/Router/Route.php', 'public static function imageWimImport(', 'WimImport::auditRow('],
+    // A new edition of a WIM file (#3571), with the same row at both.
+    ['packages/web/src/Pages/ImageManagement.php', 'public function createwimeditionPost(', 'WimEdition::auditRow('],
+    ['packages/web/src/Router/Route.php', 'public static function imageWimEdition(', 'WimEdition::auditRow('],
 ] as $entry) {
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';

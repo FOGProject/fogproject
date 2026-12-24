@@ -24,6 +24,7 @@ require_once __DIR__ . '/stub-buckets.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Exception/DeployRefused.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImageIntegrity.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ImagingEngine.php';
+require_once dirname(__DIR__, 2) . '/packages/web/src/Util/WimEdition.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/DeployPolicy.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Util/ArchiveUnicast.php';
 require_once dirname(__DIR__, 2) . '/packages/web/src/Base/FOGManagerController.php';

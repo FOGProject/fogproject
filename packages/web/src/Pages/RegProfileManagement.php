@@ -16,10 +16,10 @@
 
 namespace FOG\Pages;
 
-use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Items\RegProfile;
 use FOG\Managers\ImageManager;
+use FOG\Util\WimEdition;
 
 /**
  * Quick Registration Profile management page.
@@ -384,7 +384,7 @@ class RegProfileManagement extends FOGPage
         // allowed.
         $imageID = (int) filter_input(INPUT_POST, self::TEXT_FIELDS['imageID']);
         if ($imageID !== (int) $profile->get('imageID')) {
-            Authorization::requirePageObjectScope('image', $imageID);
+            WimEdition::requirePageMayGive($imageID);
         }
         foreach (self::TEXT_FIELDS as $key => $field) {
             if ('nextNumber' === $key && !$isNew) {

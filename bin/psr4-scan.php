@@ -233,6 +233,8 @@ const TABLE = [
     'ImageFolderLock' => 'Util',
     'WimFile' => 'Util',
     'WimImport' => 'Util',
+    // Several images from one WIM file (#3571). All static, as WimImport.
+    'WimEdition' => 'Util',
     // The access fields of the two API token issue forms (ADR 0052). Static,
     // no parent, so no RULES ancestry rule places it. Util: both
     // UserManagement and FOGConfigurationPage draw it, and neither owns it.

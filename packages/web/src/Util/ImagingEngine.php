@@ -148,6 +148,9 @@ final class ImagingEngine
         if ($multicast) {
             return _('WIM images do not support multicast.');
         }
+        if (WimEdition::isEdition($image)) {
+            return WimEdition::taskRefusal($image);
+        }
         // A WIM task boots WinPE (#3029 U5). A FOS that asks for one, such
         // as an older FOS or a USB boot, is refused.
         return self::RUNNER_WINPE === $runner
@@ -165,7 +168,9 @@ final class ImagingEngine
      * host, with no firmware-first step. The WinPE script asks for the target
      * disk itself (#3575), so a disk menu is no reason to refuse. The boot
      * menu asks this too (BootMenuBase::_winpeTaskRefusal()), so a task
-     * stored by any path is refused at boot with the same text.
+     * stored by any path is refused at boot with the same text. FOG cannot run
+     * a task with an edition yet (#3571), so each one but a multicast task,
+     * which has its own text, is refused with the text of WimEdition.
      * The first failing test, in that order, is the answer.
      *
      * @param mixed $image          The effective image
@@ -189,6 +194,9 @@ final class ImagingEngine
         }
         if ($multicast) {
             return _('WIM images do not support multicast.');
+        }
+        if (WimEdition::isEdition($image)) {
+            return WimEdition::taskRefusal($image);
         }
         if (!in_array(
             $typeID,

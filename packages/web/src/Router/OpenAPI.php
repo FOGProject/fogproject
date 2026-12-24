@@ -20,6 +20,7 @@ use FOG\Items\BootPin;
 use FOG\Items\TaskType;
 use FOG\Net\LeaseImport;
 use FOG\Util\FirmwareApproval;
+use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImagingEngine;
 use FOG\Util\StoredSecret;
@@ -3468,6 +3469,14 @@ class OpenAPI extends FOGBase
                         . 'index, in bytes. Read-only: an import '
                         . '(`POST /image/{id}/wim`) sets it. 0 means that '
                         . 'the image has no imported WIM file.'
+                ],
+                // Read-only too, and refused as a filter and a sort (#3571).
+                'wimsourceid' => [
+                    'description' => 'The id of the image that holds the WIM '
+                        . 'file of this image. Read-only: '
+                        . '`POST /image/{id}/wim/editions` sets it. null '
+                        . 'means that this image has its own files, or that '
+                        . 'the other image is outside your sites.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain
@@ -4662,6 +4671,7 @@ class OpenAPI extends FOGBase
             'imageverify' => 'Verify',
             'imagewim' => 'GetWim',
             'imagewimimport' => 'ImportWim',
+            'imagewimedition' => 'CreateWimEdition',
             'imagegenerations' => 'ListGenerations',
             'imagerestore' => 'RestoreGeneration',
             'imagegenerationdelete' => 'DeleteGeneration',
@@ -4738,6 +4748,7 @@ class OpenAPI extends FOGBase
             'imageverify' => 'Image',
             'imagewim' => 'Image',
             'imagewimimport' => 'Image',
+            'imagewimedition' => 'Image',
             'imagegenerations' => 'Image',
             'imagerestore' => 'Image',
             'imagegenerationdelete' => 'Image',
@@ -7866,6 +7877,53 @@ class OpenAPI extends FOGBase
                             'type' => 'object',
                             'required' => ['index'],
                             'properties' => [
+                                'index' => [
+                                    'type' => 'integer',
+                                    'minimum' => 1,
+                                    'description' => _('An index of the file, from `GET /image/{id}/wim`.')
+                                ]
+                            ]
+                        ]]]
+                    ]
+                )
+            ],
+            '/image/{id}/wim/editions' => [
+                'post' => self::_op(
+                    '',
+                    'imagewimedition',
+                    _('Make another image from a WIM file'),
+                    _('Makes a new image of one index of the imported '
+                        . 'image.wim of this image. The new image has no '
+                        . 'files and no storage group of its own, and FOG '
+                        . 'cannot run a task with it yet. When the file of '
+                        . 'this image changes, choose the index of the new '
+                        . 'image again with `POST /image/{id}/wim`. Needs '
+                        . 'image.create and image.edit.'),
+                    [
+                        '201' => [
+                            'description' => _('The new image.'),
+                            'content' => ['application/json' => ['schema' => [
+                                'type' => 'object',
+                                'properties' => ['id' => ['type' => 'integer']]
+                            ]]]
+                        ],
+                        '404' => ['description' => _('No such image.')]
+                    ] + self::_conflictResponse(
+                        _('The name is used, or the file is not the one that was imported and verified.')
+                    ),
+                    [self::_idParameter()],
+                    [
+                        'required' => true,
+                        'content' => ['application/json' => ['schema' => [
+                            'type' => 'object',
+                            'required' => ['name', 'index'],
+                            'properties' => [
+                                'name' => [
+                                    'type' => 'string',
+                                    'minLength' => 1,
+                                    'maxLength' => ImageGenerations::NAME_MAX,
+                                    'description' => _('The name of the new image.')
+                                ],
                                 'index' => [
                                     'type' => 'integer',
                                     'minimum' => 1,

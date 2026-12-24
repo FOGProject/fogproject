@@ -39,6 +39,7 @@ use FOG\Util\PasswordPolicy;
 use FOG\Util\StoredSecret;
 use FOG\Util\UpdateInformation;
 use FOG\Util\WebLogo;
+use FOG\Util\WimEdition;
 
 /**
  * The FOG Configuration Page display.
@@ -3765,7 +3766,7 @@ class FOGConfigurationPage extends FOGPage
                 // the range check, whose list a plugin can shorten. The column
                 // of the name compares without case.
                 if ('FOG_QUICKREG_IMG_ID' === strtoupper($name)) {
-                    Authorization::requirePageObjectScope('image', (int)($set ?? 0));
+                    WimEdition::requirePageMayGive((int)($set ?? 0));
                 } elseif ('FOG_QUICKREG_GROUP_ASSOC' === strtoupper($name)) {
                     Authorization::requirePageObjectScope('group', (int)($set ?? 0));
                 }

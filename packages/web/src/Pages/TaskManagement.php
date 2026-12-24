@@ -2310,9 +2310,11 @@ class TaskManagement extends FOGPage
             ];
             unset($real);
         }
-        // The joined host and node columns skip every field the REST
-        // emitter strips, the rule FOGPage::_buildExportColumns() uses.
+        // The joined host, image and node columns skip every field the REST
+        // emitter strips, the rule FOGPage::_buildExportColumns() uses. For
+        // an image that is wimSourceID: the user may not see that image.
         $hostSecrets = Route::unfilterableFields('host');
+        $imageSecrets = Route::unfilterableFields('image');
         $nodeSecrets = Route::unfilterableFields('storagenode');
         foreach ((new HostManager())
             ->getColumns() as $common => &$real
@@ -2330,6 +2332,10 @@ class TaskManagement extends FOGPage
         foreach ((new ImageManager())
             ->getColumns() as $common => &$real
         ) {
+            if (in_array($common, $imageSecrets, true)) {
+                unset($real);
+                continue;
+            }
             $columns[] = [
                 'db' => $real,
                 'dt' => 'image' . $common

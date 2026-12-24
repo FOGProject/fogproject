@@ -27,6 +27,7 @@ use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
 use FOG\Util\ImagingEngine;
+use FOG\Util\WimEdition;
 
 /**
  * The image object
@@ -123,7 +124,11 @@ class Image extends FOGController
         // wimAppliedBytes 0 means a FOG capture. WimImport writes both, so
         // Route::$serverOwnedFields refuses them from a client.
         'wimIndex' => 'imageWimIndex',
-        'wimAppliedBytes' => 'imageWimAppliedBytes'
+        'wimAppliedBytes' => 'imageWimAppliedBytes',
+        // #3571: the image that holds the WIM file of an edition, NULL for an
+        // image with its own files. Only WimEdition writes it. Last, so no
+        // grid column position moves.
+        'wimSourceID' => 'imageWimSourceID'
     ];
     /**
      * The required fields
@@ -535,6 +540,23 @@ class Image extends FOGController
                 );
             }
         }
+        // Before the checks of the values: an edition can have no other value
+        // (#3571).
+        if ((int)$this->get('id') > 0
+            && WimEdition::isEdition($this)
+            && $this->_changedFields(WimEdition::FIXED)
+        ) {
+            throw new \InvalidArgumentException(
+                sprintf(
+                    _('Image %s uses the WIM file of another image. Only its name, description, Enabled and Protected can change.'),
+                    (string)$this->get('name')
+                ),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        if ($this->isDirty('storagegroups') && self::positiveIntIds($this->get('storagegroups'))) {
+            WimEdition::assertNoStorageGroup([$this->get('id')]);
+        }
         if (array_key_exists('wimCompress', $this->dirty)) {
             ImagingEngine::assertWimCompress($this->data['wimCompress']);
         }
@@ -801,6 +823,7 @@ class Image extends FOGController
      * Refuses a capture of a protected image: it would replace the files.
      * Refuses one of an image whose folder holds the folder of another image
      * too: that folder moves as a whole when the capture lands (#3531).
+     * Refuses one of an edition: its file is that of another image (#3571).
      *
      * Host::createImagePackage() and Group::createImagePackage() call it,
      * so every way to start a capture has the check. Route calls it when an
@@ -812,6 +835,12 @@ class Image extends FOGController
      */
     public function assertCapturable()
     {
+        if (WimEdition::isEdition($this)) {
+            throw new ImageProtected(
+                WimEdition::taskRefusal($this),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
         if ($this->get('protected')) {
             throw new ImageProtected(
                 _('Image is protected'),
@@ -1186,6 +1215,11 @@ class Image extends FOGController
             if (count($groupids) < 1) {
                 throw new \Exception(_('No viable storage groups found'));
             }
+        }
+        // An edition is in no group (#3571), and getPrimaryGroup() would save
+        // a row for it. The lowest group is the answer of an image in no group.
+        if (WimEdition::isEdition($this)) {
+            return new StorageGroup(self::minId($groupids));
         }
         $primaryGroup = [];
         foreach ($groupids as &$groupid) {

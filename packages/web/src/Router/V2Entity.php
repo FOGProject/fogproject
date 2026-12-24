@@ -282,7 +282,11 @@ final class V2Entity extends FOGBase
             (array)($vars['databaseFieldsToIgnore'] ?? []),
             RouteFieldPolicy::serverOwnedFields($class)
         );
-        $secret = RouteFieldPolicy::unfilterableFields($class);
+        // A scoped field is no secret: rows() answers it, or null.
+        $secret = array_diff(
+            RouteFieldPolicy::unfilterableFields($class),
+            RouteFieldPolicy::SCOPED_FIELDS[$class] ?? []
+        );
         $parents = self::_parents($table);
         $shown = V2Service::SHOWN[$class] ?? null;
         $computed = V2Service::computed($class);
@@ -518,7 +522,8 @@ final class V2Entity extends FOGBase
     }
     /**
      * The v2 names a filter may use: a readable field that answers its stored
-     * value.
+     * value. A filter on a scoped field would find a value that the answer
+     * hides.
      *
      * @param string $class The lowercased class.
      *
@@ -527,12 +532,13 @@ final class V2Entity extends FOGBase
     public static function filterable($class)
     {
         $fields = self::fields($class);
+        $scoped = RouteFieldPolicy::SCOPED_FIELDS[$class] ?? [];
 
         return array_values(
             array_filter(
                 self::readable($class),
-                static function ($name) use ($fields) {
-                    return !$fields[$name]['computed'];
+                static function ($name) use ($fields, $scoped) {
+                    return !$fields[$name]['computed'] && !in_array($fields[$name]['key'], $scoped, true);
                 }
             )
         );
