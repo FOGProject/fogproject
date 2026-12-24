@@ -951,6 +951,11 @@ foreach ($case in @{ Bytes = 'hibrxxxx'; Want = '*Fast Startup*' }, @{ Bytes = "
     $r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = $head } $false $false
     Check "backup open: a head of $(ConvertTo-Json $case.Bytes) gives the refusal '$($case.Want)'" ($r.Error -clike $case.Want)
 }
+foreach ($bytes in '', 'hib') {
+    [IO.File]::WriteAllBytes($script:BackupFile, (Bytes $bytes))
+    $r = Get-FogCaptureRefusal $vols @{ Exists = $true; Head = (Read-FogFileHead $closed 4) } $false $false
+    Check "a head of $($bytes.Length) bytes (fails open) stops the capture" ($r.Error -like '*could not be read*')
+}
 $script:Logged = ''
 $script:BackupError = 'CreateFile: Access is denied. (error 5)'
 $head = Read-FogFileHead $closed 4

@@ -1792,11 +1792,8 @@ function Read-FogFileHead {
         }
         $buf = New-Object byte[] $Length
         $got = $fs.Read($buf, 0, $Length)
-        if ($got -lt $Length) {
-            $short = New-Object byte[] $got
-            [Array]::Copy($buf, $short, $got)
-            return , $short
-        }
+        # Too few bytes answer nothing, so the capture stops.
+        if ($got -lt $Length) { throw "only $got of $Length bytes" }
         return , $buf
     } catch {
         Write-FogLog "  Could not read ${Path}: $($_.Exception.GetBaseException().Message)"
