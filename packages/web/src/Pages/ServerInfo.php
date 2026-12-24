@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Base\FOGPage;
 use FOG\Items\MACAddress;
 use FOG\Items\StorageNode;
+use FOG\Util\VersionLabel;
 
 /**
  * Presents server information when clicked.
@@ -184,7 +185,13 @@ class ServerInfo extends FOGPage
             _('Used Memory') => $ret->general->usedmem,
             _('Free Memory') => $ret->general->freemem
         ];
-        $fogversion = $ret->general->fogversion;
+        // A node on an older release sends the version alone.
+        $fogversion = VersionLabel::html(
+            (string)$ret->general->fogversion,
+            (string)($ret->general->fogchannel ?? ''),
+            (string)($ret->general->fogcommit ?? ''),
+            (string)($ret->general->fogcommittime ?? '')
+        );
         // Running FOG Version
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';

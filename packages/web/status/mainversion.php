@@ -21,6 +21,7 @@
  */
 
 use FOG\Base\FOGCore;
+use FOG\Util\VersionLabel;
 
 require '../commons/base.inc.php';
 if (FOGCore::hasRequestParam('vo')) {
@@ -36,6 +37,9 @@ $res = $FOGURLRequests->process(
     $data
 );
 $res = array_shift($res);
+if (is_string($res)) {
+    $res = VersionLabel::withoutBuilds($res);
+}
 $res = json_encode($res);
 echo $res;
 exit;

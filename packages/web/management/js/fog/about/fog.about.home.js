@@ -22,6 +22,21 @@
     return $('<div>').text(v === null || v === undefined ? '' : v).html();
   }
 
+  // The node's version as VersionLabel::html() writes it. The values come from
+  // the node, so the commit is checked before it goes into a link. A node on an
+  // older release sends node_vers alone.
+  function nodeVersion(data) {
+    var build = data.node_build || {},
+      html = esc(data.node_label || data.node_vers);
+    if (!/^[0-9a-f]{40}$/.test(build.commit || '')) {
+      return html;
+    }
+    return html + ' &middot; ' + esc(build.date) + ' &middot; ' + esc(data.commit_lang)
+      + ' <a href="https://github.com/FOGProject/fogproject/commit/' + build.commit
+      + '" target="_blank" rel="noopener noreferrer"><code>'
+      + build.commit.substr(0, 10) + '</code></a>';
+  }
+
   function bootFileTable(data) {
     var rows = data.rows || [],
       html = '',
@@ -104,7 +119,7 @@
             + '</h4>'
             + '</div>'
             + '<div class="card-body">'
-            + esc(data.node_vers)
+            + nodeVersion(data)
             + '</div>'
             + '</div>'
             + '<div class="card">'

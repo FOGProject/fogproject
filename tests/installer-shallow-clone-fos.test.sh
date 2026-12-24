@@ -142,6 +142,11 @@ printf "<?php\ndefine('FOG_VERSION', '1.6.1.1');\n" > "$tmp/shallow-dev/packages
 expect "shallow dev-branch clone with a stale version.php" \
     "$(chain "$tmp/shallow-dev")" "1.6.1 1 releases/latest"
 
+# It still names its commit, which a truncated graph does not change.
+expect "the commit of a shallow clone" \
+    "$(awk -F\' '/FOG_COMMIT\x27/{print $4}' "$tmp/shallow-dev/packages/web/commons/commit.php")" \
+    "$(git -C "$fx" rev-parse dev-branch)"
+
 # 2. An explicit fos channel wins over the unreleased default.
 expect "shallow dev-branch clone, --fos-channel release" \
     "$(chain "$tmp/shallow-dev" release)" "1.6.1 1 releases/tags/1.6.1"
