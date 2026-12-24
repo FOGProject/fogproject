@@ -11,6 +11,9 @@
 #   -NoDisk    WinPE has no storage cmdlets
 #   -NoContent hostinfo.php offers no HTTPS transfer
 #   -ShowInfo  also note the taskinfo value of the hostinfo.php request
+#   -ShowStart also note each registry write and the getversion.php request,
+#              the first request of a run
+#   -NoRegistry  each registry write fails
 #
 # FOGWINPE_SCRIPT names the script.
 
@@ -22,7 +25,9 @@ param(
     [string]$CheckIn = 'go',
     [switch]$NoDisk,
     [switch]$NoContent,
-    [switch]$ShowInfo
+    [switch]$ShowInfo,
+    [switch]$ShowStart,
+    [switch]$NoRegistry
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,7 +53,16 @@ if (-not $NoDisk) {
 }
 function Wait-FogNetwork { }
 function Get-FogMacList { return '02:00:00:00:00:01' }
-function New-FogRequest { return $null }
+function New-FogRequest {
+    param([string]$Url)
+    if ($ShowStart) { Note "request $($Url -replace '\A.*/', '')" }
+    return $null
+}
+function Set-FogRegistryDword {
+    param([string]$Key, [string]$Name, [int]$Value)
+    if ($ShowStart) { Note "registry $Key $Name=$Value" }
+    if ($NoRegistry) { throw 'the registry write failed' }
+}
 function Get-FogAnswer { return @{ Status = 200; Body = 'test' } }
 function Start-Sleep { param($Seconds) }
 # A new window would cover the reason of the stop, so the prompt must share this one.
