@@ -40,6 +40,7 @@ use FOG\Router\Route;
 use FOG\Util\FOGCron;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
+use FOG\Util\WimReadiness;
 
 /**
  * Group management page
@@ -4190,6 +4191,8 @@ class GroupManagement extends FOGPage
             // image; Wake-Up, Inventory and the rest of the non-imaging types
             // need none.
             $imageID = 0;
+            // Null for the Current copy. Only an instant task has another.
+            $archiveGeneration = null;
             if ($TaskType->isDeploy()) {
                 $imageID = (int)filter_input(INPUT_POST, 'image');
                 // The image is the admin's choice for a group task, so none
@@ -4547,7 +4550,11 @@ class GroupManagement extends FOGPage
                 [
                     'msg' => $okMsg,
                     'title' => _('Create Task Success')
-                ]
+                ] + WimReadiness::taskWarning(
+                    // An archived generation is Partclone and runs in FOS.
+                    null === $archiveGeneration ? [$imageID] : [],
+                    false
+                )
             );
         } catch (MulticastSplitRequired $e) {
             // The hosts span storage groups and nothing was created. Answer

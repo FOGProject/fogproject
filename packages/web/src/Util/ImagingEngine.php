@@ -414,10 +414,9 @@ final class ImagingEngine
         if ($TaskType->isMulticast()) {
             return _('WIM images do not support multicast.');
         }
-        if ('https' !== strtolower((string)parse_url($web, PHP_URL_SCHEME))
-            || !FosTlsPin::isPin($pin)
-        ) {
-            return _('WIM imaging needs an https web address with a TLS pin for the FOG server.');
+        $reason = self::wimWebRefusal($web, $pin);
+        if ('' !== $reason) {
+            return $reason;
         }
         if (!is_object($StorageNode)
             || (int)$StorageNode->get('id') < 1
@@ -426,47 +425,26 @@ final class ImagingEngine
         ) {
             return _('WIM imaging found no usable storage node for this task.');
         }
+        $capture = (bool)$TaskType->isCapture();
+        $tests = self::wimNodeTests($StorageNode, $capture, $io);
+        if ($capture) {
+            // The offer below makes this test. The pin of this machine is a
+            // TLS connection to itself, so it is read once.
+            unset($tests['pin']);
+        }
+        foreach ($tests as $test) {
+            $reason = $test();
+            if ('' !== $reason) {
+                return $reason;
+            }
+        }
         $name = (string)$StorageNode->get('name');
-        if (1 !== (int)$StorageNode->get('serveHttps')) {
-            return sprintf(
-                _('WIM imaging needs "Serve images over HTTPS" on the storage node %s.'),
-                $name
-            );
-        }
-        $noPin = sprintf(
-            _('WIM imaging needs a TLS pin for the storage node %s.'),
-            $name
-        );
-        // Both offers need the node's address; name that cause, not the pin.
-        $ip = trim((string)$StorageNode->get('ip'));
-        if ('' === $ip) {
-            return sprintf(
-                _('WIM imaging needs an IP address for the storage node %s.'),
-                $name
-            );
-        }
-        if ($TaskType->isCapture()) {
-            if (1 !== (int)$StorageNode->get('acceptUpload')) {
-                return sprintf(
-                    _('WIM capture needs "Accept captures over HTTPS" on the storage node %s.'),
-                    $name
-                );
-            }
-            // Trimmed, as UploadToken::_offer() compares them.
-            if (rtrim((string)$StorageNode->get('ftppath'), '/')
-                !== rtrim((string)$StorageNode->get('path'), '/')
-            ) {
-                return sprintf(
-                    _('WIM capture needs the FTP path of the storage node %s to be its image path.'),
-                    $name
-                );
-            }
+        if ($capture) {
+            // The offer hostinfo.php makes later. The tests above are its
+            // tests too, so it refuses here only for the pin.
             return null === UploadToken::offer($Task, $TaskType, $StorageNode, $io)
-                ? $noPin
+                ? self::_noPinText($name)
                 : '';
-        }
-        if (null === ContentToken::nodeConnection($StorageNode, $ip, $io)) {
-            return $noPin;
         }
         if (null === ContentToken::nodeOffer($Image, $StorageNode, $io)) {
             if (null !== $verificationPending) {
@@ -483,5 +461,104 @@ final class ImagingEngine
             );
         }
         return '';
+    }
+
+    /**
+     * Why the web address of this server cannot run a WIM task, '' when it
+     * can.
+     *
+     * The boot guard above and WimReadiness (#3670) both make this test, so
+     * the page and the boot cannot disagree.
+     *
+     * @param string $web the web address the boot gives WinPE
+     * @param string $pin the bare pin of that address
+     *
+     * @return string
+     *
+     * @internal
+     */
+    public static function wimWebRefusal(string $web, string $pin): string
+    {
+        return 'https' === strtolower((string)parse_url($web, PHP_URL_SCHEME))
+            && FosTlsPin::isPin($pin)
+            ? ''
+            : _('WIM imaging needs an https web address with a TLS pin for the FOG server.');
+    }
+
+    /**
+     * The tests that a WIM task makes on the settings of its node, in the
+     * order the boot guard makes them.
+     *
+     * The boot guard above stops at the first refusal. WimReadiness (#3670)
+     * runs every test. A test reads the node only when it is called, so the
+     * TLS pin is not read before the tests in front of it.
+     *
+     * @param object $StorageNode the node
+     * @param bool   $capture     whether the node takes the capture
+     * @param array  $io          the isLocal and livePin seams
+     *
+     * @return array<string, callable(): string> the refusal of each test, ''
+     *                                           when the node passes it
+     *
+     * @internal
+     */
+    public static function wimNodeTests($StorageNode, bool $capture, array $io): array
+    {
+        $name = static function () use ($StorageNode): string {
+            return (string)$StorageNode->get('name');
+        };
+        $ip = static function () use ($StorageNode): string {
+            return trim((string)$StorageNode->get('ip'));
+        };
+        $tests = [
+            'serveHttps' => static function () use ($StorageNode, $name): string {
+                return 1 === (int)$StorageNode->get('serveHttps') ? '' : sprintf(
+                    _('WIM imaging needs "Serve images over HTTPS" on the storage node %s.'),
+                    $name()
+                );
+            },
+            // Both offers need the node's address; name that cause, not the
+            // pin.
+            'ip' => static function () use ($ip, $name): string {
+                return '' !== $ip() ? '' : sprintf(
+                    _('WIM imaging needs an IP address for the storage node %s.'),
+                    $name()
+                );
+            },
+        ];
+        if ($capture) {
+            $tests['acceptUpload'] = static function () use ($StorageNode, $name): string {
+                return 1 === (int)$StorageNode->get('acceptUpload') ? '' : sprintf(
+                    _('WIM capture needs "Accept captures over HTTPS" on the storage node %s.'),
+                    $name()
+                );
+            };
+            // Trimmed, as UploadToken::_offer() compares them.
+            $tests['ftppath'] = static function () use ($StorageNode, $name): string {
+                return rtrim((string)$StorageNode->get('ftppath'), '/')
+                    === rtrim((string)$StorageNode->get('path'), '/') ? '' : sprintf(
+                        _('WIM capture needs the FTP path of the storage node %s to be its image path.'),
+                        $name()
+                    );
+            };
+        }
+        $tests['pin'] = static function () use ($StorageNode, $ip, $io, $name): string {
+            return null !== ContentToken::nodeConnection($StorageNode, $ip(), $io)
+                ? ''
+                : self::_noPinText($name());
+        };
+        return $tests;
+    }
+
+    /**
+     * The refusal of a node with no TLS pin.
+     *
+     * @param string $name the name of the node
+     *
+     * @return string
+     */
+    private static function _noPinText(string $name): string
+    {
+        return sprintf(_('WIM imaging needs a TLS pin for the storage node %s.'), $name);
     }
 }

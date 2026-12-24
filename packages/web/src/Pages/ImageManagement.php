@@ -18,6 +18,7 @@ use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
+use FOG\Base\WimReadinessPage;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Architecture;
 use FOG\Items\BootPin;
@@ -57,6 +58,7 @@ use FOG\Util\WimImport;
  */
 class ImageManagement extends FOGPage
 {
+    use WimReadinessPage;
     /**
      * The node this works off of.
      *
@@ -1781,6 +1783,18 @@ class ImageManagement extends FOGPage
             ];
         }
 
+        // WIM imaging readiness (#3670). FOG runs no task with an edition.
+        $hasReadiness = !$isEdition && ImagingEngine::WIM === $this->obj->get('engine');
+        if ($hasReadiness) {
+            $tabData[] = [
+                'name' => _('WIM imaging readiness'),
+                'id' => 'image-wimreadiness',
+                'generator' => function () {
+                    $this->wimReadinessBox();
+                }
+            ];
+        }
+
         // Associations
         $assocTabs = [
             [
@@ -1857,6 +1871,29 @@ class ImageManagement extends FOGPage
         if (self::mayCreateSession()) {
             echo self::sessionCreateDialog();
         }
+        if ($hasReadiness) {
+            $this->wimReadinessDialog();
+        }
+    }
+    /**
+     * This image, when FOG can run a WIM task with it (#3670).
+     *
+     * @throws \Exception 404 for any other image
+     *
+     * @return Image|null never null
+     */
+    protected function wimReadinessImage(): ?Image
+    {
+        if (!$this->obj->isValid()
+            || ImagingEngine::WIM !== $this->obj->get('engine')
+            || WimEdition::isEdition($this->obj)
+        ) {
+            throw new \Exception(
+                _('No such image.'),
+                HTTPResponseCodes::HTTP_NOT_FOUND
+            );
+        }
+        return $this->obj;
     }
     /**
      * The image list's Multi-Cast button and its dialog. The list toolbar
