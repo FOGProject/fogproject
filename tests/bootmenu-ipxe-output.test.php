@@ -298,7 +298,7 @@ $scenarios = [
         ],
     ],
     // A pending host has a row but cannot check in as a host, so it gets
-    // the unregistered treatment: capone=1 and a boot token.
+    // the unregistered treatment: hostless=1 and a boot token.
     'falsetasking-pending-host' => [
         'request' => ['arch' => 'x86_64', 'platform' => 'bios'],
         'requestMacs' => ['aa:bb:cc:dd:ee:ff'],
@@ -960,19 +960,19 @@ $checks = [
     ],
     /*
      * The token reaches FOS on the kernel line, and a pending host gets
-     * capone=1 as well: it has a row but cannot check in as a host.
+     * hostless=1 as well: it has a row but cannot check in as a host.
      */
-    'an unregistered false tasking sends capone=1 and the fogtoken' => [
+    'an unregistered false tasking sends hostless=1 and the fogtoken' => [
         'scenario' => $scenarios['falsetasking-unregistered'],
-        'expectLine' => [' capone=1 fogtoken=fixedtoken0123456789abcdef'],
+        'expectLine' => [' hostless=1 fogtoken=fixedtoken0123456789abcdef'],
     ],
-    'a pending host false tasking sends capone=1 and the fogtoken' => [
+    'a pending host false tasking sends hostless=1 and the fogtoken' => [
         'scenario' => $scenarios['falsetasking-pending-host'],
-        'expectLine' => [' capone=1 fogtoken=fixedtoken0123456789abcdef'],
+        'expectLine' => [' hostless=1 fogtoken=fixedtoken0123456789abcdef'],
     ],
-    'a registered non-pending false tasking sends no capone' => [
+    'a registered non-pending false tasking sends no hostless' => [
         'scenario' => $scenarios['falsetasking-registered-pending'],
-        'refuteLine' => ['capone=1'],
+        'refuteLine' => ['hostless=1'],
     ],
     /*
      * shutdownforced=1 (#2286). FOS follows the server's task flag for the
@@ -1358,7 +1358,7 @@ $checks = [
         'expectLine' => [
             'echo This host must be registered before it can be imaged.',
         ],
-        'refuteLine' => ['fogtoken=', 'capone=1', 'Fatal error'],
+        'refuteLine' => ['fogtoken=', 'hostless=1', 'Fatal error'],
     ],
     'qihost is refused for a pending host the menu hides it from' => [
         'scenario' => array_merge(
@@ -1388,7 +1388,7 @@ $checks = [
             $qihost,
             ['regMenu' => ['fog.deployimage' => 0]]
         ),
-        'expectLine' => [' capone=1 fogtoken=fixedtoken0123456789abcdef'],
+        'expectLine' => [' hostless=1 fogtoken=fixedtoken0123456789abcdef'],
         'refuteLine' => ['must be registered', 'Fatal error'],
     ],
     'qihost issues a token for a pending host the menu shows it to' => [
@@ -1399,7 +1399,7 @@ $checks = [
                 'regMenu' => ['fog.deployimage' => 6],
             ]
         ),
-        'expectLine' => [' capone=1 fogtoken=fixedtoken0123456789abcdef'],
+        'expectLine' => [' hostless=1 fogtoken=fixedtoken0123456789abcdef'],
         'refuteLine' => ['must be registered'],
     ],
     // The registered path is the one that must not move, even when an admin
@@ -1428,7 +1428,7 @@ $checks = [
     // gate allows it too: the first row is hidden (1), the second shown (0).
     'qihost is allowed when one of two same-name rows is visible' => [
         'scenario' => array_merge($qihost, ['extraItems' => ['fog.deployimage' => 0]]),
-        'expectLine' => [' capone=1 fogtoken=fixedtoken0123456789abcdef'],
+        'expectLine' => [' hostless=1 fogtoken=fixedtoken0123456789abcdef'],
         'refuteLine' => ['must be registered', 'Fatal error'],
     ],
     'sessionJoin is refused for an unregistered host the menu hides it from' => [
@@ -1521,6 +1521,18 @@ foreach ($checks as $label => $check) {
             );
         }
     }
+}
+/*
+ * hostless=1 tells FOS that the server has no host for this computer. A
+ * registration creates one and may then deploy in the same run, so with the
+ * argument FOS skips the check-in and the hostname change.
+ */
+$registrationLines = preg_grep('/ mode=(?:manreg|autoreg)\b/', explode("\n", $actual));
+if (!$registrationLines) {
+    $checkFailures[] = 'registration: no scenario emits a registration line';
+}
+foreach (preg_grep('/ hostless=1\b/', $registrationLines) as $n => $line) {
+    $checkFailures[] = 'registration: hostless=1 must NOT appear on line ' . ($n + 1);
 }
 if ($checkFailures) {
     fwrite(STDERR, "\nFAIL: behavior checks\n");

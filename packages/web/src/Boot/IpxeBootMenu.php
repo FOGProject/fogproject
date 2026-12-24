@@ -3543,7 +3543,7 @@ class IpxeBootMenu extends BootMenuBase
                 'active' => !empty($mcastrdv)
             ],
             [
-                'value' => "capone=1",
+                'value' => "hostless=1",
                 // A pending host has a row but cannot check in as a host, so
                 // it images as an unregistered one.
                 'active' => !self::$Host
@@ -4695,7 +4695,7 @@ class IpxeBootMenu extends BootMenuBase
                 $args[] = 'fdrive=' . $device;
             }
             $args[] = 'mac=' . $task->get('mac');
-            $args[] = 'capone=1';
+            $args[] = 'hostless=1';
             $args[] = 'fogtoken=' . $token;
             TaskBootArm::arm((int)$task->get('id'), (string)self::$remoteaddr, true, (string)$task->get('mac'));
             $this->_kernel = str_replace($this->_storage, '', $this->_kernel);
