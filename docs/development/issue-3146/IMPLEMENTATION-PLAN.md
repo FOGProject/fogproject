@@ -22,7 +22,7 @@
 - [ ] T10 — Reboot persistence and task continuation. Bind staging and readback to the same attempt, with a protected resume path and no repeated write.
 - [ ] T11 — Audit persistence and abandoned session cleanup. Ship the finalizer, site-scoped audit access, and bounded cleanup with recovery for uncertain writes.
 - [ ] T12 — Automated regression tests. Exercise real callers, concurrent transitions, failure injection, and mixed-version behavior.
-- [ ] T13 — Hardware qualification. Run the approved matrix and record actual results with installed commits and build identity.
+- [ ] T13 — Hardware qualification. The physical T580 temporary-host read-only inventory passed. Qualify the remaining applicable cases and record installed commits and build identity in the [test matrix](TEST-PLAN.md#t13-physical-results-and-remaining-cases).
 - [ ] T14 — Documentation and final integration review. Document configuration, permissions, transport requirements, and recovery. Verify registered behavior, rebase and rerun affected checks, and keep the Draft until applicable qualification is complete.
 
 ## Database and upgrade contract

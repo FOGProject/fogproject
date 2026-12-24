@@ -69,6 +69,10 @@ if ('' !== $file) {
     if ('page' === $file) {
         // The management page sets this global.
         $GLOBALS['tab'] = (string)filter_input(INPUT_GET, 'tab');
+        if ('firmwareMaintenance' === filter_input(INPUT_GET, 'sub')) {
+            // The live release form runs with a fully applied schema.
+            FogTestHarness::setStatic('FOGBase', '_schemaCurrent', true);
+        }
         webPageFormDispatch(new User(12), ['*']);
         exit;
     }
@@ -384,6 +388,7 @@ $t->check('REST: the tasks stay in the list, so an administrator can cancel one'
     && 2 === count((array)(json_decode($r['body'], true)['data'] ?? [])));
 
 // 6. The release page.
+$setting->execute(['FOG_LOG_ERROR', '0']);
 $release = static function (array $fields) use ($db, $host): array {
     return webPageFormPost(
         __FILE__,
@@ -449,8 +454,10 @@ $t->check('a MAC still moves to a regular host: ' . json_encode($moved()) . $sho
 
 $r = $release([]);
 // The report goes with the host by foreign key, which this database lacks.
-$t->check('the release removes the host and its MAC, and answers 200 as JSON' . $show($r), 200 === $r['status']
-    && $says($r, 'msg') && 0 === $count('hosts', "hostID = $host") && 0 === $count('hostMAC', "hmHostID = $host"));
+$t->check('with logging configured, release removes the completed host and MAC and retains audit' . $show($r),
+    200 === $r['status'] && $says($r, 'msg')
+    && 0 === $count('hosts', "hostID = $host") && 0 === $count('hostMAC', "hmHostID = $host")
+    && 1 === $count('auditLog', "alType = 'firmware.maintenance.released' AND alSubjectLabel = '$host'"));
 $page = $view();
 $t->check('the released host leaves the list: ' . $page,
     false !== strpos($page, 'id="maintenanceHosts"') && false === strpos($page, 'data-id="' . $host . '"'));
@@ -839,6 +846,10 @@ $t->check('the ended fixture has an accepted but empty last device report',
     $empty['status'] === 200 && 0 === $count('hostFirmware', "hfHostID = $recoveryHost"));
 $pdo->exec("UPDATE tasks SET taskStateID = 5, taskStateChangedTime = taskMaintenanceDeadline - INTERVAL 7 DAY"
     . " WHERE taskID = $recoveryID");
+$r = $release(['maintenanceHostID' => $recoveryHost]);
+$t->check('administrative release refuses an ended, unresolved write and keeps its MAC' . $show($r),
+    409 === $r['status'] && false !== strpos($r['body'], 'needs readback or recovery timeout')
+    && 1 === $count('hostMAC', "hmMAC = '$secondMac'"));
 $send('maintenance-reap', []);
 $t->check('an empty last device report does not release a just-ended granted task',
     1 === $count('hostMAC', "hmMAC = '$secondMac'") && 1 === $count('tasks', "taskID = $recoveryID"));
