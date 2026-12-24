@@ -74,7 +74,7 @@ class System
             define('FOG_CHANNEL', 'Stable');
         }
         // The installed commit and its Unix time. Only the generated file
-        // knows them, so a source zip has neither.
+        // knows them, so a source archive or a shallow clone has neither.
         if (!defined('FOG_COMMIT')) {
             define('FOG_COMMIT', '');
         }

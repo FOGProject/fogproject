@@ -200,7 +200,7 @@ class FOGConfigurationPage extends FOGPage
     /**
      * The date and commit of the installed build, for a bug report.
      *
-     * @return string Empty for an install that did not come from a git checkout
+     * @return string Empty for an install from a source archive or a shallow clone
      */
     private function _installedCommit()
     {
