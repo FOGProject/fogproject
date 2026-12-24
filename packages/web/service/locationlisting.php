@@ -1,6 +1,10 @@
 <?php
 /**
- * Returns a listing of all locations in the system.
+ * Returns the sites that full registration can choose.
+ *
+ * Only a site with no network is listed (#3688): a site with a network is
+ * chosen by address. The caller has no login, so the list holds the ID and
+ * the name and nothing else. No such site answers nothing.
  *
  * PHP version 7.4+
  *
@@ -11,10 +15,11 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Managers\NetworkScopeManager;
 use FOG\TaskHandling\TaskingElement;
 
 /**
- * Returns a listing of all locations in the system.
+ * Returns the sites that full registration can choose.
  *
  * @category Locationlisting
  * @package  FOGProject
@@ -32,4 +37,7 @@ use FOG\TaskHandling\TaskingElement;
 define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
-TaskingElement::getlisting('location');
+foreach ((new NetworkScopeManager())->withoutNetwork() as $site) {
+    printf(TaskingElement::LISTING_LINE, $site['id'], $site['name']);
+}
+exit;

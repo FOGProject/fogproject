@@ -518,6 +518,33 @@ class NetworkScopeManager extends NetworkRowManager
         return $this->_select('', 0);
     }
     /**
+     * The sites that have no network (#3688), by name.
+     *
+     * Full registration offers these: no address can choose one, so a person
+     * must. Only the id and the name are read, because the list goes to FOS,
+     * which has no login.
+     *
+     * @return array each id (int) and name (string)
+     */
+    public function withoutNetwork(): array
+    {
+        $rows = (array)self::$DB
+            ->query(
+                'SELECT `nsID`,`nsName` FROM `networkScopes` '
+                . 'WHERE `nsNetwork` IS NULL ORDER BY `nsName`'
+            )
+            ->fetch('', 'fetch_all')
+            ->get();
+        $sites = [];
+        foreach ($rows as $row) {
+            $sites[] = [
+                'id' => (int)$row['nsID'],
+                'name' => (string)$row['nsName']
+            ];
+        }
+        return $sites;
+    }
+    /**
      * The enabled scopes, the ones the daemon writes to the file.
      *
      * @return array each the _shape() of a row (the daemon reads id, name,

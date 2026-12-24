@@ -246,13 +246,24 @@ abstract class TaskingElement extends FOGBase
         }
     }
     /**
+     * One line of a listing. FOS reads this exact text and expands the
+     * backslashes itself, so they stay literal.
+     */
+    const LISTING_LINE = '\tID# %s\t-\t%s\n';
+    /**
      * Returns item listings more dynamically
+     *
+     * A class that no core file and no plugin provides answers nothing: an
+     * older FOS can still ask for the OUs of the retired OU plugin (#3688).
      *
      * @return void
      * @throws Exception
      */
     public static function getlisting($classname)
     {
+        if (!class_exists(self::qualify($classname))) {
+            exit;
+        }
         try {
             // getNames(): names() answers with its rows under a `data`
             // envelope, and this wants the rows. It raises on failure into
@@ -268,7 +279,7 @@ abstract class TaskingElement extends FOGBase
             }
             foreach ($names as $item) {
                 printf(
-                    '\tID# %s\t-\t%s\n',
+                    self::LISTING_LINE,
                     $item->id,
                     $item->name
                 );

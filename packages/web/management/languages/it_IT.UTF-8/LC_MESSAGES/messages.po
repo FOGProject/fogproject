@@ -8757,6 +8757,10 @@ msgstr "Accesso"
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
 
+#, fuzzy
+msgid "Full build number"
+msgstr "Numero di serie"
+
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr ""
 
@@ -14213,6 +14217,10 @@ msgid "Not converted:"
 msgstr "Consigliato"
 
 #, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
 msgstr ""
 
@@ -14516,6 +14524,10 @@ msgstr "Nome Storage Node"
 #, fuzzy
 msgid "Nothing to check against"
 msgstr "Nome Storage Node"
+
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
 
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
