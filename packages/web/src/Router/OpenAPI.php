@@ -3457,6 +3457,11 @@ class OpenAPI extends FOGBase
                         . 'uses a changed value. A partclone image ignores '
                         . 'it.'
                 ],
+                'wimrecovery' => [
+                    'description' => 'Whether a WIM deploy makes a recovery '
+                        . 'partition with WinRE. Off by default. A partclone '
+                        . 'image ignores it.'
+                ],
                 'cleanbootentries' => [
                     'description' => 'Whether FOS removes dead UEFI boot '
                         . 'entries after a deploy of this image (1) or not '

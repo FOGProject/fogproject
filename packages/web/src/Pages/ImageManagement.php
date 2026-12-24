@@ -143,8 +143,9 @@ class ImageManagement extends FOGPage
      *
      * A WIM image (#3029) has no image type, partition, Image Manager or
      * compression, and cannot be offered for remote pull. FOS never deploys
-     * it, so it has no boot entry cleanup (#3567). WIM Compression (#3384) is
-     * only for a WIM image. A hidden field still posts its value.
+     * it, so it has no boot entry cleanup (#3567). WIM Compression (#3384)
+     * and the recovery partition option (#3578) are only for a WIM image. A
+     * hidden field still posts its value.
      *
      * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
      *
@@ -211,6 +212,31 @@ class ImageManagement extends FOGPage
                 . '>' . $labels[$level] . '</option>';
         }
         return $select . '</select>';
+    }
+    /**
+     * The label and tooltip of the wimRecovery checkbox, the same on the add
+     * and edit forms (#3578).
+     *
+     * @param string $labelClass the label class of the form
+     *
+     * @return string
+     */
+    private static function _wimRecoveryLabel($labelClass)
+    {
+        return self::makeLabel(
+            $labelClass,
+            'wimRecovery',
+            _('Create a recovery partition')
+            . '&nbsp;&nbsp;'
+            . self::makeInfoTooltip(
+                'icon fas fa-circle-info fa-lg hand',
+                'image-wim-recovery-info',
+                _(
+                    'The deploy adds a recovery partition with the Windows'
+                    . ' repair tools (WinRE). It uses about 1 GB of the disk.'
+                )
+            )
+        );
     }
     /**
      * Builds the create-form fields (shared by add() and addModal()).
@@ -459,6 +485,20 @@ class ImageManagement extends FOGPage
                 . '>' . _('WIM (WinPE)') . '</option></select>',
             self::makeLabel($labelClass, 'wimCompress', _('WIM Compression')) =>
                 self::_wimCompressSelect(filter_input(INPUT_POST, 'wimCompress')),
+            // Off by default: it changes the disk layout.
+            self::_wimRecoveryLabel($labelClass) => self::makeInput(
+                'imagewimrecovery-input',
+                'wimRecovery',
+                '',
+                'checkbox',
+                'wimRecovery',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                self::_forEngine(ImagingEngine::WIM)
+            ),
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -648,6 +688,7 @@ class ImageManagement extends FOGPage
                 $toReplicate = (int)isset($_POST['toReplicate']);
                 $allowRemotePull = (int)isset($_POST['allowRemotePull']);
                 $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
+                $wimRecovery = (int)isset($_POST['wimRecovery']);
                 $compress = (int)trim(
                     (string)filter_input(INPUT_POST, 'compression')
                 );
@@ -700,6 +741,7 @@ class ImageManagement extends FOGPage
                             ? filter_input(INPUT_POST, 'wimCompress')
                             : ImagingEngine::WIM_COMPRESS_DEFAULT
                     )
+                    ->set('wimRecovery', $wimRecovery)
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
                     ->set('isEnabled', $isEnabled)
@@ -883,7 +925,8 @@ class ImageManagement extends FOGPage
 
         $labelClass = 'col-sm-3 col-form-label';
 
-        // The engine cannot change, so only a WIM image gets this row (#3384).
+        // The engine cannot change, so only a WIM image gets these rows
+        // (#3384, #3578).
         $engine = $this->obj->get('engine') ?: ImagingEngine::PARTCLONE;
         $wimFields = [];
         if (ImagingEngine::WIM === $engine) {
@@ -893,6 +936,25 @@ class ImageManagement extends FOGPage
                 filter_input(INPUT_POST, 'wimCompress')
                     ?: $this->obj->get('wimCompress'),
                 self::fogField('wimCompress')
+            );
+            $wimrecovery = (
+                isset($_POST['wimRecovery']) ? 'checked' :
+                ($this->obj->get('wimRecovery') ? 'checked' : '')
+            );
+            $wimFields[self::_wimRecoveryLabel($labelClass)] = self::makeInput(
+                'imagewimrecovery-input',
+                'wimRecovery',
+                '',
+                'checkbox',
+                'wimRecovery',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $wimrecovery
+                . self::fogField('wimRecovery')
+                . self::_forEngine(ImagingEngine::WIM)
             );
         }
 
@@ -1299,6 +1361,11 @@ class ImageManagement extends FOGPage
         // refuses a value that is not in the list.
         if (filter_has_var(INPUT_POST, 'wimCompress')) {
             $this->obj->set('wimCompress', filter_input(INPUT_POST, 'wimCompress'));
+        }
+        // A clear box posts nothing, so the engine says whether the form had
+        // it (#3578).
+        if (ImagingEngine::WIM === $this->obj->get('engine')) {
+            $this->obj->set('wimRecovery', (int)isset($_POST['wimRecovery']));
         }
         $this->obj
             ->set('name', $image)

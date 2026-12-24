@@ -54,6 +54,7 @@ function v1GoldenOverrides()
             'imageCleanBootEntries' => '0',
             'imageWimIndex' => '1',
             'imageWimAppliedBytes' => '0',
+            'imageWimRecovery' => '0',
         ],
         'snapin' => [
             'sCreateDate' => '2026-10-05 22:00:00',
