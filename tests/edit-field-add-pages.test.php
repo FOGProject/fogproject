@@ -98,6 +98,9 @@ function eapRender($class, $node, $method, $admin = false, array $args = [])
             FogTestHarness::setStatic('Authorization', '_permCache', $was[3]);
         }
     }
+    // The upload limit comes from this machine's php.ini, so it is masked.
+    // With no limit the note is left out, so the whole note is masked.
+    $out = preg_replace('#<br/>\(Max Size: \w+\)#', '', $out);
     return sha1($out) . ':' . strlen($out) . ':' . (int)(false !== strpos($out, 'data-fog-'));
 }
 

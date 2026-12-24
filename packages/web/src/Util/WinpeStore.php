@@ -279,6 +279,11 @@ final class WinpeStore
             if (UPLOAD_ERR_NO_FILE === $error) {
                 continue;
             }
+            if (UPLOAD_ERR_INI_SIZE === $error) {
+                throw new \InvalidArgumentException(
+                    UploadLimit::fileTooLargeMessage(self::label($key))
+                );
+            }
             if (UPLOAD_ERR_OK !== $error) {
                 throw new \InvalidArgumentException(
                     sprintf(
