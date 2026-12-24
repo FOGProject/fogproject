@@ -463,11 +463,13 @@ This slice ships after D1 to D9.
 
 **Amended 2026-12-23 (#3089): the export of source-owned records.** Pull group
 stays as it is. The source also has a read-only export on `/api/v2`
-(`/remote-export/...`, ADR 0050), with an origin ID on every page. This is the
-source side only. Nothing reads it yet.
+(`/remote-export/...`, ADR 0050), with an origin ID on every page. **Apply
+source export** on a paired server reads it. An admin starts it by hand, and
+no schedule runs it. Its rules are in
+`docs/development/remote-fog-manual-apply.md`.
 
-- **What it sends.** Hosts, groups, MAC addresses and inventory, with a closed
-  list of fields. No password, token, key or agent credential is in it. The
+- **What it sends.** Hosts, groups, MAC addresses, inventory and group
+  memberships, with a closed list of fields. No password, token, key or agent credential is in it. The
   token scopes, the permissions and the sites of the token's user apply.
 - **Only records that belong to this server.** `hostExportOrigin` and
   `groupExportOrigin` hold `local`, `imported` or `unknown`, and only `local`

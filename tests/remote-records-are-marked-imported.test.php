@@ -42,6 +42,10 @@ $fetchers = [
         ['/api/v1/agent-peer-approval'],
         'asks a peer for a yes or a no, and stores no record of it',
     ],
+    'web/src/Service/RemoteApply.php' => [
+        ['/api/v2'],
+        'reads the Remote FOG export of v2: object() marks each new host and group',
+    ],
     'web/src/Service/RemotePull.php' => [
         ['/api/v1/imagetransfer', '/api/v1/imagetransfer/', '/api/v1/imagetransfer/firmware'],
         'pulls images and firmware, no host and no group',
@@ -86,7 +90,7 @@ foreach (['web/src', 'web/service', 'web/commons', 'web/management', 'web/api', 
                 $marker[$name] = ($marker[$name] ?? 0) + 1;
             }
             if (in_array($token[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true)
-                && 1 === preg_match('#^/api/v\d+/[a-z/-]*$#D', trim($token[1], '\'"'))
+                && 1 === preg_match('#^/api/v\d+(?:/[a-z/-]*)?$#D', trim($token[1], '\'"'))
             ) {
                 $paths[$name][] = trim($token[1], '\'"');
             }
