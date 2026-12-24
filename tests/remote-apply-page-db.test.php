@@ -139,7 +139,7 @@ $t->check('the report shows both references of a pending membership',
 $recorded = static function () use ($pdo, $source): string {
     return substr((string)$pdo->query("SELECT rapPin FROM remoteApplyPeers WHERE rapServerID = '$source'")->fetchColumn(), 0, 1);
 };
-$audited = static function () use ($pdo): int {
+$audited = static function () use ($pdo, $source): int {
     return (int)$pdo->query("SELECT COUNT(*) FROM auditLog WHERE alText LIKE 'confirmed a new certificate for server ID $source%'")->fetchColumn();
 };
 $call('deleteserverPost', ['id' => 2, 'confirmdel' => 1]);
