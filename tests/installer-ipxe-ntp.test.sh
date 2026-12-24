@@ -104,7 +104,7 @@ nl=$'\n'
 for v in 192.168.1.1 10.0.0.1 pool.ntp.org ntp.example.com a-b.example ntp1 "$name253"; do
     _validIpxeNtpServer "$v" && ok "accepted: ${v:0:40}" || bad "should be accepted: ${v:0:40}"
 done
-for v in "" "a b" '$(id)' '${x}' 'x;y' '-bad.example' 'bad-.example' 'a..b' 'a.b.' "it's" 'a"b' 'a{b}' '999.1.1.1' '1.2.3' '1.2.3.4.5' "a${nl}b" "$name254"; do
+for v in "" "a b" '$(id)' '${x}' 'x;y' '-bad.example' 'bad-.example' 'a..b' 'a.b.' "it's" 'a"b' 'a{b}' '999.1.1.1' '010.0.0.1' '10.0.0.01' '1.2.3' '1.2.3.4.5' "a${nl}b" "$name254"; do
     _validIpxeNtpServer "$v" && bad "should be refused: ${v:0:40}" || ok "refused: $(printf '%q' "${v:0:40}")"
 done
 
@@ -295,6 +295,11 @@ is "$(state "$out")" "state|=pool.ntp.org|" "a good answer after three bad ones 
 is "$(printf '%s\n' "$out" | grep -o 'is not an IPv4 address or a host name' | wc -l)" "3" "three bad answers are refused"
 [[ -e $WORK/injected1 || -e $WORK/injected2 ]] && bad "an answer was evaluated" || ok "no answer is evaluated"
 
+for a in n no NO; do
+    out="$(printf 'y\n%s\n' "$a" | ask DHCP_enabled=yes)"
+    is "$(state "$out")" "state|=|" "'$a' at the address prompt means no server"
+done
+
 out="$(ask </dev/null)"
 is "$(state "$out")" "state|=|" "EOF at the first question saves an empty value"
 has "$out" "rc=0" "EOF at the first question ends"
@@ -325,6 +330,36 @@ out=$(
     . "$BLOCK" <<<"y"
 )
 is "$out" "key=set:" "after a re-source the key is set and empty, and nothing is asked"
+
+# A -y run answers nothing, so it must not use up the question. The first pass
+# writes a new file, the second updates that file in place.
+fogprogramdir="$WORK/opt3/fog"
+mkdir -p "$fogprogramdir"
+FS="$fogprogramdir/.fogsettings"
+for pass in "a new file" "an update in place"; do
+    (
+        unset BOOT_ipxe_ntp_server
+        # shellcheck source=/dev/null
+        [[ -f $FS ]] && . "$FS"
+        autoaccept="yes"
+        # shellcheck source=/dev/null
+        . "$BLOCK"
+        writeUpdateFile
+    ) >/dev/null 2>&1
+    has "$(cat "$FS" 2>/dev/null)" "BOOT_dhcp_delay_seconds=" "-y, $pass: the settings file is written"
+    hasnt "$(cat "$FS" 2>/dev/null)" "BOOT_ipxe_ntp_server=" "-y, $pass: no answer is saved"
+done
+out=$(
+    unset BOOT_ipxe_ntp_server
+    # shellcheck source=/dev/null
+    . "$FS" >/dev/null 2>&1
+    autoaccept=""; DHCP_enabled=""; DHCP_proxy=""; DHCP_ntp_servers=""
+    # shellcheck source=/dev/null
+    . "$BLOCK" <<<"n"
+    writeUpdateFile >/dev/null 2>&1
+)
+has "$out" "$q1" "an interactive run after -y runs still asks"
+is "$(grep -c "^BOOT_ipxe_ntp_server=''" "$FS")" "1" "its answer is added to the existing file once"
 
 echo
 echo "installer-ipxe-ntp: $PASS passed, $FAIL failed"

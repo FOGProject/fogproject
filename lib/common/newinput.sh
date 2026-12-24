@@ -149,6 +149,9 @@ if [[ -z $autoaccept && -z ${BOOT_ipxe_ntp_server+x} ]]; then
                     echo -n "  NTP server IPv4 address or host name: "
                     read -r answer
                     answer="${answer,,}"
+                    # "no" clears the value here as it does for --ipxe-ntp, or it
+                    # would be saved as a host name.
+                    [[ $answer == n || $answer == no ]] && answer=""
                     # An empty answer is also what EOF gives, so it must end here.
                     if [[ -z $answer ]] || _validIpxeNtpServer "$answer"; then
                         BOOT_ipxe_ntp_server="$answer"
