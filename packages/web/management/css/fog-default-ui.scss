@@ -817,6 +817,19 @@ dd {
 .settings-noresults {
   padding: 15px;
 }
+// A setting that has no effect now is off the screen (.settings-when.d-none,
+// #3385). A search shows it, with a line that says why. d-none is !important,
+// so this must be too.
+.settings-when-note {
+  display: none;
+}
+.settings-layout.searching .settings-when.d-none {
+  display: block !important;
+
+  .settings-when-note {
+    display: block;
+  }
+}
 
 // Desktop: left side-nav + a single visible panel. A search shows every
 // matching category at once, so only suppress non-active panels when NOT

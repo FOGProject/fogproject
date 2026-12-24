@@ -24,6 +24,22 @@
     });
   }
 
+  // Each category badge counts the settings that apply now (#3385). The
+  // server counts the setting rows, so the email test rows, outside the
+  // fieldset, stay out. A setting that controls others reloads the body when it
+  // saves, so this runs from initSettings() alone.
+  function countSettings() {
+    $('#settings-content .settings-panel').each(function() {
+      var cat = $(this).attr('data-cat'),
+        count = $(this).find('fieldset .settings-row').filter(function() {
+          return !$(this).closest('.settings-when.d-none').length;
+        }).length;
+      $('#settings-nav a').filter(function() {
+        return $(this).attr('data-cat') === cat;
+      }).find('.badge').text(count);
+    });
+  }
+
   function isMobile() {
     return window.matchMedia
       && window.matchMedia('(max-width: 767px)').matches;
@@ -344,6 +360,9 @@
         if (e.target.checked) { return; }
         saveCheckbox(this, 0);
       });
+
+    FogConditionalFields.apply();
+    countSettings();
   }
 
   // Persistent handlers (chrome that survives body reloads).
