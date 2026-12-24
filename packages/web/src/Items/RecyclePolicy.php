@@ -278,6 +278,18 @@ class RecyclePolicy extends FOGBase
     ];
 
     /**
+     * The plugin tables of OWNERS: the id column, and the columns that say
+     * what a row records. Nothing names such a row by its id, so a restore
+     * gives it a new one.
+     *
+     * @var array table => [id column, columns]
+     */
+    const PLUGIN_RECORDS = [
+        'ldapUserGrant' => ['lugID', ['lugUserID', 'lugTargetType', 'lugTargetID']],
+        'oidcUserGrant' => ['ougID', ['ougUserID', 'ougTargetType', 'ougTargetID']]
+    ];
+
+    /**
      * Columns a delete changed beside a SET NULL key, so a restore that
      * points the row back puts them back too (D10). A pinned host goes back
      * to automatic when its model goes.
@@ -631,22 +643,22 @@ class RecyclePolicy extends FOGBase
     }
 
     /**
-     * The selector values with which this column names an object of the type
-     * (OWNERS). Two types can use the same id, so a row belongs to the type
-     * only when its selector column holds one of these values.
+     * The selector column, and the values with which it says that this column
+     * names an object of the type (OWNERS). Two types can use the same id, so
+     * a row belongs to the type only when the selector holds one of them.
      *
      * @param string $table  the table
      * @param string $column the column that holds the id
      * @param string $type   the type
      *
-     * @return string[] empty when no resolver ties the column to the type
+     * @return array|null [selector column, values], or null when no resolver
+     *                    ties the column to the type
      */
-    public static function ownerValues($table, $column, $type)
+    public static function ownerSelector($table, $column, $type)
     {
-        if (!isset(self::OWNERS[$table]) || $column !== self::OWNERS[$table][0]) {
-            return [];
-        }
-        return array_map('strval', array_keys(self::OWNERS[$table][2], $type, true));
+        list($owner, $selector, $classes) = self::OWNERS[$table] ?? [null, null, []];
+        $values = array_map('strval', array_keys($classes, $type, true));
+        return $values && $column === $owner ? [$selector, $values] : null;
     }
 
     /**

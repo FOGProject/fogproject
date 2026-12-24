@@ -576,6 +576,12 @@ msgstr[0] ""
 msgstr[1] ""
 
 #, php-format
+msgid "%d related row was not restored, because its plugin is not installed now."
+msgid_plural "%d related rows were not restored, because their plugin is not installed now."
+msgstr[0] ""
+msgstr[1] ""
+
+#, php-format
 msgid "%d row of agent-reported data was left out. The agent sends it again."
 msgid_plural "%d rows of agent-reported data were left out. The agent sends them again."
 msgstr[0] ""
@@ -823,6 +829,10 @@ msgstr "Impresora ya existe"
 #, fuzzy, php-format
 msgid "%s images"
 msgstr "Imagen"
+
+#, php-format
+msgid "%s is a link, or not a folder. Copy the folder itself, not a link."
+msgstr ""
 
 #, php-format
 msgid "%s is in use as %s. Point that at another file first."
@@ -7895,6 +7905,10 @@ msgstr "FOG Información de la versión"
 msgid "FOG already answers for this name: it is the name of the FOG server."
 msgstr "No hay grupos en este servidor."
 
+#, php-format
+msgid "FOG cannot open %1$s on the storage node %2$s. Give the FOG user of that node read access to it."
+msgstr ""
+
 msgid "FOG cannot read the list of editions in image.wim."
 msgstr ""
 
@@ -7907,6 +7921,9 @@ msgid "FOG cannot record the file name %s, so it cannot verify this image. Renam
 msgstr ""
 
 msgid "FOG cannot store this subject."
+msgstr ""
+
+msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -9982,6 +9999,9 @@ msgid "Id of the storage group whose master receives the file."
 msgstr ""
 
 msgid "Idempotency-Key is not read on this route, because the replay store would keep the secret."
+msgstr ""
+
+msgid "Identifies the file that was read. Send it with the import. Do not parse it."
 msgstr ""
 
 #, fuzzy
@@ -21101,6 +21121,9 @@ msgstr ""
 msgid "The X-Request-Id the request sent, echoed when it was valid."
 msgstr ""
 
+msgid "The `fileId` of the `GET /image/{id}/wim` answer. Recommended: the import is then refused with 409 when the folder or the file changed after the read."
+msgstr ""
+
 #, fuzzy
 msgid "The access token."
 msgstr "impresora iPrint"
@@ -21885,6 +21908,9 @@ msgstr ""
 msgid "The folder of image %1$s contains the folder of image %2$s, so this capture would remove the files of %2$s. Nothing was moved or deleted. Change the image path of %1$s to a folder of its own."
 msgstr ""
 
+msgid "The folder or the file changed after Read file. Click Read file again, then select the index."
+msgstr ""
+
 msgid "The form still shows your value, but it is not saved again. Reload the page to see their value."
 msgstr ""
 
@@ -22250,6 +22276,10 @@ msgstr "replicador de imagen"
 #, fuzzy
 msgid "The image verification schedule is not valid and is off"
 msgstr "La imagen no está habilitada"
+
+#, fuzzy
+msgid "The image.json of this image cannot be read on this node."
+msgstr "No se pudo leer el archivo temporal"
 
 msgid "The images of a hardware model deploy to every machine of the model, in every site. You cannot change them. Ask an administrator."
 msgstr ""
@@ -27779,6 +27809,9 @@ msgstr "Ha fallado"
 #, fuzzy
 msgid "file to"
 msgstr "Archivo"
+
+msgid "fileId must be the text that the read of the file gave."
+msgstr ""
 
 #, fuzzy
 msgid "files in the manifest"

@@ -29,6 +29,8 @@
  *  - A plugin is removed, and the record it kept of a deleted user, role or
  *    user group refuses the restore for good. Or an error on that table is
  *    read as a removed plugin, and the record is lost.
+ *  - The plugin is installed again, and a new record has the saved id, or
+ *    records the same. The restore is refused for good.
  *  - A restored provider or LDAP server comes back without the identity
  *    links of its accounts, so nobody can sign in with it; or a link comes
  *    back to a new account that has the old user ID, or a second time.
@@ -143,7 +145,7 @@ function pluginTypesFixtureHooks()
                 $arguments['removeItems']['oidcusergrant'] = $given;
                 break;
             case 'ldapgroup':
-                $arguments['removeItems']['ldapgrouproleassociation'] =['ldapgroupID' => $arguments['itemIDs']];
+                $arguments['removeItems']['ldapgrouproleassociation'] = ['ldapgroupID' => $arguments['itemIDs']];
                 $arguments['removeItems']['ldapgroupusergroupassociation'] = ['ldapgroupID' => $arguments['itemIDs']];
                 break;
         }
@@ -277,7 +279,7 @@ $classes = [
         'oidcUserGrant',
         ['id' => 'ougID', 'name' => 'ougName', 'userID' => 'ougUserID', 'targetType' => 'ougTargetType', 'targetID' => 'ougTargetID']
     ],
-    'OIDC' => ['OIDCProviders',['id' => 'opID', 'name' => 'opName'], "    protected \$restoreNeedsAll = true;\n"],
+    'OIDC' => ['OIDCProviders', ['id' => 'opID', 'name' => 'opName'], "    protected \$restoreNeedsAll = true;\n"],
     // A named object with one junction key (to groups): a type, not a link.
     'SubnetGroup' => ['subnetgroup', ['id' => 'sgID', 'name' => 'sgName', 'groupID' => 'sgGroupID']],
     'Location' => ['location', ['id' => 'lID', 'name' => 'lName', 'storageNodeID' => 'lStorageNodeID']],
@@ -852,7 +854,7 @@ foreach (['ldapUserGrant' => ['lug', 906], 'oidcUserGrant' => ['oug', 907]] as $
         . "(953,'gone role',$userID,'role',804)");
     $grantRows = static function () use ($pdo, $grantTable, $p) {
         return implode(', ', $pdo->query(
-            "SELECT CONCAT_WS(' ',{$p}ID,{$p}Name,{$p}UserID,{$p}TargetType,{$p}TargetID) FROM `$grantTable` ORDER BY {$p}ID"
+            "SELECT CONCAT_WS(' ',{$p}Name,{$p}UserID,{$p}TargetType,{$p}TargetID) FROM `$grantTable` ORDER BY {$p}ID"
         )->fetchAll(\PDO::FETCH_COLUMN));
     };
     $status("$grantTable: delete user $userID", 200, $call('deletemass', ['BIN_CLASS' => 'user', 'BIN_ID' => (string)$userID]));
@@ -870,7 +872,7 @@ foreach (['ldapUserGrant' => ['lug', 906], 'oidcUserGrant' => ['oug', 907]] as $
         "$grantTable: the user is back, with the live role and the live user group as they were, and not the role that is gone: "
             . $grantRows(),
         1 === $count("SELECT COUNT(*) FROM users WHERE uId=$userID") && 0 === $entry('user', $userID)
-        && "951 live role $userID role 803, 952 live group $userID usergroup 803" === $grantRows()
+        && "live role $userID role 803, live group $userID usergroup 803" === $grantRows()
     );
     $t->check(
         "$grantTable: the notes name the role that is gone, and count no row as not kept: " . substr($r['body'], 0, 500),
@@ -904,11 +906,31 @@ foreach (['ldapUserGrant' => 'lug', 'oidcUserGrant' => 'oug'] as $grantTable => 
             $pdo->exec("INSERT INTO `$linkTable` (`$linkTarget`,`$linkUser`) VALUES (805,908)");
             $pdo->exec("INSERT INTO `$grantTable` ({$p}ID,{$p}UserID,{$p}TargetType,{$p}TargetID) VALUES"
                 . " (961,908,'$given',805),(962,909,'$given',805),(963,908,'$other',805)");
+            if ('role' === $given) {
+                $pdo->exec('INSERT INTO ldapGroupRoleAssoc (lgraID,lgraGroupID,lgraRoleID) VALUES (965,831,805)');
+            }
         };
-        $grantIDs = static function () use ($pdo, $grantTable, $p) {
-            return implode(',', $pdo->query("SELECT {$p}ID FROM `$grantTable` ORDER BY {$p}ID")->fetchAll(\PDO::FETCH_COLUMN));
+        // Who has what, without the ids: a restore gives new ones.
+        $grants = static function () use ($pdo, $grantTable, $p) {
+            return implode(', ', $pdo->query(
+                "SELECT CONCAT_WS(' ',{$p}UserID,{$p}TargetType) FROM `$grantTable` ORDER BY {$p}UserID,{$p}TargetType"
+            )->fetchAll(\PDO::FETCH_COLUMN));
         };
-        foreach (['' => '963', '1' => ''] as $noType => $live) {
+        $linked = static function () use ($count, $linkTable, $linkTarget, $linkUser) {
+            return $count("SELECT COUNT(*) FROM `$linkTable` WHERE `$linkTarget`=805 AND `$linkUser`=908");
+        };
+        // Delete one object, change the database, restore it, change it back.
+        $ids = ['user' => 908, $given => 805];
+        $trip = static function ($label, $one, array $between, array $after = [], $code = 200, array $env = []) use ($pdo, $call, $status, $entry, $giveBoth, $ids) {
+            $giveBoth();
+            $status("$label: delete", 200, $call('deletemass', ['BIN_CLASS' => $one, 'BIN_ID' => (string)$ids[$one]]));
+            array_map([$pdo, 'exec'], $between);
+            $r = $call('restore', $env, 'remitems[]=' . $entry($one, $ids[$one]));
+            array_map([$pdo, 'exec'], $after);
+            $status("$label: restore", $code, $r);
+            return (string)$r['body'];
+        };
+        foreach (['' => "908 $other", '1' => ''] as $noType => $live) {
             $noType = (string)$noType;
             $label = "$grantTable, $given" . ('1' === $noType ? ' (the listener names no type)' : '');
             $giveBoth();
@@ -918,7 +940,7 @@ foreach (['ldapUserGrant' => 'lug', 'oidcUserGrant' => 'oug'] as $grantTable => 
                 "$label: the copy holds the two rows of the $given, and not the row of the $other with the same id: "
                     . json_encode($copy['tables'][$grantTable] ?? null),
                 ['961', '962'] === array_map('strval', array_column((array)($copy['tables'][$grantTable] ?? []), $p . 'ID'))
-                && $live === $grantIDs()
+                && $live === $grants()
                 && ('1' === $noType ? 1 : null) === ($copy['unrestorable'][$grantTable] ?? null)
             );
             // One user goes while the role or the group is in Recently Deleted.
@@ -927,18 +949,15 @@ foreach (['ldapUserGrant' => 'lug', 'oidcUserGrant' => 'oug'] as $grantTable => 
             $status("$label: the restore works with one user gone", 200, $r);
             $t->check(
                 "$label: the user has the $given and the record of it, and the row of the user who is gone stays out: "
-                    . $grantIDs() . ' ' . substr($r['body'], 0, 300),
-                ('1' === $noType ? '961' : '961,963') === $grantIDs()
-                && 1 === $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}ID=961 AND {$p}UserID=908"
-                    . " AND {$p}TargetType='$given' AND {$p}TargetID=805")
-                && 1 === $count("SELECT COUNT(*) FROM `$linkTable` WHERE `$linkTarget`=805 AND `$linkUser`=908")
+                    . $grants() . ' ' . substr($r['body'], 0, 300),
+                ('1' === $noType ? "908 $given" : '908 role, 908 usergroup') === $grants() && 1 === $linked()
+                && 1 === $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}UserID=908 AND {$p}TargetType='$given' AND {$p}TargetID=805")
                 && false !== strpos($r['body'], 'The user dependency #909 was unavailable.')
             );
         }
         // Both deleted. The copy of the one deleted first holds the link and
         // the record, so both come back when that one is restored last, and
         // neither when it is restored first.
-        $ids = ['user' => 908, $given => 805];
         foreach ([['user', $given], [$given, 'user']] as $deleted) {
             foreach ([['user', $given], [$given, 'user']] as $restored) {
                 $label = "$grantTable, deleted " . implode(' then ', $deleted) . ', restored ' . implode(' then ', $restored);
@@ -951,7 +970,7 @@ foreach (['ldapUserGrant' => 'lug', 'oidcUserGrant' => 'oug'] as $grantTable => 
                 }
                 $want = $deleted[0] === $restored[1] ? 1 : 0;
                 $got = [
-                    $count("SELECT COUNT(*) FROM `$linkTable` WHERE `$linkTarget`=805 AND `$linkUser`=908"),
+                    $linked(),
                     $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}UserID=908 AND {$p}TargetType='$given'")
                 ];
                 $t->check("$label: the link and the record are both " . ($want ? 'back' : 'left out') . ': ' . json_encode($got), [$want, $want] === $got);
@@ -960,56 +979,61 @@ foreach (['ldapUserGrant' => 'lug', 'oidcUserGrant' => 'oug'] as $grantTable => 
         // The plugin is removed while the object is in Recently Deleted.
         foreach ($ids as $one => $oneID) {
             $label = "$grantTable of a $given, table gone, $one";
-            $giveBoth();
-            $status("$label: delete", 200, $call('deletemass', ['BIN_CLASS' => $one, 'BIN_ID' => (string)$oneID]));
-            $pdo->exec("RENAME TABLE `$grantTable` TO `parked`");
-            $r = $call('restore', [], 'remitems[]=' . $entry($one, $oneID));
-            $pdo->exec("RENAME TABLE `parked` TO `$grantTable`");
-            $status("$label: restore", 200, $r);
+            $body = $trip($label, $one, ["RENAME TABLE `$grantTable` TO parked"], ["RENAME TABLE parked TO `$grantTable`"]);
             $t->check(
-                "$label: it is back with its link, and the notes count the two rows left out: " . substr($r['body'], 0, 300),
-                0 === $entry($one, $oneID)
-                && 1 === $count("SELECT COUNT(*) FROM `$linkTable` WHERE `$linkTarget`=805 AND `$linkUser`=908")
-                && 0 === $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}ID=961")
-                && false !== strpos($r['body'], '2 related rows were not restored, because their plugin is not installed now.')
+                "$label: it is back with its link, and the notes count the two rows left out: " . substr($body, 0, 300),
+                0 === $entry($one, $oneID) && 1 === $linked()
+                && ('user' === $one ? "909 $given" : "908 $other") === $grants()
+                && false !== strpos($body, '2 related rows were not restored, because their plugin is not installed now.')
+            );
+            // The plugin is installed again: another live user's row has the
+            // saved id.
+            $label = "$grantTable of a $given, saved id in use, $one";
+            $body = $trip($label, $one, [
+                "DELETE FROM `$grantTable`",
+                "INSERT INTO `$grantTable` ({$p}ID,{$p}UserID,{$p}TargetType,{$p}TargetID) VALUES (961,909,'$other',805)"
+            ]);
+            $t->check(
+                "$label: the saved rows are back with new ids, and the live row keeps its own: " . $grants(),
+                ('user' === $one ? "908 role, 908 usergroup, 909 $other" : "908 $given, 909 role, 909 usergroup") === $grants()
+                && 1 === $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}ID=961 AND {$p}UserID=909 AND {$p}TargetType='$other'")
+                && 1 === $linked() && false === strpos($body, 'related row')
             );
         }
+        // A live row records the same by now. A deleted user cannot have one.
+        $label = "$grantTable, $given, the same row is live";
+        $body = $trip($label, $given, [
+            "INSERT INTO `$grantTable` ({$p}ID,{$p}UserID,{$p}TargetType,{$p}TargetID) VALUES (970,908,'$given',805)"
+        ]);
+        $t->check(
+            "$label: it stays, with no second row, and the other rows are back: " . $grants(),
+            "908 role, 908 usergroup, 909 $given" === $grants() && 1 === $linked() && false === strpos($body, 'related row')
+            && 1 === $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}ID=970 AND {$p}UserID=908 AND {$p}TargetType='$given'")
+        );
         // What is not a removed plugin still refuses the restore: an error
         // when the table is checked, a column that is gone, and any other
         // plugin table that is gone.
         $refused = [
-            'a database error on the check' => ['', '', 500, [
+            'a database error on the check' => [[], [], 500, [
                 'SNAP_RACE_MATCH' => "/^SELECT 1 FROM `$grantTable` /",
                 'SNAP_RACE_SQL' => "SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO=1205, MESSAGE_TEXT='fixture'"
             ]],
             'a column is gone' => [
-                "ALTER TABLE `$grantTable` RENAME COLUMN {$p}Name TO parked",
-                "ALTER TABLE `$grantTable` RENAME COLUMN parked TO {$p}Name", 500, []
+                ["ALTER TABLE `$grantTable` RENAME COLUMN {$p}Name TO parked"],
+                ["ALTER TABLE `$grantTable` RENAME COLUMN parked TO {$p}Name"], 500, []
             ]
         ];
         if ('role' === $given) {
             $refused['another plugin table is gone'] = [
-                'RENAME TABLE ldapGroupRoleAssoc TO parked', 'RENAME TABLE parked TO ldapGroupRoleAssoc', 409, []
+                ['RENAME TABLE ldapGroupRoleAssoc TO parked'], ['RENAME TABLE parked TO ldapGroupRoleAssoc'], 409, []
             ];
         }
         foreach ($refused as $why => list($break, $mend, $code, $env)) {
             $label = "$grantTable, $given, $why";
-            $giveBoth();
-            if ('role' === $given) {
-                $pdo->exec('INSERT INTO ldapGroupRoleAssoc (lgraID,lgraGroupID,lgraRoleID) VALUES (965,831,805)');
-            }
-            $status("$label: delete", 200, $call('deletemass', ['BIN_CLASS' => $given, 'BIN_ID' => '805']));
-            if ('' !== $break) {
-                $pdo->exec($break);
-            }
-            $r = $call('restore', $env, 'remitems[]=' . $entry($given, 805));
-            if ('' !== $mend) {
-                $pdo->exec($mend);
-            }
-            $status("$label: the restore is refused", $code, $r);
+            $trip($label, $given, $break, $mend, $code, $env);
             $t->check(
                 "$label: nothing is written, and the entry stays",
-                $entry($given, 805) > 0 && '963' === $grantIDs()
+                $entry($given, 805) > 0 && "908 $other" === $grants()
                 && 0 === $count('role' === $given ? 'SELECT COUNT(*) FROM roles WHERE rID=805' : 'SELECT COUNT(*) FROM userGroups WHERE ugID=805')
             );
         }

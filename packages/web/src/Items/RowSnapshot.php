@@ -439,14 +439,13 @@ class RowSnapshot extends FOGBase
             // A plugin row with no declared key can name the root through a
             // resolver. Then the selector of each row must name this type.
             $declared = RecyclePolicy::isCoreTable($table) || self::_declares($table, $column, $root);
-            $values = $declared ? [] : RecyclePolicy::ownerValues($table, $column, $entry['class']);
-            $selector = $values ? RecyclePolicy::OWNERS[$table][1] : null;
+            $selector = $declared ? null : RecyclePolicy::ownerSelector($table, $column, $entry['class']);
             if (in_array($class, RecyclePolicy::RUNTIME, true) || in_array($table, $runtime, true)
                 || RecyclePolicy::leftOut($table, $root)
             ) {
                 $kind = 'omitted';
             } elseif (null === $column
-                || (!$declared && !$values)
+                || (!$declared && null === $selector)
                 || RecyclePolicy::unresolvedPoly($table)
             ) {
                 $kind = 'unrestorable';
@@ -487,7 +486,7 @@ class RowSnapshot extends FOGBase
                     self::_countOnce($table, $dependent, $kind, $pending[$owner]['state']);
                     continue;
                 }
-                if (null !== $selector && !in_array((string)($dependent[$selector] ?? ''), $values, true)) {
+                if (null !== $selector && !in_array((string)($dependent[$selector[0]] ?? ''), $selector[1], true)) {
                     // The same id, but of another type.
                     self::_countOnce($table, $dependent, 'unrestorable', $pending[$owner]['state']);
                     continue;
@@ -623,21 +622,25 @@ class RowSnapshot extends FOGBase
         $live = [];
         list($links, $linksLeft) = self::_identityLinks($tables, $snapshot, $entry, $row);
         // An uninstall drops the plugin's records of live objects too, so a
-        // record whose table is gone (OWNERS) is left out and counted. Any
-        // other plugin table that is gone refuses the restore.
+        // record whose table is gone (PLUGIN_RECORDS) is left out and counted.
+        // Any other plugin table that is gone refuses the restore.
         $pluginGone = 0;
-        foreach (array_keys(array_intersect_key(RecyclePolicy::OWNERS, $tables)) as $child) {
-            if (RecyclePolicy::isCoreTable($child)) {
-                continue;
-            }
-            try {
-                self::_lockPluginTable($child);
-            } catch (\RuntimeException $e) {
-                if (409 !== $e->getCode()) {
-                    throw $e;
-                }
+        foreach (array_intersect_key(RecyclePolicy::PLUGIN_RECORDS, $tables) as $child => list($idColumn, $same)) {
+            if (!self::_lockedPluginTable($child)) {
                 $pluginGone += count((array)$tables[$child]);
                 unset($tables[$child], $edges[$child]);
+                continue;
+            }
+            foreach ((array)$tables[$child] as $n => $record) {
+                if (!is_array($record)) {
+                    continue;
+                }
+                // A new id: another row can have the saved one by now. A live
+                // row that records the same is already what we restore.
+                unset($tables[$child][$n][$idColumn]);
+                if (self::matching($child, array_intersect_key($record, array_flip($same)))) {
+                    unset($tables[$child][$n]);
+                }
             }
         }
         // D8: the columns a restore writes whatever the copy holds.
@@ -1002,13 +1005,7 @@ class RowSnapshot extends FOGBase
                     throw new \RuntimeException(_('The saved copy contains an invalid assignment.'), 409);
                 }
             }
-            try {
-                self::_lockPluginTable($child);
-                self::_lockPluginTable($link['provider']);
-            } catch (\RuntimeException $e) {
-                if (409 !== $e->getCode()) {
-                    throw $e;
-                }
+            if (!self::_lockedPluginTable($child) || !self::_lockedPluginTable($link['provider'])) {
                 $left[$ofUser ? 'provider' : 'unkept'] += count($rows);
                 continue;
             }
@@ -1618,6 +1615,20 @@ class RowSnapshot extends FOGBase
             }
             throw $e;
         }
+    }
+
+    /** Locks a plugin table. False when it is gone; any other error is thrown. */
+    private static function _lockedPluginTable(string $table): bool
+    {
+        try {
+            self::_lockPluginTable($table);
+        } catch (\RuntimeException $e) {
+            if (409 !== $e->getCode()) {
+                throw $e;
+            }
+            return false;
+        }
+        return true;
     }
 
     /**

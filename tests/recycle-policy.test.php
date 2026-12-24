@@ -122,6 +122,15 @@ $t->check(
     'A: D9: each resolver reads a column that is declared polymorphic: ' . implode(', ', array_diff($resolved, $poly)),
     [] === array_diff($resolved, $poly)
 );
+$t->check(
+    'A: each plugin table with a resolver says what a row records, and no core table does',
+    array_keys(RecyclePolicy::PLUGIN_RECORDS) === array_values(array_filter(
+        array_keys(RecyclePolicy::OWNERS),
+        static function ($ownerTable) {
+            return !RecyclePolicy::isCoreTable($ownerTable);
+        }
+    ))
+);
 $registry = RecyclePolicy::registry();
 // Each held type names columns that exist: its path column on its own
 // table, and the owner and group columns of its group table.
