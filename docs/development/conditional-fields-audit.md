@@ -103,17 +103,17 @@ What the columns mean:
 | fogproject | Host list and group, Mass Edit | `value[ADOU]` | action[ADOU] = set (value disabled otherwise) | no | no | no |
 | fogproject | Host list and group, Mass Edit | `value[ADUser]` | action[ADUser] = set (value disabled otherwise) | no | no | no |
 | fogproject | Host list and group, Mass Edit | `value[ADPass]` | action[ADPass] = set (value disabled otherwise) | no | no | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleSingleTime` | scheduleType = single (and isDebugTask unchecked) | yes | yes | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronMin` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronHour` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronDOM` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronMonth` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronDOW` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleType` | isDebugTask unchecked | yes | yes | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `shutdown` | isDebugTask unchecked | no | no | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `diskselect` | scheduleType = instant (refused otherwise) | no | no | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `firmwarefirst` | scheduleType = instant (disabled otherwise, and refused by the server) | no | no | no |
-| fogproject | Task create form (host, group, host list, Tasks page) | `mcastFamily` | scheduleType = instant (non-auto refused otherwise) | no | no | no |
+| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleSingleTime` | scheduleType = single (and isDebugTask unchecked) | yes | yes | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronMin` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronHour` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronDOM` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronMonth` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleCronDOW` | scheduleType = cron (and isDebugTask unchecked) | yes | yes | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `scheduleType` | isDebugTask unchecked (the instant choice always shows) | yes | yes | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `shutdown` | isDebugTask unchecked | no | no | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `diskselect` | scheduleType = instant (refused otherwise); also shown while it is checked | no | no | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `firmwarefirst` | scheduleType = instant (disabled otherwise, and refused by the server) | no | no | yes |
+| fogproject | Task create form (host, group, host list, Tasks page) | `mcastFamily` | scheduleType = instant (non-auto refused otherwise); also shown while it is not Auto | no | no | yes |
 | fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-amount` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | Tasks page, multicast Boot PIN modal | `boot-pin-unit` | boot-pin-expires-at empty (disabled when set) | no | no | yes |
 | fogproject | iPXE menu add / edit | `keysequence` | hotkey checked | no | no | yes |
@@ -266,6 +266,10 @@ subnetgroup, taskstateedit, tasktypeedit, windowskey, wolbroadcast.
   node password after the first save.
 - A field that the task type requires (`account`, `image`, the single snapin).
   The button that opens the form picks the type.
+- The image generation on the create-task form. A scheduled task cannot use an
+  archived generation, but the field has no rule on purpose. The server refuses
+  the choice and must continue to. A hidden or disabled field would drop the
+  choice, and the task would deploy the current image in its place.
 - The on-demand and the scheduled power action. They are separate forms.
 - The log file, the log device and the sleep time of a service. The service
   reads them while it is turned off.

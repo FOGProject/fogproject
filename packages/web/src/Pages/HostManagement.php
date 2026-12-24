@@ -11093,8 +11093,8 @@ class HostManagement extends FOGPage
             // three forms differ only in which hosts they apply to.
             $fields = $this->taskingOptionFields($type, $labelClass);
             // #2419: a single-host unicast Deploy can let the person at the
-            // client choose the target disk. Not wrapped in hideFromDebug: a
-            // debug Deploy reads the disk through the same FOS path.
+            // client choose the target disk. Shown on a debug Deploy too: it
+            // reads the disk through the same FOS path.
             if ($TaskType->isDeploy) {
                 $fields[self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))]
                     = ($TaskType->isMulticast
@@ -11121,7 +11121,13 @@ class HostManagement extends FOGPage
                             false,
                             -1,
                             -1,
-                            ''
+                            // Only an instant task takes a disk choice. A
+                            // ticked box stays on the screen and posts, so the
+                            // server refuses it instead of dropping it.
+                            self::fieldWhen([
+                                ['instant' => ['checked']],
+                                ['diskselect' => ['checked']]
+                            ])
                         )
                     ]
                 );

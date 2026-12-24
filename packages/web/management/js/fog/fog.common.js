@@ -1796,6 +1796,48 @@ $.bindMulticastGeneration = function(form) {
     }).trigger('change');
 };
 /**
+ * The schedule fields of a create-task form (host, group, host list, Tasks
+ * page). A rule on each field (FOGPageRender, fog.conditional.fields.js) says
+ * when it shows, is required and is enabled. This does the rest.
+ *
+ * @param {jQuery} form the create-task form, after its markup is in the page
+ */
+$.wireTaskSchedule = function(form) {
+    var minutes = $('#cronMin', form),
+        hours = $('#cronHour', form),
+        dom = $('#cronDom', form),
+        month = $('#cronMonth', form),
+        dow = $('#cronDow', form),
+        cron = $('.fogcron', form);
+    // A debug task runs now.
+    $('#checkdebug', form).on('change', function() {
+        if (this.checked) {
+            $('#instant', form).prop('checked', true).trigger('change');
+        }
+    });
+    $('#delayed', form).on('change', function() {
+        // The input must be on the screen before the picker opens on it.
+        FogConditionalFields.apply();
+        $('#delayedinput', form).datetimepicker('show');
+    });
+    $('#delayedinput', form).datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
+    // The form of a set has no schedule fields, and the cron plugin throws
+    // when nothing matched.
+    if (cron.length) {
+        cron.cron({
+            initial: '* * * * *',
+            onChange: function() {
+                var vals = $(this).cron('value').split(' ');
+                minutes.val(vals[0]);
+                hours.val(vals[1]);
+                dom.val(vals[2]);
+                month.val(vals[3]);
+                dow.val(vals[4]);
+            }
+        });
+    }
+};
+/**
  * The group task form URL. One group is the form of its edit page. Two or more
  * are the same form for the set, which names them in groupIDs.
  *
@@ -1874,49 +1916,15 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
         $('.task-name').text(taskName);
         // END: Hide modal loading
 
-        var groupDeployForm = '#group-deploy-form',
-          minutes = $('#cronMin', $(groupDeployForm)),
-          hours = $('#cronHour', $(groupDeployForm)),
-          dom = $('#cronDom', $(groupDeployForm)),
-          month = $('#cronMonth', $(groupDeployForm)),
-          dow = $('#cronDow', $(groupDeployForm));
+        var groupDeployForm = '#group-deploy-form';
         if (groupIDs) {
           $('<input type="hidden" name="groupIDs">').val(groupIDs)
             .appendTo($(groupDeployForm));
         }
         $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
+        $.wireTaskSchedule($(groupDeployForm));
 
-        $('#checkdebug').on('change', function(e) {
-          if (!this.checked) {
-            return;
-          }
-          $('.hideFromDebug,.delayedinput,.croninput').addClass('d-none');
-          $('.instant').prop('checked', true).trigger('change');
-        }).on('change', function(e) {
-          if (this.checked) {
-            return;
-          }
-          $('.hideFromDebug').removeClass('d-none');
-        });
-        $('input[name="scheduleType"]').on('change', function(e) {
-          // A scheduled task cannot carry Update firmware first.
-          $('#firmwarefirst', $(groupDeployForm)).prop('disabled', this.value !== 'instant');
-          switch (this.value) {
-            case 'instant':
-              $('.delayedinput,.croninput').addClass('d-none');
-              break;
-            case 'single':
-              $('.delayedinput').removeClass('d-none');
-              $('.croninput').addClass('d-none');
-              $('#delayedinput').datetimepicker('show');
-              break;
-            case 'cron':
-              $('.delayedinput').addClass('d-none');
-              $('.croninput').removeClass('d-none');
-              break;
-          }
-        });
         $('#tasking-send').on('click', function(e) {
           e.stopImmediatePropagation();
           // processForm hands the callback the jqXHR on a
@@ -1987,23 +1995,6 @@ $.openGroupTaskForm = function(taskName, url, groupIDs) {
           $(groupDeployForm).remove();
           $('#task-form-holder').empty();
         });
-        $('#delayedinput').datetimepicker({format: 'YYYY-MM-DD HH:mm:ss'});
-        // The form of a set has no schedule fields, and the cron plugin throws
-        // when nothing matched.
-        var cron = $('.fogcron');
-        if (cron.length) {
-          cron.cron({
-            initial: '* * * * *',
-            onChange: function() {
-              var vals = $(this).cron('value').split(' ');
-              minutes.val(vals[0]);
-              hours.val(vals[1]);
-              dom.val(vals[2]);
-              month.val(vals[3]);
-              dow.val(vals[4]);
-            }
-          });
-        }
       },
       error: function(jqXHR, textStatus, errorThrown) {
         if(textStatus == 'abort') return; // Do not show error message on abort.
