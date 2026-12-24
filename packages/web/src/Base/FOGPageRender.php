@@ -30,6 +30,7 @@ use FOG\Auth\Authorization;
 use FOG\Auth\SiteScope;
 use FOG\Exception\MulticastSpeedSplitSuggested;
 use FOG\Exception\MulticastSplitRequired;
+use FOG\Items\Host;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\MulticastSession;
 use FOG\Items\NodeAddress;
@@ -177,7 +178,13 @@ trait FOGPageRender
         }
         echo '</div>';
         echo '<div class="card-body">';
+        $baseHeaderCount = count($this->headerData);
+        if ('host' === $delItem && Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         $this->render(12, "$tabSlug-table", $buttons);
+        $this->headerData = array_slice($this->headerData, 0, $baseHeaderCount);
+        $this->attributes = array_slice($this->attributes, 0, $baseHeaderCount);
         echo '</div>';
         echo '<div class="card-footer">';
         // Without the button there is nothing to open this, and the confirm
@@ -786,8 +793,35 @@ trait FOGPageRender
             '',
             '',
             '',
-            $extra
+            $extra,
+            'host' === $itemType
         );
+    }
+
+    /**
+     * Asset column headings, keyed by their DataTables data source.
+     *
+     * @return array<string, string>
+     */
+    protected static function hostAssetHeaders(): array
+    {
+        return array_combine(
+            array_keys(Host::ASSET_COLUMNS),
+            array_merge([_('Hardware Model')], self::otherTagLabels())
+        );
+    }
+
+    /**
+     * Append the shared optional columns to the current grid.
+     *
+     * @return void
+     */
+    protected function appendHostAssetHeaders()
+    {
+        foreach (self::hostAssetHeaders() as $key => $label) {
+            $this->headerData[] = \Initiator::e($label);
+            $this->attributes[] = ['data-host-asset' => $key];
+        }
     }
 
     /**
