@@ -65,6 +65,7 @@ const WIDENED = [
     // Routed in this round (ADR 0062).
     'web/src/Agent/SoftwareCache.php' => [5, true, 'routed: cacheNode record and restamp'],
     'web/src/Boot/BootMenuBase.php' => [1, true, 'routed: taskBind (the task save)'],
+    'web/src/Boot/SecureBootState.php' => [1, true, 'routed: hostBoot (FOS Secure Boot state)'],
     'web/src/Net/TaskBootArm.php' => [4, true, 'arm() routed as bootArm; release() runs in fossecrets.php on the main server'],
     'web/src/Boot/IpxeBootMenu.php' => [12, true, 'routed: hostBoot (arch, Secure Boot state), ipxeLog (the iPXE product record), hostMok (the mok-pending stamp), hostIdentity (the two inventory writes). The five createImagePackage() calls and the product key change need an account that only the main server can check: main server only, login-gated, redirected (every chain that leads to them goes to the main server on a node; the check below)'],
     'web/src/TaskHandling/TaskingElement.php' => [1, false, 'FOS check-in and error endpoints, main server (web=)'],
@@ -74,12 +75,12 @@ const WIDENED = [
     // node's kernel line points FOS at the main server, FosTlsPin).
     'web/service/diskhealth.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/hostinfo.php' => [3, false, 'FOS task endpoint, main server (web=); its arm() call is routed'],
-    'web/service/inventory.php' => [2, false, 'FOS report endpoint, main server (web=)'],
+    'web/service/inventory.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/perftest.php' => [1, false, 'FOS report endpoint, main server (web=)'],
     'web/service/progress.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/service/secureboot.report.php' => [2, false, 'FOS report endpoint, main server (web=)'],
     'web/src/TaskHandling/TaskError.php' => [4, false, 'FOS check-in and error endpoints, main server (web=)'],
-    'web/src/TaskHandling/TaskQueue.php' => [15, false, 'FOS check-in and check-out, main server (web=)'],
+    'web/src/TaskHandling/TaskQueue.php' => [14, false, 'FOS check-in and check-out, main server (web=)'],
     'web/src/Net/ContentToken.php' => [1, false, 'stores read, report and upload token hashes in hostinfo.php, main server'],
     'web/src/Net/NetworkProfileDbWriter.php' => [1, false, 'the web UI import of a network profile, main server'],
     'web/src/Net/NodeIdentity.php' => [5, false, 'the key rows of nodereport.php and noderegister.php, main server'],
