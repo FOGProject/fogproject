@@ -494,7 +494,7 @@ $t->check(
     'the tab of the owner: Import is first and primary, the new image and Read file are secondary',
     1 === preg_match(
         '/<div class="card-footer"><button id="image-wim-import" class="btn btn-primary float-end" type="button" disabled>Import<\/button>'
-        . '<button id="image-wim-new" class="btn btn-secondary float-end" type="button" disabled>New image from this edition<\/button>'
+        . '<button id="image-wim-new" class="btn btn-secondary float-end image-wim-imported" type="button" disabled>New image from this edition<\/button>'
         . '<button id="image-wim-read" class="btn btn-secondary float-end" type="button">Read file<\/button><\/div>/',
         $html
     )
@@ -516,7 +516,11 @@ $pdo->exec('DELETE FROM `images` WHERE `imageWimSourceID` = 1');
 $html = $render(1, ['*']);
 $t->check('an owner with no edition: the list is hidden', 1 === preg_match('/<div id="image-wim-editions" class="[^"]*d-none">/', $html) && $has($html, 'image-wim-new'));
 $html = $render(4, ['*']);
-$t->check('an image with no imported file has no button for a new image', $has($html, 'id="image-wim-import"') && !$has($html, 'image-wim-new'));
+$t->check(
+    'an image with no imported file: the field and the button for a new image are hidden, for an import to show',
+    $has($html, 'id="image-wim-import"') && $has($html, '<div class="mt-3 image-wim-imported d-none">')
+        && $has($html, 'id="image-wim-new" class="btn btn-secondary float-end image-wim-imported d-none"')
+);
 
 $seed();
 $html = $render(2, ['*']);
