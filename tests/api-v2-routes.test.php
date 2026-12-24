@@ -50,7 +50,7 @@ const V2R_DECISIONS = [
         'webhooklist', 'webhookget', 'webhookupdate', 'webhookdelete', 'webhooktest',
         'webhookdeliveries', 'webhookredeliver',
         'imageintegrity', 'imageverify', 'imagegenerations', 'imagerestore',
-        'imagegenerationdelete', 'imagegenerationupdate',
+        'imagegenerationdelete', 'imagegenerationupdate', 'imagewim', 'imagewimimport',
         'uploadSnapinFiles', 'pluginInstall', 'webhookcreate', 'webhookrotate',
         'imagepin', 'bootpinrevoke', 'agenttokens', 'agenttokenmint', 'agenttokenrevoke',
         'agentenrollments', 'agentenrollmentdecide', 'agentseatremove',

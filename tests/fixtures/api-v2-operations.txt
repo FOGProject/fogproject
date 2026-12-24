@@ -166,6 +166,7 @@ GET /pxe-menu-options PxeMenuOption_List
 GET /pxe-menu-options/{id} PxeMenuOption_Get
 GET /registration-profiles RegistrationProfile_List
 GET /registration-profiles/{id} RegistrationProfile_Get
+GET /remote-export/group-memberships GroupMembership_PeerExport
 GET /remote-export/groups Group_PeerExport
 GET /remote-export/hosts Host_PeerExport
 GET /remote-export/inventories Inventory_PeerExport
@@ -333,6 +334,8 @@ POST /image-partition-types ImagePartitionType_Create
 POST /image-restores ImageRestore_Create
 POST /image-types ImageType_Create
 POST /images Image_Create
+POST /images/{id}/actions/import-wim Image_ImportWim
+POST /images/{id}/actions/read-wim Image_ReadWim
 POST /images/{id}/actions/verify Image_Verify
 POST /inventories Inventory_Create
 POST /ipxe-entries IpxeEntry_Create

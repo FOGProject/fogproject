@@ -189,6 +189,7 @@ class Route extends FOGBase
         'pluginInstall' => true,
         'imagerestore' => true,
         'imageverify' => true,
+        'imagewimimport' => true,
         'networkleaseimport' => true,
         'webhooktest' => true,
         'webhookredeliver' => true,
@@ -793,6 +794,10 @@ class Route extends FOGBase
         // mismatch the manifest.
         'image' => [
             'generation',
+            // The index and the applied size of an imported WIM file
+            // (#3574). WimImport reads both from the file.
+            'wimIndex',
+            'wimAppliedBytes',
         ],
         // The group that holds the newest copy of an image (#2961). Only a
         // capture landing (ImageSource::promote()) sets it. A caller choosing
@@ -2025,6 +2030,10 @@ class Route extends FOGBase
         // again. Neither route writes a result: the service does.
         self::_registerRoute($r, 'GET', '/image/[i:id]/integrity', [__CLASS__, 'imageIntegrity'], 'imageintegrity');
         self::_registerRoute($r, 'POST', '/image/[i:id]/verify', [__CLASS__, 'imageVerify'], 'imageverify');
+        // A WIM file in the folder of an image (#3574): read its editions, or
+        // import the one to deploy.
+        self::_registerRoute($r, 'GET', '/image/[i:id]/wim', [__CLASS__, 'imageWim'], 'imagewim');
+        self::_registerRoute($r, 'POST', '/image/[i:id]/wim', [__CLASS__, 'imageWimImport'], 'imagewimimport');
         // The archive tier (#2331, S3). The archived generations of an
         // image: list them, ask for one to be deleted, or ask for one to be
         // restored as a new image. The service does the work. ImageArchive
@@ -3130,6 +3139,32 @@ class Route extends FOGBase
             ['rows' => ImageIntegrity::apiRows(ImageIntegrity::rows((int)$id))],
             HTTPResponseCodes::HTTP_ACCEPTED
         );
+    }
+    /**
+     * The handler of RouteImages::imageWim() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageWim($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageWim($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_SUCCESS);
+    }
+    /**
+     * The handler of RouteImages::imageWimImport() (ADR 0066).
+     *
+     * @param int $id the image
+     * @return void
+     */
+    public static function imageWimImport($id)
+    {
+        $body = self::_handle(static function () use ($id) {
+            return RouteImages::imageWimImport($id);
+        });
+        self::printer($body, HTTPResponseCodes::HTTP_ACCEPTED);
     }
     /**
      * The handler of RouteImages::imageGenerations() (ADR 0066).

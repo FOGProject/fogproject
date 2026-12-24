@@ -400,6 +400,15 @@ $partclone = $deploy;
 $partclone['host']['task']['image']['engine'] = 'partclone';
 $out = $render($partclone, $ipxe);
 $check('a Partclone task with flagged media present boots FOS', false !== strpos($out, 'type=down') && false === strpos($out, 'wimboot'));
+// The two values of an imported file (#3574) go to WinPE in the hostinfo
+// reply, never in a boot menu.
+$partclone['host']['task']['image'] = ['wimIndex' => 6, 'wimAppliedBytes' => 500] + $partclone['host']['task']['image'];
+$same = $render($partclone, $ipxe);
+$check('its kernel line does not change with wimIndex and wimAppliedBytes', $out === $same);
+$imported = $deploy;
+$imported['host']['task']['image'] = ['wimIndex' => 6, 'wimAppliedBytes' => 500] + $imported['host']['task']['image'];
+$out = $render($imported, $ipxe);
+$check('an imported WIM file boots WinPE as a captured one does', false !== strpos($out, 'wimboot') && $out === $render($deploy, $ipxe));
 
 if ($fails) {
     echo "FAIL (" . count($fails) . " of $checks):\n  - " . implode("\n  - ", $fails) . "\n";

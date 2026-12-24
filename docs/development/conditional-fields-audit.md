@@ -8,6 +8,7 @@ A later change that converts a page updates its rows here.
 The audit reads core as it is on `working-1.9` at `79e5c9fa73`, and fog-plugins
 at `3093455c40`, both from 2026-12-22. It lists 174 core fields and 24
 plugin fields. `cleanBootEntries` (#3567) is newer than that commit.
+The last column of the plugin rows is as of FOGProject/fog-plugins#87.
 
 ## Method
 
@@ -216,28 +217,28 @@ What the columns mean:
 
 | repo | page | field | controlling field and values | required when it applies | server enforces it today | converted in this PR |
 |---|---|---|---|---|---|---|
-| fog-plugins | ldap: LDAP server add / edit / create modal | `tlsVerify` | isLDAPs checked | no | no | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `tlsCaCert` | isLDAPs checked | no | no | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `grpSearchDN` | useGroupMatch checked | no | no | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `groupNameAttr` | useGroupMatch checked | yes | no | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `grpMemberAttr` | useGroupMatch checked | yes | no | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `nestedGroups` | useGroupMatch checked | no | no | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `nestedDepth` | useGroupMatch checked AND nestedGroups = expand | no | no | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `kerberosRealms` | kerberos checked | yes | yes | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `bindDN` | kerberos checked | yes | yes | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `bindPwd` | bindDN non-empty (kerberos checked forces bindDN) | yes | no | no |
-| fog-plugins | ldap: LDAP server add / edit / create modal | `displayNameAttr` | displayNameOn checked | yes | no | no |
-| fog-plugins | ldap: LDAP global settings (also FOG settings as FOG_PLUGIN_LDAP_NOMATCH_ROLE) | `nomatchrole` | useGroupMatch unchecked on any LDAP server record (not on this form) | no | no | no |
-| fog-plugins | ldap: LDAP global settings (also FOG settings as FOG_PLUGIN_LDAP_NESTED_DEPTH) | `nesteddepth` | nestedGroups = expand on any LDAP server record (not on this form) | yes | yes | no |
-| fog-plugins | ldap: FOG settings page | `FOG_PLUGIN_LDAP_KERBEROS_REDIRECT` | kerberos checked on any LDAP server record (not on this form) | no | no | no |
-| fog-plugins | oidc: provider edit, General tab | `autoRedirect` | enabled checked | no | no | no |
-| fog-plugins | oidc: provider edit, General tab | `singleLogout` | enabled checked | no | no | no |
-| fog-plugins | oidc: provider edit, General tab | `postLogoutUri` | singleLogout checked | no | no | no |
-| fog-plugins | directorygroups: Directory Domain add / edit / create modal | `bindPwd` | bindDN not empty | yes | no | no |
-| fog-plugins | directorygroups: Directory Domain add / edit / create modal | `joinUser` | joinPwd non-empty (or stored) | yes | no | no |
-| fog-plugins | directorygroups: Directory Domain add / edit / create modal | `joinPwd` | joinUser non-empty | yes | no | no |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `tlsVerify` | isLDAPs checked | no | no | yes |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `tlsCaCert` | isLDAPs checked, or it holds a value | no | no | yes |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `grpSearchDN` | useGroupMatch checked | no | no | yes |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `groupNameAttr` | useGroupMatch checked | yes | no | yes (browser only) |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `grpMemberAttr` | useGroupMatch checked | yes | no | yes (browser only) |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `nestedGroups` | useGroupMatch checked, or the value is chain | no | no | yes |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `nestedDepth` | useGroupMatch checked AND nestedGroups = expand, or it holds a value | no | no | yes |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `kerberosRealms` | kerberos checked (also shows while it holds a value) | yes | yes | yes |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `bindDN` | kerberos checked | yes | yes | yes (required only; always shown) |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `bindPwd` | bindDN non-empty | no | no | yes |
+| fog-plugins | ldap: LDAP server add / edit / create modal | `displayNameAttr` | displayNameOn checked | yes | no | yes (browser only) |
+| fog-plugins | ldap: LDAP global settings (also FOG settings as FOG_PLUGIN_LDAP_NOMATCH_ROLE) | `nomatchrole` | useGroupMatch unchecked on any LDAP server record (not on this form) | no | no | no: the controller is on another record |
+| fog-plugins | ldap: LDAP global settings (also FOG settings as FOG_PLUGIN_LDAP_NESTED_DEPTH) | `nesteddepth` | nestedGroups = expand on any LDAP server record (not on this form) | yes | yes | no: the controller is on another record |
+| fog-plugins | ldap: FOG settings page | `FOG_PLUGIN_LDAP_KERBEROS_REDIRECT` | kerberos checked on any LDAP server record (not on this form) | no | no | no: the controller is on another record |
+| fog-plugins | oidc: provider edit, General tab | `autoRedirect` | enabled checked | no | no | yes |
+| fog-plugins | oidc: provider edit, General tab | `singleLogout` | enabled checked | no | no | yes |
+| fog-plugins | oidc: provider edit, General tab | `postLogoutUri` | enabled checked AND singleLogout checked | no | no | yes |
+| fog-plugins | directorygroups: Directory Domain add / edit / create modal | `bindPwd` | bindDN not empty | no | no | yes |
+| fog-plugins | directorygroups: Directory Domain add / edit / create modal | `joinUser` | joinPwd typed (a stored one does not count) | yes | no | yes (browser only; required only, never hidden) |
+| fog-plugins | directorygroups: Directory Domain add / edit / create modal | `joinPwd` | joinUser non-empty and no stored password | no | no | no: a user with no password is a valid state, and the field never hides |
 | fog-plugins | directorygroups: Host list mass edit | `value[directorygroups]` | action[directorygroups] = set | yes | yes | yes (core wraps the value; enabled only) |
-| fog-plugins | location: Location add / edit / create modal | `storagegroup` | storagenode empty (ignored and overwritten when a node is set) | yes | yes | no |
+| fog-plugins | location: Location add / edit / create modal | `storagegroup` | storagenode empty (ignored and overwritten when a node is set) | yes | yes | yes |
 | fog-plugins | location: Host list mass edit | `value[location]` | action[location] = set | yes | yes | yes (core wraps the value; enabled only) |
 | fog-plugins | ou: Host list mass edit | `value[ou]` | action[ou] = set | yes | yes | yes (core wraps the value; enabled only) |
 
@@ -259,8 +260,10 @@ subnetgroup, taskstateedit, tasktypeedit, windowskey, wolbroadcast.
 - **FOG Settings has no require rules and no model rules.** Each setting saves
   alone, so "turn it on, then fill it in" must keep working. This covers each
   row marked "required when it applies = yes".
-- **The LDAP Kerberos rule is only on the page.** `LDAP::save()` does not have
-  it, so the API accepts Kerberos with no realm and no bind account.
+- **`LDAP::save()` enforces the Kerberos rule itself.** The model declares no
+  `$databaseFieldsRequiredWhen`. A stored server with a gap can still be saved.
+- **A plugin checks that core has `fieldWhen()` before it uses it.** The plugin
+  rows need FOG 1.9. On an older core each field shows.
 - **The Software version policy is not a model field.** The page turns it into
   the stored version, so a model rule cannot name it.
 
