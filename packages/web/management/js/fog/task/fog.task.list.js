@@ -281,11 +281,32 @@
   function buildMulticast(pane) {
     var columns = [
         {data: 'name'},
+        {data: 'imagename'},
         {data: 'clients'},
         {data: 'starttime'},
-        {data: 'taskstatename'}
+        {data: 'taskstatename'},
+        {data: 'percent'}
       ],
       columnDefs = [
+        {
+          // Empty for an image the user cannot see.
+          render: function(data, type, row) {
+            if (type !== 'display') {
+              return data;
+            }
+            return data
+              ? '<a href="../management/index.php?node=image&sub=edit&id='
+                + parseInt(row.imageid, 10) + '">' + $.escapeHtml(data) + '</a>'
+              : '';
+          },
+          targets: 1
+        },
+        {
+          render: function(data, type) {
+            return type !== 'display' ? data : taskProgressBar(data, data);
+          },
+          targets: 5
+        },
         {
           render: function(data, type, row) {
             if (type !== 'display') {
@@ -300,7 +321,7 @@
               + fogMulticastClients(data, row.expectedClients)
               + '</a>';
           },
-          targets: 1
+          targets: 2
         },
         {
           render: function(data, type, row) {
@@ -312,9 +333,18 @@
                   + $.escapeHtml(row.unclaimed) + '</span>'
                 : '');
           },
-          targets: 3
+          targets: 4
         }
       ];
+    // The page draws the Site column only when the server has sites.
+    if ($('#active-multicast-table thead th').length > columns.length) {
+      columns.push({
+        data: 'sitename',
+        orderable: false,
+        searchable: false,
+        render: $.fn.dataTable.render.text()
+      });
+    }
     return $('#active-multicast-table').registerTable(paneOnSelect(pane), {
       // Several sessions can be canceled at once; Request PIN needs exactly one.
       select: {style: 'multi+shift'},
@@ -329,6 +359,18 @@
         url: '../management/index.php?node=' + Common.node + '&sub=getActiveMulticastTasks',
         type: 'post'
       }
+    });
+  }
+
+  // Create session (the button and its dialog exist only for a user who may
+  // create one).
+  if ($('#task-session-create').length) {
+    var openSession = $.registerSessionCreate(function() {
+      panes.multicast.table.draw(false);
+    });
+    $('#multicast').on('click', '#task-session-create', function(e) {
+      e.preventDefault();
+      openSession();
     });
   }
 
