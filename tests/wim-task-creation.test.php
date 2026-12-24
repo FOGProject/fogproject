@@ -461,11 +461,11 @@ $t->check("boot PIN for a Partclone image is stored (got '$error' " . json_encod
 //    queue a normal deploy of a WIM image. The host's next network boot
 //    starts WinPE.
 [$error, $wrote] = wimAttempt(function () {
+    $Host = new Host(1);
+    $Host->set('imagename', new Image(7));
     // With a token set, queueDeploy() does not write one to the host first.
-    Registration::queueDeploy(
-        (new Host(1))->set('imagename', new Image(7))->set('token', str_repeat('c', 64)),
-        'tester'
-    );
+    $Host->set('token', str_repeat('c', 64));
+    Registration::queueDeploy($Host, 'tester');
 });
 $t->check("quick registration: a WIM image answers with imaging (got '$error')", 'Done, with imaging' === $error);
 $t->check(
