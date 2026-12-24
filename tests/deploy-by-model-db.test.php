@@ -156,6 +156,37 @@ if ('--menu' === ($argv[1] ?? '') || '--false' === ($argv[1] ?? '')) {
     FogTestHarness::verdict(0);
 }
 
+// What FOS asks after the boot, with the address and the token of its kernel
+// line. argv: --fos, database, address, token. Prints the task each lookup
+// finds: the check-in, the secrets endpoint, and the ack of a retry.
+if ('--fos' === ($argv[1] ?? '')) {
+    require __DIR__ . '/lib/filter-input-request-shim.php';
+    dmChildBoot($argv[2]);
+    $_POST = ['mac' => $argv[3], 'fogtoken' => $argv[4], 'type' => 'down'];
+    $task = FOG\TaskHandling\BootToken::resolve();
+    echo 'CHECKIN=' . ($task ? (int)$task->get('id') : 0) . "\n";
+    FOG\Net\FosSecretsEndpoint::handle(
+        ['mac' => $argv[3], 'boottoken' => $argv[4], 'remote' => '192.0.2.50'],
+        [
+            'release' => static function (int $id, string $ip): string {
+                echo "SECRETS=$id\n";
+                return 'stop here';
+            },
+            'log' => static function (string $line) {
+            }
+        ]
+    );
+    if ($task) {
+        FogTestHarness::getStatic('FOGBase', 'DB')->query(
+            'UPDATE `tasks` SET `taskStateID` = ' . (int)FOG\Items\TaskState::getCompleteState()
+            . ', `taskCheckIn` = NOW() WHERE `taskID` = ' . (int)$task->get('id')
+        );
+        // Prints ## and ends the request when it finds the task.
+        FOG\TaskHandling\TaskQueue::ackIfAlreadyComplete();
+    }
+    FogTestHarness::verdict(0);
+}
+
 // The updater alone: it runs only the steps it has not recorded.
 if ('--updater' === ($argv[1] ?? '')) {
     dmChildBoot($argv[2]);
@@ -495,6 +526,23 @@ $t->check(
     $started($out) && false !== strpos($out, 'mac=' . $extra)
     && 1 === count($rows) && false !== strpos($rows[0]['alText'], 'mac ' . $extra)
 );
+// The same filter runs on every later request of FOS, so each of them must
+// look the token up by the address the machine sent.
+preg_match('/fogtoken=([0-9a-f]{64})/', $out, $found);
+$token = $found[1] ?? '';
+$taskID = (int)$pdo->query('SELECT MAX(`taskID`) FROM `tasks`')->fetchColumn();
+$setting('FOG_HOSTKEY_ALLOWED_SOURCES', '192.0.2.0/24');
+foreach (['another address' => ['02:cc:00:00:00:01', $token], 'a wrong token' => [$extra, str_repeat('0', 64)]] as $label => $sent) {
+    $fos = $child(['--fos', $db, $sent[0], $sent[1]]);
+    $t->check(
+        "FOS with $label finds no task" . $tail($fos),
+        false !== strpos($fos, 'CHECKIN=0') && false === strpos($fos, 'SECRETS=') && false === strpos($fos, '##')
+    );
+}
+$fos = $child(['--fos', $db, $extra, $token]);
+$t->check('FOS checks in from the filtered address' . $tail($fos), $taskID > 0 && false !== strpos($fos, "CHECKIN=$taskID\n"));
+$t->check('the secrets endpoint finds its task' . $tail($fos), false !== strpos($fos, "SECRETS=$taskID\n"));
+$t->check('a retry of its finished task is answered' . $tail($fos), false !== strpos($fos, '##'));
 $setting('FOG_QUICKREG_PENDING_MAC_FILTER', '');
 
 foreach (['no address' => '', 'an address that is not one' => 'zz:zz'] as $label => $mac) {

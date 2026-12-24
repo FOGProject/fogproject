@@ -101,7 +101,7 @@ class FosSecretsEndpoint extends FOGBase
         $io += [
             'resolve' => function (string $mac): array {
                 FOGCore::getHostItem(false, false, true, false, false, $mac);
-                return [FOGCore::$Host, (array)FOGCore::$requestMacs];
+                return [FOGCore::$Host, (array)FOGCore::$postedMacs];
             },
             'secrets' => function (): array {
                 return FosSecretManager::sealedByName();

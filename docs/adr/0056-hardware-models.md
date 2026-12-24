@@ -43,6 +43,10 @@ The limits of the path:
   registered.
 - A request with no valid address is refused, and so is a deploy whose task
   cannot be saved. The machine never boots this deploy without a boot token.
+- The later requests of FOS look the token up by every address the machine
+  sent, not by the filtered list. A machine whose only address is filtered or
+  ignored could start the deploy and then wait forever. The token and the
+  address of the task must still match.
 - The task is the hostless task of the menu's other deploys. No host row is
   written.
 - The image must be an enabled image of the matched model. A pick from a list
