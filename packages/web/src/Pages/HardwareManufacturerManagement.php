@@ -748,6 +748,7 @@ class HardwareManufacturerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
+            HardwareManufacturerAlias::assertWritable($this->obj->get('id'));
             $alias = (new HardwareManufacturerAlias())
                 ->plainInsert()
                 ->set('manufacturerID', (int)$this->obj->get('id'))

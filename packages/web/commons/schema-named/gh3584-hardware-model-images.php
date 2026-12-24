@@ -8,9 +8,10 @@
  * If that is in no submenu, the stock Imaging submenu is made again, as the
  * gh3052 step writes it. The entry is never a top level item.
  *
- * The menu row is written only while the table does not exist, and before the
- * table is made. So a second run does not bring back a row that an
- * administrator deleted, and a run that stopped half way does the rest.
+ * The menu row is written whenever it is absent, also when the table is there
+ * (a schema reconcile can make the table first). The updater records a
+ * finished step and does not run it again, so a row that an administrator
+ * deletes later does not come back.
  */
 return [
     'id' => 'gh3584-hardware-model-images',
@@ -29,22 +30,6 @@ return [
         $constraints = static function () {
             return \FOG\Db\SchemaReconciler::applyConstraints(29);
         };
-        $res = $db->query(
-            "SELECT COUNT(*) AS `c` FROM `information_schema`.`TABLES` "
-            . "WHERE `TABLE_SCHEMA` = DATABASE() "
-            . "AND `TABLE_NAME` = 'hardwareModelImageAssoc'"
-        );
-        if (false !== $res->error) {
-            $error = (string)$db->error;
-            return [
-                function () use ($error) {
-                    return $error;
-                },
-            ];
-        }
-        if (0 < (int)$res->fetch()->get('c')) {
-            return [$table, $constraints];
-        }
         $menu = static function () use ($db) {
             $rows = static function (string $sql) use ($db): ?array {
                 $res = $db->query($sql);
@@ -119,7 +104,7 @@ return [
                     $nic
                 );
             }
-            // Order 60: after Windows Setup (50).
+            // Order 60: after the WinPE submenu (50).
             $res = $db->query(
                 "INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeParams`, "
                 . "`pxeRegOnly`, `pxeArgs`, `pxeDefault`, "

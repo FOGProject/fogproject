@@ -86,6 +86,48 @@ class HardwareModelImageAssociation extends FOGController
         }
     }
     /**
+     * Refuses a write that widens which machines match some models (a rule
+     * or a manufacturer alias), when those models hold images or bundles.
+     * The write reaches new machines with them, so it needs the same check as
+     * changing them.
+     *
+     * @param array $modelIDs the models the write makes match more
+     *
+     * @throws \Exception code 403 when the caller may not change what they hold
+     *
+     * @return void
+     */
+    public static function assertMatchWidenable(array $modelIDs)
+    {
+        $modelIDs = array_values(
+            array_unique(
+                array_filter(array_map('intval', $modelIDs), function ($id) {
+                    return $id > 0;
+                })
+            )
+        );
+        if (!$modelIDs) {
+            return;
+        }
+        foreach (
+            [
+                'hardwaremodelimageassociation' => self::class,
+                'hardwaremodelbundleassociation' => HardwareModelBundleAssociation::class
+            ] as $classname => $holder
+        ) {
+            $held = Route::getIds(
+                $classname,
+                ['modelID' => $modelIDs],
+                'id',
+                'AND',
+                'id'
+            );
+            if (count((array)$held) > 0) {
+                $holder::assertChangeable();
+            }
+        }
+    }
+    /**
      * Refuses deleting hardware models that hold images, for a caller bounded
      * to sites. The delete removes the images from the model, so it is a
      * change to them.

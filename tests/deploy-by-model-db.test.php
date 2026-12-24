@@ -6,15 +6,20 @@
  * machine whose SMBIOS strings match a hardware model. Three parts, each
  * through the real code:
  *
- *  MENU    one child per posted request: one image starts a hostless task; two
+ *  MENU    one child per posted request, through getHostItem() and the menu
+ *          constructor as service/ipxe/boot.php runs them: one image starts a hostless task; two
  *          give a list and no task; an id that is not an image of the model, a
  *          disabled image, a registered host, no match, two matches, blank
  *          strings, a menu password, a network limit and FOG_NO_MENU are all
- *          refused with no task and no host row written.
+ *          refused with no task and no host row written. A machine is also
+ *          registered by an ignored, pending or filtered address and by its
+ *          firmware. A task that cannot be saved boots nothing.
  *  STEP    the schema step puts the entry in a submenu in every menu layout,
  *          never at the top level, and does not bring back a deleted row.
  *  WRITES  the images of a model, over REST and from the page: who may change
- *          them, and what a delete of a model or an image removes.
+ *          them, and what a delete of a model or an image removes. A restore,
+ *          a rule and a manufacturer alias widen what a model reaches, and
+ *          take the same check.
  *
  * Needs FOG_TEST_DSN. Skips without it. The database name carries the pid.
  *
@@ -113,26 +118,51 @@ function dmChildBoot($database)
     FogTestHarness::setStatic('FOGBase', 'FOGCore', new FOG\Base\FOGCore());
 }
 
-// One posted request. argv: --menu, database, host id, form body.
-if ('--menu' === ($argv[1] ?? '')) {
+// One posted request, as service/ipxe/boot.php runs it. argv: --menu or
+// --false, database, form body.
+if ('--menu' === ($argv[1] ?? '') || '--false' === ($argv[1] ?? '')) {
+    require __DIR__ . '/lib/filter-input-request-shim.php';
     dmChildBoot($argv[2]);
-    FogTestHarness::setStatic('FOGBase', 'Host', new FOG\Items\Host((int)$argv[3]));
-    FogTestHarness::setStatic('FOGBase', 'requestMacs', ['00:11:22:33:44:99']);
     FogTestHarness::setStatic('FOGBase', 'remoteaddr', '192.0.2.50');
     // A menu password is asked only on an https boot.
     FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
     $body = (string)tempnam(sys_get_temp_dir(), 'fog-deploy-model-');
-    file_put_contents($body, (string)$argv[4]);
+    file_put_contents($body, (string)$argv[3]);
     register_shutdown_function(static function () use ($body) {
         @unlink($body);
     });
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_SERVER['CONTENT_TYPE'] = 'application/x-www-form-urlencoded';
-    parse_str((string)$argv[4], $_POST);
+    parse_str((string)$argv[3], $_POST);
     FOG\Boot\IpxeForm::$source = $body;
-    (new \ReflectionClass(FOG\Boot\IpxeBootMenu::class))
-        ->newInstanceWithoutConstructor()
-        ->deployModel();
+    $macs = [];
+    foreach (['mac', 'mac0', 'macboot', 'mac1'] as $field) {
+        $macs = array_merge($macs, explode('|', (string)($_POST[$field] ?? '')));
+    }
+    FOG\Base\FOGCore::getHostItem(
+        false,
+        false,
+        true,
+        false,
+        false,
+        implode('|', array_unique(array_filter($macs)))
+    );
+    if ('--menu' === $argv[1]) {
+        new FOG\Boot\IpxeBootMenu();
+    } else {
+        // Another caller of falseTasking(): the menu, then the deploy.
+        (new FOG\Boot\IpxeBootMenu())->falseTasking(false, new FOG\Items\Image(950), 'quick');
+    }
+    FogTestHarness::verdict(0);
+}
+
+// The updater alone: it runs only the steps it has not recorded.
+if ('--updater' === ($argv[1] ?? '')) {
+    dmChildBoot($argv[2]);
+    FOG\Items\Schema::runNamedSteps(static function () {
+        return true;
+    });
+    echo "STEP-DONE\n";
     FogTestHarness::verdict(0);
 }
 
@@ -204,6 +234,9 @@ foreach ([
     "INSERT IGNORE INTO `taskStates` (`tsID`, `tsName`, `tsOrder`) VALUES (1, 'Queued', 1), (2, 'Checked In', 2), (3, 'In-Progress', 3), (4, 'Complete', 4), (5, 'Canceled', 5)",
     "INSERT IGNORE INTO `taskTypes` (`ttID`, `ttName`, `ttIcon`, `ttKernelArgs`, `ttType`, `ttIsAccess`) VALUES (1, 'Deploy', 'download', 'type=down', 'fog', 'both')",
     "INSERT INTO `hosts` (`hostID`, `hostName`, `hostPending`) VALUES (911, 'registered', '0'), (912, 'pending', '1')",
+    "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`, `hmPending`, `hmIgnoreClient`, `hmIgnoreImaging`) VALUES "
+        . "(911, '02:aa:00:00:09:11', '1', '0', '0', '0'), (912, '02:aa:00:00:09:12', '1', '0', '0', '0')",
+    "INSERT INTO `inventory` (`iHostID`, `iSysserial`) VALUES (911, 'SERIAL-911-XYZ')",
     "INSERT INTO `hardwareManufacturers` (`hwfID`, `hwfName`) VALUES (1, 'acme')",
     "INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (1, 'One'), (2, 'Two'), (3, 'TwinA'), (4, 'TwinB'), (5, 'Off'), (6, 'Empty')",
     "INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES "
@@ -231,9 +264,14 @@ function dmForm(array $fields = [])
         'product' => 'One+1',
         'sysversion' => '',
         'mbproductname' => '',
+        'mac0' => '00:11:22:33:44:99',
     ];
     $out = [];
     foreach ($fields as $name => $value) {
+        // Null leaves a field out, as for a menu request with no handler.
+        if (null === $value) {
+            continue;
+        }
         // iPXE sends "+" unescaped.
         $out[] = $name . '=' . str_replace('%2B', '+', rawurlencode($value));
     }
@@ -253,10 +291,10 @@ $child = static function (array $args) {
     unlink($errFile);
     return $out;
 };
-$menu = static function (array $fields = [], $host = 0) use ($child, $db, $pdo) {
+$menu = static function (array $fields = [], $mode = '--menu') use ($child, $db, $pdo) {
     $pdo->exec('DELETE FROM `tasks`');
     $pdo->exec('DELETE FROM `auditLog`');
-    return $child(['--menu', $db, $host, dmForm($fields)]);
+    return $child([$mode, $db, dmForm($fields)]);
 };
 $tasks = static function () use ($pdo) {
     return $pdo->query(
@@ -279,8 +317,10 @@ $tail = static function ($out) {
 };
 
 // --- MENU ----------------------------------------------------------------------
-foreach (['an unregistered' => 0, 'a pending' => 912] as $who => $host) {
-    $out = $menu([], $host);
+$registered = ['mac0' => '02:aa:00:00:09:11'];
+$pending = ['mac0' => '02:aa:00:00:09:12'];
+foreach (['an unregistered' => [], 'a pending' => $pending] as $who => $posted) {
+    $out = $menu($posted);
     $made = $tasks();
     $t->check(
         "one image, $who machine: one Deploy task of the image, by the machine actor " . json_encode($made) . $tail($out),
@@ -352,7 +392,7 @@ $t->check(
     false === strpos($out, 'evil') && 1 === count($rows) && strlen($rows[0]['alText']) < 500
 );
 
-$out = $menu([], 911);
+$out = $menu($registered);
 $t->check(
     'a registered host is refused: no task, no audit row' . $tail($out),
     false !== strpos($out, 'for a computer that is not registered') && [] === $tasks() && [] === $audit()
@@ -388,6 +428,164 @@ $t->check('FOG_NO_MENU: no task' . $tail($out), [] === $tasks());
 $pdo->exec("UPDATE `globalSettings` SET `settingValue` = '0' WHERE `settingKey` = 'FOG_NO_MENU'");
 $out = $menu();
 $t->check('control: with the gates gone the task starts again' . $tail($out), 1 === count($tasks()));
+
+// --- A registered machine by any sign, and no address ------------------------
+$started = static function ($out) use ($tasks) {
+    return 1 === count($tasks()) && false !== strpos($out, 'fogtoken=');
+};
+$isRegistered = static function ($out) use ($tasks) {
+    return [] === $tasks() && false === strpos($out, 'fogtoken=')
+        && false !== strpos($out, 'for a computer that is not registered');
+};
+$setting = static function ($key, $value) use ($pdo) {
+    $q = $pdo->prepare(
+        "INSERT INTO `globalSettings` (`settingKey`, `settingDesc`, `settingValue`, `settingCategory`) "
+        . "VALUES (?, '', ?, 'x') ON DUPLICATE KEY UPDATE `settingValue` = ?"
+    );
+    $q->execute([$key, $value, $value]);
+};
+$addMac = static function ($host, $mac, $pendingFlag, $ignore) use ($pdo) {
+    $pdo->exec(
+        "INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`, `hmPending`, `hmIgnoreClient`, `hmIgnoreImaging`) "
+        . "VALUES ($host, '$mac', '0', '$pendingFlag', '0', '$ignore')"
+    );
+};
+$dropMac = static function ($mac) use ($pdo) {
+    $pdo->exec("DELETE FROM `hostMAC` WHERE `hmMAC` = '$mac'");
+};
+$extra = '02:bb:00:00:00:01';
+foreach (['an image-ignored address' => ['0', '1'], 'a pending address' => ['1', '0']] as $label => list($pend, $ignore)) {
+    $addMac(911, $extra, $pend, $ignore);
+    $out = $menu(['mac0' => $extra]);
+    $t->check("$label of a registered host: refused" . $tail($out), $isRegistered($out));
+    // With an unknown first address, so the second one alone decides.
+    $out = $menu(['mac1' => $extra]);
+    $t->check("$label of a registered host, posted second: refused" . $tail($out), $isRegistered($out));
+    $dropMac($extra);
+    $addMac(912, $extra, $pend, $ignore);
+    $out = $menu(['mac0' => $extra]);
+    $t->check("$label of a pending host: allowed" . $tail($out), $started($out));
+    $dropMac($extra);
+}
+
+// What the menu shows is what a request is allowed. The entry is alone in the
+// Imaging submenu, so a hidden entry drops the submenu.
+$drawn = ['deploymodel' => null];
+$shows = static function ($out) {
+    return false !== strpos($out, 'item fog.menu.imaging');
+};
+$out = $menu($drawn);
+$t->check('the menu offers it to an unknown machine' . $tail($out), $shows($out));
+$out = $menu($drawn + $registered);
+$t->check('the menu does not offer it to a registered host' . $tail($out), !$shows($out));
+$addMac(911, $extra, '0', '1');
+$out = $menu($drawn + ['mac0' => $extra]);
+$t->check('the menu does not offer it for an image-ignored address of a registered host' . $tail($out), !$shows($out));
+$dropMac($extra);
+
+$setting('FOG_QUICKREG_PENDING_MAC_FILTER', '02:bb');
+$addMac(911, $extra, '0', '0');
+$out = $menu(['mac0' => $extra]);
+$t->check('a filtered address of a registered host: refused' . $tail($out), $isRegistered($out));
+$dropMac($extra);
+$out = $menu(['mac0' => $extra]);
+$rows = $audit();
+$t->check(
+    'a filtered address of no host: the task takes the posted address ' . json_encode($rows) . $tail($out),
+    $started($out) && false !== strpos($out, 'mac=' . $extra)
+    && 1 === count($rows) && false !== strpos($rows[0]['alText'], 'mac ' . $extra)
+);
+$setting('FOG_QUICKREG_PENDING_MAC_FILTER', '');
+
+foreach (['no address' => '', 'an address that is not one' => 'zz:zz'] as $label => $mac) {
+    $out = $menu(['mac0' => $mac]);
+    $rows = $audit();
+    $t->check(
+        "$label: refused with its sentence, no task" . $tail($out),
+        false !== strpos($out, 'no valid network address') && [] === $tasks()
+    );
+    $t->check(
+        "$label: one denied audit row " . json_encode($rows),
+        1 === count($rows) && 'modeldeploy.refused' === $rows[0]['alType'] && 'denied' === $rows[0]['alOutcome']
+    );
+}
+
+// The firmware names host 911. The address is unknown.
+$serial = ['sysserial' => 'SERIAL-911-XYZ'];
+$other = ['sysserial' => 'SERIAL-OTHER-77'];
+$setting('FOG_HOST_IDENTIFY_SMBIOS', 'log');
+$out = $menu($serial);
+$t->check('log mode, the firmware names a registered host: refused' . $tail($out), $isRegistered($out));
+$out = $menu($other);
+$t->check('log mode, a serial of no host: allowed' . $tail($out), $started($out));
+$setting('FOG_HOST_IDENTIFY_SMBIOS', 'off');
+$out = $menu($serial);
+$t->check('off, the same serial is not read: allowed' . $tail($out), $started($out));
+
+// A shared adapter: the address is on host 911, the serial is another's.
+foreach (['register' => ['0', '0'], 'log' => ['0', '1']] as $mode => list($pend, $ignore)) {
+    $addMac(911, $extra, $pend, $ignore);
+    $setting('FOG_HOST_IDENTIFY_SMBIOS', $mode);
+    $out = $menu($other + ['mac0' => $extra]);
+    $t->check("$mode mode, a shared adapter with a serial clash: gets the deploy" . $tail($out), $started($out));
+    $out = $menu($serial + ['mac0' => $extra]);
+    $t->check("$mode mode, the same address and the host's serial: refused" . $tail($out), $isRegistered($out));
+    $setting('FOG_HOST_IDENTIFY_SMBIOS', 'off');
+    $out = $menu($other + ['mac0' => $extra]);
+    $t->check("$mode address with off, no serial is read: refused" . $tail($out), $isRegistered($out));
+    $dropMac($extra);
+}
+
+// --- A task that cannot be saved ---------------------------------------------
+$pdo->exec(
+    "CREATE TRIGGER `dm_no_task` BEFORE INSERT ON `tasks` FOR EACH ROW "
+    . "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'no task'"
+);
+$out = $menu();
+$rows = $audit();
+$t->check(
+    'no token: no kernel line for the image and a refusal sentence' . $tail($out),
+    false === strpos($out, 'img=alpha') && false !== strpos($out, 'The deploy task could not be saved.')
+);
+$t->check(
+    'no token: one denied audit row ' . json_encode($rows),
+    1 === count($rows) && 'modeldeploy.refused' === $rows[0]['alType'] && 'denied' === $rows[0]['alOutcome']
+);
+$out = $menu([], '--false');
+$t->check(
+    'another caller of falseTasking() still boots without a token' . $tail($out),
+    false !== strpos($out, 'img=alpha') && false === strpos($out, 'fogtoken=')
+);
+$pdo->exec('DROP TRIGGER `dm_no_task`');
+$out = $menu();
+$t->check('control: the same request starts with the trigger gone' . $tail($out), $started($out));
+
+// --- A two-image pick behind a password --------------------------------------
+$pdo->exec("INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`) VALUES (71, " . $pdo->quote(password_hash('pw', PASSWORD_DEFAULT)) . ')');
+$out = $menu($two + ['imageID' => '951', 'menupass71' => 'wrong']);
+$t->check('a pick with a wrong menu password: no task' . $tail($out), [] === $tasks());
+$out = $menu($two + ['imageID' => '951', 'menupass71' => 'pw']);
+$t->check('a pick with the right menu password starts it' . $tail($out), $started($out));
+$pdo->exec('DELETE FROM `pxeMenuPasswords`');
+
+// --- The last enabled image goes after the menu is drawn ----------------------
+$pdo->exec("UPDATE `images` SET `imageEnabled` = '0'");
+$out = $menu();
+$rows = $audit();
+$t->check(
+    'no enabled image at all: that sentence, not "must be registered"' . $tail($out),
+    false !== strpos($out, 'No hardware model has an enabled image.')
+    && false === strpos($out, 'must be registered') && [] === $tasks()
+);
+$t->check(
+    'no enabled image at all: one denied audit row ' . json_encode($rows),
+    1 === count($rows) && 'modeldeploy.refused' === $rows[0]['alType'] && 'denied' === $rows[0]['alOutcome']
+);
+$out = $menu($registered);
+$t->check('no enabled image, a registered host: still the registered refusal' . $tail($out), $isRegistered($out));
+$pdo->exec("UPDATE `images` SET `imageEnabled` = '1' WHERE `imageID` <> 952");
+$out = $menu();
+$t->check('control: an enabled image again: allowed' . $tail($out), $started($out));
 
 // --- STEP ----------------------------------------------------------------------
 $row = static function ($name) use ($pdo) {
@@ -465,10 +663,16 @@ foreach (
     );
 }
 $pdo->exec("DELETE FROM `pxeMenu` WHERE `pxeName` = 'fog.deploymodel'");
+$out = $child(['--updater', $db]);
+$t->check(
+    'the updater has recorded the step, so a deleted entry stays deleted' . $tail($out),
+    false !== strpos($out, 'STEP-DONE') && [] === $row('fog.deploymodel')
+);
+// The table is there, as after a reconcile, and the step has not run.
 $out = $child(['--step', $db]);
 $t->check(
-    'a second run does not bring back a deleted entry' . $tail($out),
-    false !== strpos($out, 'STEP-DONE') && [] === $row('fog.deploymodel')
+    'a step run with the table already made still writes the entry ' . json_encode($row('fog.deploymodel')) . $tail($out),
+    false !== strpos($out, 'STEP-DONE') && 1 === count($row('fog.deploymodel'))
 );
 
 // --- WRITES: the router --------------------------------------------------------
@@ -537,6 +741,82 @@ $r = $call('DELETE', 'hardwaremodel/6', null, $bounded);
 $t->check('a bounded caller still deletes a model with no image, got ' . $r['status'], $ok($r));
 $r = $call('DELETE', "$class/$id", null, $both);
 $t->check('an allowed caller deletes by id, got ' . $r['status'], $ok($r) && 0 === $links(1));
+
+$pdo->exec("INSERT INTO `bundles` (`bID`, `bName`) VALUES (500, 'b')");
+
+$held = static function ($table, $where) use ($pdo) {
+    return (int)$pdo->query("SELECT COUNT(*) FROM `$table` WHERE $where")->fetchColumn();
+};
+
+// --- A rule or an alias widens what a model reaches -----------------------------
+// Model 30 holds an image, 31 nothing, 32 a bundle. Manufacturer 2 has a rule
+// on 31 only, manufacturer 3 on 30.
+foreach ([
+    "INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (30, 'Holds'), (31, 'Bare'), (32, 'Grants')",
+    "INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (30, 950)",
+    "INSERT INTO `hardwareModelBundleAssoc` (`hmbaModelID`, `hmbaBundleID`) VALUES (32, 500)",
+    "INSERT INTO `hardwareManufacturers` (`hwfID`, `hwfName`) VALUES (2, 'plain'), (3, 'holder')",
+    "INSERT INTO `hardwareModelRules` (`hwrID`, `hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES "
+        . "(3000, 31, 2, 'sysproduct', 'exact', 'BARE'), (3001, 30, 3, 'sysproduct', 'exact', 'HOLDS')",
+] as $sql) {
+    $pdo->exec($sql);
+}
+$fullEnv = [
+    'SNAP_PERMS' => $both['SNAP_PERMS'] . ',image.create,hardwaremodel.create,hardwaremodel.view,'
+    . 'bundle.view,bundle.edit'
+];
+$writer = $fullEnv;
+$writerBound = $writer + ['SNAP_BOUND_HOSTS' => '911'];
+$rule = static function ($model, $pattern) {
+    return [
+        'modelID' => $model, 'manufacturerID' => 2, 'source' => 'sysproduct',
+        'mode' => 'exact', 'pattern' => $pattern
+    ];
+};
+$ruleCount = static function () use ($held) {
+    return $held('hardwareModelRules', '1');
+};
+$before = $ruleCount();
+$r = $call('POST', 'hardwaremodelrule', $rule(30, 'aaaa'), $writerBound);
+$t->check('bounded: a rule of a model with images is 403, got ' . $r['status'], 403 === $r['status'] && $before === $ruleCount());
+$r = $call('POST', 'hardwaremodelrule', $rule('30.6', 'aaaa'), $writerBound);
+$t->check('a model id that is not a whole number is 400, got ' . $r['status'], 400 === $r['status'] && $before === $ruleCount());
+$r = $call('PUT', 'hardwaremodelrule/3000', ['modelID' => 30], $writerBound);
+$t->check('bounded: moving a rule to it is 403, got ' . $r['status'], 403 === $r['status'] && 1 === $held('hardwareModelRules', 'hwrID = 3000 AND hwrModelID = 31'));
+$r = $call('PUT', 'hardwaremodelrule/join', ['ids' => [3000], 'modelID' => 30], $writerBound);
+$t->check('bounded: a join edit to it is 403, got ' . $r['status'], 403 === $r['status'] && 1 === $held('hardwareModelRules', 'hwrID = 3000 AND hwrModelID = 31'));
+$r = $call('POST', 'hardwaremodelrule', $rule(31, 'bbbb'), $writerBound);
+$t->check('bounded: a rule of a model with nothing is allowed, got ' . $r['status'], $ok($r));
+$r = $call('POST', 'hardwaremodelrule', $rule(30, 'aaaa'), $writer);
+$t->check('an allowed caller makes the rule, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r));
+$noBundle = ['SNAP_PERMS' => 'hardwaremodel.view,hardwaremodel.create,hardwaremodel.edit,image.edit,bundle.view'];
+$r = $call('POST', 'hardwaremodelrule', $rule(32, 'cccc'), $noBundle);
+$t->check('no bundle.edit: a rule of a model with a bundle is 403, got ' . $r['status'], 403 === $r['status']);
+$r = $call('POST', 'hardwaremodelrule', $rule(32, 'cccc'), $writerBound);
+$t->check('bounded: a rule of a model with a bundle is 403, got ' . $r['status'], 403 === $r['status']);
+$r = $call('POST', 'hardwaremodelrule', $rule(32, 'cccc'), $writer);
+$t->check('with bundle.edit the rule is made, got ' . $r['status'], $ok($r));
+
+$aliases = static function () use ($held) {
+    return $held('hardwareManufacturerAliases', '1');
+};
+$before = $aliases();
+$r = $call('POST', 'hardwaremanufactureralias', ['manufacturerID' => 3, 'alias' => 'h-two'], $writerBound);
+$t->check('bounded: an alias of its manufacturer is 403, got ' . $r['status'], 403 === $r['status'] && $before === $aliases());
+$r = $call('POST', 'hardwaremanufactureralias', ['manufacturerID' => 2, 'alias' => 'p-two'], $writerBound);
+$t->check('bounded: manufacturer 2 now has rules on models 30 and 32, so its alias is 403, got ' . $r['status'], 403 === $r['status']);
+$pdo->exec('DELETE FROM `hardwareModelRules` WHERE `hwrModelID` IN (30, 32) AND `hwrManufacturerID` = 2');
+$r = $call('POST', 'hardwaremanufactureralias', ['manufacturerID' => 2, 'alias' => 'p-two'], $writerBound);
+$t->check('bounded: with only bare models it is allowed, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r));
+$aliasID = (int)$pdo->query("SELECT `hwaID` FROM `hardwareManufacturerAliases` WHERE `hwaManufacturerID` = 2")->fetchColumn();
+$r = $call('PUT', "hardwaremanufactureralias/$aliasID", ['manufacturerID' => 3], $writerBound);
+$t->check('bounded: moving an alias is 403, got ' . $r['status'], 403 === $r['status'] && 1 === $held('hardwareManufacturerAliases', "hwaID = $aliasID AND hwaManufacturerID = 2"));
+$r = $call('PUT', 'hardwaremanufactureralias/join', ['ids' => [$aliasID], 'manufacturerID' => 3], $writerBound);
+$t->check('bounded: a join edit of an alias is 403, got ' . $r['status'], 403 === $r['status'] && 1 === $held('hardwareManufacturerAliases', "hwaID = $aliasID AND hwaManufacturerID = 2"));
+$r = $call('POST', 'hardwaremanufactureralias', ['manufacturerID' => 3, 'alias' => 'h-two'], $writer);
+$t->check('an allowed caller makes the alias, got ' . $r['status'], $ok($r));
+$pdo->exec('DELETE FROM `hardwareModelImageAssoc`');
+$pdo->exec('DELETE FROM `hardwareModelBundleAssoc`');
 
 // A delete of a model or an image removes the rows, also on a server that
 // could not add the keys.
@@ -626,5 +906,125 @@ list($status) = $page('deleteimagePost', ['remitems' => [999999]], $full);
 $t->check('page: removing a row the model does not have is 404, got ' . $status, 404 === $status && 1 === $links(5));
 list($status) = $page('deleteimagePost', ['remitems' => [$gid]], $full);
 $t->check('page: an allowed caller removes the image: 200, got ' . $status, 200 === $status && 0 === $links(5));
+
+// --- WRITES: the rule and alias page subs -------------------------------------
+/** The manufacturer page with the same stubs. */
+class DeployModelMakerPage extends \FOG\Pages\HardwareManufacturerManagement
+{
+    use EfdPageStub;
+}
+$pdo->exec('INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (30, 950)');
+$perms = ['image.edit', 'hardwaremodel.view', 'hardwaremodel.create', 'hardwaremodel.edit', 'bundle.edit',
+    'hardwaremanufacturer.view', 'hardwaremanufacturer.create', 'hardwaremanufacturer.edit'];
+$post = ['modelID' => 30, 'manufacturerID' => 2, 'source' => 'sysproduct', 'mode' => 'exact', 'pattern' => 'page'];
+list($status, $body) = $page('addrulePost', $post, $perms, true);
+$t->check('page: bounded cannot add a rule: 403, got ' . $status . ' ' . json_encode($body), 403 === $status && 0 === $held('hardwareModelRules', "hwrPattern = 'PAGE'"));
+list($status, $body) = $page('addrulePost', $post, $perms);
+$t->check('page: an allowed caller adds it: 201, got ' . $status . ' ' . json_encode($body), 201 === $status);
+$maker = static function (array $post, array $perms, $bound) {
+    efdRequest('hardwaremanufacturer', '', $post);
+    $GLOBALS['sub'] = 'addalias';
+    $GLOBALS['id'] = 3;
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
+    FogTestHarness::setStatic('FOGBase', 'HookManager', $bound ? new DeployModelBoundHooks() : new \FOG\Base\HookManager());
+    $p = new DeployModelMakerPage();
+    try {
+        ob_start();
+        $p->addaliasPost();
+        ob_end_clean();
+    } catch (EfdSent $sent) {
+        ob_end_clean();
+        return [$sent->status, $sent->body];
+    }
+    return [0, []];
+};
+list($status, $body) = $maker(['alias' => 'page-alias'], $perms, true);
+$t->check('page: bounded cannot add an alias: 403, got ' . $status . ' ' . json_encode($body), 403 === $status && 0 === $held('hardwareManufacturerAliases', "hwaAlias = 'PAGE-ALIAS'"));
+list($status, $body) = $maker(['alias' => 'page-alias'], $perms, false);
+$t->check('page: an allowed caller adds the alias: 201, got ' . $status . ' ' . json_encode($body), 201 === $status);
+
+// --- WRITES: a restore of what a model holds --------------------------------
+/** The Recently Deleted page with the same stubs. */
+class DeployModelBinPage extends \FOG\Pages\RecycleBinManagement
+{
+    use EfdPageStub;
+}
+$restore = static function ($type, $objectID, array $perms, $bound) use ($pdo) {
+    $doID = (int)$pdo->query(
+        "SELECT `doID` FROM `deletedObjects` WHERE `doType` = '$type' AND `doObjectID` = " . (int)$objectID
+    )->fetchColumn();
+    efdRequest('recyclebin', '', ['remitems' => [$doID]]);
+    $GLOBALS['sub'] = 'recyclebinrestore';
+    FogTestHarness::setStatic('Authorization', '_permCache', [1 => $perms]);
+    FogTestHarness::setStatic('FOGBase', 'HookManager', $bound ? new DeployModelBoundHooks() : new \FOG\Base\HookManager());
+    $p = new DeployModelBinPage();
+    // Set after the page is built, so only the sub sees a POST.
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SERVER['HTTP_X_CSRF_TOKEN'] = \FOG\Auth\CSRF::token();
+    try {
+        ob_start();
+        $p->recyclebinrestorePost();
+        ob_end_clean();
+    } catch (EfdSent $sent) {
+        ob_end_clean();
+        unset($_SERVER['REQUEST_METHOD']);
+        return ['status' => $sent->status, 'body' => (string)json_encode($sent->body)];
+    }
+    return ['status' => 0, 'body' => ''];
+};
+// The recycle bin keeps the rows of the keys that are installed.
+$pdo->exec('DELETE FROM `hardwareModelImageAssoc`');
+$pdo->exec('DELETE FROM `hardwareModelBundleAssoc`');
+foreach (require dirname(__DIR__) . '/packages/web/commons/schema-constraints.php' as $fk) {
+    if (in_array($fk['child'], ['hardwareModelImageAssoc', 'hardwareModelBundleAssoc'], true)
+        && in_array($fk['parent'], ['hardwareModels', 'images', 'bundles'], true)
+    ) {
+        $pdo->exec(
+            'ALTER TABLE `' . $fk['child'] . '` ADD CONSTRAINT `fk_' . $fk['child'] . '_' . $fk['column'] . '` '
+            . 'FOREIGN KEY (`' . $fk['column'] . '`) REFERENCES `' . $fk['parent'] . '` (`' . $fk['pcolumn'] . '`) '
+            . 'ON DELETE ' . $fk['action']
+        );
+    }
+}
+$binPerms = [
+    'image.view', 'image.create', 'image.edit', 'hardwaremodel.view', 'hardwaremodel.create',
+    'hardwaremodel.edit', 'bundle.view', 'bundle.edit', 'recyclebin.view'
+];
+foreach (['a bounded caller' => true, 'an allowed caller' => false] as $who => $bound) {
+    $back = 'an allowed caller' === $who ? 1 : 0;
+    $pdo->exec("DELETE FROM `deletedObjects`");
+    $pdo->exec("DELETE FROM `hardwareModels` WHERE `hwmID` = 20");
+    $pdo->exec("DELETE FROM `images` WHERE `imageID` = 970");
+    $pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (20, 'Restored')");
+    $pdo->exec(
+        "INSERT INTO `images` (`imageID`, `imageName`, `imagePath`, `imageOSID`, `imageTypeID`, `imagePartitionTypeID`, `imageEnabled`) "
+        . "VALUES (970, 'bin', 'bin', 1, 1, 1, '1')"
+    );
+    $pdo->exec('INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (20, 970)');
+    $pdo->exec('INSERT INTO `hardwareModelBundleAssoc` (`hmbaModelID`, `hmbaBundleID`) VALUES (20, 500)');
+
+    $r = $call('DELETE', 'image/970', null, $fullEnv);
+    $r = $restore('image', 970, $binPerms, $bound);
+    $t->check(
+        "$who restores an image, got {$r['status']} " . substr($r['body'], 0, 300),
+        200 === $r['status'] && 1 === $held('images', 'imageID = 970')
+        && $back === $held('hardwareModelImageAssoc', 'hmiaImageID = 970')
+        && !$back === (false !== strpos($r['body'], 'Image #970 of hardware model #20 was not restored'))
+    );
+    if (!$back) {
+        $pdo->exec('INSERT IGNORE INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (20, 970)');
+    }
+    $r = $call('DELETE', 'hardwaremodel/20', null, $fullEnv);
+    $r = $restore('hardwaremodel', 20, $binPerms, $bound);
+    $t->check(
+        "$who restores a model, got {$r['status']} " . substr($r['body'], 0, 400),
+        200 === $r['status'] && 1 === $held('hardwareModels', 'hwmID = 20')
+        && $back === $held('hardwareModelImageAssoc', 'hmiaModelID = 20')
+        && $back === $held('hardwareModelBundleAssoc', 'hmbaModelID = 20')
+        && !$back === (false !== strpos($r['body'], 'Bundle #500 of hardware model #20 was not restored'))
+    );
+    $pdo->exec('DELETE FROM `hardwareModelImageAssoc`');
+    $pdo->exec('DELETE FROM `hardwareModelBundleAssoc`');
+}
 
 $t->finish();

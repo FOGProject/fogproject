@@ -112,7 +112,7 @@ $out = dmRender($base + ['modelImages' => 1, 'host' => $host]);
 $check(false === strpos($out, 'fog.deploymodel'), 'hidden for a registered host', $out);
 
 $out = dmRender($base + ['modelImages' => 1, 'onNode' => true]);
-$check(false === strpos($out, 'fog.deploymodel'), 'a storage node menu does not offer it', $out);
+$check(false !== strpos($out, $item), 'a storage node menu offers it too', $out);
 
 // A submenu that holds only this entry is empty for a registered host, so it
 // is not drawn and the menu does not change.

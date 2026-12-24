@@ -551,6 +551,16 @@ abstract class FOGBase
      */
     public static $requestMacs = [];
     /**
+     * Every valid MAC address the request posted, before any filter (#3584).
+     *
+     * requestMacs drops filtered, ignored and pending addresses. The check for
+     * a registered machine must see those too, so getHostItem() records them
+     * here first. Lower case, colon separated.
+     *
+     * @var array
+     */
+    public static $postedMacs = [];
+    /**
      * Initializes the FOG System if needed.
      *
      * @return void
@@ -1104,6 +1114,17 @@ abstract class FOGBase
         $mac = self::stripAndDecodeMac($mac);
         // Trim the mac list.
         $mac = trim($mac);
+        // The posted list, before parseMacList() drops any of it (#3584).
+        $posted = [];
+        foreach (explode('|', $mac) as $one) {
+            $one = trim($one);
+            if (!preg_match(MACAddress::PATTERN, $one)) {
+                continue;
+            }
+            $hex = strtolower(str_replace([':', '-', '.'], '', $one));
+            $posted[] = implode(':', str_split($hex, 2));
+        }
+        self::$postedMacs = array_values(array_unique($posted));
         // Parsing the macs
         $MACs = self::parseMacList(
             $mac,

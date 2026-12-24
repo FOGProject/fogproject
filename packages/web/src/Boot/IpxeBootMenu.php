@@ -283,6 +283,20 @@ class IpxeBootMenu extends BootMenuBase
      */
     private $_refusedReason = '';
     /**
+     * While true, falseTasking() refuses when BootToken::issue() gives no
+     * token. Only the deploy by hardware model sets it (#3584).
+     *
+     * @var bool
+     */
+    private $_requireToken = false;
+    /**
+     * While true, _filterMenus() keeps fog.deploymodel, so the request gate
+     * of deployModel() does not judge the images (#3584).
+     *
+     * @var bool
+     */
+    private $_keepDeployModel = false;
+    /**
      * Everything that varies with the booting machine's architecture.
      *
      * iPXE tells us what it is: default.ipxe posts "param arch ${arch}",
@@ -3531,6 +3545,11 @@ class IpxeBootMenu extends BootMenuBase
             $this->_sessFail(_('Failed to join the multicast session'), Audit::FAILED);
             return false;
         }
+        // A deploy with no login never boots without a token (#3584).
+        if ($this->_requireToken && null === $fogtoken) {
+            $this->_printDeployRefused(_('The deploy task could not be saved.'));
+            return false;
+        }
         $this->_endPinRow(Audit::ALLOWED, 'joined by host');
         $kernelArgsArray = [
             "mac=$mac",
@@ -3646,13 +3665,18 @@ class IpxeBootMenu extends BootMenuBase
         if (self::getSetting('FOG_NO_MENU')) {
             $this->noMenu();
         }
+        // The gates must not hide the entry because the last image is gone:
+        // the machine then reads that sentence below, not "must register".
+        $this->_keepDeployModel = true;
         if ($this->_refuseNotVisible('fog.deploymodel')
             || $this->_refuseUnregistered('fog.deploymodel')
         ) {
+            $this->_keepDeployModel = false;
             return;
         }
         // _refuseUnregistered() lets a registered host pass.
-        if (self::$Host->isValid() && !self::$Host->get('pending')) {
+        if (self::_isRegisteredMachine()) {
+            $this->_keepDeployModel = false;
             $this->_say(
                 'deploymodelregistered',
                 [
@@ -3663,7 +3687,9 @@ class IpxeBootMenu extends BootMenuBase
             );
             return;
         }
-        if ($this->_refuseMenuPassword('fog.deploymodel')) {
+        $refused = $this->_refuseMenuPassword('fog.deploymodel');
+        $this->_keepDeployModel = false;
+        if ($refused) {
             return;
         }
         // IpxeForm: iPXE sends "+" unescaped. The strings are whatever the
@@ -3686,7 +3712,29 @@ class IpxeBootMenu extends BootMenuBase
                 . '"';
         }
         $reported = implode(' ', $reported);
+        if (!self::$postedMacs) {
+            $this->_refuseModelDeploy(
+                _('This computer sent no valid network address.'),
+                0,
+                '',
+                $reported
+            );
+            return;
+        }
+        // The pending filter can drop every address. The task still needs one.
+        if (!self::$requestMacs) {
+            self::$requestMacs = self::$postedMacs;
+        }
         try {
+            if (!self::_hasModelImages()) {
+                $this->_refuseModelDeploy(
+                    _('No hardware model has an enabled image.'),
+                    0,
+                    '',
+                    $reported
+                );
+                return;
+            }
             $match = HardwareModelMatcher::match(
                 $manufacturer,
                 $sources,
@@ -3753,11 +3801,16 @@ class IpxeBootMenu extends BootMenuBase
                 return;
             }
             $this->_refusedReason = '';
-            $started = $this->falseTasking(
-                false,
-                new Image($imageID),
-                Audit::MACHINE_ACTOR
-            );
+            $this->_requireToken = true;
+            try {
+                $started = $this->falseTasking(
+                    false,
+                    new Image($imageID),
+                    Audit::MACHINE_ACTOR
+                );
+            } finally {
+                $this->_requireToken = false;
+            }
             $this->_auditModelDeploy(
                 $started ? Audit::MODEL_DEPLOY_STARTED : Audit::MODEL_DEPLOY_REFUSED,
                 $started ? Audit::ALLOWED : Audit::DENIED,
@@ -5281,9 +5334,10 @@ class IpxeBootMenu extends BootMenuBase
             }
             $params = $withPass;
             // An item that asks for a login (its script holds a `login`
-            // line) or for a boot PIN (`read bootpin`) chains to the main
-            // server on a storage node, so the account or the PIN is
-            // checked and the tasking is made there (#2988).
+            // line) or for a boot PIN (`read bootpin`), or that posts
+            // deploymodel (it makes a tasking), chains to the main server on
+            // a storage node, so the account or the PIN is checked and the
+            // tasking is made there (#2988).
             // Match the command anywhere on a line (`login || goto MENU`)
             // and an item that reads or passes the account or PIN itself.
             $toMain = $this->_loginToMain()
@@ -5694,6 +5748,18 @@ class IpxeBootMenu extends BootMenuBase
         if (!self::_arch()['memtest']) {
             $hide[] = 'fog.memtest';
         }
+        // Deploy by hardware model (#3584): only where there is an image to
+        // deploy, and never for a registered host. Asked only when the entry
+        // is among the rows.
+        foreach ((array)$Menus as $Menu) {
+            if (!$this->_keepDeployModel
+                && 'fog.deploymodel' === $Menu->name
+                && !self::_modelImagesOffered()
+            ) {
+                $hide[] = 'fog.deploymodel';
+                break;
+            }
+        }
         /**
          * A WinPE entry (#2914) is hidden when its media cannot boot: the
          * row is gone, or a file is missing (!isComplete()). Without this an
@@ -5709,17 +5775,6 @@ class IpxeBootMenu extends BootMenuBase
          * (efi) can. An absent value means unknown, so the entry shows, as
          * it does for an iPXE binary that does not post buildarch.
          */
-        // Deploy by hardware model (#3584): only where there is an image to
-        // deploy, and never for a registered host. Asked only when the entry
-        // is among the rows.
-        foreach ((array)$Menus as $Menu) {
-            if ('fog.deploymodel' === $Menu->name
-                && !self::_modelImagesOffered()
-            ) {
-                $hide[] = 'fog.deploymodel';
-                break;
-            }
-        }
         $hideIDs = [];
         foreach ((array)$Menus as $Menu) {
             $winpeID = (int)($Menu->winpeID ?? 0);
@@ -5749,26 +5804,83 @@ class IpxeBootMenu extends BootMenuBase
 
     /**
      * Whether this machine can be offered Deploy by Hardware Model (#3584):
-     * it is not a registered host, and some model holds an enabled image.
-     *
-     * A storage node has no view of hardwareModelImageAssoc, so a menu that a
-     * node renders does not offer the entry.
+     * some model holds an enabled image, and the machine is not registered.
      *
      * @return bool
      */
     private static function _modelImagesOffered(): bool
     {
-        if (self::$Host->isValid() && !self::$Host->get('pending')) {
-            return false;
-        }
-        if (NodeWrites::active()) {
-            return false;
-        }
+        return self::_hasModelImages() && !self::_isRegisteredMachine();
+    }
+
+    /**
+     * Whether any hardware model holds an enabled image (#3584).
+     *
+     * @return bool
+     */
+    private static function _hasModelImages(): bool
+    {
         return 0 < (int)self::$DB->query(
             'SELECT COUNT(*) AS `c` FROM `hardwareModelImageAssoc` '
             . 'INNER JOIN `images` ON `imageID` = `hmiaImageID` '
             . 'WHERE `imageEnabled` = 1'
         )->fetch()->get('c');
+    }
+
+    /**
+     * Whether the machine of this request is a registered one (#3584).
+     *
+     * The menu filter and deployModel() both ask here, so what is shown and
+     * what is allowed cannot differ. A pending host is not registered. A
+     * machine is registered when:
+     *  - the request resolved to a host;
+     *  - the firmware is read and names a host, in `log` mode too;
+     *  - a posted address belongs to a host, whatever the flags of the
+     *    address are. One exception: the firmware is read and its serial is
+     *    not the serial of that host. Another machine then uses the address,
+     *    such as a shared USB adapter.
+     *
+     * @return bool
+     */
+    private static function _isRegisteredMachine(): bool
+    {
+        if (self::$Host->isValid() && !self::$Host->get('pending')) {
+            return true;
+        }
+        $ids = self::_requestedIdentity();
+        $firmware = in_array(
+            strtolower(trim((string)self::getSetting('FOG_HOST_IDENTIFY_SMBIOS'))),
+            SmbiosIdentity::MODES,
+            true
+        );
+        // resolveHostBySmbios() never answers a pending host.
+        if ($firmware
+            && strlen(implode('', $ids))
+            && HostManager::resolveHostBySmbios($ids)
+        ) {
+            return true;
+        }
+        if (!self::$postedMacs) {
+            return false;
+        }
+        $hostIDs = Route::getIds(
+            'macaddressassociation',
+            ['mac' => self::$postedMacs],
+            'hostID'
+        );
+        foreach (array_unique(array_map('intval', (array)$hostIDs)) as $hostID) {
+            $Host = new Host($hostID);
+            if (!$Host->isValid() || $Host->get('pending')) {
+                continue;
+            }
+            if ($firmware
+                && null !== MachineIdentity::serialClash($hostID, $ids)
+            ) {
+                continue;
+            }
+            return true;
+        }
+        return false;
     }
 
     /**

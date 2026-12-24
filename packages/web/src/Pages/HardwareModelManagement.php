@@ -1593,6 +1593,10 @@ class HardwareModelManagement extends FOGPage
                     HTTPResponseCodes::HTTP_NOT_FOUND
                 );
             }
+            HardwareModelRule::assertWritable(
+                $model->get('id'),
+                $maker->get('id')
+            );
             $rule = (new HardwareModelRule())
                 ->plainInsert()
                 ->set('modelID', (int)$model->get('id'))

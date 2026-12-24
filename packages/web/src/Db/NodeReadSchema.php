@@ -128,6 +128,7 @@ class NodeReadSchema
         'pxeMenuScopes' => 'The networks a menu item shows on',
         'oui' => 'The MAC vendor names a host record load looks up',
         'regProfiles' => 'The registration profiles a network scope names (the boot menu hides the entry of one)',
+        'hardwareModelImageAssoc' => 'The boot menu offers Deploy by Hardware Model only while a model has an enabled image',
     ];
     /**
      * The columns returned as '', by table. SECRET_PATTERN adds to these.

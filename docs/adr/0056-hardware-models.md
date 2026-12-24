@@ -34,14 +34,31 @@ no login.
 
 The limits of the path:
 
-- A registered machine does not see the entry and is refused.
+- A registered machine does not see the entry and is refused. A machine is
+  registered when the boot resolves it to a host, when the firmware is read
+  (`FOG_HOST_IDENTIFY_SMBIOS` is not `off`) and names a host, or when an
+  address it posts belongs to a host, whatever the flags of the address are.
+  An address does not count when the firmware serial is not the serial of its
+  host: another machine uses it. A pending host is not registered.
+- A request with no valid address is refused, and so is a deploy whose task
+  cannot be saved. The machine never boots this deploy without a boot token.
 - The task is the hostless task of the menu's other deploys. No host row is
   written.
 - The image must be an enabled image of the matched model. A pick from a list
   posts the strings again, and the server matches again.
 - A change to the images of a model needs `image.edit` and
   `hardwaremodel.edit`, and a caller bounded to sites is refused.
-- Each start and each refusal writes an audit row with the reported strings.
+- A create or edit of a rule of a model that holds images, or of an alias of a
+  manufacturer such a model has a rule for, needs the same check. A model that
+  holds bundles needs the bundle grant check the same way. A restore from
+  Recently Deleted leaves these rows out for a caller who fails the check.
+- Audit rows with the reported strings: each started deploy, and the refusals
+  for no valid address, no enabled image (on any model or on the matched one),
+  no match, two matches, blank strings, an image that is not one of the
+  model's, a deploy the server refuses, and a task that cannot be saved. No
+  row: `FOG_NO_MENU`, an entry this machine is not shown (network limit,
+  menu setting), a registered machine, and a menu password (the
+  password check writes its own audit rows).
 
 **Accepted gap: SMBIOS strings can be faked.** The strings are not a
 credential. Anyone who can PXE boot on a network that reaches FOG, and who
@@ -50,6 +67,9 @@ a machine they control, and so read what the image holds. Put no image on a
 model that must not be handed to any machine on the boot network. A password
 on the menu entry and a network limit on it narrow who can use it. The entry
 is shown only while some model holds an enabled image.
+
+A forged network address can also hide that a machine is registered. It gives
+no more than faked strings from an unregistered machine give.
 
 ## Context
 
