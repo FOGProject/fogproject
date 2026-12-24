@@ -590,6 +590,7 @@ return array(
     'FOG\\Service\\PingHosts' => $baseDir . '/src/Service/PingHosts.php',
     'FOG\\Service\\PluginRunner' => $baseDir . '/src/Service/PluginRunner.php',
     'FOG\\Service\\RemoteApply' => $baseDir . '/src/Service/RemoteApply.php',
+    'FOG\\Service\\RemoteApplySchedule' => $baseDir . '/src/Service/RemoteApplySchedule.php',
     'FOG\\Service\\RemotePull' => $baseDir . '/src/Service/RemotePull.php',
     'FOG\\Service\\RetentionRunner' => $baseDir . '/src/Service/RetentionRunner.php',
     'FOG\\Service\\SnapinHash' => $baseDir . '/src/Service/SnapinHash.php',

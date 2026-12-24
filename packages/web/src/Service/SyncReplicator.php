@@ -58,6 +58,35 @@ class SyncReplicator extends FOGReplicator
      * @var string
      */
     public static $sleeptime = 'SYNCREPSLEEPTIME';
+
+    /** @var resource|null */
+    private $remoteApplyWorker;
+
+    /** Run metadata pulls independently of the image and file passes. */
+    public function serviceRun()
+    {
+        if (is_resource($this->remoteApplyWorker) && !proc_get_status($this->remoteApplyWorker)['running']) {
+            proc_close($this->remoteApplyWorker);
+            $this->remoteApplyWorker = null;
+        }
+        try {
+            if ($this->remoteApplyWorker === null && self::isMainServer()
+                && (int)self::getSetting('SYNCREPLICATORGLOBALENABLED') > 0 && RemoteApplySchedule::hasDue()
+            ) {
+                $entry = realpath($_SERVER['SCRIPT_FILENAME'] ?? '');
+                $script = $entry === false ? '' : dirname($entry) . '/remoteapply.php';
+                if (basename((string)$entry) === 'FOGSyncReplicator' && is_file($script) && !is_link($script)) {
+                    $descriptors = array_fill(0, 3, ['file', '/dev/null', 'w']);
+                    $descriptors[0] = ['file', '/dev/null', 'r'];
+                    $worker = proc_open([PHP_BINARY, $script], $descriptors, $pipes);
+                    $this->remoteApplyWorker = is_resource($worker) ? $worker : null;
+                }
+            }
+        } catch (\Throwable $error) {
+            self::wlog(_('Could not start the scheduled Remote FOG Apply worker.'), FOG_LOG_DIR . DS . 'fogsyncreplicator.log');
+        }
+        parent::serviceRun();
+    }
     /**
      * Everything that differs from the other replicators.
      *

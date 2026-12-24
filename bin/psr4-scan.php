@@ -159,6 +159,7 @@ const TABLE = [
     // across a peer's requests.
     'ImagePullRateLimit' => 'Service',
     'RemoteApply' => 'Service',
+    'RemoteApplySchedule' => 'Service',
     'RemotePull' => 'Service',
     // The providers read scoped joins without owning model tables.
     'ArchiveOperationSnapshot' => 'Util',

@@ -36,6 +36,7 @@ use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
 use FOG\Service\RemoteApply;
+use FOG\Service\RemoteApplySchedule;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImagingEngine;
@@ -211,6 +212,34 @@ class RemoteServerManagement extends FOGPage
                     // Test and the two Show buttons posts to an edit sub.
                     'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
                     'may-apply-export' => self::mayPost('remoteserver', 'applyexport') ? '1' : '',
+                    'apply-schedule' => _('Scheduled Apply'),
+                    'schedule-title' => _('Scheduled Apply'),
+                    'schedule-enabled' => _('Enable scheduled Apply'),
+                    'schedule-interval' => _('Interval in minutes'),
+                    'schedule-hosts' => _('Hosts, MAC addresses, and inventory'),
+                    'schedule-groups' => _('Groups'),
+                    'schedule-group-ids' => _('Source group IDs'),
+                    'schedule-group-help' => _('Leave empty for all visible records. When hosts are selected, the chosen groups include their visible hosts.'),
+                    'schedule-first' => _('Complete a successful manual Apply from this pairing before enabling a schedule.'),
+                    'schedule-save' => _('Save schedule'),
+                    'schedule-user' => _('Run as'),
+                    'schedule-attempt' => _('Last attempt'),
+                    'schedule-success' => _('Last success'),
+                    'schedule-next' => _('Next due'),
+                    'schedule-created' => _('Created'),
+                    'schedule-updated' => _('Updated'),
+                    'schedule-conflicts' => _('Conflicts'),
+                    'schedule-pending' => _('Pending'),
+                    'schedule-missing' => _('No longer visible'),
+                    'schedule-state-off' => _('Off'),
+                    'schedule-state-waiting' => _('Waiting'),
+                    'schedule-state-due' => _('Due'),
+                    'schedule-state-running' => _('Running'),
+                    'schedule-state-success' => _('Successful'),
+                    'schedule-state-review' => _('Completed with items to review'),
+                    'schedule-state-retry' => _('Source unavailable. A retry is scheduled.'),
+                    'schedule-state-permission' => _('Paused because the user or permissions are unavailable.'),
+                    'schedule-state-pairing' => _('Paused for review of the pairing or source export.'),
                     'may-bind-host' => self::mayPost('remoteserver', 'bindexistinghost') && Authorization::can('host.edit') ? '1' : '',
                     'host-binding' => _('Existing host binding'),
                     'source-host-id' => _('Source host ID'),
@@ -466,6 +495,7 @@ class RemoteServerManagement extends FOGPage
                 'pendingPin' => (string)$row['rsPendingPin'],
                 'state' => self::_stateOf($row),
                 'hasToken' => self::_hasToken($row),
+                'schedule' => RemoteApplySchedule::status((int)$row['rsID']),
                 'canPullFirmware' => Authorization::can('remoteserver.edit')
                     && RemoteServer::STATE_READY === self::_stateOf($row)
                     && 1 === (int)$row['rsEnabled'],
@@ -1407,6 +1437,7 @@ class RemoteServerManagement extends FOGPage
                     // with another pin has to be confirmed first.
                     self::$DB->link()->prepare('UPDATE `remoteApplyPeers` SET `rapRemoteID` = NULL WHERE `rapRemoteID` = ?')
                         ->execute([(int)$row['rsID']]);
+                    RemoteApplySchedule::forget((int)$row['rsID']);
                     if (!(new RemoteServer((int)$row['rsID']))->destroy()) {
                         throw new \Exception(
                             _('The server could not be deleted.'),
@@ -2681,21 +2712,30 @@ class RemoteServerManagement extends FOGPage
             }
             $id = (int)self::requestParam('id', 0);
             $site = (int)self::requestParam('site', 0);
-            $row = self::_serverRow($id);
-            if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
-                throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
-            }
-            $token = self::_readyToken($row);
-            $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
-                return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
-            }, RemoteApply::expected($id));
-            $result = RemoteApply::apply(
-                $id,
-                $snapshot,
-                $site,
-                self::_applyPairLock($id, $row),
-                (string)self::requestParam('confirmserver', '')
-            );
+            [$row, $snapshot, $result] = RemoteApplySchedule::withPeer($id, static function (callable $held) use ($id, $site): array {
+                $row = self::_serverRow($id);
+                if (1 !== (int)$row['rsEnabled'] || RemoteServer::STATE_READY !== self::_stateOf($row)) {
+                    throw new \RuntimeException(_('Enable the source, confirm its pin, and save a token first.'), 409);
+                }
+                $token = self::_readyToken($row);
+                $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
+                    return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
+                }, RemoteApply::expected($id));
+                $lockPair = self::_applyPairLock($id, $row);
+                $result = RemoteApply::apply(
+                    $id, $snapshot, $site, static function () use ($held, $lockPair): string {
+                        $held();
+                        return $lockPair();
+                    },
+                    (string)self::requestParam('confirmserver', ''),
+                    null,
+                    static function (array $summary, string $server) use ($id, $row, $held): void {
+                        $held();
+                        RemoteApplySchedule::recordManual($id, $row, $server);
+                    }
+                );
+                return [$row, $snapshot, $result];
+            });
             Audit::identify('remoteserver', $id, (string)$row['rsName']);
             if (isset($result['confirm'])) {
                 Audit::markOutcome(Audit::FAILED, 'the certificate is not the one recorded for server ID ' . $result['confirm']);
@@ -2737,6 +2777,41 @@ class RemoteServerManagement extends FOGPage
             self::_sendDone($lines[0], $title, ['details' => $lines] + $result);
         } catch (\Exception $e) {
             self::sendFail($e, $title);
+        }
+    }
+
+    /** @return never Schedule configuration is POST only. */
+    public function saveapplyschedule()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return void Save one peer's schedule as the current operator. */
+    public function saveapplyschedulePost()
+    {
+        static::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $title = _('Scheduled Apply');
+        try {
+            $interval = filter_var(self::requestParam('interval', ''), FILTER_VALIDATE_INT);
+            $site = filter_var(self::requestParam('site', '0'), FILTER_VALIDATE_INT);
+            $groups = preg_split('/[\s,]+/', trim((string)self::requestParam('groupsids', '')), -1, PREG_SPLIT_NO_EMPTY);
+            if (false === $interval || false === $site || false === $groups) {
+                throw new \RuntimeException(_('Enter an interval and destination site.'), 400);
+            }
+            RemoteApplySchedule::configure(
+                (int)self::requestParam('id', 0),
+                '1' === (string)self::requestParam('enabled', ''),
+                [
+                    'interval' => $interval, 'site' => $site,
+                    'hosts' => '1' === (string)self::requestParam('hosts', ''),
+                    'groups' => '1' === (string)self::requestParam('groups', ''),
+                    'groupIds' => array_map(static fn (string $id) => filter_var($id, FILTER_VALIDATE_INT), $groups),
+                ]
+            );
+            self::_sendDone(_('Schedule saved.'), $title);
+        } catch (\Exception $error) {
+            self::sendFail($error, $title);
         }
     }
     /**
