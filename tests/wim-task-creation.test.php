@@ -5,15 +5,18 @@
  * A WIM image runs in the FOG WinPE script, which finds its task by the MAC
  * of a registered host. So ImagingEngine::taskRefusal() creates a WIM task
  * only when the boot menu can boot it: a unicast deploy or capture of a
- * registered host, with no target-disk menu and no firmware-first step.
- * Every other WIM task is refused by name, before anything is written.
+ * registered host, with no firmware-first step. Every other WIM task is
+ * refused by name, before anything is written. A task that asks for the
+ * target disk at the computer is created: the WinPE script asks (#3575).
  *
- *  - the rule: engine x task type x multicast x host x disk menu x
- *    firmware-first, through taskRefusal() and assertTaskAllowed();
+ *  - the rule: engine x task type x multicast x host x firmware-first,
+ *    through taskRefusal() and assertTaskAllowed();
  *  - who asks: Host::createImagePackage() (the host page, the iPXE menu
  *    and POST /host/{id}/task), Task::save() (the generic task write of
  *    the API, and a boot PIN task), ScheduledTask::save() (the scheduler),
  *    and IpxeBootMenu::falseTasking() (a hostless or boot PIN deploy);
+ *  - Quick Registration: Registration::queueDeploy() of a WIM image writes
+ *    one deploy task with no disk menu;
  *  - fails closed: an unknown engine keeps "Unknown imaging engine.";
  *  - a Partclone image is not changed by the WIM rule.
  *
@@ -41,6 +44,7 @@ $db = FogTestHarness::fakeDb();
 
 use FOG\Base\FOGCore;
 use FOG\Boot\IpxeBootMenu;
+use FOG\Boot\Registration;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\ScheduledTask;
@@ -98,31 +102,28 @@ $odd = new WimCreationImage(['engine' => 'ntfsclone']);
 $multicast = 'WIM images do not support multicast.';
 $types = 'WIM images support only deploy and capture tasks.';
 $host = 'A WIM task needs a registered host.';
-$disk = 'WIM tasks do not support choosing the target disk at the client; set the Host Primary Disk to a serial or WWN.';
 $fw = 'WIM tasks do not support firmware-first deploys.';
 $cases = [
-    // [label, image, type, multicast, registered, diskselect, firmwareFirst, expect]
-    ['wim deploy, registered host', $wim, TaskType::DEPLOY, false, true, 0, false, ''],
-    ['wim deploy without snapins', $wim, TaskType::DEPLOY_NO_SNAPINS, false, true, 0, false, ''],
-    ['wim capture, registered host', $wim, TaskType::CAPTURE, false, true, 0, false, ''],
-    ['wim multicast', $wim, TaskType::MULTICAST, true, true, 0, false, $multicast],
-    ['wim multicast wins over a missing host', $wim, TaskType::MULTICAST, true, false, 0, false, $multicast],
-    ['wim debug deploy', $wim, TaskType::DEPLOY_DEBUG, false, true, 0, false, $types],
-    ['wim debug capture', $wim, TaskType::CAPTURE_DEBUG, false, true, 0, false, $types],
-    ['wim wipe', $wim, TaskType::FAST_WIPE, false, true, 0, false, $types],
-    ['wim hostless or boot PIN deploy', $wim, TaskType::DEPLOY, false, false, 0, false, $host],
-    ['wim capture with no registered host', $wim, TaskType::CAPTURE, false, false, 0, false, $host],
-    ['wim deploy, target disk menu', $wim, TaskType::DEPLOY, false, true, 1, false, $disk],
-    ['wim deploy, boot-menu disk mode 2', $wim, TaskType::DEPLOY, false, true, 2, false, $disk],
-    ['wim deploy, firmware first', $wim, TaskType::DEPLOY, false, true, 0, true, $fw],
-    ['partclone deploy, hostless (unchanged)', $pc, TaskType::DEPLOY, false, false, 1, true, ''],
-    ['partclone multicast (unchanged)', $pc, TaskType::MULTICAST, true, false, 0, false, ''],
-    ['partclone debug (unchanged)', $pc, TaskType::DEPLOY_DEBUG, false, true, 0, false, ''],
-    ['unknown engine fails closed', $odd, TaskType::DEPLOY, false, true, 0, false, 'Unknown imaging engine.'],
-    ['no image object', null, TaskType::DEPLOY, false, true, 0, false, 'Image is not valid'],
+    // [label, image, type, multicast, registered, firmwareFirst, expect]
+    ['wim deploy, registered host', $wim, TaskType::DEPLOY, false, true, false, ''],
+    ['wim deploy without snapins', $wim, TaskType::DEPLOY_NO_SNAPINS, false, true, false, ''],
+    ['wim capture, registered host', $wim, TaskType::CAPTURE, false, true, false, ''],
+    ['wim multicast', $wim, TaskType::MULTICAST, true, true, false, $multicast],
+    ['wim multicast wins over a missing host', $wim, TaskType::MULTICAST, true, false, false, $multicast],
+    ['wim debug deploy', $wim, TaskType::DEPLOY_DEBUG, false, true, false, $types],
+    ['wim debug capture', $wim, TaskType::CAPTURE_DEBUG, false, true, false, $types],
+    ['wim wipe', $wim, TaskType::FAST_WIPE, false, true, false, $types],
+    ['wim hostless or boot PIN deploy', $wim, TaskType::DEPLOY, false, false, false, $host],
+    ['wim capture with no registered host', $wim, TaskType::CAPTURE, false, false, false, $host],
+    ['wim deploy, firmware first', $wim, TaskType::DEPLOY, false, true, true, $fw],
+    ['partclone deploy, hostless (unchanged)', $pc, TaskType::DEPLOY, false, false, true, ''],
+    ['partclone multicast (unchanged)', $pc, TaskType::MULTICAST, true, false, false, ''],
+    ['partclone debug (unchanged)', $pc, TaskType::DEPLOY_DEBUG, false, true, false, ''],
+    ['unknown engine fails closed', $odd, TaskType::DEPLOY, false, true, false, 'Unknown imaging engine.'],
+    ['no image object', null, TaskType::DEPLOY, false, true, false, 'Image is not valid'],
 ];
-foreach ($cases as [$label, $image, $type, $mc, $reg, $ds, $ff, $expect]) {
-    $got = ImagingEngine::taskRefusal($image, $type, $mc, $reg, $ds, $ff);
+foreach ($cases as [$label, $image, $type, $mc, $reg, $ff, $expect]) {
+    $got = ImagingEngine::taskRefusal($image, $type, $mc, $reg, $ff);
     $t->check("taskRefusal: $label (got '$got')", $expect === $got);
 }
 try {
@@ -233,9 +234,13 @@ $db->pdo = new class($fixture) extends FogFakePdo {
     }
 };
 $inserts = [];
-$db->responder = function ($sql, $params) use (&$fixture, &$inserts) {
+$taskRow = [];
+$db->responder = function ($sql, $params) use (&$fixture, &$inserts, &$taskRow) {
     if (preg_match('/^\s*INSERT INTO `(\w+)`/i', $sql, $m)) {
         $inserts[] = $m[1];
+        if ('tasks' === $m[1]) {
+            $taskRow = $params;
+        }
         return [];
     }
     if (false !== stripos($sql, 'information_schema')) {
@@ -295,12 +300,21 @@ function wimTaskEdit(int $imageID, string $field, $value): callable
 }
 
 /**
+ * The value the task insert of the last wimAttempt() gave $column.
+ */
+function wimTaskValue(string $column)
+{
+    global $taskRow;
+    return $taskRow[":{$column}_insert"] ?? null;
+}
+
+/**
  * Run $fn; return [the exception message or '', the tables it inserted into].
  */
 function wimAttempt(callable $fn)
 {
-    global $inserts;
-    $inserts = [];
+    global $inserts, $taskRow;
+    $inserts = $taskRow = [];
     try {
         $fn();
         $error = '';
@@ -313,13 +327,14 @@ function wimAttempt(callable $fn)
 // 2. Host::createImagePackage(): the host page, the iPXE menu, the API.
 $hostCases = [
     // [label, host, type, diskSelect, firmwareFirst, expect]
-    ['registered host, WIM deploy', 1, 1, false, false, ''],
-    ['registered host, WIM capture', 1, 2, false, false, ''],
-    ['pending host, WIM deploy', 2, 1, false, false, $host],
-    ['registered host, WIM debug deploy', 1, 15, false, false, $types],
-    ['registered host, WIM deploy with the target disk menu', 1, 1, true, false, $disk],
-    ['registered host, WIM deploy with firmware first', 1, 1, false, true, $fw],
-    ['registered host, WIM multicast', 1, 8, false, false, $multicast],
+    ['registered host, WIM deploy', 1, 1, 0, false, ''],
+    ['registered host, WIM capture', 1, 2, 0, false, ''],
+    ['pending host, WIM deploy', 2, 1, 0, false, $host],
+    ['registered host, WIM debug deploy', 1, 15, 0, false, $types],
+    ['registered host, WIM deploy with the target disk menu', 1, 1, 1, false, ''],
+    ['registered host, WIM deploy with boot-menu disk mode 2', 1, 1, 2, false, ''],
+    ['registered host, WIM deploy with firmware first', 1, 1, 0, true, $fw],
+    ['registered host, WIM multicast', 1, 8, 0, false, $multicast],
 ];
 foreach ($hostCases as [$label, $hostID, $typeID, $ds, $ff, $expect]) {
     [$error, $wrote] = wimAttempt(function () use ($hostID, $typeID, $ds, $ff) {
@@ -333,6 +348,7 @@ foreach ($hostCases as [$label, $hostID, $typeID, $ds, $ff, $expect]) {
     });
     if ('' === $expect) {
         $t->check("host: $label creates a task (got '$error')", '' === $error && in_array('tasks', $wrote, true));
+        $t->check("host: $label stores disk mode $ds", $ds === wimTaskValue('taskDiskSelect'));
     } else {
         $t->check("host: $label is refused by name (got '$error')", $expect === $error);
         $t->check("host: $label writes nothing", [] === $wrote);
@@ -346,7 +362,7 @@ $taskCases = [
     ['boot PIN task with no host', ['typeID' => 1, 'tokenHash' => str_repeat('a', 64), 'imageID' => 7], $host],
     ['registered host with a boot token', ['typeID' => 1, 'hostID' => 1, 'tokenHash' => str_repeat('a', 64), 'imageID' => 7], $host],
     ['pending host', ['typeID' => 1, 'hostID' => 2, 'imageID' => 7], $host],
-    ['target disk menu', ['typeID' => 1, 'hostID' => 1, 'imageID' => 7, 'diskselect' => 1], $disk],
+    ['target disk menu', ['typeID' => 1, 'hostID' => 1, 'imageID' => 7, 'stateID' => 1, 'diskselect' => 1], ''],
     ['firmware first', ['typeID' => 1, 'hostID' => 1, 'imageID' => 7, 'firmwareFirst' => 1], $fw],
     ['debug deploy', ['typeID' => 15, 'hostID' => 1, 'imageID' => 7], $types],
 ];
@@ -368,17 +384,17 @@ foreach ($taskCases as [$label, $fields, $expect]) {
 // An edit of a stored WIM task (PUT /task/{id}) cannot add what creation
 // refuses: the stored row is task 9, with nothing pending.
 foreach ([
-    ['diskselect', 1, $disk],
     ['firmwareFirst', 1, $fw],
     ['tokenHash', str_repeat('b', 64), $host],
 ] as [$field, $value, $expect]) {
     [$error, $wrote] = wimAttempt(wimTaskEdit(7, $field, $value));
     $t->check("task: an edit that sets $field is refused by name (got '$error')", $expect === $error && [] === $wrote);
 }
-// The same edits of a Partclone task (image 6) still save.
-foreach (['diskselect', 'firmwareFirst'] as $field) {
-    [$error] = wimAttempt(wimTaskEdit(6, $field, 1));
-    $t->check("task: a Partclone edit that sets $field saves (got '$error')", '' === $error);
+// The WinPE script asks for the target disk (#3575), so that edit saves. The
+// same edits of a Partclone task (image 6) still save.
+foreach ([[7, 'WIM', 'diskselect'], [6, 'Partclone', 'diskselect'], [6, 'Partclone', 'firmwareFirst']] as [$imageID, $name, $field]) {
+    [$error, $wrote] = wimAttempt(wimTaskEdit($imageID, $field, 1));
+    $t->check("task: a $name edit that sets $field saves (got '$error')", '' === $error && ['tasks'] === $wrote);
 }
 
 // 4. ScheduledTask::save(): the scheduler.
@@ -440,5 +456,23 @@ $t->check("boot PIN for a WIM image is refused by name (got '$error' " . json_en
     \FOG\Items\BootPin::issueForImage(6, 1, 60);
 });
 $t->check("boot PIN for a Partclone image is stored (got '$error' " . json_encode($wrote) . ')', '' === $error && in_array('bootPins', $wrote, true));
+
+// 7. Registration::queueDeploy(): Quick Registration, and a host replacement,
+//    queue a normal deploy of a WIM image. The host's next network boot
+//    starts WinPE.
+[$error, $wrote] = wimAttempt(function () {
+    // With a token set, queueDeploy() does not write one to the host first.
+    Registration::queueDeploy(
+        (new Host(1))->set('imagename', new Image(7))->set('token', str_repeat('c', 64)),
+        'tester'
+    );
+});
+$t->check("quick registration: a WIM image answers with imaging (got '$error')", 'Done, with imaging' === $error);
+$t->check(
+    'quick registration: one deploy task of the WIM image, with no disk menu (' . json_encode($wrote) . ')',
+    1 === count(array_keys($wrote, 'tasks', true))
+    && 1 === (int)wimTaskValue('taskTypeID') && 7 === (int)wimTaskValue('taskImageID')
+    && 0 === (int)wimTaskValue('taskDiskSelect')
+);
 
 $t->finish();
