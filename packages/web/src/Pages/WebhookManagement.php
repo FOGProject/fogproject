@@ -280,7 +280,7 @@ class WebhookManagement extends FOGPage
             $buttons .= self::makeButton(
                 'webhookViewDeliveries',
                 _('View deliveries'),
-                'btn btn-secondary float-end me-2',
+                'btn btn-secondary float-end',
                 ' type="button" disabled="disabled"'
             );
         }
@@ -613,7 +613,7 @@ class WebhookManagement extends FOGPage
         echo self::makeButton(
             'webhook-edit-test',
             _('Test send'),
-            'btn btn-secondary float-end me-2'
+            'btn btn-secondary float-end'
         );
         echo '</div>';
         echo '</div>';

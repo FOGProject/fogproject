@@ -250,7 +250,9 @@ while read -r k; do
 done < <(sed -n '/local -a managedKeys=(/,/^    )/p' "$FUNCS" \
     | sed -e 's/#.*$//' -e 's/local -a managedKeys=(//' -e 's/)//' \
     | tr -s ' \n' '\n\n' | grep -vE '^$')
-is "$missing" "" "every managed key was written"
+# BOOT_ipxe_ntp_server is unset here: nobody answered its question, so the
+# writer leaves it out and the next interactive run asks (#3179).
+is "$missing" " BOOT_ipxe_ntp_server" "every managed key was written, except the unanswered NTP question"
 is "$dupes"   "" "no managed key was written twice"
 
 # The values survived the round trip.

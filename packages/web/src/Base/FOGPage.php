@@ -3017,8 +3017,9 @@ abstract class FOGPage extends FOGBase
                     // half of the toolbar -- Queue Task, Add to group, Add
                     // all bring something new into existence. Two floated
                     // buttons stack in emission order, so emitting it after
-                    // Delete puts it to Delete's right; ms-2 is the gap the
-                    // btn-group gives its own children for free.
+                    // Delete puts it to Delete's right. No margin class: the
+                    // stylesheet joins the run ("Joined button rows" in
+                    // fog-default-ui.scss).
                     if (method_exists($this, 'massEditActions')
                         && $may('massedit')
                     ) {
@@ -3037,7 +3038,7 @@ abstract class FOGPage extends FOGBase
                         $actionbox .= self::makeButton(
                             'confirmExportOrigin',
                             _('These belong to this server'),
-                            'btn btn-secondary float-start ms-2',
+                            'btn btn-secondary float-start',
                             'disabled'
                         );
                     }

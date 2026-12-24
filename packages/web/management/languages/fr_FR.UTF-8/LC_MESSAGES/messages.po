@@ -11924,9 +11924,6 @@ msgstr "Non enregistré"
 msgid "No data found"
 msgstr "Aucune donnée trouvée"
 
-msgid "No data returned"
-msgstr "Aucune donnée renvoyée"
-
 msgid "No data to insert"
 msgstr "Aucune donnée à insérer"
 
@@ -26717,6 +26714,9 @@ msgstr[1] "Problème"
 
 #~ msgid "No Host found for MAC Address"
 #~ msgstr "Aucun hôte trouvé pour l'adresse MAC"
+
+#~ msgid "No data returned"
+#~ msgstr "Aucune donnée renvoyée"
 
 #, fuzzy
 #~ msgid "No directory group feeds this user group."

@@ -12649,9 +12649,6 @@ msgstr "Consigliato"
 msgid "No data found"
 msgstr "Non trovato"
 
-msgid "No data returned"
-msgstr "Non ci sono dati restituiti"
-
 msgid "No data to insert"
 msgstr "Nessun dato da inserire"
 
@@ -27975,6 +27972,9 @@ msgstr[1] "Non è un numero"
 
 #~ msgid "No Host found for MAC Address"
 #~ msgstr "Nessun Host trovato per MAC Address"
+
+#~ msgid "No data returned"
+#~ msgstr "Non ci sono dati restituiti"
 
 #, fuzzy
 #~ msgid "No directory group feeds this user group."

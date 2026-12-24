@@ -326,6 +326,109 @@ $fog-row-hover:           #eef4f9; // table-hover rows
   box-shadow: 0 1px 2px rgba(var(--fog-ink), .15);
 }
 
+// ---------------------------------------------------------------------------
+// Joined button rows
+//
+// The buttons on one side of a card's action row read as one control: they
+// touch, and only the outer corners of the run are round. It does not matter
+// whether the row comes from a list, an edit page, a create page or a plugin
+// tab, so the rule is here and not on each button.
+//
+// A run is the .float-start (or the .float-end) buttons and button groups of
+// one parent. Floats on the right lay out first-emitted rightmost, so there
+// the first in the markup is the right end.
+//
+// A hidden button is not part of the run: scripts hide buttons with .d-none
+// or with an inline display:none, and the next one then gets the round corner.
+// That is what "nth-child(1 of ...)" does; a browser without it keeps
+// separate buttons.
+//
+// Not in a .modal-footer: that is a flex box with its own gap, and its
+// dismiss and commit buttons sit at opposite ends.
+// ---------------------------------------------------------------------------
+$fog-hidden: '.d-none, [hidden], [style*="display: none"], [style*="display:none"]';
+$fog-run-btn: '.btn:not(#{$fog-hidden})';
+// A group with no visible button is not a member either: the list toolbar
+// always prints its right-hand group, and on some pages it is empty.
+$fog-run-member: ':is(.btn, .btn-group:has(> #{$fog-run-btn}))';
+$fog-run-start: '#{$fog-run-member}.float-start:not(#{$fog-hidden})';
+$fog-run-end: '#{$fog-run-member}.float-end:not(#{$fog-hidden})';
+
+@supports selector(:nth-child(1 of .btn)) {
+  :not(.modal-footer) > :is(.btn, .btn-group):is(.float-start, .float-end) {
+    // The two ends of this member. A member inside the run has neither.
+    --fog-run-left: 0;
+    --fog-run-right: 0;
+  }
+  :not(.modal-footer) > #{$fog-run-start} {
+    &:nth-child(1 of #{$fog-run-start}) { --fog-run-left: var(--fog-radius-sm); }
+    &:nth-last-child(1 of #{$fog-run-start}) { --fog-run-right: var(--fog-radius-sm); }
+    // One shared border between neighbors, as in Bootstrap's .btn-group.
+    &:not(:nth-child(1 of #{$fog-run-start})) { margin-left: -1px; }
+  }
+  :not(.modal-footer) > #{$fog-run-end} {
+    &:nth-child(1 of #{$fog-run-end}) { --fog-run-right: var(--fog-radius-sm); }
+    &:nth-last-child(1 of #{$fog-run-end}) { --fog-run-left: var(--fog-radius-sm); }
+    &:not(:nth-child(1 of #{$fog-run-end})) { margin-right: -1px; }
+  }
+  :not(.modal-footer) > .btn:is(.float-start, .float-end) {
+    border-radius: var(--fog-run-left) var(--fog-run-right) var(--fog-run-right) var(--fog-run-left);
+  }
+  // A group in the run passes its two ends to its own first and last button.
+  :not(.modal-footer) > .btn-group:is(.float-start, .float-end) > #{$fog-run-btn} {
+    border-radius: 0;
+
+    &:nth-child(1 of #{$fog-run-btn}) {
+      border-top-left-radius: var(--fog-run-left);
+      border-bottom-left-radius: var(--fog-run-left);
+    }
+    &:nth-last-child(1 of #{$fog-run-btn}) {
+      border-top-right-radius: var(--fog-run-right);
+      border-bottom-right-radius: var(--fog-run-right);
+    }
+  }
+  // The shared border of the hovered or focused button is drawn on top.
+  :not(.modal-footer) > .btn:is(.float-start, .float-end):is(:hover, :focus-visible) {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+// Two solid buttons of one color that touch read as one wide button. When a
+// run holds two or more grays (or two or more reds), each is drawn as an
+// outline: the colored edge separates them, as it does for the host list's
+// Deploy, Capture and Multi-Cast. A split button's toggle is the same button,
+// so it does not count. The text is the body color, because gray text on the
+// dark card is too faint.
+@mixin fog-run-outline($name, $text) {
+  $same: '.btn-#{$name}:not(.dropdown-toggle-split, #{$fog-hidden})';
+
+  @each $side in float-start, float-end {
+    :not(.modal-footer):has(> #{$same}.#{$side} ~ #{$same}.#{$side}) > .btn-#{$name}.#{$side} {
+      @include fog-outline-colors($name, $text);
+    }
+  }
+  .btn-group:is(.float-start, .float-end):has(> #{$same} ~ #{$same}) > .btn-#{$name} {
+    @include fog-outline-colors($name, $text);
+  }
+}
+@mixin fog-outline-colors($name, $text) {
+  --bs-btn-color: #{$text};
+  --bs-btn-bg: transparent;
+  --bs-btn-border-color: var(--bs-#{$name});
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--bs-#{$name});
+  --bs-btn-hover-border-color: var(--bs-#{$name});
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: var(--bs-#{$name});
+  --bs-btn-active-border-color: var(--bs-#{$name});
+  --bs-btn-disabled-color: #{$text};
+  --bs-btn-disabled-bg: transparent;
+  --bs-btn-disabled-border-color: var(--bs-#{$name});
+}
+@include fog-run-outline(secondary, var(--bs-body-color));
+@include fog-run-outline(danger, var(--bs-danger));
+
 // Inputs: flat field (drop BS3's inner glow) + a modern primary focus ring.
 .form-control {
   border-radius: var(--fog-radius-sm);
