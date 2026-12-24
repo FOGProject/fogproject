@@ -1,0 +1,188 @@
+<?php
+/**
+ * Pre_Stage1.php names a missing task in a header (#3388).
+ *
+ * THE RISK. The FOG WinPE script waits at check-in on every answer that is
+ * not ##@GO. A task canceled before that would keep a locally staged WinPE
+ * there for good, and the body text is translated. So the reply carries
+ * X-FOG-Task: none when, and only when, the host has no active task. FOS
+ * reads the body and the status, so both stay as they were.
+ *
+ * WHAT THIS DRIVES. The real service/Pre_Stage1.php against real tables, in a
+ * php-cgi child so that the headers are real:
+ *   - no task, and a canceled task, answer the header, status 200 and the
+ *     same text as before;
+ *   - a waiting task and an unknown MAC answer no header.
+ *
+ * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS) and php-cgi; skips
+ * without them. The database is fog_named_<pid>, made by
+ * tests/lib/named-schema-db.php.
+ *
+ * Usage: php tests/checkin-no-task-header-db.test.php
+ * Exit status 0 = pass or skip, 1 = fail.
+ */
+
+if (!getenv('FOG_TEST_DSN')) {
+    echo "SKIP check-in no-task header: FOG_TEST_DSN not set\n";
+    exit(0);
+}
+
+require __DIR__ . '/lib/named-schema-db.php';
+require __DIR__ . '/lib/portable-create.php';
+require_once __DIR__ . '/lib/problem-cgi.php';
+
+const MAC = '02:46:00:00:33:88';
+
+FogTestHarness::boot('checkin-no-task-header-db');
+
+use FOG\Items\TaskState;
+use FOG\Items\TaskType;
+
+// ---------------------------------------------------------------- child mode
+
+if ('cli' !== PHP_SAPI) {
+    $name = preg_replace('/\W/', '', (string)($_GET['case'] ?? ''));
+    $user = getenv('FOG_TEST_USER');
+    $pass = getenv('FOG_TEST_PASS');
+    $pdo = new \PDO(
+        preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')) . ";dbname=$name",
+        false === $user ? 'root' : $user,
+        false === $pass ? '' : $pass,
+        [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+    );
+    foreach (['_link' => $pdo, '_dbName' => $name] as $property => $value) {
+        $ref = new \ReflectionProperty(\FOG\Db\PDODB::class, $property);
+        if (PHP_VERSION_ID < 80100) {
+            $ref->setAccessible(true);
+        }
+        $ref->setValue(null, $value);
+    }
+    define('DATABASE_NAME', $name);
+    $db = new \FOG\Db\PDODB();
+    FogTestHarness::setStatic('FOGBase', 'DB', $db);
+    FogTestHarness::setStatic('DatabaseManager', 'DB', $db);
+    FogTestHarness::setStatic('FOGBase', 'FOGCore', new \FOG\Base\FOGCore());
+    error_reporting(E_ERROR | E_PARSE);
+    // Pre_Stage1.php requires ../commons/base.inc.php from the current
+    // directory. The harness has booted already, so that file is empty here.
+    $root = sys_get_temp_dir() . '/fog-checkin-' . getmypid();
+    mkdir("$root/service", 0700, true);
+    mkdir("$root/commons", 0700, true);
+    file_put_contents("$root/commons/base.inc.php", "<?php\n");
+    chdir("$root/service");
+    register_shutdown_function(static function () use ($root) {
+        unlink("$root/commons/base.inc.php");
+        chdir(sys_get_temp_dir());
+        rmdir("$root/service");
+        rmdir("$root/commons");
+        rmdir($root);
+    });
+    ob_start();
+    require dirname(__DIR__) . '/packages/web/service/Pre_Stage1.php';
+    exit;
+}
+
+// ----------------------------------------------------------------------- test
+
+$t = new FogChecks();
+
+if ('' === problemCgiBinary()) {
+    FogTestHarness::failIfCiLacksCgi('the check-in header cases did not run');
+    echo "SKIP: no php-cgi binary, so the check-in header cases were not run\n";
+    $t->finish();
+}
+
+$pdo = namedDbOpen();
+$name = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+$manifest = require dirname(__DIR__) . '/packages/web/commons/schema-expected.php';
+$pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+foreach ($manifest['tables'] as $spec) {
+    if (!empty($spec['create'])) {
+        $pdo->exec(portableCreate($pdo, $spec['create']));
+    }
+}
+$pdo->exec("SET SESSION sql_mode = ''");
+$pdo->exec("INSERT INTO hosts (hostID, hostName) VALUES (1, 'seat')");
+$pdo->exec("INSERT INTO hostMAC (hmHostID, hmMAC, hmPrimary) VALUES (1, '" . MAC . "', 1)");
+$pdo->exec(
+    'INSERT INTO taskTypes (ttID, ttName, ttIcon) VALUES (' . TaskType::DEPLOY . ", 'deploy', 'download')"
+);
+
+// The child does not inherit the environment.
+$db = [];
+foreach (['FOG_TEST_DSN', 'FOG_TEST_USER', 'FOG_TEST_PASS'] as $key) {
+    if (false !== getenv($key)) {
+        $db[$key] = getenv($key);
+    }
+}
+$send = static function (string $mac, array $more = []) use ($name, $db): array {
+    return problemCgi(
+        __FILE__,
+        $name,
+        $db + [
+            'REQUEST_METHOD' => 'POST',
+            'CONTENT_TYPE' => 'application/x-www-form-urlencoded',
+        ],
+        http_build_query(['mac' => $mac, 'type' => 'down'] + $more)
+    );
+};
+$task = static function (int $state) use ($pdo): void {
+    $pdo->exec('DELETE FROM tasks');
+    $pdo->exec(
+        'INSERT INTO tasks (taskID, taskName, taskHostID, taskImageID, taskTypeID, taskStateID) '
+        . 'VALUES (9, \'t\', 1, 0, ' . TaskType::DEPLOY . ", $state)"
+    );
+};
+$gone = 'No Active Task found for Host: seat (' . MAC . ')';
+
+$reply = $send(MAC);
+$t->check(
+    'no task: X-FOG-Task: none ' . $reply['log'],
+    'none' === ($reply['headers']['x-fog-task'] ?? null)
+);
+$t->check(
+    'no task: status 200 and the same text: ' . $reply['body'],
+    200 === $reply['status'] && $gone === $reply['body']
+);
+
+$task((int)TaskState::getCancelledState());
+$reply = $send(MAC);
+$t->check(
+    'a canceled task: the header and the same text',
+    'none' === ($reply['headers']['x-fog-task'] ?? null) && $gone === $reply['body']
+);
+
+$task((int)TaskState::getQueuedState());
+$reply = $send(MAC);
+$t->check(
+    'a waiting task: no header: ' . $reply['body'],
+    !isset($reply['headers']['x-fog-task'])
+    && false === strpos($reply['body'], 'No Active Task')
+    && false === strpos($reply['raw'], 'Fatal error')
+);
+
+$reply = $send('02:46:00:00:00:01');
+$t->check(
+    'an unknown MAC: the header: ' . $reply['body'],
+    'none' === ($reply['headers']['x-fog-task'] ?? null) && '' !== $reply['body']
+);
+
+// The queued task is 9. A locally staged WinPE posts the task it started with.
+// This database has no storage node, so a task that gets past the test stops
+// at the node lookup: the texts tell the two apart.
+$task((int)TaskState::getQueuedState());
+foreach (['another task took its place' => '8', 'a value that is not an id' => '9x'] as $label => $id) {
+    $reply = $send(MAC, ['taskid' => $id]);
+    $t->check(
+        "$label: the header, and the waiting task is refused: " . $reply['body'],
+        'none' === ($reply['headers']['x-fog-task'] ?? null)
+        && 'The task this machine started is no longer active.' === $reply['body']
+    );
+}
+$reply = $send(MAC, ['taskid' => '9']);
+$t->check(
+    'its own task: no header, and it goes on to the node: ' . $reply['body'],
+    !isset($reply['headers']['x-fog-task']) && 'No nodes available' === $reply['body']
+);
+
+$t->finish();

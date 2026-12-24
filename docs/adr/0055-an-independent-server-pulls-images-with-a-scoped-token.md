@@ -39,6 +39,9 @@ Build changes against the text below:
 - The puller has no REST route. `RemoteServer` and `RemoteImage` are not in
   `Route::$validClasses`. `rsTokenCipher` is in the sensitive-field map.
 
+Amended 2026-12-23 (#3089): D10 has the export that a later sync of hosts and
+groups reads.
+
 ## Context
 
 ADR 0046 step 3 reads: "A pull from an independent server. This is
@@ -458,6 +461,57 @@ engine:
 
 This slice ships after D1 to D9.
 
+**Amended 2026-12-23 (#3089): the export of source-owned records.** Pull group
+stays as it is. The source also has a read-only export on `/api/v2`
+(`/remote-export/...`, ADR 0050), with an origin ID on every page. This is the
+source side only. Nothing reads it yet.
+
+- **What it sends.** Hosts, groups, MAC addresses and inventory, with a closed
+  list of fields. No password, token, key or agent credential is in it. The
+  token scopes, the permissions and the sites of the token's user apply.
+- **Only records that belong to this server.** `hostExportOrigin` and
+  `groupExportOrigin` hold `local`, `imported` or `unknown`, and only `local`
+  is sent. Native creation stores `local`, Pull group stores `imported`,
+  and a file import stores `unknown` and tells the operator how to share it.
+  A host restored from the recycle bin keeps its previous origin.
+- **Existing hosts and groups.** The upgrade marks records identified by
+  the audit trail as created by Pull group as `imported`. It marks other
+  unclassified records `local` when audit retention is off and the audit
+  tables provide evidence of completeness. A retention sweep, missing audit
+  history, or gaps in the audit IDs leave the other records `unknown`.
+  The Host and Group pages show the origin. A user with edit permission
+  can confirm a selection of unknown records within their sites using
+  **These belong to this server**.
+- **A pending host is not sent**, and neither are its MAC addresses and its
+  inventory. It waits for an administrator, so this server does not own it yet.
+  A pending MAC address of an approved host is sent, with its flag.
+- **`collectedAt` of an inventory is the time of the last hardware report**, by
+  FOS or by the agent, also when the report has the values that are stored. The
+  agent sends its hardware only when it changes or when the server asks. So an
+  old time does not mean that the host is gone. The schema step empties the
+  stored hash of each inventory block once, so the server asks each agent one
+  time after the upgrade. A tag, a primary user and the firmware identity of a
+  boot, a registration or an enrollment do not set it. Replace Existing Host
+  clears it, because the hardware it belonged to is gone.
+- **Not sent yet:** the inventory that this server collects for a host it pulled
+  from another server. The host belongs to the other server, so the row needs
+  that origin. A later version adds the origin server ID and the origin host ID
+  to the row.
+
+**The server ID is a new random value, not `FOG_UUID`.** `peerExportIdentity`
+holds 128 random bits that the schema step makes once. `FOG_UUID` looks like
+the same thing, and it is not:
+
+- It is a setting, so an administrator can edit it. An origin ID that changes
+  makes every record look like the record of a new server.
+- `uniqid()` makes it. That is the clock, and it is no random value.
+- The storage nodes read it, and it names the archive folders
+  (`.chunks/fog-<ID>`). A cloned server needs a new origin ID, and a new
+  `FOG_UUID` would cut it off from its archive.
+
+The server ID identifies and does not authenticate. Trust stays with the
+confirmed pin and the token (D5).
+
 ### Out of scope
 
 These requests from #2497 are not in this design. The reply of 2026-12-06
@@ -470,8 +524,19 @@ declined them:
 - the offline readiness check.
 
 Also out of scope: snapins (ADR 0046 step 5), the post-init and post-download
-scripts (ADR 0047), and a bandwidth limit. A bandwidth limit is one column
-and one curl option. It is added when a tester reports the need.
+scripts (ADR 0047), and send-side, per-image, or scheduled bandwidth limits.
+
+### Receive bandwidth
+
+The receiver can set one optional receive limit per remote server in Kbps,
+using the same unit as **Replication Bandwidth** for a storage node. Empty
+or zero means unlimited. The T05 full-image pull used up to 93.2% of the
+configured receive budget (#2331).
+
+`ImagePull` applies the peer's budget to whole-file bodies, chunk ranges,
+and their indexes. The peer pass shares one budget across its images and
+requests, including retries. The rate is read at the start of each peer
+pass. The catalog, grant, and manifest retain their normal request policy.
 
 ## Preconditions
 

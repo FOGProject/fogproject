@@ -26,7 +26,7 @@ use FOG\Base\FOGBase;
  * | auth-failures | f:<ip>:<h>| each refused presented credential   | 20 / 300 s    |
  *
  * <h> is the first 32 hex characters of the sha256 of the presented identity
- * (Route::_presentedIdentities()), so a failure counts against an address AND
+ * (RouteAuth::_presentedIdentities()), so a failure counts against an address AND
  * the credential or user name that failed.
  *
  * The principal id is the first 32 hex characters of the stored hash of a
@@ -69,7 +69,7 @@ use FOG\Base\FOGBase;
  * 20 req/s, which equals the 1200 per minute default exactly; an integration
  * that runs faster raises FOG_API_RATE_LIMIT_PER_MINUTE or sets it to 0.
  *
- * FAILED SIGN-INS. A 401 from _testToken(), _testBearer() or _testAuth() counts
+ * FAILED SIGN-INS. A 401 from RouteAuth::_testToken(), _testBearer() or _testAuth() counts
  * one failure for the caller's IP and the identity of each credential that
  * failed, but only when a credential was PRESENTED: the cases that write a
  * rejection row to the audit trail, plus a bad basic-auth user or password.
@@ -86,7 +86,7 @@ use FOG\Base\FOGBase;
  * unaffected, so one script with a stale token locks out only itself.
  *
  * What the limit caps: passwords per address and account name, and not
- * tokens per guess. Route::_presentedIdentities() says why that is accepted
+ * tokens per guess. RouteAuth::_presentedIdentities() says why that is accepted
  * and how the identities are read. Only a hash of each is stored, and the
  * answer never depends on whether an account exists.
  * FOG_API_AUTH_FAIL_LIMIT=0 disables the failed sign-in limit; the window is
@@ -192,6 +192,92 @@ class RateLimit extends FOGBase
         }
 
         return (int)$value;
+    }
+    /**
+     * The requests over the limit in the current minute, for the metrics
+     * (ADR 0067 D5). Reads only.
+     *
+     * A bucket counts the requests that were refused as well, so what is above
+     * the limit is what was refused.
+     *
+     * @param int $now The time.
+     *
+     * @throws \PDOException when the table cannot be read. Unlike the gates,
+     *                       this does not fail open: a 0 would be false.
+     *
+     * @return int 0 when the limits are off.
+     */
+    public static function overLimitTotal($now)
+    {
+        $settings = self::_settings();
+        $limits = array_filter(
+            [
+                'p' => $settings['perMinute'] ?? 0,
+                'i' => $settings['anonPerMinute'] ?? 0
+            ]
+        );
+        if ([] === $limits) {
+            return 0;
+        }
+        $over = [];
+        $ranges = [];
+        foreach ($limits as $kind => $limit) {
+            // ';' is the byte after ':', so this holds each key of the kind.
+            $range = "`rlKey` >= '$kind:' AND `rlKey` < '$kind;' AND `rlCount` > " . (int)$limit;
+            $over[] = "WHEN $range THEN `rlCount` - " . (int)$limit;
+            $ranges[] = "($range)";
+        }
+
+        return self::_total(
+            'SUM(CASE ' . implode(' ', $over) . ' ELSE 0 END)',
+            '(' . implode(' OR ', $ranges) . ')',
+            self::_windowStart($now, self::MINUTE)
+        );
+    }
+    /**
+     * The failed sign-ins in the current failure window, for the metrics
+     * (ADR 0067 D5). Reads only.
+     *
+     * @param int $now The time.
+     *
+     * @throws \PDOException when the table cannot be read.
+     *
+     * @return int 0 when the limit is off.
+     */
+    public static function failedSignInTotal($now)
+    {
+        $settings = self::_settings();
+        if (null === $settings || $settings['failLimit'] < 1) {
+            return 0;
+        }
+
+        return self::_total(
+            'SUM(`rlCount`)',
+            "`rlKey` >= 'f:' AND `rlKey` < 'f;'",
+            self::_windowStart($now, $settings['failWindow'])
+        );
+    }
+    /**
+     * One sum over the buckets of one window.
+     *
+     * @param string $sum   The sum, built here from fixed text and numbers.
+     * @param string $where The keys, built the same way.
+     * @param int    $start The start of the window.
+     *
+     * @throws \PDOException when the table cannot be read.
+     *
+     * @return int
+     */
+    private static function _total($sum, $where, $start)
+    {
+        $statement = self::$DB->link()->prepare(
+            "SELECT $sum FROM `apiRateLimits` WHERE $where AND `rlWindow` = :start"
+        );
+        $statement->execute([':start' => $start]);
+        $total = (int)$statement->fetchColumn();
+        $statement->closeCursor();
+
+        return $total;
     }
     /**
      * Logs a failure of the limiter once per request, then lets the request
@@ -469,7 +555,7 @@ class RateLimit extends FOGBase
      * @param string        $ip         REMOTE_ADDR. '' (no address) is not
      *                                  checked.
      * @param array         $identities The identities the request presents,
-     *                                  from Route::_presentedIdentities(). An
+     *                                  from RouteAuth::_presentedIdentities(). An
      *                                  empty list (nothing presented) is not
      *                                  checked.
      * @param callable|null $onRefuse   Called once, just before the 429 is
@@ -534,7 +620,7 @@ class RateLimit extends FOGBase
      * count is only logged.
      *
      * @param string $identity The presented identity from
-     *                         Route::_failIdentity(), the same value
+     *                         RouteAuth::_failIdentity(), the same value
      *                         refuseBlockedSource() read. '' counts nothing.
      *
      * @return void

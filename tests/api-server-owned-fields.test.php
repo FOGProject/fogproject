@@ -84,6 +84,7 @@ if (!defined('FOG_PLUGIN_DIR')) {
 }
 
 require_once $init;
+require_once __DIR__ . '/lib/route-source.php';
 new Initiator();
 
 /** Route fires hooks on these paths; nothing else about it is needed. */
@@ -119,7 +120,7 @@ $hooks = new \ReflectionProperty(\FOG\Base\FOGBase::class, 'HookManager');
 $hooks->setAccessible(true);
 $hooks->setValue(null, new ServerOwnedStubHooks());
 
-$refuse = new \ReflectionMethod(\FOG\Router\Route::class, '_refuseServerOwned');
+$refuse = new \ReflectionMethod('FOG\Router\RouteFieldPolicy', '_refuseServerOwned');
 $refuse->setAccessible(true);
 
 /*
@@ -360,7 +361,7 @@ foreach ($cases as $case => $spec) {
  * 4. Both entry points are wired to it, and edit() no longer re-sets what
  *    the body did not send.
  */
-$route = file_get_contents($webroot . '/src/Router/Route.php');
+$route = fogRouteSource();
 
 $bodyOf = function ($src, $needle) {
     $start = strpos($src, $needle);
@@ -395,7 +396,7 @@ $bodyOf = function ($src, $needle) {
 // cheap companion that catches an outright deletion.
 foreach (
     [
-        'private static function _applyEditFields(' => 'edit',
+        'static function _applyEditFields(' => 'edit',
         'private static function _applyCreateFields(' => 'create'
     ] as $needle => $what
 ) {
@@ -411,7 +412,7 @@ foreach (
     );
 }
 
-$edit = (string)$bodyOf($route, 'private static function _applyEditFields(');
+$edit = (string)$bodyOf($route, 'static function _applyEditFields(');
 $check(
     'Route::edit() assigns a field back to its own stored value again. '
     . 'That is not a no-op: User::set() hashes any non-override write to '

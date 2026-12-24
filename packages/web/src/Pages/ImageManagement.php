@@ -28,7 +28,9 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
 use FOG\Managers\ImageAssociationManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImagePartitionTypeManager;
 use FOG\Managers\ImageTypeManager;
 use FOG\Managers\MulticastSessionManager;
@@ -40,6 +42,7 @@ use FOG\Router\Route;
 use FOG\Util\ImageGenerations;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 
 /**
  * Image management page
@@ -135,6 +138,50 @@ class ImageManagement extends FOGPage
         }
     }
     /**
+     * The attribute of a field that only one imaging engine uses (#3385).
+     *
+     * A WIM image (#3029) has no image type, partition, Image Manager or
+     * compression, and cannot be offered for remote pull. WIM Compression
+     * (#3384) is only for a WIM image. A hidden field still posts its value.
+     *
+     * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
+     *
+     * @return string
+     */
+    private static function _forEngine($engine)
+    {
+        return self::fieldWhen(['engine' => [$engine]]);
+    }
+    /**
+     * The WIM Compression select of the add and edit forms (#3384).
+     *
+     * @param mixed  $selected The level to select; any other value selects
+     *                         the default
+     * @param string $extra    More attributes: the edit form declares the
+     *                         column with fogField()
+     *
+     * @return string
+     */
+    private static function _wimCompressSelect($selected, $extra = '')
+    {
+        if (!in_array($selected, ImagingEngine::WIM_COMPRESS_LEVELS, true)) {
+            $selected = ImagingEngine::WIM_COMPRESS_DEFAULT;
+        }
+        $labels = [
+            'none' => _('None'),
+            'fast' => _('Fast (XPRESS)'),
+            'max' => _('Maximum (LZX)'),
+        ];
+        $select = '<select id="wimCompress" name="wimCompress" class="form-control"'
+            . $extra . self::_forEngine(ImagingEngine::WIM) . '>';
+        foreach (ImagingEngine::WIM_COMPRESS_LEVELS as $level) {
+            $select .= '<option value="' . $level . '"'
+                . ($level === $selected ? ' selected' : '')
+                . '>' . $labels[$level] . '</option>';
+        }
+        return $select . '</select>';
+    }
+    /**
      * Builds the create-form fields (shared by add() and addModal()).
      *
      * @return array
@@ -150,6 +197,8 @@ class ImageManagement extends FOGPage
         $compress = (int)filter_input(INPUT_POST, 'compression');
         $imagemanage = filter_input(INPUT_POST, 'imagemanage');
         $path = filter_input(INPUT_POST, 'path');
+        // Kept on a failed submit, as the other fields are.
+        $engine = filter_input(INPUT_POST, 'engine');
         if ($storagegroup > 0) {
             $sgID = $storagegroup;
         } else {
@@ -173,7 +222,12 @@ class ImageManagement extends FOGPage
             ->buildSelectBox(
                 $itID,
                 '',
-                'id'
+                'id',
+                '',
+                false,
+                'id',
+                '',
+                self::_forEngine(ImagingEngine::PARTCLONE)
             );
         $iptID = 1;
         if ($imagepartitiontype > 0) {
@@ -185,7 +239,12 @@ class ImageManagement extends FOGPage
             ->buildSelectBox(
                 $iptID,
                 '',
-                'id'
+                'id',
+                '',
+                false,
+                'id',
+                '',
+                self::_forEngine(ImagingEngine::PARTCLONE)
             );
         $compression = self::getSetting('FOG_PIGZ_COMP');
         if ($compress < 0 || $compress > 22) {
@@ -195,7 +254,9 @@ class ImageManagement extends FOGPage
             $imagemanage = self::getSetting('FOG_IMAGE_COMPRESSION_FORMAT_DEFAULT');
         }
         $format = sprintf(
-            '<select name="imagemanage" id="imagemanage" class="form-control">'
+            '<select name="imagemanage" id="imagemanage" class="form-control"'
+            . self::_forEngine(ImagingEngine::PARTCLONE)
+            . '>'
             . '<option value="0"%s>%s</option>'
             . '<option value="1"%s>%s</option>'
             . '<option value="2"%s>%s</option>'
@@ -320,6 +381,7 @@ class ImageManagement extends FOGPage
                 . 'data-slider-selection="before" '
                 . 'data-slider-tooltip="show" '
                 . 'data-slider-id="blue" '
+                . self::_forEngine(ImagingEngine::PARTCLONE)
             ),
             // Image Select elements.
             self::makeLabel(
@@ -354,6 +416,18 @@ class ImageManagement extends FOGPage
                     )
                 )
             ) => $ImageTypes,
+            // WIM images are captured and deployed through WinPE (#3029).
+            // The engine is fixed once the image exists (Image::save()).
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<select id="engine" name="engine" class="form-control">'
+                . '<option value="' . ImagingEngine::PARTCLONE . '"'
+                . (ImagingEngine::WIM !== $engine ? ' selected' : '')
+                . '>Partclone</option>'
+                . '<option value="' . ImagingEngine::WIM . '"'
+                . (ImagingEngine::WIM === $engine ? ' selected' : '')
+                . '>' . _('WIM (WinPE)') . '</option></select>',
+            self::makeLabel($labelClass, 'wimCompress', _('WIM Compression')) =>
+                self::_wimCompressSelect(filter_input(INPUT_POST, 'wimCompress')),
             self::makeLabel(
                 $labelClass,
                 'imagepartitiontype',
@@ -418,7 +492,13 @@ class ImageManagement extends FOGPage
                 'allowRemotePull',
                 '',
                 'checkbox',
-                'allowRemotePull'
+                'allowRemotePull',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                self::_forEngine(ImagingEngine::PARTCLONE)
             )
         ];
     }
@@ -563,6 +643,17 @@ class ImageManagement extends FOGPage
                     ->set('osID', $os)
                     ->set('path', $path)
                     ->set('imageTypeID', $imagetype)
+                    ->set(
+                        'engine',
+                        filter_has_var(INPUT_POST, 'engine')
+                            ? filter_input(INPUT_POST, 'engine') : ImagingEngine::PARTCLONE
+                    )
+                    ->set(
+                        'wimCompress',
+                        filter_has_var(INPUT_POST, 'wimCompress')
+                            ? filter_input(INPUT_POST, 'wimCompress')
+                            : ImagingEngine::WIM_COMPRESS_DEFAULT
+                    )
                     ->set('imagePartitionTypeID', $imagepartitiontype)
                     ->set('compress', $compress)
                     ->set('isEnabled', $isEnabled)
@@ -614,13 +705,13 @@ class ImageManagement extends FOGPage
             ($this->obj->get('imageTypeID') ?: '')
         );
         $ImageTypes = (new ImageTypeManager())
-            ->buildSelectBox($itID, '', 'id', '', false, 'id', '', self::fogField('imageTypeID'));
+            ->buildSelectBox($itID, '', 'id', '', false, 'id', '', self::fogField('imageTypeID') . self::_forEngine(ImagingEngine::PARTCLONE));
         $iptID = (int)(
             filter_input(INPUT_POST, 'imagepartitiontype') ?:
             ($this->obj->get('imagePartitionTypeID') ?: '')
         );
         $ImagePartitionTypes = (new ImagePartitionTypeManager())
-            ->buildSelectBox($iptID, '', 'id', '', false, 'id', '', self::fogField('imagePartitionTypeID'));
+            ->buildSelectBox($iptID, '', 'id', '', false, 'id', '', self::fogField('imagePartitionTypeID') . self::_forEngine(ImagingEngine::PARTCLONE));
         // The architectures an admin may pick on an IMAGE, which is what
         // `architectures.archIsAccess` is for -- the same flag taskTypes uses
         // to say a task type belongs to hosts, to groups, or to both. An
@@ -677,6 +768,7 @@ class ImageManagement extends FOGPage
         $format = sprintf(
             '<select name="imagemanage" id="imagemanage" class="form-control"'
             . self::fogField('format')
+            . self::_forEngine(ImagingEngine::PARTCLONE)
             . '>'
             . '<option value="0"%s>%s</option>'
             . '<option value="1"%s>%s</option>'
@@ -738,6 +830,19 @@ class ImageManagement extends FOGPage
         ));
 
         $labelClass = 'col-sm-3 col-form-label';
+
+        // The engine cannot change, so only a WIM image gets this row (#3384).
+        $engine = $this->obj->get('engine') ?: ImagingEngine::PARTCLONE;
+        $wimFields = [];
+        if (ImagingEngine::WIM === $engine) {
+            $wimFields[
+                self::makeLabel($labelClass, 'wimCompress', _('WIM Compression'))
+            ] = self::_wimCompressSelect(
+                filter_input(INPUT_POST, 'wimCompress')
+                    ?: $this->obj->get('wimCompress'),
+                self::fogField('wimCompress')
+            );
+        }
 
         $fields = [
             // Input/Textarea elements
@@ -821,6 +926,7 @@ class ImageManagement extends FOGPage
                 . 'data-slider-tooltip="show" '
                 . 'data-slider-id="blue" '
                 . self::fogField('compress')
+                . self::_forEngine(ImagingEngine::PARTCLONE)
             ),
             // Image Select elements.
             self::makeLabel(
@@ -860,6 +966,14 @@ class ImageManagement extends FOGPage
                 'archID',
                 _('Architecture')
             ) => $Architectures,
+            // Read-only: the engine cannot change. data-value makes it the
+            // controller of the fields that declare _forEngine().
+            self::makeLabel($labelClass, 'engine', _('Imaging Engine')) =>
+                '<span id="engine" data-value="' . \Initiator::e($engine) . '">'
+                . (ImagingEngine::WIM === $engine
+                    ? _('WIM (WinPE)') : 'Partclone')
+                . '</span>'
+        ] + $wimFields + [
             self::makeLabel(
                 $labelClass,
                 'imagemanage',
@@ -977,7 +1091,9 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $allowpull . self::fogField('allowRemotePull')
+                $allowpull
+                . self::fogField('allowRemotePull')
+                . self::_forEngine(ImagingEngine::PARTCLONE)
             )
         ];
 
@@ -1012,6 +1128,21 @@ class ImageManagement extends FOGPage
             _('Update'),
             'btn btn-primary float-end'
         );
+        // Left of Update, so secondary. The label is the task type's, as on
+        // the list; data-label is the picker's text for a disabled image.
+        $multicast = new TaskType(TaskType::MULTICAST);
+        if (self::mayCreateSession() && $multicast->isValid()) {
+            $buttons .= self::makeButton(
+                'image-multicast',
+                '<i class="fas fa-' . \Initiator::e($multicast->get('icon'))
+                . '"></i> ' . \Initiator::e($multicast->get('name')),
+                'btn btn-secondary float-end',
+                'type="button" data-image="' . (int)$this->obj->get('id')
+                . '" data-label="' . \Initiator::e(
+                    $this->obj->get('name') . ' - (' . $this->obj->get('id') . ')'
+                ) . '"'
+            );
+        }
         $buttons .= self::makeButton(
             'general-delete',
             _('Delete'),
@@ -1095,6 +1226,11 @@ class ImageManagement extends FOGPage
         // As in the create path (#2694).
         if ($imagemanage < Image::FORMAT_MIN || $imagemanage > Image::FORMAT_MAX) {
             throw new \Exception(_('format must be a number from 0 to 6'));
+        }
+        // Only the form of a WIM image has this field (#3384). Image::save()
+        // refuses a value that is not in the list.
+        if (filter_has_var(INPUT_POST, 'wimCompress')) {
+            $this->obj->set('wimCompress', filter_input(INPUT_POST, 'wimCompress'));
         }
         $this->obj
             ->set('name', $image)
@@ -1434,6 +1570,29 @@ class ImageManagement extends FOGPage
             }
         ];
         $this->renderEditTabs($tabData, $this->obj);
+        // After the tabs: a modal inside a pane sits in its stacking context.
+        if (self::mayCreateSession()) {
+            echo self::sessionCreateDialog();
+        }
+    }
+    /**
+     * The image list's Multi-Cast button and its dialog. The list toolbar
+     * reads this name, as it does for hosts and groups; images have no
+     * Queue Task.
+     *
+     * @return array
+     */
+    public function queueTaskActions()
+    {
+        $quick = self::quickTaskButtons(
+            Authorization::resolvePagePermission('image', 'multicast', true),
+            [TaskType::MULTICAST]
+        );
+        return [
+            'quick' => $quick,
+            'button' => '',
+            'modal' => '' === $quick ? '' : self::sessionCreateDialog()
+        ];
     }
     /**
      * Creates the boot PIN tab: one button that requests a PIN for this
@@ -1822,8 +1981,8 @@ class ImageManagement extends FOGPage
             ],
             // What the files were checked against: S3's `checked`.
             'checked' => [
-                'manifest' => _('capture manifest'),
-                'ingest' => _('no capture manifest')
+                'manifest' => _('recorded manifest'),
+                'ingest' => _('no recorded manifest')
             ],
             'generationHeadings' => [
                 _('Generation'),
@@ -2558,12 +2717,137 @@ class ImageManagement extends FOGPage
             }
         );
     }
+    /** Generation options keyed by the image selected in the native form. */
+    public static function multicastGenerationSelect(): string
+    {
+        $catalog = [];
+        $archives = new ImageArchiveManager();
+        $offered = [];
+        foreach (Route::getList('image', ['isEnabled' => 1]) as $image) {
+            $id = (int)$image->id;
+            if (!Authorization::objectInScope('image', $id)) {
+                continue;
+            }
+            $choices = $archives->deploymentChoices($id);
+            if ($choices) {
+                $offered[$id] = $choices;
+            }
+        }
+        $sizes = (new ImageManifestFileManager())->generationSizes(array_keys($offered));
+        foreach ($offered as $id => $choices) {
+            foreach ($archives->forImage($id) as $archive) {
+                $generation = $archive['generation'];
+                if (!array_key_exists($generation, $choices)) {
+                    continue;
+                }
+                // The size of the files a client gets, from the manifest.
+                // iaBytes is only what the archive added to the chunk store.
+                // The status is the Generations tab's "Checked against".
+                $size = $sizes[$id][$generation] ?? null;
+                $catalog[$id]['archive:' . $generation] = ImageArchiveManager::multicastOption(
+                    $generation,
+                    $choices[$generation],
+                    $size,
+                    [
+                        $archive['created'],
+                        null === $size ? '' : self::formatByteSize($size),
+                        $archive['label'],
+                        null === $size ? '' : _('Checked against: capture manifest'),
+                    ]
+                );
+            }
+        }
+        $select = self::selectForm('archiveGeneration', ['current' => _('Current')], 'current', true);
+        return str_replace(
+            '<select ',
+            '<select data-multicast-generations="' . \Initiator::e(json_encode($catalog, JSON_THROW_ON_ERROR)) . '" ',
+            $select
+        );
+    }
+
     /**
-     * Creates the session create form modal elements.
+     * May the user create a named multicast session? The two checks of the
+     * create post: the permission of the image multicast POST, and the
+     * Multi-Cast task type sessionCreate() asserts.
+     *
+     * @return bool
+     */
+    public static function mayCreateSession(): bool
+    {
+        return self::mayPost('image', 'multicast')
+            && Authorization::canTaskType(TaskType::MULTICAST);
+    }
+
+    /**
+     * Does Tasks > Active Multicast Tasks give the user all that the old
+     * Multicast Image page gave: see the sessions and cancel them? Only then
+     * does that page give way to the tab.
+     *
+     * @return bool
+     */
+    public static function tasksTabReplacesPage(): bool
+    {
+        return Authorization::can(
+            Authorization::resolvePagePermission('task', 'activemulticast', false)
+        ) && self::mayPost('task', 'activemulticast');
+    }
+
+    /**
+     * The empty create session dialog of the image list, the image edit page
+     * and the Tasks tab. $.registerSessionCreate() fetches the form into it
+     * each time it opens.
      *
      * @return string
      */
+    public static function sessionCreateDialog(): string
+    {
+        return self::makeModal(
+            'session-create-modal',
+            _('Create new Session Task'),
+            '<div id="session-create-holder"></div>',
+            self::makeButton(
+                'session-create-dismiss',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'session-create-confirm',
+                _('Create'),
+                'btn btn-outline-secondary float-end',
+                'type="button"'
+            ),
+            '',
+            'success'
+        );
+    }
+
+    /**
+     * The create session form alone, for the dialog above.
+     *
+     * @return void
+     */
     public function sessionCreateModal()
+    {
+        // The permission gate asks image.task of this sub; the post also
+        // asks for the task type.
+        if (!Authorization::canTaskType(TaskType::MULTICAST)) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_FORBIDDEN, json_encode(
+                [
+                    'error' => _('You do not have permission to do that.'),
+                    'title' => _('Session Create Fail')
+                ]
+            ));
+        }
+        echo $this->_sessionCreateForm();
+    }
+
+    /**
+     * Creates the session create form.
+     *
+     * @return string
+     */
+    private function _sessionCreateForm()
     {
         $sessionname = filter_input(INPUT_POST, 'sessionname');
         $sessioncount = filter_input(INPUT_POST, 'sessioncount');
@@ -2627,6 +2911,8 @@ class ImageManagement extends FOGPage
                 'image',
                 _('Session Image')
             ) => $images,
+            self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))
+                => self::multicastGenerationSelect(),
             self::makeLabel(
                 $labelClass,
                 'shutdown',
@@ -2666,9 +2952,8 @@ class ImageManagement extends FOGPage
         echo self::makeFormTag(
             '',
             'session-create-form',
-            self::makeTabUpdateURL(
-                'session-create'
-            ),
+            // Named in full: the form is also fetched for other pages.
+            '../management/index.php?node=image&sub=multicast&tab=session-create',
             'post',
             'application/x-www-form-urlencoded',
             true
@@ -3116,6 +3401,11 @@ class ImageManagement extends FOGPage
      */
     public function multicast()
     {
+        // 302, not 308: it depends on the user's permissions.
+        if (self::tasksTabReplacesPage()) {
+            self::redirect('?node=task&sub=activemulticast', 302);
+            return;
+        }
         $this->title = _('Multicast');
 
         // This is for the actual current tasks.
@@ -3213,7 +3503,7 @@ class ImageManagement extends FOGPage
         $buttons .= self::makeModal(
             'createModal',
             _('Create new Session Task'),
-            $this->sessionCreateModal(),
+            $this->_sessionCreateForm(),
             $modalCreateBtns,
             '',
             'success'
@@ -3269,10 +3559,16 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
-        // As a host or a group deploy refuses it. The form does not offer a
-        // disabled image, but a posted id can name one.
+        // As the host and group forms do, for Current and for an archive.
         if (!$Image->get('isEnabled')) {
             throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+        }
+        $generation = HostManagement::archiveGenerationFor(self::requestParam('archiveGeneration', 'current'), false, true);
+        // For Current and for an archived generation: the user must be able to
+        // see the image the session sends.
+        Authorization::requirePageObjectScope('image', $image);
+        if (null === $generation) {
+            ImagingEngine::assertAllowed($Image, true);
         }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
@@ -3286,7 +3582,18 @@ class ImageManagement extends FOGPage
         MulticastSession::assertCapacity();
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = $StorageGroup->getMasterStorageNode();
-        return (new MulticastSession())
+        if (null !== $generation) {
+            // No host here, so no site node: the master, else the holder.
+            $holder = MulticastSession::archiveHolderTarget(
+                $Image,
+                $StorageNode,
+                (new ImageArchiveManager())->deploymentNodeIDs($image, $generation)
+            );
+            if ($holder) {
+                list($StorageGroup, $StorageNode) = $holder;
+            }
+        }
+        $session = (new MulticastSession())
             ->set('name', $sessionname)
             ->set('port', MulticastSession::allocatePort())
             ->set('image', $Image->get('id'))
@@ -3309,6 +3616,10 @@ class ImageManagement extends FOGPage
                 'siteID',
                 self::_sessionSite((string)filter_input(INPUT_POST, 'sessionsite'))
             );
+        if (null !== $generation) {
+            $session->set('nodeID', $StorageNode->get('id'))->set('archiveGeneration', $generation);
+        }
+        return $session;
     }
     /**
      * The site control of the create form (#3535), '' when there is none. A
@@ -3458,7 +3769,20 @@ class ImageManagement extends FOGPage
                     MulticastSession::withPortLock(
                         function () use (&$serverFault) {
                             $MulticastSession = $this->sessionCreate();
-                            if (!$MulticastSession->save()) {
+                            $generation = $MulticastSession->archiveGeneration();
+                            if (null !== $generation) {
+                                $node = $MulticastSession->siteNode();
+                                if (null === $node) {
+                                    throw new \FOG\Exception\DeployRefused(_('The multicast sender is unavailable'));
+                                }
+                                $serverFault = true;
+                                try {
+                                    $MulticastSession->saveArchived($node, $generation);
+                                } catch (\FOG\Exception\DeployRefused $refused) {
+                                    $serverFault = false;
+                                    throw $refused;
+                                }
+                            } elseif (!$MulticastSession->save()) {
                                 $serverFault = true;
                                 throw new \Exception(_('Failed to create Session'));
                             }
@@ -3489,11 +3813,16 @@ class ImageManagement extends FOGPage
             $code = 201;
             $hook = 'IMAGE_MULTICAST_SESSION_SUCCESS';
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             $code = ($serverFault ? 500 : 400);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'IMAGE_MULTICAST_SESSION_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => $titleFail
                 ]
             );
@@ -3562,6 +3891,27 @@ class ImageManagement extends FOGPage
         );
     }
     /**
+     * The Site column of a session grid, for this page and the Tasks tab. A
+     * user limited to sites reads the name of their own sites only.
+     *
+     * @return array
+     */
+    public static function sessionSiteColumn(): array
+    {
+        $names = MulticastSession::siteNames();
+        $mine = MulticastSession::limitedSites();
+        if (null !== $mine) {
+            $names = array_intersect_key($names, array_flip($mine));
+        }
+        return [
+            'db' => 'msSiteID',
+            'dt' => 'sitename',
+            'formatter' => function ($siteID) use ($names) {
+                return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
+            }
+        ];
+    }
+    /**
      * Get the current active tasks.
      *
      * @return void
@@ -3603,19 +3953,7 @@ class ImageManagement extends FOGPage
             ]
         ];
         if (SiteScope::sitesInUse()) {
-            // A user limited to sites reads the name of their own sites only.
-            $names = MulticastSession::siteNames();
-            $mine = MulticastSession::limitedSites();
-            if (null !== $mine) {
-                $names = array_intersect_key($names, array_flip($mine));
-            }
-            $columns[] = [
-                'db' => 'msSiteID',
-                'dt' => 'sitename',
-                'formatter' => function ($siteID) use ($names) {
-                    return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
-                }
-            ];
+            $columns[] = self::sessionSiteColumn();
         }
 
         return $this->obj->getItemsList(

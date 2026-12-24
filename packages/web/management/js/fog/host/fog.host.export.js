@@ -50,6 +50,8 @@
         {data: 'hardwareModelID', visible: false},
         {data: 'hardwareModelManual', visible: false},
         {data: 'siteScopeID', visible: false},
+        {data: 'otherTag1', visible: false, defaultContent: ''},
+        {data: 'otherTag2', visible: false, defaultContent: ''},
         {data: 'associations', visible: false}
     ], {order: [[1, 'asc']]});
 })(jQuery);
