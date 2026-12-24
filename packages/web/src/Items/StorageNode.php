@@ -99,15 +99,16 @@ class StorageNode extends FOGController
      */
     private static $_budgetCache = [];
     /**
-     * Whether _portAnswers() keeps its answers. Null is automatic: on for a
-     * web request, off for a CLI daemon, whose static state outlives the pass.
-     * A test sets true or false.
+     * How long _portAnswers() keeps an answer, in seconds. Long enough that a
+     * page or a pass of a service tests a port once, short enough that a
+     * service, which runs for days, sees a node go down.
      *
-     * @var bool|null
+     * @var int
      */
-    public static $keepPortAnswers = null;
+    const PORT_ANSWER_SECONDS = 30;
     /**
-     * The port tests of this request: "<ip>|<port>" => the answer.
+     * The answers of _portAnswers(): the time and the answer, by address and
+     * port. Static, because one page builds several objects for a node.
      *
      * @var array
      */
@@ -669,9 +670,7 @@ class StorageNode extends FOGController
         $this->set('online', $online);
     }
     /**
-     * Whether a port of a node answers, asked once per web request.
-     *
-     * Static, because one page builds several objects for the same node.
+     * Whether a port of a node answers, asked once in PORT_ANSWER_SECONDS.
      *
      * @param string $ip   The node address.
      * @param int    $port The port.
@@ -681,13 +680,13 @@ class StorageNode extends FOGController
     private static function _portAnswers($ip, $port)
     {
         $key = $ip . '|' . $port;
-        if (isset(self::$_portAnswers[$key])) {
-            return self::$_portAnswers[$key];
-        }
-        $test = self::$FOGURLRequests->isAvailable($ip, 1, $port);
-        $answer = (bool)array_shift($test);
-        if (self::$keepPortAnswers ?? 'cli' !== PHP_SAPI) {
-            self::$_portAnswers[$key] = $answer;
+        list($at, $answer) = self::$_portAnswers[$key] ?? [0, false];
+        // A clock that was set back makes the age negative: ask again.
+        $age = time() - $at;
+        if ($age < 0 || $age >= self::PORT_ANSWER_SECONDS) {
+            $test = self::$FOGURLRequests->isAvailable($ip, 1, $port);
+            $answer = (bool)array_shift($test);
+            self::$_portAnswers[$key] = [time(), $answer];
         }
         return $answer;
     }

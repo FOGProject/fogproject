@@ -5,8 +5,8 @@
  * A port test opens a connection and closes it with no sign-in. OpenSSH 9.8
  * and later counts that against the FOG server, and refuses its address for a
  * time after enough of them. So the web port is tested first, the SSH port
- * only when the web port does not answer, and one web request tests a port of
- * a node once. "Online" still means that either port is open.
+ * only when the web port does not answer, and an answer is kept for 30 seconds,
+ * in a page and in a service. "Online" still means that either port is open.
  *
  * PHP version 7.4+
  *
@@ -84,6 +84,25 @@ function nowOnline($ip)
     return (bool)(new StorageNode())->set('ip', $ip)->set('sshport', 2244)->get('online');
 }
 
+/**
+ * Makes every kept answer older.
+ *
+ * @phpstan-impure
+ *
+ * @param int $seconds How much older; less than 0 for the future
+ *
+ * @return void
+ */
+function nowAge($seconds)
+{
+    $answers = FogTestHarness::getStatic('StorageNode', '_portAnswers');
+    foreach ($answers as &$kept) {
+        $kept[0] -= $seconds;
+    }
+    unset($kept);
+    FogTestHarness::setStatic('StorageNode', '_portAnswers', $answers);
+}
+
 FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
 $a = '192.0.2.1';
 $b = '192.0.2.2';
@@ -112,26 +131,32 @@ $online = nowOnline($a);
 $t->check('a server on http tests port 80 first', $online && ["$a:80"] === $probe->tested());
 FogTestHarness::setStatic('FOGBase', 'httpproto', 'https');
 
-// A daemon runs for days, so it asks again on each read.
+// A service runs for days, so an answer gets old.
 $probe = nowRequest(["$a:443"]);
 $before = nowOnline($a);
 $probe->close();
+$kept = nowOnline($a);
+nowAge(30);
 $after = nowOnline($a);
 $t->check(
-    'a daemon keeps no answer: a node that goes down reads as offline',
-    $before && !$after && ["$a:443", "$a:443", "$a:2244"] === $probe->tested()
+    'an old answer is not used: a node that goes down reads as offline',
+    $before && $kept && !$after && ["$a:443", "$a:443", "$a:2244"] === $probe->tested()
 );
 
-FogTestHarness::setStatic('StorageNode', 'keepPortAnswers', true);
+$probe = nowRequest(["$a:443"]);
+nowOnline($a);
+nowAge(-60);
+nowOnline($a);
+$t->check('a clock that was set back: the port is tested again', ["$a:443", "$a:443"] === $probe->tested());
 
 $probe = nowRequest(["$a:443"]);
 $both = nowOnline($a) && nowOnline($a);
-$t->check('two reads in one web request: one port test', $both && ["$a:443"] === $probe->tested());
+$t->check('two reads close together: one port test', $both && ["$a:443"] === $probe->tested());
 
 $probe = nowRequest([]);
 $either = nowOnline($a) || nowOnline($a);
 $t->check(
-    'two reads of an offline node in one web request: one test of each port',
+    'two reads of an offline node close together: one test of each port',
     !$either && ["$a:443", "$a:2244"] === $probe->tested()
 );
 
