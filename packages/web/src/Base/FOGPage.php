@@ -9379,7 +9379,7 @@ abstract class FOGPage extends FOGBase
             . '>'
             . (
                 $manualValue ?
-                '<small class="form-text text-warning fog-bootfile-note">'
+                '<small class="form-text text-warning-emphasis fog-bootfile-note">'
                 . _('This name is not a recognized file in the boot directory.')
                 . '</small>' :
                 ''
