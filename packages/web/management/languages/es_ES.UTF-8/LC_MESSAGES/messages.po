@@ -1381,10 +1381,6 @@ msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
 #, fuzzy
-msgid "A dmi field must be set!"
-msgstr "Evento debe ser una cadena"
-
-#, fuzzy
 msgid "A domain already exists with this name!"
 msgstr "Una imagen ya existe con este nombre!"
 
@@ -2488,10 +2484,6 @@ msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
 msgid "Add bundle failed!"
-msgstr "Añadir fallidos SNAPin!"
-
-#, fuzzy
-msgid "Add capone failed!"
 msgstr "Añadir fallidos SNAPin!"
 
 #, fuzzy
@@ -4712,38 +4704,6 @@ msgstr "Registro no encontrado, error: %s"
 msgid "Capability"
 msgstr ""
 
-#, fuzzy
-msgid "Capone"
-msgstr "última Desplegado"
-
-#, fuzzy
-msgid "Capone Create Fail"
-msgstr "Nombre snapin"
-
-#, fuzzy
-msgid "Capone Create Success"
-msgstr "Nombre snapin"
-
-#, fuzzy
-msgid "Capone Deploy"
-msgstr "última Desplegado"
-
-#, fuzzy
-msgid "Capone Management"
-msgstr "Nombre snapin"
-
-#, fuzzy
-msgid "Capone Update Fail"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
-msgid "Capone Update Success"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
-msgid "Capone added!"
-msgstr "Nombre snapin"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4759,18 +4719,6 @@ msgstr "Remoto"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Crear nuevo grupo"
-
-#, fuzzy
-msgid "Capone schema"
-msgstr "Acción"
-
-#, fuzzy
-msgid "Capone update failed!"
-msgstr "actualización de servicio no pudo"
-
-#, fuzzy
-msgid "Capone updated!"
-msgstr "Nombre snapin"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -6016,10 +5964,6 @@ msgid "Create New Bundle"
 msgstr "Crear nuevo grupo"
 
 #, fuzzy
-msgid "Create New Capone"
-msgstr "Crear nuevo grupo"
-
-#, fuzzy
 msgid "Create New Domain"
 msgstr "Crear nuevo grupo"
 
@@ -6423,9 +6367,6 @@ msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
-msgstr ""
-
-msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
@@ -7315,14 +7256,6 @@ msgid "Edit"
 msgstr "Editar"
 
 #, fuzzy
-msgid "Edit Capone"
-msgstr "snapins"
-
-#, fuzzy
-msgid "Edit Capone ID"
-msgstr "snapins"
-
-#, fuzzy
 msgid "Edit MAC Address"
 msgstr "Dirección MAC de lista de origen: "
 
@@ -7352,14 +7285,6 @@ msgstr "No hay grupos en este servidor."
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr ""
-
-#, fuzzy
-msgid "Editing Capone ID"
-msgstr "Descripción del Grupo"
-
-#, fuzzy
-msgid "Editing Global Capone Settings"
-msgstr "Descripción del Grupo"
 
 #, fuzzy
 msgid "Editing Global LDAP Settings"
@@ -7729,10 +7654,6 @@ msgstr "Exportar"
 #, fuzzy
 msgid "Export Broadcasts"
 msgstr "Editar anfitrión"
-
-#, fuzzy
-msgid "Export Capones"
-msgstr "snapins"
 
 #, fuzzy
 msgid "Export Complete"
@@ -8891,6 +8812,10 @@ msgstr "Exitoso"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "Versión chasis"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr ""
@@ -10748,10 +10673,6 @@ msgid "Import CSV or JSON"
 msgstr "Exportación CSV"
 
 #, fuzzy
-msgid "Import Capones"
-msgstr "snapins"
-
-#, fuzzy
 msgid "Import Database"
 msgstr "Fecha"
 
@@ -11630,9 +11551,6 @@ msgstr "Evento debe ser una cadena"
 msgid "Key must be an array of keys or a string."
 msgstr ""
 
-msgid "Key to match"
-msgstr ""
-
 msgid "Keys cached"
 msgstr ""
 
@@ -12189,10 +12107,6 @@ msgstr "Listar todos los anfitriones"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Listar todos los módulos"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Listar todos los snapins"
 
 #, fuzzy
 msgid "List All Domains"
@@ -14505,6 +14419,10 @@ msgid "Not converted:"
 msgstr "No disponible"
 
 #, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
 msgstr ""
 
@@ -14807,6 +14725,10 @@ msgstr "nodo de almacenamiento"
 msgid "Nothing to check against"
 msgstr "nodo de almacenamiento"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
 msgstr "nodo de almacenamiento"
@@ -14825,6 +14747,9 @@ msgstr "nodo de almacenamiento"
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -16803,10 +16728,6 @@ msgstr "Reiniciar"
 msgid "Reboot After Deploy"
 msgstr "Deben estar cifrados"
 
-#, fuzzy
-msgid "Reboot after deploy"
-msgstr "Deben estar cifrados"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -17058,7 +16979,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -18308,10 +18229,6 @@ msgstr "Buscar"
 
 msgid "Search DN did not return any results"
 msgstr ""
-
-#, fuzzy
-msgid "Search Key"
-msgstr "Buscar"
 
 #, fuzzy
 msgid "Search Method"
@@ -22409,10 +22326,6 @@ msgstr "No se pudo leer el archivo temporal"
 msgid "The image OS does not exist."
 msgstr "Método no existe"
 
-#, fuzzy
-msgid "The image associated does not have a valid OS!"
-msgstr "Marque aquí para ver los grupos no asignado esta imagen"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -26006,14 +25919,6 @@ msgid "Unable to set LDAP role mapping."
 msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy
-msgid "Unable to set action field"
-msgstr "servidor de ponerse en contacto con el error"
-
-#, fuzzy
-msgid "Unable to set dmi field"
-msgstr "No se puede abrir archivo para lectura"
-
-#, fuzzy
 msgid "Unable to set ldap ports."
 msgstr "No se puede abrir archivo para lectura"
 
@@ -29332,6 +29237,10 @@ msgstr[1] "No un número"
 #~ msgstr "%s se requiere"
 
 #, fuzzy
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Evento debe ser una cadena"
+
+#, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "No hay imagen especificada"
 
@@ -29467,6 +29376,10 @@ msgstr[1] "No un número"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Añadir fallidos SNAPin!"
 
+#, fuzzy
+#~ msgid "Add capone failed!"
+#~ msgstr "Añadir fallidos SNAPin!"
+
 #~ msgid "Advanced"
 #~ msgstr "Avanzado"
 
@@ -29523,6 +29436,50 @@ msgstr[1] "No un número"
 #~ msgstr "clave privada fracasó"
 
 #, fuzzy
+#~ msgid "Capone"
+#~ msgstr "última Desplegado"
+
+#, fuzzy
+#~ msgid "Capone Create Fail"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Capone Create Success"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Capone Deploy"
+#~ msgstr "última Desplegado"
+
+#, fuzzy
+#~ msgid "Capone Management"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Capone Update Fail"
+#~ msgstr "actualización de servicio no pudo"
+
+#, fuzzy
+#~ msgid "Capone Update Success"
+#~ msgstr "actualización de servicio no pudo"
+
+#, fuzzy
+#~ msgid "Capone added!"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
+#~ msgid "Capone schema"
+#~ msgstr "Acción"
+
+#, fuzzy
+#~ msgid "Capone update failed!"
+#~ msgstr "actualización de servicio no pudo"
+
+#, fuzzy
+#~ msgid "Capone updated!"
+#~ msgstr "Nombre snapin"
+
+#, fuzzy
 #~ msgid "Channel not found"
 #~ msgstr "Registro no encontrado, error: %s"
 
@@ -29560,6 +29517,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "No se pudo leer el archivo tmp."
+
+#, fuzzy
+#~ msgid "Create New Capone"
+#~ msgstr "Crear nuevo grupo"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -29618,8 +29579,24 @@ msgstr[1] "No un número"
 #~ msgstr "Nombre de dominio usuario"
 
 #, fuzzy
+#~ msgid "Edit Capone"
+#~ msgstr "snapins"
+
+#, fuzzy
+#~ msgid "Edit Capone ID"
+#~ msgstr "snapins"
+
+#, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Descripción de la impresora"
+
+#, fuzzy
+#~ msgid "Editing Capone ID"
+#~ msgstr "Descripción del Grupo"
+
+#, fuzzy
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Descripción del Grupo"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -29639,6 +29616,10 @@ msgstr[1] "No un número"
 
 #~ msgid "Error: Failed to download kernel"
 #~ msgstr "Error: No se pudo descargar kernel"
+
+#, fuzzy
+#~ msgid "Export Capones"
+#~ msgstr "snapins"
 
 #, fuzzy
 #~ msgid "Export Configuration"
@@ -29938,6 +29919,10 @@ msgstr[1] "No un número"
 #~ msgstr "Lista de host"
 
 #, fuzzy
+#~ msgid "Import Capones"
+#~ msgstr "snapins"
+
+#, fuzzy
 #~ msgid "Import Configuration"
 #~ msgstr "Configuración"
 
@@ -30026,6 +30011,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "List"
 #~ msgstr "Línea"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Listar todos los snapins"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -30172,6 +30161,10 @@ msgstr[1] "No un número"
 #~ msgstr "Actualización de Grupo Primario"
 
 #, fuzzy
+#~ msgid "Reboot after deploy"
+#~ msgstr "Deben estar cifrados"
+
+#, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Eliminar los datos del archivo"
 
@@ -30243,6 +30236,10 @@ msgstr[1] "No un número"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Frecuencia de actualización predeterminado"
+
+#, fuzzy
+#~ msgid "Search Key"
+#~ msgstr "Buscar"
 
 #, fuzzy
 #~ msgid "Session timeout"
@@ -30376,6 +30373,10 @@ msgstr[1] "No un número"
 #~ msgstr "No hay grupos en este servidor."
 
 #, fuzzy
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "Marque aquí para ver los grupos no asignado esta imagen"
+
+#, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "No se encontró Clase FOGPage para este nodo"
 
@@ -30416,6 +30417,14 @@ msgstr[1] "No un número"
 
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
+#~ msgstr "No se puede abrir archivo para lectura"
+
+#, fuzzy
+#~ msgid "Unable to set action field"
+#~ msgstr "servidor de ponerse en contacto con el error"
+
+#, fuzzy
+#~ msgid "Unable to set dmi field"
 #~ msgstr "No se puede abrir archivo para lectura"
 
 #, fuzzy

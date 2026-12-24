@@ -1358,9 +1358,6 @@ msgstr ""
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
-msgid "A dmi field must be set!"
-msgstr ""
-
 msgid "A domain already exists with this name!"
 msgstr ""
 
@@ -2318,9 +2315,6 @@ msgid "Add broadcast failed!"
 msgstr ""
 
 msgid "Add bundle failed!"
-msgstr ""
-
-msgid "Add capone failed!"
 msgstr ""
 
 msgid "Add domain failed!"
@@ -4239,30 +4233,6 @@ msgstr ""
 msgid "Capability"
 msgstr ""
 
-msgid "Capone"
-msgstr ""
-
-msgid "Capone Create Fail"
-msgstr ""
-
-msgid "Capone Create Success"
-msgstr ""
-
-msgid "Capone Deploy"
-msgstr ""
-
-msgid "Capone Management"
-msgstr ""
-
-msgid "Capone Update Fail"
-msgstr ""
-
-msgid "Capone Update Success"
-msgstr ""
-
-msgid "Capone added!"
-msgstr ""
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4275,15 +4245,6 @@ msgid "Capone read this key as no key."
 msgstr ""
 
 msgid "Capone rules"
-msgstr ""
-
-msgid "Capone schema"
-msgstr ""
-
-msgid "Capone update failed!"
-msgstr ""
-
-msgid "Capone updated!"
 msgstr ""
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
@@ -5350,9 +5311,6 @@ msgstr ""
 msgid "Create New Bundle"
 msgstr ""
 
-msgid "Create New Capone"
-msgstr ""
-
 msgid "Create New Domain"
 msgstr ""
 
@@ -5701,9 +5659,6 @@ msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
-msgstr ""
-
-msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
@@ -6453,12 +6408,6 @@ msgstr ""
 msgid "Edit"
 msgstr ""
 
-msgid "Edit Capone"
-msgstr ""
-
-msgid "Edit Capone ID"
-msgstr ""
-
 msgid "Edit MAC Address"
 msgstr ""
 
@@ -6483,12 +6432,6 @@ msgstr ""
 #. translators: %d is the number of selected hosts
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
-msgstr ""
-
-msgid "Editing Capone ID"
-msgstr ""
-
-msgid "Editing Global Capone Settings"
 msgstr ""
 
 msgid "Editing Global LDAP Settings"
@@ -6825,9 +6768,6 @@ msgid "Export %s"
 msgstr ""
 
 msgid "Export Broadcasts"
-msgstr ""
-
-msgid "Export Capones"
 msgstr ""
 
 msgid "Export Complete"
@@ -7827,6 +7767,9 @@ msgid "Full access"
 msgstr ""
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
+msgstr ""
+
+msgid "Full build number"
 msgstr ""
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
@@ -9394,9 +9337,6 @@ msgstr ""
 msgid "Import CSV or JSON"
 msgstr ""
 
-msgid "Import Capones"
-msgstr ""
-
 msgid "Import Database"
 msgstr ""
 
@@ -10138,9 +10078,6 @@ msgstr ""
 msgid "Key must be an array of keys or a string."
 msgstr ""
 
-msgid "Key to match"
-msgstr ""
-
 msgid "Keys cached"
 msgstr ""
 
@@ -10607,9 +10544,6 @@ msgid "List All Broadcasts"
 msgstr ""
 
 msgid "List All Bundles"
-msgstr ""
-
-msgid "List All Capones"
 msgstr ""
 
 msgid "List All Domains"
@@ -12558,6 +12492,10 @@ msgid "Not converted:"
 msgstr ""
 
 #, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
 msgstr ""
 
@@ -12836,6 +12774,10 @@ msgstr ""
 msgid "Nothing to check against"
 msgstr ""
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 msgid "Nothing to do on Storage Node Named"
 msgstr ""
 
@@ -12850,6 +12792,9 @@ msgstr ""
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -14570,9 +14515,6 @@ msgstr ""
 msgid "Reboot After Deploy"
 msgstr ""
 
-msgid "Reboot after deploy"
-msgstr ""
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -14784,7 +14726,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -15869,9 +15811,6 @@ msgid "Search DN"
 msgstr ""
 
 msgid "Search DN did not return any results"
-msgstr ""
-
-msgid "Search Key"
 msgstr ""
 
 msgid "Search Method"
@@ -19370,9 +19309,6 @@ msgstr ""
 msgid "The image OS does not exist."
 msgstr ""
 
-msgid "The image associated does not have a valid OS!"
-msgstr ""
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -22585,12 +22521,6 @@ msgid "Unable to remove protected items"
 msgstr ""
 
 msgid "Unable to set LDAP role mapping."
-msgstr ""
-
-msgid "Unable to set action field"
-msgstr ""
-
-msgid "Unable to set dmi field"
 msgstr ""
 
 msgid "Unable to set ldap ports."

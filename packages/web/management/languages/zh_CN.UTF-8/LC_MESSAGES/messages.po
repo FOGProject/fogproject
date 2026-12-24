@@ -1383,10 +1383,6 @@ msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
 #, fuzzy
-msgid "A dmi field must be set!"
-msgstr "事件必须是字符串"
-
-#, fuzzy
 msgid "A domain already exists with this name!"
 msgstr "图像已经存在具有此名称！"
 
@@ -2482,10 +2478,6 @@ msgstr "添加管理单元失败！"
 
 #, fuzzy
 msgid "Add bundle failed!"
-msgstr "添加管理单元失败！"
-
-#, fuzzy
-msgid "Add capone failed!"
 msgstr "添加管理单元失败！"
 
 #, fuzzy
@@ -4701,37 +4693,6 @@ msgstr "未发现记录，错误： %s"
 msgid "Capability"
 msgstr ""
 
-#, fuzzy
-msgid "Capone"
-msgstr "卡波恩部署"
-
-#, fuzzy
-msgid "Capone Create Fail"
-msgstr "更新管理单元"
-
-#, fuzzy
-msgid "Capone Create Success"
-msgstr "更新管理单元"
-
-msgid "Capone Deploy"
-msgstr "卡波恩部署"
-
-#, fuzzy
-msgid "Capone Management"
-msgstr "管理单元管理"
-
-#, fuzzy
-msgid "Capone Update Fail"
-msgstr "管理单元更新失败"
-
-#, fuzzy
-msgid "Capone Update Success"
-msgstr "安装/升级成功！"
-
-#, fuzzy
-msgid "Capone added!"
-msgstr "管理单元名称"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4747,18 +4708,6 @@ msgstr "去除"
 #, fuzzy
 msgid "Capone rules"
 msgstr "新建%s"
-
-#, fuzzy
-msgid "Capone schema"
-msgstr "位置"
-
-#, fuzzy
-msgid "Capone update failed!"
-msgstr "管理单元更新失败"
-
-#, fuzzy
-msgid "Capone updated!"
-msgstr "更新管理单元"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -6007,10 +5956,6 @@ msgid "Create New Bundle"
 msgstr "新建%s"
 
 #, fuzzy
-msgid "Create New Capone"
-msgstr "新建%s"
-
-#, fuzzy
 msgid "Create New Domain"
 msgstr "新建%s"
 
@@ -6414,9 +6359,6 @@ msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
-msgstr ""
-
-msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
@@ -7302,14 +7244,6 @@ msgid "Edit"
 msgstr "编辑"
 
 #, fuzzy
-msgid "Edit Capone"
-msgstr "出口Snapins"
-
-#, fuzzy
-msgid "Edit Capone ID"
-msgstr "出口Snapins"
-
-#, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC地址列表"
 
@@ -7339,14 +7273,6 @@ msgstr "有此服务器上没有组。"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr ""
-
-#, fuzzy
-msgid "Editing Capone ID"
-msgstr "主机描述"
-
-#, fuzzy
-msgid "Editing Global Capone Settings"
-msgstr "主机描述"
 
 #, fuzzy
 msgid "Editing Global LDAP Settings"
@@ -7714,10 +7640,6 @@ msgstr "出口"
 #, fuzzy
 msgid "Export Broadcasts"
 msgstr "主机出口"
-
-#, fuzzy
-msgid "Export Capones"
-msgstr "出口Snapins"
 
 #, fuzzy
 msgid "Export Complete"
@@ -8869,6 +8791,10 @@ msgstr "访问"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "序列号"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr ""
@@ -10707,10 +10633,6 @@ msgid "Import CSV or JSON"
 msgstr "导出CSV"
 
 #, fuzzy
-msgid "Import Capones"
-msgstr "进口Snapins"
-
-#, fuzzy
 msgid "Import Database"
 msgstr "日期"
 
@@ -11579,9 +11501,6 @@ msgstr "事件必须是字符串"
 msgid "Key must be an array of keys or a string."
 msgstr ""
 
-msgid "Key to match"
-msgstr ""
-
 msgid "Keys cached"
 msgstr ""
 
@@ -12131,10 +12050,6 @@ msgstr "列表中的所有主办s"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "列表中的所有%s"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "列表中的所有管理单元s"
 
 #, fuzzy
 msgid "List All Domains"
@@ -14435,6 +14350,10 @@ msgid "Not converted:"
 msgstr "不可用"
 
 #, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
+
+#, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
 msgstr ""
 
@@ -14739,6 +14658,10 @@ msgstr "存储节点名称"
 msgid "Nothing to check against"
 msgstr "存储节点名称"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
 msgstr "存储节点名称"
@@ -14757,6 +14680,9 @@ msgstr "存储节点名称"
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -16728,10 +16654,6 @@ msgstr "重启"
 msgid "Reboot After Deploy"
 msgstr "已被破坏"
 
-#, fuzzy
-msgid "Reboot after deploy"
-msgstr "已被破坏"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -16982,7 +16904,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -18230,10 +18152,6 @@ msgstr "搜索"
 
 msgid "Search DN did not return any results"
 msgstr ""
-
-#, fuzzy
-msgid "Search Key"
-msgstr "搜索"
 
 #, fuzzy
 msgid "Search Method"
@@ -22318,10 +22236,6 @@ msgstr "无法读取临时文件"
 msgid "The image OS does not exist."
 msgstr "方法不存在"
 
-#, fuzzy
-msgid "The image associated does not have a valid OS!"
-msgstr "存储组相关联的存储节点无效"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -25918,14 +25832,6 @@ msgid "Unable to set LDAP role mapping."
 msgstr "无法打开文件进行读取"
 
 #, fuzzy
-msgid "Unable to set action field"
-msgstr "服务器连接出错"
-
-#, fuzzy
-msgid "Unable to set dmi field"
-msgstr "无法打开文件进行读取"
-
-#, fuzzy
 msgid "Unable to set ldap ports."
 msgstr "无法打开文件进行读取"
 
@@ -29245,6 +29151,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "%s是必需的"
 
 #, fuzzy
+#~ msgid "A dmi field must be set!"
+#~ msgstr "事件必须是字符串"
+
+#, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "没有指定的图像"
 
@@ -29376,6 +29286,10 @@ msgstr[1] "不是一个数字"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "添加管理单元失败！"
 
+#, fuzzy
+#~ msgid "Add capone failed!"
+#~ msgstr "添加管理单元失败！"
+
 #~ msgid "Advanced"
 #~ msgstr "高级"
 
@@ -29438,6 +29352,49 @@ msgstr[1] "不是一个数字"
 #~ msgstr "无法连接到数据库"
 
 #, fuzzy
+#~ msgid "Capone"
+#~ msgstr "卡波恩部署"
+
+#, fuzzy
+#~ msgid "Capone Create Fail"
+#~ msgstr "更新管理单元"
+
+#, fuzzy
+#~ msgid "Capone Create Success"
+#~ msgstr "更新管理单元"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "卡波恩部署"
+
+#, fuzzy
+#~ msgid "Capone Management"
+#~ msgstr "管理单元管理"
+
+#, fuzzy
+#~ msgid "Capone Update Fail"
+#~ msgstr "管理单元更新失败"
+
+#, fuzzy
+#~ msgid "Capone Update Success"
+#~ msgstr "安装/升级成功！"
+
+#, fuzzy
+#~ msgid "Capone added!"
+#~ msgstr "管理单元名称"
+
+#, fuzzy
+#~ msgid "Capone schema"
+#~ msgstr "位置"
+
+#, fuzzy
+#~ msgid "Capone update failed!"
+#~ msgstr "管理单元更新失败"
+
+#, fuzzy
+#~ msgid "Capone updated!"
+#~ msgstr "更新管理单元"
+
+#, fuzzy
 #~ msgid "Channel not found"
 #~ msgstr "未发现记录，错误： %s"
 
@@ -29473,6 +29430,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "无法读取tmp文件。"
+
+#, fuzzy
+#~ msgid "Create New Capone"
+#~ msgstr "新建%s"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -29525,8 +29486,24 @@ msgstr[1] "不是一个数字"
 #~ msgstr "域用户名"
 
 #, fuzzy
+#~ msgid "Edit Capone"
+#~ msgstr "出口Snapins"
+
+#, fuzzy
+#~ msgid "Edit Capone ID"
+#~ msgstr "出口Snapins"
+
+#, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "打印机说明"
+
+#, fuzzy
+#~ msgid "Editing Capone ID"
+#~ msgstr "主机描述"
+
+#, fuzzy
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "主机描述"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -29550,6 +29527,10 @@ msgstr[1] "不是一个数字"
 
 #~ msgid "Estimated FOG Sites"
 #~ msgstr "预估FOG网站"
+
+#, fuzzy
+#~ msgid "Export Capones"
+#~ msgstr "出口Snapins"
 
 #~ msgid "Export Configuration"
 #~ msgstr "导出配置"
@@ -29846,6 +29827,10 @@ msgstr[1] "不是一个数字"
 #~ msgid "Imaging History"
 #~ msgstr "主持人成像历史"
 
+#, fuzzy
+#~ msgid "Import Capones"
+#~ msgstr "进口Snapins"
+
 #~ msgid "Import Configuration"
 #~ msgstr "导入配置"
 
@@ -29937,6 +29922,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "List"
 #~ msgstr "线"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "列表中的所有管理单元s"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -30084,6 +30073,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "主要组"
 
 #, fuzzy
+#~ msgid "Reboot after deploy"
+#~ msgstr "已被破坏"
+
+#, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "删除的文件数据"
 
@@ -30161,6 +30154,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "默认刷新频率"
+
+#, fuzzy
+#~ msgid "Search Key"
+#~ msgstr "搜索"
 
 #~ msgid "Server Shell"
 #~ msgstr "服务器外壳"
@@ -30288,6 +30285,10 @@ msgstr[1] "不是一个数字"
 #~ msgstr "有此服务器上没有组。"
 
 #, fuzzy
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "存储组相关联的存储节点无效"
+
+#, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "没有FOGPage类中找到此节点"
 
@@ -30350,6 +30351,14 @@ msgstr[1] "不是一个数字"
 
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
+#~ msgstr "无法打开文件进行读取"
+
+#, fuzzy
+#~ msgid "Unable to set action field"
+#~ msgstr "服务器连接出错"
+
+#, fuzzy
+#~ msgid "Unable to set dmi field"
 #~ msgstr "无法打开文件进行读取"
 
 #, fuzzy

@@ -1377,10 +1377,6 @@ msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
 #, fuzzy
-msgid "A dmi field must be set!"
-msgstr "Schlüsselfeldname muss eine Zeichenfolge sein."
-
-#, fuzzy
 msgid "A domain already exists with this name!"
 msgstr "Ein Snapin mit diesem Namen ist bereits vorhanden!"
 
@@ -2457,10 +2453,6 @@ msgstr "Hinzufügen eines Broadcasts fehlgeschlagen!"
 
 msgid "Add bundle failed!"
 msgstr "Paket konnte nicht hinzugefügt werden!"
-
-#, fuzzy
-msgid "Add capone failed!"
-msgstr "Standort hinzufügen fehlgeschlagen"
 
 msgid "Add domain failed!"
 msgstr "Domäne konnte nicht hinzugefügt werden!"
@@ -4608,37 +4600,6 @@ msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 msgid "Capability"
 msgstr ""
 
-#, fuzzy
-msgid "Capone"
-msgstr "Capone Verteilung"
-
-#, fuzzy
-msgid "Capone Create Fail"
-msgstr "Snapin erstellen fehlgeschlagen"
-
-#, fuzzy
-msgid "Capone Create Success"
-msgstr "Snapin erfolgreich hinzugefügt"
-
-msgid "Capone Deploy"
-msgstr "Capone-Bereitstellung"
-
-#, fuzzy
-msgid "Capone Management"
-msgstr "Snapin-Management"
-
-#, fuzzy
-msgid "Capone Update Fail"
-msgstr "Snapin Update fehlgeschlagen"
-
-#, fuzzy
-msgid "Capone Update Success"
-msgstr "Snapin Update erfolgreich!"
-
-#, fuzzy
-msgid "Capone added!"
-msgstr "Snapin hinzugefügt"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4654,18 +4615,6 @@ msgstr "Entfernen fehlgeschlagen"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Regel anlegen"
-
-#, fuzzy
-msgid "Capone schema"
-msgstr "Standorte"
-
-#, fuzzy
-msgid "Capone update failed!"
-msgstr "Snapin Update fehlgeschlagen"
-
-#, fuzzy
-msgid "Capone updated!"
-msgstr "Snapin aktualisiert"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -5877,10 +5826,6 @@ msgid "Create New Bundle"
 msgstr "Paket anlegen"
 
 #, fuzzy
-msgid "Create New Capone"
-msgstr "Neues Snapin erstellen"
-
-#, fuzzy
 msgid "Create New Domain"
 msgstr "Neuen Standort erstellen"
 
@@ -6261,9 +6206,6 @@ msgid "DHCPv6 range end (IPv6)"
 msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
-msgstr ""
-
-msgid "DMI Field"
 msgstr ""
 
 msgid "DNF Log"
@@ -7118,14 +7060,6 @@ msgid "Edit"
 msgstr "Bearbeiten"
 
 #, fuzzy
-msgid "Edit Capone"
-msgstr "Snapins exportieren"
-
-#, fuzzy
-msgid "Edit Capone ID"
-msgstr "Snapins exportieren"
-
-#, fuzzy
 msgid "Edit MAC Address"
 msgstr "MAC-Adresse"
 
@@ -7155,14 +7089,6 @@ msgstr "Es gibt keine Gruppen auf diesem Server."
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr ""
-
-#, fuzzy
-msgid "Editing Capone ID"
-msgstr "Gruppeneinstellungen Module"
-
-#, fuzzy
-msgid "Editing Global Capone Settings"
-msgstr "Gruppeneinstellungen Module"
 
 #, fuzzy
 msgid "Editing Global LDAP Settings"
@@ -7532,10 +7458,6 @@ msgstr "Export"
 #, fuzzy
 msgid "Export Broadcasts"
 msgstr "Hosts exportieren"
-
-#, fuzzy
-msgid "Export Capones"
-msgstr "Snapins exportieren"
 
 #, fuzzy
 msgid "Export Complete"
@@ -8682,6 +8604,10 @@ msgstr "Zugang"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "Seriennummer"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr ""
@@ -10383,10 +10309,6 @@ msgid "Import CSV or JSON"
 msgstr "CSV importieren"
 
 #, fuzzy
-msgid "Import Capones"
-msgstr "Snapins importieren"
-
-#, fuzzy
 msgid "Import Database"
 msgstr "Datenbank importieren"
 
@@ -11252,10 +11174,6 @@ msgstr "Schlüsselname muss eine Zeichenfolge sein."
 msgid "Key must be an array of keys or a string."
 msgstr "Schlüsselname muss ein Array von Schlüsseln sein oder eine Zeichenfolge haben"
 
-#, fuzzy
-msgid "Key to match"
-msgstr "Dateien stimmen nicht überein"
-
 msgid "Keys cached"
 msgstr ""
 
@@ -11804,10 +11722,6 @@ msgstr "Alle Hosts auflisten"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Alle %s auflisten"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Alle Snapins auflisten"
 
 #, fuzzy
 msgid "List All Domains"
@@ -14040,6 +13954,10 @@ msgstr ""
 msgid "Not converted:"
 msgstr "(empfohlen)"
 
+#, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
+
 #, fuzzy, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
 msgstr "Image-Verzeichnis %1$s auf %2$s bleibt erhalten: Das Image %3$s (ID %4$d) unter „Kürzlich gelöscht“ benötigt es noch."
@@ -14347,6 +14265,10 @@ msgstr "Speicherknotenname"
 msgid "Nothing to check against"
 msgstr "Speicherknotenname"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 #, fuzzy
 msgid "Nothing to do on Storage Node Named"
 msgstr "Speicherknotenname"
@@ -14365,6 +14287,9 @@ msgstr "Speicherknotenname"
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -16338,10 +16263,6 @@ msgstr "Neustarten"
 msgid "Reboot After Deploy"
 msgstr "wurde abgeschlossen"
 
-#, fuzzy
-msgid "Reboot after deploy"
-msgstr "wurde abgeschlossen"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -16590,7 +16511,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -17814,10 +17735,6 @@ msgstr "Suche DN"
 
 msgid "Search DN did not return any results"
 msgstr "Suche DN hat keine Ergebnisse zurückgegeben"
-
-#, fuzzy
-msgid "Search Key"
-msgstr "Suche"
 
 #, fuzzy
 msgid "Search Method"
@@ -21759,10 +21676,6 @@ msgstr "Temporäre Datei konnte nicht gelesen werden."
 msgid "The image OS does not exist."
 msgstr "Diese Methode ist nicht vorhanden"
 
-#, fuzzy
-msgid "The image associated does not have a valid OS!"
-msgstr "Der einer/mehrere Speichergruppen zugeordnete Speicherknoten ist ungültig"
-
 msgid "The image changed during the check, so no result is written"
 msgstr ""
 
@@ -25329,14 +25242,6 @@ msgid "Unable to set LDAP role mapping."
 msgstr "Datei kann zum Lesen nicht geöffnet werden"
 
 #, fuzzy
-msgid "Unable to set action field"
-msgstr "Authentifizieren nicht möglich"
-
-#, fuzzy
-msgid "Unable to set dmi field"
-msgstr "Datei kann zum Lesen nicht geöffnet werden"
-
-#, fuzzy
 msgid "Unable to set ldap ports."
 msgstr "Datei kann zum Lesen nicht geöffnet werden"
 
@@ -28641,6 +28546,10 @@ msgstr[1] "{count} Probleme"
 #~ msgstr "%s ist erforderlich"
 
 #, fuzzy
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Schlüsselfeldname muss eine Zeichenfolge sein."
+
+#, fuzzy
 #~ msgid "A filter must be specified"
 #~ msgstr "muss angegeben werden"
 
@@ -28775,6 +28684,10 @@ msgstr[1] "{count} Probleme"
 #~ msgid "Add accesscontrol failed!"
 #~ msgstr "Standort hinzufügen fehlgeschlagen"
 
+#, fuzzy
+#~ msgid "Add capone failed!"
+#~ msgstr "Standort hinzufügen fehlgeschlagen"
+
 #~ msgid "Advanced"
 #~ msgstr "Erweitert"
 
@@ -28837,6 +28750,49 @@ msgstr[1] "{count} Probleme"
 #~ msgstr "Verbindung zum FTP-Server nicht möglich"
 
 #, fuzzy
+#~ msgid "Capone"
+#~ msgstr "Capone Verteilung"
+
+#, fuzzy
+#~ msgid "Capone Create Fail"
+#~ msgstr "Snapin erstellen fehlgeschlagen"
+
+#, fuzzy
+#~ msgid "Capone Create Success"
+#~ msgstr "Snapin erfolgreich hinzugefügt"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Capone-Bereitstellung"
+
+#, fuzzy
+#~ msgid "Capone Management"
+#~ msgstr "Snapin-Management"
+
+#, fuzzy
+#~ msgid "Capone Update Fail"
+#~ msgstr "Snapin Update fehlgeschlagen"
+
+#, fuzzy
+#~ msgid "Capone Update Success"
+#~ msgstr "Snapin Update erfolgreich!"
+
+#, fuzzy
+#~ msgid "Capone added!"
+#~ msgstr "Snapin hinzugefügt"
+
+#, fuzzy
+#~ msgid "Capone schema"
+#~ msgstr "Standorte"
+
+#, fuzzy
+#~ msgid "Capone update failed!"
+#~ msgstr "Snapin Update fehlgeschlagen"
+
+#, fuzzy
+#~ msgid "Capone updated!"
+#~ msgstr "Snapin aktualisiert"
+
+#, fuzzy
 #~ msgid "Channel not found"
 #~ msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 
@@ -28874,6 +28830,10 @@ msgstr[1] "{count} Probleme"
 #, fuzzy
 #~ msgid "Could not read snapin file"
 #~ msgstr "Snapin-Datei konnte nicht gelesen werden."
+
+#, fuzzy
+#~ msgid "Create New Capone"
+#~ msgstr "Neues Snapin erstellen"
 
 #, fuzzy
 #~ msgid "Create New Host Ext"
@@ -28926,8 +28886,24 @@ msgstr[1] "{count} Probleme"
 #~ msgstr "Domänen-Benutzername"
 
 #, fuzzy
+#~ msgid "Edit Capone"
+#~ msgstr "Snapins exportieren"
+
+#, fuzzy
+#~ msgid "Edit Capone ID"
+#~ msgstr "Snapins exportieren"
+
+#, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Site Beschreibung"
+
+#, fuzzy
+#~ msgid "Editing Capone ID"
+#~ msgstr "Gruppeneinstellungen Module"
+
+#, fuzzy
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Gruppeneinstellungen Module"
 
 #, fuzzy
 #~ msgid "Effective Software"
@@ -28954,6 +28930,10 @@ msgstr[1] "{count} Probleme"
 
 #~ msgid "Event and data are not set"
 #~ msgstr "Ereignis und Daten sind nicht gesetzt"
+
+#, fuzzy
+#~ msgid "Export Capones"
+#~ msgstr "Snapins exportieren"
 
 #~ msgid "Export Configuration"
 #~ msgstr "Konfiguration exportieren"
@@ -29281,6 +29261,10 @@ msgstr[1] "{count} Probleme"
 #~ msgid "Imaging History"
 #~ msgstr "Host Imagingverlauf"
 
+#, fuzzy
+#~ msgid "Import Capones"
+#~ msgstr "Snapins importieren"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Konfiguration importieren"
 
@@ -29349,6 +29333,10 @@ msgstr[1] "{count} Probleme"
 #~ msgid "Kernels present on disk"
 #~ msgstr "Kernel-Versionen"
 
+#, fuzzy
+#~ msgid "Key to match"
+#~ msgstr "Dateien stimmen nicht überein"
+
 #~ msgid "Kill"
 #~ msgstr "sofort abbrechen"
 
@@ -29379,6 +29367,10 @@ msgstr[1] "{count} Probleme"
 #, fuzzy
 #~ msgid "List"
 #~ msgstr "Zeige"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Alle Snapins auflisten"
 
 #, fuzzy
 #~ msgid "Login accepted"
@@ -29539,6 +29531,10 @@ msgstr[1] "{count} Probleme"
 #~ msgstr "Primäre Gruppe"
 
 #, fuzzy
+#~ msgid "Reboot after deploy"
+#~ msgstr "wurde abgeschlossen"
+
+#, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Löschen fehlgeschlagen"
 
@@ -29625,6 +29621,10 @@ msgstr[1] "{count} Probleme"
 #, fuzzy
 #~ msgid "Screen Refresh Rate"
 #~ msgstr "Standard-Bildwiederholrate"
+
+#, fuzzy
+#~ msgid "Search Key"
+#~ msgstr "Suche"
 
 #~ msgid "Server Shell"
 #~ msgstr "Server-Shell"
@@ -29758,6 +29758,10 @@ msgstr[1] "{count} Probleme"
 #~ msgstr "Es gibt keine Gruppen auf diesem Server."
 
 #, fuzzy
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "Der einer/mehrere Speichergruppen zugeordnete Speicherknoten ist ungültig"
+
+#, fuzzy
 #~ msgid "The password is not correct for this FOG account"
 #~ msgstr "Keine FOGPage-Klasse für diesen Knoten gefunden"
 
@@ -29829,6 +29833,14 @@ msgstr[1] "{count} Probleme"
 
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
+#~ msgstr "Datei kann zum Lesen nicht geöffnet werden"
+
+#, fuzzy
+#~ msgid "Unable to set action field"
+#~ msgstr "Authentifizieren nicht möglich"
+
+#, fuzzy
+#~ msgid "Unable to set dmi field"
 #~ msgstr "Datei kann zum Lesen nicht geöffnet werden"
 
 #, fuzzy
