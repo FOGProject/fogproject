@@ -801,7 +801,7 @@ class VerifyDb extends \VerifiedSetDb
     /**
      * The rows of the last query.
      *
-     * @return array
+     * @return array|int
      */
     public function get()
     {
