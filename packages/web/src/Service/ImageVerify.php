@@ -25,6 +25,7 @@ use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\ImageSource;
+use FOG\Util\ImagingEngine;
 use FOG\Util\StoragePaths;
 use FOG\Util\SyncPathRules;
 use FOG\Util\Timer;
@@ -484,6 +485,10 @@ class ImageVerify extends FOGService
      *                                            imported file. The first
      *                                            manifest is made only from
      *                                            that same file.
+     * @param string                   $engine    The engine of the image. A
+     *                                            WIM image needs an import or
+     *                                            the image.json of a capture
+     *                                            (WimImport::isUnknown()).
      *
      * @return array state, failures (the compare() list), message; readAt
      *               (the oldest file read time, Verified only); built => true
@@ -504,7 +509,8 @@ class ImageVerify extends FOGService
         $isCurrent = null,
         $baseline = false,
         array $nested = [],
-        ?array $imported = null
+        ?array $imported = null,
+        string $engine = ImagingEngine::PARTCLONE
     ) {
         $realRoot = realpath((string)$root);
         $realFolder = realpath((string)$folder);
@@ -646,8 +652,12 @@ class ImageVerify extends FOGService
                     'state' => ImageIntegrity::NOT_VERIFIED,
                     'final' => true,
                     'failures' => [],
-                    'message' => _('image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.')
+                    'message' => WimImport::changedText()
                 ];
+            }
+            $refused = self::_refuseUnknownWim($engine, $imported, $actual, $paths);
+            if (null !== $refused) {
+                return $refused;
             }
             $manifests->replace($imageID, $generation, $actual);
             // A node's report can be refused: then nothing was written, and
@@ -674,6 +684,17 @@ class ImageVerify extends FOGService
                     : _('The image folder holds no files.')
             ];
         }
+        // A manifest from before this rule, or of a restore, which sees only
+        // the names. The sizes are those of the manifest: a copy with a bad
+        // image.wim has failed. When the image.json is not the one of the
+        // manifest, compare() says so.
+        $capture = $manifest[WimImport::CAPTURE_FILE]['sha256'] ?? null;
+        if (null === $capture || $capture === ($actual[WimImport::CAPTURE_FILE]['sha256'] ?? null)) {
+            $refused = self::_refuseUnknownWim($engine, $imported, $manifest, $paths);
+            if (null !== $refused) {
+                return $refused;
+            }
+        }
         $failures = self::compare($manifest, $actual);
         if (count($failures) < 1) {
             return [
@@ -696,6 +717,46 @@ class ImageVerify extends FOGService
                 ),
                 count($failures)
             )
+        ];
+    }
+    /**
+     * The result for a WIM image that FOG did not capture or import (#3619).
+     *
+     * @param string     $engine   The engine of the image.
+     * @param array|null $imported See verifyFolder().
+     * @param array      $files    The files, relative path => ['size', ...].
+     * @param string[]   $paths    Relative path => the path on this node.
+     *
+     * @return array|null as verifyFolder(); null when there is no objection
+     */
+    private static function _refuseUnknownWim(string $engine, ?array $imported, array $files, array $paths): ?array
+    {
+        $size = $files[WimImport::CAPTURE_FILE]['size'] ?? null;
+        $text = '';
+        // An import has an index on record, and no image.json of its own.
+        // Text that is too long is not the file of a capture.
+        if (ImagingEngine::WIM === $engine && null === $imported
+            && null !== $size && $size <= WimImport::CAPTURE_MAX
+        ) {
+            $text = @file_get_contents($paths[WimImport::CAPTURE_FILE], false, null, 0, WimImport::CAPTURE_MAX);
+            if (false === $text || strlen($text) !== (int)$size) {
+                return [
+                    'state' => ImageIntegrity::UNAVAILABLE,
+                    // The files were hashed, as in verifyFolder().
+                    'read' => count($files),
+                    'failures' => [],
+                    'message' => _('The image.json of this image cannot be read on this node.')
+                ];
+            }
+        }
+        if (!WimImport::isUnknown($engine, null === $imported ? 0 : 1, $files, $text)) {
+            return null;
+        }
+        return [
+            'state' => ImageIntegrity::NOT_VERIFIED,
+            'final' => true,
+            'failures' => [],
+            'message' => WimImport::unknownText()
         ];
     }
     /**
@@ -1995,7 +2056,8 @@ class ImageVerify extends FOGService
      * replaced too soon after its capture, or it is older than Image Verify.
      * A deployment and the HTTPS content need these rows. They are as good as
      * Image Verify's own first manifest: both hash the stored files after the
-     * capture.
+     * capture. And as there, an imported file gets none when it changed or
+     * when its settings are lost (#3619).
      *
      * Rows that exist are never replaced. Only the main server runs this.
      *
@@ -2019,6 +2081,10 @@ class ImageVerify extends FOGService
         $done = ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation);
         if (null === $done || !$done['files']) {
             throw new \RuntimeException(_('Nothing to check against'));
+        }
+        $why = (new ImageArchiveManager())->whyNotDeployable((int)$imageID, (int)$generation, $done['files']);
+        if ('' !== $why) {
+            throw new \RuntimeException($why);
         }
         foreach (array_keys($done['files']) as $name) {
             if (!FileHashManager::storablePath($name)) {
@@ -3408,7 +3474,8 @@ class ImageVerify extends FOGService
                             ),
                             WimImport::importedIndex($Image) > 0
                                 ? (new ImageArchiveManager())->importedWimFile($imageID, $generation)
-                                : null
+                                : null,
+                            (string)$Image->get('engine')
                         );
                     } finally {
                         // A storage node reports the hashes of one image
@@ -3526,6 +3593,7 @@ class ImageVerify extends FOGService
      * @param string        $nodeName      The node's name, for the audit rows.
      * @param array         $nested        See verifyFolder().
      * @param array|null    $imported      See verifyFolder().
+     * @param string        $engine        See verifyFolder().
      *
      * @return bool True when a row was written
      */
@@ -3543,7 +3611,8 @@ class ImageVerify extends FOGService
         $tick,
         $nodeName,
         array $nested = [],
-        ?array $imported = null
+        ?array $imported = null,
+        string $engine = ImagingEngine::PARTCLONE
     ) {
         // The clock of the database, taken before the flag is read: a
         // request that arrives later than this keeps its flag (R6).
@@ -3574,7 +3643,8 @@ class ImageVerify extends FOGService
                 $isCurrent,
                 ImageIntegrity::REQUESTED === $flag,
                 $nested,
-                $imported
+                $imported,
+                $engine
             );
         }
         // The manifest was written, whatever becomes of the result below, so

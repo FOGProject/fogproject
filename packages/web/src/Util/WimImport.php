@@ -55,6 +55,18 @@ class WimImport extends FOGBase
      */
     const FILE = 'image.wim';
     /**
+     * The file that a FOG capture writes beside it, and an import does not.
+     *
+     * @var string
+     */
+    const CAPTURE_FILE = 'image.json';
+    /**
+     * The most bytes of it that FOG reads. A capture writes a few hundred.
+     *
+     * @var int
+     */
+    const CAPTURE_MAX = 65536;
+    /**
      * Seconds an import waits for a capture or another import in the folder.
      *
      * @var int
@@ -77,8 +89,9 @@ class WimImport extends FOGBase
      *
      * @throws \Exception
      *
-     * @return array ['folder', 'nodeName', 'fileBytes', 'index' (0 when the
-     *               image has no imported file), 'editions' (WimFile::parse())]
+     * @return array ['folder', 'nodeName', 'fileBytes', 'fileId' (for
+     *               import()), 'index' (0 when the image has no imported
+     *               file), 'editions' (WimFile::parse())]
      */
     public static function read(int $imageID): array
     {
@@ -111,37 +124,59 @@ class WimImport extends FOGBase
             'folder' => $folder,
             'nodeName' => (string)$Node->get('name'),
             'fileBytes' => (int)$file['size'],
+            'fileId' => self::_fileId($Node, $folder, $file),
             'index' => self::importedIndex($Image),
             'editions' => $editions
         ];
     }
     /**
+     * Names one state of the file, so import() can refuse another one. A
+     * client sends it back as it is, so what is in it can change.
+     *
+     * @param StorageNode $Node   The node.
+     * @param string      $folder The folder.
+     * @param array       $file   The stat of image.wim.
+     *
+     * @return string
+     */
+    private static function _fileId(StorageNode $Node, string $folder, array $file): string
+    {
+        return hash(
+            'sha256',
+            implode("\0", [(int)$Node->get('id'), $folder, (int)$file['size'], (int)$file['mtime']])
+        );
+    }
+    /**
      * Stores the index to deploy, and marks the node due for a verification.
      *
-     * @param int $imageID The image.
-     * @param int $index   The index in the file.
+     * @param int         $imageID The image.
+     * @param int         $index   The index in the file.
+     * @param string|null $fileId  The 'fileId' that read() gave when the
+     *                             index was selected. Another file now is
+     *                             refused. null does not ask.
      *
      * @throws \Exception
      *
      * @return array ['index', 'name', 'appliedBytes', 'generation']
      */
-    public static function import(int $imageID, int $index): array
+    public static function import(int $imageID, int $index, ?string $fileId = null): array
     {
-        return self::_guard(static function () use ($imageID, $index) {
-            return self::_lockAndImport($imageID, $index);
+        return self::_guard(static function () use ($imageID, $index, $fileId) {
+            return self::_lockAndImport($imageID, $index, $fileId);
         });
     }
     /**
      * The body of import().
      *
-     * @param int $imageID The image.
-     * @param int $index   The index in the file.
+     * @param int         $imageID The image.
+     * @param int         $index   The index in the file.
+     * @param string|null $fileId  As import().
      *
      * @throws \Exception
      *
      * @return array as import()
      */
-    private static function _lockAndImport(int $imageID, int $index): array
+    private static function _lockAndImport(int $imageID, int $index, ?string $fileId): array
     {
         $Image = self::_image($imageID);
         $Node = self::_node($imageID);
@@ -160,7 +195,7 @@ class WimImport extends FOGBase
                 throw self::_busy($folder);
             }
             self::_checkFree($Image, $Node, $folder);
-            return self::_import($Image, $Node, $folder, $index);
+            return self::_import($Image, $Node, $folder, $index, $fileId);
         } finally {
             $free();
         }
@@ -195,6 +230,58 @@ class WimImport extends FOGBase
     public static function importedIndex(Image $Image): int
     {
         return (int)$Image->get('wimAppliedBytes') > 0 ? (int)$Image->get('wimIndex') : 0;
+    }
+    /**
+     * Why an imported file gets no checksums, so that no deploy uses it.
+     *
+     * @return string
+     */
+    public static function changedText(): string
+    {
+        return _('image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.');
+    }
+    /**
+     * Does a WIM image have a file that FOG did not capture or import (#3619)?
+     *
+     * A FOG capture always has an image.json beside its image.wim. Without
+     * one and with no import on record, a deploy would use index 1 of a file
+     * that nobody checked. The image.json of an old capture can stay beside
+     * another image.wim, so its wim_bytes must be the size of this one: the
+     * rule of fogwinpe.ps1 (Invoke-FogDeploy).
+     *
+     * @param string      $engine       The engine of the image.
+     * @param int         $appliedBytes Its wimAppliedBytes, 0 for no import.
+     * @param array       $files        Its files, relative path =>
+     *                                  ['size' => bytes].
+     * @param string|null $capture      The text of its image.json; null when
+     *                                  the caller has only the names, and
+     *                                  then a file with that name is enough.
+     *
+     * @return bool
+     */
+    public static function isUnknown(string $engine, int $appliedBytes, array $files, ?string $capture = null): bool
+    {
+        if (ImagingEngine::WIM !== $engine || $appliedBytes > 0) {
+            return false;
+        }
+        if (!isset($files[self::CAPTURE_FILE])) {
+            return true;
+        }
+        if (null === $capture) {
+            return false;
+        }
+        $json = json_decode($capture, true);
+        $bytes = is_array($json) ? ($json['wim_bytes'] ?? null) : null;
+        return !is_int($bytes) || $bytes < 1 || $bytes !== (int)($files[self::FILE]['size'] ?? 0);
+    }
+    /**
+     * Why such a file gets no checksums.
+     *
+     * @return string
+     */
+    public static function unknownText(): string
+    {
+        return _('FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab.');
     }
     /**
      * The audit row of an import, one shape for the page and the API.
@@ -370,7 +457,21 @@ class WimImport extends FOGBase
                 );
             }
         }
-        if ($Image->hasActiveTask()) {
+        self::_checkTasks($Image);
+    }
+    /**
+     * Refuses an image with an active task.
+     *
+     * @param Image $Image The image.
+     * @param bool  $hold  as Image::hasActiveTask()
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private static function _checkTasks(Image $Image, bool $hold = false): void
+    {
+        if ($Image->hasActiveTask($hold)) {
             throw self::_refuse(_('This image has an active task. Wait for it or cancel it, then import again.'));
         }
     }
@@ -381,18 +482,22 @@ class WimImport extends FOGBase
      * @param StorageNode $Node   The node.
      * @param string      $folder The folder.
      * @param int         $index  The index in the file.
+     * @param string|null $fileId As import().
      *
      * @throws \Exception
      *
      * @return array as import()
      */
-    private static function _import(Image $Image, StorageNode $Node, string $folder, int $index): array
+    private static function _import(Image $Image, StorageNode $Node, string $folder, int $index, ?string $fileId): array
     {
         // The modes to put back when the import does not finish.
         $modes = [];
         try {
             self::_connect($Node);
             $found = self::_checkFolder($Node, $folder);
+            if (null !== $fileId && $fileId !== self::_fileId($Node, $folder, $found['file'])) {
+                throw self::_refuse(_('The folder or the file changed after Read file. Click Read file again, then select the index.'));
+            }
             $edition = self::_edition(self::_editions($Node, $folder, $found['file']), $index);
             self::_openToWebServer($Node, $folder, $found['folder'], 05, $modes);
             self::_openToWebServer($Node, $folder . '/' . self::FILE, $found['file'], 04, $modes);
@@ -452,6 +557,8 @@ class WimImport extends FOGBase
                 ) {
                     throw self::_busy($folder);
                 }
+                // Again: a task can have come while the file was read (#3619).
+                self::_checkTasks($Image, true);
                 $saved = $Image
                     ->set('wimIndex', $edition['index'])
                     ->set('wimAppliedBytes', $edition['appliedBytes'])
@@ -519,10 +626,19 @@ class WimImport extends FOGBase
     {
         $path = $folder . '/' . self::FILE;
         $found = [];
-        $types = ['folder' => [$folder, self::TYPE_FOLDER], 'file' => [$path, self::TYPE_FILE]];
-        foreach ($types as $key => list($item, $type)) {
+        $types = [
+            'folder' => [$folder, self::TYPE_FOLDER, _('%s is a link, or not a folder. Copy the folder itself, not a link.')],
+            'file' => [$path, self::TYPE_FILE, _('%s is not a regular file. Copy the file itself, not a link.')]
+        ];
+        foreach ($types as $key => list($item, $type, $wrong)) {
             $stat = self::_stat($Node, $item);
             if (null === $stat) {
+                // A folder that is closed to FOG hides the file in it.
+                if (isset($found['folder'])
+                    && in_array(self::FILE, self::_names($Node, $folder), true)
+                ) {
+                    throw self::_closed($Node, $folder, "no stat of $item");
+                }
                 throw self::_refuse(
                     sprintf(
                         _('There is no image.wim in %1$s on the storage node %2$s. Copy the file there with that name.'),
@@ -532,18 +648,11 @@ class WimImport extends FOGBase
                 );
             }
             if ($type !== ($stat['mode'] & self::TYPE_MASK)) {
-                throw self::_refuse(
-                    sprintf(_('%s is not a regular file. Copy the file itself, not a link.'), $item)
-                );
+                throw self::_refuse(sprintf($wrong, $item));
             }
             $found[$key] = $stat;
         }
-        $names = self::_ssh($Node, static function () use ($folder) {
-            return self::$FOGSSH->listDir($folder);
-        });
-        if (null === $names) {
-            throw self::_unreadable($Node, "no list of $folder");
-        }
+        $names = self::_names($Node, $folder);
         // The WinPE script stops on a name that the content endpoint cannot
         // send (Get-FogManifestFiles).
         foreach ($names as $name) {
@@ -681,9 +790,11 @@ class WimImport extends FOGBase
         $path = $folder . '/' . self::FILE;
         $editions = WimFile::parse(
             static function (int $offset, int $length) use ($Node, $path) {
-                return self::_ssh($Node, static function () use ($path, $offset, $length) {
+                try {
                     return self::$FOGSSH->readRange($path, $offset, $length);
-                });
+                } catch (\Exception $e) {
+                    throw self::_closed($Node, $path, $e->getMessage());
+                }
             },
             (int)$before['size']
         );
@@ -785,6 +896,53 @@ class WimImport extends FOGBase
         return self::_refuse(
             sprintf(
                 _('The storage node %s could not be read over SSH. Nothing was changed.'),
+                (string)$Node->get('name')
+            )
+        );
+    }
+    /**
+     * The names in the folder.
+     *
+     * @param StorageNode $Node   The node.
+     * @param string      $folder The folder.
+     *
+     * @throws \Exception
+     *
+     * @return string[]
+     */
+    private static function _names(StorageNode $Node, string $folder): array
+    {
+        $names = self::_ssh($Node, static function () use ($folder) {
+            return self::$FOGSSH->listDir($folder);
+        });
+        if (null === $names) {
+            throw self::_closed($Node, $folder, "no list of $folder");
+        }
+        return $names;
+    }
+    /**
+     * The refusal of a path that is there, and that FOG cannot open.
+     *
+     * A dead session fails in the same way, so the stat asks for that first.
+     *
+     * @param StorageNode $Node The node.
+     * @param string      $path The path.
+     * @param string      $why  What failed.
+     *
+     * @throws \Exception when the node does not answer
+     *
+     * @return \Exception
+     */
+    private static function _closed(StorageNode $Node, string $path, string $why): \Exception
+    {
+        if (null === self::_stat($Node, $path)) {
+            return self::_unreadable($Node, $why);
+        }
+        self::logFault(sprintf('WIM import: storage node %s: %s', $Node->get('name'), $why));
+        return self::_refuse(
+            sprintf(
+                _('FOG cannot open %1$s on the storage node %2$s. Give the FOG user of that node read access to it.'),
+                $path,
                 (string)$Node->get('name')
             )
         );
