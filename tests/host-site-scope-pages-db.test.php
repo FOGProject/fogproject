@@ -118,7 +118,7 @@ foreach (['the create modal' => $modal, 'the create page' => $full] as $what => 
     $kernel = strpos($html, 'for="kernel"');
     $t->check(
         "$what draws Site scope between the image and the kernel, sorted by name",
-        false !== $scope && $image < $scope && $scope < $kernel
+        false !== $image && false !== $scope && $image < $scope && $scope < $kernel
         && false !== strpos($html, 'None: use the host address')
         && strpos($html, '>Annex<') < strpos($html, '>Branch<')
         && false === strpos($html, 'data-fog-field="siteScopeID"')

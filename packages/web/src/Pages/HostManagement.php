@@ -8164,8 +8164,8 @@ class HostManagement extends FOGPage
      * decision 10).
      *
      * It also carries the rest of what a single host's General tab can set:
-     * description, architecture, desired agent version and the Secure Boot
-     * enrollment record. The group page never pushed those, so ADR 0038 did
+     * description, site scope, architecture, desired agent version and the
+     * Secure Boot enrollment record. The group page never pushed those, so ADR 0038 did
      * not size them, and a setting you could change on one host had no bulk
      * path at all. The hostname is the one General field left out: it is
      * unique, so no single value fits two hosts.
