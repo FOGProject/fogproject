@@ -262,6 +262,16 @@ $check(
     'the image list asks the rule once per image, as the signed-in account',
     $out
 );
+// Each image block ends with its own jump. A machine with net1 to net7 takes
+// none of the NIC jumps, and would run on into the next block and post no
+// image at all.
+preg_match_all('/^:image\d+\n(?:(?!:).*\n)*/m', $out, $blocks);
+$check(
+    [] !== $blocks[0]
+    && [] === preg_grep('/\ngoto bootme\n$/', $blocks[0], PREG_GREP_INVERT),
+    'the image list: every image block ends with goto bootme',
+    $out
+);
 // Join Multicast to an existing session: the session's image has to be in the
 // account's scope (#2641). The session is image 2; the account's own host
 // image is 1, so a refusal cannot come from the host's image.
@@ -422,8 +432,8 @@ $out = scopeRender(
     scopePost($list, ['settings' => ['FOG_IMAGE_LIST_MENU' => '1']])
 );
 $check(
-    false !== strpos($out, 'item win11 Win11 (1)')
-    && false !== strpos($out, 'item ubuntu Ubuntu (2)'),
+    false !== strpos($out, 'item image1 Win11 (1)')
+    && false !== strpos($out, 'item image2 Ubuntu (2)'),
     'the image list shows every image when none is out of scope (control)',
     $out
 );
@@ -434,7 +444,7 @@ $out = scopeRender(
     )
 );
 $check(
-    false !== strpos($out, 'item win11 Win11 (1)')
+    false !== strpos($out, 'item image1 Win11 (1)')
     && false === strpos($out, 'Ubuntu'),
     'the image list hides an image out of scope',
     $out

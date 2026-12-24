@@ -102,14 +102,29 @@
         });
     }
 
-    $.registerListPage({
+    // Multi-Cast makes one session of one image.
+    var multicast = $('.btn-actionbox .quicktask');
+    var table = $.registerListPage({
         order: [
             [0, 'asc']
         ],
         columns: columns,
         rowId: 'id',
-        columnDefs: columnDefs
+        columnDefs: columnDefs,
+        onSelect: function(selected) {
+            multicast.prop('disabled', selected.count() !== 1);
+        }
     });
+    if (multicast.length) {
+        var openSession = $.registerSessionCreate();
+        multicast.on('click', function(e) {
+            e.preventDefault();
+            var row = table.rows({selected: true}).data()[0];
+            if (row) {
+                openSession(row.id, row.name + ' - (' + row.id + ')');
+            }
+        });
+    }
     $('.imagepath-input').on('keyup change blur focus focusout', function(e) {
         var start = this.selectionStart,
             end = this.selectionEnd;

@@ -339,6 +339,15 @@ foreach ($sessionFixtures as $js) {
 foreach ((array)($scenario['taskTypes'] ?? []) as $ttID) {
     Route::$rows['tasktype'][] = (object)['id' => (int)$ttID, 'name' => "Type $ttID"];
 }
+// 'imageRows' is what Route::getList('image') lists in the Deploy Image menu.
+if (isset($scenario['imageRows'])) {
+    Route::$rows['image'] = array_map(
+        static function ($row) {
+            return (object)((array)$row + ['isEnabled' => 1]);
+        },
+        (array)$scenario['imageRows']
+    );
+}
 // Image rows `new Image($id)` finds, for a task whose image the session replaces.
 Route::$rows['imagesbyid'] = (array)($scenario['imagesById'] ?? []);
 
@@ -600,6 +609,7 @@ foreach ((array)($scenario['regMenu'] ?? []) as $itemName => $regMenu) {
  * the CLI SAPI.
  */
 FOGBase::$requestMacs = (array)($scenario['requestMacs'] ?? []);
+FOGBase::$postedMacs = (array)($scenario['postedMacs'] ?? []);
 
 /*
  * The client's address, for a scenario that needs it to be IPv6. Left null

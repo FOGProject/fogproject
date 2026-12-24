@@ -418,9 +418,9 @@ class BootToken extends FOGBase
         } catch (\Exception $e) {
             return null;
         }
-        // What the machine sent, not requestMacs: a deploy by hardware model
-        // can use an address that the pending filter or an ignore flag drops
-        // (#3584). The token and the address of the task must still match.
+        // What the machine sent, not requestMacs: the pending filter or an
+        // ignore flag can drop the address of the task (#3599). The token and
+        // the address of the task must still match.
         $Task = self::taskFor(self::$postedMacs, $raw);
         if (!$Task->isValid()) {
             return null;

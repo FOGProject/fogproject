@@ -1630,7 +1630,7 @@ class FOGBase
      */
     public static $requestMacs = [];
     /**
-     * Every address the request posted, before any filter (#3584).
+     * Every address the request posted, before any filter (#3599).
      *
      * @var array
      */

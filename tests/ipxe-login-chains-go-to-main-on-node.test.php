@@ -301,9 +301,22 @@ $lg = implode("\n", $sc->invoke($moved, item($loginItem), '', [':fog.custom']));
 $t->check('main, hook moved the web server: a login item goes to :bootlogin', false !== strpos($lg, 'goto bootlogin') && false === strpos($lg, 'goto bootme'));
 $tail = implode("\n", $mb->invoke($moved));
 $t->check('main, hook moved the web server: :bootlogin chains to ${boot-url}', false !== strpos($tail, ":bootlogin\n" . MAIN . ' ||'));
+// A no-tail block with a carried password jumps to :bootlogin, so the shared
+// chain below several of them must hold that label too.
+$bl = new \ReflectionMethod(IpxeBootMenu::class, '_bootmeLabels');
+$bl->setAccessible(true);
+$t->check('main, hook moved the web server: no carried password, one label', [':bootme'] === $bl->invoke($moved));
+$cr->setValue($moved, [5]);
+$block = implode("\n", $cp->invoke($moved, ['param imageID ${imageID}'], false));
+$t->check(
+    'main, hook moved the web server: the label a carried block jumps to is above the shared chain',
+    false !== strpos($block, 'goto bootlogin') && [':bootme', ':bootlogin'] === $bl->invoke($moved)
+);
+$cr->setValue($moved, []);
 
 // ---- the other chains, by source: each carries the main flag ----------------
 $src = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Boot/IpxeBootMenu.php');
+$t->check('those three hold every label their blocks jump to', 3 === substr_count($src, '...$this->_bootmeLabels(),'));
 $t->check('the pin join, the pin deploy, the image list and the model image list chain through _bootChain(true)', 4 === substr_count($src, '$this->_bootChain(true),'));
 
 // An empty log path is a no-op: PHP 8 throws ValueError from fopen('').
