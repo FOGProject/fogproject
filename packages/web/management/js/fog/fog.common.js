@@ -4167,6 +4167,32 @@ $.registerSelectTab = function(opts) {
     });
   }
 };
+// $.registerPlaceholderWarning(prefix) - warn about a hardware model rule on a
+// value firmware ships when nobody set the field (#3584).
+//
+// For the rule form of HardwareModelManagement::_ruleFields(), on the Rules tab
+// and in the Create rule dialog. #{prefix}-placeholder holds the text and, in
+// data-values, the known placeholders in the form the matcher compares: ends
+// trimmed, one space, upper case. Only the serial number and the asset tag are
+// checked. It is a warning: the rule still saves.
+//
+// Returns a function that checks again, for a caller that fills the form
+// itself: .val() fires no event.
+$.registerPlaceholderWarning = function(prefix) {
+  var warning = $('#' + prefix + '-placeholder'),
+    source = $('#' + prefix + '-source'),
+    pattern = $('#' + prefix + '-pattern'),
+    values = JSON.parse(warning.attr('data-values') || '[]');
+  function show() {
+    var value = String(pattern.val() || '').replace(/\s+/g, ' ').trim().toUpperCase(),
+      hit = ['sysserial', 'caseasset'].indexOf(source.val()) !== -1
+        && values.indexOf(value) !== -1;
+    warning.toggleClass('d-none', !hit);
+  }
+  source.on('change', show);
+  pattern.on('input change', show);
+  return show;
+};
 // $.registerReloadToggle(btn, opts) - wire the single pause/resume auto-refresh
 // button emitted by FOGPage::makeReloadToggle().
 //

@@ -212,6 +212,18 @@ $t->check('refused post: no Done, got ' . substr($r['body'], 0, 120), 'Done' !==
 $t->check('refused post: nothing saved and no model', 0 === $inventoryRows(5) && null === $model(5));
 $t->check('refused post: no audit row', 0 === $audits(5));
 
+// A rule of any manufacturer reads the serial number and the asset tag (#3584).
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES '
+    . "(2, NULL, 'sysserial', 'exact', 'ANY-SERIAL'), (3, NULL, 'caseasset', 'exact', 'ANY-ASSET')"
+);
+foreach ([10 => ['sysserial', 'any-serial', 2], 11 => ['caseasset', 'any-asset', 3]] as $id => $h) {
+    $host->execute([$id, 'any-' . $id, $fresh, null, 0]);
+    $mac->execute([$id, sprintf('aa:bb:cc:dd:ee:%02x', $id)]);
+    $r = $post($id, ['sysman' => 'Nobody', 'sysproduct' => 'X', $h[0] => $h[1]]);
+    $t->check("a rule of any on $h[0] gives the model, got " . var_export($model($id), true) . ' ' . substr($r['log'], 0, 200), $h[2] === $model($id));
+}
+
 // Register mode: the MAC belongs to host 8, but the firmware serial is the one
 // of host 9. The post is stored on host 9, and the model goes to host 9, not to
 // the host the MAC resolved to. Last, because it changes a setting.

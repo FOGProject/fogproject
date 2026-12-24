@@ -275,6 +275,7 @@ const CF_ENGINES = [
     'allowRemotePull' => 'partclone',
     'cleanBootEntries' => 'partclone',
     'wimCompress' => 'wim',
+    'wimRecovery' => 'wim',
 ];
 /**
  * The elements of an Image form, by id.
@@ -321,8 +322,8 @@ foreach ([
     'add' => ['add', null, array_keys(CF_ENGINES)],
     'create modal' => ['addModal', null, array_keys(CF_ENGINES)],
     'edit, WIM' => ['imageGeneral', 'wim', array_keys(CF_ENGINES)],
-    // Only a WIM image has the WIM Compression row on edit (#3384).
-    'edit, Partclone' => ['imageGeneral', 'partclone', array_diff(array_keys(CF_ENGINES), ['wimCompress'])],
+    // Only a WIM image has the WIM rows on edit (#3384, #3578).
+    'edit, Partclone' => ['imageGeneral', 'partclone', array_diff(array_keys(CF_ENGINES), ['wimCompress', 'wimRecovery'])],
 ] as $label => list($method, $engine, $fields)) {
     $form = cfImageForm($method, $engine);
     $declared = [];

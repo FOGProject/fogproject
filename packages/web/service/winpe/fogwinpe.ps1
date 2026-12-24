@@ -23,7 +23,8 @@
 # service/Pre_Stage1.php check-in. A deploy reads image.json and image.wim
 # from the node over HTTPS, checks every hash, partitions with diskpart,
 # applies with dism and writes boot files with bcdboot. A deploy with
-# diskselect= asks for the target disk at the computer (#3575). A capture checks
+# diskselect= asks for the target disk at the computer (#3575). A deploy with
+# wimrecovery=1 also makes a recovery partition with WinRE (#3578). A capture checks
 # for BitLocker and hibernation, captures the Windows volume with dism and
 # uploads image.wim and image.json. Then the Post_Stage3.php (deploy) or
 # Post_Stage2.php (capture) checkout, and a reboot or a shutdown.
@@ -60,6 +61,13 @@ $script:GiB = [long]1073741824
 $script:FogEspMiB = 260
 $script:FogMsrMiB = 16
 $script:FogBiosSystemMiB = 100
+# The recovery partition (#3578), in MiB. Microsoft's numbers: at least 990,
+# with 250 free. 20 more are for NTFS itself.
+$script:FogRecoveryMinMiB = 990
+$script:FogRecoveryFreeMiB = 250
+$script:FogRecoveryNtfsMiB = 20
+# The least staging partition of a deploy that makes a recovery partition.
+$script:FogRecoveryStagingMiB = 2048
 
 # ---------------------------------------------------------------- pure parts
 
@@ -618,9 +626,11 @@ The size check, made before diskpart clean. The disk must hold the system
 partitions (ESP and MSR on UEFI, the system partition on BIOS), the
 applied image, a staging partition of the WIM size plus 1 GiB, and 1 GiB
 for alignment and the GPT backup. A disk of exactly that size fits.
+The recovery partition takes its space from the staging partition, so
+-Recovery raises that one to at least 2048 MiB (#3578).
 #>
 function Get-FogDeployPlan {
-    param([string]$Firmware, [long]$DiskBytes, [hashtable]$Image)
+    param([string]$Firmware, [long]$DiskBytes, [hashtable]$Image, [switch]$Recovery)
     $fail = @{ StagingMiB = 0; NeedBytes = 0; Error = '' }
     if ($null -eq $Image -or [long]$Image.WimBytes -lt 1 -or [long]$Image.AppliedBytes -lt 1) {
         $fail.Error = 'image.json has no usable sizes; the disk was not changed.'
@@ -635,6 +645,9 @@ function Get-FogDeployPlan {
         }
     }
     $stagingMiB = [long][math]::Ceiling(([double]$Image.WimBytes + $script:GiB) / $script:MiB)
+    if ($Recovery -and $stagingMiB -lt $script:FogRecoveryStagingMiB) {
+        $stagingMiB = [long]$script:FogRecoveryStagingMiB
+    }
     $need = $system + [long]$Image.AppliedBytes + ($stagingMiB * $script:MiB) + $script:GiB
     if ($DiskBytes -lt $need) {
         $fail.NeedBytes = $need
@@ -696,6 +709,84 @@ to the Windows partition.
 #>
 function New-FogDiskpartFinish {
     return (@('select volume=T', 'delete volume', 'select volume=W', 'extend', 'exit') -join "`r`n") + "`r`n"
+}
+
+<#
+.SYNOPSIS
+The size of the recovery partition for a winre.wim of this size, in MiB.
+#>
+function Get-FogRecoveryMiB {
+    param([long]$WinreBytes)
+    $mib = [long][math]::Ceiling([double]$WinreBytes / $script:MiB) + $script:FogRecoveryFreeMiB + $script:FogRecoveryNtfsMiB
+    return [long][math]::Max([long]$script:FogRecoveryMinMiB, $mib)
+}
+
+<#
+.SYNOPSIS
+The diskpart script that replaces the staging partition with a larger
+Windows partition and a recovery partition directly after it (#3578).
+Windows only grows. The letter R comes last, so a script that fails never
+gave R to the new partition.
+#>
+function New-FogRecoveryCreate {
+    param([int]$DiskNumber, [long]$StagingMiB, [long]$RecoveryMiB)
+    if ($DiskNumber -lt 0 -or $RecoveryMiB -lt 1 -or $RecoveryMiB -ge $StagingMiB) {
+        throw 'New-FogRecoveryCreate needs a disk number and a recovery size below the staging size.'
+    }
+    return (@(
+            'select volume=T'
+            'delete volume'
+            'select volume=W'
+            "extend size=$($StagingMiB - $RecoveryMiB)"
+            "select disk $DiskNumber"
+            'create partition primary'
+            'format quick fs=ntfs label="Recovery"'
+            'assign letter=R'
+            'exit'
+        ) -join "`r`n") + "`r`n"
+}
+
+<#
+.SYNOPSIS
+The diskpart script that marks the recovery partition as one and takes its
+drive letter away. The type ID and the attributes (required, no drive
+letter) are Microsoft's.
+#>
+function New-FogRecoveryMark {
+    param([string]$Firmware)
+    switch ($Firmware) {
+        'UEFI' { $type = @('set id=de94bba4-06d1-4d40-a16a-bfd50179d6ac', 'gpt attributes=0x8000000000000001') }
+        'BIOS' { $type = @('set id=27') }
+        default { throw "Unknown firmware '$Firmware'." }
+    }
+    return ((@('select volume=R') + $type + @('remove', 'exit')) -join "`r`n") + "`r`n"
+}
+
+<#
+.SYNOPSIS
+The three diskpart scripts that take a recovery partition back: delete the
+staging partition, delete the recovery partition, extend Windows.
+.DESCRIPTION
+Three runs, because diskpart ends a script at its first error: a select
+that fails must never let a later line act on another volume, and must not
+keep the next run from its work.
+#>
+function New-FogRecoveryUndo {
+    return @(
+        @('select volume=T', 'delete volume', 'exit'),
+        @('select volume=R', 'delete partition override', 'exit'),
+        @('select volume=W', 'extend', 'exit')
+    ) | ForEach-Object { ($_ -join "`r`n") + "`r`n" }
+}
+
+<#
+.SYNOPSIS
+Whether a text (the output of reagentc, or ReAgent.xml) names the folder of
+the recovery partition.
+#>
+function Test-FogRecoveryPath {
+    param([string]$Text)
+    return ([string]$Text).IndexOf('\Recovery\WindowsRE', [StringComparison]::OrdinalIgnoreCase) -ge 0
 }
 
 <#
@@ -1356,6 +1447,25 @@ function Stop-FogTask {
 
 <#
 .SYNOPSIS
+Logs a warning and reports it to the server (taskerror.php), which writes it
+to the log of the task and leaves the task running. Never stops the task.
+#>
+function Send-FogWarning {
+    param([string]$Text)
+    Write-FogLog "Warning: $Text"
+    try {
+        $f = [ordered]@{ mac = $script:FogMacs; type = 'warning'; script = 'fogwinpe'; text = $Text }
+        $a = Invoke-FogForm 'service/taskerror.php' $f 30 2
+        if (200 -ne $a.Status) {
+            Write-FogLog "  The server refused the warning: HTTP $($a.Status)"
+        }
+    } catch {
+        Write-FogLog "  Could not report the warning to the server: $($_.Exception.Message)"
+    }
+}
+
+<#
+.SYNOPSIS
 Posts progress as JSON, at most every 3 seconds unless forced. A refused
 or failed post is logged, never fatal.
 #>
@@ -1567,10 +1677,10 @@ function Invoke-FogNative {
 
 <#
 .SYNOPSIS
-Runs diskpart with a script; stops the task on a non-zero exit.
+Runs diskpart with a script and logs its output. Returns @{ Exit; Out }.
 #>
-function Invoke-FogDiskpart {
-    param([string]$Script, [string]$What)
+function Invoke-FogDiskpartRun {
+    param([string]$Script)
     # PowerShell 5.1 turns a native stderr line into a terminating error
     # under Stop; Continue keeps it a line, and the exit code decides.
     $ErrorActionPreference = 'Continue'
@@ -1579,9 +1689,19 @@ function Invoke-FogDiskpart {
     $out = @(& diskpart.exe /s $file 2>&1 | ForEach-Object { [string]$_ })
     $rc = $LASTEXITCODE
     $out | ForEach-Object { Add-Content -LiteralPath $script:FogLog -Value "  diskpart: $_" }
-    if (0 -ne $rc) {
-        $tail = (@($out) | Select-Object -Last 5) -join ' / '
-        Stop-FogTask "diskpart failed to $What (exit $rc): $tail"
+    return @{ Exit = $rc; Out = $out }
+}
+
+<#
+.SYNOPSIS
+Runs diskpart with a script; stops the task on a non-zero exit.
+#>
+function Invoke-FogDiskpart {
+    param([string]$Script, [string]$What)
+    $run = Invoke-FogDiskpartRun $Script
+    if (0 -ne $run.Exit) {
+        $tail = (@($run.Out) | Select-Object -Last 5) -join ' / '
+        Stop-FogTask "diskpart failed to $What (exit $($run.Exit)): $tail"
     }
 }
 
@@ -1882,7 +2002,151 @@ function Get-FogDeployDisk {
     return Select-FogDisk $disks $fdrive
 }
 
+<#
+.SYNOPSIS
+The size of a file, or 0 when it is missing. winre.wim is a hidden system
+file, so -Force.
+#>
+function Get-FogFileSize {
+    param([string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if ($item -isnot [IO.FileInfo]) { return [long]0 }
+    return [long]$item.Length
+}
+
+<#
+.SYNOPSIS
+Whether WinPE uses a drive letter. Not Test-Path: it can answer false for a
+letter whose volume cannot be read.
+#>
+function Test-FogDriveLetter {
+    param([string]$Letter)
+    return @([IO.DriveInfo]::GetDrives() | Where-Object { "${Letter}:\" -eq $_.Name }).Count -gt 0
+}
+
+<#
+.SYNOPSIS
+Copies winre.wim to the recovery partition. A copy, not a move: a failed
+step then leaves Windows as the image had it.
+#>
+function Copy-FogRecoveryFile {
+    $null = New-Item -ItemType Directory -Force -Path 'R:\Recovery\WindowsRE'
+    Copy-Item -LiteralPath 'W:\Windows\System32\Recovery\winre.wim' -Destination 'R:\Recovery\WindowsRE\winre.wim' -Force
+}
+
+<#
+.SYNOPSIS
+Runs one step of Add-FogRecovery. An exception is logged, and the step then
+gives $Failed.
+#>
+function Invoke-FogRecoveryStep {
+    param([scriptblock]$Do, $Failed)
+    try {
+        return (& $Do)
+    } catch {
+        Write-FogLog "  recovery partition: $($_.Exception.Message)"
+        return $Failed
+    }
+}
+
+<#
+.SYNOPSIS
+Takes back what a failed step of Add-FogRecovery did. Every script runs,
+whatever the one before it did. Returns the sentence that the warning gets
+when Windows did not get the space back, or ''.
+.DESCRIPTION
+-NoLetter: the create script failed, so R was never given to the new
+partition and can be another volume. No script may then select it.
+#>
+function Undo-FogRecovery {
+    param([switch]$NoLetter)
+    $scripts = @(New-FogRecoveryUndo)
+    if ($NoLetter) { $scripts = @($scripts[0], $scripts[2]) }
+    $exit = -1
+    foreach ($text in $scripts) {
+        $exit = Invoke-FogRecoveryStep { (Invoke-FogDiskpartRun $text).Exit } -1
+        Write-FogLog "  undo: $(($text -split "`r`n")[0..1] -join ', '): diskpart exit $exit"
+    }
+    if (0 -ne $exit) { return ' Some disk space was not given back to Windows.' }
+    return ''
+}
+
+<#
+.SYNOPSIS
+The last step of a deploy with the recovery partition option (#3578): the
+staging partition becomes more Windows and a recovery partition with WinRE.
+.DESCRIPTION
+Windows is installed when this runs, so a failed step gives a warning and
+the deploy finishes. Before the create script, a failure ends in the plain
+finish. From there to reagentc /setreimage, it is undone. After that Windows
+points at the partition, so it stays.
+Not checked: the word "Enabled". /info may show Disabled here, the words are
+translated, and Windows enables WinRE in its own setup.
+#>
+function Add-FogRecovery {
+    param([int]$DiskNumber, [string]$Firmware, [long]$StagingMiB)
+    $reagentc = 'W:\Windows\System32\reagentc.exe'
+    $why = ''
+    $bytes = [long](Invoke-FogRecoveryStep { Get-FogFileSize 'W:\Windows\System32\Recovery\winre.wim' } 0)
+    $recoveryMiB = Get-FogRecoveryMiB $bytes
+    if ($bytes -lt 1) {
+        $why = 'No recovery partition was made: the image has no winre.wim in \Windows\System32\Recovery. Windows is installed.'
+    } elseif (Invoke-FogRecoveryStep { Test-FogDriveLetter 'R' } $true) {
+        $why = 'No recovery partition was made: drive letter R: is in use in WinPE. Windows is installed.'
+    } elseif ($recoveryMiB -ge $StagingMiB) {
+        $why = 'No recovery partition was made: winre.wim is too large for the reserved space. Windows is installed.'
+    }
+    if ('' -ne $why) {
+        Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
+        Send-FogWarning $why
+        return
+    }
+    Write-FogLog "Making the recovery partition ($recoveryMiB MiB)."
+    $exit = Invoke-FogRecoveryStep { (Invoke-FogDiskpartRun (New-FogRecoveryCreate $DiskNumber $StagingMiB $recoveryMiB)).Exit } -1
+    if (0 -ne $exit) {
+        $left = Undo-FogRecovery -NoLetter
+        Send-FogWarning "No recovery partition was made: diskpart failed (exit $exit). Windows is installed.$left"
+        return
+    }
+    $copied = Invoke-FogRecoveryStep {
+        Copy-FogRecoveryFile
+        $bytes -eq (Get-FogFileSize 'R:\Recovery\WindowsRE\winre.wim')
+    } $false
+    if (-not $copied) {
+        $left = Undo-FogRecovery
+        Send-FogWarning "No recovery partition was made: winre.wim could not be copied. Windows is installed.$left"
+        return
+    }
+    $exit = Invoke-FogRecoveryStep {
+        $out = Invoke-FogNative $reagentc @('/setreimage', '/path', 'R:\Recovery\WindowsRE', '/target', 'W:\Windows')
+        $rc = $LASTEXITCODE
+        Write-FogLog "  reagentc /setreimage: $($out -join ' / ')"
+        $rc
+    } -1
+    if (0 -ne $exit) {
+        $left = Undo-FogRecovery
+        Send-FogWarning "No recovery partition was made: reagentc failed (exit $exit). Windows is installed.$left"
+        return
+    }
+    $known = Invoke-FogRecoveryStep {
+        $out = (Invoke-FogNative $reagentc @('/info', '/target', 'W:\Windows')) -join "`n"
+        $rc = $LASTEXITCODE
+        Write-FogLog "  reagentc /info: $out"
+        0 -eq $rc -and ((Test-FogRecoveryPath $out) -or
+            (Test-FogRecoveryPath ([IO.File]::ReadAllText('W:\Windows\System32\Recovery\ReAgent.xml'))))
+    } $false
+    if (-not $known) {
+        Send-FogWarning 'The recovery partition was made, but FOG could not confirm that Windows uses it. Run reagentc /info in Windows.'
+    }
+    $exit = Invoke-FogRecoveryStep { (Invoke-FogDiskpartRun (New-FogRecoveryMark $Firmware)).Exit } -1
+    if (0 -ne $exit) {
+        Send-FogWarning "The recovery partition was made, but it could not be hidden (diskpart exit $exit)."
+    }
+}
+
 function Invoke-FogDeploy {
+    # Exactly 1. An older server sends no key, and the option is then off.
+    $recovery = '1' -ceq [string]$script:FogInfo['wimrecovery']
     $index = Get-FogWimIndex ([string]$script:FogInfo['wimindex'])
     $imported = Get-FogImportedBytes ([string]$script:FogInfo['wimappliedbytes'])
     if (0 -eq $index -or -1 -eq $imported) {
@@ -1908,7 +2172,7 @@ function Invoke-FogDeploy {
     if ('' -ne $pick.Error) { Stop-FogTask $pick.Error }
     $disk = $pick.Disk
     Write-FogLog "Target: disk $($disk.Number) $($disk.FriendlyName), $($disk.Size) bytes, $($disk.BusType), $firmware"
-    $plan = Get-FogDeployPlan $firmware ([long]$disk.Size) $image
+    $plan = Get-FogDeployPlan $firmware ([long]$disk.Size) $image -Recovery:$recovery
     if ('' -ne $plan.Error) { Stop-FogTask $plan.Error }
     foreach ($letter in 'S', 'T', 'W') {
         if (Test-Path -LiteralPath "${letter}:\") {
@@ -1939,7 +2203,11 @@ function Invoke-FogDeploy {
     if (0 -ne $LASTEXITCODE) {
         Stop-FogTask "bcdboot failed (exit $LASTEXITCODE): $($out -join ' ')"
     }
-    Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
+    if ($recovery) {
+        Add-FogRecovery ([int]$disk.Number) $firmware $plan.StagingMiB
+    } else {
+        Invoke-FogDiskpart (New-FogDiskpartFinish) 'remove the staging partition'
+    }
 }
 
 # ---------------------------------------------------------------- capture
@@ -2085,6 +2353,9 @@ function Invoke-FogCapture {
     }
     $letter = [string]$windows[0].DriveLetter
     Write-FogLog "Source: disk $($disk.Number) $($disk.FriendlyName), Windows on ${letter}:"
+    if ('1' -ceq [string]$script:FogInfo['wimrecovery'] -and (Get-FogFileSize "${letter}:\Windows\System32\Recovery\winre.wim") -lt 1) {
+        Send-FogWarning 'This Windows volume has no winre.wim, so a deploy of this image makes no recovery partition.'
+    }
     # The capture safety guard: every partition's first sector, and the
     # hibernation file.
     $sector = [int]$disk.LogicalSectorSize

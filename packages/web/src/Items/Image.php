@@ -123,7 +123,10 @@ class Image extends FOGController
         // wimAppliedBytes 0 means a FOG capture. WimImport writes both, so
         // Route::$serverOwnedFields refuses them from a client.
         'wimIndex' => 'imageWimIndex',
-        'wimAppliedBytes' => 'imageWimAppliedBytes'
+        'wimAppliedBytes' => 'imageWimAppliedBytes',
+        // Whether a WIM deploy makes a recovery partition with WinRE
+        // (#3578): 0 or 1. A Partclone image ignores it.
+        'wimRecovery' => 'imageWimRecovery'
     ];
     /**
      * The required fields
@@ -560,6 +563,10 @@ class Image extends FOGController
         }
         if (array_key_exists('wimCompress', $this->dirty)) {
             ImagingEngine::assertWimCompress($this->data['wimCompress']);
+        }
+        if (array_key_exists('wimRecovery', $this->dirty)) {
+            ImagingEngine::assertWimRecovery($this->data['wimRecovery']);
+            $this->set('wimRecovery', (int)$this->data['wimRecovery']);
         }
         if (ImagingEngine::WIM === $this->get('engine')
             && (int)$this->get('allowRemotePull') === 1

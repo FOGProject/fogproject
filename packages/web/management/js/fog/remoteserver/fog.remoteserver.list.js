@@ -120,6 +120,27 @@
     return html;
   }
 
+  /** Release needs no contact with the source, so it stays when the pin or the token is not ready. */
+  function bindingSection(s) {
+    if (!t('may-bind-host')) {
+      return '';
+    }
+    var id = 'remoteserver-binding-' + e(s.id), ready = s.state === states.ready;
+    return '<details class="remoteserver-host-binding mt-3"><summary>' + e(t('host-binding')) + '</summary>'
+      + '<div class="row g-2 mt-1">'
+      + (ready
+        ? '<div class="col-sm"><label for="' + id + '-source">' + e(t('source-host-id')) + '</label>'
+          + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-source" id="' + id + '-source"></div>'
+        : '')
+      + '<div class="col-sm"><label for="' + id + '-local">' + e(t('local-host-id')) + '</label>'
+      + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-local" id="' + id + '-local"></div></div>'
+      + (ready
+        ? '<button type="button" class="btn btn-secondary mt-2 remoteserver-compare-hosts">' + e(t('compare-hosts')) + '</button> '
+        : '')
+      + '<button type="button" class="btn btn-outline-secondary mt-2 remoteserver-release-host">' + e(t('release-host')) + '</button>'
+      + '<div class="remoteserver-host-comparison mt-2" aria-live="polite"></div></details>';
+  }
+
   function stateButton(s) {
     if (!t('may-edit') && s.state !== states.ready) {
       return '';
@@ -179,8 +200,7 @@
   function draw(servers) {
     var html = '';
     if (!servers.length) {
-      root.html('<p>' + e(t('no-servers')) + '</p>');
-      return;
+      html = '<p>' + e(t('no-servers')) + '</p>';
     }
     $.each(servers, function(i, s) {
       // The card holds its own values for the edit modal, escaped.
@@ -191,7 +211,7 @@
         + '" data-peer-token="' + e(s.peerApprovalTokenID) + '">'
         + '<div class="card-header"><h4 class="card-title">' + e(s.name) + '</h4></div>'
         + '<div class="card-body">' + settingsTabs(s,
-          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s))
+          status(s) + '<ul class="list-unstyled remoteserver-test"></ul>' + stateSection(s) + bindingSection(s))
         + '</div>'
         + '<div class="card-footer">'
         + (t('may-delete')
@@ -208,6 +228,13 @@
         + '<button class="btn btn-secondary float-end remoteserver-test-run">' + e(t('test')) + '</button>'
         + '</div></div>';
     });
+    if (t('may-bind-host')) {
+      html += '<details class="remoteserver-host-binding remoteserver-orphan-binding mt-3">'
+        + '<summary>' + e(t('release-host-no-pairing')) + '</summary>'
+        + '<label class="mt-2" for="remoteserver-orphan-host">' + e(t('local-host-id')) + '</label>'
+        + '<input type="number" min="1" step="1" class="form-control remoteserver-binding-local" id="remoteserver-orphan-host">'
+        + '<button type="button" class="btn btn-outline-secondary mt-2 remoteserver-release-host">' + e(t('release-host')) + '</button></details>';
+    }
     root.html(html);
   }
 
@@ -555,6 +582,15 @@
         $.each(response.details || [], function(i, line) {
           $('<li>').text(line).appendTo(result);
         });
+        if (t('may-bind-host')) {
+          $.each(response.conflicts || [], function(i, conflict) {
+            if (conflict.type === 'host') {
+              $('<li>').append($('<button type="button" class="btn btn-link p-0 remoteserver-review-host">')
+                .text(t('compare-hosts') + ' · ' + t('source-host-id') + ' ' + conflict.id)
+                .data('source', conflict.id)).appendTo(result);
+            }
+          });
+        }
       } else if (!confirmServer && response && response.confirmserver && window.confirm(response.error)) {
         applyExport(btn, response.confirmserver);
       }
@@ -565,6 +601,77 @@
     if (window.confirm(t('confirm-apply-export'))) {
       applyExport($(this), '');
     }
+  });
+
+  function bindingFields(panel) {
+    return {
+      id: panel.closest('.remoteserver-card').data('id') || 0,
+      source: panel.find('.remoteserver-binding-source').val(),
+      host: panel.find('.remoteserver-binding-local').val()
+    };
+  }
+
+  function showHostComparison(panel, comparison) {
+    var review = panel.find('.remoteserver-host-comparison').empty().data('review', comparison.review);
+    var table = $('<table class="table table-sm">').appendTo(review);
+    $('<thead>').append($('<tr>').append($('<th>'), $('<th scope="col">').text(t('host-source')),
+      $('<th scope="col">').text(t('host-local')))).appendTo(table);
+    var body = $('<tbody>').appendTo(table);
+    $.each({name: 'host-name', macs: 'host-macs', uuid: 'host-uuid', serial: 'host-serial'}, function(field, label) {
+      var source = comparison.source[field], local = comparison.local[field];
+      $('<tr>').append($('<th scope="row">').text(t(label)), $('<td>').text([].concat(source || []).join(', ') || '—'),
+        $('<td>').text([].concat(local || []).join(', ') || '—')).appendTo(body);
+    });
+    $('<p>').text(t('host-binding-effect')).appendTo(review);
+    var bind = $('<button type="button" class="btn btn-primary remoteserver-bind-host">').text(t('bind-host'));
+    if (comparison.warning) {
+      var acknowledge = $('<input type="checkbox" class="form-check-input remoteserver-binding-ack">');
+      $('<label class="alert alert-warning d-block">').append(acknowledge, document.createTextNode(' ' + t('host-identity-warning')))
+        .appendTo(review);
+      bind.prop('disabled', true);
+      acknowledge.on('change', function() { bind.prop('disabled', !this.checked); });
+    }
+    bind.appendTo(review);
+  }
+
+  root.on('click', '.remoteserver-review-host', function() {
+    var panel = $(this).closest('.remoteserver-card').find('.remoteserver-host-binding');
+    panel.prop('open', true).find('.remoteserver-binding-source').val($(this).data('source')).trigger('input');
+    panel.find('.remoteserver-binding-local').trigger('focus');
+  });
+
+  root.on('input', '.remoteserver-binding-source, .remoteserver-binding-local', function() {
+    $(this).closest('.remoteserver-host-binding').find('.remoteserver-host-comparison').empty().removeData('review');
+  });
+
+  root.on('click', '.remoteserver-compare-hosts', function() {
+    var button = $(this), panel = button.closest('.remoteserver-host-binding'), fields = bindingFields(panel);
+    panel.find('.remoteserver-host-comparison').empty().removeData('review');
+    button.prop('disabled', true);
+    post('bindexistinghost', fields, function(err, response) {
+      button.prop('disabled', false);
+      var current = bindingFields(panel);
+      if (!err && fields.host === current.host && fields.source === current.source) {
+        showHostComparison(panel, response.comparison);
+      }
+    });
+  });
+
+  root.on('click', '.remoteserver-bind-host, .remoteserver-release-host', function() {
+    var button = $(this), panel = button.closest('.remoteserver-host-binding'), fields = bindingFields(panel);
+    var review = panel.find('.remoteserver-host-comparison'), releasing = button.hasClass('remoteserver-release-host');
+    if (releasing) {
+      if (!window.confirm(t('confirm-release-host'))) { return; }
+      fields.confirmed = 1;
+    } else {
+      fields.review = review.data('review');
+      fields.acknowledged = review.find('.remoteserver-binding-ack').is(':checked') ? 1 : 0;
+    }
+    button.prop('disabled', true);
+    post(releasing ? 'releaseboundhost' : 'bindexistinghost', fields, function() {
+      button.prop('disabled', false);
+      review.empty().removeData('review');
+    });
   });
 
   root.on('click', '.remoteserver-delete', function() {

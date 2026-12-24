@@ -108,6 +108,9 @@
             $.notify('Filter', 'That saved filter could not be read.', 'error');
             return;
         }
+        // rebuild() draws the current page again. From page three, a filter
+        // that matches a few rows would show an empty table.
+        dt.page(0);
         dt.searchBuilder.rebuild(details);
         showChip(dt, filter.name);
     }

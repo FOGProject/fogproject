@@ -116,10 +116,11 @@ const PINNED = [
     // (WinPE) since WIM tasks can be created (#3029 U5), and the WIM
     // Compression row (#3384). Re-pinned for the data-show-when attribute of
     // the six fields that one engine uses (#3385), the only change; and again
-    // for the cleanBootEntries checkbox row (#3567): with that row cut out,
-    // both pages still give the pins from before it.
-    'image add' => 'fdab63938534f3c6a9a23e308f015adc5fa0778d:7911:0',
-    'image addModal' => '779b895ae57b28037a007fb7b83e481debdef99f:7582:0',
+    // for the cleanBootEntries checkbox row (#3567) and for the wimRecovery
+    // checkbox row (#3578): with the new row cut out, both pages still give
+    // the pins from before that row.
+    'image add' => '7454ca34d5d0415fcbed788751ea463c2974d337:8531:0',
+    'image addModal' => '1feaffc85a06a69f41eb2f3419b487243ad79420:8202:0',
     'snapin add' => 'af6a3bd2e1b89620cede8fb5f74dfe27308f0c2e:11296:0',
     'snapin addModal' => '330e5abfcfa8d583504139f47390222267c519c7:10964:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
