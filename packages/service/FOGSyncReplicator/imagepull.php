@@ -680,16 +680,9 @@ class ImagePullChild
         ];
         $files = array_values((array)($wim['classes'] ?? []));
         foreach (array_keys($classes) as $i => $class) {
-            if (class_exists($class, false)) {
-                continue;
-            }
-            $file = (string)($files[$i] ?? '');
-            if ('/' !== substr($file, 0, 1) || $classes[$class] !== substr($file, -strlen($classes[$class]))
-                || is_link($file) || !is_file($file)
-            ) {
+            if (!$this->_loadClass($class, (string)($files[$i] ?? ''), $classes[$class])) {
                 return 'the WIM reader is not installed';
             }
-            require $file;
         }
         clearstatcache(true, $path);
         $st = @lstat($path);
@@ -1330,18 +1323,33 @@ class ImagePullChild
      */
     private function _loadChunker(string $classFile): bool
     {
-        if (!class_exists(\FOG\Util\ImageChunker::class, false)) {
-            $suffix = '/src/Util/ImageChunker.php';
-            if ('/' !== substr($classFile, 0, 1)
-                || $suffix !== substr($classFile, -strlen($suffix))
-                || is_link($classFile)
-                || !is_file($classFile)
-            ) {
-                return false;
-            }
-            require $classFile;
+        return $this->_loadClass(\FOG\Util\ImageChunker::class, $classFile, '/src/Util/ImageChunker.php')
+            && \FOG\Util\ImageChunker::isSupported();
+    }
+    /**
+     * Loads one installed class file that the daemon names: the file it is
+     * said to be, by its path, and not a link. Nothing else is loaded.
+     *
+     * @param string $class     The class.
+     * @param string $classFile The absolute path.
+     * @param string $suffix    How the path of this class ends.
+     *
+     * @return bool whether the class is there
+     */
+    private function _loadClass(string $class, string $classFile, string $suffix): bool
+    {
+        if (class_exists($class, false)) {
+            return true;
         }
-        return \FOG\Util\ImageChunker::isSupported();
+        if ('/' !== substr($classFile, 0, 1)
+            || $suffix !== substr($classFile, -strlen($suffix))
+            || is_link($classFile)
+            || !is_file($classFile)
+        ) {
+            return false;
+        }
+        require $classFile;
+        return true;
     }
     /**
      * The folders chunks may come from, in the daemon's order, each checked
