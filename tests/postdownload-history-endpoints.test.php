@@ -632,9 +632,9 @@ $t->check(
 $t->check(
     'Restore is the primary button on the right, the delete buttons are danger on the left, Close is outline on the left',
     1 === preg_match('/btn btn-primary float-end postdownload-restore/', $html)
-        && 1 === preg_match('/btn btn-danger float-start me-2 postdownload-purge-one/', $html)
+        && 1 === preg_match('/btn btn-danger float-start postdownload-purge-one/', $html)
         && 1 === preg_match('/btn btn-danger float-start postdownload-purge-all/', $html)
-        && 1 === preg_match('/btn btn-outline-secondary float-start me-2 postdownload-history-close/', $html)
+        && 1 === preg_match('/btn btn-outline-secondary float-start postdownload-history-close/', $html)
 );
 $res = pdhReq('GET', 'index', [], ['files' => $files, 'perms' => ['postdownload.view']]);
 $html = $res['raw'];

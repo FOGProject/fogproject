@@ -220,6 +220,13 @@ foreach ($closed as $what => $uri) {
         503 === $code && false !== strpos($body, 'update is pending')
     );
 }
+// A v2 answer keeps the reason in the server log.
+foreach (['/fog/api/v2/ext/demo', '/fog/api/v2/ext/demo/1', '/fog/api/v2/hosts/ext/start'] as $uri) {
+    list($code, $body) = apiSwitchChild('1p', $uri);
+    $t->check("update pending: v2 has no open path: $uri (got $code $body)", 503 === $code && false !== strpos($body, 'server.unavailable'));
+    list($code) = apiSwitchChild('1', $uri);
+    $t->check("no update pending: v2 asks for a token: $uri (got $code)", in_array($code, [401, 403], true));
+}
 list($code) = apiSwitchChild('1', '/fog/ext/demo/data');
 $t->check("no update pending: a plugin route that needs a login asks for it (got $code)", 401 === $code);
 

@@ -15,6 +15,7 @@ namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
+use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Util\FirmwareApproval;
 
@@ -92,6 +93,13 @@ class FirmwareManagement extends FOGPage
                 'btn btn-secondary float-end'
             );
         }
+        if (self::mayPost('firmware', 'fetchapproved')) {
+            $buttons .= self::makeButton(
+                'firmware-fetch-approved',
+                _('Fetch approved firmware'),
+                'btn btn-secondary float-end'
+            );
+        }
         if (self::mayPost('firmware', 'clear')) {
             $buttons .= self::makeButton(
                 'firmware-clear',
@@ -112,6 +120,7 @@ class FirmwareManagement extends FOGPage
         echo '<h4 class="card-title">' . $this->title . '</h4>';
         echo '</div>';
         echo '<div class="card-body">';
+        echo '<div id="firmware-readiness" aria-live="polite"></div>';
         echo '<p>'
             . _(
                 'Approving a release lets the Firmware Update task flash it. '
@@ -124,7 +133,6 @@ class FirmwareManagement extends FOGPage
         echo '</form>';
         // The Host devices table: one row per host device and offered
         // release. It sits outside the release form: it has no actions.
-        // The filter row under the titles is built by the script.
         echo '<div class="card card-primary card-outline">';
         echo '<div class="card-header">';
         echo '<h4 class="card-title">' . _('Host devices') . '</h4>';
@@ -138,6 +146,8 @@ class FirmwareManagement extends FOGPage
         echo '</div>';
         echo '<table id="firmware-hosts" class="display table table-bordered '
             . 'table-striped"><thead><tr>';
+        $assetHeaders = self::hostAssetHeaders();
+        $modelColumn = array_key_first($assetHeaders);
         foreach (
             [
                 _('Host'),
@@ -151,16 +161,24 @@ class FirmwareManagement extends FOGPage
                 _('Decision'),
                 _('Reported'),
                 _('Firmware policy')
-            ] as $title
+            ] as $index => $title
         ) {
-            echo '<th>' . \Initiator::e($title) . '</th>';
+            $asset = $index === 3
+                ? ' data-host-asset-existing="' . \Initiator::e($modelColumn) . '"'
+                : '';
+            echo '<th' . $asset . '>' . \Initiator::e($title) . '</th>';
+        }
+        // The Hardware model column is already part of this table's layout.
+        foreach (array_slice($assetHeaders, 1, null, true) as $key => $label) {
+            echo '<th data-host-asset="' . \Initiator::e($key) . '">'
+                . \Initiator::e($label) . '</th>';
         }
         echo '</tr></thead><tbody></tbody></table>';
         echo '</div>';
         echo '</div>';
     }
     /**
-     * Serves the Host devices rows as one JSON list.
+     * Serves the server-side Host devices grid and its existing unpaged read.
      *
      * Every row is inside the host site limit. A host outside the user's
      * sites never appears.
@@ -170,19 +188,12 @@ class FirmwareManagement extends FOGPage
     public function getHostDeviceList()
     {
         header('Content-type: application/json');
-        $this->jsonSend(
-            HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(
-                [
-                    'data' => FirmwareApproval::hostDeviceRows(
-                        Authorization::scopedObjectWhere(
-                            'host',
-                            '`hostFirmware`.`hfHostID`'
-                        )
-                    )
-                ]
-            )
-        );
+        $scope = Authorization::scopedObjectWhere('host', '`hostFirmware`.`hfHostID`');
+        parse_str(file_get_contents('php://input'), $request);
+        $payload = $request === []
+            ? ['data' => FirmwareApproval::hostDeviceRows($scope)]
+            : FirmwareApproval::hostDeviceGrid($scope, $request);
+        $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode($payload));
     }
     /**
      * Serves the grid rows as one JSON list.
@@ -217,7 +228,106 @@ class FirmwareManagement extends FOGPage
         }
         $this->jsonSend(
             HTTPResponseCodes::HTTP_SUCCESS,
-            json_encode(['data' => $data])
+            json_encode([
+                'data' => $data,
+                'readiness' => self::_readiness($groups),
+                'offline' => FirmwareCache::isOffline(),
+            ])
+        );
+    }
+
+    /**
+     * Shows the cache and the approved releases visible to the acting user.
+     *
+     * @param array $groups Firmware release groups in the user's scope
+     *
+     * @return string
+     */
+    private static function _readiness(array $groups): string
+    {
+        $cache = new FirmwareCache(FirmwareCache::storeDir());
+        $summary = $cache->readiness();
+        $age = $summary['age'];
+        $metadata = [
+            'missing' => _('The metadata pair is missing.'),
+            'invalid' => _('The metadata pair is invalid.'),
+            'available' => $age === null ? _('The metadata age is unknown.') : sprintf(
+                _('Metadata cached on %s.'),
+                self::formatTime('@' . (time() - $age), self::displayFormat('datetime'))
+            ),
+        ];
+        $html = '<p>' . \Initiator::e(implode(' ', [
+            $metadata[$summary['metadata']],
+            sprintf(_('CAB files in the local cache: %d.'), $summary['count']),
+            FirmwareCache::isOffline()
+                ? _('Offline mode is on.')
+                : _('Offline mode is off.')
+        ])) . '</p>';
+        $visible = array_fill_keys(array_column($groups, 'key'), true);
+        $unavailable = [];
+        foreach (FirmwareApproval::groups([], FirmwareApproval::fullDecisionRows()) as $decision) {
+            if ($decision['state'] !== FirmwareApproval::APPROVED || !isset($visible[$decision['key']])) {
+                continue;
+            }
+            $state = $cache->cabState($decision['cab'], $decision['sha256']);
+            if ($state !== 'available') {
+                $unavailable[] = '<li>' . \Initiator::e(sprintf(
+                    $state === 'missing' ? _('%1$s %2$s (%3$s): missing CAB') : _('%1$s %2$s (%3$s): invalid CAB'),
+                    $decision['name'],
+                    $decision['version'],
+                    $decision['cab']
+                )) . '</li>';
+            }
+        }
+        if ($unavailable !== []) {
+            $html .= '<ul>' . implode('', $unavailable) . '</ul>';
+        }
+        return $html . '<p class="text-muted">' . \Initiator::e(
+            _('Cache availability only. FOS verifies firmware signatures, compatibility, and applicable policy during a task.')
+        ) . '</p>';
+    }
+
+    /**
+     * Dispatch anchor for the POST-only cache preparation action.
+     *
+     * @return void
+     */
+    public function fetchapproved()
+    {
+        $this->_postOnlyAnswer();
+    }
+
+    /**
+     * Downloads CABs identified by existing local approvals.
+     *
+     * @return void
+     */
+    public function fetchapprovedPost()
+    {
+        self::checkAuthAndCSRF();
+        set_time_limit(0);
+        // A long transfer must not hold the session lock: every other page of
+        // this user would wait for it.
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        header('Content-type: application/json');
+        if (FirmwareCache::isOffline()) {
+            $this->jsonSend(409, json_encode(['error' => _('Firmware offline mode is enabled.'), 'title' => _('Firmware')]));
+        }
+        $count = (new FirmwareCache(FirmwareCache::storeDir()))->fetchApproved(FirmwareApproval::fullDecisionRows());
+        $incomplete = $count['failed'] + $count['offline'];
+        $this->jsonSend(
+            $incomplete === 0 ? 200 : 409,
+            json_encode([
+                $incomplete === 0 ? 'msg' : 'error' => sprintf(
+                    _('Approved firmware: %1$d fetched, %2$d already cached, %3$d unavailable.'),
+                    $count['fetched'],
+                    $count['available'],
+                    $incomplete
+                ),
+                'title' => _('Firmware'),
+            ])
         );
     }
     /**

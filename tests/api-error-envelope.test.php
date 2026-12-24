@@ -35,7 +35,9 @@ use FOG\Router\Problem;
 use FOG\Router\Route;
 
 require_once __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/read-scope.php';
 require_once __DIR__ . '/lib/problem-cgi.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 $childCase = null;
 foreach (array_slice(isset($argv) ? $argv : [], 1) as $arg) {
@@ -98,11 +100,11 @@ function runChild($case)
     switch ($case) {
         case 'auth-none':
         case 'auth-badtoken':
-            FogTestHarness::setStatic('Route', '_token', 'the-server-token');
-            FogTestHarness::callStatic('Route', '_testToken');
+            FogTestHarness::setStatic('RouteAuth', '_token', 'the-server-token');
+            FogTestHarness::callStatic('RouteAuth', '_testToken');
             break;
         case 'auth-bearer':
-            FogTestHarness::callStatic('Route', '_testBearer');
+            FogTestHarness::callStatic('RouteAuth', '_testBearer');
             break;
         case 'forbidden':
             Authorization::requireApiPermission('host.list', 'host', 0, 'probe');
@@ -146,7 +148,9 @@ function runChild($case)
             );
             break;
         case 'filter':
-            FogTestHarness::callStatic('Route', '_assertFilterKeys', [['bogus' => 1], 'os']);
+            fogAnswer(static function () {
+                return FogTestHarness::callStatic('RouteQuery', '_assertFilterKeys', [['bogus' => 1], 'os']);
+            });
             break;
         case 'uncoded':
             Route::sendResponse(406, json_encode(['error' => 'Refused for a reason']));
@@ -507,8 +511,9 @@ foreach ($bodies as $name => $text) {
 //     uncaught Throwable. Route::__construct() cannot run without a server,
 //     so these two are pinned by shape.
 $web = dirname(__DIR__) . '/packages/web';
-$routeSrc = (string)file_get_contents($web . '/src/Router/Route.php');
-$ctor = substr($routeSrc, (int)strpos($routeSrc, 'public function __construct()'), 2500);
+$routeSrc = fogRouteSource();
+// ADR 0066: the constructor runs the request gate, RouteAuth::_openRequest().
+$ctor = substr($routeSrc, (int)strpos($routeSrc, 'static function _openRequest()'), 2500);
 $t->check(
     'Route::__construct() sends FOG-Request-Id',
     false !== strpos($ctor, "header('FOG-Request-Id: ' . Problem::requestId())")

@@ -253,6 +253,181 @@ for line in $calls; do
 done
 is "$owners" "listPackages installPackages " "the helper is called by listPackages and installPackages"
 
+echo "== additional storage pools =="
+SVC_user=$(id -un)
+plan=$'42\t/second pool\n39\t/third'
+printf '/admin *(ro,fsid=2)\n' > "$WORK/admin.exports"
+renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/pools.exports.new"
+mv "$WORK/pools.exports.new" "$WORK/pools.exports"
+is "$(grep -cF '/second\040pool *(ro,' "$WORK/pools.exports")" 1 'pool root is a readable export'
+is "$(grep -cF '/second\040pool/dev *(rw,' "$WORK/pools.exports")" 1 'dev is a writable export'
+is "$(grep -cF 'fsid=3)' "$WORK/pools.exports")" 1 'new ID leaves the admin export ID alone'
+renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/pools.exports.new"
+cmp -s "$WORK/pools.exports" "$WORK/pools.exports.new" && ok 'repeat provisioning preserves IDs' || bad 'repeat provisioning changed IDs'
+printf '"/second pool/dev" *(rw,fsid=12)\n' >> "$WORK/admin.exports"
+if renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/admin.exports" > "$WORK/conflict" 2>/dev/null; then
+    bad 'the installer accepted a duplicate admin export'
+else
+    ok 'the existing admin export prevents duplicate provisioning'
+fi
+printf '%s\n' '/second\040pool/dev *(rw,fsid=12)' > "$WORK/escaped-admin.exports"
+if renderStoragePoolExports "$plan" "$WORK/pools.exports" "$WORK/escaped-admin.exports" > "$WORK/conflict" 2>/dev/null; then
+    bad 'the installer accepted a duplicate escaped admin export'
+else
+    ok 'an escaped admin export prevents duplicate provisioning'
+fi
+# A plan line that is not "<id><TAB><absolute path>" must never render. An
+# empty path would otherwise export "/dev" read-write.
+for badplan in $'7' $'7\t' $'x\t/pool' $'0\t/pool' $'7\trelative' $'7\t/' $'7\t/a/../etc' $'7\t/a/./b' $'7\t/a"b' 'FOG: a stray line'; do
+    if renderStoragePoolExports "$badplan" "$WORK/none.exports" > "$WORK/bad.exports" 2>/dev/null; then
+        bad "a malformed plan line rendered an export: $(printf '%q' "$badplan")"
+    else
+        ok "a malformed plan line is refused: $(printf '%q' "$badplan")"
+    fi
+    if renderStoragePoolSend "$badplan" "$WORK/bad-loc" "$WORK/bad-php" "$WORK/bad-apache"; then
+        bad "a malformed plan line rendered a send entry: $(printf '%q' "$badplan")"
+    else
+        ok "a malformed plan line renders no send entry: $(printf '%q' "$badplan")"
+    fi
+done
+renderStoragePoolSend "$plan" "$WORK/locations" "$WORK/params" "$WORK/apache"
+has "$(cat "$WORK/locations")" 'location ^~ /fog-internal-images-42/' 'nginx pool location'
+is "$(grep -cF 'alias "/second pool/";' "$WORK/locations")" 1 'nginx quoted pool root'
+is "$(grep -cF 'FOG_SEND_POOLS 42:' "$WORK/params")" 1 'the PHP allowlist matches the generated pool location'
+is "$(grep -cF 'XSendFilePath "/second pool"' "$WORK/apache")" 1 'Apache pool root'
+
+(
+    mkdir "$WORK/activation" "$WORK/activation/exports.d"
+    nfsconfig="$WORK/activation/admin.exports"
+    nfsfogexports="$WORK/activation/exports.d/fog.exports"
+    error_log="$WORK/activation/error.log"
+    WEB_server_engine=nginx
+    novhost=no
+    echo '/legacy *(ro,fsid=0)' > "$nfsconfig"
+    _reloadStoragePoolWeb() { return 0; }
+    exportfs() { return 0; }
+    nginx() { return 0; }
+    configureStoragePools "$plan" "$WORK/activation/web" || exit 1
+    cp "$WORK/activation/exports.d/fog-pools.exports" "$WORK/previous-pools"
+    cp "$WORK/activation/web/fog-pools-nginx-location.conf" "$WORK/previous-locations"
+    nginx() { return 1; }
+    if configureStoragePools $'77\t/replacement' "$WORK/activation/web"; then exit 1; fi
+    cmp -s "$WORK/previous-pools" "$WORK/activation/exports.d/fog-pools.exports" &&
+        cmp -s "$WORK/previous-locations" "$WORK/activation/web/fog-pools-nginx-location.conf" &&
+        [[ $(cat "$nfsconfig") == '/legacy *(ro,fsid=0)' ]]
+) && ok 'a rejected web config restores the prior managed exports and send entries' || bad 'rejected web configuration did not roll back'
+(
+    _runMaintenanceScript() { echo 'simulated UUID mismatch'; return 1; }
+    configureNFS() { touch "$WORK/legacy-export"; }
+    configureStoragePools() { touch "$WORK/unsafe-reexport"; }
+    updateStorageNodeCredentials() { touch "$WORK/credentials"; }
+    error_log="$WORK/mount-mismatch.log"
+    STORAGE_rebuild_nfs_exports=yes
+    configureNFS && configureAdditionalStoragePools && updateStorageNodeCredentials &&
+        [[ -e $WORK/legacy-export && -e $WORK/credentials && ! -e $WORK/unsafe-reexport ]] &&
+        grep -q 'UUID mismatch' "$error_log"
+) && ok 'a UUID mismatch preserves legacy exports and installer continuation' || bad 'a UUID mismatch did not isolate the additional pools'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/withdrawn.exports"
+    printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/withdrawn-pools.exports"
+    error_log="$WORK/plan-failure.log"
+    : > "$error_log"
+    suspendManagedStoragePoolExports
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
+        $output == *'/images export is unaffected'* && $output == *'run the installer again'* &&
+        $output == *'simulated plan failure'* ]] &&
+        grep -q 'exports were withdrawn' "$error_log" && grep -q 'run the installer again' "$error_log"
+) && ok 'an auto-mode plan failure after a set-aside says the pool exports were withdrawn' || bad 'the auto-mode plan failure warning is wrong'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/fresh.exports"
+    error_log="$WORK/plan-failure-fresh.log"
+    : > "$error_log"
+    suspendManagedStoragePoolExports
+    _runMaintenanceScript() { echo 'not local'; return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* ]] &&
+        ! grep -q 'withdrawn' "$error_log"
+) && ok 'an auto-mode plan failure with no earlier pool file keeps the skipped warning' || bad 'a fresh auto-mode plan failure claims a withdrawal'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/admin.exports"
+    printf '%s\n' '# administrator managed' > "$WORK/admin-pools.exports"
+    error_log="$WORK/plan-failure-admin.log"
+    : > "$error_log"
+    suspendManagedStoragePoolExports
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* ]]
+) && ok 'an admin-owned pool file is not moved and no withdrawal is claimed' || bad 'an admin-owned pool file produced a withdrawal claim'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/mvfail.exports"
+    printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/mvfail-pools.exports"
+    printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/mvfail-pools.exports.inactive"
+    mv() { return 1; }
+    error_log="$WORK/plan-failure-mvfail.log"
+    : > "$error_log"
+    setaside=$(suspendManagedStoragePoolExports)
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $setaside == *'could not set aside'* &&
+        $output == *'provisioning skipped'* && $output != *'withdrawn'* ]]
+) && ok 'a failed set-aside keeps its warning and claims no withdrawal' || bad 'a failed set-aside claimed a withdrawal'
+(
+    STORAGE_rebuild_nfs_exports=no
+    _runMaintenanceScript() { echo 'simulated plan failure'; return 1; }
+    error_log="$WORK/plan-failure-manual.log"
+    : > "$error_log"
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning skipped'* && $output != *'withdrawn'* ]]
+) && ok 'a manual-mode plan failure keeps the skipped warning' || bad 'the manual-mode plan failure warning is wrong'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    # Own paths, so the withdrawn check never reads pool files from the cwd.
+    nfsfogexports="$WORK/applyok.exports"
+    error_log="$WORK/apply-ok.log"
+    : > "$error_log"
+    _runMaintenanceScript() { printf '42\t/new-pool\n'; }
+    configureStoragePools() { return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'provisioning failed'* && $output != *'withdrawn'* ]]
+) && ok 'a pool apply failure is reported and returns success to the installer' || bad 'a pool failure stopped installer continuation'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/applyfail.exports"
+    printf '%s\n' '# Written by the FOG installer for additional storage pools.' > "$WORK/applyfail-pools.exports"
+    error_log="$WORK/apply-failure.log"
+    : > "$error_log"
+    suspendManagedStoragePoolExports
+    _runMaintenanceScript() { printf '42\t/new-pool\n'; }
+    configureStoragePools() { return 1; }
+    output=$(configureAdditionalStoragePools) && [[ $output == *'exports were withdrawn'* &&
+        $output == *'/images export is unaffected'* && $output == *"See $error_log"* ]]
+) && ok 'a pool apply failure after a set-aside says the pool exports were withdrawn' || bad 'the apply failure warning does not say withdrawn'
+(
+    STORAGE_rebuild_nfs_exports=no
+    nfsfogexports="$WORK/manual.exports"
+    printf '%s\n' '# administrator managed' > "$WORK/manual-pools.exports"
+    _runMaintenanceScript() {
+        [[ $* == *'--mode=manual'* ]] || return 1
+        printf '42\t/second pool\n39\t/third\n'
+    }
+    configureStoragePools() { touch "$WORK/unsafe-manual-export"; }
+    output=$(configureAdditionalStoragePools) &&
+        [[ $output == *'/second\ pool'*'/third'* && $output != *$'\n'* && ! -e $WORK/unsafe-manual-export ]] &&
+        [[ $(cat "$WORK/manual-pools.exports") == '# administrator managed' ]]
+) && ok 'manual exports are preserved and additional roots are listed in one line' || bad 'manual export preference was not respected'
+(
+    STORAGE_rebuild_nfs_exports=yes
+    nfsfogexports="$WORK/ordered.exports"
+    error_log="$WORK/ordered.log"
+    cp "$WORK/pools.exports" "$WORK/ordered-pools.exports"
+    suspendManagedStoragePoolExports && [[ ! -e $WORK/ordered-pools.exports ]] &&
+        cmp -s "$WORK/pools.exports" "$WORK/ordered-pools.exports.inactive"
+) && ok 'the legacy restart cannot activate an unverified managed pool' || bad 'the previous pool file was exposed to the legacy restart'
+
+installSource=$(cat "$REPO/bin/installfog.sh")
+originalOrder=$(grep -E '^[[:space:]]+(configureNFS|configureFirewall|configureAdditionalStoragePools)[[:space:]]*$' <<< "$installSource" | awk '{$1=$1; print}')
+is "$originalOrder" $'configureNFS\nconfigureFirewall\nconfigureAdditionalStoragePools\nconfigureNFS\nconfigureFirewall\nconfigureAdditionalStoragePools' 'both installer roles keep their native NFS order'
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]] || exit 1
 exit 0
