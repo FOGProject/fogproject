@@ -797,7 +797,8 @@ class KernelManagement extends FOGPage
             . $companionLabel
             . '</label>'
             . '</div>'
-            . '<div id="companion-input" class="mt-2">'
+            . '<div id="companion-input" class="mt-2"'
+            . self::fieldWhen(['download-companion' => 'checked']) . '>'
             . '<label class="form-label" for="' . $companion . '-name">'
             . $companionName
             . '</label>'
@@ -806,7 +807,13 @@ class KernelManagement extends FOGPage
                 $companion . '-name',
                 '',
                 'text',
-                $companion . '-name'
+                $companion . '-name',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                self::fieldWhen([], ['download-companion' => 'checked'])
             )
             . '</div>'
             . '</div>'

@@ -104,22 +104,25 @@ function eapRender($class, $node, $method, $admin = false, array $args = [])
 // Hashes pinned from dev-branch before slice 3a (Ipxe and StorageNode: before
 // slice 3b). Each is sha1:length:has-a-data-fog-attribute.
 const PINNED = [
-    'printer add' => '5b2f582a5ba6be3944d3b1b629bab32aa6443be7:6294:0',
-    'printer addModal' => 'dea669cf8d75bad64fc4216e9016f5631131722f:5959:0',
+    // The printer, snapin, ipxe, software and user pages are re-pinned for the
+    // conditional field rules: the data-*-when attributes, and on the snapin
+    // pages a wrapper around each of the two template selects.
+    'printer add' => 'a1289835e6693d44472bb95549659822ed293e78:6650:0',
+    'printer addModal' => '75872085e4d92bd1b2446ac83491c876f791ee41:6315:0',
     // Both create views include the imaging engine row: Partclone or WIM
     // (WinPE) since WIM tasks can be created (#3029 U5), and the WIM
     // Compression row (#3384). Re-pinned for the data-show-when attribute of
     // the six fields that one engine uses (#3385), the only change.
     'image add' => '22b03b2332d7b427c5d04f6971cd65a6f17cfa53:7087:0',
     'image addModal' => 'ffe6a2314f0c9a71099f5ff761df5b8c2fb1df2e:6758:0',
-    'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
-    'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
+    'snapin add' => 'f9b1edd10150bce22fc0454bbdf85fe6e211e55a:11451:0',
+    'snapin addModal' => 'd4f657b9c9f6a3c39ee60640ba0a35ccc210eb47:11119:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
     // the only change: a select with a (none) option and its help text; and
     // again for the ids and names in its options, which the fake rows did not
     // carry before (#3293).
-    'ipxe add' => '930b7e483736d6aec15ca539d2be41568c8688dd:6121:0',
-    'ipxe addModal' => 'a37c35004fe5153cc577e7bff8b0a90958ccfc7f:5790:0',
+    'ipxe add' => 'a50cc934d53aed9746780824eb674e6e9aac55be:6431:0',
+    'ipxe addModal' => 'd1d347a96274d39b6c694103dbf98bc0e2432101:6100:0',
     // Both create views now include the External storage checkbox (#3257).
     'storagenode add' => '50d276e375361efa6992043c90040cd9b0ea60f5:8149:0',
     'storagenode addModal' => '706866154962870c040ca63557cb2bb9478ffb14:7801:0',
@@ -146,13 +149,13 @@ const PINNED = [
     // The software pins were retaken after #2804 added the snapin inputs
     // (install and uninstall snapin, detection type and value, revision).
     // Their create markup carries no data-fog attribute.
-    'software add' => '5849714b16f46eaa773eb71eba281d2bb14314e6:8284:0',
-    'software addModal' => 'db1f5029ce9d8b62e1ea44378a07096983653bfa:7946:0',
+    'software add' => 'edc89089084a565344fd6e40e600a84acbfa4264:8772:0',
+    'software addModal' => '762aeb595ccb23ba07a92fc8dc630cd24153ede8:8434:0',
     // Taken from the slice 4b tree before slice 4c.
     'role add' => '1b61d1c06c35de6a73ac7bcb9c25d96c5c30c18e:1829:0',
     'role addModal' => '7e8ec1167d6764b72661cee77a5738844bf637ff:1503:0',
-    'user add' => '57f507591739a1654915e29ed403e2754a7e65dc:2917:0',
-    'user addModal' => '61a06d029e4d7768e29085a8cd5c2b69e787c843:2591:0',
+    'user add' => 'fa9a315e1d9484703d97808bd1526cf63dda8f67:3134:0',
+    'user addModal' => '1d858bd6a55f2674db1dca40f816061aa37279bc:2808:0',
     'host newPMDisplay(false)' => 'f93e31414cf256d57127c6483222b630fed17c78:1677:1',
 ];
 $pages = [

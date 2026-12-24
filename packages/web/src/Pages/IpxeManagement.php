@@ -138,7 +138,7 @@ class IpxeManagement extends FOGPage
                 $params,
                 false,
                 false,
-                self::_scriptEditorAttr()
+                self::_scriptEditorAttr() . self::_appliesWhen('params')
             ),
             self::makeLabel(
                 $labelClass,
@@ -175,7 +175,7 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $default ? 'checked' : ''
+                ($default ? 'checked' : '') . self::_appliesWhen('default')
             ),
             self::makeLabel(
                 $labelClass,
@@ -204,7 +204,12 @@ class IpxeManagement extends FOGPage
                 'w',
                 'text',
                 'keysequence',
-                $keysequence
+                $keysequence,
+                false,
+                false,
+                -1,
+                -1,
+                self::_appliesWhen('keysequence')
             ),
             self::makeLabel(
                 $labelClass,
@@ -509,6 +514,7 @@ class IpxeManagement extends FOGPage
             ) => '<select name="winpe" id="winpe" '
             . 'class="form-control fog-select2" autocomplete="off"'
             . $winpeTag
+            . self::_appliesWhen('winpe')
             . '>'
             . $options
             . '</select>'
@@ -1441,7 +1447,8 @@ class IpxeManagement extends FOGPage
                 $params,
                 false,
                 false,
-                self::_scriptEditorAttr() . self::fogField('params'),
+                self::_scriptEditorAttr() . self::fogField('params')
+                    . self::_appliesWhen('params'),
                 $managed
             ),
             self::makeLabel(
@@ -1487,6 +1494,7 @@ class IpxeManagement extends FOGPage
                 -1,
                 -1,
                 ($default ? 'checked' : '') . self::fogField('default')
+                    . self::_appliesWhen('default')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1522,7 +1530,7 @@ class IpxeManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogField('keysequence')
+                self::fogField('keysequence') . self::_appliesWhen('keysequence')
             ),
             self::makeLabel(
                 $labelClass,
@@ -1908,6 +1916,32 @@ class IpxeManagement extends FOGPage
                 'submenu' => (int)$item->get('submenu'),
             ]
         );
+    }
+    /**
+     * When a field of the add and edit forms applies.
+     *
+     * The save refuses a default choice on a submenu or a child, and WinPE
+     * media on a submenu, so those two are disabled and do not post. The
+     * other two keep posting while they are hidden.
+     *
+     * @param string $field default, winpe, params or keysequence
+     *
+     * @return string raw attribute text
+     */
+    private static function _appliesWhen($field)
+    {
+        switch ($field) {
+            case 'default':
+                $when = ['submenu' => 'unchecked', 'parentmenu' => ''];
+                return self::fieldWhen($when, [], $when);
+            case 'winpe':
+                $when = ['submenu' => 'unchecked'];
+                return self::fieldWhen($when, [], $when);
+            case 'params':
+                return self::fieldWhen(['submenu' => 'unchecked', 'winpe' => '']);
+            default:
+                return self::fieldWhen(['hotkey' => 'checked']);
+        }
     }
     /**
      * The params textarea attribute that carries the script editor's text.

@@ -1381,45 +1381,28 @@ $.hideModal = function(modal) {
   $m.modal('hide');
 };
 // The permission grid of an API token or OAuth client form
-// (TokenIssueForm::scopeMatrix()). A row's All box ticks and disables the
-// row's other cells; the Administrator box disables the whole grid. A cell
-// the server drew disabled (data-locked) stays disabled.
-$.syncScopeMatrix = function(wrap) {
-  var $wrap = $(wrap),
-    admin = $wrap.find('.scope-admin').is(':checked');
-  $wrap.find('tbody tr').each(function() {
-    var $all = $(this).find('.scope-all'),
-      rowAll = $all.is(':checked');
-    $(this).find('.scope-box').each(function() {
-      var $box = $(this);
-      if ($box.data('locked')) {
-        return;
-      }
-      $box.prop('disabled', admin || ($box[0] !== $all[0] && rowAll));
-    });
-  });
-};
+// (TokenIssueForm::scopeMatrix()). A row's All box ticks the row's other
+// cells. Which cells an All box or the Administrator box disables is a rule
+// on each cell (fog.conditional.fields.js). A cell the server drew disabled
+// (data-locked) stays disabled.
 // Every ticked, enabled cell: the scopes to post. A disabled cell under an
 // All box or the Administrator box is left out, since the box covers it.
 $.scopeMatrixValues = function(wrap) {
   return $(wrap).find('input[type="checkbox"]:checked:not(:disabled)')
     .map(function() { return this.value; }).get();
 };
-// Untick every cell and enable what an All box disabled.
+// Untick every cell. The change lets the cell rules enable what an All box
+// disabled.
 $.resetScopeMatrix = function(wrap) {
   $(wrap).find('input[type="checkbox"]').prop('checked', false);
-  $.syncScopeMatrix(wrap);
+  $(wrap).trigger('change');
 };
 $(document).off('change.scopeMatrix').on(
   'change.scopeMatrix',
-  '.scope-matrix-wrap .scope-all, .scope-matrix-wrap .scope-admin',
+  '.scope-matrix-wrap .scope-all',
   function() {
-    var $wrap = $(this).closest('.scope-matrix-wrap');
-    if ($(this).hasClass('scope-all')) {
-      $(this).closest('tr').find('.scope-box').not(this)
-        .not('[data-locked]').prop('checked', this.checked);
-    }
-    $.syncScopeMatrix($wrap);
+    $(this).closest('tr').find('.scope-box').not(this)
+      .not('[data-locked]').prop('checked', this.checked);
   }
 );
 // A group task skips member hosts that already hold an active task. The
@@ -5214,44 +5197,22 @@ $.validateForm = function(form, input) {
 // inside the form it belongs to. That includes the [type=file] probe in
 // updateCmdStore, which would otherwise find a file input anywhere on the page.
 //
-// The two SUBMITTED selects are matched by [name], which survives the modal's id
+// The SUBMITTED select is matched by [name], which survives the modal's id
 // namespacing because name is what the POST reads and is deliberately never
-// rewritten. Two traps here, both found the hard way:
-//   - snapinpack's name is 'packtype', which does NOT match its id.
-//   - packTypes has no name at all -- it is a UI-only control driving rw/rwa and
-//     is never submitted -- so it is matched on an id suffix, which resolves
-//     whether or not the id has been namespaced.
+// rewritten. packTypes has no name at all -- it is a UI-only control driving
+// rw/rwa and is never submitted -- so it is matched on an id suffix, which
+// resolves whether or not the id has been namespaced. Which fields show for
+// each Snapin Type is a rule on the field (fog.conditional.fields.js).
 //
-// opts.packHide      - also toggle .packhide with the template class (edit form
-//                      only; add / list-create have no .packhide elements).
 // opts.wirePackTypes - wire the packTypes -> rw/rwa handler. Every caller sets
 //                      it.
 $.fn.initSnapinCommandUI = function(opts) {
   opts = opts || {};
   var root = this,
     ACTION_VAL = -1,
-    snapinpack = root.find('[name="packtype"]'),
     argTypes = root.find('[name="argTypes"]'),
     packTypes = root.find('[id$="packTypes"]');
 
-  function packchanger(packval) {
-    switch (packval) {
-      case '0':
-        root.find('.packnotemplate').removeClass('d-none');
-        root.find('.packtemplate').addClass('d-none');
-        if (opts.packHide) {
-          root.find('.packhide').addClass('d-none');
-        }
-        break;
-      case '1':
-        root.find('.packnotemplate').addClass('d-none');
-        root.find('.packtemplate').removeClass('d-none');
-        if (opts.packHide) {
-          root.find('.packhide').removeClass('d-none');
-        }
-        break;
-    }
-  }
   function updateCmdStore() {
     if (typeof root.find('.cmdlet3').val() === 'undefined') {
       return;
@@ -5288,12 +5249,6 @@ $.fn.initSnapinCommandUI = function(opts) {
       ACTION_VAL = action;
     }
   };
-  // Make sure selectors are select2 friendly
-  packchanger(snapinpack.val());
-  // Make the change when the snapin pack selector changes.
-  snapinpack.on('change', function() {
-    packchanger($(this).val());
-  });
   argTypes.on('change', function() {
     var option = $('option:selected', this),
       value = option.attr('value'),
@@ -5366,9 +5321,10 @@ $.fn.initImageFormUI = function() {
  * lookup would find nothing. Matching on [name] instead survives that rename,
  * because `name` is what the POST reads and is deliberately never rewritten.
  *
- * Everything else here was already class-based (.printer-type-section,
- * .printerport-input and friends), and classes are untouched by namespacing;
- * scoping them to the root just stops one form reaching into another.
+ * Everything else here was already class-based (.printerport-input and
+ * friends), and classes are untouched by namespacing; scoping them to the root
+ * just stops one form reaching into another. Which type's section shows is a
+ * rule on the section (fog.conditional.fields.js).
  *
  * @param {Object} opts optional: {node} the node to ask for printer info,
  *                      default 'printer'. The old copies used Common.node,
@@ -5390,16 +5346,6 @@ $.fn.initPrinterFormUI = function(opts) {
     return this;
   }
 
-  // Show only the selected type's section. Hidden sections are disabled so
-  // their inputs stay out of the submitted FormData and out of validation.
-  function showType(type) {
-    root.find('.printer-type-section').each(function() {
-      var section = $(this),
-        match = section.hasClass(type);
-      section.toggleClass('d-none', !match);
-      section.find(':input').prop('disabled', !match);
-    });
-  }
   // Copy an existing printer's settings in. Each value is written to every type
   // section's matching input by class; only the visible one is submitted. Name
   // and description are left for the admin to fill in.
@@ -5427,20 +5373,11 @@ $.fn.initPrinterFormUI = function(opts) {
         });
         if (matched !== null) {
           printertype.val(matched).trigger('change');
-        } else {
-          showType(wanted);
         }
       }
     );
   }
 
-  // || '' because a select with no selection returns null, and the previous
-  // copies called .toLowerCase() on it unguarded.
-  showType((printertype.val() || '').toLowerCase());
-  printertype.on('change', function(e) {
-    e.preventDefault();
-    showType((printertype.val() || '').toLowerCase());
-  });
   printercopy.on('change', function() {
     copyFromExisting($(this).val());
   });

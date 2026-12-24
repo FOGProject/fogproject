@@ -325,6 +325,18 @@ class SoftwareManagement extends FOGPage
             'latest' => _('Latest (upgrade at each check)'),
             'pinned' => _('Pinned')
         ];
+        $snapin = ['backend' => Software::BACKEND_SNAPIN];
+        $pinned = ['versionPolicy' => 'pinned'];
+        $snapinOnly = self::fieldWhen($snapin);
+        $snapinNeeds = self::fieldWhen($snapin, $snapin);
+        // The model checks the two snapin columns only on a new entry and on
+        // a save that changes them, so that a deleted snapin blocks no later
+        // save. The form requires them on the same rows.
+        $required = function ($key) use ($edit) {
+            return !$edit
+                || Software::BACKEND_SNAPIN !== (string)$this->obj->get('backend')
+                || (int)$this->obj->get($key) > 0;
+        };
 
         return [
             self::makeLabel(
@@ -410,7 +422,7 @@ class SoftwareManagement extends FOGPage
             )
             . '<div class="softwareversion-pinned'
             . ('pinned' === $v['versionPolicy'] ? '' : ' d-none')
-            . '">'
+            . '"' . self::fieldWhen($pinned) . '>'
             . self::makeInput(
                 'form-control softwareversion-input',
                 'version',
@@ -422,7 +434,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogFieldIf($edit, 'version')
+                self::fogFieldIf($edit, 'version') . self::fieldWhen([], $pinned)
             )
             . '</div>',
             self::makeLabel(
@@ -616,6 +628,10 @@ class SoftwareManagement extends FOGPage
                 $v['installSnapin'],
                 _('Please select an option'),
                 self::fogFieldIf($edit, 'installSnapin')
+                . self::fieldWhen(
+                    $snapin,
+                    $required('installSnapin') ? $snapin : []
+                )
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -627,6 +643,12 @@ class SoftwareManagement extends FOGPage
                 $v['uninstallSnapin'],
                 _('None'),
                 self::fogFieldIf($edit, 'uninstallSnapin')
+                . self::fieldWhen(
+                    $snapin,
+                    $required('uninstallSnapin')
+                        ? $snapin + ['state' => 'absent']
+                        : []
+                )
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -640,7 +662,7 @@ class SoftwareManagement extends FOGPage
                 true,
                 '',
                 false,
-                self::fogFieldIf($edit, 'detectType')
+                self::fogFieldIf($edit, 'detectType') . $snapinNeeds
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -655,7 +677,7 @@ class SoftwareManagement extends FOGPage
                 $v['detectValue'],
                 false,
                 false,
-                'rows="5"' . self::fogFieldIf($edit, 'detectValue')
+                'rows="5"' . self::fogFieldIf($edit, 'detectValue') . $snapinNeeds
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>',
             self::makeLabel(
@@ -673,7 +695,7 @@ class SoftwareManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::fogFieldIf($edit, 'revision')
+                self::fogFieldIf($edit, 'revision') . $snapinOnly
             )
             . '<p class="form-text">' . _('Snapin backend only.') . '</p>'
         ];
