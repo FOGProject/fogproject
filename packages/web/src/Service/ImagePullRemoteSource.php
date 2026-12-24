@@ -48,7 +48,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      */
     private $_pull;
     /**
-     * The server context: id, name, url, pin, token, checked.
+     * The server context: id, name, url, pin, token, checked, rateLimit.
      *
      * @var array
      */
@@ -150,7 +150,8 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         $answer = ImagePull::fetch(
             $url,
             RemotePull::curlOptions($this->_grant['pin'], $this->_grant['checked'], $this->_grant['token']) + $extra,
-            $onBody
+            $onBody,
+            'manifest' === $op ? null : ($this->_srv['rateLimit'] ?? null)
         );
         return [
             'status' => (int)($answer['status'] ?? 0),

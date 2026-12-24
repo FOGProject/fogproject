@@ -446,9 +446,14 @@ $t->check('a field error is worded for the family of the scope', false !== strpo
 $js = $src('management/js/fog/network/fog.network.netscopes.js');
 $t->check(
     'the script posts the family, hides the router and fixes the prefix at 64 for IPv6, and filters the interfaces',
-    false !== strpos($js, "'family'") && false !== strpos($js, "$('#scope-router-row').toggleClass('d-none', v6)")
+    false !== strpos($js, "'family'")
+    && false !== strpos($html, 'id="scope-router-row" data-show-when=\'{"scope-family":["v4"]}\'')
     && false !== strpos($js, "$('#scope-prefix').val('64')") && false !== strpos($js, "'data-v6' : 'data-v4'")
     && false !== strpos($js, "$('#scope-family').on('change', showFamily)")
+);
+$t->check(
+    'the interface row shows for the Direct kind only',
+    false !== strpos($html, 'id="scope-interface-row" data-show-when=\'{"scope-kind":["direct"]}\'')
 );
 
 // ---- The counts columns (#2313 phase 6) -------------------------------------

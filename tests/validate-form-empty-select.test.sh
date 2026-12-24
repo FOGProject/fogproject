@@ -70,6 +70,7 @@ function wrap(list) {
     prop: (name) => list[0] ? list[0][name] : undefined,
     attr: (name) => list[0] && list[0].attrs ? list[0].attrs[name] : undefined,
     val: () => list[0] ? list[0].value : undefined,
+    data: () => undefined,
     // The vendored inputmask: no mask on the element -> $input.val().
     inputmask: () => w.val(),
     hasClass: () => false,
@@ -102,8 +103,10 @@ if (!vSrc || !pSrc) {
 // eslint-disable-next-line no-new-func
 const validateForm = new Function('$', 'return (' + vSrc + ');')($);
 // eslint-disable-next-line no-new-func
-const processForm = new Function('$', 'FormData', 'return (' + pSrc + ');')(
-  $, function () {}
+// window: processForm() asks it for the conditional fields script, which this
+// check does not load.
+const processForm = new Function('$', 'FormData', 'window', 'return (' + pSrc + ');')(
+  $, function () {}, {}
 );
 
 // 1. A form holding an empty select (no options, so .val() is null).

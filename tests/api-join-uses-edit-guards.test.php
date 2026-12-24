@@ -2,7 +2,7 @@
 /**
  * PUT /{class}/join must treat each object exactly like PUT /{class}/{id}.
  *
- * What broke (GH-1950): Route::_joiningUpdate() copied the body onto each
+ * What broke (GH-1950): RouteJoining::_joiningUpdate() copied the body onto each
  * loaded object with a loop of its own. For every field the body did NOT
  * name it read the stored value and set() it back. That is not a no-op:
  * User::set() hashes any non-override write to 'password', so a join that
@@ -79,7 +79,7 @@ foreach (['FOGBase', 'Authorization', 'Route'] as $cls) {
 }
 FogTestHarness::setStatic('Authorization', '_permCache', [1 => ['*']]);
 
-$classVars = FogTestHarness::callStatic('Route', '_classVars', ['User']);
+$classVars = FogTestHarness::callStatic('RouteRead', '_classVars', ['User']);
 
 /**
  * Run one join body. Returns the error message, or '' when it completed.
@@ -90,7 +90,7 @@ $join = function ($body) use ($classVars, &$writes) {
         Route::asValue(
             function () use ($classVars, $body) {
                 FogTestHarness::callStatic(
-                    'Route',
+                    'RouteJoining',
                     '_joiningUpdate',
                     ['user', $classVars, (object)$body]
                 );

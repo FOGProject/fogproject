@@ -93,4 +93,23 @@ class HardwareModelRule extends FOGController
         $this->set('pattern', $pattern);
         return parent::save();
     }
+    /**
+     * Refuses a create or edit of a rule that the caller may not make, because
+     * its model holds images or bundles (#3584). The model is the one the
+     * rule names after the write. Every page and REST write calls this.
+     *
+     * @param mixed $modelID        the model id as sent
+     * @param mixed $manufacturerID the manufacturer id as sent
+     *
+     * @throws \Exception code 400 for an id that is not a whole number, 403
+     *                    for a caller who may not
+     *
+     * @return void
+     */
+    public static function assertWritable($modelID, $manufacturerID)
+    {
+        // Whole numbers, so the model checked is the model stored.
+        HardwareModelImageAssociation::assertWholeIds([$modelID, $manufacturerID]);
+        HardwareModelImageAssociation::assertMatchWidenable([$modelID]);
+    }
 }
