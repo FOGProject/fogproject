@@ -8,19 +8,10 @@
 
 declare(strict_types=1);
 
+require __DIR__ . '/../packages/web/commons/init.php';
 require __DIR__ . '/../packages/web/src/Util/VersionLabel.php';
 
 use FOG\Util\VersionLabel;
-
-if (!class_exists('Initiator')) {
-    class Initiator
-    {
-        public static function e($value)
-        {
-            return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
-        }
-    }
-}
 
 $failed = 0;
 $check = static function (string $what, $got, $want) use (&$failed): void {
