@@ -168,8 +168,8 @@ namespace {
     {
         $zone = new \DateTimeZone('America/New_York');
         $now = new \DateTimeImmutable('now', $zone);
-        return $now->modify("+$startHours hours")->format('H:i')
-            . '-' . $now->modify("+$endHours hours")->format('H:i');
+        return $now->modify(sprintf('%+d hours', $startHours))->format('H:i')
+            . '-' . $now->modify(sprintf('%+d hours', $endHours))->format('H:i');
     }
 
     $t->check(

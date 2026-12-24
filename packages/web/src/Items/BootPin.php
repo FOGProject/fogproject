@@ -584,8 +584,8 @@ class BootPin extends FOGController
     /**
      * May the acting user see this multicast session (site scope)?
      *
-     * The one copy of the test: requireSession() and
-     * BootPinManager::sessionVisible() both call it.
+     * Only the first half of the answer: a session has no site in the API's
+     * own scope, so mayUseSession() also asks its site and its hosts.
      *
      * @param int $sessionID The session.
      *
@@ -600,12 +600,49 @@ class BootPin extends FOGController
     }
 
     /**
-     * Refuses an action on a multicast session that is not the acting user's.
+     * May the acting user act on this multicast session?
+     *
+     * The one copy of the test: requireSession() and BootPinManager (the PIN
+     * list, reveal and revoke) both ask it.
      *
      * A PIN, Start Now, a retry and Shutdown after deploy act on the whole
      * session, so every host in it must be in the user's sites, as for its
-     * edit and its cancel over the API. A session with no host yet passes: a
-     * PIN is how hosts join it. A read that fails refuses.
+     * edit and its cancel over the API. For a session of one of the user's
+     * sites, a host in no site does not refuse (#3535,
+     * MulticastSession::userSiteHosts()). A session with no site and no host
+     * passes: a PIN is how hosts join it. A session of another site with no
+     * host refuses a user who is limited to sites. A read that fails refuses.
+     *
+     * @param int $sessionID The session.
+     *
+     * @return bool
+     */
+    public static function mayUseSession($sessionID)
+    {
+        $sessionID = (int)$sessionID;
+        $allowed = self::sessionInScope($sessionID);
+        if ($allowed) {
+            $hosts = MulticastSession::taskHostIDs($sessionID);
+            $allowed = null !== $hosts;
+            $own = $allowed
+                ? MulticastSession::userSiteHosts($sessionID, $hosts)
+                : null;
+            if (null !== $own) {
+                $hosts = $own;
+            } elseif ($allowed && !$hosts
+                && null !== MulticastSession::limitedSites()
+            ) {
+                $allowed = 0 === MulticastSession::siteOf($sessionID);
+            }
+            foreach ($hosts ?: [] as $host) {
+                $allowed = $allowed && Authorization::objectInScope('host', $host);
+            }
+        }
+        return $allowed;
+    }
+
+    /**
+     * Refuses an action on a multicast session that is not the acting user's.
      *
      * @param int $sessionID The session.
      *
@@ -615,16 +652,7 @@ class BootPin extends FOGController
      */
     public static function requireSession($sessionID)
     {
-        $sessionID = (int)$sessionID;
-        $allowed = self::sessionInScope($sessionID);
-        if ($allowed) {
-            $hosts = MulticastSession::taskHostIDs($sessionID);
-            $allowed = null !== $hosts;
-            foreach ($hosts ?: [] as $host) {
-                $allowed = $allowed && Authorization::objectInScope('host', $host);
-            }
-        }
-        if (!$allowed) {
+        if (!self::mayUseSession($sessionID)) {
             throw new \Exception(
                 _('No such multicast session, or it has hosts outside your sites.'),
                 HTTPResponseCodes::HTTP_NOT_FOUND

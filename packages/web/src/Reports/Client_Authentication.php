@@ -118,7 +118,7 @@ class Client_Authentication extends ReportManagement
                        `hostAuthFailIP`,
                        `hostLastCheckin`
                   FROM `hosts`
-                 WHERE `hostAuthFailCount` > 0
+                 WHERE `hostAuthFailCount` > 0" . Route::visibleSql('host') . "
                  ORDER BY `hostAuthFailSince` ASC, `hostName` ASC
                  LIMIT " . (self::MAX_ROWS + 1);
 

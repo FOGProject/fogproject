@@ -91,6 +91,13 @@ $t->check(
     'a model and both tags: model 2, Manual 1 and the tags saved, got ' . json_encode($row('hmcmodel01')) . " status $status",
     201 === $status && ['model' => 2, 'manual' => 1, 'inv' => ['AST-100', 'Room 4']] === $row('hmcmodel01')
 );
+// #3089: a host an administrator adds belongs to this server. The tags of the
+// form make an inventory row, and they are no hardware report.
+$export = $pdo->query(
+    'SELECT `hostExportOrigin`, `iObservedAt` FROM `hosts` JOIN `inventory` ON `iHostID` = `hostID`'
+    . " WHERE `hostName` = 'hmcmodel01'"
+)->fetch(\PDO::FETCH_NUM);
+$t->check('the new host is local and its tags set no collection time, got ' . json_encode($export), ['local', null] === $export);
 
 list($status) = $create('hmcempty01', '00:11:22:33:44:02', ['hardwaremodel' => 'auto', 'other1' => '', 'other2' => '']);
 $t->check(

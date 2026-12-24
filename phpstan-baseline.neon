@@ -2738,7 +2738,7 @@ parameters:
 		-
 			message: '#^Call to an undefined method FOG\\Net\\FOGFTP\:\:rawlist\(\)\.$#'
 			identifier: method.notFound
-			count: 4
+			count: 6
 			path: packages/web/src/Net/FOGFTP.php
 
 		-
@@ -4053,12 +4053,6 @@ parameters:
 			message: '#^Result of method FOG\\Base\\FOGPage\:\:assocItemsList\(\) \(void\) is used\.$#'
 			identifier: method.void
 			count: 2
-			path: packages/web/src/Pages/UserManagement.php
-
-		-
-			message: '#^Variable \$User might not be defined\.$#'
-			identifier: variable.undefined
-			count: 1
 			path: packages/web/src/Pages/UserManagement.php
 
 		-

@@ -14,6 +14,7 @@
 namespace FOG\Items;
 
 use FOG\Base\FOGController;
+use FOG\Db\DatabaseManager;
 
 /**
  * The inventory class.
@@ -118,6 +119,33 @@ class Inventory extends FOGController
         LEFT OUTER JOIN `hosts`
         ON `inventory`.`iHostID` = `hosts`.`hostID`";
     /**
+     * Records when the hardware of a host was reported (#3089).
+     *
+     * Call it only where a computer reports its hardware. A tag, a primary
+     * user and the firmware identity of a boot or a registration are no
+     * hardware report. The column is not in $databaseFields, so no form, API
+     * body or import can set it. A database whose schema update still waits
+     * has no column, and then this writes nothing.
+     *
+     * @param int  $hostID   the host
+     * @param bool $reported false to clear the time, when the hardware it
+     *                       belongs to is gone
+     *
+     * @return bool false when the write failed
+     */
+    public static function recordCollected($hostID, $reported = true)
+    {
+        if (!in_array('iobservedat', DatabaseManager::tableColumns('inventory'), true)) {
+            return true;
+        }
+        $result = self::$DB->query(
+            'UPDATE `inventory` SET `iObservedAt` = :collected WHERE `iHostID` = :host',
+            [],
+            [':collected' => $reported ? self::storageNow() : null, ':host' => (int)$hostID]
+        );
+        return false === $result->error;
+    }
+    /**
      * Return the associated host object.
      *
      * @return object
@@ -183,5 +211,52 @@ class Inventory extends FOGController
         }
         $mb = (int)$memar[0];
         return $mb * 1024 * 1024;
+    }
+    /**
+     * The graphics cards of a host, one entry per card.
+     *
+     * The names of the cards are joined with a comma and no space. A comma
+     * with a space after it is part of a name: "Red Hat, Inc." is one vendor
+     * (#3539). The FOG Agent stores whole names.
+     *
+     * FOS cut a vendor at its first comma and put the rest in front of the
+     * product: vendor "Red Hat", product " Inc.,Virtio 1.0 GPU". Those rows
+     * stay until the next inventory, so the rest is moved back here.
+     *
+     * @param mixed $vendors  The raw `gpuvendors` field.
+     * @param mixed $products The raw `gpuproducts` field.
+     *
+     * @return array A list of [vendor, product]. At least one entry, and an
+     *               empty string where one of the two fields has fewer names.
+     */
+    public static function getGpus($vendors, $products)
+    {
+        $vendors = preg_split('/,(?! )/', (string)$vendors);
+        $cut = [];
+        // A vendor with a comma is not from the FOS that cut them.
+        if (false === strpos(implode('', $vendors), ',')) {
+            $products = preg_replace_callback(
+                '/(^|,)( (?:Inc|Ltd|LLC|Corp|Co)\b[^,]*),(?! )/',
+                static function ($match) use (&$cut) {
+                    $cut[] = $match[2];
+                    // Marks the product that follows as the one of this vendor.
+                    return $match[1] . "\0";
+                },
+                (string)$products
+            );
+        }
+        $products = preg_split('/,(?! )/', (string)$products);
+        foreach ($products as $i => $product) {
+            if (0 === strpos($product, "\0")) {
+                $products[$i] = substr($product, 1);
+                $vendors[$i] = ($vendors[$i] ?? '') . ',' . array_shift($cut);
+            }
+        }
+        $count = max(count($vendors), count($products));
+        return array_map(
+            null,
+            array_pad($vendors, $count, ''),
+            array_pad($products, $count, '')
+        );
     }
 }

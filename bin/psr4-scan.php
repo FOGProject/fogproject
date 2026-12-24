@@ -155,11 +155,17 @@ const TABLE = [
     'ImagePullSource' => 'Service',
     'ImagePullNodeSource' => 'Service',
     'ImagePullRemoteSource' => 'Service',
+    // The receive budget belongs to the image-pull service that shares it
+    // across a peer's requests.
+    'ImagePullRateLimit' => 'Service',
     'RemotePull' => 'Service',
-    // The overview reads a join across remote sync tables without a model table.
+    // The providers read scoped joins without owning model tables.
+    'ArchiveOperationSnapshot' => 'Util',
     'BackgroundOperationOverview' => 'Util',
     'BackgroundOperationProvider' => 'Util',
     'ChunkIndexOverview' => 'Util',
+    'ImageArchiveOverview' => 'Util',
+    'ImageRestoreOverview' => 'Util',
     'ImageVerificationOverview' => 'Util',
     'RemoteSyncOverview' => 'Util',
     // Read-only release lookup and comparison shared by the version displays.
@@ -184,6 +190,9 @@ const TABLE = [
     // FOGBase only for the database handle and the settings, so no RULES
     // ancestry rule places it. Util, beside DeployPolicy.
     'FirmwareApproval' => 'Util',
+    // The firmware update that follows a deploy (#3147). It sits beside
+    // FirmwareApproval, whose setting it reads.
+    'FirmwareAfterDeploy' => 'Util',
     // The firmware update window and limit (#2457, phase 3). Static, like
     // FirmwareApproval, and it extends FOGBase only for the settings and the
     // database handle. Util, beside it.
@@ -292,6 +301,8 @@ const TABLE = [
     'V2Members' => 'Router',
     'V2Name' => 'Router',
     'V2OpenAPI' => 'Router',
+    // The Remote FOG export is a read operation of the v2 router.
+    'V2PeerExport' => 'Router',
     'V2Router' => 'Router',
     'V2Routes' => 'Router',
     'V2Scope' => 'Router',
@@ -706,6 +717,7 @@ const TABLE = [
     // The key and the cipher for a remote server's API token (ADR 0055, slice
     // 3b). Static, no parent, so no RULES ancestry rule places it. Util: it
     // reads through PkiSecret as SecretBox does, and no entity owns it.
+    'PeerExportOrigin' => 'Util',
     'RemoteSecret' => 'Util',
     // Seals the stored credentials in the database under secrets/stored.key
     // (#3156). Static, no parent, so no RULES ancestry rule places it. Util:

@@ -92,18 +92,23 @@ class FileHashManager extends FOGManagerController
      *
      * @param int    $nodeID   The storage node.
      * @param string $pathHash The sha256 of the path text.
+     * @param string $kind     image, syncpath or snapin, when the file is one
+     *                         of an item. The main server needs the item to
+     *                         accept a node of another group (#3443).
+     * @param int    $itemID   The item.
      *
      * @return int|false The rows deleted; false when the write failed. 0 on a
      *                   storage node, which hands the write to the main
      *                   server.
      */
-    public function forget($nodeID, $pathHash)
+    public function forget($nodeID, $pathHash, $kind = '', $itemID = 0)
     {
         // A storage node writes nothing (#2988, ADR 0062). Rows held back go
         // first, so a forget is never overtaken by the store it follows.
         $this->flushStores();
         if (!NodeWrites::route(
             ['op' => 'hashForget', 'node' => (int)$nodeID, 'pathHash' => (string)$pathHash]
+            + ('' === $kind ? [] : ['kind' => (string)$kind, 'item' => (int)$itemID])
         )) {
             return 0;
         }
@@ -153,7 +158,24 @@ class FileHashManager extends FOGManagerController
         }
     }
     /**
+     * Can the database hold this path?
+     *
+     * The path columns are utf8mb3, varchar(1024). A name with other bytes, or
+     * with a character above U+FFFF, is refused with error 1366 (#3469).
+     *
+     * @param string $path The path text.
+     *
+     * @return bool
+     */
+    public static function storablePath($path): bool
+    {
+        return 1 === preg_match('/^[\x{0}-\x{FFFF}]{0,1024}$/Dsu', (string)$path);
+    }
+    /**
      * Stores the hash of one file, replacing the row of the same node and path.
+     *
+     * A path that the database cannot hold is not stored, so its file is
+     * hashed again on each pass.
      *
      * @param int    $nodeID   The storage node.
      * @param string $path     The normalized path text (not the real path).
@@ -178,6 +200,9 @@ class FileHashManager extends FOGManagerController
         $now = null
     ) {
         $now = null === $now ? self::storageNow() : (string)$now;
+        if (!self::storablePath($path)) {
+            return $now;
+        }
         // A storage node holds the row back, and reports the rows of one
         // image together (flushStores(), #2988, ADR 0062). The time it
         // returns is its own clock; the main server writes its own.

@@ -1789,6 +1789,30 @@ $.clearSpeedSplitAnswer = function(form) {
   $('input[name="speedSplit"],input[name="slowHosts[]"]', form).remove();
 };
 /**
+ * Fills the image generation select of a multicast form from the image the
+ * form has selected, and again on every image change. The options come from
+ * ImageManagement::multicastGenerationSelect(). A form with no generation
+ * select or no image select, such as a unicast group deploy, is left alone.
+ */
+$.bindMulticastGeneration = function(form) {
+    var generation = form.find('[data-multicast-generations]'),
+        image = form.find('[name="image"]');
+    if (!generation.length || !image.length) {
+        return;
+    }
+    var catalog = generation.data('multicast-generations'),
+        current = generation.find('option[value="current"]').text();
+    image.on('change', function() {
+        generation.empty().append(new Option(current, 'current', true, true));
+        $.each(catalog[image.val()] || {}, function(value, choice) {
+            var option = new Option(choice.label, value);
+            option.disabled = choice.disabled;
+            generation.append(option);
+        });
+        generation.trigger('change');
+    }).trigger('change');
+};
+/**
  * Opens the group task form for a Deploy or Multi-Cast quick-task button
  * (data-open-form). The edit page's info card and the Groups Overview pane
  * both bind their buttons to this, so the URL is built in one place.
@@ -1848,6 +1872,7 @@ $.openGroupTaskForm = function(taskName, url) {
           dom = $('#cronDom', $(groupDeployForm)),
           month = $('#cronMonth', $(groupDeployForm)),
           dow = $('#cronDow', $(groupDeployForm));
+        $.bindMulticastGeneration($(groupDeployForm));
         Common.iCheck('#task-form-holder input');
 
         $('#checkdebug').on('change', function(e) {
@@ -2213,6 +2238,13 @@ $.deleteSelected = function(table, cb, opts) {
   if (!opts.confirmed) {
     $.confirmDelete(numItems, function(err) {
       if (err) {
+        // The dialog also closes after a confirmed delete, or while its
+        // request runs. The request tells the page the result, so this close
+        // is not a failure, and it does not turn the buttons on again (#3529).
+        if (opts.confirmed) {
+          $(opts.modal || deleteConfirmModal).removeData('fogReenableOnHide');
+          return;
+        }
         if (cb && typeof(cb) === 'function') {
           cb(err);
         }
@@ -2862,12 +2894,47 @@ $.registerAssociationTab = function(opts) {
     $(tableSel + ' input.associated')
       .off('change', onCheckboxSelect)
       .on('change', onCheckboxSelect);
+    // A cell control saves on change. The server hides Add selected from a user
+    // who may not edit (EDIT_LOCKED_BUTTONS), so the cells lock with it.
+    if (updateBtn.hasClass('d-none')) {
+      $(tableSel + ' tbody :input').prop('disabled', true);
+    }
     onSelect(table.rows({selected: true}));
     if (typeof opts.onDraw === 'function') {
       opts.onDraw(table);
     }
   });
 
+  return table;
+};
+// -----------------------------------------------------------------------
+// $.registerSiteGrantTab(slug) - the association tab that lists the sites a
+// role or a user group grants. The server refuses a change of a site that the
+// user may not manage, and a post that names one such site is refused whole.
+// Those rows carry `locked` (FOGPageRender::siteLockColumn()): their checkbox
+// is disabled, and they cannot stay selected for Add or Remove selected.
+// Returns the DataTable API instance.
+$.registerSiteGrantTab = function(slug) {
+  var table = $.registerAssociationTab({
+    slug: slug,
+    item: 'site',
+    sub: 'getSitesList',
+    onDraw: function(dt) {
+      dt.rows().data().each(function(row) {
+        if (row.locked) {
+          $('#' + slug + '-associate-' + row.id).prop('disabled', true);
+        }
+      });
+    }
+  });
+  table.on('select', function(e, dt, type) {
+    if (type !== 'row') {
+      return;
+    }
+    dt.rows(function(idx, row) {
+      return row.locked === true;
+    }, {selected: true}).deselect();
+  });
   return table;
 };
 // -----------------------------------------------------------------------
@@ -4600,6 +4667,38 @@ $.getSelectedIds = function(table) {
   var rows = table.rows({selected: true});
   return rows.ids().toArray();
 };
+
+$.registerPeerOriginConfirmation = function(table) {
+  var button = $('#confirmExportOrigin');
+  if (!button.length) {
+    return;
+  }
+  var sending = false;
+  function refresh() {
+    button.prop('disabled', sending || !$.getSelectedIds(table).length);
+  }
+  table.on('select.dt deselect.dt draw.dt', refresh);
+  button.on('click', function(e) {
+    e.preventDefault();
+    var ids = $.getSelectedIds(table);
+    if (sending || !ids.length) {
+      return;
+    }
+    sending = true;
+    refresh();
+    $.apiCall('post', '../management/index.php?node=' + Common.node + '&sub=confirmorigin', {
+      ids: ids
+    }, function(err) {
+      sending = false;
+      if (!err) {
+        table.rows({selected: true}).deselect();
+        table.ajax.reload(null, false);
+      }
+      refresh();
+    });
+  });
+  refresh();
+};
 // $.registerMassEdit(opts) - wire a button to the host mass edit modal.
 //
 // Shared by the host list (the ticked rows) and the group page (the group's
@@ -4989,7 +5088,10 @@ $.notifyFromAPI = function(res, isError) {
     type = 'warning';
     msg = res.warning;
   }
-  if (res.msg) {
+  if (res.msg && res.warning) {
+    // It worked, and there is something to know (#3414): show both.
+    msg = res.msg.trim() + '\n' + res.warning;
+  } else if (res.msg) {
     type = 'success';
     msg = res.msg;
   }
@@ -6552,6 +6654,25 @@ function fogApplyDisplayDatesChild(api, row) {
   }
 }
 
+// Holds a draw until the saved layout of the table has arrived.
+//
+// A page that opens with ?search= calls search().draw() right after it made
+// the table. The layout can still be on its way then, and DataTables has no
+// table body to draw into: "Cannot read properties of undefined (reading
+// 'replaceChildren')" (#3506). The search is kept, and the first draw, which
+// DataTables does itself when the layout is there, uses it.
+function fogHoldEarlyDraw(table) {
+  var settings = table.settings()[0],
+    draw = table.draw;
+  if (!settings || settings.bInitialised) {
+    return table;
+  }
+  table.draw = function() {
+    return settings.bInitialised ? draw.apply(this, arguments) : this;
+  };
+  return table;
+}
+
 $.fn.registerTable = function(onSelect, opts) {
   opts = opts || {};
 
@@ -6608,6 +6729,7 @@ $.fn.registerTable = function(onSelect, opts) {
     (opts.scroller !== false) &&
     !opts.rowGroup &&
     (($('#scrollMode').val() || 'infinite').toLowerCase() !== 'paged');
+  var pagingMode = infiniteScroll ? 'infinite' : 'paged';
 
   var defaults = {
     paging: true,
@@ -6685,6 +6807,9 @@ $.fn.registerTable = function(onSelect, opts) {
       // resized, and JSON.stringify drops the key entirely in that case, so
       // this costs a saved state nothing until someone drags a border.
       data.fogColWidths = fogColWidthStore[settings.sTableId];
+      // Separate the configured default from DataTables' current length,
+      // which can come from the length menu or Scroller's viewport size.
+      data.fogPaging = {mode: pagingMode, pageLength: opts.pageLength};
       value = JSON.stringify(fogStripVolatileState(data));
       if (!key) {
         return;
@@ -6726,6 +6851,15 @@ $.fn.registerTable = function(onSelect, opts) {
           // search, and restoring one invisibly is the failure this whole
           // arrangement is written to avoid.
           var state = fogStripVolatileState(JSON.parse(raw));
+          // Both preference sources can contain a length and position from
+          // before an admin changed the default or scroll mode. Old layouts
+          // without paging metadata also need to use the current defaults.
+          if (!state.fogPaging || state.fogPaging.mode !== pagingMode ||
+              state.fogPaging.pageLength !== opts.pageLength) {
+            delete state.length;
+            delete state.start;
+            delete state.scroller;
+          }
           // Put the column widths back before the table exists, which is what
           // makes them available to the very first sizing pass: DataTables
           // waits for this callback, and makeColumnsResizable() reads the
@@ -6756,6 +6890,9 @@ $.fn.registerTable = function(onSelect, opts) {
     buttons: [
       {
         extend: 'selectAll',
+        // Only the rows that match the search: a grid that holds all its
+        // rows would also select, and then delete, the hidden ones (#3526).
+        selectorModifier: {search: 'applied'},
         text: '<i class="far fa-square-check"></i> Select All'
       },
       {
@@ -6851,7 +6988,10 @@ $.fn.registerTable = function(onSelect, opts) {
   // Dropped rather than disabled: a permanently grayed-out control still asks
   // the reader what would enable it. The PHP half of the same statement is
   // FOGPage::$selectable, which suppresses "Delete selected".
-  if (opts.select === false) {
+  //
+  // A grid that selects one row only does not get them either: Select All
+  // there picks one row by itself (#3526).
+  if (opts.select === false || (opts.select && opts.select.style === 'single')) {
     defaults.buttons = defaults.buttons.filter(function(b) {
       return !b || (b.extend !== 'selectAll' && b.extend !== 'selectNone');
     });
@@ -6985,7 +7125,7 @@ $.fn.registerTable = function(onSelect, opts) {
     }
   });
 
-  var table = $(this).DataTable(opts);
+  var table = fogHoldEarlyDraw($(this).DataTable(opts));
 
   // Responsive builds its child rows from cell data, so the date shows the
   // machine string there; repaint it when a child row is shown (#3154).
@@ -7752,11 +7892,24 @@ function reinitialize() {
               // this page refreshes after a write. The API token pane calls
               // table.ajax.reload() instead, but that is a DataTable and
               // this pane deliberately is not.
+              //
+              // The hash brings the page back to this tab (#3529).
+              var pane = $('.fog-bootfile-keep').closest('.tab-pane').attr('id');
+              if (pane) {
+                history.replaceState(history.state, '', '#' + pane);
+              }
               location.reload();
             }
           }
       );
     };
+
+    // After a reload by post(): show the Local files tab again, once.
+    var $pane = $('.fog-bootfile-keep').closest('.tab-pane');
+    if ($pane.length && location.hash === '#' + $pane.attr('id')) {
+      $('a[data-bs-toggle="tab"][href="' + location.hash + '"]').tab('show');
+      history.replaceState(history.state, '', location.pathname + location.search);
+    }
 
     $(document)
       .off('click.fogBootFileAct')
@@ -8595,7 +8748,8 @@ function fogEditConflictSettable(input) {
     return false;
   }
   // The record holds prop('disabled') only. A disabled <fieldset> ancestor is
-  // not considered: FOG markup never disables a fieldset.
+  // not considered: only FOG Settings disables one, for a viewer, who saves
+  // nothing.
   var prior = input.data('fogPriorDisabled');
   return !(prior === undefined ? input.is(':disabled') : prior);
 }

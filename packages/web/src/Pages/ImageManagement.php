@@ -16,6 +16,7 @@ namespace FOG\Pages;
 use FOG\Audit\Audit;
 use FOG\Audit\ImagingStats;
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGPage;
 use FOG\Db\DatabaseManager;
 use FOG\Items\Architecture;
@@ -27,7 +28,9 @@ use FOG\Items\StorageNode;
 use FOG\Items\TaskType;
 use FOG\Managers\ArchitectureManager;
 use FOG\Managers\ImageAssociationManager;
+use FOG\Managers\ImageArchiveManager;
 use FOG\Managers\ImageManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImagePartitionTypeManager;
 use FOG\Managers\ImageTypeManager;
 use FOG\Managers\MulticastSessionManager;
@@ -529,6 +532,36 @@ class ImageManagement extends FOGPage
         );
     }
     /**
+     * Refuses a missing required field and names it. Without this the model
+     * fails the save, and the page answers 500 (#3495).
+     *
+     * @param string $name  the posted name, trimmed
+     * @param string $path  the posted path, trimmed
+     * @param int    $osID  the posted operating system id
+     * @param int    $itID  the posted image type id
+     * @param int    $iptID the posted partition type id
+     *
+     * @return void
+     */
+    private static function _assertRequiredFields($name, $path, $osID, $itID, $iptID)
+    {
+        if ('' === $name) {
+            throw new \Exception(_('An image name is required'));
+        }
+        if ('' === $path) {
+            throw new \Exception(_('An image path is required'));
+        }
+        if ($osID < 1) {
+            throw new \Exception(_('An image operating system is required'));
+        }
+        if ($itID < 1) {
+            throw new \Exception(_('An image type is required'));
+        }
+        if ($iptID < 1) {
+            throw new \Exception(_('An image partition type is required'));
+        }
+    }
+    /**
      * Actually save the new node.
      *
      * @return void
@@ -575,6 +608,7 @@ class ImageManagement extends FOGPage
                 $imagemanage = (int)trim(
                     (string)filter_input(INPUT_POST, 'imagemanage')
                 );
+                self::_assertRequiredFields($image, $path, $os, $imagetype, $imagepartitiontype);
                 // The select offers 0 to 6 only; refuse a forged value as
                 // the other bad input here is refused (#2694).
                 if ($imagemanage < Image::FORMAT_MIN
@@ -1156,12 +1190,20 @@ class ImageManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
         $allowRemotePull = (int)isset($_POST['allowRemotePull']);
+        self::_assertRequiredFields($image, $path, $osID, $itID, $iptID);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(
             (string)filter_input(INPUT_POST, 'compression')
         );
         if ($this->obj->get('name') != $image && $exists) {
             throw new \Exception(_('An image with this name already exists!'));
+        }
+        // As in the create path (#3500). Only a changed path: two images that
+        // already share one can still be saved.
+        if ($this->obj->get('path') !== $path
+            && (new ImageManager())->exists($path, $this->obj->get('id'), 'path')
+        ) {
+            throw new \Exception(_('The path requested is already in use by another image!'));
         }
         $imagemanage = (int)trim(
             (string)filter_input(INPUT_POST, 'imagemanage')
@@ -1545,14 +1587,21 @@ class ImageManagement extends FOGPage
             . 'assigned image.');
         echo '</p>';
         echo '</div>';
-        echo '<div class="card-footer">';
-        echo self::makeButton(
-            'image-request-pin',
-            _('Request PIN'),
-            'btn btn-primary float-end',
-            'type="button"'
-        );
-        echo '</div>';
+        // BootPin::issueForImage() also asks for the Deploy task type.
+        if (Authorization::can(
+            Authorization::resolvePagePermission('image', 'requestpin', true)
+        )
+            && Authorization::canTaskType(TaskType::DEPLOY)
+        ) {
+            echo '<div class="card-footer">';
+            echo self::makeButton(
+                'image-request-pin',
+                _('Request PIN'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+            echo '</div>';
+        }
         echo '</div>';
         echo $this->_bootPinModal();
     }
@@ -1894,8 +1943,8 @@ class ImageManagement extends FOGPage
             ],
             // What the files were checked against: S3's `checked`.
             'checked' => [
-                'manifest' => _('capture manifest'),
-                'ingest' => _('no capture manifest')
+                'manifest' => _('recorded manifest'),
+                'ingest' => _('no recorded manifest')
             ],
             'generationHeadings' => [
                 _('Generation'),
@@ -2184,10 +2233,19 @@ class ImageManagement extends FOGPage
         $this->_generationSub(
             _('Generations Failed'),
             function ($Image, $id) {
-                return [
-                    HTTPResponseCodes::HTTP_SUCCESS,
-                    ImageGenerations::listFor($id)
-                ];
+                $lists = ImageGenerations::listFor($id);
+                // Shown to the person, so in their zone and format. The API
+                // sends the stored value.
+                foreach ($lists as &$rows) {
+                    foreach ($rows as &$row) {
+                        $row['created'] = self::validDate($row['created'])
+                            ? self::formatTime($row['created'], self::displayFormat('datetime'))
+                            : '';
+                    }
+                    unset($row);
+                }
+                unset($rows);
+                return [HTTPResponseCodes::HTTP_SUCCESS, $lists];
             }
         );
     }
@@ -2621,6 +2679,54 @@ class ImageManagement extends FOGPage
             }
         );
     }
+    /** Generation options keyed by the image selected in the native form. */
+    public static function multicastGenerationSelect(): string
+    {
+        $catalog = [];
+        $archives = new ImageArchiveManager();
+        $offered = [];
+        foreach (Route::getList('image', ['isEnabled' => 1]) as $image) {
+            $id = (int)$image->id;
+            if (!Authorization::objectInScope('image', $id)) {
+                continue;
+            }
+            $choices = $archives->deploymentChoices($id);
+            if ($choices) {
+                $offered[$id] = $choices;
+            }
+        }
+        $sizes = (new ImageManifestFileManager())->generationSizes(array_keys($offered));
+        foreach ($offered as $id => $choices) {
+            foreach ($archives->forImage($id) as $archive) {
+                $generation = $archive['generation'];
+                if (!array_key_exists($generation, $choices)) {
+                    continue;
+                }
+                // The size of the files a client gets, from the manifest.
+                // iaBytes is only what the archive added to the chunk store.
+                // The status is the Generations tab's "Checked against".
+                $size = $sizes[$id][$generation] ?? null;
+                $catalog[$id]['archive:' . $generation] = ImageArchiveManager::multicastOption(
+                    $generation,
+                    $choices[$generation],
+                    $size,
+                    [
+                        $archive['created'],
+                        null === $size ? '' : self::formatByteSize($size),
+                        $archive['label'],
+                        null === $size ? '' : _('Checked against: capture manifest'),
+                    ]
+                );
+            }
+        }
+        $select = self::selectForm('archiveGeneration', ['current' => _('Current')], 'current', true);
+        return str_replace(
+            '<select ',
+            '<select data-multicast-generations="' . \Initiator::e(json_encode($catalog, JSON_THROW_ON_ERROR)) . '" ',
+            $select
+        );
+    }
+
     /**
      * Creates the session create form modal elements.
      *
@@ -2690,6 +2796,8 @@ class ImageManagement extends FOGPage
                 'image',
                 _('Session Image')
             ) => $images,
+            self::makeLabel($labelClass, 'archiveGeneration', _('Image generation'))
+                => self::multicastGenerationSelect(),
             self::makeLabel(
                 $labelClass,
                 'shutdown',
@@ -2708,6 +2816,13 @@ class ImageManagement extends FOGPage
                 $shutdown
             )
         ];
+        $siteField = self::_sessionSiteField(
+            (string)filter_input(INPUT_POST, 'sessionsite')
+        );
+        if ('' !== $siteField) {
+            $fields[self::makeLabel($labelClass, 'sessionsite', _('Session Site'))]
+                = $siteField;
+        }
         self::$HookManager
             ->processEvent(
                 'IMAGE_MULTICAST_SESSION_FIELDS',
@@ -2800,6 +2915,9 @@ class ImageManagement extends FOGPage
         // unrecorded architecture on either side is ordinary on an upgraded
         // server, and canRun() treats it as compatible rather than as a fault,
         // so those rows must reach the filter to be dismissed by it.
+        //
+        // Both queries name only the hosts the person may see (#3414).
+        $hostScope = Authorization::scopedObjectWhere('host', '`hosts`.`hostID`');
         $rows = self::$DB->query(
             "SELECT `hosts`.`hostID` AS `id`, `hosts`.`hostName` AS `host`, "
             . "`ha`.`archName` AS `hostArch`, "
@@ -2812,6 +2930,7 @@ class ImageManagement extends FOGPage
             . "ON `ha`.`archID` = `hosts`.`hostArchID` "
             . "LEFT OUTER JOIN `architectures` `ia` "
             . "ON `ia`.`archID` = `images`.`imageArchID` "
+            . (null === $hostScope ? '' : "WHERE ($hostScope) ")
             . "ORDER BY `hosts`.`hostName`"
         )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
         $rows = is_array($rows) ? $rows : [];
@@ -2826,6 +2945,8 @@ class ImageManagement extends FOGPage
             . "FROM `images` "
             . "LEFT OUTER JOIN `hosts` "
             . "ON `hosts`.`hostImage` = `images`.`imageID` "
+            // On the join, so an image with no visible host still shows.
+            . (null === $hostScope ? '' : "AND ($hostScope) ")
             . "LEFT OUTER JOIN `architectures` `ia` "
             . "ON `ia`.`archID` = `images`.`imageArchID` "
             . "GROUP BY `images`.`imageID`, `images`.`imageName`, "
@@ -2991,11 +3112,13 @@ class ImageManagement extends FOGPage
             echo '</tr>';
         }
         echo '</tbody></table>';
-        echo self::makeButton(
-            'architectures-send',
-            _('Update'),
-            'btn btn-primary float-end'
-        );
+        if (self::mayPost('image', 'architectures')) {
+            echo self::makeButton(
+                'architectures-send',
+                _('Update'),
+                'btn btn-primary float-end'
+            );
+        }
         echo '</div></div>';
         echo '</form>';
 
@@ -3060,6 +3183,7 @@ class ImageManagement extends FOGPage
         );
         $valid = ['both', 'host', 'image'];
         $saved = 0;
+        $failed = 0;
         foreach ($access as $id => $value) {
             $id = (int)$id;
             // A value outside the enum is skipped rather than clamped to a
@@ -3067,26 +3191,37 @@ class ImageManagement extends FOGPage
             // warning, and '' matches neither side of the pickable() query,
             // so a typo'd POST would quietly remove an architecture from both
             // pickers with nothing on screen to say why.
-            if ($id < 1 || !in_array($value, $valid, true)) {
-                continue;
-            }
+            // It counts as not saved, and so does a row that is gone.
             $Arch = new Architecture($id);
-            if (!$Arch->isValid()) {
+            if ($id < 1 || !in_array($value, $valid, true) || !$Arch->isValid()) {
+                $failed++;
                 continue;
             }
             $Arch->set('access', $value);
             if (array_key_exists($id, $descriptions)) {
                 $Arch->set('description', trim((string)$descriptions[$id]));
             }
-            $Arch->save();
-            $saved++;
+            $Arch->save() ? $saved++ : $failed++;
         }
-        self::setMessage(
-            sprintf(_('%d architecture(s) updated.'), $saved),
-            _('Architectures'),
-            'success'
+        header('Content-type: application/json');
+        self::jsonSend(
+            $failed || $saved < 1
+                ? HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR
+                : HTTPResponseCodes::HTTP_ACCEPTED,
+            json_encode(
+                $failed || $saved < 1
+                ? [
+                    'error' => $failed
+                        ? sprintf(_('%d architecture(s) could not be saved.'), $failed)
+                        : _('No architecture was sent, so nothing was saved.'),
+                    'title' => _('Architectures')
+                ]
+                : [
+                    'msg' => sprintf(_('%d architecture(s) updated.'), $saved),
+                    'title' => _('Architectures')
+                ]
+            )
         );
-        self::redirect('../management/index.php?node=image&sub=architectures');
     }
     /**
      * One summary tile on the architectures page.
@@ -3167,6 +3302,10 @@ class ImageManagement extends FOGPage
             ['width' => 5],
             []
         ];
+        if (SiteScope::sitesInUse()) {
+            $this->headerData[] = _('Site');
+            $this->attributes[] = [];
+        }
 
         echo '<!-- Create New Multicast Session -->';
         echo '<div id="multicastsessions">';
@@ -3178,11 +3317,15 @@ class ImageManagement extends FOGPage
             )
             . '" ';
 
-        $buttons = self::makeButton(
-            'session-create',
-            _('Create'),
-            'btn btn-primary float-end'
-        );
+        $buttons = '';
+        // sessionCreate() needs the Multi-Cast task type.
+        if (Authorization::canTaskType(TaskType::MULTICAST)) {
+            $buttons .= self::makeButton(
+                'session-create',
+                _('Create'),
+                'btn btn-primary float-end'
+            );
+        }
 
         $buttons .= self::makeButton(
             'session-cancel',
@@ -3289,13 +3432,24 @@ class ImageManagement extends FOGPage
         if (!$image) {
             throw new \Exception(_('Please choose an image'));
         }
+        // The id comes from the browser: checked like the image page.
+        Authorization::requirePageObjectScope('image', $image);
         $Image = new Image($image);
         if (!$Image->isValid()) {
             throw new \Exception(
                 _('Please select a valid image')
             );
         }
-        ImagingEngine::assertAllowed($Image, true);
+        $generation = HostManagement::archiveGenerationFor(self::requestParam('archiveGeneration', 'current'), false, true);
+        // For Current and for an archived generation: the user must be able to
+        // see the image the session sends.
+        Authorization::requirePageObjectScope('image', $image);
+        if (null === $generation) {
+            ImagingEngine::assertAllowed($Image, true);
+        } elseif (!$Image->get('isEnabled')) {
+            // As the host and group forms do for an archived generation.
+            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+        }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
         }
@@ -3308,7 +3462,18 @@ class ImageManagement extends FOGPage
         MulticastSession::assertCapacity();
         $StorageGroup = $Image->getStorageGroup();
         $StorageNode = $StorageGroup->getMasterStorageNode();
-        return (new MulticastSession())
+        if (null !== $generation) {
+            // No host here, so no site node: the master, else the holder.
+            $holder = MulticastSession::archiveHolderTarget(
+                $Image,
+                $StorageNode,
+                (new ImageArchiveManager())->deploymentNodeIDs($image, $generation)
+            );
+            if ($holder) {
+                list($StorageGroup, $StorageNode) = $holder;
+            }
+        }
+        $session = (new MulticastSession())
             ->set('name', $sessionname)
             ->set('port', MulticastSession::allocatePort())
             ->set('image', $Image->get('id'))
@@ -3326,7 +3491,96 @@ class ImageManagement extends FOGPage
             ->set('storagegroupID', $StorageGroup->get('id'))
             ->set('clients', -2)
             ->set('maxwait', $sessiontimeout)
-            ->set('shutdown', $sessionshutdown);
+            ->set('shutdown', $sessionshutdown)
+            ->set(
+                'siteID',
+                self::_sessionSite((string)filter_input(INPUT_POST, 'sessionsite'))
+            );
+        if (null !== $generation) {
+            $session->set('nodeID', $StorageNode->get('id'))->set('archiveGeneration', $generation);
+        }
+        return $session;
+    }
+    /**
+     * The site control of the create form (#3535), '' when there is none. A
+     * user limited to one site sees it as text, a user limited to several
+     * picks one of them, and any other user may also pick all sites.
+     *
+     * @param string $selected The value posted back.
+     *
+     * @return string
+     */
+    private static function _sessionSiteField(string $selected): string
+    {
+        if (!SiteScope::sitesInUse()) {
+            return '';
+        }
+        $names = MulticastSession::siteNames();
+        $mine = MulticastSession::limitedSites();
+        if (null !== $mine) {
+            $names = array_intersect_key($names, array_flip($mine));
+            if (count($names) < 2) {
+                return $names
+                    ? '<p class="form-control-plaintext" id="sessionsite">'
+                        . \Initiator::e((string)reset($names)) . '</p>'
+                    : '';
+            }
+        }
+        $options = sprintf(
+            '<option value="">%s</option>',
+            \Initiator::e(
+                null === $mine ? _('All sites') : _('Please select a site')
+            )
+        );
+        foreach ($names as $id => $name) {
+            $options .= sprintf(
+                '<option value="%d"%s>%s</option>',
+                $id,
+                (string)$id === $selected ? ' selected' : '',
+                \Initiator::e($name)
+            );
+        }
+        return sprintf(
+            '<select class="form-control sessionsite-input" id="sessionsite" '
+            . 'name="sessionsite"%s>%s</select>',
+            null === $mine ? '' : ' required',
+            $options
+        );
+    }
+    /**
+     * The site of the session the form creates (#3535). Null is all sites.
+     *
+     * @param string $posted The posted site.
+     *
+     * @throws \Exception When the user may not name that site.
+     *
+     * @return int|null
+     */
+    private static function _sessionSite(string $posted): ?int
+    {
+        if (!SiteScope::sitesInUse()) {
+            return null;
+        }
+        $mine = MulticastSession::writerSites();
+        $site = ctype_digit($posted) ? (int)$posted : 0;
+        if (null === $mine) {
+            if ('' === $posted || $site === SiteScope::catchAllID()) {
+                return null;
+            }
+            if (isset(MulticastSession::siteNames()[$site])) {
+                return $site;
+            }
+        } else {
+            // One site needs no choice: the form shows it as text. A user
+            // with no site, or several, is refused when none is posted.
+            if ('' === $posted || !$mine) {
+                return MulticastSession::unnamedSite();
+            }
+            if (in_array($site, $mine, true)) {
+                return $site;
+            }
+        }
+        throw new \Exception(_('Please select a valid site'));
     }
     /**
      * Cancels the selected/passed sessions.
@@ -3380,8 +3634,11 @@ class ImageManagement extends FOGPage
         global $tab;
 
         $serverFault = false;
+        $titleFail = _('Multicast Session Fail');
         try {
             switch ($tab) {
+                default:
+                    throw new \Exception(_('The request names no action.'));
                 case 'session-create':
                     $msgSuccess = _('Session created!');
                     $titleSuccess = _('Session Create Success');
@@ -3392,7 +3649,20 @@ class ImageManagement extends FOGPage
                     MulticastSession::withPortLock(
                         function () use (&$serverFault) {
                             $MulticastSession = $this->sessionCreate();
-                            if (!$MulticastSession->save()) {
+                            $generation = $MulticastSession->archiveGeneration();
+                            if (null !== $generation) {
+                                $node = $MulticastSession->siteNode();
+                                if (null === $node) {
+                                    throw new \FOG\Exception\DeployRefused(_('The multicast sender is unavailable'));
+                                }
+                                $serverFault = true;
+                                try {
+                                    $MulticastSession->saveArchived($node, $generation);
+                                } catch (\FOG\Exception\DeployRefused $refused) {
+                                    $serverFault = false;
+                                    throw $refused;
+                                }
+                            } elseif (!$MulticastSession->save()) {
                                 $serverFault = true;
                                 throw new \Exception(_('Failed to create Session'));
                             }
@@ -3423,11 +3693,16 @@ class ImageManagement extends FOGPage
             $code = 201;
             $hook = 'IMAGE_MULTICAST_SESSION_SUCCESS';
         } catch (\Exception $e) {
+            // Before the status: a server fault sets $serverFault here.
+            $error = self::taskFailureText($e, $serverFault);
             $code = ($serverFault ? 500 : 400);
+            if (MulticastSession::PORT_LOCK_BUSY === $e->getCode()) {
+                $code = MulticastSession::busyStatus();
+            }
             $hook = 'IMAGE_MULTICAST_SESSION_FAIL';
             $msg = json_encode(
                 [
-                    'error' => $e->getMessage(),
+                    'error' => $error,
                     'title' => $titleFail
                 ]
             );
@@ -3504,22 +3779,23 @@ class ImageManagement extends FOGPage
     {
         header('Content-type: application/json');
 
-        $queued = self::fastmerge(
-            (array)self::getProgressState(),
-            (array)self::getQueuedStates()
-        );
-        $queuedStates = implode(',', $queued);
-
         $join = [
-            'LEFT OUTER JOIN `taskStates` ON '
-            . '`multicastSessions`.`msState` = `taskStates`.`tsID` '
-            . " AND `multicastSessions`.`msState` IN ($queuedStates)",
             'INNER JOIN `images` ON '
             . '`multicastSessions`.`msImage` = `images`.`imageID`'
-            . " AND `multicastSessions`.`msImage` = '"
-            . $this->obj->get('id')
-            . "'"
         ];
+        // The page is for every image, so the list is too (#3527).
+        $where = '`multicastSessions`.`msState` IN ('
+            . implode(',', array_map('intval', MulticastSession::activeStates()))
+            . ')';
+        $imageScope = Authorization::scopedObjectWhere('image', '`images`.`imageID`');
+        if ($imageScope) {
+            $where .= " AND ($imageScope)";
+        }
+        // The rule of sessionCancel(), for a user who may not see every host.
+        $sessionScope = MulticastSession::scopeWhere(false);
+        if (null !== $sessionScope) {
+            $where .= " AND $sessionScope";
+        }
 
         // The multicast sessions datatable renders the image link from
         // row.imageid / row.imagename, which come from the joined images
@@ -3535,13 +3811,33 @@ class ImageManagement extends FOGPage
                 'dt' => 'imagename'
             ]
         ];
+        if (SiteScope::sitesInUse()) {
+            // A user limited to sites reads the name of their own sites only.
+            $names = MulticastSession::siteNames();
+            $mine = MulticastSession::limitedSites();
+            if (null !== $mine) {
+                $names = array_intersect_key($names, array_flip($mine));
+            }
+            $columns[] = [
+                'db' => 'msSiteID',
+                'dt' => 'sitename',
+                'formatter' => function ($siteID) use ($names) {
+                    return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
+                }
+            ];
+        }
 
         return $this->obj->getItemsList(
             'multicastsession',
             '',
             $join,
+            $where,
+            $columns,
             '',
-            $columns
+            '',
+            // sprintf() reads this one, so a % of a plugin's scope is doubled.
+            "SELECT COUNT(`%s`) FROM `%s` {$join[0]} WHERE "
+                . str_replace('%', '%%', $where)
         );
     }
     /**

@@ -38,6 +38,8 @@ task.bootIP bootIp
 task.bootTime bootTime
 task.secretsServed secretsServed
 task.archiveGeneration archiveGeneration
+task.firmwareBySetting firmwareBySetting
+task.firmwareStage firmwareStage
 tasklog.id id
 tasklog.taskID taskId
 tasklog.stateID stateId
@@ -117,6 +119,8 @@ multicastsession.family family
 multicastsession.predictedSecs predictedSecs
 multicastsession.nodeID nodeId
 multicastsession.parentID parentId
+multicastsession.archiveGeneration archiveGeneration
+multicastsession.siteID siteId
 filedeletequeue.id id
 filedeletequeue.path path
 filedeletequeue.storagegroupID storageGroupId

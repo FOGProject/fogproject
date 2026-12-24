@@ -46,6 +46,7 @@ final class V2OpenAPI extends FOGBase
         'tasks' => 'Imaging and other tasks, their schedules and their multicast sessions.',
         'groups' => 'Groups of hosts and the tasks they start.',
         'hosts' => 'Hosts, their hardware inventory and the data recorded for each one.',
+        'remote-export' => 'Source-owned objects for Remote FOG peers.',
         'images' => 'Disk images, their types, generations and integrity checks.',
         'snapins' => 'Snapins, their assignments and their jobs.',
         'printers' => 'Printers and the hosts that use them.',
@@ -119,6 +120,18 @@ final class V2OpenAPI extends FOGBase
      */
     const SECRET_TEXT = ' The answer holds a secret that no later answer has. So this operation takes no '
         . 'Idempotency-Key: a request with one is a 422 and changes nothing.';
+    /**
+     * What the Remote FOG export says about the records of a class that it
+     * leaves out (ADR 0055, D10).
+     */
+    const PEER_EXPORT_TEXT = [
+        'host' => ' A host that waits for approval is not here.',
+        'macaddressassociation' => ' The addresses of a host that waits for approval are not here. An address that '
+            . 'waits for approval on an approved host is here, with pending set to true.',
+        'inventory' => ' The inventory of a host that waits for approval is not here. The inventory that this server '
+            . 'collects for a host it pulled from another server is not here yet. A later version adds the ID of '
+            . 'the origin server and the ID of the origin host to the row.',
+    ];
     /**
      * What each secret is, by the class that has it.
      */
@@ -233,7 +246,7 @@ final class V2OpenAPI extends FOGBase
         if (false !== strpos($route['path'], '{id}')) {
             $parameters[] = 'Id';
         }
-        if ('list' === $op) {
+        if ('list' === $op || 'peerExport' === $op) {
             array_push($parameters, 'Limit', 'Cursor');
         } elseif ('get' === $op) {
             $parameters[] = 'IfNoneMatch';
@@ -268,6 +281,14 @@ final class V2OpenAPI extends FOGBase
         }
         if (isset(V2Routes::ACTIONS[$route['path']])) {
             $operation['description'] = V2Routes::ACTIONS[$route['path']]['why'];
+        }
+        if ('peerExport' === $op) {
+            $operation['description'] = 'Reads records with verified local ownership, in source ID order. '
+                . 'The standard token, user permissions, and site boundary apply to rows and totals. '
+                . 'Use the confirmed Remote FOG pairing to verify the source and stop if serverId changes. '
+                . 'The cursor pages a live collection.'
+                . (self::PEER_EXPORT_TEXT[$class] ?? '');
+            self::_peerExportSchemas($class, $name, $schemas);
         }
         if ($route['secret']) {
             $operation['description'] = ($operation['description'] ?? self::ISSUES[$class]) . self::SECRET_TEXT;
@@ -348,6 +369,7 @@ final class V2OpenAPI extends FOGBase
         $texts = [
             'openapi' => 'Get this document.',
             'list' => 'List ' . $path . '.',
+            'peerExport' => 'Export a page of source-owned records.',
             'get' => 'Get one object of ' . $path . '.',
             'create' => 'Create an object in ' . $path . '.',
             'replace' => 'Replace an object. The body holds every writable field.',
@@ -427,6 +449,9 @@ final class V2OpenAPI extends FOGBase
                 break;
             case 'list':
                 $out = ['200' => ['description' => 'One page.', 'content' => $ref($name . 'List')]];
+                break;
+            case 'peerExport':
+                $out = ['200' => ['description' => 'One export page.', 'content' => $ref('PeerExport' . $name . 'Page')]];
                 break;
             case 'get':
                 $out = [
@@ -811,6 +836,14 @@ final class V2OpenAPI extends FOGBase
                     ImageIntegrity::PROBLEMS
                 );
             }
+            // #3535: who may set it, as in the v1 document.
+            if ('multicastsession' === $class && 'siteID' === $def['key']) {
+                $schema['description'] = 'The site of the session, null for all sites. Only a host of '
+                    . 'that site, or of no site, may join. A user who is limited to sites '
+                    . 'may name one of their own. Without it, a create takes their '
+                    . 'only site, and is refused (400) when they have several or '
+                    . 'none. A limited user never makes a session of all sites.';
+            }
             if (in_array($def['key'], $hidden, true)) {
                 $schema['x-fog-sensitive'] = 'masked';
                 $schema['description'] = 'The answer is null when the value is a secret.';
@@ -1122,10 +1155,24 @@ final class V2OpenAPI extends FOGBase
             'taskTypeID' => 'The id of the task type, from /task-types.',
             'deploySnapins' => 'true for every snapin of the host, or the id of one.',
             'cancelSnapins' => 'Capture only: cancel the queued snapins of the host first.',
-            'firmwareFirst' => 'Deploy only: install the approved firmware before the image.',
+            'firmwareFirst' => 'Deploy only: install the approved firmware before the image. '
+                . 'With the setting FOG_FIRMWARE_WITH_DEPLOY on before, a Deploy of an image that is not WIM '
+                . 'does this without asking, but it does not wait for the firmware window or limit. true waits. '
+                . 'The setting does the same for a Deploy - No Snapins task and for a Multicast task, '
+                . 'where the host updates before it joins its session.',
             'passreset' => 'Password reset only: the local account name.',
-            'sessionjoin' => 'Multicast only: join the queued session that `taskName` names, instead of starting one.',
-            'generation' => 'Host unicast only. Select an archived generation of the assigned image. Omit for Current.',
+            'sessionjoin' => 'group' === $class
+                ? 'Multicast only. A group never joins a session: it always starts one. The task is refused when '
+                . '`taskName` names an unfinished archived session of an image the group deploys.'
+                : 'Multicast only: join the unfinished session that `taskName` names. An archived session must send the '
+                . 'image of the host, and so must a Current one. When no session matches, a new one starts. '
+                . 'The task is refused when no Current session matches and the name is on an archived session '
+                . 'of another image.',
+            'generation' => ('group' === $class ? 'Multicast only. ' : 'Deploy only, unicast or multicast. ')
+                . 'Select an archived generation of the image the task deploys. '
+                . ('group' === $class ? '`imageId` must name that image. ' : '')
+                . 'A multicast needs a capture manifest '
+                . 'for it, and always starts a new session. Omit for Current.',
             'imageID' => 'The image every host receives.',
             'conflicts' => 'For a host that has a queued task: exclude the host, or replace the task.',
             'splitByStorageGroup' => 'Multicast only: start one session for each storage group.',
@@ -1196,6 +1243,7 @@ final class V2OpenAPI extends FOGBase
         $textOrNull = ['type' => 'string', 'nullable' => true];
 
         return [
+            'PeerExportVersion' => ['type' => 'integer', 'enum' => [V2PeerExport::VERSION]],
             'Page' => self::_object(
                 [
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => V2Handler::LIMIT_MAX],
@@ -1297,6 +1345,48 @@ final class V2OpenAPI extends FOGBase
                 ],
             ],
         ] + self::_filterSchemas();
+    }
+
+    /**
+     * The closed version-1 export schemas, derived from the wire allowlist.
+     *
+     * @return void
+     */
+    private static function _peerExportSchemas(string $class, string $name, array &$schemas): void
+    {
+        $fields = [];
+        foreach (array_keys(V2PeerExport::fields($class)) as $field) {
+            if (in_array($field, V2PeerExport::INTEGER_FIELDS, true)) {
+                $fields[$field] = ['type' => 'integer', 'minimum' => 1];
+            } elseif (in_array($field, V2PeerExport::BOOLEAN_FIELDS, true)) {
+                $fields[$field] = ['type' => 'boolean'];
+            } elseif (V2PeerExport::COLLECTED === $field) {
+                $fields[$field] = [
+                    'type' => 'string', 'format' => 'date-time', 'nullable' => true,
+                    'description' => 'When the computer last reported its hardware to this server, in UTC. '
+                        . 'The agent sends its hardware when it changes or when the server asks, so an old time '
+                        . 'does not mean that the host is gone. '
+                        . 'A change of a tag or of the firmware identity does not move it. '
+                        . 'It is null when this server has no such report.',
+                ];
+            } else {
+                $fields[$field] = ['type' => 'string'];
+            }
+        }
+        $record = 'PeerExport' . $name;
+        $schemas[$record] = self::_object($fields, array_keys($fields));
+        $page = [
+            'version' => ['$ref' => '#/components/schemas/PeerExportVersion'],
+            'serverId' => [
+                'type' => 'string', 'pattern' => '^[0-9a-f]{32}$',
+                'example' => '21111111111111111111111111111112',
+                'description' => 'The persistent origin ID of this server. Together with the collection and row ID, it identifies a record.',
+            ],
+            'data' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/' . $record]],
+            'page' => ['$ref' => '#/components/schemas/Page'],
+            'links' => ['$ref' => '#/components/schemas/PageLinks'],
+        ];
+        $schemas[$record . 'Page'] = self::_object($page, array_keys($page));
     }
     /**
      * The parameters more than one operation has.

@@ -226,6 +226,10 @@ final class RouteEntityDelete extends FOGBase
             'host',
             RouteTasking::_rowHosts($classname, $classVars, $row)
         );
+        // The delete takes the image out of its storage group.
+        if ('imageassociation' === $classname) {
+            RouteEntityWrite::_assertReferencesInScope('image', [$row->get('imageID')]);
+        }
         if (RouteEntityWrite::_isGroupGrantClass($classname)) {
             $groupID = (int)$row->get(Route::GRANT_CLASS_FIELDS[$classname][1]);
             if ($groupID > 0) {
@@ -671,15 +675,8 @@ final class RouteEntityDelete extends FOGBase
                     ]
                 );
                 if (count($activeImageTaskIDs ?: [])) {
-                    $taskHostIDs = self::positiveIntIds(
-                        Route::getIds('task', ['id' => $activeImageTaskIDs], 'hostID')
-                    );
-                    if ($taskHostIDs && self::$DB->hasActiveTransaction()) {
-                        // Host before task, the order of a checkout (#3436).
-                        self::$DB->query(
-                            'SELECT `hostID` FROM `hosts` WHERE `hostID` IN ('
-                            . implode(',', $taskHostIDs) . ') ORDER BY `hostID` FOR UPDATE'
-                        );
+                    if (self::$DB->hasActiveTransaction()) {
+                        Host::lockRows(Route::getIds('task', ['id' => $activeImageTaskIDs], 'hostID'));
                     }
                     (new TaskManager())
                         ->cancel($activeImageTaskIDs);

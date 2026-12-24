@@ -13,8 +13,8 @@
  * WHAT THIS DRIVES, for a flagged deploy (type 1, firmwareFirst '1'), an
  * unflagged deploy and a Firmware Update task (type 30):
  *
- *  - FirmwareApproval::isFirmwareTask(), and a flag on a Capture or a
- *    multicast task, which never counts.
+ *  - FirmwareApproval::isFirmwareTask(), and a flag on a Capture, which
+ *    never counts, and on a multicast deploy, which does (#3147).
  *  - The real boot menu render and service/hostinfo.php's merge block (the
  *    parity rig): `fwfirst=1` on the kernel line and in the reply for the
  *    flagged deploy only, and fwapproval / fwdecisions for the flagged deploy
@@ -86,7 +86,7 @@ namespace {
     // constants to "always true".
     $t->check(
         'FirmwareApproval constants equal the task types',
-        json_encode([$FW, $DEPLOY]) === json_encode([FirmwareApproval::FIRMWARE_UPDATE_TASK, FirmwareApproval::DEPLOY_TASK])
+        json_encode([$FW, $DEPLOY, TaskType::MULTICAST, TaskType::DEPLOY_NO_SNAPINS]) === json_encode(array_merge([FirmwareApproval::FIRMWARE_UPDATE_TASK], FirmwareApproval::FIRST_TYPES))
     );
     $t->check('a Firmware Update task is a firmware task', FirmwareApproval::isFirmwareTask($taskOf($FW, '0')));
     $t->check('a flagged deploy is a firmware task', FirmwareApproval::isFirmwareTask($taskOf($DEPLOY, '1')));
@@ -94,7 +94,9 @@ namespace {
     $t->check('a deploy with an empty flag is not', !FirmwareApproval::isFirmwareTask($taskOf($DEPLOY, '')));
     $t->check('a dbx Update task is not (it keeps its own handling)', !FirmwareApproval::isFirmwareTask($taskOf($DBX, '0')));
     $t->check('a flag on a Capture does not count', !FirmwareApproval::isFirmwareTask($taskOf(TaskType::CAPTURE, '1')));
-    $t->check('a flag on a multicast deploy does not count', !FirmwareApproval::isFirmwareTask($taskOf(TaskType::MULTICAST, '1')));
+    $t->check('a flag on a multicast deploy counts (#3147)', FirmwareApproval::isFirmwareTask($taskOf(TaskType::MULTICAST, '1')));
+    $t->check('a flag on a Deploy - No Snapins counts (#3147)', FirmwareApproval::isFirmwareTask($taskOf(TaskType::DEPLOY_NO_SNAPINS, '1')));
+    $t->check('a flag on a Deploy - Debug does not count', !FirmwareApproval::isFirmwareTask($taskOf(TaskType::DEPLOY_DEBUG, '1')));
 
     // 2. The kernel line and the hostinfo reply, through the real render.
     $rows = [
@@ -124,6 +126,9 @@ namespace {
     );
     $t->check('BootMenuBase::TASK_KEYS lists fwfirst', in_array('fwfirst', taskKeysFrom($out), true));
 
+    list($kv, $hf) = $render(['id' => TaskType::DEPLOY_NO_SNAPINS] + PARITY_DEPLOY, ['firmwareFirst' => '1']);
+    $t->check('flagged Deploy - No Snapins: fwfirst=1 and the approval (#3147)', '1' === ($kv['fwfirst'] ?? null) && '1' === ($hf['fwfirst'] ?? null) && 'required' === ($hf['fwapproval'] ?? null));
+
     list($kv, $hf) = $render(PARITY_DEPLOY, ['firmwareFirst' => '0']);
     $t->check('unflagged deploy: no fwfirst on the kernel line or in the reply', !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf));
     $t->check(
@@ -139,6 +144,17 @@ namespace {
         'required' === ($hf['fwapproval'] ?? null) && '' !== ($hf['fwdecisions'] ?? '')
             && !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf)
     );
+    // fwafter=1: FOS does not wait for a key after an update that follows a deploy.
+    $after = (string)FirmwareApproval::STAGE_AFTER_DEPLOY;
+    foreach ([
+        'a Firmware Update that follows a deploy sends fwafter=1 (#3147)' => [$fwUpdate, $after, '1'],
+        'a Firmware Update that a person started does not' => [$fwUpdate, '0', null],
+        'and no deploy does' => [PARITY_DEPLOY, $after, null]
+    ] as $name => list($type, $stage, $want)) {
+        list($kv, $hf, $out) = $render($type, ['firmwareStage' => $stage]);
+        $t->check($name, [] !== $kv && $want === ($kv['fwafter'] ?? null) && $want === ($hf['fwafter'] ?? null));
+    }
+    $t->check('BootMenuBase::TASK_KEYS lists fwafter', in_array('fwafter', taskKeysFrom($out), true));
     list($kv, $hf) = $render(PARITY_CAPTURE, ['firmwareFirst' => '1']);
     $t->check('a flag on a Capture sends no fwfirst and no approval', !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf) && '' === ($hf['fwapproval'] ?? null));
     list($kv, $hf) = $render(
@@ -146,7 +162,8 @@ namespace {
         ['firmwareFirst' => '1', 'imageID' => 1],
         ['mcastAssoc' => [['id' => 1, 'taskID' => 1, 'msID' => 1, 'image' => 1, 'port' => 53000, 'maxwait' => 7]]]
     );
-    $t->check('a flag on a multicast deploy sends no fwfirst and no approval', !array_key_exists('fwfirst', $kv) && !array_key_exists('fwfirst', $hf) && '' === ($hf['fwapproval'] ?? null));
+    // An older FOS runs the step on fwfirst=1, after it joined the session.
+    $t->check('a flag on a multicast deploy sends fwfirst=mc and the approval (#3147)', 'mc' === ($kv['fwfirst'] ?? null) && '' !== ($hf['fwapproval'] ?? ''));
 
     // 3. The CAB cache.
     $spy = new class {
@@ -295,6 +312,21 @@ namespace {
         {
             return true;
         }
+        public function getTaskTypeText()
+        {
+            return 'Deploy';
+        }
+        public function saveLive(array $fields, ?callable $also = null)
+        {
+            if (array_key_exists('ffdSaveLive', $GLOBALS)) {
+                return $GLOBALS['ffdSaveLive'];
+            }
+            $this->fields = $fields + $this->fields;
+            if (null !== $also) {
+                $also();
+            }
+            return true;
+        }
         public function get($key = '')
         {
             return $this->fields[$key] ?? '';
@@ -315,7 +347,11 @@ namespace {
     $GLOBALS['ffdRunning'] = 0;
     $GLOBALS['ffdSql'] = '';
     $GLOBALS['ffdBinds'] = [];
+    $GLOBALS['ffdLog'] = [];
     $db->responder = function ($sql, $binds) {
+        if (false !== strpos($sql, 'INSERT INTO `taskLog`')) {
+            $GLOBALS['ffdLog'][] = array_values((array)$binds);
+        }
         if (false === strpos($sql, 'FROM `tasks`')) {
             return null;
         }
@@ -338,9 +374,10 @@ namespace {
     // The queue runs as an imaging task would, so a hold that came after the
     // imaging checks would fail on the missing storage node and not answer
     // ##@WAIT.
-    $checkIn = function ($type, $flag, $state = 1, $imaging = true) {
+    $checkIn = function ($type, $flag, $state = 1, $imaging = true, $bySetting = 0) {
         $Task = new FfdTask();
-        $Task->fields = ['id' => 50, 'typeID' => $type, 'stateID' => $state, 'firmwareFirst' => $flag];
+        $Task->fields = ['id' => 50, 'typeID' => $type, 'stateID' => $state, 'firmwareFirst' => $flag, 'firmwareBySetting' => $bySetting];
+        $GLOBALS['ffdTask'] = $Task;
         $tq = (new \ReflectionClass(FfdQueue::class))->newInstanceWithoutConstructor();
         foreach (['Task' => $Task, 'imagingTask' => $imaging, 'Image' => new Image()] as $name => $value) {
             $p = new \ReflectionProperty('FOG\TaskHandling\TaskingElement', $name);
@@ -358,7 +395,7 @@ namespace {
     };
     $around = function ($startHours, $endHours) {
         $now = new \DateTimeImmutable('now', new \DateTimeZone('America/New_York'));
-        return $now->modify("+$startHours hours")->format('H:i') . '-' . $now->modify("+$endHours hours")->format('H:i');
+        return $now->modify(sprintf('%+d hours', $startHours))->format('H:i') . '-' . $now->modify(sprintf('%+d hours', $endHours))->format('H:i');
     };
     $isHold = function ($out) {
         return 0 === strpos($out, '##@WAIT ');
@@ -398,6 +435,58 @@ namespace {
     $GLOBALS['ffdRunning'] = 1;
     $out = $checkIn($DEPLOY, '1', 1, false);
     $t->check("under the cap: a flagged deploy starts ($out)", '##@GO' === $out);
+
+    // A deploy that only FOG_FIRMWARE_WITH_DEPLOY flagged (#3147): a hold
+    // drops the flag and the deploy starts, so the cache and the report gate
+    // refuse the task. The task says who set the flag, not the setting now.
+    $has = function ($flag, $marker) {
+        return [$flag, $marker] === [
+            (string)$GLOBALS['ffdTask']->get('firmwareFirst'),
+            (string)$GLOBALS['ffdTask']->get('firmwareBySetting')
+        ];
+    };
+    // The values of each taskLog INSERT.
+    $rows = function () {
+        return count($GLOBALS['ffdLog']);
+    };
+    $logged = function ($type, $text) {
+        $values = $GLOBALS['ffdLog'][0] ?? [];
+        return in_array($type, $values, true) && [] !== preg_grep('/^' . preg_quote($text, '/') . '/', array_map('strval', $values));
+    };
+    $setHold($around(2, 3), '0');
+    $GLOBALS['ffdLog'] = [];
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag, window closed: the deploy starts without firmware ($out)", '##@GO' === $out && $has('0', '0'));
+    $t->check("setting's flag, window closed: one warning in the task log says why", $logged('warning', 'This deploy skips the firmware updates: Firmware updates start only between ') && 1 === $rows());
+    $t->check("setting's flag, window closed: the task may not fetch firmware", !FirmwareCache::isCacheTask($GLOBALS['ffdTask']));
+    $out = $checkIn($DEPLOY, '1', 3, false, 1);
+    $t->check("setting's flag, back from a capsule reboot: it stays ($out)", '##@GO' === $out && $has('1', '1'));
+    $GLOBALS['ffdSaveLive'] = null;
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag that cannot be dropped: the deploy waits ($out)", $isHold($out));
+    $GLOBALS['ffdSaveLive'] = false;
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag, task canceled meanwhile: it does not start ($out)", '##@GO' !== $out && !$isHold($out));
+    unset($GLOBALS['ffdSaveLive']);
+    $setHold($around(-1, 1), '0');
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag, window open: the firmware step stays ($out)", '##@GO' === $out && $has('1', '1'));
+    $setHold('', '2');
+    $GLOBALS['ffdRunning'] = 2;
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("setting's flag, at the cap: the deploy starts without firmware ($out)", '##@GO' === $out && $has('0', '0'));
+
+    // FOS that read fwfirst=1 at boot says so, and is told to leave the step out.
+    $_POST['fwfirst'] = '1';
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("FOS sends fwfirst=1, the flag was dropped: ##@GO nofirmware ($out)", '##@GO nofirmware' === $out);
+    $GLOBALS['ffdLog'] = [];
+    $out = $checkIn($DEPLOY, '0', 3, false);
+    $t->check("FOS sends fwfirst=1 again after a lost answer: the same answer and no second row ($out)", '##@GO nofirmware' === $out && 0 === $rows());
+    $GLOBALS['ffdRunning'] = 0;
+    $out = $checkIn($DEPLOY, '1', 1, false, 1);
+    $t->check("FOS sends fwfirst=1 and the flag stays: the plain answer ($out)", '##@GO' === $out);
+    unset($_POST['fwfirst']);
 
     $t->finish();
 }

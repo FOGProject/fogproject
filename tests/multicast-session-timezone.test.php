@@ -38,6 +38,10 @@ if (isset($argv[1])) {
         ) {
             return ['upValue' => $pref];
         }
+        // BootPin::mayUseSession() reads the session id first (#3414).
+        if (1 === preg_match('/^\s*SELECT\s+(DISTINCT\s+)?(`multicastSessions`\.)?`msID`/', $sql)) {
+            return [['msID' => 1]];
+        }
         return null;
     };
     // User initialization can probe for the epoch before the fixture is ready.

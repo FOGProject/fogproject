@@ -258,6 +258,10 @@ msgid "%1$s: %2$s"
 msgstr ""
 
 #, php-format
+msgid "%1$s: %2$s is a symlink or a special file, so it is not copied to %3$s"
+msgstr ""
+
+#, php-format
 msgid "%1$s: %2$s on %3$s"
 msgstr ""
 
@@ -311,6 +315,10 @@ msgstr ""
 
 #, php-format
 msgid "%d Mbps"
+msgstr ""
+
+#, php-format
+msgid "%d architecture(s) could not be saved."
 msgstr ""
 
 #, php-format
@@ -1113,6 +1121,9 @@ msgstr ""
 msgid "A Windows Key already exists with this product key!"
 msgstr ""
 
+msgid "A `stateID` that would move an object out of an end state (complete, canceled, failed or no report) answers this too, and nothing is written. The same `stateID`, or a body without it, is not refused."
+msgstr ""
+
 msgid "A broadcast already exists with this name!"
 msgstr ""
 
@@ -1156,6 +1167,9 @@ msgid "A create never overwrites a row. A value that another row already holds u
 msgstr ""
 
 msgid "A database read failed"
+msgstr ""
+
+msgid "A database update is pending. Try again when it is done."
 msgstr ""
 
 msgid "A database write failed"
@@ -2681,8 +2695,23 @@ msgstr ""
 msgid "An image cannot be deployed to a disk with a different logical sector size -- partition and filesystem geometry cannot be translated between them."
 msgstr ""
 
+msgid "An image name is required"
+msgstr ""
+
 #, php-format
 msgid "An image named %s exists already."
+msgstr ""
+
+msgid "An image operating system is required"
+msgstr ""
+
+msgid "An image partition type is required"
+msgstr ""
+
+msgid "An image path is required"
+msgstr ""
+
+msgid "An image type is required"
 msgstr ""
 
 msgid "An image was changed. `data.fields` names what changed."
@@ -2725,6 +2754,9 @@ msgid "An internal error. The body carries a request id, not the cause."
 msgstr ""
 
 msgid "An issuer URL is required"
+msgstr ""
+
+msgid "An item in this request was not found. Nothing was changed."
 msgstr ""
 
 msgid "An optional last column may list associations to create, using the format \"label:value|value;label:value\". Values may be ids or names; unknown references are skipped with a warning rather than failing the row."
@@ -2922,6 +2954,9 @@ msgstr ""
 msgid "Approve Pending Hosts"
 msgstr ""
 
+msgid "Approve Pending MACs"
+msgstr ""
+
 msgid "Approve all matching"
 msgstr ""
 
@@ -2958,6 +2993,9 @@ msgid "Approved. The FOG Client on this host receives the domain join password."
 msgstr ""
 
 msgid "Approving a release lets the Firmware Update task flash it. Excluding a release stops every host from flashing it."
+msgstr ""
+
+msgid "Approving the selected pending MACs."
 msgstr ""
 
 msgid "Approving the selected pending hosts."
@@ -3066,6 +3104,9 @@ msgstr ""
 
 #, php-format
 msgid "Archive started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Archive state unknown"
 msgstr ""
 
 #, php-format
@@ -3319,6 +3360,9 @@ msgid "Available downloads"
 msgstr ""
 
 msgid "Available versions could not be loaded."
+msgstr ""
+
+msgid "Awaiting archive"
 msgstr ""
 
 msgid "Awaiting index, activity unconfirmed"
@@ -5030,6 +5074,9 @@ msgstr ""
 msgid "Create a %s"
 msgstr ""
 
+msgid "Create a new task instead. An edit to canceled changes the task only: it does not end the snapin job or the multicast session of the task."
+msgstr ""
+
 msgid "Create a snapin and upload its file"
 msgstr ""
 
@@ -5427,6 +5474,9 @@ msgstr ""
 msgid "Delete Generation Failed"
 msgstr ""
 
+msgid "Delete Host Fail"
+msgstr ""
+
 msgid "Delete MAC Fail"
 msgstr ""
 
@@ -5546,6 +5596,9 @@ msgstr ""
 
 #, php-format
 msgid "Deletion of generation %d requested."
+msgstr ""
+
+msgid "Deletion recorded"
 msgstr ""
 
 msgid "Deliveries"
@@ -6214,9 +6267,6 @@ msgid "Every attempt, newest first."
 msgstr ""
 
 msgid "Every configured multicast port is already in use"
-msgstr ""
-
-msgid "Every enrollment still waiting for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "Every enrollment token with its remaining uses and expiry, never the token itself. What the Agent Tokens page reads."
@@ -8424,6 +8474,9 @@ msgstr ""
 msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
+msgid "Image Archive"
+msgstr ""
+
 msgid "Image Associated"
 msgstr ""
 
@@ -8485,6 +8538,9 @@ msgid "Image Protected"
 msgstr ""
 
 msgid "Image Replicate"
+msgstr ""
+
+msgid "Image Restore"
 msgstr ""
 
 msgid "Image Size"
@@ -9222,6 +9278,9 @@ msgstr ""
 msgid "Invalid value for splitByStorageGroup"
 msgstr ""
 
+msgid "Invalid value for taskName"
+msgstr ""
+
 msgid "Inventoried"
 msgstr ""
 
@@ -9278,6 +9337,12 @@ msgid "It can no longer be joined"
 msgstr ""
 
 msgid "It does not come back by itself: FOG refuses the next sign-in of this identity while a FOG account has its username."
+msgstr ""
+
+msgid "It has ended, so its state cannot change."
+msgstr ""
+
+msgid "It has ended, so its state cannot change. Create a new task instead."
 msgstr ""
 
 msgid "It is not the default item, because another item is now the default."
@@ -11021,6 +11086,9 @@ msgstr ""
 msgid "No applicable peer approval."
 msgstr ""
 
+msgid "No architecture was sent, so nothing was saved."
+msgstr ""
+
 msgid "No archive was uploaded."
 msgstr ""
 
@@ -11285,6 +11353,9 @@ msgid "No nodes available"
 msgstr ""
 
 msgid "No open slots"
+msgstr ""
+
+msgid "No operation gives the ETag of this object, so an If-Match cannot be checked. Send the request without it."
 msgstr ""
 
 msgid "No paired FOG servers."
@@ -12899,6 +12970,9 @@ msgstr ""
 msgid "Placement"
 msgstr ""
 
+msgid "Placement recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Placing"
 msgstr ""
 
@@ -13716,7 +13790,14 @@ msgstr ""
 msgid "Recommended line:"
 msgstr ""
 
+msgid "Reconstruction recorded, activity unconfirmed"
+msgstr ""
+
 msgid "Record not found"
+msgstr ""
+
+#, php-format
+msgid "Recorded %s"
 msgstr ""
 
 msgid "Recorded By"
@@ -14324,6 +14405,9 @@ msgstr ""
 
 #, php-format
 msgid "Restore started for generation %1$d of image ID %2$d on %3$s"
+msgstr ""
+
+msgid "Restore state unknown"
 msgstr ""
 
 msgid "Restore this version"
@@ -15182,7 +15266,13 @@ msgstr ""
 msgid "Send an API token as Authorization: Bearer. Version 2 takes no other credential."
 msgstr ""
 
+msgid "Send one of these fields: imageId, multicastSessionId."
+msgstr ""
+
 msgid "Send one or more files in this multipart field."
+msgstr ""
+
+msgid "Send only one of these fields: imageId, multicastSessionId."
 msgstr ""
 
 msgid "Send test email"
@@ -17779,6 +17869,9 @@ msgstr ""
 msgid "The database refused the write. Nothing was restored."
 msgstr ""
 
+msgid "The database reported an error. The fault log has the details."
+msgstr ""
+
 msgid "The default item must be on the top menu."
 msgstr ""
 
@@ -17851,6 +17944,9 @@ msgid "The endpoints the caller owns. A holder of `*` sees every endpoint. The p
 msgstr ""
 
 msgid "The enrollment is no longer pending."
+msgstr ""
+
+msgid "The enrollments of the hosts in the caller's sites, and those with no host, that still wait for a decision, without the CSR. What the Pending Agents page reads."
 msgstr ""
 
 msgid "The event id, as in `X-FOG-Delivery`."
@@ -18901,6 +18997,9 @@ msgid "The pattern is longer than 250 characters."
 msgstr ""
 
 msgid "The payload bytes."
+msgstr ""
+
+msgid "The pending MAC addresses of the hosts in the caller's sites, and those with no host."
 msgstr ""
 
 msgid "The pin does not match the key the node presents. Nothing was saved."
@@ -20091,6 +20190,9 @@ msgstr ""
 msgid "This field cannot be null."
 msgstr ""
 
+msgid "This field is for a PIN of an image only."
+msgstr ""
+
 msgid "This field is not known or cannot be set."
 msgstr ""
 
@@ -20116,6 +20218,9 @@ msgid "This field takes a number."
 msgstr ""
 
 msgid "This field takes a string."
+msgstr ""
+
+msgid "This field takes a whole number of at least 1, or null for no limit."
 msgstr ""
 
 msgid "This field takes a whole number."
@@ -20206,6 +20311,9 @@ msgid "This host has finished deploying image %s."
 msgstr ""
 
 msgid "This host has no system trust store that FOG recognizes, so an imported root is recorded and re-applied but never reaches the host's own HTTPS clients."
+msgstr ""
+
+msgid "This host has none of the selected schedules."
 msgstr ""
 
 msgid "This host is Exclusive, so a package it no longer gets is uninstalled."
@@ -20433,6 +20541,15 @@ msgid "This node is this server. The server does not pin itself this way."
 msgstr ""
 
 msgid "This object is in the file twice."
+msgstr ""
+
+msgid "This operation answers a secret, and the store of the keys would keep it. Send the request without an Idempotency-Key."
+msgstr ""
+
+msgid "This operation takes no Idempotency-Key"
+msgstr ""
+
+msgid "This operation takes no If-Match"
 msgstr ""
 
 msgid "This page allows you to upload a CSV file into fog."

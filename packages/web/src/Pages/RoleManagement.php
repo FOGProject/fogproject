@@ -883,8 +883,8 @@ class RoleManagement extends FOGPage
         $this->notes = [
             _('Role') => $this->obj->get('name'),
             _('Permissions') => (string)count((array)$this->obj->get('permissions')),
-            _('Users') => (string)count((array)$this->obj->get('users')),
-            _('User Groups') => (string)count((array)$this->obj->get('usergroups'))
+            _('Users') => (string)$this->assocCount('users'),
+            _('User Groups') => (string)$this->assocCount('usergroups')
         ];
         // Info-card notes that mirror a General-tab control, so the card
         // tracks the form instead of going stale until the next page
@@ -968,12 +968,20 @@ class RoleManagement extends FOGPage
      */
     public function roleSites()
     {
-        $this->renderAssocTab(
-            'role-site',
-            _('Sites This Role Grants'),
-            _('Site Name'),
-            'site'
-        );
+        $draw = function () {
+            $this->renderAssocTab(
+                'role-site',
+                _('Sites This Role Grants'),
+                _('Site Name'),
+                'site'
+            );
+        };
+        // The post takes site.edit, not only this page's own edit right.
+        if (Authorization::can('site.edit')) {
+            $draw();
+        } else {
+            self::drawEditLocked($draw);
+        }
     }
     /**
      * Update the sites this role grants.
@@ -1028,7 +1036,8 @@ class RoleManagement extends FOGPage
                     'db' => 'roleAssoc',
                     'dt' => 'association',
                     'removeFromQuery' => true
-                ]
+                ],
+                self::siteLockColumn()
             ]
         );
     }

@@ -40,6 +40,7 @@ final class V2Handler extends FOGBase
      */
     const QUERY = [
         'list' => ['limit', 'cursor', 'filter', 'sort', 'fields'],
+        'peerExport' => ['limit', 'cursor'],
         'get' => ['fields'],
     ];
     /**
@@ -73,7 +74,7 @@ final class V2Handler extends FOGBase
     /** @return array Task start fields applicable to this target. */
     public static function taskFields(string $class): array
     {
-        return array_diff_key(self::TASK_FIELDS, array_flip('group' === $class ? ['generation'] : self::GROUP_TASK));
+        return 'group' === $class ? self::TASK_FIELDS : array_diff_key(self::TASK_FIELDS, array_flip(self::GROUP_TASK));
     }
     /**
      * The fields of a task start that name an object: table and id column.
@@ -108,6 +109,12 @@ final class V2Handler extends FOGBase
                 return [HTTPResponseCodes::HTTP_SUCCESS, V2OpenAPI::document(), []];
             case 'list':
                 return self::_list($scope, $class, $query);
+            case 'peerExport':
+                return [
+                    HTTPResponseCodes::HTTP_SUCCESS,
+                    V2PeerExport::read($scope, $class, self::_limit($query), self::_text($query, 'cursor')),
+                    ['Cache-Control: no-store'],
+                ];
             case 'get':
                 return self::_get($scope, $class, $id, $query);
             case 'approve':
@@ -254,15 +261,17 @@ final class V2Handler extends FOGBase
      * @param string $class  The lowercased class.
      * @param object $entity The object as it was read.
      * @param int    $id     The id.
+     * @param bool   $write  False for a GET, which also shows a row of the
+     *                       acting person.
      *
      * @return void
      */
-    private static function _assertVisible($class, $entity, $id)
+    private static function _assertVisible($class, $entity, $id, $write = true)
     {
         // V2Scope alone holds the rule of a service class.
         if (!isset(V2Routes::SERVICES[$class])) {
             // A row on another site's host or group reads as missing (#2719).
-            RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class));
+            RouteQuery::_assertReadRowInScope($entity, $class, RouteRead::_classVars($class), $write);
         }
         V2Scope::assertVisible($class, $id);
     }
@@ -353,7 +362,7 @@ final class V2Handler extends FOGBase
         if (!Route::getCount($class, ['id' => $id])) {
             throw new RouteProblem(HTTPResponseCodes::HTTP_NOT_FOUND, Problem::notFound($class));
         }
-        self::_assertVisible($class, $entity, $id);
+        self::_assertVisible($class, $entity, $id, false);
         RouteEntityWrite::_recordETag($scope, $entity, $class, 'indiv');
         $list = ReadScope::forRoute('list', $class);
         $list->useV2List(['filter' => ['id' => [$id]], 'sort' => null, 'cursor' => '', 'limit' => 1]);
@@ -376,13 +385,7 @@ final class V2Handler extends FOGBase
      */
     private static function _list(ReadScope $scope, $class, array $query)
     {
-        $limit = $query['limit'] ?? (string)self::LIMIT_DEFAULT;
-        if (!is_string($limit)
-            || 1 !== preg_match('/^[1-9][0-9]{0,3}$/D', $limit)
-            || (int)$limit > self::LIMIT_MAX
-        ) {
-            throw self::_refuse('limit', sprintf(_('limit is a whole number from 1 to %d.'), self::LIMIT_MAX));
-        }
+        $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
         $scope->useV2List([
             'filter' => self::_filter($class, $query['filter'] ?? []),
@@ -408,6 +411,19 @@ final class V2Handler extends FOGBase
         RouteResponse::emitLinkHeader($page);
 
         return [HTTPResponseCodes::HTTP_SUCCESS, $body, []];
+    }
+
+    /** @return int The validated standard v2 page size. */
+    private static function _limit(array $query): int
+    {
+        $limit = $query['limit'] ?? (string)self::LIMIT_DEFAULT;
+        if (!is_string($limit)
+            || 1 !== preg_match('/^[1-9][0-9]{0,3}$/D', $limit)
+            || (int)$limit > self::LIMIT_MAX
+        ) {
+            throw self::_refuse('limit', sprintf(_('limit is a whole number from 1 to %d.'), self::LIMIT_MAX));
+        }
+        return (int)$limit;
     }
     /**
      * Replaces or changes one object and answers it.
@@ -447,6 +463,17 @@ final class V2Handler extends FOGBase
         $before = self::_load($class, $id);
         $read = $replace ? V2Entity::one($class, $before) : [];
         $body = V2Entity::body($class, $given, $before, $replace);
+        // body() drops an unchanged value. A flag that the setting
+        // FOG_FIRMWARE_WITH_DEPLOY added reads as true, but a true from a
+        // PATCH is a person's request for it (#3147). A PUT sends every field
+        // back, so there it says nothing.
+        if (!$replace
+            && 'task' === $class
+            && true === ($given->firmwareFirst ?? null)
+            && 1 === (int)$before->get('firmwareBySetting')
+        ) {
+            $body->firmwareFirst = 1;
+        }
         self::_write($scope, $class, $id, $before, $body);
         // Only the changed fields were written. A writer that does not take
         // the lock (the web interface) can have changed another field since

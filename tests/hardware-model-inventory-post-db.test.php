@@ -157,6 +157,30 @@ $r = $post(1, $match);
 $t->check('auto host, same post again: Done', 'Done' === trim($r['body']));
 $t->check('auto host, same post again: still model 1, still one audit row', 1 === $model(1) && 1 === $audits(1));
 
+// The time of the last hardware report (#3089). An old time stands in for an
+// earlier report, so no check depends on two posts in one second.
+$old = '2020-01-02 03:04:05';
+$collected = static function ($id) use ($pdo) {
+    return $pdo->query('SELECT `iObservedAt` FROM `inventory` WHERE `iHostID` = ' . (int)$id)->fetchColumn();
+};
+$age = static function ($id) use ($pdo, $old) {
+    $pdo->exec("UPDATE `inventory` SET `iObservedAt` = '$old' WHERE `iHostID` = " . (int)$id);
+};
+$isNew = static function ($id) use ($collected, $old) {
+    return is_string($collected($id)) && $collected($id) > $old;
+};
+$t->check('collected: a hardware post sets the time, got ' . var_export($collected(1), true), $isNew(1));
+$age(1);
+$r = $post(1, $match);
+$t->check('collected: the same post again sets a new time', 'Done' === trim($r['body']) && $isNew(1));
+$age(1);
+$r = $post(1, ['primaryUser' => 'jdoe', 'other1' => 'A-1', 'other2' => 'Room 4']);
+$t->check('collected: a post of the tags only is saved and leaves the time', 'Done' === trim($r['body'])
+    && 'A-1' === $pdo->query('SELECT `iOtherTag` FROM `inventory` WHERE `iHostID` = 1')->fetchColumn()
+    && $old === $collected(1));
+$r = $post(1, ['sysproduct' => '', 'cpuman' => ' ']);
+$t->check('collected: a post of blank hardware leaves the time', 'Done' === trim($r['body']) && $old === $collected(1));
+
 // A host already holding the matching model: no audit row.
 $r = $post(6, $match);
 $t->check('same-model host: Done and the model is unchanged', 'Done' === trim($r['body']) && 1 === $model(6));

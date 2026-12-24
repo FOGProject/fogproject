@@ -612,7 +612,10 @@
   function recentRunTarget(row) {
     var hostId = row ? parseInt(row.hostid, 10) : 0,
       typeId = row ? parseInt(row.typeID, 10) : 0;
-    if (!hostId || !typeId) {
+    // The task types this user may run again (TaskManagement::_recentPane()).
+    var runTypes = String($('#recent-run-config').attr('data-types') || '')
+      .split(',').map(Number);
+    if (!hostId || !typeId || runTypes.indexOf(typeId) < 0) {
       return null;
     }
     return {
@@ -899,7 +902,8 @@
   function bindPaneButtons(pane) {
     var $pane = $('#' + pane.id),
       cancelSelected = $pane.find('.cancel-selected');
-    if (!cancelSelected.length) {
+    // Not Cancel Selected: a user who may not cancel gets the toggle alone.
+    if (!$pane.find('.reload-toggle').length) {
       return; // Recent has no action footer.
     }
     cancelSelected.prop('disabled', true);

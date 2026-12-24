@@ -132,6 +132,26 @@ $fails = array_merge(
             . ' than the path, so one node\'s files disappear'],
 );
 
+// A name that is not UTF-8 does not empty the answer, and does not come back
+// as another name: the reader looks images up by it and offers it as a snapin
+// file (#3475). The block from the listing to the echo runs as it is.
+$to = strpos($getfiles, '$files = [];');
+$end = strpos($getfiles, 'exit;', $to);
+$answer = substr($getfiles, $to, $end - $to);
+if (!class_exists('Initiator', false)) {
+    eval('class Initiator { public static function sanitizeItems(&$v) { return $v; } }');
+}
+defined('DS') || define('DS', '/');
+file_put_contents($tmp . "/images/b\xff.txt", 'x');
+file_put_contents($tmp . "/images/\u{e9}.txt", 'x');
+$realpaths = [$tmp . '/images'];
+ob_start();
+eval($answer);
+$listed = json_decode($json = (string)ob_get_clean(), true);
+if ([$tmp . '/images/c.txt', $tmp . "/images/\u{e9}.txt"] !== $listed) {
+    $fails[] = 'a name that is not UTF-8 beside two others: the node answers ' . var_export($json, true);
+}
+
 foreach (['/snapins', '/images', '/n1/images', '/n2/images'] as $dir) {
     array_map('unlink', (array)glob($tmp . $dir . '/*'));
     @rmdir($tmp . $dir);

@@ -90,8 +90,10 @@ const cases = [
   if (!m) {
     console.log('FAIL: recent tasks: redeploy label -- recentRunTarget not found');
   } else {
+    // The page lists the task types this user may start; here type 1.
+    const $ = () => ({attr: () => '1'});
     // eslint-disable-next-line no-new-func
-    const fn = new Function(m[0] + '; return recentRunTarget;')();
+    const fn = new Function('$', m[0] + '; return recentRunTarget;')($);
     const out = JSON.stringify(
       fn({hostid: 3, typeID: 1, tasktypename: null, hostname: 'lab'}));
     console.log((/null/.test(out) ? 'FAIL' : 'PASS')

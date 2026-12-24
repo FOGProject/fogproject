@@ -354,6 +354,12 @@ list($status) = $call('addserverPost', ['name' => 'src', 'url' => 'https://127.0
 $t->check('add: a loopback address is refused', 400 === $status && 0 === $count('remoteServers'));
 list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 2]);
 $t->check('add: a group whose master is not on this machine is refused', 409 === $status && 0 === $count('remoteServers'));
+list($status, $body) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => '']);
+$t->check(
+    'add: with no storage group, the message names the storage group (#3529)',
+    400 === $status && 0 === $count('remoteServers')
+    && false !== strpos((string)json_encode($body), 'Choose a storage group')
+);
 RspPage::$pin = '';
 list($status) = $call('addserverPost', ['name' => 'src', 'url' => RSP_URL, 'groupid' => 1]);
 $t->check('add: a source whose key cannot be read is refused, nothing saved', 502 === $status && 0 === $count('remoteServers'));
@@ -468,6 +474,21 @@ $t->check('no history or audit row holds the cipher (the ORM save writes the aud
 list($status) = $call('editserverPost', ['id' => 1, 'name' => 'source one', 'enabled' => 1]);
 $s = $server();
 $t->check('edit: a new name saves and keeps the pin and the token', 202 === $status && 'source one' === $s['rsName'] && RSP_PIN_A === $s['rsPin'] && $cipher === $s['rsTokenCipher']);
+list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => '2048']);
+$t->check('edit: a positive receive bandwidth is saved', 202 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+list($status, $body) = $call('getRemoteServerList');
+$t->check('the list returns the receive bandwidth', 200 === $status && 2048 === ($body['data'][0]['receiveBandwidth'] ?? null));
+list($status) = $call('editserverPost', ['id' => 1]);
+$t->check('edit: omitting receive bandwidth preserves the setting', 202 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+foreach (['-1', '1.5', '1e3', '2147483648', ['1']] as $invalidBandwidth) {
+    list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => $invalidBandwidth]);
+    $t->check('edit: invalid receive bandwidth leaves the stored limit alone', 400 === $status && 2048 === (int)$server()['rsReceiveBandwidth']);
+}
+foreach (['', '0'] as $unlimitedBandwidth) {
+    $call('editserverPost', ['id' => 1, 'receivebandwidth' => '2048']);
+    list($status) = $call('editserverPost', ['id' => 1, 'receivebandwidth' => $unlimitedBandwidth]);
+    $t->check('edit: empty or zero saves the unlimited default', 202 === $status && 0 === (int)$server()['rsReceiveBandwidth']);
+}
 list($status) = $call('editserverPost', ['id' => 1, 'groupid' => 2]);
 $t->check('edit: a group with no local master is refused', 409 === $status && 1 === (int)$server()['rsStorageGroupID']);
 
@@ -812,6 +833,32 @@ $armID = (int)$pdo->query("SELECT `archID` FROM `architectures` WHERE `archName`
 $imageDef += ['archID' => 'arm64', 'sectorsize' => '4096', 'size' => '1:2:3', 'createdTime' => '2026-03-04 05:06:07'];
 
 $seen->reset();
+// The database gives up on every try: the page says so in plain words (#3490).
+$pdo->exec(
+    'CREATE TRIGGER rsp_refuse_image BEFORE INSERT ON images FOR EACH ROW '
+    . "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'rsp driver text'"
+);
+list($status, $body) = $call('pickPost', $pick);
+$t->check(
+    'pick: a database that refuses is 500 with a plain text (' . json_encode($body) . ')',
+    500 === $status && 'Add image failed!' === ($body['error'] ?? '') && 1 === $count('images')
+);
+$pdo->exec('DROP TRIGGER rsp_refuse_image');
+// A read that fails reaches sendFail() itself: a plain text there too, and the
+// database text in the fault log.
+@mkdir(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR, 0700, true);
+$pdo->exec('RENAME TABLE remoteServers TO rspAway');
+list($status, $body) = $call('getRemoteImages', [], ['id' => 1]);
+$pdo->exec('RENAME TABLE rspAway TO remoteServers');
+$faults = '';
+foreach (glob(FOG_LOG_DIR . '/' . \FOG\Base\FOGBase::FAULT_LOG_SUBDIR . '/faults-*.log') ?: [] as $file) {
+    $faults .= (string)file_get_contents($file);
+}
+$t->check(
+    "a failed read shows no database text, got $status " . json_encode($body),
+    500 === $status && '' !== (string)($body['error'] ?? '') && false === strpos((string)$body['error'], 'remoteServers')
+);
+$t->check('... and the fault log holds it', false !== strpos($faults, 'remoteServers'));
 list($status, $body) = $call('pickPost', $pick);
 $imageID = (int)($body['imageid'] ?? 0);
 $pickedImageID = $imageID;
@@ -1115,6 +1162,11 @@ list($status, $body) = $call('pullgroupPost', ['id' => 9, 'group' => 'lab']);
 $members = $inGroup('lab');
 $t->check('pull group imports the group and its hosts, as members: ' . json_encode([$status, $body, $members]), 202 === $status && ['pc1', 'pc2'] === $members && 2 === $count('hosts'));
 $t->check(
+    'pull group marks the new group and hosts as imported without changing the import result',
+    'imported' === $pdo->query("SELECT `groupExportOrigin` FROM `groups` WHERE `groupName` = 'lab'")->fetchColumn()
+    && ['imported', 'imported'] === $pdo->query('SELECT `hostExportOrigin` FROM `hosts` ORDER BY `hostID`')->fetchAll(\PDO::FETCH_COLUMN)
+);
+$t->check(
     'pull group does not warn that the hosts it imported are unknown',
     false === strpos((string)($body['msg'] ?? ''), 'Skipped unknown hosts')
 );
@@ -1217,7 +1269,7 @@ $t->check('a group the source does not have imports nothing', 404 === $status &&
 
 // A new group must get members from host rows that were imported. A name
 // match in the group export must not enroll an existing, different host.
-$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`) VALUES (81, 'pc1', 'receiver host')");
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostDesc`, `hostExportOrigin`) VALUES (81, 'pc1', 'receiver host', 'local')");
 $pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (81, '02:00:00:00:89:02', 1)");
 $pdo->exec("INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (81, 72)");
 $world->exports = $exported;
@@ -1226,6 +1278,8 @@ $t->check(
     'pull group only associates newly imported hosts, preserving the existing host membership',
     202 === $status && ['pc2'] === $inGroup('lab') && ['pc1'] === $inGroup('lab2')
 );
+$t->check('a pull conflict does not change the existing host origin',
+    'local' === $pdo->query('SELECT `hostExportOrigin` FROM `hosts` WHERE `hostID` = 81')->fetchColumn());
 $pdo->exec('DELETE FROM `groupMembers`');
 $pdo->exec('DELETE FROM `hostMAC`');
 $pdo->exec('DELETE FROM `hosts`');
@@ -1294,7 +1348,7 @@ $pdo->exec('DELETE FROM `sites` WHERE `siteID` IN (5, 6, 7)');
 $pdo->exec("DELETE FROM `groups` WHERE groupName = 'lab2'");
 
 // Test: each check is a line with a level. A view holder may run it: it
-// writes nothing here and only reads on the source.
+// writes only the contact status here and only reads on the source.
 $levels = function (array $body): array {
     return array_column((array)($body['data'] ?? []), 'level');
 };
@@ -1304,14 +1358,24 @@ $texts = function (array $body): string {
 $setPerms(['remoteserver.view']);
 RspPage::$pin = RSP_PIN_A;
 $snapshot = function () use ($pdo, $server): array {
-    $out = ['row' => $server(9)];
+    $row = $server(9);
+    unset($row['rsLastContact'], $row['rsUnreachableSince'], $row['rsLastError']);
+    $out = ['row' => $row];
     foreach (['remoteServers', 'remoteImages', 'groups', 'hosts', 'globalSettings'] as $table) {
         $out[$table] = (int)$pdo->query("SELECT COUNT(*) FROM `$table`")->fetchColumn();
     }
     return $out;
 };
 $before = $snapshot();
+$oldStatus = "UPDATE `remoteServers` SET `rsLastContact` = '2026-02-02 02:02:02',"
+    . " `rsUnreachableSince` = '2026-02-02 03:03:03', `rsLastError` = 'http_403' WHERE `rsID` = 9";
+$pdo->exec($oldStatus);
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$row = $server(9);
+$t->check(
+    'test: a source that accepts the token clears an old error and sets the last contact (#3451)',
+    '' === (string)$row['rsLastError'] && null === $row['rsUnreachableSince'] && '2026-02-02 02:02:02' < (string)$row['rsLastContact']
+);
 $t->check(
     'test: a ready server passes every check, ' . $texts($body),
     // Eight lines: #3043 added the master node's Serve images over HTTPS
@@ -1337,7 +1401,7 @@ $t->check(
     && false !== strpos((string)($countCheck['fix'] ?? ''), 'site')
     && RSP_URL . '/management/index.php?node=user&sub=list' === ($countCheck['link'] ?? '')
 );
-$t->check('test: it changes nothing here: the server row and the counts of the tables a pull writes', $before === $snapshot());
+$t->check('test: it changes nothing else here: the server row and the counts of the tables a pull writes', $before === $snapshot());
 $world->exportDenied = ['host'];
 list($status, $body) = $call('testServer', [], ['id' => 9]);
 $t->check(
@@ -1353,7 +1417,13 @@ $t->check(
 $world->exportDenied = [];
 RspPage::$pin = RSP_PIN_B;
 $seen->reset();
+$pdo->exec($oldStatus);
 list($status, $body) = $call('testServer', [], ['id' => 9]);
+$row = $server(9);
+$t->check(
+    'test: a source that is not reached keeps the old status',
+    'http_403' === (string)$row['rsLastError'] && '2026-02-02 03:03:03' === (string)$row['rsUnreachableSince']
+);
 $bearers = array_filter(array_column($seen->all(), 'bearer'));
 $t->check(
     'test: a changed pin fails, and the token is not sent to that key',
@@ -1389,7 +1459,9 @@ $pdo->exec("DELETE FROM `globalSettings` WHERE `settingKey` = 'SYNCREPLICATORIMA
 \FOG\Base\FOGBase::clearSettingsCache();
 $pdo->exec('DELETE FROM `remoteServers` WHERE `rsID` = 9');
 
-// The page markup: every button follows the repo's colors and sides.
+// The page markup: every button follows the repo's colors and sides. The add
+// card shows only to a user who may add.
+$setPerms(['remoteserver.view', 'remoteserver.create']);
 ob_start();
 efdRequest('remoteserver', '', []);
 $page = new RspPage();

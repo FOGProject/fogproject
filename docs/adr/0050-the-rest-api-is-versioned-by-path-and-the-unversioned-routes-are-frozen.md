@@ -26,6 +26,9 @@ Amended 2026-12-22: `/api/v2` is a version of the PHP API. It ships in a 1.x
 release, as a preview from 1.9. This replaces section 8 and the v2 parts of
 section 6. See the next section.
 
+Amended 2026-12-23 (#3089): v2 has a read-only export for Remote FOG peers.
+See "The Remote FOG export" below.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.
@@ -102,6 +105,32 @@ route that is not in it.
 | `/{class}/export`, `/{class}/import` | The CSV format of the web interface. v2 reads and writes the same objects as JSON |
 | `/system/openapi/ui` | The v1 document in the form its page draws |
 | `/ext/*` routes a plugin registers | The plugin owns their format |
+
+### The Remote FOG export
+
+Added 2026-12-23 (#3089). Another FOG server reads the records that belong to
+this one (ADR 0055, D10). v1 has no such route. The pairing and the image
+transfer stay on v1.
+
+| Path | Records |
+|---|---|
+| `GET /remote-export/hosts` | Hosts |
+| `GET /remote-export/groups` | Groups |
+| `GET /remote-export/mac-address-associations` | The MAC addresses of the hosts |
+| `GET /remote-export/inventories` | The inventory of the hosts |
+
+- **No version in the path.** Section 1 puts only the major version of the API
+  in a path. The body has `version`, the version of the export contract, so a
+  puller can refuse a contract it does not know.
+- **The names are the v2 names.** Each path ends in the path of the v2
+  resource, and each field has the name of the v2 resource. `V2Routes` and
+  `V2Name` make both, so there is no second list. `collectedAt` is the one
+  field that the inventory resource does not have.
+- **The fields are a closed list** (`V2PeerExport::KEYS`). A new column of a
+  model is not in the export until someone adds it there.
+- **The gates are those of the list of the class**: the token scope, the
+  permission and the site scope.
+- It takes `limit` and `cursor`. It takes no filter, no sort and no `fields`.
 
 ### Routes that give or end a credential
 
@@ -364,12 +393,13 @@ what happened (a task log, a node failure) can name an object that is gone, so
 its ids are not checked.
 
 **Rows that name no host.** A site, a multicast session and a history row have
-no owner in a column, so v1 lists all of them. v2 shows a caller who is limited
+no owner in a column. v2 shows a caller who is limited
 to sites only these:
 
 - A site the caller reaches.
-- A session with at least one host in the caller's sites. A write still needs
-  every host in it. A session with no host is not shown.
+- A session as v1 shows it (`MulticastSession::scopeWhere()`, #3414): every host
+  in it is in the caller's sites, or it has no host and is for the caller's site
+  or for every site.
 - A history row about a host, group, user, user group, task or site the caller
   may see. A row about anything else, or about an object that is gone, is not
   shown.

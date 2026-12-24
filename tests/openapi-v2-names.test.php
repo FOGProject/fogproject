@@ -184,8 +184,12 @@ foreach ($doc['tags'] as $tag) {
 
 // ---- one schema name for each thing. A second class with a name would be
 // lost without a word, so count the names each class may take.
-$names = ['OpenApiDocument', 'Page', 'PageLinks', 'Problem', 'ProblemCode', 'ProblemField', 'ServerInformation', 'SnapinFilesUpload', 'StartedTask', 'StartedTasks'];
+$names = ['OpenApiDocument', 'Page', 'PageLinks', 'PeerExportVersion', 'Problem', 'ProblemCode', 'ProblemField', 'ServerInformation', 'SnapinFilesUpload', 'StartedTask', 'StartedTasks'];
 foreach (V2Routes::all() as $route) {
+    if ('peerExport' === $route['op']) {
+        $name = 'PeerExport' . V2Routes::noun($route['class']);
+        array_push($names, $name, $name . 'Page');
+    }
     if ('list' !== $route['op']) {
         continue;
     }
@@ -381,7 +385,10 @@ $wanted = array_map(static function ($path) {
         . strtolower((string)preg_replace('/(?<!^)[A-Z]/', '_$0', $noun)) . '.not_found';
 }, array_diff(array_keys(array_filter($doc['paths'], static function ($path) {
     return false === strpos($path, '{');
-}, ARRAY_FILTER_USE_KEY)), ['/openapi', '/server-information', '/ext/gadget', '/ext/widget-lists']));
+}, ARRAY_FILTER_USE_KEY)), array_merge(
+    ['/openapi', '/server-information', '/ext/gadget', '/ext/widget-lists'],
+    array_map([\FOG\Router\V2PeerExport::class, 'pathOf'], array_keys(\FOG\Router\V2PeerExport::KEYS))
+)));
 $wanted = array_merge($wanted, [
     'ext_gadget2.not_found', 'ext_widget_list2.not_found', 'route.not_found', 'group_association.not_found', 'user_group_member.not_found',
     'role_user_group_association.not_found', 'role_user_association.not_found', 'multicast_session_association.not_found',

@@ -44,7 +44,7 @@ if (!preg_match(
     . '(,\s*array \$replaceTaskIDs = \[\],\s*&\$leftOutHostIDs = null'
     . '(,\s*\$splitByStorageGroup = false'
     . '(,\s*\$speedSplit = \'keep\',\s*array \$slowHostIDs = \[\]'
-    . '(,\s*\$firmwareFirst = false)?)?)?\s*)?\) \{#',
+    . '(,\s*\$firmwareFirst = false(,\s*\?int \$archiveGeneration = null)?)?)?)?\s*)?\) \{#',
     $group
 )) {
     $fails[] = 'Group::createImagePackage() has no trailing $imageID = 0 '

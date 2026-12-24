@@ -757,18 +757,27 @@ class HardwareModelManagement extends FOGPage
             _('Pattern')
         ];
         $this->attributes = [[], [], [], []];
+        // Add rule posts to sub=addrule, which needs create, and Remove
+        // selected to sub=deleterule, which needs delete. Neither needs edit.
+        $mayAdd = self::mayPost('hardwaremodel', 'addrule');
+        $mayRemove = self::mayPost('hardwaremodel', 'deleterule');
         // Add is emitted first: of two bare float-end siblings the first
         // lands rightmost, and the destructive button sits on the left.
-        $buttons = self::makeButton(
-            'hardwaremodel-rule-add',
-            _('Add rule'),
-            'btn btn-primary float-end'
-        );
-        $buttons .= self::makeButton(
-            'hardwaremodel-rule-remove',
-            _('Remove selected'),
-            'btn btn-danger float-start'
-        );
+        $buttons = '';
+        if ($mayAdd) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-add',
+                _('Add rule'),
+                'btn btn-primary float-end'
+            );
+        }
+        if ($mayRemove) {
+            $buttons .= self::makeButton(
+                'hardwaremodel-rule-remove',
+                _('Remove selected'),
+                'btn btn-danger float-start'
+            );
+        }
         $this->render(
             12,
             'hardwaremodel-rules-table',
@@ -779,16 +788,20 @@ class HardwareModelManagement extends FOGPage
         echo '</div>';
         echo '</div>';
         // Outside any form: the modals post through the page script.
-        echo self::_addModal(
-            'hardwaremodel-rule',
-            _('Add a rule'),
-            self::_ruleFields('hwm-rule', (string)$this->obj->get('id')),
-            _('Add rule')
-        );
-        echo self::_removeModal(
-            'hardwaremodel-rule',
-            _('Remove the selected rules? Hosts keep their model until the rules run again.')
-        );
+        if ($mayAdd) {
+            echo self::_addModal(
+                'hardwaremodel-rule',
+                _('Add a rule'),
+                self::_ruleFields('hwm-rule', (string)$this->obj->get('id')),
+                _('Add rule')
+            );
+        }
+        if ($mayRemove) {
+            echo self::_removeModal(
+                'hardwaremodel-rule',
+                _('Remove the selected rules? Hosts keep their model until the rules run again.')
+            );
+        }
         echo '</div>';
     }
     /**
@@ -1429,16 +1442,18 @@ class HardwareModelManagement extends FOGPage
         // writes the host, so it needs host.edit. It is the second button:
         // only the rightmost one is primary.
         $canAssign = Authorization::can('host.edit');
+        // Create rule posts to sub=addrule.
+        $mayAdd = self::mayPost('hardwaremodel', 'addrule');
         // Create is emitted first: of two bare float-end siblings the first
         // lands rightmost, and the primary button is the rightmost one.
         $this->render(
             12,
             'hardwaremodel-unassigned-table',
-            self::makeButton(
+            ($mayAdd ? self::makeButton(
                 'hardwaremodel-create-rule',
                 _('Create rule from selected'),
                 'btn btn-primary float-end'
-            )
+            ) : '')
             . ($canAssign ? self::makeButton(
                 'hardwaremodel-assign',
                 _('Assign model to selected'),
@@ -1474,24 +1489,26 @@ class HardwareModelManagement extends FOGPage
                 'default'
             );
         }
-        echo self::makeModal(
-            'hardwaremodel-unassigned-modal',
-            '<h4 class="modal-title">' . _('Create rule') . '</h4>',
-            self::_ruleFields('hwm-new'),
-            self::makeButton(
-                'hardwaremodel-unassigned-cancel',
-                _('Cancel'),
-                'btn btn-outline-secondary float-start',
-                'data-bs-dismiss="modal"'
-            )
-            . self::makeButton(
-                'hardwaremodel-unassigned-commit',
-                _('Add rule'),
-                'btn btn-primary float-end'
-            ),
-            '',
-            'default'
-        );
+        if ($mayAdd) {
+            echo self::makeModal(
+                'hardwaremodel-unassigned-modal',
+                '<h4 class="modal-title">' . _('Create rule') . '</h4>',
+                self::_ruleFields('hwm-new'),
+                self::makeButton(
+                    'hardwaremodel-unassigned-cancel',
+                    _('Cancel'),
+                    'btn btn-outline-secondary float-start',
+                    'data-bs-dismiss="modal"'
+                )
+                . self::makeButton(
+                    'hardwaremodel-unassigned-commit',
+                    _('Add rule'),
+                    'btn btn-primary float-end'
+                ),
+                '',
+                'default'
+            );
+        }
     }
     /**
      * Serves the hosts with an inventory and no model, inside the host scope.

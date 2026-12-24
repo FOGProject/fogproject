@@ -191,37 +191,24 @@ class RemoteServerManagement extends FOGPage
                 )
                 . '</div>';
         }
-        echo '<div class="card card-primary card-outline">';
-        echo '<div class="card-header">';
-        echo '<h4 class="card-title">' . _('Add a remote FOG server') . '</h4>';
-        echo '</div>';
-        echo '<div class="card-body" id="remoteserver-form">';
-        echo '<p>'
-            . \Initiator::e(
-                _(
-                    'The web address is the source server\'s FOG web root. '
-                    . 'FOG reads the key of its web certificate and shows its '
-                    . 'pin. You compare that pin with "TLS pin for remote FOG '
-                    . 'servers" on the Certificates page of the source, then '
-                    . 'confirm it. Only then can you save a token. The storage '
-                    . 'group must have its master node on this machine.'
-                )
-            )
-            . '</p>';
-        echo self::formFields($fields);
-        echo '</div>';
-        echo '<div class="card-footer">'
-            . self::makeButton(
-                'remoteserver-add',
-                _('Add server'),
-                'btn btn-primary float-end'
-            )
-            . '</div>';
-        echo '</div>';
+        if (self::mayPost('remoteserver', 'addserver')) {
+            $this->_addServerCard($fields);
+        }
         echo self::_replicationCard();
         echo '<div id="remoteserver-cards"'
             . self::dataAttributes(
                 [
+                    // Which controls the script draws. Every one but Delete,
+                    // Test and the two Show buttons posts to an edit sub.
+                    'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
+                    'may-delete' => self::mayPost('remoteserver', 'deleteserver') ? '1' : '',
+                    // A pull creates items here, so these two also check what
+                    // pickPost() and pullgroupPost() check.
+                    'may-pull' => self::mayPost('remoteserver', 'pick')
+                        && Authorization::can('image.create') ? '1' : '',
+                    'may-pull-group' => self::mayPost('remoteserver', 'pullgroup')
+                        && Authorization::can('group.create')
+                        && Authorization::can('host.create') ? '1' : '',
                     'confirm-delete' => _('Delete this server? Its images stay on this server as local images.'),
                     'confirm-unlink' => _('Unlink this image? It stays on this server as a local image.'),
                     'confirm-unlink-moving' => _('Unlink this image? Its files are moving now: the image stays disabled and its folder holds files of two generations.'),
@@ -320,6 +307,12 @@ class RemoteServerManagement extends FOGPage
             . '<div class="form-group"><label for="remoteserver-edit-group">'
             . _('Pull into storage group') . '</label>'
             . self::selectForm('remoteserver-edit-group', $groups, '', true) . '</div>'
+            . '<div class="form-group"><label for="remoteserver-edit-bandwidth">'
+            . _('Receive Bandwidth (Kbps)') . '</label>'
+            . '<input type="text" inputmode="numeric" class="form-control" id="remoteserver-edit-bandwidth" '
+            . 'aria-describedby="remoteserver-edit-bandwidth-help">'
+            . '<small id="remoteserver-edit-bandwidth-help" class="form-text text-muted">'
+            . _('Leave empty or enter 0 for unlimited image pulls.') . '</small></div>'
             . '<div class="form-check"><input type="checkbox" class="form-check-input" '
             . 'id="remoteserver-edit-enabled">'
             . '<label class="form-check-label" for="remoteserver-edit-enabled">'
@@ -377,6 +370,43 @@ class RemoteServerManagement extends FOGPage
         );
     }
     /**
+     * The Add a remote FOG server card.
+     *
+     * @param array $fields the form fields
+     *
+     * @return void
+     */
+    private function _addServerCard(array $fields)
+    {
+        echo '<div class="card card-primary card-outline">';
+        echo '<div class="card-header">';
+        echo '<h4 class="card-title">' . _('Add a remote FOG server') . '</h4>';
+        echo '</div>';
+        echo '<div class="card-body" id="remoteserver-form">';
+        echo '<p>'
+            . \Initiator::e(
+                _(
+                    'The web address is the source server\'s FOG web root. '
+                    . 'FOG reads the key of its web certificate and shows its '
+                    . 'pin. You compare that pin with "TLS pin for remote FOG '
+                    . 'servers" on the Certificates page of the source, then '
+                    . 'confirm it. Only then can you save a token. The storage '
+                    . 'group must have its master node on this machine.'
+                )
+            )
+            . '</p>';
+        echo self::formFields($fields);
+        echo '</div>';
+        echo '<div class="card-footer">'
+            . self::makeButton(
+                'remoteserver-add',
+                _('Add server'),
+                'btn btn-primary float-end'
+            )
+            . '</div>';
+        echo '</div>';
+    }
+    /**
      * Serves the servers as one JSON list. No token cipher is in it.
      *
      * @return void
@@ -396,6 +426,7 @@ class RemoteServerManagement extends FOGPage
                 'url' => (string)$row['rsURL'],
                 'groupID' => (int)$row['rsStorageGroupID'],
                 'group' => $groups[(int)$row['rsStorageGroupID']] ?? '',
+                'receiveBandwidth' => (int)($row['rsReceiveBandwidth'] ?? 0),
                 'enabled' => (int)$row['rsEnabled'],
                 'peerApprovalPull' => Authorization::can('*') ? (int)($row['rsPeerApprovalPull'] ?? 0) : 0,
                 'peerApprovalTokenID' => Authorization::can('*') ? (int)($row['rsPeerApprovalTokenID'] ?? 0) : 0,
@@ -995,6 +1026,18 @@ class RemoteServerManagement extends FOGPage
             $Server = (new RemoteServer((int)$row['rsID']))
                 ->set('name', $name)
                 ->set('enabled', $enabled);
+            $bandwidth = self::requestParam('receivebandwidth');
+            if (null !== $bandwidth) {
+                if (!is_string($bandwidth) || ('' !== $bandwidth
+                    && (!ctype_digit($bandwidth) || (float)$bandwidth > 2147483647))
+                ) {
+                    throw new \Exception(
+                        _('Receive Bandwidth must be empty or a whole number from 0 to 2147483647 Kbps.'),
+                        HTTPResponseCodes::HTTP_BAD_REQUEST
+                    );
+                }
+                $Server->set('receiveBandwidth', (int)$bandwidth);
+            }
             if ($groupChanged) {
                 if (self::_hasLinks((int)$row['rsID'])) {
                     throw new \Exception(
@@ -1301,6 +1344,8 @@ class RemoteServerManagement extends FOGPage
             // would keep them. Its images stay local. The links and the
             // server go in one transaction: a destroy that fails throws and
             // rolls the links back.
+            // Unlike _linkRow(), this does not check the images: it is an
+            // action on the server.
             self::$DB->transaction(
                 function () use ($row) {
                     foreach (RemotePull::rows(
@@ -1478,6 +1523,10 @@ class RemoteServerManagement extends FOGPage
                 _('Pull Pick Success'),
                 ['imageid' => $created]
             );
+        } catch (\PDOException $e) {
+            // A database error: its text is for the log, not the page (#3490).
+            self::logFault('Remote image not added: ' . $e->getMessage());
+            self::sendFail(new \Exception(_('Add image failed!')), _('Pull Pick Fail'));
         } catch (\Exception $e) {
             self::sendFail($e, _('Pull Pick Fail'));
         }
@@ -1517,7 +1566,8 @@ class RemoteServerManagement extends FOGPage
     /**
      * The setup checklist of a server: what a pull from it needs.
      *
-     * Reads only, and sets nothing: a missing step names what to do and links
+     * Sets nothing but the contact status of the server, and that only when
+     * the source accepts the token (#3451): a missing step names what to do and links
      * to the existing page, on the source or here. On the source: the pin,
      * the image list and two exports narrowed to a group name no one has, so
      * a 404 proves the token may read groups and hosts. Here: the storage
@@ -1573,6 +1623,12 @@ class RemoteServerManagement extends FOGPage
             if ($reachable && null !== $token) {
                 try {
                     $listed = self::_list($row, $token);
+                    try {
+                        RemotePull::recordContact((int)$row['rsID']);
+                    } catch (\PDOException $e) {
+                        // A fault here, not at the source.
+                        self::logFault('Remote server contact not recorded: ' . $e->getMessage());
+                    }
                     $ready = count(array_filter(array_column($listed, 'transferable')));
                     $message = sprintf(
                         _('The source accepts the token. It offers %1$d images, %2$d ready to pull.'),
@@ -2511,6 +2567,7 @@ class RemoteServerManagement extends FOGPage
                             (string)json_encode(
                                 ['format' => 'fog-export', 'version' => 1, 'type' => $class, 'rows' => $rows]
                             ),
+                            true,
                             true
                         );
                         if ($code >= 400) {
@@ -2621,7 +2678,7 @@ class RemoteServerManagement extends FOGPage
      *
      * @return array never returns
      */
-    public function importText(string $text, bool $isJson): array
+    public function importText(string $text, bool $isJson, bool $remote = false): array
     {
         self::_notFound();
         return [];
@@ -2821,11 +2878,15 @@ class RemoteServerManagement extends FOGPage
         return $rows[0];
     }
     /**
-     * One link row.
+     * One link row, for an action on it.
+     *
+     * The action changes the local image, so that image is checked like the
+     * image page.
      *
      * @param int $id The remoteImages row.
      *
-     * @throws \Exception 404 when there is none.
+     * @throws \Exception 404 when there is none, 403 when the caller could
+     *                    not open the local image.
      *
      * @return array
      */
@@ -2834,6 +2895,12 @@ class RemoteServerManagement extends FOGPage
         $rows = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $id]);
         if ([] === $rows) {
             throw new \Exception(_('No such linked image.'), HTTPResponseCodes::HTTP_NOT_FOUND);
+        }
+        if (!Authorization::objectInScope('image', (int)$rows[0]['riLocalImageID'])) {
+            throw new \Exception(
+                _('You do not have permission to perform this action.'),
+                HTTPResponseCodes::HTTP_FORBIDDEN
+            );
         }
         return $rows[0];
     }
@@ -2900,6 +2967,12 @@ class RemoteServerManagement extends FOGPage
             throw new \Exception(
                 sprintf(_('A server named %s exists already.'), $name),
                 HTTPResponseCodes::HTTP_CONFLICT
+            );
+        }
+        if ($checkGroup && $groupID < 1) {
+            throw new \Exception(
+                _('Choose a storage group to pull into.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }
         if ($checkGroup && null === RemotePull::localMaster($groupID)) {

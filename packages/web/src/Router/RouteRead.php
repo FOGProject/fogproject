@@ -31,6 +31,7 @@ use FOG\Items\MACAddress;
 use FOG\Items\SnapinJob;
 use FOG\Items\StorageGroup;
 use FOG\Items\StorageNode;
+use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\UserTracking;
 use FOG\Webhook\EntityEvents;
@@ -480,7 +481,11 @@ final class RouteRead extends FOGBase
             }
             $tmpcolumns = $classman->getColumns();
             if ('task' === $classname) {
-                unset($tmpcolumns['archiveGeneration']);
+                unset(
+                    $tmpcolumns['archiveGeneration'],
+                    $tmpcolumns['firmwareBySetting'],
+                    $tmpcolumns['firmwareStage']
+                );
             }
 
             $classVars = self::_classVars($class);
@@ -534,7 +539,7 @@ final class RouteRead extends FOGBase
             }
 
             if (null !== $v2List) {
-                $columns = self::_modelColumns($classVars);
+                $columns = $v2List['columns'] ?? self::_modelColumns($classVars);
                 $tableID = $classVars['databaseFields']['id'];
             } else {
                 $columns = self::_listColumns(
@@ -603,10 +608,10 @@ final class RouteRead extends FOGBase
                 $classname,
                 sprintf('`%s`.`%s`', $table, $tableID)
             );
-            // The REST list also hides rows on another site's host or
-            // group (#2719). Not an in-process list: see ReadScope::takeOwnerRead().
+            // A list a person sees also hides rows on another site's host or
+            // group (#2719, #3414). An internal read opts out by name.
             // V2Scope alone holds the rule of a v2 service class.
-            if ($ownerScope && (null === $v2List || !isset(V2Routes::SERVICES[$classname]))) {
+            if ($scope->ownerRuleOn($ownerScope) && (null === $v2List || !isset(V2Routes::SERVICES[$classname]))) {
                 $scopeWhere = RouteQuery::_andWhere(
                     $scopeWhere,
                     RouteQuery::_ownerScopeWhere($classname, $classVars, $table)
@@ -615,6 +620,7 @@ final class RouteRead extends FOGBase
             // v2 also bounds the classes that name no owner in a column.
             if (null !== $v2List) {
                 $scopeWhere = RouteQuery::_andWhere($scopeWhere, V2Scope::where($classname));
+                $scopeWhere = RouteQuery::_andWhere($scopeWhere, $v2List['where'] ?? null);
             }
             $data = FOGManagerController::complex(
                 null !== $pass_vars ? $pass_vars : '',
@@ -635,21 +641,23 @@ final class RouteRead extends FOGBase
             if (null !== $cursorPlan) {
                 $data = RouteQuery::_cursorTrim($data, $cursorPlan);
             }
-            self::$HookManager->processEvent(
-                'API_MASSDATA_MAPPING',
-                [
-                    'data' => &$data,
-                    'pass_vars' => &$pass_vars,
-                    'table' => &$table,
-                    'tableID' => &$tableID,
-                    'columns' => &$columns,
-                    'sqlstr' => &$sqlstr,
-                    'fltrstr' => &$fltrstr,
-                    'ttlstr' => &$ttlstr,
-                    'classname' => &$classname,
-                    'classman' => &$classman
-                ]
-            );
+            if (!isset($v2List['columns'])) {
+                self::$HookManager->processEvent(
+                    'API_MASSDATA_MAPPING',
+                    [
+                        'data' => &$data,
+                        'pass_vars' => &$pass_vars,
+                        'table' => &$table,
+                        'tableID' => &$tableID,
+                        'columns' => &$columns,
+                        'sqlstr' => &$sqlstr,
+                        'fltrstr' => &$fltrstr,
+                        'ttlstr' => &$ttlstr,
+                        'classname' => &$classname,
+                        'classman' => &$classman
+                    ]
+                );
+            }
             $data = RouteQuery::_applySiteScope($classname, $data);
             $data = self::_applySettingValueScope(
                 $data,
@@ -659,7 +667,7 @@ final class RouteRead extends FOGBase
             );
             $data['_lang'] = $classname;
             // A group's member count counts only the caller's hosts (#2725).
-            if ('group' === $classname) {
+            if ('group' === $classname && !isset($v2List['columns'])) {
                 $data = self::_narrowGroupListCounts($scope, $data);
             }
             $data = self::_listExpandRows(
@@ -1745,8 +1753,13 @@ final class RouteRead extends FOGBase
                         // somebody wrote for a person to read (the FOS report
                         // endpoint's message), so it is used as it stands.
                         // Only a state row has to be assembled.
+                        // The text of a completed state row is only the image
+                        // source of a deploy (#3129): it names no host, image
+                        // or state, so that row is assembled too.
                         $text = isset($row['logText']) ? (string)$row['logText'] : '';
-                        if ('' !== $text) {
+                        $completed = TaskLog::TYPE_STATE === ($row['logType'] ?? '')
+                            && (int)self::getCompleteState() === (int)($row['taskStateID'] ?? 0);
+                        if ('' !== $text && !$completed) {
                             return $text;
                         }
                         $host = self::_hostLabel(
@@ -3161,9 +3174,9 @@ final class RouteRead extends FOGBase
                     $classname,
                     '`' . $classVars['databaseFields']['id'] . '`'
                 ),
-                // The /ids route only (#2719). Qualified, so a hop
+                // Not for getIds() (#2719, #3414). Qualified, so a hop
                 // subquery cannot bind the column to its own table.
-                $ownerScope
+                $scope->ownerRuleOn($ownerScope)
                     ? RouteQuery::_ownerScopeWhere(
                         $classname,
                         $classVars,
@@ -4183,8 +4196,8 @@ final class RouteRead extends FOGBase
                     $classname,
                     '`' . $classVars['databaseFields']['id'] . '`'
                 ),
-                // The /names route only (#2719). Qualified, as in ids().
-                $ownerScope
+                // Not for getNames() (#2719, #3414). Qualified, as in ids().
+                $scope->ownerRuleOn($ownerScope)
                     ? RouteQuery::_ownerScopeWhere(
                         $classname,
                         $classVars,

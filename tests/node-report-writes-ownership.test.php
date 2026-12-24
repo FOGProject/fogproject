@@ -199,6 +199,52 @@ $t->check('verify scheduled of the own node works', true === $r['ok']);
 $r = wrOne('A', ['op' => 'verify', 'kind' => 'nonsense', 'image' => 10, 'node' => 1]);
 $t->check('verify with an unknown kind is refused', false === $r['ok']);
 
+// ---- the audit rows of verify (#3443) --------------------------------------
+// The node cannot write auditLog, so the main server writes the row when it
+// applies the operation, by the rules of ImageVerify::serveImage().
+$pdo->exec('DELETE FROM `auditLog`');
+$pdo->exec('DELETE FROM `imageVerifications`');
+$audits = static function () use ($pdo) {
+    $rows = $pdo->query('SELECT `alType`, `alSubjectID`, `alSubjectLabel`, `alCreatedBy`, `alAuthSource`, `alOutcome`, `alText` FROM `auditLog` ORDER BY `alID`')->fetchAll(\PDO::FETCH_NUM);
+    $pdo->exec('DELETE FROM `auditLog`');
+    return array_map(
+        static function ($row) {
+            return implode('|', $row);
+        },
+        $rows
+    );
+};
+$failedAt = static function (int $generation, array $failures) {
+    return [
+        'state' => 'failed', 'generation' => $generation,
+        'failures' => \FOG\Util\ImageIntegrity::encodeFailures($failures),
+    ];
+};
+$two = [['path' => 'd1.img', 'problem' => 'checksum'], ['path' => 'd2.img', 'problem' => 'missing']];
+$oneFailed = ['image.verify.failed|10|image10|(system)|image-verify|failed|Verification failed on node node1: 2 problem(s), first: checksum d1.img'];
+$t->check('a verify record that is Verified and ends no repair writes no audit row', true === wrOne('A', $rec(10, 1))['ok'] && [] === $audits());
+$t->check('a verify record that changes to Failed writes one row with the first problem', true === wrOne('A', $rec(10, 1, $failedAt(1, $two)))['ok'] && $oneFailed === $audits());
+$t->check('a repeated Failed at the generation writes none', true === wrOne('A', $rec(10, 1, $failedAt(1, $two)))['ok'] && [] === $audits());
+$t->check('a Failed at a new generation writes one', true === wrOne('A', $rec(10, 1, $failedAt(2, $two)))['ok'] && $oneFailed === $audits());
+$t->check('a refused verify record writes none', false === wrOne('B', $rec(10, 1, $failedAt(3, $two)))['ok'] && [] === $audits());
+// A pull that stops records Failed with no problem: it checked nothing.
+$t->check('a Failed of a pull, with no problem, writes none', true === wrOne('A', $rec(10, 1, $failedAt(3, [])))['ok'] && [] === $audits());
+$repairOp = ['op' => 'verify', 'kind' => 'repairing', 'image' => 10, 'node' => 3, 'generation' => 1];
+$t->check('verify repairing for a new capture writes no audit row', false === wrOne('A', $repairOp)['repair'] && [] === $audits());
+wrOne('C', $rec(10, 3, ['state' => 'verified', 'generation' => 1, 'lastSuccess' => '2026-01-01 00:00:00', 'lastSuccessGeneration' => 1, 'repairAt' => null]));
+$audits();
+$t->check(
+    'verify repairing that is a repair writes one row, naming the target',
+    true === wrOne('A', $repairOp)['repair'] && ['image.repair.started|10|image10|(system)|replicator|allowed|Repair started on node node3'] === $audits()
+);
+$done = $rec(10, 3, ['state' => 'verified', 'generation' => 1, 'repairAt' => null, 'repairAttempts' => 0]);
+$t->check('a Verified record that the repair mark withholds writes none', true === wrOne('C', ['unless' => '2020-01-01 00:00:00'] + $done)['ok'] && [] === $audits());
+$t->check(
+    'a Verified record that ends a repair writes one row',
+    true === wrOne('C', $done)['ok'] && ['image.repair.succeeded|10|image10|(system)|image-verify|allowed|Repair verified on node node3'] === $audits()
+);
+$t->check('and the next Verified record writes none', true === wrOne('C', $done)['ok'] && [] === $audits());
+
 // ---- hashStore, hashForget -------------------------------------------------
 $sha = str_repeat('a', 64);
 $row = static function (int $node, string $path = '/images/x') use ($sha) {
@@ -225,6 +271,48 @@ $r = wrOne('B', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h]);
 $t->check('hashForget of a node of another key is refused', false === $r['ok'] && 1 === $fh(1));
 $r = wrOne('A', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h]);
 $t->check('hashForget of the own node works', true === $r['ok'] && 0 === $fh(1));
+// The master of another group of the item: node 2 for image 12, sync path 7 and
+// snapin 8. The stored path must be one of the item (#3443).
+$pdo->exec("INSERT INTO `snapins` (`sID`, `sName`, `sFilePath`) VALUES (8, 'eight', 'eight.zip')");
+$pathOf = [
+    'image' => [12, '/images/' . wrVal($pdo, 'SELECT `imagePath` FROM `images` WHERE `imageID` = 12') . '/d1.img'],
+    'syncpath' => [7, '/mnt/store/seven/sub/file'],
+    'snapin' => [8, '/opt/fog/snapins/eight.zip'],
+];
+foreach ($pathOf as $kind => list($item, $path)) {
+    $forget = static function (string $who, string $path, array $of = [], int $node = 2) {
+        return wrOne($who, ['op' => 'hashForget', 'node' => $node, 'pathHash' => hash('sha256', $path)] + $of)['ok'];
+    };
+    $of = ['kind' => $kind, 'item' => $item];
+    foreach ([$path, '/images/other/d1.img', $path . 'x/y'] as $p) {
+        wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $p)]]);
+    }
+    $t->check("hashForget of a $kind with no item is refused", false === $forget('A', $path) && 3 === $fh(2));
+    $t->check("hashForget of a file that is not of the $kind is refused", false === $forget('A', '/images/other/d1.img', $of) && 3 === $fh(2));
+    $longer = str_replace(['/path12/', '/seven/', '/eight.zip'], ['/xpath12/', '/xseven/', '/xeight.zip'], $path);
+    wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $longer)]]);
+    $t->check("hashForget of a longer name than the $kind is refused", $longer !== $path && false === $forget('A', $longer, $of) && 4 === $fh(2));
+    $pdo->exec("DELETE FROM `fileHashes` WHERE `fhPathHash` = '" . hash('sha256', $longer) . "'");
+    $t->check("hashForget of a $kind by a key that masters no group is refused", false === $forget('C', $path, $of) && 3 === $fh(2));
+    $t->check("hashForget of a $kind on a plain member of the other group is refused", false === $forget('A', $path, $of, 4));
+    $t->check("hashForget of a $kind of the other group works", true === $forget('A', $path, $of) && 2 === $fh(2));
+    $t->check("and again, with no row, is no refusal", true === $forget('A', $path, $of) && 2 === $fh(2));
+    $pdo->exec('DELETE FROM `fileHashes`');
+}
+// The item path in another place of the stored path is not the item.
+$imageFolder = explode('/', $pathOf['image'][1])[2];
+foreach (['image' => "/images/other/$imageFolder/d1.img", 'snapin' => '/images/eight.zip/d1.img'] as $kind => $p) {
+    wrOne('B', ['op' => 'hashStore', 'rows' => [$row(2, $p)]]);
+    $r = wrOne('A', ['op' => 'hashForget', 'node' => 2, 'pathHash' => hash('sha256', $p), 'kind' => $kind, 'item' => $pathOf[$kind][0]]);
+    $t->check("hashForget of a path that only holds the $kind name is refused", false === $r['ok'] && 1 === $fh(2));
+    $pdo->exec('DELETE FROM `fileHashes`');
+}
+foreach ([['kind' => ['image'], 'item' => 12], ['kind' => 'nonsense', 'item' => 12], ['kind' => 'image'], ['item' => 12], ['kind' => 'image', 'item' => 'zz']] as $of) {
+    $r = wrOne('A', ['op' => 'hashForget', 'node' => 1, 'pathHash' => $h] + $of);
+    $t->check('hashForget with bad item fields is refused: ' . json_encode($of), false === $r['ok']);
+}
+$r = wrOne('A', ['op' => 'hashForget', 'node' => 2, 'pathHash' => $h, 'kind' => 'image', 'item' => 11]);
+$t->check('hashForget is refused when no group of the key holds the image', false === $r['ok']);
 
 // ---- syncState -------------------------------------------------------------
 $ss = static function (int $item, int $node) use ($pdo) {
@@ -403,6 +491,9 @@ $r = wrOne('A', ['op' => 'mcClaim', 'session' => 3, 'node' => 1]);
 $r = wrOne('A', ['op' => 'mcCancel', 'session' => 3]);
 $t->check('mcCancel on its own session works', true === $r['ok']
     && (int)\FOG\Base\FOGBase::getCancelledState() === (int)wrVal($pdo, 'SELECT `msState` FROM `multicastSessions` WHERE `msID` = 3'));
+$r = wrOne('A', ['op' => 'mcRelease', 'session' => 3]);
+$t->check('mcRelease after mcCancel works, so a node can end first and release last (#3462)', true === $r['ok'] && null === $sender(3));
+$pdo->exec('UPDATE `multicastSessions` SET `msSenderNode` = 1 WHERE `msID` = 3');
 $r = wrOne('A', ['op' => 'mcComplete', 'session' => 3, 'await' => 'yes']);
 $t->check('mcComplete with a bad flag is refused', false === $r['ok']);
 
@@ -438,6 +529,18 @@ $t->check('mcState whose write fails answers not ok', false === $r['ok']);
 $r = wrOne('B', ['op' => 'mcRelease', 'session' => 4]);
 $t->check('mcRelease whose write fails answers not ok', false === $r['ok']);
 $pdo->exec('DROP TRIGGER `nodereport_refuse`');
+
+$pdo->exec('UPDATE `multicastSessions` SET `msSenderNode` = NULL WHERE `msID` = 4');
+// An empty session with no sender: claim, cancel and release in one request.
+$pdo->exec('DELETE FROM `multicastSessionsAssoc` WHERE `msID` = 4');
+$canceled = (int)\FOG\Base\FOGBase::getCancelledState();
+foreach ([['op' => 'mcClaim', 'session' => 4, 'node' => 2],
+    ['op' => 'mcState', 'session' => 4, 'fields' => ['stateID' => $canceled, 'name' => '']],
+    ['op' => 'mcRelease', 'session' => 4]] as $op) {
+    $t->check("an empty session is canceled by a node that claims it first: {$op['op']} (#3462)", true === wrOne('B', $op)['ok']);
+}
+$t->check('and it ends canceled and free', $canceled === (int)wrVal($pdo, 'SELECT `msState` FROM `multicastSessions` WHERE `msID` = 4') && null === $sender(4));
+
 // The first clear sets the flag to 0, so the second one changes no row.
 $clear = ['op' => 'verify', 'kind' => 'clearRequested', 'image' => 10, 'node' => 1, 'passStart' => '2099-01-01 00:00:00'];
 wrOne('A', $clear);
@@ -517,6 +620,14 @@ $r = wrOne('B', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a snapin no node of the key holds is refused', false === $r['ok'] && 1 === $stState(500));
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 501]);
 $t->check('snapinStart of a snapin task that is complete is refused', false === $r['ok'] && 4 === $stState(501));
+// The node sends no file for an ended run, so the refusal names it (#3447).
+$t->check('and the refusal says that the run has ended', true === ($r['ended'] ?? null));
+$t->check('but not to a key that holds no copy', !isset(wrOne('B', ['op' => 'snapinStart', 'task' => 501])['ended']));
+$t->check('nor for a task that does not exist', !isset(wrOne('A', ['op' => 'snapinStart', 'task' => 999])['ended']));
+$pdo->exec('INSERT INTO `snapinJobs` (`sjID`, `sjHostID`, `sjStateID`) VALUES (403, 101, 5)');
+$pdo->exec('INSERT INTO `snapinTasks` (`stID`, `stJobID`, `stState`, `stSnapinID`) VALUES (503, 403, 1, 300)');
+$r = wrOne('A', ['op' => 'snapinStart', 'task' => 503]);
+$t->check('a run whose job has ended says so too', false === $r['ok'] && true === ($r['ended'] ?? null) && 1 === $stState(503));
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 500]);
 $t->check('snapinStart of a queued snapin task a node of the key holds works', true === $r['ok'] && 3 === $stState(500));
 $t->check('snapinStart with an unknown field is refused', false === wrOne('A', ['op' => 'snapinStart', 'task' => 500, 'state' => 4])['ok']);
@@ -530,6 +641,7 @@ $pdo->exec(
 );
 $r = wrOne('A', ['op' => 'snapinStart', 'task' => 502]);
 $t->check('snapinStart whose save fails answers not-ok', false === $r['ok'] && 1 === $stState(502));
+$t->check('and does not call the run ended', !isset($r['ended']));
 $pdo->exec('DROP TRIGGER `snapinStartFails`');
 
 // ---- ipxeLog, hostMok, hostIdentity, bootToken (the boot menu of a node) -----
@@ -584,6 +696,8 @@ $r = wrOne('A', $mk(['sysuuid' => '87654321-1234-1234-1234-123456789ABC', 'mbser
 $t->check('hostIdentity replaces the UUID and fills an empty serial', true === $r['ok'] && '87654321-1234-1234-1234-123456789ABC' === $inv(100, 'iSystemUUID') && 'MB1' === $inv(100, 'iMBSerial'));
 $fp = str_repeat('a1', 20);
 $t->check('hostIdentity writes a memory fingerprint', true === wrOne('A', $mk(['memserials' => $fp], false))['ok'] && $fp === $inv(100, 'iMemSerials'));
+// #3089: the firmware identity of a boot is no hardware report.
+$t->check('hostIdentity sets no collection time', null === $inv(100, 'iObservedAt'));
 $t->check('hostIdentity with a UUID that is no UUID is refused', false === wrOne('A', $mk(['sysuuid' => '<b>x</b>'], false))['ok']);
 $t->check('hostIdentity with a fingerprint that is no SHA-1 is refused', false === wrOne('A', $mk(['memserials' => 'zz'], false))['ok']);
 $t->check('hostIdentity with a field that is not an identity field is refused', false === wrOne('A', $mk(['sysman' => 'Dell'], false))['ok']);

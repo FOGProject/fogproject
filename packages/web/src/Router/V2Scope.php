@@ -16,6 +16,7 @@ namespace FOG\Router;
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 use FOG\Items\AgentEnrollment;
+use FOG\Items\MulticastSession;
 use FOG\Managers\BootPinManager;
 use FOG\Webhook\Endpoints;
 
@@ -23,8 +24,8 @@ use FOG\Webhook\Endpoints;
  * Which rows a caller may see, where RouteQuery::_ownerScopeWhere() does not
  * say it.
  *
- * That method reads the owner of a row from its columns. `site`,
- * `multicastsession` and `history` have no such column, so v1 lists every row.
+ * v1 lists every `site`. A `multicastsession` follows the v1 rule. A `history`
+ * row must also name a subject that has a site.
  * A webhook belongs to a user and an image row to an image, which v1 checks in
  * the fixed routes of each. An agent enrollment names a host that v1 does not
  * check in its list. One SQL fragment decides for a list, its total, a
@@ -56,19 +57,9 @@ class V2Scope extends FOGBase
             case 'site':
                 return Authorization::scopedSiteWhere('`sites`.`siteID`');
             case 'multicastsession':
-                // One host in the caller's sites is enough to see it. A
-                // write still needs every host (RouteTasking::_rowHosts()).
-                $hosts = Authorization::scopedObjectWhere('host', '`st`.`taskHostID`');
-                if (null === $hosts) {
-                    return null;
-                }
-
-                return '(`multicastSessions`.`msID` IN ('
-                    . 'SELECT `st`.`taskMulticastSessionID` FROM `tasks` `st`'
-                    . " WHERE `st`.`taskMulticastSessionID` IS NOT NULL AND $hosts)"
-                    . ' OR `multicastSessions`.`msID` IN ('
-                    . 'SELECT `sa`.`msID` FROM `multicastSessionsAssoc` `sa`'
-                    . " INNER JOIN `tasks` `st` ON `st`.`taskID` = `sa`.`tID` WHERE $hosts))";
+                // v1 has the rule (#3414). A write still needs every host
+                // (RouteTasking::_rowHosts()).
+                return MulticastSession::scopeWhere();
             case 'history':
                 return self::_history();
             case 'webhookendpoint':

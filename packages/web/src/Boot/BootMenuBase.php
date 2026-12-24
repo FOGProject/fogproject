@@ -71,7 +71,7 @@ abstract class BootMenuBase extends FOGBase
         'imgFormat', 'PIGZ_COMP', 'shutdown', 'fdrive', 'hostearly', 'pct',
         'ignorepg', 'port', 'mcastMaxWait', 'winuser', 'isdebug', 'seconds',
         'bitlockerbypass', 'taskinfo', 'shutdownforced', 'diskcheck',
-        'diskselect', 'fwfirst', 'captureautorepair', 'wimcompress',
+        'diskselect', 'fwfirst', 'fwafter', 'captureautorepair', 'wimcompress',
     ];
     /**
      * True while a file is rendered for TFTP, with no client behind it (#2991).
@@ -237,9 +237,23 @@ abstract class BootMenuBase extends FOGBase
             $TaskType = $Task->getTaskType();
             $archived = ArchiveUnicast::selected($Task);
             $imagingTasks = $TaskType->isImagingTask();
+            $MulticastSession = null;
+            if ($TaskType->isMulticast()) {
+                $msaID = self::maxId(Route::getIds('multicastsessionassociation', ['taskID' => $Task->get('id')]));
+                $MulticastSessionAssoc = new MulticastSessionAssociation($msaID);
+                $MulticastSession = $MulticastSessionAssoc->getMulticastSession();
+                // The host keeps its own assigned image; the session image
+                // reaches the boot through reconcileMulticastImage() (#2213).
+            }
+            // An archived session follows the settings recorded with its
+            // generation, so the image's Current engine never decides it.
+            $archiveMulticast = $MulticastSession
+                && null !== $MulticastSession->archiveGeneration();
             if (self::$Host->get('mac')->isImageIgnored()) {
                 $this->_printImageIgnored();
-                if ($archived || ($imagingTasks && ImagingEngine::WIM === $Task->getImage()->get('engine'))) {
+                if ($archived || $archiveMulticast
+                    || ($imagingTasks && ImagingEngine::WIM === $Task->getImage()->get('engine'))
+                ) {
                     return;
                 }
             }
@@ -249,17 +263,11 @@ abstract class BootMenuBase extends FOGBase
                 $this->_kernel
             );
             $winpe = null;
-            $MulticastSession = null;
-            if ($TaskType->isMulticast()) {
-                $msaID = self::maxId(Route::getIds('multicastsessionassociation', ['taskID' => $Task->get('id')]));
-                $MulticastSessionAssoc = new MulticastSessionAssociation($msaID);
-                $MulticastSession = $MulticastSessionAssoc->getMulticastSession();
-                // The host keeps its own assigned image; the session image
-                // reaches the boot through reconcileMulticastImage() (#2213).
-            }
             if ($TaskType->isInitNeededTasking()) {
                 $Image = $Task->getImage();
-                if ($TaskType->isMulticast()) {
+                // With no session there is no recorded engine to judge.
+                // archivedSource() below judges the one an archive recorded.
+                if ($TaskType->isMulticast() && !$archiveMulticast) {
                     $reason = ImagingEngine::refusal($Image, true);
                     if ('' !== $reason) {
                         $this->_printDeployRefused($reason);
@@ -289,7 +297,7 @@ abstract class BootMenuBase extends FOGBase
                             );
                             return;
                         }
-                    } elseif (!$archived) {
+                    } elseif (!$archived && !$archiveMulticast) {
                         $reason = ImagingEngine::refusal($Image, $TaskType->isMulticast());
                         if ('' !== $reason) {
                             $this->_printDeployRefused($reason);
@@ -422,6 +430,8 @@ abstract class BootMenuBase extends FOGBase
      * optimal or master pick, the hook again, the overflow step and the
      * verified-copy check. An archived task (#3332) keeps its pinned node
      * instead, saves nothing, and is checked by ArchiveUnicast::forTask().
+     * An archived multicast session keeps its sender, and is checked by
+     * MulticastSession::archivedSource().
      *
      * @param object      $Host             the booting host; a hook may
      *                                      replace it
@@ -457,6 +467,8 @@ abstract class BootMenuBase extends FOGBase
         // Read before the hooks, which may replace the task type.
         $imagingTasks = $TaskType->isImagingTask();
         $archived = ArchiveUnicast::selected($Task);
+        $archiveMulticast = $MulticastSession
+            && null !== $MulticastSession->archiveGeneration();
         $StorageGroup = null;
         $StorageNode = null;
         self::$HookManager->processEvent(
@@ -484,6 +496,10 @@ abstract class BootMenuBase extends FOGBase
             }
             // Throws ArchivePreparing while the copy is being made.
             ArchiveUnicast::forTask($Task, $StorageNode, true);
+        } elseif ($archiveMulticast) {
+            // Throws as forTask() does.
+            $MulticastSession->archivedSource();
+            [$StorageNode, $StorageGroup] = self::_archiveSender($MulticastSession);
         } elseif ($renderOnly && (!$StorageNode || !$StorageNode->isValid())) {
             $Recorded = new StorageNode($Task->get('storagenodeID'));
             if ($Recorded->isValid()
@@ -626,6 +642,8 @@ abstract class BootMenuBase extends FOGBase
         // made to the object cannot reach the hand-off check below.
         if ($archived) {
             [$StorageNode, $StorageGroup] = self::_pinnedArchiveNode($Task);
+        } elseif ($archiveMulticast) {
+            [$StorageNode, $StorageGroup] = self::_archiveSender($MulticastSession);
         }
         // The node chosen here is the node the client images from:
         // getTasking() puts it in `storage=`, and FOS never asks again.
@@ -676,7 +694,7 @@ abstract class BootMenuBase extends FOGBase
                 // Only the first check above shows the waiting screen.
                 throw new DeployRefused($e->getMessage(), 0, $e);
             }
-        } elseif (null !== $deployImageID) {
+        } elseif (!$archiveMulticast && null !== $deployImageID) {
             try {
                 DeployPolicy::assertNodeVerified(
                     $Image,
@@ -784,6 +802,10 @@ abstract class BootMenuBase extends FOGBase
      * @param Host|null     $Host   the booting host when known: the scope it
      *                              is pinned to wins over its address
      *                              (#2959)
+     * @param bool          $archivedMulticast true for an archived
+     *                              multicast: the Current copy on a node is
+     *                              not what it sends, so Require Verified
+     *                              does not filter the set
      *
      * @return array|null [StorageGroup, StorageNode], null when no scope
      *                    holds the address, its set is empty, or no group
@@ -794,7 +816,8 @@ abstract class BootMenuBase extends FOGBase
         string $ip,
         array $prefer = [],
         ?callable $accept = null,
-        ?Host $Host = null
+        ?Host $Host = null,
+        bool $archivedMulticast = false
     ): ?array {
         $siteNodeIDs = NetworkScopes::siteNodeIDsForHost($Host, $ip);
         // No scope, or an empty set: no scope hit, and no verification query.
@@ -804,10 +827,12 @@ abstract class BootMenuBase extends FOGBase
         // Under Require Verified only a site node with a verified copy of the
         // image counts (#2429). When none does, no scope hit: the caller
         // takes the group pick, which applies the same rule.
-        $siteNodeIDs = DeployPolicy::filterCandidates(
-            (int)$Image->get('id'),
-            $siteNodeIDs
-        );
+        if (!$archivedMulticast) {
+            $siteNodeIDs = DeployPolicy::filterCandidates(
+                (int)$Image->get('id'),
+                $siteNodeIDs
+            );
+        }
         if ([] === $siteNodeIDs) {
             return null;
         }
@@ -1066,6 +1091,78 @@ abstract class BootMenuBase extends FOGBase
     }
 
     /**
+     * The values of an image that its kernel arguments are built from.
+     *
+     * A setting recorded with an archived generation wins over the image's.
+     *
+     * @param Image $Image    the image
+     * @param array $settings the settings recorded with an archived
+     *                        generation; empty for Current
+     * @param mixed $pigz     the FOG_PIGZ_COMP setting
+     *
+     * @return array imgFormat, imgType, imgPartitionType, osid, osfamily and
+     *               PIGZ_COMP, in that order
+     */
+    protected static function imageValues($Image, array $settings, $pigz): array
+    {
+        $imgFormat = (int)(array_key_exists('format', $settings) ? $settings['format'] : $Image->get('format'));
+        $imgType = isset($settings['imageTypeID'])
+            ? (new \FOG\Items\ImageType((int)$settings['imageTypeID']))->get('type')
+            : $Image->getImageType()->get('type');
+        $imgPartitionType = isset($settings['imagePartitionTypeID'])
+            ? (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type')
+            : $Image->getPartitionType();
+        // A recorded null is the generation's own unset OS: send an empty
+        // osid, as an image with no OS gets (fos#300), not the current OS.
+        if (array_key_exists('osID', $settings)) {
+            $osid = (int)$settings['osID'] ?: '';
+            $osfamily = $osid ? (new \FOG\Items\OS($osid))->get('family') : '';
+        } else {
+            $osid = (int)$Image->get('osID') ?: '';
+            $osfamily = $Image->getOSFamily();
+        }
+        $compress = array_key_exists('compress', $settings) ? $settings['compress'] : $Image->get('compress');
+        if (is_numeric($compress) && $compress > -1) {
+            $pigz = $compress;
+        }
+        if (in_array($imgFormat, [0, 1, 2, 3, 4], true) && $pigz > 9) {
+            $pigz = 9;
+        }
+        return [$imgFormat, $imgType, $imgPartitionType, $osid, $osfamily, $pigz];
+    }
+
+    /**
+     * The kernel arguments that name an archived source and its image.
+     *
+     * Printed last, so no task type, site or host argument changes them.
+     *
+     * @param string $storage   the storage= value
+     * @param string $storageip the node address
+     * @param string $img       the img= value
+     * @param int    $imgid     the image ID
+     * @param array  $values    what imageValues() returned
+     *
+     * @return string[]
+     */
+    protected static function archiveArgs(string $storage, string $storageip, string $img, int $imgid, array $values): array
+    {
+        list($imgFormat, $imgType, $imgPartitionType, $osid, $osfamily, $PIGZ_COMP) = $values;
+        return [
+            "ftp=$storageip",
+            "storage=$storage",
+            "storageip=$storageip",
+            "img=$img",
+            "imgid=$imgid",
+            "imgFormat=$imgFormat",
+            "imgType=$imgType",
+            "imgPartitionType=$imgPartitionType",
+            "osid=$osid",
+            "osfamily=$osfamily",
+            "PIGZ_COMP=-$PIGZ_COMP",
+        ];
+    }
+
+    /**
      * Compute the task variables of a tasked host's kernel line.
      *
      * getTasking() chooses the storage node and group, runs the hooks and
@@ -1096,6 +1193,15 @@ abstract class BootMenuBase extends FOGBase
     ) {
         $imagingTasks = $TaskType->isImagingTask();
         $archive = ArchiveUnicast::selected($Task) ? ArchiveUnicast::forTask($Task, $StorageNode, true) : null;
+        $archiveMulticast = $MulticastSession && null !== $MulticastSession->archiveGeneration();
+        if ($archiveMulticast) {
+            // The task, so hostinfo.php still answers a client that finishes
+            // after the session completed. getTasking() has its own check.
+            $archive = $MulticastSession->archivedSource(
+                $StorageNode ? (int)$StorageNode->get('id') : 0,
+                (int)$Task->get('id')
+            );
+        }
         $archiveArgs = [];
         if (null !== $archive) {
             ArchiveUnicast::assertRunner($runner);
@@ -1190,70 +1296,35 @@ abstract class BootMenuBase extends FOGBase
                 // (#2892).
                 if ($MulticastSession
                     && $MulticastSession->isValid()
-                    && $MulticastSession->isPinned()
+                    && $MulticastSession->skipsRendezvous()
                 ) {
                     $mcastrdv = '';
                 }
                 $img = escapeshellcmd(
                     $archive['path'] ?? $Image->get('path')
                 );
-                $imgFormat = (int)$Image
-                    ->get('format');
-                $imgType = $Image
-                    ->getImageType()
-                    ->get('type');
-                $imgPartitionType = $Image
-                    ->getPartitionType();
                 $imgid = $Image
                     ->get('id');
-                $image_PIGZ = $Image->get('compress');
-                if (null !== $archive) {
-                    $settings = $archive['settings'];
-                    if (isset($settings['imageTypeID'])) {
-                        $imgType = (new \FOG\Items\ImageType((int)$settings['imageTypeID']))->get('type');
-                    }
-                    if (isset($settings['imagePartitionTypeID'])) {
-                        $imgPartitionType = (new \FOG\Items\ImagePartitionType((int)$settings['imagePartitionTypeID']))->get('type');
-                    }
-                    // A recorded null is the generation's own unset OS: send
-                    // an empty osid, as an image with no OS gets (fos#300),
-                    // not the current OS.
-                    if (array_key_exists('osID', $settings)) {
-                        $osid = (int)$settings['osID'] ?: '';
-                        $osfamily = $osid ? (new \FOG\Items\OS($osid))->get('family') : '';
-                    }
-                    $imgFormat = array_key_exists('format', $settings) ? (int)$settings['format'] : $imgFormat;
-                    $image_PIGZ = array_key_exists('compress', $settings) ? $settings['compress'] : $image_PIGZ;
-                }
-                if (is_numeric($image_PIGZ) && $image_PIGZ > -1) {
-                    $PIGZ_COMP = $image_PIGZ;
-                }
-                if (in_array($imgFormat, ['', null, 0, 1, 2, 3, 4])) {
-                    if ($PIGZ_COMP > 9) {
-                        $PIGZ_COMP = 9;
-                    }
-                }
+                $values = self::imageValues($Image, $archive['settings'] ?? [], $globalPIGZ);
+                list(
+                    $imgFormat,
+                    $imgType,
+                    $imgPartitionType,
+                    $osid,
+                    $osfamily,
+                    $PIGZ_COMP
+                ) = $values;
                 if (null !== $archive) {
                     // Keep the verified source's arguments after any task
                     // type, site or host overrides.
-                    $archiveArgs = [
-                        "ftp=$ftp",
-                        "storage=$storage",
-                        "storageip=$storageip",
-                        "img=$img",
-                        "imgid=$imgid",
-                        "imgFormat=$imgFormat",
-                        "imgType=$imgType",
-                        "imgPartitionType=$imgPartitionType",
-                        "osid=$osid",
-                        "osfamily=$osfamily",
-                        "PIGZ_COMP=-$PIGZ_COMP",
-                        'taskinfo=1',
-                    ];
+                    $archiveArgs = array_merge(
+                        self::archiveArgs($storage, $storageip, $img, (int)$imgid, $values),
+                        ['taskinfo=1']
+                    );
                 }
                 // The DISM /Compress level, for the WinPE script only
                 // (#3384). FOS never gets it: its kernel line is unchanged.
-                if (ImagingEngine::WIM === $Image->get('engine')) {
+                if (!$archiveMulticast && ImagingEngine::WIM === $Image->get('engine')) {
                     $wimcompress = (string)$Image->get('wimCompress');
                 }
             } else {
@@ -1494,10 +1565,19 @@ abstract class BootMenuBase extends FOGBase
                     && $Task->get('diskselect') > 0,
             ],
             // #2457, phase 4: FOS installs the approved firmware updates
-            // before it deploys. A Firmware Update task never carries it.
+            // before it deploys. A Firmware Update task never carries it. A
+            // multicast host does it before it joins its session (#3147), and
+            // the value mc is one an older FOS ignores: that FOS would join
+            // first, and a reboot for a capsule would lock it out.
             [
-                'value' => 'fwfirst=1',
+                'value' => 'fwfirst=' . ($TaskType->isMulticast() ? 'mc' : '1'),
                 'active' => FirmwareApproval::isFirmwareFirst($Task),
+            ],
+            // #3147: this Firmware Update follows a deploy, so FOS does not
+            // wait 300 s for a key at its end.
+            [
+                'value' => 'fwafter=1',
+                'active' => FirmwareApproval::isAfterDeploy($Task),
             ],
             // ADR 0023 (fos): FOS reads service/hostinfo.php for the
             // task settings only when it sees this argument. The hostless
@@ -1638,6 +1718,25 @@ abstract class BootMenuBase extends FOGBase
     {
         $StorageNode = new StorageNode($Task->get('storagenodeID'));
         return [$StorageNode, $StorageNode->getStorageGroup()];
+    }
+
+    /**
+     * The node that sends an archived multicast session, and its group
+     * (#3129).
+     *
+     * @param \FOG\Items\MulticastSession $Session The archived session.
+     *
+     * @throws DeployRefused when the session has no usable sender
+     *
+     * @return array{0: StorageNode, 1: StorageGroup} The node and its group.
+     */
+    private static function _archiveSender($Session): array
+    {
+        $StorageNode = $Session->siteNode();
+        if (null === $StorageNode) {
+            throw new DeployRefused(_('Archived deployment source is unavailable on the multicast sender'));
+        }
+        return [$StorageNode, new StorageGroup($Session->get('storagegroupID'))];
     }
 
     /**

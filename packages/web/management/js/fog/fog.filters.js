@@ -212,6 +212,52 @@
     }
 
     /**
+     * The ids to save for each section: the ticked ones, or the loaded ones
+     * for a section the form does not show. The server clears a list that is
+     * not sent, so without them a save would end shares nobody saw.
+     */
+    function pickedShares(scope, loaded) {
+        var picked = {};
+        ['Users', 'Groups', 'Roles'].forEach(function (legend) {
+            var key = legend.toLowerCase();
+            picked[key] = scope.querySelector('[id^="fogshare-' + key + '-"]')
+                ? checkedIds(scope, legend)
+                : loaded[key];
+        });
+        return picked;
+    }
+
+    /**
+     * Shares the filter that was just saved, when a target is ticked. The
+     * save is by name, so the filter can be an old one that has shares. The
+     * form shows none of them, so they are loaded first and all kept.
+     */
+    function saveNewShares(id, form) {
+        var url = api('system/savedfilter/' + id);
+        if (!form.querySelector('[id^="fogshare-"]:checked')) {
+            return;
+        }
+        $.ajax({
+            url: url,
+            global: false,
+            success: function (res) {
+                var loaded = res.shares || {};
+                var shares = {};
+                ['users', 'groups', 'roles'].forEach(function (key) {
+                    shares[key] = (loaded[key] || []).concat(checkedIds(form, key));
+                });
+                $.ajax({
+                    url: url,
+                    type: 'PUT',
+                    contentType: 'application/json',
+                    global: false,
+                    data: JSON.stringify({ shares: shares })
+                });
+            }
+        });
+    }
+
+    /**
      * Why this filter is visible to the caller, in one badge.
      *
      * The wording names the ROUTE and not the target -- "via a group you are
@@ -374,24 +420,12 @@
                     var saved = (res.filters || []).filter(function (f) {
                         return f.name === name;
                     })[0];
-                    var picked = {
-                        users: checkedIds(form, 'Users'),
-                        groups: checkedIds(form, 'Groups'),
-                        roles: checkedIds(form, 'Roles')
-                    };
                     // The share list is a second call on purpose: the save
                     // endpoint upserts by name, so it has no id to give back
                     // until the row exists. Nothing is lost if this one fails
                     // -- the filter is already saved, just not yet shared.
-                    if (saved && (picked.users.length || picked.groups.length
-                        || picked.roles.length)) {
-                        $.ajax({
-                            url: api('system/savedfilter/' + saved.id),
-                            type: 'PUT',
-                            contentType: 'application/json',
-                            global: false,
-                            data: JSON.stringify({ shares: picked })
-                        });
+                    if (saved) {
+                        saveNewShares(saved.id, form);
                     }
                     // Applied immediately: the filter is already ON the table,
                     // so this only names it -- and the chip is what tells the
@@ -519,13 +553,7 @@
                 global: false,
                 // Always sent, even when everything is unticked: an empty list
                 // means "shared with nobody" and has to be able to say so.
-                data: JSON.stringify({
-                    shares: {
-                        users: checkedIds(body, 'Users'),
-                        groups: checkedIds(body, 'Groups'),
-                        roles: checkedIds(body, 'Roles')
-                    }
-                }),
+                data: JSON.stringify({ shares: pickedShares(body, selected) }),
                 success: function () {
                     $.notify('Filter', 'Sharing updated.', 'success');
                     open(dt);

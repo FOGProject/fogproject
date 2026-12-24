@@ -20,6 +20,8 @@ use FOG\Base\FOGController;
 use FOG\Db\PDODB;
 use FOG\Managers\SiteGroupMemberManager;
 use FOG\Managers\SiteHostMemberManager;
+use FOG\Managers\SiteUserGroupMemberManager;
+use FOG\Managers\SiteUserMemberManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 
@@ -820,6 +822,95 @@ class Site extends FOGController
         );
     }
     /**
+     * The only site of a user who is limited to one, for a new object that
+     * names no site (#3414). An object in no site is hidden from such a user.
+     * With several sites, none, or sites that cannot be read, there is no
+     * site to choose, so the object is in no site.
+     *
+     * @return int The site id, or 0 for none.
+     */
+    public static function onlySite(): int
+    {
+        $mine = self::_limitedSites();
+        return 1 === count((array)$mine) ? (int)$mine[0] : 0;
+    }
+    /**
+     * onlySite() for a form that has a Site field: a user with several sites
+     * must choose one there.
+     *
+     * @throws \Exception 400 when the user has several sites
+     *
+     * @return int The site id, or 0 for none.
+     */
+    public static function unnamedSite(): int
+    {
+        if (count((array)self::_limitedSites()) > 1) {
+            throw new \Exception(
+                _('Choose a site. You belong to more than one.'),
+                HTTPResponseCodes::HTTP_BAD_REQUEST
+            );
+        }
+        return self::onlySite();
+    }
+    /**
+     * What to tell a user whose new object is in no site, or '' when they
+     * can see it (#3414).
+     *
+     * @param bool $several true when nothing let a user with several sites
+     *                      choose one
+     *
+     * @return string
+     */
+    public static function unsitedNote($several = false): string
+    {
+        $mine = self::_limitedSites();
+        return null === $mine || 1 === count($mine) || ($mine && !$several)
+            ? ''
+            : _('It is in no site. You cannot see it until an administrator puts it in a site that you are in.');
+    }
+    /**
+     * The sites the acting user is limited to. A failed read answers none.
+     *
+     * @return int[]|null Null when no site limit applies.
+     */
+    private static function _limitedSites(): ?array
+    {
+        $mine = MulticastSession::limitedSites();
+        return null !== $mine && SiteScope::sitesUnreadable(self::_callerID())
+            ? []
+            : $mine;
+    }
+    /**
+     * Puts an object that was just created in a site (#3414).
+     *
+     * The caller checks the site first, and calls this in the transaction of
+     * the create, so the object and its site are stored together or not at
+     * all. The row is written directly: Site::save() refuses an object in no
+     * site to a user who is limited to sites.
+     *
+     * @param string $node     host, user, group or usergroup
+     * @param int    $objectID the id of the new object
+     * @param int    $siteID   the site id; 0 writes nothing
+     *
+     * @return void
+     */
+    public static function addNewMember($node, $objectID, $siteID)
+    {
+        $managers = [
+            'host' => SiteHostMemberManager::class,
+            'user' => SiteUserMemberManager::class,
+            'group' => SiteGroupMemberManager::class,
+            'usergroup' => SiteUserGroupMemberManager::class
+        ];
+        if ($siteID < 1 || $objectID < 1 || !isset($managers[$node])) {
+            return;
+        }
+        (new $managers[$node]())->insertBatch(
+            [$node . 'ID', 'siteID'],
+            [[(int)$objectID, (int)$siteID]]
+        );
+    }
+    /**
      * Refuses a delete of the catch-all site by anyone but an unrestricted user.
      *
      * Deleting the catch-all site clears the flag, and only an unrestricted
@@ -1038,6 +1129,104 @@ class Site extends FOGController
             throw self::_catchAllRefusal($found, $permission, false);
         }
         self::_assertMember($ids, $permission);
+    }
+    /**
+     * Whether assertCanManage() accepts this site, for a page that decides
+     * what to draw. It refuses nothing and writes no audit row.
+     *
+     * @param int $siteID the site id
+     *
+     * @return bool
+     */
+    public static function mayManage($siteID)
+    {
+        return count(self::manageable([$siteID])) > 0;
+    }
+    /**
+     * The ids among these that assertCanManage() accepts, for a page that
+     * decides what to draw. One query for the whole list.
+     *
+     * @param array $siteIDs the site ids
+     *
+     * @return array
+     */
+    public static function manageable(array $siteIDs)
+    {
+        $ids = array_values(array_unique(self::positiveIntIds($siteIDs)));
+        if (Authorization::isUnrestricted() || !SiteScope::sitesInUse()) {
+            return $ids;
+        }
+        return self::_ownSites($ids);
+    }
+    /**
+     * Whether the Site tab of an object accepts any choice from the caller,
+     * for a page that decides what to draw.
+     *
+     * FOGPagePost::siteTabPost() checks every site the object is in and the
+     * chosen one. One current site that is refused refuses every choice. An
+     * object in no site needs one site that the caller may choose.
+     *
+     * @param array $current the ids of the sites the object is in
+     *
+     * @return bool
+     */
+    public static function mayChangeSitesOf(array $current)
+    {
+        if (Authorization::isUnrestricted() || !SiteScope::sitesInUse()) {
+            return true;
+        }
+        $current = array_unique(self::positiveIntIds($current));
+        if (count($current) > 0) {
+            return count(self::_ownSites($current)) === count($current);
+        }
+        return count(self::_ownSites(SiteScope::userSiteIDs(self::_callerID()))) > 0;
+    }
+    /**
+     * Whether assertCatchAllDeletable() accepts this site, for a page that
+     * decides what to draw. It refuses nothing and writes no audit row.
+     *
+     * @param int $siteID the site id
+     *
+     * @return bool
+     */
+    public static function mayDelete($siteID)
+    {
+        if (Authorization::isUnrestricted()) {
+            return true;
+        }
+        if (count(self::_ownSites([(int)$siteID])) < 1) {
+            return false;
+        }
+        // The last ordinary site needs full access (_assertSiteRemains()).
+        $res = self::$DB->query(
+            'SELECT COUNT(*) AS `cnt` FROM `sites` '
+            . 'WHERE `siteCatchAll` IS NULL AND `siteID` <> :id',
+            [],
+            ['id' => (int)$siteID]
+        );
+        $row = false === $res->error ? $res->fetch(\PDO::FETCH_ASSOC)->get() : [];
+        return (int)($row['cnt'] ?? 0) > 0;
+    }
+    /**
+     * The ids among these that are the caller's own sites, without the
+     * catch-all. A read that fails answers none.
+     *
+     * @param array $ids the site ids, positive integers
+     *
+     * @return array
+     */
+    private static function _ownSites(array $ids)
+    {
+        $userID = self::_callerID();
+        if ($userID < 1 || count($ids) < 1) {
+            return [];
+        }
+        $catchAll = self::_catchAllAmong($ids);
+        $own = SiteScope::userSiteIDs($userID);
+        if (null === $catchAll || SiteScope::sitesUnreadable($userID)) {
+            return [];
+        }
+        return array_values(array_diff(array_intersect($ids, $own), $catchAll));
     }
     /**
      * Refuses the add of objects the caller cannot already see.

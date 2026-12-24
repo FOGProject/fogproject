@@ -711,7 +711,9 @@ class PDODB extends DatabaseManager
                 );
                 self::debug($failedSql);
                 self::error($msg);
-                self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
+                if (1146 !== (int)$failedCode || !self::_hasNoTables()) {
+                    self::_faultLine($failedInfo, $e->getMessage(), $failedSql);
+                }
             } finally {
                 self::$throwOnQueryError = $throwing;
                 self::$_txOpen = $txOpen;
@@ -1278,6 +1280,29 @@ class PDODB extends DatabaseManager
      * @var int
      */
     const FAULT_REPEAT_SECONDS = 300;
+
+    /**
+     * Whether the database holds no table at all: a new install, before the
+     * schema runs. A missing table is no fault then (#3487).
+     *
+     * Asked on the connection itself, not through query(), which is what
+     * calls this. A question that fails answers no, so the fault is logged.
+     *
+     * @return bool
+     */
+    private static function _hasNoTables(): bool
+    {
+        try {
+            $answer = self::$_link->query(
+                'SELECT DATABASE() IS NOT NULL AND NOT EXISTS('
+                . 'SELECT 1 FROM `information_schema`.`TABLES`'
+                . ' WHERE `TABLE_SCHEMA` = DATABASE())'
+            );
+            return $answer && 1 === (int)$answer->fetchColumn();
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
 
     /**
      * Writes one line to the fault log for a statement the server refused.

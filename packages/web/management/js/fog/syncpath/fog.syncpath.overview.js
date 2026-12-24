@@ -203,7 +203,7 @@
             fragment = document.createDocumentFragment();
         snapshot.rows.forEach(function(row) {
             var metadata = i18n.operations[row.operation],
-                matches = [row.source, row.destination, row.group, row.image].some(function(value) {
+                matches = [row.source, row.sourceGroup, row.destination, row.group, row.image, row.targetImage].some(function(value) {
                     return String(value || '').toLocaleLowerCase().indexOf(term) !== -1;
                 });
             if (!metadata || !matches || (operation && row.operation !== operation)
@@ -211,12 +211,18 @@
                 return;
             }
             var tr = document.createElement('tr'),
-                source = [row.source].filter(Boolean),
+                source = [row.source, row.sourceGroup].filter(Boolean),
                 destination = [row.destination].filter(Boolean),
+                image = [row.image, row.targetImage].filter(Boolean).join(' → '),
                 // Raw stored text, set through textContent below, never as HTML.
-                details = [row.sourceError, row.message].filter(Boolean).join(' ');
+                details = [row.sourceError, row.message].filter(Boolean);
             if (row.group && row.group !== row.destination) {
                 destination.push(row.group);
+            }
+            if (row.recordedAt) {
+                details.unshift(i18n.recordedAt.replace('%s', function() {
+                    return row.recordedAt;
+                }));
             }
             if (row.enabled === false) {
                 (source.length ? source : destination).push(i18n.disabled);
@@ -227,9 +233,9 @@
                 }));
             }
             var values = [
-                metadata.label, source.join(' · '), destination.join(' · '), row.image,
+                metadata.label, source.join(' · '), destination.join(' · '), image,
                 row.sourceGeneration, row.targetGeneration, metadata.states[row.status],
-                row.requested, row.automatic, row.lastAttempt, row.lastSuccess, details
+                row.requested, row.automatic, row.lastAttempt, row.lastSuccess, details.join(' ')
             ];
             values.forEach(function(value) {
                 if (typeof value === 'boolean') {

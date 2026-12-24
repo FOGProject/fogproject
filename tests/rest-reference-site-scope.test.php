@@ -124,7 +124,27 @@ $t->check(
 );
 $t->check(
     'a field that names no scoped node is not checked',
-    null === asUser($scoped, '_referenceNode', ['image', 'imageID', (object)[]])
+    null === asUser($scoped, '_referenceNode', ['image', 'osID', (object)[]])
+);
+$t->check(
+    'imageID names an image',
+    'image' === asUser($scoped, '_referenceNode', ['host', 'imageID', (object)[]])
+);
+$t->check(
+    'the image of a multicast session names an image',
+    'image' === asUser($scoped, '_referenceNode', ['multicastsession', 'image', (object)[]])
+);
+$t->check(
+    'image names one in no other class',
+    null === asUser($scoped, '_referenceNode', ['host', 'image', (object)[]])
+);
+$t->check(
+    'the quick registration image setting names an image',
+    'image' === asUser($scoped, '_referenceNode', ['setting', 'value', (object)['name' => 'fog_quickreg_img_id']])
+);
+$t->check(
+    'another setting names none',
+    null === asUser($scoped, '_referenceNode', ['setting', 'value', (object)['name' => 'FOG_WEB_ROOT']])
 );
 
 // The create path, through the real field loop.

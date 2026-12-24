@@ -328,6 +328,25 @@ final class RouteAuth extends FOGBase
             exit;
         }
         /**
+         * DatabaseManager lets a plugin route through while a schema update is
+         * pending, so that a sign-in page works (#3547). Only an exact path
+         * that the plugin declares public goes on, and not its /api/v1
+         * spelling. The database is not ready for the others.
+         */
+        if (false !== strpos($requripath, Route::PLUGIN_ROUTE_PREFIX)
+            && !self::schemaIsCurrent()
+            && ($apiVersion || !in_array($requripath, self::_publicPluginPaths(), true))
+        ) {
+            // Not sendResponse(): it replaces the text of a 503.
+            HTTPResponseCodes::breakHead(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                json_encode([
+                    'status' => 'schema_update_pending',
+                    'error' => _('A database update is pending. Try again when it is done.')
+                ])
+            );
+        }
+        /**
          * RFC 6749 section 3.2: a token and its secret must not cross the
          * network in clear text. The test reads the connection only, never a
          * credential, and runs before _presentedIdentities(), RateLimit and
@@ -643,6 +662,17 @@ final class RouteAuth extends FOGBase
                 HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
                 'server.unavailable',
                 _('The API is turned off on this server.')
+            );
+        }
+        // DatabaseManager lets each path with /ext/ through while a schema
+        // update is pending (#3547). No v2 path is a sign-in page.
+        if (false !== strpos((string)Route::$_logicalRequestPath, Route::PLUGIN_ROUTE_PREFIX)
+            && !self::schemaIsCurrent()
+        ) {
+            RouteResponse::refuse(
+                HTTPResponseCodes::HTTP_SERVICE_UNAVAILABLE,
+                'server.unavailable',
+                _('A database update is pending. Try again when it is done.')
             );
         }
         if ('1' !== $allowHttp

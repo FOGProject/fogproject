@@ -2578,8 +2578,7 @@ class OpenAPI extends FOGBase
         $schemas = [
             'ListEnvelope' => self::_listEnvelopeSchema(),
             'BulkEditIds' => self::_bulkEditIdsSchema(),
-            // Keep the unversioned $ref and add only an optional field.
-            'TaskRequest' => self::_taskRequestSchema(!self::$_v1),
+            'TaskRequest' => self::_taskRequestSchema(),
             'NamesRequest' => self::_namesRequestSchema(),
             'ValueList' => self::_valueListSchema(),
             'Problem' => self::_problemSchema(),
@@ -2602,7 +2601,9 @@ class OpenAPI extends FOGBase
             ]
         ];
         if (self::$_v1) {
-            $schemas['HostTaskRequest'] = self::_taskRequestSchema(true);
+            // The same body as TaskRequest. The name stays for the clients
+            // that were generated from it.
+            $schemas['HostTaskRequest'] = self::_taskRequestSchema();
             // The RFC 6749 section 5.2 error object of the token endpoint:
             // the one error body that is not a Problem (ADR 0054 D1).
             $schemas['OAuthError'] = [
@@ -2858,6 +2859,20 @@ class OpenAPI extends FOGBase
             }
         }
         $properties += $shape['fields'];
+        // #3535: who may set it, which the column does not say.
+        if ('multicastsession' === $class && isset($properties['siteID'])) {
+            $properties['siteID']['description'] = _(
+                'The site of the session, null for all sites. Only a host of '
+                . 'that site, or of no site, may join. A create may name it; '
+                . 'an edit cannot change it. A user who is limited to sites '
+                . 'may name one of their own. Without it, a create takes their '
+                . 'only site, and is refused (400) when they have several or '
+                . 'none. A limited user never makes a session of all sites.'
+            );
+        }
+        if (in_array($class, Route::SITE_CREATE_CLASSES, true)) {
+            $properties['siteID'] = self::_newObjectSiteSchema();
+        }
         $properties += self::_listOnlyColumns($fields);
         // #3392: a create also requires each NOT NULL reference. v1 lists
         // it. The unversioned document is frozen and takes no new `required`
@@ -3896,6 +3911,7 @@ class OpenAPI extends FOGBase
                             '409',
                             self::_nameTaken() . self::_macOwned($class, true)
                             . self::_nodeAddressTaken($class)
+                            . self::_stateEnded($class)
                             . self::_duplicateUpdate()
                         )
                         + self::_preconditionResponses(),
@@ -4177,6 +4193,7 @@ class OpenAPI extends FOGBase
                         '409',
                         ('host' === $class ? self::_macOwnedJoin() . ' ' : '')
                         . ltrim(self::_nodeAddressTaken($class) . ' ')
+                        . ltrim(self::_stateEnded($class) . ' ')
                         . ltrim(self::_duplicateUpdate(true))
                     ),
                     [],
@@ -5382,14 +5399,11 @@ class OpenAPI extends FOGBase
     /**
      * The body POST /{class}/{id}/task takes.
      *
-     * The host variant accepts an archived generation for native unicast.
-     *
-     * @param bool $withGeneration Whether to describe the optional host-only generation.
      * @return array
      */
-    private static function _taskRequestSchema(bool $withGeneration = false)
+    private static function _taskRequestSchema()
     {
-        $schema = [
+        return [
             'type' => 'object',
             'description' => _('The fields a queued task accepts. '
                 . 'Wake-on-lan is this body with wol set, not a route of '
@@ -5428,7 +5442,14 @@ class OpenAPI extends FOGBase
                         . 'firmware before the image. Needs the Firmware '
                         . 'Update permission, tasktype.30, or the answer is '
                         . '403. Any value other than 0 or 1 answers 400, as '
-                        . 'does a task type other than Deploy.')
+                        . 'does a task type other than Deploy. With the '
+                        . 'setting FOG_FIRMWARE_WITH_DEPLOY on before, a '
+                        . 'Deploy of an image that is not WIM does this '
+                        . 'without asking, but it does not wait for the '
+                        . 'firmware window or limit. A 1 waits. The setting '
+                        . 'does the same for a Deploy - No Snapins task and '
+                        . 'for a Multicast task, where the host updates '
+                        . 'before it joins its session.')
                 ],
                 // Group only: the image every host receives (#2213). Omitted
                 // or 0 keeps the old choice, the lowest image id among the
@@ -5462,18 +5483,22 @@ class OpenAPI extends FOGBase
                         . 'answers 400 with each group and its host count. '
                         . 'A task whose hosts share one group ignores it. A '
                         . 'value that is not a boolean answers 400.')
+                ],
+                // Read at Route::task(). A value that is not an integer, or
+                // one on another task type, answers 400.
+                'generation' => [
+                    'type' => 'integer',
+                    'minimum' => 0,
+                    'maximum' => 2147483647,
+                    'description' => _('A host deploy, or a Multi-Cast task '
+                        . 'of a host or a group. Select an archived '
+                        . 'generation of the image the task deploys. A group '
+                        . 'must name that image in `imageID`. A '
+                        . 'multicast needs a capture manifest for it, and '
+                        . 'always starts a new session. Omit for Current.')
                 ]
             ]
         ];
-        if ($withGeneration) {
-            $schema['properties']['generation'] = [
-                'type' => 'integer',
-                'minimum' => 0,
-                'maximum' => 2147483647,
-                'description' => _('Host unicast only. Select an archived generation of the assigned image. Omit for Current.'),
-            ];
-        }
-        return $schema;
     }
 
     /**
@@ -5538,8 +5563,32 @@ class OpenAPI extends FOGBase
                     'items' => ['type' => 'string'],
                     'description' => _('Names to resolve. Each is created '
                         . 'if no object already has it.')
-                ]
+                ],
+                'siteID' => self::_newObjectSiteSchema()
             ]
+        ];
+    }
+
+    /**
+     * The site a create puts its new object in (#3414). It is no field of
+     * the class, so no response has it.
+     *
+     * @return array
+     */
+    private static function _newObjectSiteSchema()
+    {
+        return [
+            'type' => 'integer',
+            'writeOnly' => true,
+            'x-fog-references' => ['class' => 'site', 'field' => 'id'],
+            'description' => _(
+                'Optional. The site of the new object. Only a create reads '
+                . 'it: an edit ignores it, and no response has it. A user who '
+                . 'is limited to sites may name one of their own. Without it, '
+                . 'the server uses the site of a limited user who has just '
+                . 'one. Otherwise the object is in no site, and a limited '
+                . 'user cannot see it.'
+            )
         ];
     }
 
@@ -6055,6 +6104,31 @@ class OpenAPI extends FOGBase
             . '(compared without case or surrounding spaces) answers '
             . '`resource.duplicate`, with `ip` in `errors`. A node keeps '
             . 'its own address on update.');
+    }
+    /**
+     * The sentence an edit adds for a task that has ended (#3448). It starts
+     * with a space, to follow the text before it, and is empty for a class
+     * that has no such state. Route::_saveEdited() refuses it.
+     *
+     * @param string $class The class the operation belongs to.
+     *
+     * @return string
+     */
+    private static function _stateEnded($class)
+    {
+        if (!isset(Route::ENDS_ONCE[$class])) {
+            return '';
+        }
+        $text = ' ' . _('A `stateID` that would move an object out of an end '
+            . 'state (complete, canceled, failed or no report) answers this '
+            . 'too, and nothing is written. The same `stateID`, or a body '
+            . 'without it, is not refused.');
+        if ('task' !== $class) {
+            return $text;
+        }
+        return $text . ' ' . _('Create a new task instead. An edit to canceled '
+            . 'changes the task only: it does not end the snapin job or the '
+            . 'multicast session of the task.');
     }
     /**
      * The 409 of PUT /host/join (#2763). It stands alone, so it has no
@@ -7422,7 +7496,8 @@ class OpenAPI extends FOGBase
                     '',
                     'agentenrollments',
                     _('Pending agent enrollments'),
-                    _('Every enrollment still waiting for a decision, '
+                    _('The enrollments of the hosts in the caller\'s sites, and '
+                        . 'those with no host, that still wait for a decision, '
                         . 'without the CSR. What the Pending Agents page reads.'),
                     $json(
                         [
@@ -7654,12 +7729,12 @@ class OpenAPI extends FOGBase
                         . 'archive tier keeps as chunks, and the requests to '
                         . 'restore them. `state` is pending, archived, '
                         . 'deleting or broken. `checked` is `manifest` when '
-                        . 'the generation has a capture manifest, else '
-                        . '`ingest` (the checksums recorded when it was '
-                        . 'archived). `restoreSize` is the free space a '
-                        . 'restore needs on the storage node: the manifest '
+                        . 'the generation has a recorded manifest, from Image '
+                        . 'Verify or from the archive, else `ingest` (only '
+                        . 'the checksums in the archive). `restoreSize` is the '
+                        . 'free space a restore needs on the storage node: the manifest '
                         . 'sizes plus a margin of 1 GiB or 5%, whichever is '
-                        . 'more; empty with no capture manifest. A restore '
+                        . 'more; empty with no recorded manifest. A restore '
                         . '`state` is queued, running, placing, done or '
                         . 'failed. Needs image.view.'),
                     [
@@ -8409,11 +8484,16 @@ class OpenAPI extends FOGBase
                         . 'EMPTY: a body with no "shares" key leaves the '
                         . 'share list alone, while one carrying empty lists '
                         . 'means "shared with nobody" and clears it. The '
-                        . 'whole list is replaced rather than added to. '
-                        . 'Sharing needs no permission -- it can only add one '
-                        . 'named entry to the picker of somebody you could '
-                        . 'already name -- but editing a GLOBAL filter '
-                        . 'requires savedfilter.edit.'),
+                        . 'whole list is replaced rather than added to: '
+                        . 'inside "shares", a missing users, groups or roles '
+                        . 'clears that list, so send back the ids that the '
+                        . 'GET gave to keep them. A share with a user or '
+                        . 'group outside your sites always stays, and you cannot '
+                        . 'add one. Sharing needs no permission -- it can '
+                        . 'only add one named entry to the picker of somebody '
+                        . 'you could already name -- but editing a GLOBAL '
+                        . 'filter requires '
+                        . 'savedfilter.edit.'),
                     $json(
                         [
                             'type' => 'object',
@@ -8644,7 +8724,8 @@ class OpenAPI extends FOGBase
                     '',
                     'pendingmacs',
                     _('Pending MAC addresses'),
-                    '',
+                    _('The pending MAC addresses of the hosts in the caller\'s '
+                        . 'sites, and those with no host.'),
                     // Route::pendingmacs() delegates straight to
                     // Route::listem(), so this route has always answered
                     // with a full page. The bare array documented here was

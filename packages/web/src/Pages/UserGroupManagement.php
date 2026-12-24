@@ -157,11 +157,7 @@ class UserGroupManagement extends FOGPage
                 $UserGroup = (new UserGroup())
                     ->set('name', $usergroup)
                     ->set('description', $description);
-                if (!self::savePlainInsert($UserGroup, _('Add user group failed!'))) {
-                    $serverFault = true;
-                    throw new \Exception(_('Add user group failed!'));
-                }
-                $this->siteAddPost('usergroup', $UserGroup);
+                $this->saveNewWithSite('usergroup', $UserGroup, _('Add user group failed!'));
                 return $UserGroup;
             }
         );
@@ -606,12 +602,20 @@ class UserGroupManagement extends FOGPage
      */
     public function usergroupSiteGrants()
     {
-        $this->renderAssocTab(
-            'usergroup-sitegrant',
-            _("Sites Granted To This User Group's Members"),
-            _('Site Name'),
-            'site'
-        );
+        $draw = function () {
+            $this->renderAssocTab(
+                'usergroup-sitegrant',
+                _("Sites Granted To This User Group's Members"),
+                _('Site Name'),
+                'site'
+            );
+        };
+        // The post takes site.edit, not only this page's own edit right.
+        if (Authorization::can('site.edit')) {
+            $draw();
+        } else {
+            self::drawEditLocked($draw);
+        }
     }
     /**
      * Updates the sites this user group grants to its members.
@@ -660,7 +664,8 @@ class UserGroupManagement extends FOGPage
                     'db' => 'usergroupAssoc',
                     'dt' => 'association',
                     'removeFromQuery' => true
-                ]
+                ],
+                self::siteLockColumn()
             ]
         );
     }

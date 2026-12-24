@@ -81,6 +81,7 @@ final class ReplicateItemsHarness
             . FogTestHarness::liftMethod($service, '_repairCapReached')
             . FogTestHarness::liftMethod($service, '_verifyPassSeconds')
             // The audit rows of the replicator (#2429, ADR 0021).
+            . FogTestHarness::liftMethod($service, 'auditRepairStarted')
             . FogTestHarness::liftMethod($service, '_nodeLabel')
             . FogTestHarness::liftMethod($service, '_auditImage')
             . FogTestHarness::liftMethod($service, '_auditImageOnce')
@@ -101,7 +102,10 @@ final class ReplicateItemsHarness
             'hasSymlinkIn',
             '_symlinkBelow',
             '_probeList',
+            '_readFolder',
+            'exists',
             '_listName',
+            '_listParts',
         ] as $method) {
             $ftpBody .= FogTestHarness::liftMethod($ftp, $method);
         }
@@ -117,6 +121,7 @@ final class ReplicateItemsHarness
             . "use FOG\\Audit\\Audit;\n"
             . "use FOG\\Items\\SyncPath;\n"
             . "use FOG\\Service\\FileHashCache;\n"
+            . "use FOG\\Service\\NodeWrites;\n"
             . "use FOG\\Util\\SyncPathRules;\n";
         // FOGTest\ftp_chdir() and ftp_pwd() call chdirStub() and pwdStub()
         // on the link, so the real realDir() runs on the stub.
@@ -275,10 +280,42 @@ final class ReplicateItemsHarness
             // A node with no cached login reads the node row.
             . "class NodeCredsCache {\n"
             . "    public static function target(int \$id) { return null; }\n"
+            // The login a second read gives (#3481): node id => user and
+            // pass. The real renew() runs in tests/node-creds-cache.test.php.
+            . "    public static \$renewed = [];\n"
+            . "    public static \$asked = [];\n"
+            . "    public static function renew(int \$id, int \$now) { self::\$asked[] = \$id; return self::\$renewed[\$id] ?? null; }\n"
             . "}\n"
             . "class StorageNode {\n"
             . "    public static function resolveFtpPort(\$p) { return \$p ?: 21; }\n"
+            . FogTestHarness::liftMethod($root . '/Items/StorageNode.php', 'plainPath')
+            . FogTestHarness::liftMethod($root . '/Items/StorageNode.php', 'pathParts')
             . "}\n"
+            // The images inside the folder of another one (#3549): a test
+            // sets $paths to image ID => image path; $throw makes the read
+            // fail. The real foldersInside() runs on these rows.
+            . "class Image {\n"
+            . "    public static \$paths = [];\n"
+            . "    public static \$throw = false;\n"
+            . "    public static \$DB;\n"
+            . "    public static function link() { return new self(); }\n"
+            . "    public function prepare(\$sql) { if (self::\$throw) { throw new \\RuntimeException('images table is gone'); } return \$this; }\n"
+            . "    private \$_id;\n"
+            . "    public function execute(array \$ids) { \$this->_id = \$ids[0]; }\n"
+            . "    public function fetchAll(\$mode) {\n"
+            . "        \$rows = [];\n"
+            . "        foreach (self::\$paths as \$id => \$path) { if (\$id !== \$this->_id) { \$rows[] = [\$id, 'image' . \$id, \$path]; } }\n"
+            . "        return \$rows;\n"
+            . "    }\n"
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'foldersInside')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'insideFolder')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'foreignPatterns')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptPattern')
+            . FogTestHarness::liftMethod($root . '/Items/Image.php', 'keptName')
+            . "    const ASIDE = \\FOG\\Items\\Image::ASIDE;\n"
+            . "}\n"
+            . "class_alias('FOG\\Util\\ImageArchiveStore', 'FOGTest\\ImageArchiveStore');\n"
+            . "Image::\$DB = new Image();\n"
             // Nothing answers HTTP, so sizes come from the FTP listing.
             . "class UrlRequests {\n"
             . "    public function isAvailable() { return []; }\n"
@@ -328,6 +365,12 @@ final class ReplicateItemsHarness
             . "    public static \$setpriv = '/usr/bin/setpriv';\n"
             . "    protected static function _runAsAccount() { return self::\$account; }\n"
             . "    protected static function _setprivPath() { return self::\$setpriv; }\n"
+            // What the storage account cannot read below the item (#3475), or
+            // false when the check failed. The real method runs in
+            // tests/replicator-unreadable-files.test.php.
+            . "    public static \$accountUnreadable = [];\n"
+            . "    public static \$accountAsked = [];\n"
+            . "    protected static function _unreadableByAccount(\$p, array \$r, \$s) { self::\$accountAsked[] = \$p; return self::\$accountUnreadable; }\n"
             . "    public \$startedRunAs = [];\n"
             . "    public \$startReturn = null;\n"
             // Why a refused start reports (startTasking() sets this):

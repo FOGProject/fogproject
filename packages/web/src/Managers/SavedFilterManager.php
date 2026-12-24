@@ -13,6 +13,7 @@
 
 namespace FOG\Managers;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGManagerController;
 use FOG\Items\SavedFilter;
 use FOG\Router\HTTPResponseCodes;
@@ -41,6 +42,17 @@ use FOG\Router\HTTPResponseCodes;
  */
 class SavedFilterManager extends FOGManagerController
 {
+    /**
+     * The permission that lists the targets of each share set. The share
+     * editor shows no section for a set without it.
+     *
+     * @var array
+     */
+    const TARGET_PERMISSIONS = [
+        'users' => 'user.view',
+        'groups' => 'usergroup.view',
+        'roles' => 'role.view'
+    ];
     /**
      * Everything the given user may SEE for one grid.
      *
@@ -176,10 +188,33 @@ class SavedFilterManager extends FOGManagerController
     }
 
     /**
+     * The share targets of one set that the acting user may see, as SQL
+     * (#3414). Users and groups follow the user's sites. Roles have no site.
+     *
+     * @param string $key    users, groups or roles
+     * @param string $table  the table to qualify the column with
+     * @param string $column the column that holds the target id
+     *
+     * @return string|null the WHERE fragment, or null for no limit
+     */
+    public static function targetWhere($key, $table, $column)
+    {
+        $nodes = ['users' => 'user', 'groups' => 'usergroup'];
+        if (!isset($nodes[$key])) {
+            return null;
+        }
+        return Authorization::scopedObjectWhere(
+            $nodes[$key],
+            sprintf('`%s`.`%s`', $table, $column)
+        );
+    }
+
+    /**
      * Who one filter is shared with.
      *
      * Owner-only: being shared WITH a filter does not entitle you to see who
-     * else it went to.
+     * else it went to. A share with a user or group outside the caller's
+     * sites is left out; setShares() keeps it.
      *
      * @param int  $id              The filter.
      * @param int  $userID          The acting user.
@@ -204,13 +239,15 @@ class SavedFilterManager extends FOGManagerController
         ];
         foreach ($sets as $key => $spec) {
             list($table, $filterCol, $targetCol) = $spec;
+            $where = self::targetWhere($key, $table, $targetCol);
             $rows = self::$DB
                 ->query(
                     sprintf(
-                        'SELECT `%s` FROM `%s` WHERE `%s` = :id',
+                        'SELECT `%s` FROM `%s` WHERE `%s` = :id%s',
                         $targetCol,
                         $table,
-                        $filterCol
+                        $filterCol,
+                        null === $where ? '' : ' AND (' . $where . ')'
                     ),
                     [],
                     [':id' => $id]
@@ -240,7 +277,8 @@ class SavedFilterManager extends FOGManagerController
      *
      * @param int   $id              The filter.
      * @param int   $userID          The acting user.
-     * @param array $targets         users/groups/roles as id lists.
+     * @param array $targets         users/groups/roles as id lists. A missing
+     *                               key clears the set, as [] does.
      * @param bool  $mayManageGlobal Whether the caller holds the permission.
      *
      * @return array [bool ok, string error]
@@ -310,6 +348,9 @@ class SavedFilterManager extends FOGManagerController
      * Replaces each share set of a filter. Runs inside setShares()'s
      * transaction.
      *
+     * The caller did not see a target outside their sites, so a share with
+     * one is not deleted, and a posted id of one is dropped (#3414).
+     *
      * @param array $sets    the set specs
      * @param array $targets the wanted ids per set
      * @param int   $id      the filter
@@ -324,8 +365,14 @@ class SavedFilterManager extends FOGManagerController
                 'intval',
                 (array)($targets[$key] ?? [])
             ))));
+            $where = self::targetWhere($key, $table, $targetCol);
             self::$DB->query(
-                sprintf('DELETE FROM `%s` WHERE `%s` = :id', $table, $filterCol),
+                sprintf(
+                    'DELETE FROM `%s` WHERE `%s` = :id%s',
+                    $table,
+                    $filterCol,
+                    null === $where ? '' : ' AND (' . $where . ')'
+                ),
                 [],
                 [':id' => $id]
             );
@@ -343,14 +390,16 @@ class SavedFilterManager extends FOGManagerController
                 $placeholders[] = ':t' . $index;
                 $binds[':t' . $index] = $value;
             }
+            $where = self::targetWhere($key, $parent, $parentCol);
             $live = self::$DB
                 ->query(
                     sprintf(
-                        'SELECT `%s` FROM `%s` WHERE `%s` IN (%s)',
+                        'SELECT `%s` FROM `%s` WHERE `%s` IN (%s)%s',
                         $parentCol,
                         $parent,
                         $parentCol,
-                        implode(',', $placeholders)
+                        implode(',', $placeholders),
+                        null === $where ? '' : ' AND (' . $where . ')'
                     ),
                     [],
                     $binds

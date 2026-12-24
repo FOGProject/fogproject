@@ -14,6 +14,8 @@
 namespace FOG\TaskHandling;
 
 use FOG\Base\FOGBase;
+use FOG\Exception\DeployRefused;
+use FOG\Items\Architecture;
 use FOG\Items\Host;
 use FOG\Items\Image;
 use FOG\Items\MulticastSession;
@@ -23,8 +25,12 @@ use FOG\Items\Task;
 use FOG\Items\TaskLog;
 use FOG\Items\TaskState;
 use FOG\Items\TaskType;
+use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Net\TaskBootArm;
 use FOG\Service\NodeWrites;
+use FOG\Util\ImagingEngine;
+use FOG\Util\StoragePaths;
 
 /**
  * Issues and finds the single-use boot token of a hostless task.
@@ -113,30 +119,18 @@ class BootToken extends FOGBase
                     : null;
             }
             $raw = bin2hex(random_bytes(32));
-            $Task = (new Task())
-                ->set('name', sprintf('Unregistered - %s', $mac))
-                // taskCreateBy is varchar(200).
-                ->set('createdBy', substr((string)$createdBy, 0, 200))
-                ->set('isForced', 0)
-                ->set('stateID', TaskState::getQueuedState())
-                ->set('typeID', (int)$TaskType->get('id'))
-                ->set('imageID', (int)$Image->get('id'))
-                ->set('storagegroupID', (int)$StorageNode->get('storagegroupID'))
-                ->set('storagenodeID', (int)$StorageNode->get('id'))
-                ->set('NFSLastMemberID', (int)$StorageNode->get('id'))
-                ->set('mac', $mac)
-                ->set('tokenHash', hash('sha256', $raw))
-                // The objects already in hand, so recordState() below does
-                // not load the type, image and node again.
-                ->set('type', $TaskType)
-                ->set('image', $Image)
-                ->set('storagenode', $StorageNode);
+            $Task = self::_hostlessTask($TaskType, $Image, $StorageNode, $mac, (string)$createdBy, $raw);
             // The task flag matches what the kernel line carried for the
             // session. TaskQueue::checkout() sends the flag to FOS, so an
             // unset flag would turn a session's power-off into a reboot
             // (#2286).
             if ($mc && $mc->isValid()) {
                 $Task->set('shutdown', $mc->get('shutdown') ? 1 : 0);
+                // Task::save() judges the engine of an archived session, so
+                // the task names its session before it is saved.
+                if (null !== $mc->archiveGeneration()) {
+                    $Task->set('multicastSessionID', $mc->get('id'));
+                }
             }
             if (!$Task->save()) {
                 throw new \Exception(_('Failed to save the task'));
@@ -183,6 +177,135 @@ class BootToken extends FOGBase
             );
             return null;
         }
+    }
+
+    /**
+     * Queue an already authorized hostless archive deploy on the main server.
+     * One transaction acquires the archive lock, saves the task and binds its
+     * source. The token can find the task while it is Preparing. The normal
+     * archive handoff still needs Ready before FOS can start.
+     */
+    public static function issueArchive(
+        Image $image,
+        StorageNode $node,
+        int $generation,
+        string $mac,
+        string $createdBy,
+        string $clientArch,
+        bool $shutdown,
+        bool $debug,
+        bool $askDisk
+    ): string {
+        $mac = strtolower(trim($mac));
+        if (NodeWrites::active() || false === filter_var($mac, FILTER_VALIDATE_MAC)) {
+            throw new DeployRefused(_('Archived deployment could not identify this boot client'));
+        }
+        if (!$image->isValid() || !$image->get('isEnabled') || $generation < 0
+            || !$node->isValid() || 1 !== (int)$node->get('isEnabled') || (int)$node->get('maxClients') < 1
+        ) {
+            throw new DeployRefused(_('Archived deployment source is unavailable'));
+        }
+        try {
+            $root = StoragePaths::resolve($image, $node)['path'];
+        } catch (\PDOException $error) {
+            throw $error;
+        } catch (\RuntimeException $error) {
+            throw new DeployRefused($error->getMessage(), 0, $error);
+        }
+        $type = new TaskType(TaskType::DEPLOY);
+        $raw = bin2hex(random_bytes(32));
+        $task = self::_hostlessTask($type, $image, $node, $mac, $createdBy, $raw)
+            ->set('archiveGeneration', $generation)
+            ->set('shutdown', (int)$shutdown)
+            ->set('isDebug', (int)$debug)
+            ->set('diskselect', $askDisk ? 2 : 0);
+        $imageID = (int)$image->get('id');
+        $nodeID = (int)$node->get('id');
+        $archives = new ImageArchiveManager();
+        self::$DB->transaction(static function () use (
+            $archives,
+            $image,
+            $imageID,
+            $generation,
+            $nodeID,
+            $root,
+            $clientArch,
+            $task
+        ): void {
+            $archive = $archives->lockDeploymentArchive($imageID, $generation, $nodeID);
+            if (!(new ImageManifestFileManager())->hasGeneration($imageID, $generation)) {
+                throw new DeployRefused(_('The archived generation has no capture manifest'));
+            }
+            $legacy = ImageArchiveManager::captureSettings($image);
+            $settings = null === $archive['iaCaptureSettings']
+                ? $legacy
+                : json_decode((string)$archive['iaCaptureSettings'], true, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($settings) || ImagingEngine::PARTCLONE !== ($settings['engine'] ?? $legacy['engine'])) {
+                throw new DeployRefused(_('The archived generation does not support native unicast deployment'));
+            }
+            if (!Architecture::canRun(ImageArchiveManager::settingsArchName($image, $settings), $clientArch)) {
+                throw new DeployRefused(_('The archived generation is incompatible with this client architecture'));
+            }
+            if (!$task->save()) {
+                throw new \RuntimeException(_('Failed to save the task'));
+            }
+            $archives->holdForDeployment($imageID, $generation, $nodeID, 'task', (int)$task->get('id'), $root, $legacy);
+            TaskLog::recordState($task);
+        });
+        self::_cancelEarlierArchives($mac, (int)$task->get('id'));
+        return $raw;
+    }
+
+    /**
+     * Cancel the archived hostless tasks this machine left behind.
+     *
+     * The token lives in the running iPXE script only, so a power cycle while
+     * the archive is Preparing loses it. The person then selects again, and
+     * the earlier task would hold its archive and rebuilt files for a day.
+     * Runs after the new task is saved, so a refused selection cancels nothing.
+     */
+    private static function _cancelEarlierArchives(string $mac, int $taskID): void
+    {
+        try {
+            $states = array_map('intval', (array)TaskState::getQueuedStates());
+            $rows = self::$DB->query(
+                'SELECT `taskID` FROM `tasks` WHERE `taskHostID` IS NULL'
+                . " AND `taskTokenHash` <> '' AND `taskArchiveGeneration` IS NOT NULL"
+                . ' AND `taskMAC` = :mac AND `taskID` < :task'
+                . ' AND `taskStateID` IN (' . implode(',', $states) . ')',
+                [],
+                [':mac' => $mac, ':task' => $taskID]
+            )->fetch(\PDO::FETCH_ASSOC, 'fetch_all')->get();
+            foreach ((array)$rows as $row) {
+                (new Task((int)$row['taskID']))->cancel();
+            }
+        } catch (\Exception $error) {
+            // The new task is good. The reaper ends the old one within a day.
+            self::logFault($error->getMessage());
+        }
+    }
+
+    /**
+     * Settings shared by every hostless task created at the boot menu.
+     */
+    private static function _hostlessTask($type, $image, $node, string $mac, string $createdBy, string $raw): Task
+    {
+        return (new Task())
+            ->set('name', sprintf('Unregistered - %s', $mac))
+            ->set('createdBy', substr($createdBy, 0, 200))
+            ->set('isForced', 0)
+            ->set('stateID', TaskState::getQueuedState())
+            ->set('typeID', (int)$type->get('id'))
+            ->set('imageID', (int)$image->get('id'))
+            ->set('storagegroupID', (int)$node->get('storagegroupID'))
+            ->set('storagenodeID', (int)$node->get('id'))
+            ->set('NFSLastMemberID', (int)$node->get('id'))
+            ->set('mac', $mac)
+            ->set('tokenHash', hash('sha256', $raw))
+            // TaskLog can use the objects the caller already loaded.
+            ->set('type', $type)
+            ->set('image', $image)
+            ->set('storagenode', $node);
     }
     /**
      * Finds the active hostless task a token belongs to.
@@ -363,13 +486,24 @@ class BootToken extends FOGBase
     public static function label($Task, $Host)
     {
         if ($Task->isHostless()) {
-            // Untranslated on purpose: it is stored in audit rows and sent in
-            // notifications, so a stored row must not depend on the viewer's
-            // language. The UI label is translated in
-            // TaskManagement::_unregisteredLabel().
-            return sprintf('%s (unregistered)', $Task->get('mac'));
+            return self::hostlessLabel($Task->get('mac'));
         }
         return (string)$Host->get('name');
+    }
+    /**
+     * Names the machine of a hostless task, by the MAC it was issued for.
+     *
+     * @param string $mac the MAC of the task.
+     *
+     * @return string
+     */
+    public static function hostlessLabel($mac)
+    {
+        // Untranslated on purpose: it is stored in audit rows and sent in
+        // notifications, so a stored row must not depend on the viewer's
+        // language. The UI label is translated in
+        // TaskManagement::_unregisteredLabel().
+        return sprintf('%s (unregistered)', $mac);
     }
     /**
      * Returns the token FOS posted, or an empty string.

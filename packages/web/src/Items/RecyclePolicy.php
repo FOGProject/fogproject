@@ -171,12 +171,14 @@ class RecyclePolicy extends FOGBase
      * Its webhook endpoints, which hold a signing secret, are left out too
      * (D7). The links to an identity come back: see IDENTITY_LINKS. The
      * restore note in RecycleBinManagement names these kinds in one
-     * translated sentence: change it with this list.
+     * translated sentence: change it with this list. A transfer grant holds
+     * the hash of a token that lives one hour, and the other server asks for
+     * a new one (#3523), so the note does not name it.
      *
      * @var string[]
      */
     const CREDENTIAL_TABLES = [
-        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints'
+        'apiTokens', 'oauthClients', 'userAuths', 'bootPins', 'webhookEndpoints', 'contentTransfers'
     ];
 
     /**
