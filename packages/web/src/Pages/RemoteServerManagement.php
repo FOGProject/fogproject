@@ -38,6 +38,7 @@ use FOG\Service\ImagePull;
 use FOG\Service\RemoteApply;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageChunker;
+use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
 use FOG\Util\SharedSettings;
 use FOG\Util\TokenIssueForm;
@@ -1297,7 +1298,9 @@ class RemoteServerManagement extends FOGPage
                 $generation,
                 ['rows' => [ContentToken::class, 'rows']]
             );
-            if (null === $manifest) {
+            // Before its first pull the image is disabled, so nothing can verify
+            // it, and conflict() compares the generation only.
+            if (null === $manifest && null !== $link['riLastSuccess']) {
                 throw new \Exception(
                     _('The local copy has no verified file list. Verify the image first.'),
                     HTTPResponseCodes::HTTP_CONFLICT
@@ -1306,7 +1309,7 @@ class RemoteServerManagement extends FOGPage
             self::_save(
                 (new RemoteImage((int)$link['riID']))
                     ->set('localGeneration', $generation)
-                    ->set('manifestSha256', hash('sha256', $manifest))
+                    ->set('manifestSha256', null === $manifest ? '' : hash('sha256', $manifest))
                     ->set('state', RemoteImage::STATE_IDLE)
                     ->set('pullRequested', 1)
                     ->set('message', '')
@@ -1497,6 +1500,10 @@ class RemoteServerManagement extends FOGPage
                 throw new \Exception(_('This image is picked already.'), HTTPResponseCodes::HTTP_CONFLICT);
             }
             $definition = self::_grantImage($row, $token, $remoteID);
+            $reason = RemotePull::imageRefusal($definition, null);
+            if (null !== $reason) {
+                throw new \Exception($reason, HTTPResponseCodes::HTTP_CONFLICT);
+            }
             $ids = [];
             foreach ([
                 'osID' => ['OS', _('This server has no operating system named %s.')],
@@ -1533,12 +1540,20 @@ class RemoteServerManagement extends FOGPage
                         ->set('compress', $compress >= 0 && $compress <= 22 ? $compress : 6)
                         ->set('isEnabled', 0)
                         ->set('allowRemotePull', 0)
+                        // Fixed from here on: no later pull changes it (#3577).
+                        ->set('engine', RemotePull::imageEngine($definition))
                         ->addGroup([$groupID]);
                     // The architecture, sector size, size and capture time of
-                    // the source image (#3050). A key the source did not send
-                    // stays unset.
+                    // the source image (#3050), and the three values of a WIM
+                    // image (#3577). A key the source did not send stays unset.
                     foreach (RemotePull::imageMetadata($definition) as $key => $value) {
                         $Image->set($key, $value);
+                    }
+                    // The recovery partition option (#3578) is copied here
+                    // only: the disk layout is a choice of the server that
+                    // deploys, so no later pull changes it.
+                    if (ImagingEngine::WIM === $Image->get('engine') && 1 === (int)($definition['wimRecovery'] ?? 0)) {
+                        $Image->set('wimRecovery', 1);
                     }
                     if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                         throw new \Exception(_('Add image failed!'), HTTPResponseCodes::HTTP_INTERNAL_SERVER_ERROR);
@@ -3422,7 +3437,7 @@ class RemoteServerManagement extends FOGPage
     private static function _list(array $row, string $token): array
     {
         $doc = json_decode(
-            self::_request($row, $token, '/api/v1/imagetransfer', 'GET', 200, RemotePull::LIST_MAX),
+            self::_request($row, $token, '/api/v1/imagetransfer' . RemotePull::ENGINES_QUERY, 'GET', 200, RemotePull::LIST_MAX),
             true
         );
         if (!is_array($doc) || !is_array($doc['data'] ?? null)) {
@@ -3461,7 +3476,14 @@ class RemoteServerManagement extends FOGPage
      */
     private static function _grantImage(array $row, string $token, int $remoteID): array
     {
-        $body = self::_request($row, $token, '/api/v1/imagetransfer/' . $remoteID, 'POST', 201, RemotePull::GRANT_MAX);
+        $body = self::_request(
+            $row,
+            $token,
+            '/api/v1/imagetransfer/' . $remoteID . RemotePull::ENGINES_QUERY,
+            'POST',
+            201,
+            RemotePull::GRANT_MAX
+        );
         $doc = json_decode($body, true);
         if (null === RemotePull::grantFromBody($body) || !is_array($doc['image'] ?? null)) {
             throw new \Exception(

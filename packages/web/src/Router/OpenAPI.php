@@ -3435,6 +3435,13 @@ class OpenAPI extends FOGBase
                         . 'needs the firmware.approve permission as well as '
                         . 'hardwaremodel.edit (or .create); without it the '
                         . 'write is refused with a 403.'
+                ],
+                // Shut down after deploy (#3584). The column gives the type.
+                'shutdown' => [
+                    'description' => 'Shut down after deploy. It applies to '
+                        . 'Deploy by Hardware Model on the boot menu only, '
+                        . 'not to the tasks of registered hosts. A value '
+                        . 'other than on or off is refused with a 400.'
                 ]
             ],
             // The imaging engine of an image (#3029). The column is a plain
@@ -3453,8 +3460,7 @@ class OpenAPI extends FOGBase
                         . 'is captured and deployed through WinPE: only a '
                         . 'unicast deploy or capture of a registered host, '
                         . 'with no firmware-first step; any other task for '
-                        . 'it is refused with a 400. A wim image cannot '
-                        . 'allow remote pull.'
+                        . 'it is refused with a 400.'
                 ],
                 // The same plain varchar (#3384).
                 'wimcompress' => [
@@ -7844,6 +7850,10 @@ class OpenAPI extends FOGBase
                                     'folder' => ['type' => 'string'],
                                     'nodeName' => ['type' => 'string'],
                                     'fileBytes' => ['type' => 'integer'],
+                                    'fileId' => [
+                                        'type' => 'string',
+                                        'description' => _('Identifies the file that was read. Send it with the import. Do not parse it.')
+                                    ],
                                     'index' => ['type' => 'integer'],
                                     'editions' => [
                                         'type' => 'array',
@@ -7909,6 +7919,12 @@ class OpenAPI extends FOGBase
                                     'type' => 'integer',
                                     'minimum' => 1,
                                     'description' => _('An index of the file, from `GET /image/{id}/wim`.')
+                                ],
+                                'fileId' => [
+                                    'type' => 'string',
+                                    'description' => _('The `fileId` of the `GET /image/{id}/wim` answer. '
+                                        . 'Recommended: the import is then refused with 409 when the folder or '
+                                        . 'the file changed after the read.')
                                 ]
                             ]
                         ]]]
@@ -9209,7 +9225,7 @@ class OpenAPI extends FOGBase
      *
      * The routes answer 404 on the unversioned prefix, so the unversioned
      * document does not list them. Both need a Bearer API token that holds
-     * imagetransfer.pull. The 409 carries one of two problem codes, which
+     * imagetransfer.pull. The 409 carries one of three problem codes, which
      * the description names.
      *
      * @return array
@@ -9223,6 +9239,18 @@ class OpenAPI extends FOGBase
             . 'auth or the legacy token pair answers `auth.bearer_required` '
             . 'with a `WWW-Authenticate: Bearer` header.');
         $string = ['type' => 'string'];
+        $engines = [
+            'name' => 'engines',
+            'in' => 'query',
+            'required' => false,
+            'schema' => $string,
+            'example' => ImagingEngine::PARTCLONE . ',' . ImagingEngine::WIM,
+            'description' => _('The imaging engines the caller can pull, '
+                . 'joined with commas. Only the exact name `wim` has an '
+                . 'effect: without it, the list leaves out every WIM image '
+                . 'and the grant of one answers 409. A Partclone image needs '
+                . 'no value.')
+        ];
         $grant = [
             'type' => 'object',
             'required' => [
@@ -9235,7 +9263,8 @@ class OpenAPI extends FOGBase
                     'additionalProperties' => true,
                     'description' => _('The image definition, in the shape '
                         . 'GET /image/export gives one row. References go by '
-                        . 'name.')
+                        . 'name. It also has `wimIndex` and '
+                        . '`wimAppliedBytes`, which the export leaves out.')
                 ],
                 'generation' => ['type' => 'integer'],
                 'manifest' => $string + [
@@ -9444,7 +9473,8 @@ class OpenAPI extends FOGBase
                                 'schema' => $listPage
                             ]]
                         ]
-                    ] + self::_errorResponse('401', $bearer)
+                    ] + self::_errorResponse('401', $bearer),
+                    [$engines]
                 )
             ],
             '/imagetransfer/{id}' => [
@@ -9485,8 +9515,12 @@ class OpenAPI extends FOGBase
                             . 'verified copy of the current generation. '
                             . '`imagetransfer.no_serving_node`: a verified '
                             . 'copy exists, but no node that holds it has '
-                            . 'serveHttps and a pin.')
-                    )
+                            . 'serveHttps and a pin. '
+                            . '`imagetransfer.engine_unsupported`: the image '
+                            . 'is a WIM image and `engines` does not name '
+                            . '`wim`.')
+                    ),
+                    [$engines]
                 )
             ]
         ];

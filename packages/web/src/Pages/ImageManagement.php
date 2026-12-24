@@ -142,10 +142,9 @@ class ImageManagement extends FOGPage
      * The attribute of a field that only one imaging engine uses (#3385).
      *
      * A WIM image (#3029) has no image type, partition, Image Manager or
-     * compression, and cannot be offered for remote pull. FOS never deploys
-     * it, so it has no boot entry cleanup (#3567). WIM Compression (#3384)
-     * and the recovery partition option (#3578) are only for a WIM image. A
-     * hidden field still posts its value.
+     * compression. FOS never deploys it, so it has no boot entry cleanup
+     * (#3567). WIM Compression (#3384) and the recovery partition option
+     * (#3578) are only for a WIM image. A hidden field still posts its value.
      *
      * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
      *
@@ -569,7 +568,7 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                self::_forEngine(ImagingEngine::PARTCLONE)
+                ''
             ),
             // Off by default: a deploy leaves the firmware entries alone.
             self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
@@ -1205,9 +1204,7 @@ class ImageManagement extends FOGPage
                 false,
                 -1,
                 -1,
-                $allowpull
-                . self::fogField('allowRemotePull')
-                . self::_forEngine(ImagingEngine::PARTCLONE)
+                $allowpull . self::fogField('allowRemotePull')
             ),
             self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
                 'imagecleanbootentries-input',
@@ -1743,6 +1740,21 @@ class ImageManagement extends FOGPage
         ];
     }
     /**
+     * What the WIM File tab shows of the image, also after a save.
+     *
+     * @return array ['folder', 'nodeName', 'error' ('' when there is a
+     *               place), 'index' (0 for no import)]
+     */
+    private function _wimPlace(): array
+    {
+        try {
+            $place = WimImport::place((int)$this->obj->get('id')) + ['error' => ''];
+        } catch (\Exception $e) {
+            $place = ['folder' => '', 'nodeName' => '', 'error' => $e->getMessage()];
+        }
+        return $place + ['index' => WimImport::importedIndex($this->obj)];
+    }
+    /**
      * Creates the WIM File tab: where to copy an image.wim, and the buttons
      * that read it and import one index of it (#3574).
      *
@@ -1753,7 +1765,9 @@ class ImageManagement extends FOGPage
      */
     public function imageWimFile()
     {
-        $index = WimImport::importedIndex($this->obj);
+        $place = $this->_wimPlace();
+        $index = $place['index'];
+        $hidden = ' d-none';
         $i18n = [
             'uses' => _('This image uses index %d of the imported file.'),
             'none' => _('This image has no imported file.')
@@ -1765,21 +1779,23 @@ class ImageManagement extends FOGPage
         echo '</h4>';
         echo '</div>';
         echo '<div class="card-body table-responsive">';
-        try {
-            $place = WimImport::place((int)$this->obj->get('id'));
-            echo '<p>';
-            echo _('Storage Node') . ': <strong>' . \Initiator::e($place['nodeName']) . '</strong><br/>';
-            echo _('Folder') . ': <code>' . \Initiator::e($place['folder']) . '</code>';
-            echo '</p>';
-        } catch (\Exception $e) {
-            echo '<p class="text-danger">' . \Initiator::e($e->getMessage()) . '</p>';
-        }
+        // Both are drawn: a save of the path can show the other one.
+        echo '<p id="image-wim-place" class="' . ('' === $place['error'] ? '' : $hidden) . '">';
+        echo _('Storage Node') . ': <strong>' . \Initiator::e($place['nodeName']) . '</strong><br/>';
+        echo _('Folder') . ': <code>' . \Initiator::e($place['folder']) . '</code>';
+        echo '</p>';
+        echo '<p id="image-wim-no-place" class="text-danger' . ('' === $place['error'] ? $hidden : '') . '">';
+        echo \Initiator::e($place['error']);
+        echo '</p>';
         echo '<p id="image-wim-status">';
         echo \Initiator::e($index > 0 ? sprintf($i18n['uses'], $index) : $i18n['none']);
         echo '</p>';
         echo '<p>';
         echo _('Copy the file to this folder as image.wim, then click Read file.');
         echo '</p>';
+        // Why the last Read file or Import was refused. It stays, so that a
+        // command in it can be copied.
+        echo '<p id="image-wim-error" class="text-danger text-break d-none" role="alert"></p>';
         // Hidden until a file is read.
         echo '<table id="image-wim-table" '
             . 'class="table table-sm table-striped mb-0 d-none" data-i18n="'
@@ -2364,7 +2380,8 @@ class ImageManagement extends FOGPage
                         HTTPResponseCodes::HTTP_BAD_REQUEST
                     );
                 }
-                $body = WimImport::import($id, $index);
+                // The index is of the file that the tab showed.
+                $body = WimImport::import($id, $index, $this->_postedWimFileId());
                 // As RouteImages::imageWimImport() does.
                 Audit::record(WimImport::auditRow($id, (string)$Image->get('name'), $index));
                 return [
@@ -2386,6 +2403,16 @@ class ImageManagement extends FOGPage
     protected function _postedWimIndex()
     {
         return (int)filter_input(INPUT_POST, 'index', FILTER_VALIDATE_INT);
+    }
+    /**
+     * The fileId of the Read file answer, as an Import click posts it. A
+     * method of its own, as _postedWimIndex() is.
+     *
+     * @return string '' when it is missing, which matches no file
+     */
+    protected function _postedWimFileId()
+    {
+        return (string)filter_input(INPUT_POST, 'fileId');
     }
     /**
      * Dispatch anchor for sub=verifyimage. A GET never does the work.
@@ -3021,6 +3048,11 @@ class ImageManagement extends FOGPage
                 if (!$this->obj->save()) {
                     $serverFault = true;
                     throw new \Exception(_('Image update failed!'));
+                }
+                // Another path clears the import. The user has image.edit,
+                // as the WIM File tab asks.
+                if ('image-general' === $tab && ImagingEngine::WIM === $this->obj->get('engine')) {
+                    $this->editPostReveal = ['wimFile' => $this->_wimPlace()];
                 }
             }
         );

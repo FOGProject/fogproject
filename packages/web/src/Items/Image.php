@@ -397,14 +397,35 @@ class Image extends FOGController
      * Not through Route: a site scope would hide the task of a host that the
      * user cannot see.
      *
+     * @param bool $hold Reads the tasks as they are now, not as an open
+     *                   transaction saw them first, and lets no new task of
+     *                   this image in until that transaction ends (#3619).
+     *                   Lock the row of the image first: a new task locks it
+     *                   too, through its foreign key.
+     *
+     * @throws \PDOException When the tasks cannot be read.
+     *
      * @return bool
      */
-    public function hasActiveTask(): bool
+    public function hasActiveTask(bool $hold = false): bool
     {
         $states = array_merge(self::getQueuedStates(), [self::getProgressState()]);
+        $index = '';
+        if ($hold) {
+            // By the index of the image alone: a scan of the table would wait
+            // for a new task that waits for the row of the image, a deadlock.
+            // With no foreign key there can be no index, and no such wait.
+            $keys = self::$DB->link()->query(
+                'SELECT `INDEX_NAME` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = DATABASE()'
+                . " AND `TABLE_NAME` = 'tasks' AND `COLUMN_NAME` = 'taskImageID' AND `SEQ_IN_INDEX` = 1 LIMIT 1"
+            );
+            $name = (string)$keys->fetchColumn();
+            $keys->closeCursor();
+            $index = '' === $name ? '' : ' FORCE INDEX (`' . str_replace('`', '``', $name) . '`)';
+        }
         $tasks = self::$DB->link()->prepare(
-            'SELECT 1 FROM `tasks` WHERE `taskImageID` = ? AND `taskStateID` IN ('
-            . implode(',', array_fill(0, count($states), '?')) . ') LIMIT 1'
+            'SELECT 1 FROM `tasks`' . $index . ' WHERE `taskImageID` = ? AND `taskStateID` IN ('
+            . implode(',', array_fill(0, count($states), '?')) . ') LIMIT 1' . ($hold ? ' LOCK IN SHARE MODE' : '')
         );
         $tasks->execute(array_merge([(int)$this->get('id')], $states));
         $active = $tasks->fetchColumn();
@@ -439,15 +460,17 @@ class Image extends FOGController
     {
         $query = self::$DB->link()->prepare(
             'SELECT `imageGeneration` AS `generation`, `imageWimIndex` AS `wimIndex`,'
-            . ' `imageWimAppliedBytes` AS `wimAppliedBytes` FROM `images` WHERE `imageID` = ? FOR UPDATE'
+            . ' `imageWimAppliedBytes` AS `wimAppliedBytes`, `imagePath` AS `path` FROM `images` WHERE `imageID` = ? FOR UPDATE'
         );
         $query->execute([(int)$this->get('id')]);
         $stored = $query->fetch(\PDO::FETCH_ASSOC);
         $query->closeCursor();
-        if (!$stored) {
+        // A slash at an end names no other folder (ImageVerify::imageFolder()).
+        if (!$stored || trim((string)$stored['path'], '/') === trim((string)$this->get('path'), '/')) {
             return;
         }
-        if ($this->hasActiveTask()) {
+        unset($stored['path']);
+        if ($this->hasActiveTask(true)) {
             throw new \Exception(
                 _('This image has an active task. Wait for it or cancel it, then change the path again.'),
                 HTTPResponseCodes::HTTP_CONFLICT
@@ -544,14 +567,6 @@ class Image extends FOGController
         if (array_key_exists('wimRecovery', $this->dirty)) {
             ImagingEngine::assertWimRecovery($this->data['wimRecovery']);
             $this->set('wimRecovery', (int)$this->data['wimRecovery']);
-        }
-        if (ImagingEngine::WIM === $this->get('engine')
-            && (int)$this->get('allowRemotePull') === 1
-        ) {
-            throw new \InvalidArgumentException(
-                _('WIM images cannot be offered for remote pull yet.'),
-                400
-            );
         }
         $changed = $this->_changedFields(['name', 'path', 'archiveKeep']);
         // The name goes into the transfer log name that the lftp script

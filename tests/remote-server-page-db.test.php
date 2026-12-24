@@ -22,7 +22,9 @@
  *    no remote.key the token is refused; the cipher is stored only after a
  *    pinned 200, is not the token, and is never in any answer or list;
  *  - the pick: the path rules, a name that exists (409 with the name), the
- *    rows (allowRemotePull 0, isEnabled 0, riWasEnabled), a primary group;
+ *    rows (allowRemotePull 0, isEnabled 0, riWasEnabled), a primary group, the
+ *    engine and the WIM values of a WIM image, and a refusal that creates
+ *    nothing when they cannot be used (#3577);
  *  - the lock (decision 7): Image::save refuses isEnabled = 1 on a linked
  *    image that never pulled, through the page's save path and through a real
  *    API PUT, and allows it once the image is unlinked.
@@ -828,6 +830,55 @@ $world->grantStatus = 409;
 list($status) = $call('pickPost', $pick);
 $t->check('pick: a source that refuses the grant creates nothing', 409 === $status && 1 === $count('images'));
 $world->grantStatus = 201;
+// #3577: a WIM image. A row this server cannot use creates nothing.
+$partcloneDef = $imageDef;
+$wimDef = ['engine' => 'wim', 'wimCompress' => 'fast', 'wimIndex' => '6', 'wimAppliedBytes' => '20000000000'] + $imageDef;
+$wimPick = ['name' => 'wimpick', 'path' => 'wimpick'] + $pick;
+$badWim = 'The source sent WIM settings that this server cannot use.';
+foreach ([
+    'an unknown engine' => [['engine' => 'dism'] + $wimDef, 'The source sent an imaging engine that this server does not know.'],
+    'an index of 0' => [['wimIndex' => '0'] + $wimDef, $badWim],
+    'no index' => [array_diff_key($wimDef, ['wimIndex' => 0]), $badWim],
+    'a bad applied size' => [['wimAppliedBytes' => '-1'] + $wimDef, $badWim],
+    'an unknown compression' => [['wimCompress' => 'recovery'] + $wimDef, $badWim],
+] as $label => list($def, $text)) {
+    $imageDef = $def;
+    list($status, $body) = $call('pickPost', $wimPick);
+    $t->check(
+        "pick, WIM with $label: 409 with the text, no image and no link ($status " . json_encode($body['error'] ?? null) . ')',
+        409 === $status && $text === ($body['error'] ?? null) && 1 === $count('images') && 0 === $count('remoteImages')
+    );
+}
+$imageDef = $wimDef;
+list($status, $body) = $call('pickPost', $wimPick);
+$img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
+$t->check(
+    "pick, WIM: the image has the source's engine, compression, index and applied size ($status " . json_encode($img) . ')',
+    202 === $status && 'wim' === $img['imageEngine'] && 'fast' === $img['imageWimCompress'] && 6 === (int)$img['imageWimIndex']
+    && '20000000000' === (string)$img['imageWimAppliedBytes'] && 0 === (int)$img['imageEnabled'] && 0 === (int)$img['imageAllowRemotePull']
+);
+$pdo->exec('DELETE FROM remoteImages');
+$pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+// The recovery partition option (#3578) is copied for a WIM image only. A
+// source without that option sends no key.
+foreach ([
+    'a WIM image with the option on' => [['wimRecovery' => '1'] + $wimDef, 1],
+    'a WIM image with the option on, sent as true' => [['wimRecovery' => true] + $wimDef, 1],
+    'a WIM image with the option off' => [['wimRecovery' => '0'] + $wimDef, 0],
+    'a WIM image from a source without the option' => [$wimDef, 0],
+    'a Partclone image with the option on' => [['wimRecovery' => '1'] + $partcloneDef, 0],
+] as $label => list($def, $stored)) {
+    $imageDef = $def;
+    list($status, $body) = $call('pickPost', $wimPick);
+    $img = rpfRow($pdo, 'SELECT * FROM images WHERE imageID = ' . (int)($body['imageid'] ?? 0));
+    $t->check(
+        "pick, $label: imageWimRecovery is $stored ($status " . json_encode($img['imageWimRecovery'] ?? null) . ')',
+        202 === $status && (string)$stored === (string)($img['imageWimRecovery'] ?? '')
+    );
+    $pdo->exec('DELETE FROM remoteImages');
+    $pdo->exec("DELETE FROM images WHERE imageName = 'wimpick'");
+}
+$imageDef = $partcloneDef;
 // #3050: the grant's image row carries the architecture (by name), sector
 // size, size and capture time.
 $pdo->exec("INSERT IGNORE INTO `architectures` (`archName`) VALUES ('arm64')");
@@ -876,6 +927,21 @@ $t->check(
     'pick: the architecture is resolved by name, and the sector size, size and capture time are copied (' . json_encode($img) . ')',
     $armID === (int)$img['imageArchID'] && 4096 === (int)$img['imageSectorSize'] && '1:2:3' === $img['imageSize']
     && '2026-03-04 05:06:07' === $img['imageDateTime']
+);
+$t->check(
+    'pick: a definition with no engine is a Partclone image, and no WIM value is set',
+    'partclone' === $img['imageEngine'] && 1 === (int)$img['imageWimIndex'] && 0 === (int)$img['imageWimAppliedBytes']
+);
+$transferURLs = array_values(preg_grep('#/api/v1/imagetransfer(/\d+)?(\?|$)#', array_column($seen->all(), 'url')));
+$t->check(
+    'the list and the grant name the engines this server can pull (#3577): ' . json_encode(array_values(array_unique($transferURLs))),
+    [
+        RSP_URL . '/api/v1/imagetransfer/41?engines=partclone,wim',
+        RSP_URL . '/api/v1/imagetransfer?engines=partclone,wim',
+    ] === array_values(array_unique((function (array $urls) {
+        sort($urls);
+        return $urls;
+    })($transferURLs)))
 );
 $t->check(
     'pick: the link is requested and auto, keeps the source enabled flag, and is new',
@@ -963,6 +1029,11 @@ $t->check('pullnow: asks for a pull at the next pass', 202 === $status && 1 === 
 $pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0 WHERE riID = $linkID");
 list($status) = $call('pullnowPost', ['link' => $linkID]);
 $t->check('pullnow: a conflict is not pulled until the source copy is accepted', 409 === $status && 0 === (int)rpfRow($pdo, "SELECT riPullRequested FROM remoteImages WHERE riID = $linkID")['riPullRequested']);
+$pdo->exec("UPDATE remoteImages SET riLastSuccess = NULL WHERE riID = $linkID");
+list($status) = $call('acceptPost', ['link' => $linkID]);
+$l = rpfRow($pdo, "SELECT * FROM remoteImages WHERE riID = $linkID");
+$t->check('accept: before the first pull no verified file list is needed', 202 === $status && 'idle' === $l['riState'] && 1 === (int)$l['riPullRequested']);
+$pdo->exec("UPDATE remoteImages SET riState = 'conflict', riPullRequested = 0, riLastSuccess = '2026-01-01 00:00:00' WHERE riID = $linkID");
 list($status) = $call('acceptPost', ['link' => $linkID]);
 $t->check('accept: a local copy with no verified file list is refused', 409 === $status);
 $gen1 = ['A.img' => str_repeat('a1', 40)];

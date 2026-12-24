@@ -19,6 +19,7 @@ use FOG\Net\ContentEndpoint;
 use FOG\Net\ContentToken;
 use FOG\Net\FirmwareCache;
 use FOG\Router\Route;
+use FOG\Util\ImagingEngine;
 use FOG\Util\RemoteSecret;
 use FOG\Webhook\UrlGuard;
 
@@ -53,6 +54,14 @@ class RemotePull extends FOGBase
      * @var string
      */
     const FIRMWARE_PATH = '/api/v1/imagetransfer/firmware';
+    /**
+     * The query of every list and grant request: the engines this server can
+     * pull (#3577). A source offers a WIM image only to a caller that names
+     * `wim`. An older source ignores it and offers no WIM image.
+     *
+     * @var string
+     */
+    const ENGINES_QUERY = '?engines=partclone,wim';
     /**
      * The largest list body read, in bytes.
      *
@@ -339,13 +348,23 @@ class RemotePull extends FOGBase
         return null;
     }
     /**
+     * Why a pull stops for a new local generation.
+     *
+     * @return string
+     */
+    public static function changedReason(): string
+    {
+        return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+    }
+    /**
      * Whether a new generation would overwrite local work.
      *
      * A linked image that has pulled before has a generation and a manifest
      * hash on record. When the local generation or the local manifest differs
      * from them, the image was captured, replaced or changed since, and a
-     * pull would overwrite that work. Only when starting a new generation: a
-     * pull in progress is not asked.
+     * pull would overwrite that work. An image that never pulled starts at
+     * generation 0. Asked until the first file moves: after that the folder
+     * holds files of two generations, and only the pull can repair it.
      *
      * @param array       $link            The remoteImages row.
      * @param int         $localGeneration The local image's generation.
@@ -356,12 +375,13 @@ class RemotePull extends FOGBase
      */
     public static function conflict(array $link, int $localGeneration, ?string $localManifest): ?string
     {
-        // Never pulled: there is no earlier result to differ from.
+        // Never pulled: no manifest is on record to compare with.
         if (null === $link['riLastSuccess']) {
-            return null;
+            return $localGeneration === (int)$link['riLocalGeneration'] ? null
+                : _('The local image was captured before its first pull. Accept the source copy to replace it.');
         }
         if ($localGeneration !== (int)$link['riLocalGeneration']) {
-            return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+            return self::changedReason();
         }
         if (null === $localManifest || !hash_equals((string)$link['riManifestSha256'], hash('sha256', $localManifest))) {
             return _('The files of the local copy changed since the last pull. Accept the source copy to replace it.');
@@ -414,13 +434,31 @@ class RemotePull extends FOGBase
      * The image fields a pull copies from the source's image row (#3050),
      * friendly key => images column.
      *
+     * The engine is not here. ImagePullRemoteSource::done() writes these
+     * columns on every pull, and the engine is fixed at creation (#3577).
+     * wimRecovery is not here either: only the pick copies it (#3578).
+     *
      * @var array
      */
     const IMAGE_METADATA = [
         'archID' => 'imageArchID',
         'sectorsize' => 'imageSectorSize',
         'size' => 'imageSize',
-        'createdTime' => 'imageDateTime'
+        'createdTime' => 'imageDateTime',
+        'wimCompress' => 'imageWimCompress',
+        'wimIndex' => 'imageWimIndex',
+        'wimAppliedBytes' => 'imageWimAppliedBytes'
+    ];
+    /**
+     * The whole numbers of a WIM image row, friendly key => the form the
+     * source may send (#3577). An index is 1 to 9999, the limit of
+     * Get-FogWimIndex in the WinPE script. Eighteen digits fit an int.
+     *
+     * @var array
+     */
+    const WIM_NUMBERS = [
+        'wimIndex' => '/\A[1-9][0-9]{0,3}\z/',
+        'wimAppliedBytes' => '/\A(0|[1-9][0-9]{0,17})\z/'
     ];
     /**
      * The longest imageSize the column holds.
@@ -437,7 +475,9 @@ class RemotePull extends FOGBase
      * number is skipped, because an older source sends the id, which means
      * another row on this server. A sector size other than 512 or 4096 is
      * NULL. A date that is not Y-m-d H:i:s, or a size that is not a string
-     * of the column's length or less, is skipped.
+     * of the column's length or less, is skipped. The three WIM values are
+     * answered for a WIM image only, and a bad one is skipped: imageRefusal()
+     * refuses the row then.
      *
      * @param array $image The image row of the grant.
      *
@@ -470,7 +510,63 @@ class RemotePull extends FOGBase
         if (null !== $createdTime) {
             $out['createdTime'] = $createdTime;
         }
+        if (ImagingEngine::WIM === self::imageEngine($image)) {
+            if (in_array($image['wimCompress'] ?? null, ImagingEngine::WIM_COMPRESS_LEVELS, true)) {
+                $out['wimCompress'] = $image['wimCompress'];
+            }
+            foreach (self::WIM_NUMBERS as $key => $form) {
+                $value = $image[$key] ?? null;
+                if ((is_int($value) || is_string($value)) && 1 === preg_match($form, (string)$value)) {
+                    $out[$key] = (int)$value;
+                }
+            }
+        }
         return $out;
+    }
+    /**
+     * The imaging engine of a source image row (#3577).
+     *
+     * @param array $image The image row of the grant.
+     *
+     * @return string|null partclone for a row without one, as an older source
+     *                     sends it; null when this server does not know it
+     */
+    public static function imageEngine(array $image): ?string
+    {
+        $engine = $image['engine'] ?? '';
+        if ('' === $engine) {
+            return ImagingEngine::PARTCLONE;
+        }
+        return in_array($engine, [ImagingEngine::PARTCLONE, ImagingEngine::WIM], true) ? $engine : null;
+    }
+    /**
+     * Why a source image row cannot be pulled (#3577).
+     *
+     * A WIM image needs its three WIM values. Without them, the new file would
+     * be beside the index of the old one.
+     *
+     * @param array       $image       The image row of the grant.
+     * @param string|null $localEngine The engine of the local image; null when
+     *                                 there is no local image yet.
+     *
+     * @return string|null null when it can be pulled
+     */
+    public static function imageRefusal(array $image, ?string $localEngine): ?string
+    {
+        $engine = self::imageEngine($image);
+        if (null === $engine) {
+            return _('The source sent an imaging engine that this server does not know.');
+        }
+        if (null !== $localEngine && $localEngine !== $engine) {
+            return _('The source image uses another imaging engine than the local image. Pick the image again.');
+        }
+        if (ImagingEngine::WIM === $engine) {
+            $values = self::imageMetadata($image);
+            if (!isset($values['wimCompress'], $values['wimIndex'], $values['wimAppliedBytes'])) {
+                return _('The source sent WIM settings that this server cannot use.');
+            }
+        }
+        return null;
     }
     /**
      * Validates a capture time in the format shared by the list and grant.
@@ -747,7 +843,7 @@ class RemotePull extends FOGBase
      *
      * @return string|null
      */
-    protected function localManifest(int $imageID, int $generation): ?string
+    public function localManifest(int $imageID, int $generation): ?string
     {
         return ContentEndpoint::manifestBody(
             $imageID,
@@ -779,7 +875,8 @@ class RemotePull extends FOGBase
         return $this->_puller->clock();
     }
     /**
-     * Asks a source for a grant: POST <url>/api/v1/imagetransfer/{id}.
+     * Asks a source for a grant: POST <url>/api/v1/imagetransfer/{id}, with
+     * ENGINES_QUERY.
      *
      * @param array $srv      The server context: url, pin, token, checked.
      * @param int   $remoteID The image on the source.
@@ -790,7 +887,7 @@ class RemotePull extends FOGBase
     {
         $body = '';
         $answer = ImagePull::fetch(
-            $srv['url'] . '/api/v1/imagetransfer/' . $remoteID,
+            $srv['url'] . '/api/v1/imagetransfer/' . $remoteID . self::ENGINES_QUERY,
             self::curlOptions(
                 (string)$srv['pin'],
                 $srv['checked'],
@@ -889,7 +986,7 @@ class RemotePull extends FOGBase
     {
         $body = '';
         $answer = ImagePull::fetch(
-            $srv['url'] . '/api/v1/imagetransfer',
+            $srv['url'] . '/api/v1/imagetransfer' . self::ENGINES_QUERY,
             self::curlOptions((string)$srv['pin'], $srv['checked'], (string)$srv['token'], ['Accept: application/json']),
             function ($chunk, $status) use (&$body) {
                 if (200 !== $status || strlen($body) + strlen($chunk) > self::LIST_MAX) {
@@ -1021,7 +1118,8 @@ class RemotePull extends FOGBase
             $this->_message($linkID, _('The source has no verified copy of this image now.'));
             return;
         }
-        if (!$resume) {
+        // A pull that waited can resume after a local capture.
+        if (RemoteImage::STATE_MOVING !== $state) {
             $localGeneration = self::imageGeneration($localID);
             $reason = self::conflict($link, $localGeneration, $this->localManifest($localID, $localGeneration));
             if (null !== $reason) {
@@ -1065,6 +1163,31 @@ class RemotePull extends FOGBase
             return;
         }
         $grant = $result['grant'];
+        $local = self::rows('SELECT `imageEngine` FROM `images` WHERE `imageID` = :id', [':id' => $localID]);
+        $refusal = self::imageRefusal($grant['image'], isset($local[0]) ? (string)$local[0]['imageEngine'] : null);
+        if (null !== $refusal) {
+            // No file moves, so the local copy stays as it is (#3577). The
+            // link fails as ImagePullRemoteSource::failed() records it: an
+            // auto link waits for a new generation. A half-moved image keeps
+            // its state.
+            if (RemoteImage::STATE_MOVING === $state) {
+                $this->_message($linkID, $refusal);
+            } else {
+                self::set(
+                    'remoteImages',
+                    'riID',
+                    $linkID,
+                    [
+                        'riState' => RemoteImage::STATE_FAILED,
+                        'riPullGeneration' => $grant['generation'],
+                        'riPullRequested' => 0,
+                        'riLastAttempt' => self::storageNow(),
+                        'riMessage' => $refusal
+                    ]
+                );
+            }
+            return;
+        }
         // The state before the pull. A half-moved image stays moving.
         self::write(
             'UPDATE `remoteImages` SET `riState` = IF(`riState` = :moving, :moving2, :pulling), '
@@ -1079,7 +1202,12 @@ class RemotePull extends FOGBase
             ]
         );
         $link['riState'] = RemoteImage::STATE_MOVING === $state ? RemoteImage::STATE_MOVING : RemoteImage::STATE_PULLING;
-        $this->_puller->pullImage($target, $this->source($srv, $link, $grant, $target), $localID);
+        $source = $this->source($srv, $link, $grant, $target);
+        try {
+            $this->_puller->pullImage($target, $source, $localID);
+        } finally {
+            $source->release();
+        }
     }
     /**
      * Fills a missing capture time for the copy left by the last pull.

@@ -84,6 +84,8 @@ final class V2OpenAPI extends FOGBase
                 . 'setting is stricter. An excluded release is never allowed. A change needs the '
                 . 'firmware.approve permission as well as hardwaremodel.edit (or .create); without it '
                 . 'the answer is a 403.',
+            'shutdown' => 'Shut down after deploy. It applies to Deploy by Hardware Model on the boot '
+                . 'menu only, not to the tasks of registered hosts.',
         ],
         'plugin' => [
             'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '
@@ -1394,10 +1396,11 @@ final class V2OpenAPI extends FOGBase
                     'folder' => $text + ['description' => 'The folder of the image on the storage node.'],
                     'nodeName' => $text + ['description' => 'The storage node that holds the file.'],
                     'fileBytes' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The size of image.wim.'],
+                    'fileId' => $text + ['description' => 'Identifies the file that was read. Send it with the import. Do not parse it.'],
                     'index' => ['type' => 'integer', 'minimum' => 0, 'description' => 'The index that the image deploys. 0: the image has no imported file.'],
                     'editions' => ['type' => 'array', 'items' => ['$ref' => '#/components/schemas/ImageWimEdition']],
                 ],
-                ['folder', 'nodeName', 'fileBytes', 'index', 'editions']
+                ['folder', 'nodeName', 'fileBytes', 'fileId', 'index', 'editions']
             ),
             'ImageWimEdition' => self::_object(
                 [
@@ -1411,7 +1414,10 @@ final class V2OpenAPI extends FOGBase
                 ['index', 'name', 'edition', 'architecture', 'appliedBytes', 'refusal']
             ),
             'ImageWimImport' => self::_object(
-                ['index' => ['type' => 'integer', 'minimum' => 1, 'description' => 'An index of the file.', 'example' => 6]],
+                [
+                    'index' => ['type' => 'integer', 'minimum' => 1, 'description' => 'An index of the file.', 'example' => 6],
+                    'fileId' => $text + ['description' => 'The `fileId` of the read-wim answer. Recommended: the import is then refused with 409 when the folder or the file changed after the read.'],
+                ],
                 ['index']
             ),
             'ImageWimImported' => self::_object(

@@ -167,6 +167,74 @@ $t->check(
     && null === RemotePull::grantFromBody('not json')
 );
 
+// ---------------------------------------------------------------------------
+// The engine and the WIM values of a source image row (#3577).
+// ---------------------------------------------------------------------------
+foreach ([
+    [[], 'partclone'], [['engine' => ''], 'partclone'], [['engine' => 'partclone'], 'partclone'], [['engine' => 'wim'], 'wim'],
+    [['engine' => 'WIM'], null], [['engine' => ' wim'], null], [['engine' => 'dism'], null], [['engine' => ['wim']], null],
+    [['engine' => 0], null], [['engine' => false], null], [['engine' => true], null],
+] as list($row, $want)) {
+    $t->check('imageEngine ' . json_encode($row) . ' is ' . json_encode($want), $want === RemotePull::imageEngine($row));
+}
+$wimRow = ['engine' => 'wim', 'wimCompress' => 'fast', 'wimIndex' => '6', 'wimAppliedBytes' => '20000000000'];
+$wimValues = ['wimCompress' => 'fast', 'wimIndex' => 6, 'wimAppliedBytes' => 20000000000];
+$t->check('imageMetadata: the three WIM values, the two numbers as int', $wimValues === RemotePull::imageMetadata($wimRow));
+$t->check(
+    'imageMetadata: whole numbers are taken too, and every answered key has a column',
+    $wimValues === RemotePull::imageMetadata($wimValues + ['engine' => 'wim'])
+    && [] === array_diff_key($wimValues, RemotePull::IMAGE_METADATA)
+);
+foreach (['partclone', '', 'dism'] as $engine) {
+    $t->check(
+        "imageMetadata: no WIM value for the engine '$engine'",
+        [] === RemotePull::imageMetadata(['engine' => $engine] + $wimRow)
+    );
+}
+$badSettings = 'The source sent WIM settings that this server cannot use.';
+foreach ([
+    ['wimIndex', '1', 1], ['wimIndex', '9999', 9999], ['wimIndex', 9999, 9999], ['wimIndex', '10000', null], ['wimIndex', 10000, null],
+    ['wimIndex', '0', null], ['wimIndex', 0, null], ['wimIndex', '-1', null], ['wimIndex', -1, null], ['wimIndex', '1.5', null],
+    ['wimIndex', 1.5, null], ['wimIndex', 6.0, null], ['wimIndex', '01', null], ['wimIndex', "6\n", null], ['wimIndex', '', null],
+    ['wimIndex', null, null], ['wimIndex', true, null], ['wimIndex', ['6'], null], ['wimIndex', str_repeat('9', 20), null],
+    ['wimAppliedBytes', '0', 0], ['wimAppliedBytes', 0, 0], ['wimAppliedBytes', str_repeat('9', 18), 999999999999999999],
+    ['wimAppliedBytes', str_repeat('9', 20), null], ['wimAppliedBytes', (float)str_repeat('9', 20), null],
+    ['wimAppliedBytes', '-1', null], ['wimAppliedBytes', '1.5', null], ['wimAppliedBytes', '01', null],
+    ['wimAppliedBytes', '', null], ['wimAppliedBytes', ['1'], null],
+    ['wimCompress', 'none', 'none'], ['wimCompress', 'max', 'max'], ['wimCompress', 'recovery', null], ['wimCompress', 'MAX', null],
+    ['wimCompress', '', null], ['wimCompress', ['max'], null], ['wimCompress', 0, null],
+] as list($key, $value, $want)) {
+    $row = [$key => $value] + $wimRow;
+    $t->check(
+        "imageMetadata and imageRefusal: $key " . json_encode($value) . (null === $want ? ' is refused' : ' is taken'),
+        $want === (RemotePull::imageMetadata($row)[$key] ?? null)
+        && (null === $want ? $badSettings : null) === RemotePull::imageRefusal($row, 'wim')
+        && (null === $want ? $badSettings : null) === RemotePull::imageRefusal($row, null)
+    );
+}
+foreach (['wimCompress', 'wimIndex', 'wimAppliedBytes'] as $key) {
+    $t->check(
+        "imageRefusal: a WIM row without $key",
+        $badSettings === RemotePull::imageRefusal(array_diff_key($wimRow, [$key => 0]), null)
+    );
+}
+$unknown = 'The source sent an imaging engine that this server does not know.';
+$other = 'The source image uses another imaging engine than the local image. Pick the image again.';
+foreach ([
+    [[], null, null], [[], 'partclone', null], [['engine' => 'partclone'], 'partclone', null], [$wimRow, null, null], [$wimRow, 'wim', null],
+    // Partclone needs no WIM value.
+    [['engine' => 'partclone', 'wimIndex' => 'x'], 'partclone', null],
+    [['engine' => 'dism'], null, $unknown], [['engine' => 'dism'], 'wim', $unknown],
+    [$wimRow, 'partclone', $other], [[], 'wim', $other],
+    // The first match: the engine comes before its values.
+    [['engine' => 'wim'], 'partclone', $other],
+] as list($row, $local, $want)) {
+    $t->check(
+        'imageRefusal ' . json_encode($row) . ' for a local ' . json_encode($local) . ': ' . json_encode($want),
+        $want === RemotePull::imageRefusal($row, $local)
+    );
+}
+
 /**
  * The puller with a fixed clock and no real work.
  */
@@ -292,7 +360,7 @@ $queue = [$grantAnswer(), ['status' => 200, 'body' => $manifestBody]];
 $answer = $near->request('manifest', '', $sink);
 $t->check(
     'a grant within 120 s of its end is renewed first: a POST to the grant route with the API token, then the request',
-    2 === count($calls) && 'https://src.example.test/fog/api/v1/imagetransfer/41' === $calls[0]['url']
+    2 === count($calls) && 'https://src.example.test/fog/api/v1/imagetransfer/41?engines=partclone,wim' === $calls[0]['url']
     && 'POST' === $calls[0]['options'][CURLOPT_CUSTOMREQUEST]
     && 'sha256//' . $apiPin === $calls[0]['options'][CURLOPT_PINNEDPUBLICKEY]
     && ['Authorization: Bearer the-api-token', 'Accept: application/json'] === $calls[0]['options'][CURLOPT_HTTPHEADER]

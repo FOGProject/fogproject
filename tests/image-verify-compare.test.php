@@ -358,6 +358,92 @@ $t->check('a later pass on the master asks the manifest, not the time', 'verifie
 $r = $verifyWim(['size' => 8, 'mtime' => $old], new FakeManifests(), false, 2);
 $t->check('a node that makes no manifest says so, not that the file changed', 'There is no manifest yet.' === $r['message']);
 
+// A WIM image with no import (#3619): the image.json of a capture has the
+// size of its image.wim. Without a manifest, and with an older one.
+$capture = $work . '/capture';
+mkdir($capture);
+put($capture . '/image.wim', 'captured', $old);
+$verifyCapture = static function ($manifests, $build = true, $engine = 'wim', $force = true) use ($capture, $work) {
+    clearstatcache();
+    return ImageVerify::verifyFolder(1, 18, 5, $capture, $work, $force, $build, $manifests, null, false, [], null, $engine);
+};
+$noImport = 'FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab.';
+$json = static function (array $change = []) {
+    return (string)json_encode($change + ['format' => 1, 'wim_bytes' => 8, 'applied_bytes' => 20000]);
+};
+foreach ([
+    'a good capture' => [$json(), true],
+    'the size of another image.wim' => [$json(['wim_bytes' => 9]), false],
+    'a size of 0' => [$json(['wim_bytes' => 0]), false],
+    'a size that is text' => [$json(['wim_bytes' => '8']), false],
+    'no wim_bytes' => ['{"format":1,"applied_bytes":20000}', false],
+    'text that is not JSON' => ['{"wim_bytes":8', false],
+    'an empty file' => ['', false],
+    'JSON that is no object' => ['8', false],
+    'more text than a capture writes' => [$json(['edition' => str_repeat('x', 70000)]), false],
+] as $what => list($text, $good)) {
+    put($capture . '/image.json', $text, $old);
+    foreach (['no manifest' => false, 'an older manifest' => true] as $which => $older) {
+        $mf = new FakeManifests();
+        if ($older) {
+            foreach (['image.wim', 'image.json'] as $name) {
+                $mf->sets['18|5'][$name] = ['size' => filesize("$capture/$name"), 'sha256' => hash_file('sha256', "$capture/$name")];
+            }
+        }
+        $r = $verifyCapture($mf);
+        $t->check(
+            "image.json with $what, $which: {$r['state']} {$r['message']}",
+            $good
+                ? 'verified' === $r['state']
+                : ['notverified', $noImport, true, 0] === [$r['state'], $r['message'], $r['final'] ?? false, $mf->replaced]
+        );
+        clearstatcache();
+    }
+    $t->check("image.json with $what: a Partclone image is verified", 'verified' === $verifyCapture(new FakeManifests(), true, 'partclone')['state']);
+}
+// A copy of a good capture that is damaged has failed. It needs no import.
+put($capture . '/image.json', $json(), $old);
+$mf = new FakeManifests();
+$verifyCapture($mf);
+foreach (['image.wim' => 'capture', 'image.json' => '{}'] as $name => $bad) {
+    $text = (string)file_get_contents("$capture/$name");
+    put("$capture/$name", $bad, $old);
+    $r = $verifyCapture($mf, false);
+    $t->check("a copy with a bad $name is failed: {$r['state']} {$r['message']}", 'failed' === $r['state']);
+    unlink("$capture/$name");
+    $r = $verifyCapture($mf, false);
+    $t->check("a copy with no $name is failed: {$r['state']} {$r['message']}", 'failed' === $r['state']);
+    put("$capture/$name", $text, $old);
+}
+// A file that cannot be read has no checksum, and is Unavailable before this.
+// Here the read fails after the checksum: the file goes at the first question
+// for the manifest.
+foreach (['a first manifest' => [], 'a later pass' => $mf->sets] as $what => $sets) {
+    put($capture . '/image.json', $json(), $old);
+    $gone = new class($capture . '/image.json') extends FakeManifests {
+        /** @var string */
+        private $_path;
+
+        public function __construct($path)
+        {
+            $this->_path = $path;
+        }
+
+        public function hasGeneration($imageID, $generation)
+        {
+            @unlink($this->_path);
+            return parent::hasGeneration($imageID, $generation);
+        }
+    };
+    $gone->sets = $sets;
+    $r = $verifyCapture($gone);
+    $t->check(
+        "$what, an image.json that this node cannot read: {$r['state']} {$r['message']}",
+        ['unavailable', 'The image.json of this image cannot be read on this node.', 0] === [$r['state'], $r['message'], $gone->replaced]
+            && empty($r['final'])
+    );
+}
+
 // ---------------------------------------------------------------------------
 // R4: an image folder that is a symlink out of the storage path is not walked.
 // ---------------------------------------------------------------------------

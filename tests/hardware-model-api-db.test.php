@@ -243,6 +243,32 @@ $call = static function ($method, $path, $body = null) use ($db, $legacy) {
 
     return $r;
 };
+// --- shut down after deploy (#3584) --------------------------------------------
+$stored = static function () use ($one, $model) {
+    return (int)$one('SELECT `hwmShutdown` FROM `hardwareModels` WHERE `hwmID` = ?', [$model]);
+};
+$t->check('a new model does not shut down', 0 === $stored());
+foreach (['' => 'hardwaremodel', 'v1' => 'api/v1/hardwaremodel', 'v2' => 'api/v2/hardware-models'] as $version => $path) {
+    $label = '' === $version ? 'unversioned' : $version;
+    $method = 'v2' === $version ? 'PATCH' : 'PUT';
+    foreach ([true, false] as $value) {
+        $r = $call($method, $path . '/' . $model, ['shutdown' => '' === $version ? (int)$value : $value]);
+        $t->check(
+            "$label: write shutdown " . (int)$value . ', got ' . $r['status'] . ' ' . substr($r['body'], 0, 200),
+            $ok($r) && (int)$value === $stored()
+        );
+        $r = $call('GET', $path . '/' . $model);
+        $read = $r['json']['shutdown'] ?? null;
+        $t->check(
+            "$label: read shutdown " . (int)$value . ', got ' . json_encode($read),
+            '' === $version ? null !== $read && (int)$value === (int)$read : $value === $read
+        );
+    }
+}
+// 5 fits the column, so only the model's own save() refuses it.
+$r = $call('PUT', 'hardwaremodel/' . $model, ['shutdown' => 5]);
+$t->check('a shutdown that is not on or off is 400, got ' . $r['status'], 400 === $r['status'] && 0 === $stored());
+
 // v1 and v2 answer 422 for a bad field.
 foreach (['' => 'hardwaremodelrule', 'v1' => 'api/v1/hardwaremodelrule', 'v2' => 'api/v2/hardware-model-rules'] as $version => $path) {
     $refused = '' === $version ? 400 : 422;

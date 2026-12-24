@@ -42,9 +42,9 @@ use FOG\Util\DeployPolicy;
 use FOG\Util\FirmwareAfterDeploy;
 use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
-use FOG\Util\ImageFolderLock;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
+use FOG\Util\WimImport;
 use FOG\Webhook\Outbox;
 use FOG\Util\ImagingEngine;
 
@@ -1565,7 +1565,20 @@ class TaskQueue extends TaskingElement
                 try {
                     $settings = (new ImageArchiveManager())->capturedSettings(
                         (int)$this->Image->get('id'),
-                        $generation
+                        $generation,
+                        // The rename kept the time of the file (#3619).
+                        static function () use ($pendingAbs): array {
+                            try {
+                                $file = @self::$FOGSSH->sftp_lstat($pendingAbs . '/' . WimImport::FILE);
+                            } catch (\Throwable $e) {
+                                // Not the same file then. Without settings, the
+                                // archive would count as a FOG capture.
+                                $file = false;
+                            }
+                            return isset($file['size'], $file['mtime'])
+                                ? ['size' => (int)$file['size'], 'mtime' => (int)$file['mtime']]
+                                : [];
+                        }
                     );
                 } catch (\Throwable $e) {
                     $settings = null;
@@ -1720,12 +1733,19 @@ class TaskQueue extends TaskingElement
      * Lets one capture at a time replace the files of a folder (#3532).
      *
      * Two landings in one folder delete the copy that the other one just
-     * moved aside. ImageFolderLock says what the key of the lock is.
+     * moved aside. One key is the folder and the address of its node: two
+     * images can have one path, and two node records one folder. The other key
+     * is the image, so a remote pull into another storage group waits too.
+     *
+     * Limit: two node records that name one machine in two ways (an address
+     * and a host name, or two mounts of one disk) get two locks. Nothing in
+     * the database says that they are one folder, and itemsAt() has the same
+     * limit.
      *
      * checkout() calls this before the commit, so a wait or a refusal leaves
-     * the task as it was. WimImport takes this lock too. Each of the two
-     * takes it with no transaction open, so it cannot wait in a circle with a
-     * row lock. MySQL frees it when the request dies.
+     * the task as it was. A remote pull and a WIM import take both locks too.
+     * Nobody has a transaction open then, so this cannot wait in a circle
+     * with a row lock. MySQL frees it when the request dies.
      *
      * @throws \Exception when the lock does not come in time, or the database
      *                    cannot lock
@@ -1735,22 +1755,22 @@ class TaskQueue extends TaskingElement
     private function _lockLanding(): callable
     {
         $folder = $this->StorageNode->get('ftppath') . '/' . $this->Image->get('path');
-        $free = null;
-        try {
-            $free = ImageFolderLock::take((string)$this->StorageNode->get('ip'), $folder, self::$_landingWait);
-        } catch (\Throwable $e) {
-            self::logFault('Capture landing lock: ' . $e->getMessage());
-        }
-        if (null === $free) {
+        $release = StorageNode::lockImageFiles(
+            (int)$this->Image->get('id'),
+            (string)$this->StorageNode->get('ip'),
+            $folder,
+            self::$_landingWait
+        );
+        if (null === $release) {
             throw new \Exception(
                 sprintf(
-                    _('Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    _('Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
                     $folder,
                     $this->StorageNode->get('name')
                 )
             );
         }
-        return $free;
+        return $release;
     }
     /**
      * Refuses the capture when another image has its folder inside the folder

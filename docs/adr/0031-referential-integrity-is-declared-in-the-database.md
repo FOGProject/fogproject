@@ -11,12 +11,12 @@ corrected), 386 (the `0` sentinel becomes NULL), 387 (a sweep for the one
 group 5 relationship that becomes a CASCADE), 388 (configuration references,
 12), 389 (a repair for the four rows group 6 cannot be declared over) and 390
 (tasks and work, 16). The seven plugin groups -- location 4, ou 2,
-windowskey 2, ldap 8, oidc 8, subnetgroup 1, directorygroups 4 (capone 2 was
+windowskey 2, ldap 9, oidc 8, subnetgroup 1, directorygroups 4 (capone 2 was
 one until #3584 retired that plugin) -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 
-**216 of the map's 253 relationships are declared.** The other 37 are not
+**217 of the map's 254 relationships are declared.** The other 37 are not
 pending work: they carry action `none`, which the map's docblock defines as a
 decision rather than an omission. Twenty-four are audit rows, which MUST NOT
 constrain the thing they record (ADR 0021, `schema.php` step 341); thirteen are

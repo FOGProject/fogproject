@@ -547,6 +547,10 @@ function cfxOverrides($table)
             'hwmFirmwarePolicy' => static function ($k) {
                 return '';
             },
+            // On or off (#3584); a filler number is refused with 400.
+            'hwmShutdown' => static function ($k) {
+                return $k % 2;
+            },
         ],
         'fileDeleteQueue' => [
             'fdqPathType' => static function ($k) {

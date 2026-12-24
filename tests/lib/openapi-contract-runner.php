@@ -186,8 +186,10 @@ function cfwIsolate()
         // writes small packets back to back (a statement close, then the
         // next prepare). In CI every statement cost ~40 ms of idle wait, so
         // a walk request took ~4 s instead of ~0.2 s (#2782).
+        // `backlog`: socat lets only 5 connections wait. On a busy runner the
+        // next one fails at once with "Resource temporarily unavailable".
         $proc = proc_open(
-            ['socat', 'UNIX-LISTEN:' . $sock . ',fork,mode=0700', 'TCP:' . $h[1] . ':' . ($p[1] ?? '3306') . ',nodelay'],
+            ['socat', 'UNIX-LISTEN:' . $sock . ',fork,mode=0700,backlog=128', 'TCP:' . $h[1] . ':' . ($p[1] ?? '3306') . ',nodelay'],
             [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
             $pipes
         );

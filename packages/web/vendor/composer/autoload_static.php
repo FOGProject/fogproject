@@ -660,7 +660,6 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Util\\ImageArchiveOverview' => __DIR__ . '/../..' . '/src/Util/ImageArchiveOverview.php',
         'FOG\\Util\\ImageArchiveStore' => __DIR__ . '/../..' . '/src/Util/ImageArchiveStore.php',
         'FOG\\Util\\ImageChunker' => __DIR__ . '/../..' . '/src/Util/ImageChunker.php',
-        'FOG\\Util\\ImageFolderLock' => __DIR__ . '/../..' . '/src/Util/ImageFolderLock.php',
         'FOG\\Util\\ImageGenerations' => __DIR__ . '/../..' . '/src/Util/ImageGenerations.php',
         'FOG\\Util\\ImageIntegrity' => __DIR__ . '/../..' . '/src/Util/ImageIntegrity.php',
         'FOG\\Util\\ImageRestoreOverview' => __DIR__ . '/../..' . '/src/Util/ImageRestoreOverview.php',
