@@ -102,6 +102,21 @@ class StorageNode extends FOGController
      */
     private static $_budgetCache = [];
     /**
+     * How long _portAnswers() keeps an answer, in seconds. Long enough that a
+     * page or a pass of a service tests a port once, short enough that a
+     * service, which runs for days, sees a node go down.
+     *
+     * @var int
+     */
+    const PORT_ANSWER_SECONDS = 30;
+    /**
+     * The answers of _portAnswers(): the time and the answer, by address and
+     * port. Static, because one page builds several objects for a node.
+     *
+     * @var array
+     */
+    private static $_portAnswers = [];
+    /**
      * The storage node table.
      *
      * @var string
@@ -683,8 +698,12 @@ class StorageNode extends FOGController
         // <proto>://<ip>/fog/status/getfiles.php. Probing only ssh reported a
         // node offline that FOG was in the middle of talking to over http,
         // which is what a NAS with ssh switched off looks like (forums
-        // 18217). Try ssh first because it is the transport tasking needs,
-        // then fall back rather than declaring the node dead on one port.
+        // 18217). Try both before declaring the node dead.
+        //
+        // The web port goes first, and ssh only when it does not answer. A
+        // port test closes the connection with no sign-in, and OpenSSH 9.8
+        // and later refuses an address that does that too often, so FOG
+        // locked itself out of the node (#3628).
         //
         // sshPort() resolves this node's own port, then FOG_SSH_PORT, then
         // 22; hardcoding 22 reported every node offline whenever ssh was
@@ -708,14 +727,33 @@ class StorageNode extends FOGController
             $this->set('online', true);
             return;
         }
-        $test = self::$FOGURLRequests->isAvailable($ip, 1, $this->sshPort());
-        $online = array_shift($test);
+        $webPort = 'https' === self::$httpproto ? 443 : 80;
+        $online = self::_portAnswers($ip, $webPort);
         if (!$online) {
-            $webPort = 'https' === self::$httpproto ? 443 : 80;
-            $test = self::$FOGURLRequests->isAvailable($ip, 1, $webPort);
-            $online = array_shift($test);
+            $online = self::_portAnswers($ip, $this->sshPort());
         }
         $this->set('online', $online);
+    }
+    /**
+     * Whether a port of a node answers, asked once in PORT_ANSWER_SECONDS.
+     *
+     * @param string $ip   The node address.
+     * @param int    $port The port.
+     *
+     * @return bool
+     */
+    private static function _portAnswers($ip, $port)
+    {
+        $key = $ip . '|' . $port;
+        list($at, $answer) = self::$_portAnswers[$key] ?? [0, false];
+        // A clock that was set back makes the age negative: ask again.
+        $age = time() - $at;
+        if ($age < 0 || $age >= self::PORT_ANSWER_SECONDS) {
+            $test = self::$FOGURLRequests->isAvailable($ip, 1, $port);
+            $answer = (bool)array_shift($test);
+            self::$_portAnswers[$key] = [time(), $answer];
+        }
+        return $answer;
     }
     /**
      * Load the location url for us.
