@@ -114,6 +114,10 @@ foreach (['DMI', 'REGEX', 'SHUTDOWN', 'DMI_EXTRA'] as $suffix) {
 }
 $pdo->exec("INSERT INTO `plugins` (`pName`, `pState`, `pInstalled`) VALUES ('Capone', '1', '1')");
 $menuRows = $count('`pxeMenu`');
+$roleID = (int)$pdo->query('SELECT MIN(`rID`) FROM `roles`')->fetchColumn();
+foreach (['capone.view', 'capone.*', 'caponeother.view'] as $grant) {
+    $pdo->exec("INSERT IGNORE INTO `rolePermissions` (`rpRoleID`, `rpName`) VALUES ($roleID, '$grant')");
+}
 
 $refused = false;
 try {
@@ -141,6 +145,12 @@ $t->check(
     'the three settings are gone, and one that only starts alike stays',
     ['FOG_PLUGIN_CAPONE_DMI_EXTRA'] === $pdo->query(
         "SELECT `settingKey` FROM `globalSettings` WHERE `settingKey` LIKE 'FOG\\_PLUGIN\\_CAPONE%'"
+    )->fetchAll(\PDO::FETCH_COLUMN)
+);
+$t->check(
+    'the role grants are gone, and a node that only starts alike keeps its own',
+    ['caponeother.view'] === $pdo->query(
+        "SELECT DISTINCT `rpName` FROM `rolePermissions` WHERE `rpName` LIKE 'capone%'"
     )->fetchAll(\PDO::FETCH_COLUMN)
 );
 $t->check('the plugins row is gone', 0 === $count("`plugins` WHERE LOWER(`pName`) = 'capone'"));

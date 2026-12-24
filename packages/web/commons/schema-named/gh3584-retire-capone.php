@@ -43,6 +43,10 @@ return [
             'DELETE FROM `globalSettings` WHERE `settingKey` IN ('
             . "'FOG_PLUGIN_CAPONE_DMI', 'FOG_PLUGIN_CAPONE_REGEX', "
             . "'FOG_PLUGIN_CAPONE_SHUTDOWN')",
+            // The role grants, as an uninstall removes them
+            // (Authorization::purgePermissions()).
+            "DELETE FROM `rolePermissions` WHERE `rpName` = 'capone'"
+            . " OR `rpName` LIKE 'capone.%'",
             "DELETE FROM `plugins` WHERE LOWER(`pName`) = 'capone'",
         ];
     },

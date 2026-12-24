@@ -19070,7 +19070,11 @@ createSSLCA() {
 # _warnUnrecognizedPlugins -- the "copy it to $fogprogramdir/plugins" line the
 # rest of that notice gives would tell an admin to reinstall what this upgrade
 # just removed.
-retiredplugins="accesscontrol persistentgroups"
+#
+# capone (#3584) is retired by core while fog-plugins still ships it for 1.8.
+# A retired plugin that this release still bundles is left alone: every tree
+# holds it, so its notice would show on every install.
+retiredplugins="accesscontrol persistentgroups capone"
 # Remove each RETIRED bundled plugin from the backup, remembering which were
 # there.
 #
@@ -19094,6 +19098,7 @@ retiredplugins="accesscontrol persistentgroups"
 _stripRetiredPlugins() {
     local name dir
     for name in $retiredplugins; do
+        [[ -d ${webdirsrc}/lib/plugins/${name} ]] && continue
         dir="${DB_backup_path}/fog_web_${version}.BACKUP/lib/plugins/${name}"
         [[ -d $dir ]] && retiredpluginsstripped="${retiredpluginsstripped} ${name}"
         rm -rf "$dir"
@@ -19140,6 +19145,13 @@ _warnUnrecognizedPlugins() {
                 echo "  the code never stopped it firing."
                 echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: installing it"
                 echo "  again re-creates that trigger."
+                ;;
+            capone)
+                echo "  The retired capone plugin was in the old web tree."
+                echo "  1.9 replaces it with Deploy by Hardware Model on the boot menu: put"
+                echo "  images on a hardware model."
+                echo "  Do NOT copy it to ${fogprogramdir:-/opt/fog}/plugins: FOG does not"
+                echo "  activate it. Your old rules are still in the capone database table."
                 ;;
         esac
         echo
