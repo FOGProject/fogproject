@@ -181,7 +181,9 @@ class WimImport extends FOGBase
         $Image = self::_image($imageID);
         $Node = self::_node($imageID);
         $folder = self::_folder($Image, $Node);
-        $free = ImageFolderLock::take((string)$Node->get('ip'), $folder, self::LOCK_WAIT);
+        // The locks of a capture and a pull: a pull of this image into another
+        // storage group holds the image, not this folder (#3577).
+        $free = StorageNode::lockImageFiles($imageID, (string)$Node->get('ip'), $folder, self::LOCK_WAIT);
         if (null === $free) {
             throw self::_busy($folder);
         }
@@ -476,7 +478,7 @@ class WimImport extends FOGBase
         }
     }
     /**
-     * The part of an import that runs under the folder lock.
+     * The part of an import that runs under the locks.
      *
      * @param Image       $Image  The image.
      * @param StorageNode $Node   The node.

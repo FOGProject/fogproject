@@ -690,6 +690,40 @@ $t->check('and frees its lock', $free());
 $import(6);
 $t->check('a refusal frees it too', $free());
 
+// A pull of this image into another storage group has the lock of the image,
+// and the lock of a folder on another node (#3577).
+$imageLock = 'fog_landing_' . md5($pdo->query('SELECT DATABASE()')->fetchColumn() . '|image|1');
+$lockImage = static function () use ($other, $imageLock) {
+    return 1 === (int)$other->query('SELECT GET_LOCK(' . $other->quote($imageLock) . ', 0)')->fetchColumn();
+};
+$unlockImage = static function () use ($other, $imageLock) {
+    $other->query('SELECT RELEASE_LOCK(' . $other->quote($imageLock) . ')')->fetchAll();
+};
+$seed();
+$t->check('the test holds the lock of the image', $lockImage());
+$before = $world();
+$got = $import();
+$t->check(
+    'a pull of the image on another node refuses the import as busy: ' . json_encode($got),
+    $busy === $got && 0 === WidSsh::$connects && $before === $world()
+);
+$t->check('and the refused import keeps no folder lock', $free());
+$unlockImage();
+// The other order: while the import reads the file, that pull cannot have
+// the image.
+$seed();
+$taken = null;
+WidSsh::$onRead = static function () use ($lockImage, $unlockImage, &$taken) {
+    $taken = $lockImage();
+    if ($taken) {
+        $unlockImage();
+    }
+};
+$got = $import();
+$t->check('an import holds the lock of the image, so a pull on another node waits', is_array($got) && false === $taken);
+$t->check('and frees it', $lockImage());
+$unlockImage();
+
 // The path changes while the import waits for the lock.
 $seed();
 $proc = proc_open(
