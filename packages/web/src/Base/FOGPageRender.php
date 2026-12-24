@@ -1935,8 +1935,7 @@ trait FOGPageRender
                 $fields = self::fastmerge(
                     $fields,
                     [
-                        '<div class="hideFromDebug deploy-field-group">'
-                        . self::makeLabel(
+                        self::makeLabel(
                             $labelClass,
                             'shutdown',
                             _('Shutdown when complete')
@@ -1952,16 +1951,16 @@ trait FOGPageRender
                             -1,
                             -1,
                             $shutdownchecked
+                            . self::fieldWhen(['checkdebug' => ['unchecked']])
                         )
-                        . '</div>'
                     ]
                 );
             }
         }
         // Update firmware first (#2457, phase 4): a unicast Deploy only, for
         // a user who may also start a Firmware Update task. Not offered for
-        // multicast. The scheduling radios disable it: a scheduled task has
-        // no place to store it. With the setting on before (#3147), every
+        // multicast. It shows and posts for an instant task only: a scheduled
+        // task has no place to store it. With the setting on before (#3147), every
         // deploy does it, and the box asks to wait for the firmware window.
         if (TaskType::DEPLOY == $type
             && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
@@ -1986,7 +1985,13 @@ trait FOGPageRender
                         false,
                         -1,
                         -1,
-                        ''
+                        // A form with no schedule fields has no instant radio:
+                        // the box then shows and is enabled.
+                        self::fieldWhen(
+                            ['instant' => ['checked']],
+                            [],
+                            ['instant' => ['checked']]
+                        )
                     )
                 ]
             );
@@ -2057,7 +2062,14 @@ trait FOGPageRender
                     'mcastFamily',
                     _('Multicast IP family')
                 )
-            ] = '<select class="form-control" name="mcastFamily" id="mcastFamily">'
+            ] = '<select class="form-control" name="mcastFamily" id="mcastFamily"'
+                // A family other than Auto stays on the screen and posts, so
+                // the server refuses it on a scheduled task.
+                . self::fieldWhen([
+                    ['instant' => ['checked']],
+                    ['mcastFamily' => ['not' => [NodeAddress::FAMILY_AUTO]]]
+                ])
+                . '>'
                 . '<option value="' . NodeAddress::FAMILY_AUTO . '" selected>'
                 . _('Auto') . '</option>'
                 . '<option value="' . NodeAddress::FAMILY_IPV4 . '">'
@@ -2077,6 +2089,27 @@ trait FOGPageRender
         return $fields;
     }
 
+    /**
+     * Adds the schedule rule to the image generation select of a create-task
+     * form (#3385). Only a task that starts now can use an archived
+     * generation. A generation other than Current stays on the screen and
+     * posts, so the server refuses it on a scheduled task.
+     *
+     * @param string $select The select, from selectForm().
+     *
+     * @return string
+     */
+    protected static function generationWhen(string $select): string
+    {
+        return str_replace(
+            '<select ',
+            '<select' . self::fieldWhen([
+                ['instant' => ['checked']],
+                ['archiveGeneration' => ['not' => ['current', '']]]
+            ]) . ' ',
+            $select
+        );
+    }
     /**
      * The multicast IP family a create-task form asked for (#2152).
      *
@@ -2360,25 +2393,52 @@ trait FOGPageRender
         if (!$isdebug
             && TaskType::PASSWORD_RESET != $type
         ) {
+            // The form has a Debug Task box for an init tasking only (see
+            // taskingOptionFields()). A rule must not name it otherwise: a
+            // missing controller leaves a field shown and not required.
+            $notDebug = (new TaskType($type))->isInitNeededTasking()
+                ? ['checkdebug' => ['unchecked']]
+                : [];
+            $later = ['delayed' => ['checked']] + $notDebug;
+            $cron = ['cron' => ['checked']] + $notDebug;
+            // The five cron inputs share one row. The same rule on each hides
+            // that whole row and requires all five.
+            $cronInput = function ($class, $name, $placeholder, $id) use ($cron) {
+                return self::makeInput(
+                    'col-sm-2 ' . $class,
+                    $name,
+                    $placeholder,
+                    'text',
+                    $id,
+                    '',
+                    false,
+                    false,
+                    -1,
+                    -1,
+                    self::fieldWhen($cron, $cron)
+                );
+            };
             $fields = self::fastmerge(
                 $fields,
                 [
-                    '<div class="hideFromDebug deploy-field-group">'
-                    . self::makeLabel(
+                    self::makeLabel(
                         $labelClass,
                         'delayed',
                         _('Schedule Later')
                     ) => self::makeInput(
-                        'delayed',
+                        '',
                         'scheduleType',
                         '',
                         'radio',
                         'delayed',
-                        'single'
-                    )
-                    . '</div>',
-                    '<div class="delayedinput d-none deploy-field-group">'
-                    . self::makeLabel(
+                        'single',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        self::fieldWhen($notDebug)
+                    ),
+                    self::makeLabel(
                         $labelClass,
                         'delayedinput',
                         _('Start Time')
@@ -2391,65 +2451,40 @@ trait FOGPageRender
                         self::toDisplay('now')->format('Y-m-d H:i:s'),
                         'text',
                         'delayedinput',
-                        ''
-                    )
-                    . '</div>',
-                    '<div class="hideFromDebug deploy-field-group">'
-                    . self::makeLabel(
+                        '',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        self::fieldWhen($later, $later)
+                    ),
+                    self::makeLabel(
                         $labelClass,
                         'cron',
                         _('Schedule Crontab Style')
                     ) => self::makeInput(
-                        'croninput',
+                        '',
                         'scheduleType',
                         '',
                         'radio',
                         'cron',
-                        'cron'
-                    )
-                    . '</div>',
-                    '<div class="croninput d-none deploy-field-group">'
-                    . self::makeLabel(
+                        'cron',
+                        false,
+                        false,
+                        -1,
+                        -1,
+                        self::fieldWhen($notDebug)
+                    ),
+                    self::makeLabel(
                         $labelClass,
                         'cronMin',
                         _('Cron Entry')
-                    ) => '<div class="croninput fogcron d-none"></div><br/>'
-                    . self::makeInput(
-                        'col-sm-2 croninput cronmin d-none',
-                        'scheduleCronMin',
-                        _('min'),
-                        'text',
-                        'cronMin'
-                    )
-                    . self::makeInput(
-                        'col-sm-2 croninput cronhour d-none',
-                        'scheduleCronHour',
-                        _('hour'),
-                        'text',
-                        'cronHour'
-                    )
-                    . self::makeInput(
-                        'col-sm-2 croninput crondom d-none',
-                        'scheduleCronDOM',
-                        _('day'),
-                        'text',
-                        'cronDom'
-                    )
-                    . self::makeInput(
-                        'col-sm-2 croninput cronmonth d-none',
-                        'scheduleCronMonth',
-                        _('month'),
-                        'text',
-                        'cronMonth'
-                    )
-                    . self::makeInput(
-                        'col-sm-2 croninput crondow d-none',
-                        'scheduleCronDOW',
-                        _('weekday'),
-                        'text',
-                        'cronDow'
-                    )
-                    . '</div>'
+                    ) => '<div class="fogcron"></div><br/>'
+                    . $cronInput('cronmin', 'scheduleCronMin', _('min'), 'cronMin')
+                    . $cronInput('cronhour', 'scheduleCronHour', _('hour'), 'cronHour')
+                    . $cronInput('crondom', 'scheduleCronDOM', _('day'), 'cronDom')
+                    . $cronInput('cronmonth', 'scheduleCronMonth', _('month'), 'cronMonth')
+                    . $cronInput('crondow', 'scheduleCronDOW', _('weekday'), 'cronDow')
                 ]
             );
         }
