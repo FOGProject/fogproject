@@ -622,6 +622,24 @@ class RowSnapshot extends FOGBase
         self::_assertShape($entry, $tables, $edges, (array)($snapshot['affected'] ?? []), $relations);
         $live = [];
         list($links, $linksLeft) = self::_identityLinks($tables, $snapshot, $entry, $row);
+        // An uninstall drops the plugin's records of live objects too, so a
+        // record whose table is gone (OWNERS) is left out and counted. Any
+        // other plugin table that is gone refuses the restore.
+        $pluginGone = 0;
+        foreach (array_keys(array_intersect_key(RecyclePolicy::OWNERS, $tables)) as $child) {
+            if (RecyclePolicy::isCoreTable($child)) {
+                continue;
+            }
+            try {
+                self::_lockPluginTable($child);
+            } catch (\RuntimeException $e) {
+                if (409 !== $e->getCode()) {
+                    throw $e;
+                }
+                $pluginGone += count((array)$tables[$child]);
+                unset($tables[$child], $edges[$child]);
+            }
+        }
         // D8: the columns a restore writes whatever the copy holds.
         $restoredAs = RecyclePolicy::RESTORE_AS[$table] ?? [];
         foreach ($restoredAs as $column => $value) {
@@ -738,6 +756,7 @@ class RowSnapshot extends FOGBase
             'defaultOff' => [],
             'omitted' => (array)($snapshot['omitted'] ?? []),
             'unrestorable' => (array)($snapshot['unrestorable'] ?? []),
+            'pluginGone' => $pluginGone,
             'nulled' => [],
             'repointed' => 0,
             'notRepointed' => $notRepointed,

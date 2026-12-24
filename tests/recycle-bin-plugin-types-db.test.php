@@ -26,6 +26,9 @@
  *    without the record of it, so the plugin never takes the role away. Or
  *    a restored role or user group brings its users back without the record,
  *    or takes the record of a user group for that of a role with the same id.
+ *  - A plugin is removed, and the record it kept of a deleted user, role or
+ *    user group refuses the restore for good. Or an error on that table is
+ *    read as a removed plugin, and the record is lost.
  *  - A restored provider or LDAP server comes back without the identity
  *    links of its accounts, so nobody can sign in with it; or a link comes
  *    back to a new account that has the old user ID, or a second time.
@@ -953,6 +956,62 @@ foreach (['ldapUserGrant' => 'lug', 'oidcUserGrant' => 'oug'] as $grantTable => 
                 ];
                 $t->check("$label: the link and the record are both " . ($want ? 'back' : 'left out') . ': ' . json_encode($got), [$want, $want] === $got);
             }
+        }
+        // The plugin is removed while the object is in Recently Deleted.
+        foreach ($ids as $one => $oneID) {
+            $label = "$grantTable of a $given, table gone, $one";
+            $giveBoth();
+            $status("$label: delete", 200, $call('deletemass', ['BIN_CLASS' => $one, 'BIN_ID' => (string)$oneID]));
+            $pdo->exec("RENAME TABLE `$grantTable` TO `parked`");
+            $r = $call('restore', [], 'remitems[]=' . $entry($one, $oneID));
+            $pdo->exec("RENAME TABLE `parked` TO `$grantTable`");
+            $status("$label: restore", 200, $r);
+            $t->check(
+                "$label: it is back with its link, and the notes count the two rows left out: " . substr($r['body'], 0, 300),
+                0 === $entry($one, $oneID)
+                && 1 === $count("SELECT COUNT(*) FROM `$linkTable` WHERE `$linkTarget`=805 AND `$linkUser`=908")
+                && 0 === $count("SELECT COUNT(*) FROM `$grantTable` WHERE {$p}ID=961")
+                && false !== strpos($r['body'], '2 related rows were not restored, because their plugin is not installed now.')
+            );
+        }
+        // What is not a removed plugin still refuses the restore: an error
+        // when the table is checked, a column that is gone, and any other
+        // plugin table that is gone.
+        $refused = [
+            'a database error on the check' => ['', '', 500, [
+                'SNAP_RACE_MATCH' => "/^SELECT 1 FROM `$grantTable` /",
+                'SNAP_RACE_SQL' => "SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO=1205, MESSAGE_TEXT='fixture'"
+            ]],
+            'a column is gone' => [
+                "ALTER TABLE `$grantTable` RENAME COLUMN {$p}Name TO parked",
+                "ALTER TABLE `$grantTable` RENAME COLUMN parked TO {$p}Name", 500, []
+            ]
+        ];
+        if ('role' === $given) {
+            $refused['another plugin table is gone'] = [
+                'RENAME TABLE ldapGroupRoleAssoc TO parked', 'RENAME TABLE parked TO ldapGroupRoleAssoc', 409, []
+            ];
+        }
+        foreach ($refused as $why => list($break, $mend, $code, $env)) {
+            $label = "$grantTable, $given, $why";
+            $giveBoth();
+            if ('role' === $given) {
+                $pdo->exec('INSERT INTO ldapGroupRoleAssoc (lgraID,lgraGroupID,lgraRoleID) VALUES (965,831,805)');
+            }
+            $status("$label: delete", 200, $call('deletemass', ['BIN_CLASS' => $given, 'BIN_ID' => '805']));
+            if ('' !== $break) {
+                $pdo->exec($break);
+            }
+            $r = $call('restore', $env, 'remitems[]=' . $entry($given, 805));
+            if ('' !== $mend) {
+                $pdo->exec($mend);
+            }
+            $status("$label: the restore is refused", $code, $r);
+            $t->check(
+                "$label: nothing is written, and the entry stays",
+                $entry($given, 805) > 0 && '963' === $grantIDs()
+                && 0 === $count('role' === $given ? 'SELECT COUNT(*) FROM roles WHERE rID=805' : 'SELECT COUNT(*) FROM userGroups WHERE ugID=805')
+            );
         }
     }
 }
