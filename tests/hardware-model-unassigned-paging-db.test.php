@@ -301,4 +301,19 @@ $t->check('scoped filter OR with an out-of-scope host: host 2 only, got ' . json
 list($status, $body) = $ask(0, 25, '', 0, 'asc', null, null, ['sysproduct' => 'latitude']);
 $t->check('scoped column box for an out-of-scope host: nothing, got ' . json_encode([$ids($body), $counts($body)]), [] === $ids($body) && [4, 0] === $counts($body));
 
+// The row carries the serial number and the asset tag, so the reason and the
+// pattern of the Create rule dialog can use them (#3584).
+$pdo->exec("UPDATE `inventory` SET `iSysserial` = 'S&amp;1', `iCaseasset` = 'TAG-1' WHERE `iHostID` = 2");
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) '
+    . "SELECT MIN(`hwmID`), NULL, 'sysserial', 'exact', 'S&1' FROM `hardwareModels`"
+);
+list($status, $body) = $ask();
+$row = array_column((array)($body['data'] ?? []), null, 'id')[2] ?? [];
+$t->check(
+    'the row holds both strings, and a rule of any on the serial number matches, got ' . json_encode($row),
+    'S&1' === ($row['sysserial'] ?? null) && 'TAG-1' === ($row['caseasset'] ?? null)
+        && 'a rule matches' === ($row['reason'] ?? null)
+);
+
 $t->finish();

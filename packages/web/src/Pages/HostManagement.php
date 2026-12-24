@@ -6857,7 +6857,9 @@ class HostManagement extends FOGPage
                 [
                     'sysproduct' => (string)$Inv->get('sysproduct'),
                     'sysversion' => (string)$Inv->get('sysversion'),
-                    'mbproductname' => (string)$Inv->get('mbproductname')
+                    'mbproductname' => (string)$Inv->get('mbproductname'),
+                    'sysserial' => (string)$Inv->get('sysserial'),
+                    'caseasset' => (string)$Inv->get('caseasset')
                 ],
                 $catalog
             );
