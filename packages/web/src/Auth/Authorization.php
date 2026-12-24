@@ -478,6 +478,9 @@ class Authorization extends FOGBase
             // the storage node.
             'readwim' => 'image.edit',
             'importwim' => 'image.edit',
+            // #3571. It makes a new image. createwimeditionPost() also asks
+            // for image.edit: it reads the file of the owner.
+            'createwimedition' => 'image.create',
             // The archive tier (#2331, S3). POST only, each anchored on the
             // base method like verifyimage. Listing is reading the image;
             // restoring makes a new image; deleting removes history.
@@ -792,6 +795,8 @@ class Authorization extends FOGBase
         // session to the storage node, so it needs the edit permission too.
         'imagewim' => 'image.edit',
         'imagewimimport' => 'image.edit',
+        // #3571. RouteImages::imageWimEdition() also asks for image.edit.
+        'imagewimedition' => 'image.create',
         // The archive tier (#2331, S3): list, restore as a new image, delete.
         'imagegenerations' => 'image.view',
         'imagerestore' => 'image.create',

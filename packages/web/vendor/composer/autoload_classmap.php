@@ -650,6 +650,7 @@ return array(
     'FOG\\Util\\TokenIssueForm' => $baseDir . '/src/Util/TokenIssueForm.php',
     'FOG\\Util\\UpdateInformation' => $baseDir . '/src/Util/UpdateInformation.php',
     'FOG\\Util\\WebLogo' => $baseDir . '/src/Util/WebLogo.php',
+    'FOG\\Util\\WimEdition' => $baseDir . '/src/Util/WimEdition.php',
     'FOG\\Util\\WimFile' => $baseDir . '/src/Util/WimFile.php',
     'FOG\\Util\\WimImport' => $baseDir . '/src/Util/WimImport.php',
     'FOG\\Util\\WinpeSshTransport' => $baseDir . '/src/Util/WinpeSshTransport.php',

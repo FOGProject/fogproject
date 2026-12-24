@@ -123,6 +123,10 @@ foreach ($doc['paths'] as $path => $item) {
         if ('PeerExportGroupMembershipPage' === substr((string)($operation['responses']['200']['content']['application/json']['schema']['$ref'] ?? ''), 21)) {
             $needed[] = 'host.view';
         }
+        // Its handler asks for a second permission (#3571).
+        if ('/images/{id}/actions/create-wim-edition' === $path) {
+            $needed[] = 'image.edit';
+        }
         $open = [] === array_diff($needed, array_keys($scopes));
         if (!$open) {
             $personal[] = strtoupper($verb) . ' ' . $path;
@@ -135,6 +139,7 @@ foreach ($doc['paths'] as $path => $item) {
 $t->check('each operation names its scopes: ' . implode(', ', array_slice($wrong, 0, 5)), [] === $wrong);
 $t->check('no client can call the users: ' . count($personal), in_array('GET /users', $personal, true) && !in_array('GET /hosts', $personal, true));
 $t->check('an agent token needs two', ['host.create', 'agent.enroll'] === ($doc['paths']['/agent-tokens']['post']['security'][1]['clientCredentials'] ?? null));
+$t->check('an image from a WIM file needs two', ['image.create', 'image.edit'] === ($doc['paths']['/images/{id}/actions/create-wim-edition']['post']['security'][1]['clientCredentials'] ?? null));
 
 $t->check(
     'the tag is read-only in an answer and not in a request',
@@ -260,7 +265,7 @@ foreach (V2Routes::all() as $route) {
 }
 $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem', 'ImageVerificationFailuresItemProblem',
     'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
-    'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported']);
+    'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported', 'ImageWimEditionCreate', 'ImageWimEditionCreated']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
