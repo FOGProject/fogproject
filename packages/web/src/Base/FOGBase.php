@@ -1817,7 +1817,10 @@ abstract class FOGBase
         if (self::$service) {
             return;
         }
-        header('Strict-Transport-Security: "max-age=15768000"');
+        // Over HTTPS only (RFC 6797 section 7.2), as commons/base.inc.php.
+        if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+            header('Strict-Transport-Security: max-age=31536000');
+        }
         header('X-Content-Type-Options: nosniff');
         // 0, as commons/base.inc.php sends it (#3216).
         header('X-XSS-Protection: 0');

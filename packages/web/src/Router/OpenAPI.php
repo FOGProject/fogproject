@@ -2497,6 +2497,16 @@ class OpenAPI extends FOGBase
                             . 'fog-user-token headers answer '
                             . '`auth.legacy_refused` when '
                             . 'FOG_API_REFUSE_LEGACY_AUTH is on.');
+                        // The agent and FOS channels take no Bearer token.
+                        if (1 !== preg_match('#^/(agent|fos)/v1/#', $path)) {
+                            $responses['401']['headers']['WWW-Authenticate'] = [
+                                'description' => _('`Bearer`. With '
+                                    . '`error="invalid_token"` when a Bearer '
+                                    . 'token was sent and refused (RFC 6750 '
+                                    . 'section 3).'),
+                                'schema' => ['type' => 'string']
+                            ];
+                        }
                     }
                 }
                 // Every REST operation can be refused by a rate limit

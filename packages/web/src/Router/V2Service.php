@@ -450,7 +450,7 @@ final class V2Service extends FOGBase
      */
     private static function _withSecret($class, $id, $secret)
     {
-        return V2Entity::one($class, RouteRead::_newEntity($class, $id)) + [self::SECRETS[$class] => (string)$secret];
+        return V2Entity::answer($class, $id) + [self::SECRETS[$class] => (string)$secret];
     }
     /**
      * Mints an enrollment token through the v1 service.
@@ -654,9 +654,11 @@ final class V2Service extends FOGBase
         RouteImages::imageGenerationDelete($entity->get('imageID'), $entity->get('generation'));
 
         // Not read again: the image service can have removed the row already.
+        // It has no tag then.
+        $tags = V2Entity::tags($class, [(int)$entity->get('id')]);
         $entity->set('state', 'deleting');
 
-        return [HTTPResponseCodes::HTTP_ACCEPTED, V2Entity::one($class, $entity), []];
+        return [HTTPResponseCodes::HTTP_ACCEPTED, V2Entity::one($class, $entity, $tags), []];
     }
     /**
      * Runs one action on an object the caller may see.
@@ -751,7 +753,7 @@ final class V2Service extends FOGBase
 
                 return [
                     HTTPResponseCodes::HTTP_SUCCESS,
-                    V2Entity::one('plugin', RouteRead::_newEntity('plugin', $id)),
+                    V2Entity::answer('plugin', $id),
                     []
                 ];
             case 'uploadSnapinFiles':
@@ -804,7 +806,7 @@ final class V2Service extends FOGBase
     {
         return [
             HTTPResponseCodes::HTTP_ACCEPTED,
-            V2Entity::one('webhookdelivery', RouteRead::_newEntity('webhookdelivery', $id)),
+            V2Entity::answer('webhookdelivery', $id),
             []
         ];
     }
