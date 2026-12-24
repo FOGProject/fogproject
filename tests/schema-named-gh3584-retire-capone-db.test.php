@@ -94,7 +94,7 @@ $count = static function (string $from) use ($pdo): int {
 // The steps it requires, and theirs, in order.
 $ran = [];
 $need = static function (string $id) use (&$need, &$ran, $steps, $runStep, $t) {
-    foreach ($steps[$id]['requires'] as $before) {
+    foreach ((array)($steps[$id]['requires'] ?? []) as $before) {
         if (!isset($ran[$before])) {
             $need($before);
             $ran[$before] = true;
@@ -501,6 +501,250 @@ $t->check(
     null === $err && 1 === count($models()) && [0, 0] === $leftovers()
 );
 
-$t->check('no host row changed', $hostsBefore === $hosts());
+// ---------------------------------------------------------------------------
+// The limits of the Capone menu item. "Deploy by Hardware Model" offers the
+// converted images with no login, so it must not have fewer limits.
+// ---------------------------------------------------------------------------
+$pdo->exec(
+    'INSERT INTO `networkScopes` (`nsID`, `nsName`, `nsKind`, `nsNetwork`, `nsPrefix`, `nsRangeStart`, `nsRangeEnd`) VALUES '
+    . "(80, 'elsewhere', 'subnet', '10.9.8.0', 24, '10.9.8.1', '10.9.8.2'), "
+    . "(81, 'bench', 'subnet', '192.0.2.0', 24, '192.0.2.1', '192.0.2.2')"
+);
+$deployID = (int)$pdo->query("SELECT `pxeID` FROM `pxeMenu` WHERE `pxeName` = 'fog.deploymodel'")->fetchColumn();
+$t->check('setup: the entry is on the menu, with no limit', $deployID > 0);
+$hash = password_hash('pw', PASSWORD_DEFAULT);
+$lock = static function (int $menuID, string $hash) use ($pdo) {
+    $pdo->prepare(
+        "INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`, `pmpSetAt`) VALUES (?, ?, '2026-01-02 03:04:05')"
+    )->execute([$menuID, $hash]);
+};
+$bind = static function (int $menuID, int $scopeID) use ($pdo) {
+    $pdo->exec("INSERT INTO `pxeMenuScopes` (`pmsMenuID`, `pmsScopeID`) VALUES ($menuID, $scopeID)");
+};
+// A Capone item 990 in the submenu 992, itself in the submenu 991.
+$item = static function (int $shown = 2) use ($pdo, $seed) {
+    $seed([['Latitude 5400', 901], ['T590', 902]]);
+    $pdo->exec('DELETE FROM `pxeMenuPasswords`');
+    $pdo->exec('DELETE FROM `pxeMenuScopes`');
+    $pdo->exec("DELETE FROM `pxeMenu` WHERE `pxeID` IN (990, 991, 992) OR `pxeName` = 'fog.capone'");
+    $pdo->exec(
+        'INSERT INTO `pxeMenu` (`pxeID`, `pxeName`, `pxeDesc`, `pxeRegOnly`, `pxeSubmenu`, `pxeParentID`) VALUES '
+        . "(991, 'site.outer', 'Outer', 2, 1, NULL), (992, 'site.inner', 'Inner', 2, 1, 991), "
+        . "(990, 'fog.capone', 'Capone Deploy', $shown, 0, 992)"
+    );
+};
+// What limits fog.deploymodel now: the password row, then the networks.
+$held = static function () use ($pdo, $deployID): array {
+    return [
+        $pdo->query("SELECT CONCAT(`pmpHash`, '|', `pmpSetAt`) FROM `pxeMenuPasswords` WHERE `pmpMenuID` = $deployID")
+            ->fetchAll(\PDO::FETCH_COLUMN),
+        array_map('intval', $pdo->query(
+            "SELECT `pmsScopeID` FROM `pxeMenuScopes` WHERE `pmsMenuID` = $deployID ORDER BY `pmsScopeID`"
+        )->fetchAll(\PDO::FETCH_COLUMN))
+    ];
+};
+
+$item();
+$err = $runStep();
+$t->check(
+    'an item with no limit converts, and nothing is copied: ' . (string)$err,
+    null === $err && 2 === count($models()) && [[], []] === $held() && !$says('carried over')
+);
+
+$item();
+$lock(990, $hash);
+$err = $runStep();
+$t->check(
+    'the menu password is copied as it is stored: ' . (string)$err,
+    2 === count($models()) && [["$hash|2026-01-02 03:04:05"], []] === $held()
+);
+$t->check(
+    'the report says so, and holds no hash',
+    $says('2 of 2 ', 'were carried over to "Deploy by Hardware Model": a menu password.') && !$says('$2y$')
+);
+
+$item();
+$bind(990, 80);
+$bind(990, 81);
+$err = $runStep();
+$t->check(
+    'the networks are copied: ' . (string)$err,
+    2 === count($models()) && [[], [80, 81]] === $held()
+    && $says('carried over', 'only the networks elsewhere (10.9.8.0/24), bench (192.0.2.0/24)')
+);
+
+// A run after the conversion, but before the item went.
+$item();
+$lock(990, $hash);
+$convert = $step['run']()[0];
+$t->check('setup: the conversion runs alone', true === $convert() && 2 === count($models()));
+$before = [$models(), $held()];
+$pdo->exec("DELETE FROM `auditLog` WHERE `alType` = 'schema.capone.convert'");
+$err = $runStep();
+$t->check(
+    'a rerun changes nothing, and does not blame the limit it carried over: ' . (string)$err,
+    null === $err && $before === [$models(), $held()] && $says('0 of 2 ', 'is there already') && !$says('cannot take over')
+);
+
+// A limit that cannot be carried over.
+$none =static function (string $label, string ...$parts) use ($t, $runStep, $models, $says, $held, $leftovers, $count) {
+    $before = $held();
+    $had = $models();
+    $err = $runStep();
+    $t->check(
+        "$label: nothing converts and nothing is copied: " . (string)$err,
+        null === $err && $had === $models() && $before === $held()
+    );
+    $t->check("$label: the report says why", $says('0 of 2 ', 'so no rule was converted', ...$parts));
+    $t->check(
+        "$label: what the plugin left is still removed",
+        [0, 0] === $leftovers() && 0 === $count("`pxeMenu` WHERE `pxeName` = 'fog.capone'")
+    );
+};
+foreach ([
+    0 => 'Not Registered Hosts', 1 => 'Registered Hosts', 6 => 'Pending Registered Hosts', 7 => 'Do not list on menu'
+] as $shown => $label) {
+    $item($shown);
+    $none("an item shown with $shown", 'shown only with "' . $label . '"');
+}
+$item();
+$lock(992, $hash);
+$none('a password on the submenu', 'on the submenu "Inner": a menu password');
+$item();
+$bind(991, 80);
+$none('a network on the submenu above it', 'on the submenu "Outer": only the networks elsewhere');
+$item();
+$pdo->exec('UPDATE `pxeMenu` SET `pxeRegOnly` = 1 WHERE `pxeID` = 991');
+$none('a submenu for registered hosts', 'on the submenu "Outer": shown only with "Registered Hosts"');
+$item();
+$pdo->exec('UPDATE `pxeMenu` SET `pxeParentID` = 992 WHERE `pxeID` = 991');
+$none('submenus in a loop', 'a submenu that never opens');
+
+$item();
+$lock(990, $hash);
+$lock($deployID, 'theirs');
+$none('an entry with its own password', 'The limits: a menu password.', 'that entry has limits of its own');
+$item();
+$lock(990, $hash);
+$bind($deployID, 81);
+$none('an entry with its own network', 'that entry has limits of its own');
+$item();
+$bind(990, 81);
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (7, 'Mine')");
+$pdo->exec('INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (7, 901)');
+$none('a model that has images already', 'a hardware model has images already');
+$item();
+$lock(990, $hash);
+$pdo->exec("UPDATE `pxeMenu` SET `pxeName` = 'away' WHERE `pxeID` = $deployID");
+$none('no Deploy by Hardware Model entry', 'does not have that entry exactly once');
+$pdo->exec("UPDATE `pxeMenu` SET `pxeName` = 'fog.deploymodel' WHERE `pxeID` = $deployID");
+$item();
+$lock(990, $hash);
+$pdo->exec("INSERT INTO `pxeMenu` (`pxeName`, `pxeDesc`, `pxeRegOnly`) VALUES ('fog.capone', 'Second', 2)");
+$none('two Capone items, one with a password', 'on one Capone item');
+
+// The images of others do not matter when there is no limit to carry.
+$item();
+$pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (7, 'Mine')");
+$pdo->exec('INSERT INTO `hardwareModelImageAssoc` (`hmiaModelID`, `hmiaImageID`) VALUES (7, 901)');
+$err = $runStep();
+$t->check('with no limit, a model with images changes nothing: ' . (string)$err, 3 === count($models()));
+
+// Nothing to convert: the entry gets no limit it does not need.
+$item();
+$lock(990, $hash);
+$pdo->exec('UPDATE `capone` SET `cImageID` = 0');
+$err = $runStep();
+$t->check('no converted rule copies no limit: ' . (string)$err, [[], []] === $held() && !$says('carried over'));
+
+// ---------------------------------------------------------------------------
+// The boot endpoint, after a conversion with a limit. The child is the one of
+// deploy-by-model-db.test.php: it posts one request to the real boot menu, on
+// this database, from the address 192.0.2.50.
+// ---------------------------------------------------------------------------
+foreach ($steps as $id => $other) {
+    if ('gh3584-retire-capone' !== $id && !isset($ran[$id])) {
+        $err = $runStep($other);
+        $t->check("setup: $id runs: " . (string)$err, null === $err);
+    }
+}
+$pdo->exec("SET SESSION sql_mode=''");
+foreach ([
+    "INSERT INTO `nfsGroups` (`ngID`, `ngName`) VALUES (960, 'g')",
+    'INSERT INTO `nfsGroupMembers` (`ngmID`, `ngmMemberName`, `ngmIsMasterNode`, `ngmGroupID`, `ngmHostname`, `ngmIsEnabled`, `ngmMaxClients`, `ngmRootPath`, `ngmFTPPath`, `ngmUser`, `ngmPass`, `ngmInterface`) '
+        . "VALUES (961, 'n', '1', 960, '127.0.0.1', '1', 10, '/images', '/images', 'fog', 'x', 'lo')",
+    "INSERT INTO `imageGroupAssoc` (`igaImageID`, `igaStorageGroupID`, `igaPrimary`) VALUES (901, 960, '1'), (902, 960, '1')",
+    "UPDATE `images` SET `imagePath` = `imageName`, `imageOSID` = 1 WHERE `imageID` IN (901, 902)"
+] as $sql) {
+    $pdo->exec($sql);
+}
+$boot = static function (array $fields = []) use ($pdo, $count): array {
+    $pdo->exec('DELETE FROM `tasks`');
+    $proc = proc_open(
+        [
+            PHP_BINARY,
+            __DIR__ . '/deploy-by-model-db.test.php',
+            '--menu',
+            'fog_named_' . getmypid(),
+            http_build_query(
+                $fields + [
+                    'deploymodel' => '1', 'manufacturer' => 'Nobody', 'product' => 'Latitude 5400',
+                    'mac0' => '00:11:22:33:44:99'
+                ],
+                // iPXE sends a space as %20. Its "+" is a plus.
+                '',
+                '&',
+                PHP_QUERY_RFC3986
+            )
+        ],
+        [1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes
+    );
+    $out = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    proc_close($proc);
+    return [$count('`tasks`'), $out];
+};
+$item();
+$err = $runStep();
+list($made, $out) = $boot();
+$t->check(
+    'control: with no limit the endpoint deploys the converted image [' . substr($out, 0, 300) . ']',
+    1 === $made && false !== strpos($out, 'fogtoken=')
+);
+
+$item();
+$lock(990, $hash);
+$err = $runStep();
+list($made, $out) = $boot();
+$t->check(
+    'the endpoint refuses without the copied password [' . substr($out, 0, 300) . ']',
+    0 === $made && false === strpos($out, 'fogtoken=') && false !== stripos($out, 'password')
+);
+list($made, $out) = $boot(["menupass$deployID" => 'wrong']);
+$t->check('and with a wrong one [' . substr($out, 0, 300) . ']', 0 === $made && false !== strpos($out, 'That password is not valid.'));
+list($made, $out) = $boot(["menupass$deployID" => 'pw']);
+$t->check('the Capone password opens it [' . substr($out, 0, 300) . ']', 1 === $made);
+
+foreach ([80 => 0, 81 => 1] as $scope => $expect) {
+    $item();
+    $bind(990, $scope);
+    $err = $runStep();
+    list($made, $out) = $boot();
+    $t->check(
+        ($expect ? 'inside' : 'outside') . ' the copied network the endpoint '
+        . ($expect ? 'deploys' : 'refuses') . ' [' . substr($out, 0, 300) . ']',
+        $expect === $made && ($expect || false !== strpos($out, 'That menu is not available.'))
+    );
+}
+
+// The steps that ran above may add columns to a host, so the row is compared
+// on the columns that it had.
+$now = $pdo->query('SELECT * FROM `hosts`')->fetchAll(\PDO::FETCH_ASSOC);
+$then = unserialize($hostsBefore);
+$t->check(
+    'no host row changed',
+    count($then) === count($now) && $then[0] === array_intersect_key($now[0], $then[0])
+);
 
 $t->finish();

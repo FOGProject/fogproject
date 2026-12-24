@@ -8,6 +8,10 @@
 // manufacturer, because Capone compared one DMI value and no manufacturer. A
 // key whose rule exists is skipped, so a second run makes no second model.
 //
+// "Deploy by Hardware Model" then offers the images with no login. So a menu
+// password and a network limit of the Capone menu item are copied to it. When
+// the item had another limit, or the copy is not possible, nothing converts.
+//
 // The foreign keys of `capone` are RESTRICT, so a leftover rule would block
 // the delete of an image or an OS, with no page left to remove the rule. They
 // are read from information_schema, so their names do not matter. A server
@@ -152,6 +156,94 @@ return [
                 [\FOG\Util\HardwareModelMatcher::class, 'normalize'],
                 \FOG\Base\SmbiosIdentity::PLACEHOLDERS
             );
+            // The converted images are offered by fog.deploymodel, with no
+            // login. They must not get fewer limits than Capone had. $carry
+            // is the menu password and the networks of the Capone item itself:
+            // they can be copied. $other is every limit that cannot.
+            $menu = array_column(
+                $read('SELECT `pxeID`, `pxeName`, `pxeDesc`, `pxeRegOnly`, `pxeParentID` FROM `pxeMenu`'),
+                null,
+                'pxeID'
+            );
+            $locked = array_column($read('SELECT `pmpMenuID` FROM `pxeMenuPasswords`'), 'pmpMenuID', 'pmpMenuID');
+            $networks = [];
+            foreach (
+                $read(
+                    "SELECT `pmsMenuID`, CONCAT(`nsName`, ' (', `nsNetwork`, '/', `nsPrefix`, ')') AS `network`"
+                    . ' FROM `pxeMenuScopes` LEFT JOIN `networkScopes` ON `nsID` = `pmsScopeID` ORDER BY `pmsScopeID`'
+                ) as $row
+            ) {
+                $networks[$row['pmsMenuID']][] = (string)$row['network'];
+            }
+            $limits = static function (int $id) use ($locked, $networks): array {
+                $found = [];
+                if (isset($locked[$id])) {
+                    $found[] = _('a menu password');
+                }
+                if (isset($networks[$id])) {
+                    /* translators: %s is a list of networks */
+                    $found[] = sprintf(_('only the networks %s'), implode(', ', $networks[$id]));
+                }
+                return $found;
+            };
+            // Only 2 (All Hosts) shows an item to every machine that
+            // fog.deploymodel serves. 0 leaves out a pending machine, and
+            // every machine when registration is off.
+            $shown = static function (array $item): array {
+                /* translators: %s is who sees a menu item, such as "Registered Hosts" */
+                return 2 === (int)$item['pxeRegOnly'] ? [] : [sprintf(
+                    _('shown only with "%s"'),
+                    \FOG\Managers\PXEMenuOptionsManager::regText((int)$item['pxeRegOnly'])
+                        ?: $item['pxeRegOnly']
+                )];
+            };
+            $capones = array_map(
+                'intval',
+                array_column($read("SELECT `pxeID` FROM `pxeMenu` WHERE `pxeName` = 'fog.capone'"), 'pxeID')
+            );
+            $carry = [];
+            $other = [];
+            foreach ($capones as $id) {
+                $carry = array_merge($carry, $limits($id));
+                $other = array_merge($other, $shown($menu[$id]));
+                $seen = [];
+                for ($up = (int)$menu[$id]['pxeParentID']; $up > 0; $up = (int)$menu[$up]['pxeParentID']) {
+                    if (!isset($menu[$up]) || isset($seen[$up])) {
+                        $other[] = _('a submenu that never opens');
+                        break;
+                    }
+                    $seen[$up] = true;
+                    foreach (array_merge($limits($up), $shown($menu[$up])) as $limit) {
+                        $other[] = sprintf(
+                            /* translators: %1$s is a submenu, %2$s a limit on it */
+                            _('on the submenu "%1$s": %2$s'),
+                            $menu[$up]['pxeDesc'] ?: $menu[$up]['pxeName'],
+                            $limit
+                        );
+                    }
+                }
+            }
+            $deploy = array_map(
+                'intval',
+                array_column(
+                    $read("SELECT `pxeID` FROM `pxeMenu` WHERE BINARY `pxeName` = 'fog.deploymodel'"),
+                    'pxeID'
+                )
+            );
+            // Why the limits cannot be carried over, '' when they can or when
+            // there are none. A copy must take nothing away from anyone, so
+            // fog.deploymodel must have no limit and no image to offer yet.
+            $blocked = '';
+            if ($other || ($carry && 1 !== count($capones))) {
+                $blocked = _('only a password and networks on one Capone item can be carried over');
+            } elseif ($carry && 1 !== count($deploy)) {
+                $blocked = _('the boot menu does not have that entry exactly once');
+            } elseif ($carry && $limits($deploy[0])) {
+                $blocked = _('that entry has limits of its own');
+            } elseif ($carry && $read('SELECT 1 FROM `hardwareModelImageAssoc` LIMIT 1')) {
+                $blocked = _('a hardware model has images already');
+            }
+            $held = false;
             foreach ($keys as $pattern => $key) {
                 // PHP makes an integer of an array key such as "5400".
                 $pattern = (string)$pattern;
@@ -161,6 +253,12 @@ return [
                         _('"%s": A rule of any manufacturer for this value is there already. It was not changed, and no image was added.'),
                         $key['name']
                     );
+                    continue;
+                }
+                // After the check above, so a rerun does not blame a limit
+                // that the first run carried over.
+                if ('' !== $blocked) {
+                    $held = true;
                     continue;
                 }
                 $winners = [];
@@ -225,6 +323,37 @@ return [
                 }
                 $report['models']++;
                 $report['converted'] += $key['rows'];
+            }
+            // First in its list, so a long list does not cut it.
+            if ($held) {
+                array_unshift(
+                    $report['missed'],
+                    sprintf(
+                        /* translators: %1$s is a list of limits, %2$s says why they cannot be kept */
+                        _('The Capone menu item had limits that "Deploy by Hardware Model" cannot take over, so no rule was converted. The limits: %1$s. Why: %2$s.'),
+                        implode('; ', array_merge($carry, $other)),
+                        $blocked
+                    )
+                );
+            }
+            if ($carry && $report['models'] > 0) {
+                // The stored values, as they are. No hash reaches PHP.
+                $pdo->prepare(
+                    'INSERT INTO `pxeMenuPasswords` (`pmpMenuID`, `pmpHash`, `pmpSetBy`, `pmpSetAt`)'
+                    . ' SELECT ?, `pmpHash`, `pmpSetBy`, `pmpSetAt` FROM `pxeMenuPasswords` WHERE `pmpMenuID` = ?'
+                )->execute([$deploy[0], $capones[0]]);
+                $pdo->prepare(
+                    'INSERT INTO `pxeMenuScopes` (`pmsMenuID`, `pmsScopeID`)'
+                    . ' SELECT ?, `pmsScopeID` FROM `pxeMenuScopes` WHERE `pmsMenuID` = ?'
+                )->execute([$deploy[0], $capones[0]]);
+                array_unshift(
+                    $report['notes'],
+                    sprintf(
+                        /* translators: %s is a list of limits */
+                        _('The limits of the Capone menu item were carried over to "Deploy by Hardware Model": %s.'),
+                        implode('; ', $carry)
+                    )
+                );
             }
             return $report;
         };
