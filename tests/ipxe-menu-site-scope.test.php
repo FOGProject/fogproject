@@ -398,8 +398,8 @@ $out = scopeRender(
     scopePost($list, ['settings' => ['FOG_IMAGE_LIST_MENU' => '1']])
 );
 $check(
-    false !== strpos($out, 'item win11 Win11 (1)')
-    && false !== strpos($out, 'item ubuntu Ubuntu (2)'),
+    false !== strpos($out, 'item image1 Win11 (1)')
+    && false !== strpos($out, 'item image2 Ubuntu (2)'),
     'the image list shows every image when none is out of scope (control)',
     $out
 );
@@ -410,7 +410,7 @@ $out = scopeRender(
     )
 );
 $check(
-    false !== strpos($out, 'item win11 Win11 (1)')
+    false !== strpos($out, 'item image1 Win11 (1)')
     && false === strpos($out, 'Ubuntu'),
     'the image list hides an image out of scope',
     $out
