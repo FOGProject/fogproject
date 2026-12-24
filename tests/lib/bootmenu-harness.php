@@ -2071,6 +2071,30 @@ class FOGBase
 }
 
 /**
+ * The boot sign-in lockout (#3633), never locked. The real class keeps one
+ * file for an address in the shared temporary directory, so a refused login of
+ * one test would lock another. tests/sign-in-limit-db.test.php drives the real
+ * class.
+ */
+class LoginRateLimit
+{
+    public static function remoteIP()
+    {
+        return '0.0.0.0';
+    }
+    public static function locked($ip)
+    {
+        return false;
+    }
+    public static function recordBad($ip)
+    {
+    }
+    public static function clear($ip)
+    {
+    }
+}
+
+/**
  * Boot token stub. The real BootToken::issue() writes a task row; this keeps
  * what it was handed so a scenario can print it, and returns a fixed token so
  * the emitted fogtoken= argument is stable in the golden.

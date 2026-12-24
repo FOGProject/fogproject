@@ -20,7 +20,8 @@ namespace FOG\Auth;
  * does. The two must share ONE lockout, or a guesser gets five tries at each
  * endpoint. So this class uses the same file, the same JSON and the same
  * constants: 5 bad logins in 300 seconds lock an address. A bad login on one
- * endpoint counts on the other.
+ * endpoint counts on the other. Registration, Replace Existing Host, the boot
+ * menu and the advanced menu use it too (#3633).
  *
  * @category LoginRateLimit
  * @package  FOGProject

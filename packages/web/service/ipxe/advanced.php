@@ -11,6 +11,7 @@
  * @link     https://fogproject.org
  */
 
+use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGCore;
 use FOG\Boot\IpxeBootMenu;
 use FOG\Boot\IpxeForm;
@@ -120,7 +121,19 @@ if (FOGCore::getSetting('FOG_ADVANCED_MENU_LOGIN')) {
     // authenticateOnly, not attemptLogin: nothing here can carry a session
     // cookie, so establishing one would leave an authenticated session that
     // no request will ever present back. isValid() is the real test.
-    if (!FOGCore::authenticateOnly($user, $pass)->isValid()) {
+    // The lockout of the other boot sign-ins (#3633). A locked address gets
+    // the answer of a wrong password, and no password is tested.
+    $ip = LoginRateLimit::remoteIP();
+    $signedIn = false;
+    if (!LoginRateLimit::locked($ip)) {
+        $signedIn = FOGCore::authenticateOnly($user, $pass)->isValid();
+        if ($signedIn) {
+            LoginRateLimit::clear($ip);
+        } else {
+            LoginRateLimit::recordBad($ip);
+        }
+    }
+    if (!$signedIn) {
         $parseMe(
             [
                 'loginfail' => array_merge(

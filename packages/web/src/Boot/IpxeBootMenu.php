@@ -16,6 +16,7 @@ namespace FOG\Boot;
 use FOG\Agent\MachineIdentity;
 use FOG\Audit\Audit;
 use FOG\Auth\Authorization;
+use FOG\Auth\LoginRateLimit;
 use FOG\Base\FOGBase;
 use FOG\Base\SmbiosIdentity;
 use FOG\Exception\ArchivePreparing;
@@ -4642,11 +4643,22 @@ class IpxeBootMenu extends BootMenuBase
         // authenticated session nobody owns. The isValid() test below is
         // the whole point of the call.
         // iPXE sends "+" unescaped and PHP would read it as a space (#2445).
-        $tmpUser = self::authenticateOnly(
-            IpxeForm::param('username', ''),
-            IpxeForm::param('password', '')
-        );
-        if ($tmpUser->isValid()) {
+        $username = IpxeForm::param('username', '');
+        $password = IpxeForm::param('password', '');
+        // The lockout of the other boot sign-ins (#3633), one for all of
+        // them. A locked address gets the answer of a wrong password, and no
+        // password is tested. A request with no credential is no attempt.
+        $ip = LoginRateLimit::remoteIP();
+        $tmpUser = null;
+        if (!LoginRateLimit::locked($ip)) {
+            $tmpUser = self::authenticateOnly($username, $password);
+            if ($tmpUser->isValid()) {
+                LoginRateLimit::clear($ip);
+            } elseif ('' !== (string)$username || '' !== (string)$password) {
+                LoginRateLimit::recordBad($ip);
+            }
+        }
+        if (null !== $tmpUser && $tmpUser->isValid()) {
             $this->_signedInName = (string)$tmpUser->get('name');
             self::$HookManager
                 ->processEvent('ALTERNATE_LOGIN_BOOT_MENU_PARAMS');

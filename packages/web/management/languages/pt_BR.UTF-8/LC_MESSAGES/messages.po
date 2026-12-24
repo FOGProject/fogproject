@@ -7901,12 +7901,6 @@ msgstr ""
 msgid "FOG cannot remove a link to a directory yet. Update the LDAP plugin on the plugin page, and try again."
 msgstr ""
 
-msgid "FOG cannot run a task with these images yet. You can make them now and deploy them after a later update."
-msgstr ""
-
-msgid "FOG cannot run a task with this image yet."
-msgstr ""
-
 msgid "FOG cannot store this subject."
 msgstr ""
 
@@ -10228,7 +10222,7 @@ msgid "Image %s uses the WIM file of another image, so it cannot have a storage 
 msgstr ""
 
 #, php-format
-msgid "Image %s uses the WIM file of another image. FOG cannot run a task with it yet."
+msgid "Image %s uses the WIM file of another image, so only a unicast deploy can use it."
 msgstr ""
 
 #, php-format
@@ -12554,7 +12548,7 @@ msgstr "Atualizar impressora"
 msgid "Make primary"
 msgstr "MAC primária"
 
-msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, and FOG cannot run a task with it yet. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
+msgid "Makes a new image of one index of the imported image.wim of this image. The new image has no files and no storage group of its own, so only a unicast deploy can use it. When the file of this image changes, choose the index of the new image again with `POST /image/{id}/wim`. Needs image.create and image.edit."
 msgstr ""
 
 msgid "Makes a new, disabled image named `<name> (generation N)` with the path `<path>_genN`, the same settings and the same storage groups, and queues a restore. The service rebuilds every file from the archive, checks each one, and enables the new image only when every check passes. Read `GET /image/{id}/generations` for the result. Needs image.create."
@@ -21186,6 +21180,13 @@ msgstr ""
 msgid "The URL points at this server (%s)"
 msgstr "Não existem grupos neste servidor."
 
+#, php-format
+msgid "The WIM file changed after %s chose its edition. Choose the edition again on the WIM File tab of this image."
+msgstr ""
+
+msgid "The WIM file changed after this task was created. Create the task again."
+msgstr ""
+
 msgid "The WIM file changed while FOG read it. Try again."
 msgstr ""
 
@@ -22372,6 +22373,14 @@ msgstr "O grupo de armazenamento de imagens atribuído não é válido"
 
 #, fuzzy, php-format
 msgid "The image that holds the WIM file of %s has no imported file."
+msgstr "Nenhuma tarefa ativa encontrada para o Host"
+
+#, fuzzy, php-format
+msgid "The image that holds the WIM file of %s is missing or not enabled."
+msgstr "Nenhuma tarefa ativa encontrada para o Host"
+
+#, fuzzy
+msgid "The image that was deployed, also when it uses the WIM file of another image."
 msgstr "Nenhuma tarefa ativa encontrada para o Host"
 
 #, fuzzy
@@ -25316,6 +25325,10 @@ msgstr "Não há snapins neste servidor."
 msgid "This table then shows a past link. Remove it too to release the account."
 msgstr ""
 
+#, php-format
+msgid "This task deploys one edition of a WIM file. Its type cannot change to %s."
+msgstr ""
+
 msgid "This task is a Partclone image; it boots FOS, not WinPE."
 msgstr ""
 
@@ -25515,6 +25528,12 @@ msgstr ""
 
 msgid "Too many failed sign-in attempts. Retry after the time in the Retry-After header."
 msgstr ""
+
+#, php-format
+msgid "Too many failed sign-ins. Try again in %d minute."
+msgid_plural "Too many failed sign-ins. Try again in %d minutes."
+msgstr[0] ""
+msgstr[1] ""
 
 msgid "Too many leases in one request"
 msgstr ""
