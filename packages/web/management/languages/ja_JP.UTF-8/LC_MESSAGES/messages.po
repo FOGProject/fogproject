@@ -53,6 +53,11 @@ msgstr " | これはマスターノードではありません"
 msgid "\"%1$s\" exists (%2$s bytes)."
 msgstr ""
 
+#. translators: %s is the rejected address
+#, php-format
+msgid "\"%s\" is not a host name or an IP address"
+msgstr ""
+
 #, fuzzy, php-format
 msgid "\"%s\" is not a valid Kerberos realm name"
 msgstr "ホストが無効です"
@@ -2437,6 +2442,10 @@ msgid "An IPv6 scope needs a global address (2000::/3) or a unique local address
 msgstr ""
 
 msgid "An LDAP server already exists with this name!"
+msgstr "この名前の LDAP サーバーは既に存在します！"
+
+#, fuzzy
+msgid "An LDAP server needs at least one address"
 msgstr "この名前の LDAP サーバーは既に存在します！"
 
 msgid "An OAuth 2.0 error (RFC 6749 section 5.2). Only the token endpoint sends it."
@@ -7003,6 +7012,9 @@ msgstr "Live USB を使用して登録する場合は、3 つのファイルす�
 
 msgid "For a network/SMB share use its path, e.g."
 msgstr "ネットワーク共有または SMB 共有の場合は、そのパスを指定してください。例:"
+
+msgid "For copies of one directory, enter several addresses with commas between them. If one does not answer, FOG asks the next one."
+msgstr ""
 
 msgid "For service accounts and unattended integrations. The token acts with that user's roles, and the audit log records that you issued it for them."
 msgstr "サービスアカウントや無人運用の連携向けです。トークンは対象ユーザーのロールに基づく権限で動作し、そのユーザー向けに発行したことが監査ログに記録されます。"
@@ -18408,6 +18420,10 @@ msgstr "ホストは既に存在しません"
 
 msgid "The list could not be refreshed. FOG tries again."
 msgstr ""
+
+#, fuzzy
+msgid "The list of LDAP server addresses must be 255 characters or fewer"
+msgstr "報告されたソフトウェア一覧のサイズが、サーバーで受け入れ可能な上限を超えています。"
 
 msgid "The live SMBIOS and MAC identity reported by fog-agent."
 msgstr ""
