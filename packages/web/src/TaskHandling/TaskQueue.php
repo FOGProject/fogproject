@@ -1391,8 +1391,9 @@ class TaskQueue extends TaskingElement
      * Lets one capture at a time replace the files of a folder (#3532).
      *
      * Two landings in one folder delete the copy that the other one just
-     * moved aside. The key is the folder and the address of its node, not the
-     * image: two images can have one path, and two node records one folder.
+     * moved aside. One key is the folder and the address of its node: two
+     * images can have one path, and two node records one folder. The other key
+     * is the image, so a remote pull into another storage group waits too.
      *
      * Limit: two node records that name one machine in two ways (an address
      * and a host name, or two mounts of one disk) get two locks. Nothing in
@@ -1413,7 +1414,12 @@ class TaskQueue extends TaskingElement
     private function _lockLanding(): callable
     {
         $folder = $this->StorageNode->get('ftppath') . '/' . $this->Image->get('path');
-        $release = StorageNode::lockFolder((string)$this->StorageNode->get('ip'), $folder, self::$_landingWait);
+        $release = StorageNode::lockImageFiles(
+            (int)$this->Image->get('id'),
+            (string)$this->StorageNode->get('ip'),
+            $folder,
+            self::$_landingWait
+        );
         if (null === $release) {
             throw new \Exception(
                 sprintf(

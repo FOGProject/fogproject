@@ -262,6 +262,15 @@ class RemotePull extends FOGBase
         return null;
     }
     /**
+     * Why a pull stops for a new local generation.
+     *
+     * @return string
+     */
+    public static function changedReason(): string
+    {
+        return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+    }
+    /**
      * Whether a new generation would overwrite local work.
      *
      * A linked image that has pulled before has a generation and a manifest
@@ -286,7 +295,7 @@ class RemotePull extends FOGBase
                 : _('The local image was captured before its first pull. Accept the source copy to replace it.');
         }
         if ($localGeneration !== (int)$link['riLocalGeneration']) {
-            return _('The local copy was changed since the last pull. Accept the source copy to replace it.');
+            return self::changedReason();
         }
         if (null === $localManifest || !hash_equals((string)$link['riManifestSha256'], hash('sha256', $localManifest))) {
             return _('The files of the local copy changed since the last pull. Accept the source copy to replace it.');
@@ -672,7 +681,7 @@ class RemotePull extends FOGBase
      *
      * @return string|null
      */
-    protected function localManifest(int $imageID, int $generation): ?string
+    public function localManifest(int $imageID, int $generation): ?string
     {
         return ContentEndpoint::manifestBody(
             $imageID,

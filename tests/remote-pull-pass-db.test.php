@@ -389,20 +389,34 @@ $other = new \PDO(
     [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
 );
 $hold = $other->prepare('SELECT GET_LOCK(?, 0)');
-$lockName = 'fog_landing_' . md5('127.0.0.1|' . strtolower(ltrim($root . '/win11', '/')));
-$hold->execute([$lockName]);
-$t->check('the test holds the folder lock', 1 === (int)$hold->fetchColumn());
-$hold->closeCursor();
-$pass();
-$t->check(
-    'a capture is landing: the pull waits, and nothing moves',
-    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Waiting')
-    && $gen1 === rpfLive($root . '/win11') && 1 === $enabled()
-);
-$other->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
-$pass();
-$hold->execute([$lockName]);
-$t->check('the pull runs after the capture, and gives the lock back', 'idle' === $link()['riState'] && 1 === (int)$hold->fetchColumn());
+$dbName = $pdo->query('SELECT DATABASE()')->fetchColumn();
+foreach ([
+    'this folder' => '127.0.0.1|' . strtolower(ltrim($root . '/win11', '/')),
+    'another storage group' => $dbName . '|image|10',
+] as $where => $key) {
+    $lockName = 'fog_landing_' . md5($key);
+    $hold->execute([$lockName]);
+    $t->check("the test holds the lock of $where", 1 === (int)$hold->fetchColumn());
+    $hold->closeCursor();
+    $pass();
+    $t->check(
+        "a capture is landing in $where: the pull waits, and nothing moves",
+        'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Waiting')
+        && $gen1 === rpfLive($root . '/win11') && 1 === $enabled()
+    );
+    $other->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
+    $pass();
+    $hold->execute([$lockName]);
+    $t->check(
+        "the pull runs after the capture in $where, and gives the lock back",
+        'idle' === $link()['riState'] && 1 === (int)$hold->fetchColumn()
+    );
+    $hold->closeCursor();
+    $other->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
+    $restoreLocal();
+    $clearStaging();
+    $reset();
+}
 $other = $hold = null;
 $restoreLocal();
 $clearStaging();
@@ -436,7 +450,8 @@ $t->check(
     'a capture during a pull that moves no file: conflict, and the capture keeps its generation',
     'conflict' === $link()['riState'] && 5 === (int)rpfRow($pdo, 'SELECT imageGeneration FROM images WHERE imageID = 10')['imageGeneration']
 );
-// A capture into another storage group ends while the files move here.
+// Something changed the generation after the gate: the lock went with a lost
+// database connection, or a writer takes no lock.
 foreach (['no file' => $gen1, 'files' => $gen2] as $what => $files) {
     $restoreLocal();
     $clearStaging();
@@ -448,7 +463,7 @@ foreach (['no file' => $gen1, 'files' => $gen2] as $what => $files) {
     $pass();
     RpfSource::$doneHook = null;
     $t->check(
-        "a capture into another group while a pull moves $what: conflict, the capture keeps its generation, the image is enabled",
+        "a new generation while a pull moves $what: conflict, the new generation stays, the image is enabled",
         'conflict' === $link()['riState'] && 1 === $enabled()
         && 5 === (int)rpfRow($pdo, 'SELECT imageGeneration FROM images WHERE imageID = 10')['imageGeneration']
     );

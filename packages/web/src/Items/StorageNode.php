@@ -1306,30 +1306,68 @@ class StorageNode extends FOGController
         return $rows;
     }
     /**
-     * Takes the lock of one image folder on one node: a capture that lands and
-     * a pull that moves files hold it, so they never write a folder together.
+     * Takes the locks for writing the files of an image: one for the image,
+     * and one for the folder on the node, because two images can have one
+     * path. A capture that lands and a pull that moves files hold both, so
+     * neither writes over the other, in this storage group or in another one.
      *
-     * @param string $ip     The address of the node.
-     * @param string $folder The full path of the folder.
-     * @param int    $wait   Seconds to wait for it.
+     * The folder lock is the last one: MySQL before 5.7.5 and MariaDB before
+     * 10.0.2 keep only the last lock of a connection.
+     *
+     * @param int    $imageID The image.
+     * @param string $ip      The address of the node.
+     * @param string $folder  The full path of the folder.
+     * @param int    $wait    Seconds to wait for both locks together.
+     *
+     * @return callable|null releases both; null when one is busy or the
+     *                       database cannot lock
+     */
+    public static function lockImageFiles(int $imageID, string $ip, string $folder, int $wait): ?callable
+    {
+        $until = time() + $wait;
+        $image = self::_lock('image|' . $imageID, $wait, true);
+        if (null === $image) {
+            return null;
+        }
+        $files = self::_lock(strtolower($ip) . '|' . self::plainPath($folder), max(0, $until - time()));
+        if (null === $files) {
+            $image();
+            return null;
+        }
+        return static function () use ($image, $files) {
+            $files();
+            $image();
+        };
+    }
+    /**
+     * Takes one lock, server-wide: the key names the database when it needs to.
+     *
+     * @param string $key  What it locks.
+     * @param int    $wait Seconds to wait for it.
+     * @param bool   $own  True for a key that is unique in this database only,
+     *                     such as an ID.
      *
      * @return callable|null releases the lock; null when it is busy or the
      *                       database cannot lock. It keeps the connection that
      *                       has the lock, so a reconnect does not lose it.
      */
-    public static function lockFolder(string $ip, string $folder, int $wait): ?callable
+    private static function _lock(string $key, int $wait, bool $own = false): ?callable
     {
-        // A lock name has 64 characters at the most.
-        $name = 'fog_landing_' . md5(strtolower($ip) . '|' . self::plainPath($folder));
         $link = self::$DB->link();
         $got = null;
+        $name = '';
         try {
+            if ($own) {
+                $key = $link->query('SELECT DATABASE()')->fetchColumn() . '|' . $key;
+            }
+            // A lock name has 64 characters at the most.
+            $name = 'fog_landing_' . md5($key);
             $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
             $lock->execute([':name' => $name, ':wait' => $wait]);
             $got = $lock->fetchColumn();
             $lock->closeCursor();
         } catch (\Throwable $e) {
-            self::logFault('Image folder lock: ' . $e->getMessage());
+            self::logFault('Image file lock: ' . $e->getMessage());
         }
         // 0 is a timeout, NULL is a database that cannot lock.
         if ('1' !== (string)$got) {

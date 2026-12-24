@@ -80,7 +80,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
      */
     private $_changed = true;
     /**
-     * Releases the lock of the image folder; null when it is not held.
+     * Releases the locks of the image files; null when they are not held.
      *
      * @var callable|null
      */
@@ -247,15 +247,15 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         return [] !== $rows;
     }
     /**
-     * The gate of the move: lock the folder, disable the image, then look for
+     * The gate of the move: lock the files, disable the image, then look for
      * a task and for a local capture.
      *
      * The order matters. A capture completes its task before its files land,
-     * and holds the lock of the folder for both, so the lock comes first. A
-     * task that starts after the check but before the disable would read files
-     * while they move, so the image is disabled before the check (a deploy of
-     * a disabled image is refused). The state is moving only after every
-     * check, because a pull that is moving is never asked for a conflict.
+     * and holds the locks for both, so the locks come first. A task that
+     * starts after the check but before the disable would read files while
+     * they move, so the image is disabled before the check (a deploy of a
+     * disabled image is refused). The state is moving only after every check,
+     * because a pull that is moving is never asked for a conflict.
      *
      * A pull that was not moving yet puts the image back. One that already
      * was moving stays disabled (its folder holds files of two generations)
@@ -278,14 +278,19 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         if (null === $row || null === $image) {
             return false;
         }
-        $waiting = ['riMessage' => _('Waiting: a task uses this image')];
-        $this->_unlock = StorageNode::lockFolder(
+        $this->_unlock = StorageNode::lockImageFiles(
+            $imageID,
             (string)$this->_target->ip,
             $this->_target->ftppath . '/' . $image['imagePath'],
             0
         );
         if (null === $this->_unlock) {
-            RemotePull::set('remoteImages', 'riID', $linkID, $waiting);
+            RemotePull::set(
+                'remoteImages',
+                'riID',
+                $linkID,
+                ['riMessage' => _('Waiting: a capture is writing the files of this image')]
+            );
             return false;
         }
         $resume = RemoteImage::STATE_MOVING === (string)$row['riState'];
@@ -294,18 +299,16 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         try {
             if ($changes) {
                 RemotePull::set('images', 'imageID', $imageID, ['imageEnabled' => 0]);
-                $stop = $this->taskActive($imageID) ? $waiting : null;
+                $stop = $this->taskActive($imageID)
+                    ? ['riMessage' => _('Waiting: a task uses this image')]
+                    : null;
             }
             $this->_generation = RemotePull::imageGeneration($imageID);
             if (null === $stop && !$resume) {
                 $reason = RemotePull::conflict(
                     $row,
                     $this->_generation,
-                    ContentEndpoint::manifestBody(
-                        $imageID,
-                        $this->_generation,
-                        ['rows' => [ContentToken::class, 'rows']]
-                    )
+                    $this->_pull->localManifest($imageID, $this->_generation)
                 );
                 $stop = null === $reason ? null : ['riState' => RemoteImage::STATE_CONFLICT, 'riMessage' => $reason];
             }
@@ -342,7 +345,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         return true;
     }
     /**
-     * Releases the folder lock of beforeMove(). RemotePull calls it when the
+     * Releases the locks of beforeMove(). RemotePull calls it when the
      * pull has ended, in every way.
      *
      * @return void
@@ -408,8 +411,8 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         $done = true;
         self::$DB->transaction(function () use ($generation, $files, $stats, $imageID, $linkID, &$done) {
             $row = RemotePull::rows('SELECT * FROM `remoteImages` WHERE `riID` = :id', [':id' => $linkID])[0];
-            // A capture into another storage group does not take the lock of
-            // this folder. Its generation and its file list stay.
+            // The lock went with a lost database connection, or a writer does
+            // not take it. The generation and the file list of that copy stay.
             $done = null === $this->_generation || RemotePull::imageGeneration($imageID) === $this->_generation;
             if (!$done) {
                 if (RemoteImage::STATE_MOVING === (string)$row['riState']) {
@@ -421,7 +424,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                     $linkID,
                     [
                         'riState' => RemoteImage::STATE_CONFLICT,
-                        'riMessage' => _('The local copy was changed since the last pull. Accept the source copy to replace it.')
+                        'riMessage' => RemotePull::changedReason()
                     ]
                 );
                 return;
