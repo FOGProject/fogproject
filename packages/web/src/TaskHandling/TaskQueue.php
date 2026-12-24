@@ -1400,9 +1400,9 @@ class TaskQueue extends TaskingElement
      * limit.
      *
      * checkout() calls this before the commit, so a wait or a refusal leaves
-     * the task as it was. No caller has a transaction open, and nothing else
-     * takes this lock, so it cannot wait in a circle with a row lock. MySQL
-     * frees it when the request dies.
+     * the task as it was. No caller has a transaction open, and a remote pull,
+     * the only other holder, never waits for this lock, so it cannot wait in a
+     * circle with a row lock. MySQL frees it when the request dies.
      *
      * @throws \Exception when the lock does not come in time, or the database
      *                    cannot lock
@@ -1413,40 +1413,17 @@ class TaskQueue extends TaskingElement
     private function _lockLanding(): callable
     {
         $folder = $this->StorageNode->get('ftppath') . '/' . $this->Image->get('path');
-        // A lock name has 64 characters at the most.
-        $name = 'fog_landing_' . md5(
-            strtolower((string)$this->StorageNode->get('ip')) . '|' . StorageNode::plainPath($folder)
-        );
-        $link = self::$DB->link();
-        $got = null;
-        try {
-            $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
-            $lock->execute([':name' => $name, ':wait' => self::$_landingWait]);
-            $got = $lock->fetchColumn();
-            $lock->closeCursor();
-        } catch (\Throwable $e) {
-            self::logFault('Capture landing lock: ' . $e->getMessage());
-        }
-        // 0 is a timeout, NULL is a database that cannot lock.
-        if ('1' !== (string)$got) {
+        $release = StorageNode::lockFolder((string)$this->StorageNode->get('ip'), $folder, self::$_landingWait);
+        if (null === $release) {
             throw new \Exception(
                 sprintf(
-                    _('Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
+                    _('Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted.'),
                     $folder,
                     $this->StorageNode->get('name')
                 )
             );
         }
-        return static function () use ($link, $name) {
-            try {
-                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
-                $free->execute([':name' => $name]);
-                $free->closeCursor();
-            } catch (\Throwable $e) {
-                // The lock goes with the connection.
-                unset($e);
-            }
-        };
+        return $release;
     }
     /**
      * Refuses the capture when another image has its folder inside the folder

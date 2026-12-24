@@ -853,10 +853,10 @@ class ImagePull extends FOGBase
             if (!$src->beforeMove(
                 (int)($msg['ready']['staged'] ?? 0) > 0 || (int)($msg['ready']['extra'] ?? 0) > 0
             )) {
-                // The image is in use. Input that ends at the gate keeps the
+                // The image is in use or changed here. Input that ends at the gate keeps the
                 // staged files, and the next pass asks again.
                 $this->_endChild();
-                $this->_line(sprintf(_('Image %s: waiting, a task uses the image'), $name));
+                $this->_line(sprintf(_('Image %s: not replaced, a task uses it or it changed on this server'), $name));
                 return 'waiting';
             }
             $this->_writeAll(json_encode(['move' => true]) . "\n");

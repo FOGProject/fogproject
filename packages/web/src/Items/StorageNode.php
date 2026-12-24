@@ -1306,6 +1306,47 @@ class StorageNode extends FOGController
         return $rows;
     }
     /**
+     * Takes the lock of one image folder on one node: a capture that lands and
+     * a pull that moves files hold it, so they never write a folder together.
+     *
+     * @param string $ip     The address of the node.
+     * @param string $folder The full path of the folder.
+     * @param int    $wait   Seconds to wait for it.
+     *
+     * @return callable|null releases the lock; null when it is busy or the
+     *                       database cannot lock. It keeps the connection that
+     *                       has the lock, so a reconnect does not lose it.
+     */
+    public static function lockFolder(string $ip, string $folder, int $wait): ?callable
+    {
+        // A lock name has 64 characters at the most.
+        $name = 'fog_landing_' . md5(strtolower($ip) . '|' . self::plainPath($folder));
+        $link = self::$DB->link();
+        $got = null;
+        try {
+            $lock = $link->prepare('SELECT GET_LOCK(:name, :wait)');
+            $lock->execute([':name' => $name, ':wait' => $wait]);
+            $got = $lock->fetchColumn();
+            $lock->closeCursor();
+        } catch (\Throwable $e) {
+            self::logFault('Image folder lock: ' . $e->getMessage());
+        }
+        // 0 is a timeout, NULL is a database that cannot lock.
+        if ('1' !== (string)$got) {
+            return null;
+        }
+        return static function () use ($link, $name) {
+            try {
+                $free = $link->prepare('SELECT RELEASE_LOCK(:name)');
+                $free->execute([':name' => $name]);
+                $free->closeCursor();
+            } catch (\Throwable $e) {
+                // The lock goes with the connection.
+                unset($e);
+            }
+        };
+    }
+    /**
      * A stored or queued path in one spelling, to ask whether two paths can
      * name the same file: no slash around it, no doubled slash, no '.' part,
      * and in lower case. A node's disk can ignore letter case (SMB, exFAT),

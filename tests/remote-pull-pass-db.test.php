@@ -310,6 +310,154 @@ $t->check('the sweep keeps the staged folder of a pulling image and removes that
 RpfSource::$taskHook = null;
 
 // ---------------------------------------------------------------------------
+// A local capture while a pull waits or fetches is never overwritten.
+// ---------------------------------------------------------------------------
+$clearStaging = function () use ($root) {
+    foreach (glob($root . '/.fog-pull/*/*') ?: [] as $f) {
+        @unlink($f);
+    }
+    foreach (glob($root . '/.fog-pull/*') ?: [] as $d) {
+        @rmdir($d);
+    }
+};
+$restoreLocal = function () use ($pdo, $root, $gen1) {
+    $pdo->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10');
+    $gen1Manifest = [];
+    foreach ($gen1 as $path => $bytes) {
+        file_put_contents($root . '/win11/' . $path, $bytes);
+        $gen1Manifest[$path] = ['size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
+    }
+    (new \FOG\Managers\ImageManifestFileManager())->replace(10, 1, $gen1Manifest);
+};
+$enabled = function () use ($pdo): int {
+    return (int)rpfRow($pdo, 'SELECT imageEnabled FROM images WHERE imageID = 10')['imageEnabled'];
+};
+$pdo->exec('UPDATE images SET imageGeneration = 5 WHERE imageID = 10');
+$pass();
+$t->check(
+    'a capture while the pull waited for its task: conflict, no grant, and the local files stay',
+    'conflict' === $link()['riState'] && ['list'] === $kinds() && $gen1 === rpfLive($root . '/win11') && 1 === $enabled()
+);
+$clearStaging();
+$reset();
+$world->generation = 2;
+$world->files = $gen2;
+RpfSource::$taskHook = function () use ($pdo) {
+    $pdo->exec('UPDATE images SET imageGeneration = 5 WHERE imageID = 10');
+    return false;
+};
+$pass();
+RpfSource::$taskHook = null;
+$t->check(
+    'a capture that ends while the files are fetched: conflict, the local files stay, and the image is enabled again',
+    'conflict' === $link()['riState'] && $gen1 === rpfLive($root . '/win11') && 1 === $enabled()
+    && 0 === strpos((string)$link()['riMessage'], 'The local copy was changed')
+);
+$clearStaging();
+$reset();
+$pdo->exec("UPDATE remoteImages SET riState = 'new', riRemoteGeneration = NULL, riLocalGeneration = NULL, riManifestSha256 = NULL, riLastSuccess = NULL");
+$pass();
+$t->check(
+    'a picked image that was captured before its first pull: conflict, and the local files stay',
+    'conflict' === $link()['riState'] && $gen1 === rpfLive($root . '/win11')
+);
+$pdo->exec("UPDATE remoteImages SET riState = 'idle', riLocalGeneration = 1, riManifestSha256 = '$sha1', riPullRequested = 1");
+RpfSource::$taskHook = function () {
+    return true;
+};
+$pass();
+RpfSource::$taskHook = null;
+$t->check('the source copy that an admin accepted is pulled', 'pulling' === $link()['riState'] && in_array('grant', $kinds(), true));
+$clearStaging();
+$reset();
+$pdo->exec("UPDATE remoteImages SET riState = 'moving'");
+$pdo->exec('UPDATE images SET imageGeneration = 5 WHERE imageID = 10');
+RpfSource::$taskHook = function () {
+    return true;
+};
+$pass();
+RpfSource::$taskHook = null;
+$t->check('a half-moved image is never a conflict', 'moving' === $link()['riState'] && in_array('grant', $kinds(), true));
+$clearStaging();
+$reset();
+// A capture that lands holds the lock of the folder: its task has ended, and
+// the new generation is not saved yet.
+$other = new \PDO(
+    preg_replace('/;?dbname=[^;]*/i', '', (string)getenv('FOG_TEST_DSN')),
+    (string)getenv('FOG_TEST_USER'),
+    (string)getenv('FOG_TEST_PASS'),
+    [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]
+);
+$hold = $other->prepare('SELECT GET_LOCK(?, 0)');
+$lockName = 'fog_landing_' . md5('127.0.0.1|' . strtolower(ltrim($root . '/win11', '/')));
+$hold->execute([$lockName]);
+$t->check('the test holds the folder lock', 1 === (int)$hold->fetchColumn());
+$hold->closeCursor();
+$pass();
+$t->check(
+    'a capture is landing: the pull waits, and nothing moves',
+    'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Waiting')
+    && $gen1 === rpfLive($root . '/win11') && 1 === $enabled()
+);
+$other->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
+$pass();
+$hold->execute([$lockName]);
+$t->check('the pull runs after the capture, and gives the lock back', 'idle' === $link()['riState'] && 1 === (int)$hold->fetchColumn());
+$other = $hold = null;
+$restoreLocal();
+$clearStaging();
+$reset();
+// The daemon stops, or the database fails, at the task check.
+$atCheck = '';
+RpfSource::$taskHook = function () use ($link, &$atCheck) {
+    $atCheck = (string)$link()['riState'];
+    throw new \RuntimeException('the database failed');
+};
+try {
+    $pass();
+} catch (\RuntimeException $e) {
+    unset($e);
+}
+RpfSource::$taskHook = null;
+$t->check('a pull that stops at the task check is not moving yet, and the image is enabled (' . $atCheck . ')', 'pulling' === $atCheck && 'pulling' === $link()['riState'] && 1 === $enabled());
+$clearStaging();
+$reset();
+// The source has a new generation with the same files. A capture ended after
+// the file list was read.
+$world->files = $gen1;
+$world->onRequest = function ($kind) use ($pdo) {
+    if ('manifest' === $kind) {
+        $pdo->exec('UPDATE images SET imageGeneration = 5 WHERE imageID = 10');
+    }
+};
+$pass();
+$world->onRequest = null;
+$t->check(
+    'a capture during a pull that moves no file: conflict, and the capture keeps its generation',
+    'conflict' === $link()['riState'] && 5 === (int)rpfRow($pdo, 'SELECT imageGeneration FROM images WHERE imageID = 10')['imageGeneration']
+);
+// A capture into another storage group ends while the files move here.
+foreach (['no file' => $gen1, 'files' => $gen2] as $what => $files) {
+    $restoreLocal();
+    $clearStaging();
+    $reset();
+    $world->files = $files;
+    RpfSource::$doneHook = function () use ($pdo) {
+        $pdo->exec('UPDATE images SET imageGeneration = 5 WHERE imageID = 10');
+    };
+    $pass();
+    RpfSource::$doneHook = null;
+    $t->check(
+        "a capture into another group while a pull moves $what: conflict, the capture keeps its generation, the image is enabled",
+        'conflict' === $link()['riState'] && 1 === $enabled()
+        && 5 === (int)rpfRow($pdo, 'SELECT imageGeneration FROM images WHERE imageID = 10')['imageGeneration']
+    );
+}
+$restoreLocal();
+$world->files = $gen2;
+$clearStaging();
+$reset();
+// ---------------------------------------------------------------------------
 // Image::save() lock (decision 7).
 // ---------------------------------------------------------------------------
 $reset();
@@ -338,14 +486,6 @@ $t->check('Image::save(): disabling or renaming a moving image is not refused', 
 // A pull at the generation the link records, after a local file changed: the
 // moves ran, so done() must record them and enable the image again.
 // ---------------------------------------------------------------------------
-$clearStaging = function () use ($root) {
-    foreach (glob($root . '/.fog-pull/*/*') ?: [] as $f) {
-        @unlink($f);
-    }
-    foreach (glob($root . '/.fog-pull/*') ?: [] as $d) {
-        @rmdir($d);
-    }
-};
 $clearStaging();
 $reset();
 file_put_contents($root . '/win11/A.img', 'changed locally');
@@ -431,7 +571,7 @@ $pdo->exec(
     "UPDATE remoteImages SET riState = 'new', riRemoteGeneration = NULL, riLocalGeneration = NULL, "
     . "riManifestSha256 = NULL, riLastSuccess = NULL, riWasEnabled = 1"
 );
-$pdo->exec('UPDATE images SET imageEnabled = 0 WHERE imageID = 10');
+$pdo->exec('UPDATE images SET imageEnabled = 0, imageGeneration = 0 WHERE imageID = 10');
 $world->generation = 2;
 $world->files = $gen2;
 RpfSource::forget();
@@ -505,15 +645,6 @@ $t->check(
 // A failed auto link waits for the source to change; Pull now still runs it.
 // ---------------------------------------------------------------------------
 // The pulls above moved the local copy on: put back generation 1 and its manifest rows.
-$restoreLocal = function () use ($pdo, $root, $gen1) {
-    $pdo->exec('DELETE FROM imageManifestFiles WHERE imfImageID = 10');
-    $gen1Manifest = [];
-    foreach ($gen1 as $path => $bytes) {
-        file_put_contents($root . '/win11/' . $path, $bytes);
-        $gen1Manifest[$path] = ['size' => strlen($bytes), 'sha256' => hash('sha256', $bytes)];
-    }
-    (new \FOG\Managers\ImageManifestFileManager())->replace(10, 1, $gen1Manifest);
-};
 $restoreLocal();
 $clearStaging();
 $reset();
