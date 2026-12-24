@@ -14,7 +14,6 @@
 namespace FOG\Managers;
 
 use FOG\Base\FOGManagerController;
-use FOG\Util\WimImport;
 use FOG\Webhook\EntityEvents;
 
 /**
@@ -163,9 +162,9 @@ class ImageRestoreManager extends FOGManagerController
      * checked against. Any error rolls back all of it and throws; the caller
      * then fails the restore, and the image stays disabled.
      *
-     * An archived import whose file changed (#3619) gives the files back with
-     * no manifest: no deploy can use its index until a new import, and the
-     * restore says so. A source with a manifest was the file of the import.
+     * An archived import whose file changed, or whose settings are lost
+     * (#3619), gives the files back with no manifest: no deploy can use them
+     * until a new import, and the restore says so.
      *
      * @param int    $id         The restore, `placing`.
      * @param int    $newImageID The new image.
@@ -186,11 +185,11 @@ class ImageRestoreManager extends FOGManagerController
             $source->execute([(int)$id]);
             $from = $source->fetch(\PDO::FETCH_NUM);
             $source->closeCursor();
-            $changed = 'manifest' !== $checked && false !== $from
-                && (new ImageArchiveManager())->importChanged((int)$from[0], (int)$from[1]);
+            $why = false === $from ? '' : (new ImageArchiveManager())
+                ->whyNotDeployable((int)$from[0], (int)$from[1], $files, 'manifest' === $checked);
             // Inside this transaction: the rows commit with the enable and
             // the `done`, or roll back with them.
-            if (!$changed) {
+            if ('' === $why) {
                 (new ImageManifestFileManager())->replace($newImageID, $generation, $files, null, true);
             }
             $db->prepare('UPDATE `images` SET `imageEnabled` = 1 WHERE `imageID` = ?')
@@ -199,7 +198,7 @@ class ImageRestoreManager extends FOGManagerController
                 "UPDATE `imageRestore` SET `irState` = 'done', `irChecked` = ?, `irMessage` = ?"
                 . " WHERE `irID` = ? AND `irState` = 'placing'"
             );
-            $st->execute([(string)$checked, $changed ? mb_substr(WimImport::changedText(), 0, 255) : '', (int)$id]);
+            $st->execute([(string)$checked, mb_substr($why, 0, 255),(int)$id]);
             if (1 !== $st->rowCount()) {
                 throw new \RuntimeException('The restore is no longer placing');
             }

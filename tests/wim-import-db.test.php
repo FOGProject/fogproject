@@ -149,6 +149,7 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageRestoreManager;
 use FOG\Router\RouteImages;
 use FOG\Router\RouteProblem;
@@ -724,10 +725,11 @@ $t->check('a save that fails is a 500, and nothing is changed: ' . json_encode($
 // ---------------------------------------------- 5. what resets the values
 
 // A capture of the image, through the real checkout.
-$capture = static function () use ($pdo, $root) {
+$capture = static function ($imageID = 1) use ($pdo, $root) {
+    $pdo->exec('DELETE FROM `tasks`');
     $pdo->exec(
         'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`,'
-        . " `taskNFSMemberID`) VALUES (1, 't', 1, 3, 2, 1, 1, 1)"
+        . " `taskNFSMemberID`) VALUES (1, 't', 1, 3, 2, $imageID, 1, 1)"
     );
     mkdir("$root/dev/aabbccddee01", 0777, true);
     file_put_contents("$root/dev/aabbccddee01/image.wim", 'captured');
@@ -995,6 +997,181 @@ foreach ([
         $pdo->exec("DELETE FROM `images` WHERE `imageID` = $new");
     }
 }
+
+// Archives with no settings on record. The file of an import has no
+// image.json, so its lost index shows; a capture of FOG has one.
+$wimUnknown = 'FOG has no record of the import of this image.wim, so it does not know which index to deploy. This image cannot be deployed until you import the file.';
+$contents = static function ($dir) {
+    $found = [];
+    foreach (array_diff(scandir($dir), ['.', '..']) as $name) {
+        if (is_file("$dir/$name")) {
+            $found[$name] = (string)file_get_contents("$dir/$name");
+        }
+    }
+    return $found;
+};
+// Stores one pending generation, as the service does, and runs the pass.
+$archiveOne = static function ($imageID, $generation) use ($pdo, $root, $server, $uuid, $recordArchived, $recorded, $verifyLog) {
+    @unlink($verifyLog);
+    touch("$root/.mntcheck");
+    $store = new ImageArchiveStore($root, $server);
+    $store->claim($uuid, ImageArchiveStore::localMachineId(), 'test');
+    $found = $pdo->query("SELECT `iaPendingPath`, `iaCaptureSettings` FROM `imageArchive` WHERE `iaImageID` = $imageID AND `iaGeneration` = $generation")
+        ->fetch(\PDO::FETCH_NUM);
+    $stored = $found && $store->ingest((string)$found[0], $imageID, $generation);
+    $pdo->exec("UPDATE `imageArchive` SET `iaState` = 'archived', `iaPendingPath` = '' WHERE `iaImageID` = $imageID AND `iaGeneration` = $generation");
+    $recordArchived();
+    return [$stored, $found ? $found[1] : false, $recorded($imageID, $generation), (string)@file_get_contents($verifyLog)];
+};
+// Restores it, with its files, and asks for a verification as an admin does.
+$restoreOne = static function ($imageID, $generation, array $held) use ($pdo, $root, $server, $hourAgo, $recorded, $verify) {
+    $got = ImageGenerations::requestRestore(new Image($imageID), $generation);
+    $new = (int)$got['imageID'];
+    $pdo->exec("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = " . (int)$got['restoreID']);
+    $files = ImageArchiveStore::doneManifest(
+        $root,
+        $server,
+        $imageID,
+        $generation,
+        ImageArchiveStore::readDone($root, $server, $imageID, $generation)
+    );
+    (new ImageRestoreManager())->finishPlace(
+        (int)$got['restoreID'],
+        $new,
+        0,
+        $files,
+        $recorded($imageID, $generation) > 0 ? 'manifest' : 'ingest'
+    );
+    $path = (string)$pdo->query("SELECT `imagePath` FROM `images` WHERE `imageID` = $new")->fetchColumn();
+    mkdir("$root/$path");
+    foreach ($held as $name => $bytes) {
+        file_put_contents("$root/$path/$name", $bytes);
+        touch("$root/$path/$name", $hourAgo);
+    }
+    $message = (string)$pdo->query('SELECT `irMessage` FROM `imageRestore` WHERE `irID` = ' . (int)$got['restoreID'])->fetchColumn();
+    $pdo->exec("REPLACE INTO `imageVerifications` (`ivImageID`, `ivNodeID`, `ivGeneration`, `ivState`, `ivRequested`) VALUES ($new, 1, 0, 'notverified', 1)");
+    $pdo->exec("UPDATE `images` SET `imageArchiveKeep` = 5 WHERE `imageID` = $new");
+    return [$new, $path, $message, $verify($new)];
+};
+$isBlocked = static function (array $restored, $text) {
+    return $text === $restored[2] && ['notverified', $text, 0] === [$restored[3][0], $restored[3][1], $restored[3][3]]
+        && [] === DeployPolicy::verifiedNodeIDs($restored[0], [1]);
+};
+$isGood = static function (array $restored) {
+    return '' === $restored[2] && 'verified' === $restored[3][0] && [1] === DeployPolicy::verifiedNodeIDs($restored[0], [1]);
+};
+$start = static function () use ($seed, $pdo, $file, $hourAgo) {
+    $seed();
+    $pdo->exec('UPDATE `images` SET `imageArchiveKeep` = 5 WHERE `imageID` = 1');
+    touch($file, $hourAgo);
+};
+foreach (['unchanged' => false, 'replaced' => true] as $what => $replace) {
+    // Another FOG server has the archive folder, so the hand-off fails. The
+    // next capture takes the copy too, when the settings are of another one.
+    $start();
+    $import(2);
+    if ($replace) {
+        file_put_contents($file, wimFile(array_reverse($editions)) . 'x');
+    }
+    $held = $contents($folder);
+    mkdir("$root/.chunks/$server", 0777, true);
+    file_put_contents("$root/.chunks/$server/owner", "$uuid another-machine another\n");
+    $capture();
+    $none = (int)$pdo->query('SELECT COUNT(*) FROM `imageArchive`')->fetchColumn();
+    unlink("$root/.chunks/$server/owner");
+    $capture();
+    $got = $archiveOne(1, 5);
+    $t->check(
+        "an import ($what) that is archived late has no settings, and gets no checksums: " . json_encode([$none, $got]),
+        [0, true, null, 0] === [$none, $got[0], $got[1], $got[2]] && false !== strpos($got[3], $wimUnknown)
+    );
+    $restored = $restoreOne(1, 5, $held);
+    $t->check("$what: a manual Verify of its restore records none, and says why: " . json_encode($restored), $isBlocked($restored, $wimUnknown));
+    $got = $ask(static function () use ($restored) {
+        return WimImport::import($restored[0], 2);
+    });
+    $got = [$got, $verify($restored[0])];
+    $t->check("$what: a new import of the restored file makes it right: " . json_encode($got), is_array($got[0]) && 'verified' === $got[1][0]);
+    // A manifest of the source, from before this rule, proves the files only.
+    (new ImageManifestFileManager())->replace(1, 5, ['image.wim' => [
+        'size' => strlen($held['image.wim']), 'sha256' => hash('sha256', $held['image.wim']),
+    ]]);
+    $pdo->exec("UPDATE `images` SET `imageName` = 'again', `imagePath` = 'again' WHERE `imageID` = 1");
+    $restored = $restoreOne(1, 5, $held);
+    $t->check("$what: a manifest of the source changes nothing: " . json_encode($restored), $isBlocked($restored, $wimUnknown));
+
+    // The settings read throws at the hand-off.
+    $start();
+    $import(2);
+    if ($replace) {
+        file_put_contents($file, wimFile(array_reverse($editions)) . 'x');
+    }
+    $held = $contents($folder);
+    $pdo->exec(
+        "UPDATE `images` SET `imageCaptureSettings` = REPLACE(`imageCaptureSettings`, '\"settings\":{', '\"settings\":{\"wid\":1e999,') WHERE `imageID` = 1"
+    );
+    $capture();
+    $got = $archiveOne(1, 5);
+    $t->check(
+        "an import ($what) whose settings cannot be read gets no checksums: " . json_encode($got),
+        [true, null, 0] === [$got[0], $got[1], $got[2]] && false !== strpos($got[3], $wimUnknown)
+    );
+    $restored = $restoreOne(1, 5, $held);
+    $t->check("$what: nor does its restore: " . json_encode($restored), $isBlocked($restored, $wimUnknown));
+
+    // A capture over a restored import, which is at generation 0.
+    $start();
+    $import(2);
+    if ($replace) {
+        file_put_contents($file, wimFile(array_reverse($editions)) . 'x');
+    }
+    $held = $contents($folder);
+    $capture();
+    $archiveOne(1, 5);
+    list($first, , , $state) = $restoreOne(1, 5, $held);
+    $capture($first);
+    $got = $archiveOne($first, 0);
+    $t->check(
+        "a restored import ($what) that is captured over keeps its settings: " . json_encode([$state, $got]),
+        true === $got[0] && 2 === (json_decode((string)$got[1], true)['wimIndex'] ?? 0) && ($replace ? 0 : 1) === $got[2]
+    );
+    $restored = $restoreOne($first, 0, $held);
+    $t->check(
+        "$what: its restore has the index, and " . ($replace ? 'no deploy can use it' : 'is verified') . ': ' . json_encode([$row($restored[0]), $restored]),
+        [2, 20000000000] === array_slice($row($restored[0]), 0, 2) && ($replace ? $isBlocked($restored, $wimChanged) : $isGood($restored))
+    );
+}
+// Captures of an older release: no settings, and nothing changes for them.
+foreach ([
+    'Partclone' => ['partclone', ['d1p1.img' => 'part', 'd1.partitions' => 'sfdisk']],
+    'WIM' => ['wim', ['image.wim' => 'captured before', 'image.json' => '{}']],
+] as $what => list($engine, $held)) {
+    $start();
+    $pdo->exec("UPDATE `images` SET `imageEngine` = '$engine', `imageGeneration` = 5 WHERE `imageID` = 1");
+    unlink($file);
+    foreach ($held as $name => $bytes) {
+        file_put_contents("$folder/$name", $bytes);
+        touch("$folder/$name", $hourAgo);
+    }
+    $pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 1');
+    $got = $verify();
+    $t->check("a $what capture with no settings is verified: " . json_encode($got), 'verified' === $got[0] && 2 === $got[3]);
+    $pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 1');
+    $capture();
+    $got = $archiveOne(1, 5);
+    $t->check("a $what capture with no settings gets its checksums from the archive: " . json_encode($got), [true, null, 2] === array_slice($got, 0, 3));
+    $restored = $restoreOne(1, 5, $held);
+    $t->check("a $what capture with no settings: its restore is verified: " . json_encode($restored), $isGood($restored));
+    $kept = $pdo->query("SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = $restored[0]")->fetchColumn();
+    $t->check("a $what restore records no settings, so no unknown architecture: " . json_encode($kept), null === $kept);
+}
+// The file of an import under another path: the index is gone with the path.
+$start();
+$import(2);
+(new Image(1))->set('path', 'moved')->save();
+rename($folder, "$root/moved");
+$got = $verify();
+$t->check('an import that moved to another path is not verified as a capture: ' . json_encode($got), ['notverified', $wimUnknown] === [$got[0], $got[1]]);
 FogTestHarness::setStatic('FOGBase', '_settingsCache', $settingsCache);
 
 // A task that is made while the save runs (#3619), on two connections. The

@@ -484,6 +484,9 @@ class ImageVerify extends FOGService
      *                                            imported file. The first
      *                                            manifest is made only from
      *                                            that same file.
+     * @param bool                     $recorded  Are the settings of this
+     *                                            generation on record? See
+     *                                            ImageArchiveManager::unknownWim().
      *
      * @return array state, failures (the compare() list), message; readAt
      *               (the oldest file read time, Verified only); built => true
@@ -504,7 +507,8 @@ class ImageVerify extends FOGService
         $isCurrent = null,
         $baseline = false,
         array $nested = [],
-        ?array $imported = null
+        ?array $imported = null,
+        bool $recorded = true
     ) {
         $realRoot = realpath((string)$root);
         $realFolder = realpath((string)$folder);
@@ -647,6 +651,15 @@ class ImageVerify extends FOGService
                     'final' => true,
                     'failures' => [],
                     'message' => WimImport::changedText()
+                ];
+            }
+            // An import has no image.json either, but its settings are known.
+            if (null === $imported && ImageArchiveManager::unknownWim($recorded, $actual)) {
+                return [
+                    'state' => ImageIntegrity::NOT_VERIFIED,
+                    'final' => true,
+                    'failures' => [],
+                    'message' => WimImport::unknownText()
                 ];
             }
             $manifests->replace($imageID, $generation, $actual);
@@ -1995,7 +2008,8 @@ class ImageVerify extends FOGService
      * replaced too soon after its capture, or it is older than Image Verify.
      * A deployment and the HTTPS content need these rows. They are as good as
      * Image Verify's own first manifest: both hash the stored files after the
-     * capture. And as there, an imported file that changed gets none (#3619).
+     * capture. And as there, an imported file gets none when it changed or
+     * when its settings are lost (#3619).
      *
      * Rows that exist are never replaced. Only the main server runs this.
      *
@@ -2016,12 +2030,13 @@ class ImageVerify extends FOGService
         if ($manifests->hasGeneration($imageID, $generation)) {
             return;
         }
-        if ((new ImageArchiveManager())->importChanged((int)$imageID, (int)$generation)) {
-            throw new \RuntimeException(WimImport::changedText());
-        }
         $done = ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation);
         if (null === $done || !$done['files']) {
             throw new \RuntimeException(_('Nothing to check against'));
+        }
+        $why = (new ImageArchiveManager())->whyNotDeployable((int)$imageID, (int)$generation, $done['files']);
+        if ('' !== $why) {
+            throw new \RuntimeException($why);
         }
         foreach (array_keys($done['files']) as $name) {
             if (!FileHashManager::storablePath($name)) {
@@ -3411,7 +3426,8 @@ class ImageVerify extends FOGService
                             ),
                             WimImport::importedIndex($Image) > 0
                                 ? (new ImageArchiveManager())->importedWimFile($imageID, $generation)
-                                : null
+                                : null,
+                            null !== (new ImageArchiveManager())->capturedSettings($imageID, $generation)
                         );
                     } finally {
                         // A storage node reports the hashes of one image
@@ -3529,6 +3545,7 @@ class ImageVerify extends FOGService
      * @param string        $nodeName      The node's name, for the audit rows.
      * @param array         $nested        See verifyFolder().
      * @param array|null    $imported      See verifyFolder().
+     * @param bool          $recorded      See verifyFolder().
      *
      * @return bool True when a row was written
      */
@@ -3546,7 +3563,8 @@ class ImageVerify extends FOGService
         $tick,
         $nodeName,
         array $nested = [],
-        ?array $imported = null
+        ?array $imported = null,
+        bool $recorded = true
     ) {
         // The clock of the database, taken before the flag is read: a
         // request that arrives later than this keeps its flag (R6).
@@ -3577,7 +3595,8 @@ class ImageVerify extends FOGService
                 $isCurrent,
                 ImageIntegrity::REQUESTED === $flag,
                 $nested,
-                $imported
+                $imported,
+                $recorded
             );
         }
         // The manifest was written, whatever becomes of the result below, so

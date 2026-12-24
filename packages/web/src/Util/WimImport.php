@@ -55,6 +55,12 @@ class WimImport extends FOGBase
      */
     const FILE = 'image.wim';
     /**
+     * The file that a FOG capture writes beside it, and an import does not.
+     *
+     * @var string
+     */
+    const CAPTURE_FILE = 'image.json';
+    /**
      * Seconds an import waits for a capture or another import in the folder.
      *
      * @var int
@@ -204,6 +210,15 @@ class WimImport extends FOGBase
     public static function changedText(): string
     {
         return _('image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.');
+    }
+    /**
+     * Why a WIM file with no image.json and no settings gets no checksums.
+     *
+     * @return string
+     */
+    public static function unknownText(): string
+    {
+        return _('FOG has no record of the import of this image.wim, so it does not know which index to deploy. This image cannot be deployed until you import the file.');
     }
     /**
      * The audit row of an import, one shape for the page and the API.

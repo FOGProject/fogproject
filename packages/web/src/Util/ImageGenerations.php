@@ -455,6 +455,13 @@ class ImageGenerations extends FOGBase
                 );
             }
             $newID = (int)$New->get('id');
+            // A capture over this image archives its import, and needs the
+            // index of it (#3619). Only an import: the architecture of the
+            // restored image is not known here, and a recorded null lets
+            // every host deploy the archive.
+            if ($wimAppliedBytes > 0) {
+                (new ImageArchiveManager())->recordCaptureSettings($New);
+            }
             Image::setPrimaryGroup((int)$primary->get('id'), $newID);
             // The archive is in a group that is not the primary group: the
             // restored files are there, so that group holds the newest copy.

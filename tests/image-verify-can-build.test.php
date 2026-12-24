@@ -66,7 +66,8 @@ eval(
     . 'class ImageManifestFileManager { }'
     // The file that an import read (#3574).
     . 'class WimImport { public static function importedIndex($Image) { return $Image->get("applied") > 0 ? 2 : 0; } }'
-    . 'class ImageArchiveManager { public function importedWimFile($id, $gen) { return 7 === $id && 3 === $gen ? ["size" => 5, "mtime" => 6] : []; } }'
+    . 'class ImageArchiveManager { public function importedWimFile($id, $gen) { return 7 === $id && 3 === $gen ? ["size" => 5, "mtime" => 6] : []; }'
+    . '  public static $settings = null; public function capturedSettings($id, $gen) { return 7 === $id && 3 === $gen ? self::$settings : null; } }'
     . 'class Probe {'
     . '  public static $canBuild = null; public static $folder = "/f";'
     . '  public static $throw = null; public static $log = "";'
@@ -79,8 +80,8 @@ eval(
     . '  public static function archiveWrites(array $ids) {'
     . '    return new class { public function manifests($id) { return new ImageManifestFileManager(); } };'
     . '  }'
-    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild, $isCurrent = null, $tick = false, $nodeName = "", array $nested = [], $imported = false) { if (self::$throw) { throw self::$throw; } self::$canBuild = $canBuild; self::$nested = $nested; self::$imported = $imported; return null; }'
-    . '  public static $nested = null; public static $imported = false;'
+    . '  public static function serveImage($v, $m, $node, $image, $name, $gen, $folder, $root, $canBuild, $isCurrent = null, $tick = false, $nodeName = "", array $nested = [], $imported = false, $recorded = null) { if (self::$throw) { throw self::$throw; } self::$canBuild = $canBuild; self::$nested = $nested; self::$imported = $imported; self::$recorded = $recorded; return null; }'
+    . '  public static $nested = null; public static $imported = false; public static $recorded = null;'
     . FogTestHarness::liftMethod($verify, '_verifyImage')
     . '}'
 );
@@ -122,6 +123,10 @@ $t->check('5: an image path that is not valid never builds', false === canBuildF
 canBuildFor(1, 1);
 $t->check('5b: the folders of other images in it are passed on (#3549)', ['win11'] === \FOGTest\Probe::$nested);
 $t->check('5b2: an image with no imported WIM file passes on no file', null === \FOGTest\Probe::$imported);
+$t->check('5b4: settings that are not on record are passed on as that (#3619)', false === \FOGTest\Probe::$recorded);
+\FOGTest\ImageArchiveManager::$settings = '{}';
+canBuildFor(1, 1);
+$t->check('5b5: and settings on record as that', true === \FOGTest\Probe::$recorded);
 \FOGTest\Image::$applied = 9;
 canBuildFor(1, 1);
 $t->check('5b3: an imported one passes on the file of its import (#3574)', ['size' => 5, 'mtime' => 6] === \FOGTest\Probe::$imported);

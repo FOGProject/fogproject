@@ -19,6 +19,7 @@ use FOG\Items\Architecture;
 use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\TaskState;
+use FOG\Util\WimImport;
 
 /**
  * Image archive manager class
@@ -311,7 +312,7 @@ class ImageArchiveManager extends FOGManagerController
         }
         $settings = $snapshot['settings'];
         if ((int)($settings['wimAppliedBytes'] ?? 0) > 0) {
-            // For importChanged(). The capture overwrites the row of the
+            // For whyNotDeployable(). The capture overwrites the row of the
             // image, and the archive does not keep the time of a file.
             $settings['wimFile'] = self::_wimFile($snapshot);
             $settings['wimFound'] = null === $wimFound ? [] : $wimFound();
@@ -320,23 +321,44 @@ class ImageArchiveManager extends FOGManagerController
     }
 
     /**
-     * Is the image.wim of an archived import another file than the import
-     * read (#3619)?
+     * Is this a WIM file that FOG has no settings for (#3619)?
+     *
+     * A FOG capture of a WIM has an image.json beside its image.wim. A folder
+     * without one has the file of an import, and with no settings on record
+     * its index is lost: a deploy would use index 1 of it. Settings that are
+     * missing alone say nothing: a capture of an older release has none.
+     *
+     * @param bool  $recorded Are the settings of the generation on record?
+     * @param array $files    The files of the generation, relative path => any.
+     *
+     * @return bool
+     */
+    public static function unknownWim(bool $recorded, array $files): bool
+    {
+        return !$recorded && isset($files[WimImport::FILE]) && !isset($files[WimImport::CAPTURE_FILE]);
+    }
+
+    /**
+     * Why the checksums of an archived generation may not let a deploy use it
+     * (#3619).
      *
      * The rule of the first verification (ImageVerify::verifyFolder()): the
-     * size and the time must be the same, and an import with no file on
-     * record counts as changed. Its index is then not of this file, so
-     * nothing may record the checksums that let a deploy use it.
+     * size and the time of an imported file must be those that the import
+     * read, and an import with no file on record counts as changed. Its index
+     * is then not of this file. The second rule is unknownWim().
      *
-     * @param int $imageID    The image.
-     * @param int $generation The archived generation.
+     * @param int   $imageID    The image.
+     * @param int   $generation The archived generation.
+     * @param array $files      Its files, relative path => any.
+     * @param bool  $proven     Its files equal a manifest that was recorded
+     *                          for it, so an import did not change.
      *
      * @throws \PDOException     When the row cannot be read.
      * @throws \RuntimeException When there is no such archive.
      *
-     * @return bool false for a FOG capture too
+     * @return string The text for the admin; '' when a deploy may use it.
      */
-    public function importChanged(int $imageID, int $generation): bool
+    public function whyNotDeployable(int $imageID, int $generation, array $files, bool $proven = false): string
     {
         $query = self::$DB->link()->prepare(
             'SELECT `iaCaptureSettings` FROM `imageArchive` WHERE `iaImageID` = ? AND `iaGeneration` = ?'
@@ -347,13 +369,15 @@ class ImageArchiveManager extends FOGManagerController
         if (false === $row) {
             throw new \RuntimeException('The archived generation is gone');
         }
-        // As generationWim(): a row with no settings is a FOG capture.
         $settings = json_decode((string)$row[0], true);
-        if (!is_array($settings) || (int)($settings['wimAppliedBytes'] ?? 0) < 1) {
-            return false;
+        if (self::unknownWim(is_array($settings), $files)) {
+            return WimImport::unknownText();
+        }
+        if ($proven || !is_array($settings) || (int)($settings['wimAppliedBytes'] ?? 0) < 1) {
+            return '';
         }
         $file = $settings['wimFile'] ?? [];
-        return [] === $file || $file !== ($settings['wimFound'] ?? []);
+        return [] === $file || $file !== ($settings['wimFound'] ?? []) ? WimImport::changedText() : '';
     }
 
     /**
