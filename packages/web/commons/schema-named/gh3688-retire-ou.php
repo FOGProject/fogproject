@@ -61,7 +61,8 @@ return [
             $byDN = [];
             foreach ($winners as $hostID => $row) {
                 $differs = $row['hostADOU'] !== $row['ouDN'];
-                if (isset($managed[$hostID])) {
+                // With no OU of its own, a managed host used the one of the plugin.
+                if (isset($managed[$hostID]) && '' !== trim((string)$row['hostADOU'])) {
                     if ($differs) {
                         $report['missed'][] = sprintf(
                             /* translators: %1$s is a host, %2$s and %3$s are OUs */

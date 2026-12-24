@@ -167,8 +167,9 @@ $t->check(
 // Directory Groups.
 // ---------------------------------------------------------------------------
 $rig->sql("INSERT INTO `groups` (`groupID`, `groupName`) VALUES (900, 'managed'), (901, 'plain')");
-$managed = static function (array $plugin) use ($rig): ?string {
+$managed = static function (array $plugin, string $own = 'OU=own1') use ($rig): ?string {
     $rig->install([1 => ['A', 'OU=A']], [[1, 1], [1, 2], [1, 3]], [1, 2, 3], true);
+    $rig->sql('UPDATE `hosts` SET `hostADOU` = ? WHERE `hostID` = 1', [$own]);
     $rig->sql('INSERT INTO `groupMembers` (`gmHostID`, `gmGroupID`) VALUES (1, 900), (2, 901)');
     $rig->sql("DELETE FROM `plugins` WHERE `pName` = 'directorygroups'");
     $rig->sql("INSERT INTO `plugins` (`pName`, `pInstalled`, `pState`) VALUES ('directorygroups', ?, ?)", $plugin);
@@ -195,6 +196,11 @@ $t->check(
 $t->check(
     'the report names the host that kept its OU',
     $rig->says('2 host(s)', '"h1": Directory Groups manages this host') && 'partial' === $rig->report()[1]
+);
+$err = $managed(['1', '1'], ' ');
+$t->check(
+    'a member of a managed group with no OU gets the one of the plugin: ' . (string)$err,
+    null === $err && [1 => 'OU=A', 2 => 'OU=A', 3 => 'OU=A'] === $rig->ous()
 );
 $err = $managed(['1', '0']);
 $t->check(

@@ -528,7 +528,8 @@ class NetworkScopeManager extends NetworkRowManager
      */
     public function withoutNetwork(): array
     {
-        $rows = (array)self::$DB
+        // get() answers false for a failed query, and (array)false is one row.
+        $rows = self::$DB
             ->query(
                 'SELECT `nsID`,`nsName` FROM `networkScopes` '
                 . 'WHERE `nsNetwork` IS NULL ORDER BY `nsName`'
@@ -536,7 +537,7 @@ class NetworkScopeManager extends NetworkRowManager
             ->fetch('', 'fetch_all')
             ->get();
         $sites = [];
-        foreach ($rows as $row) {
+        foreach ($rows ?: [] as $row) {
             $sites[] = [
                 'id' => (int)$row['nsID'],
                 'name' => (string)$row['nsName']

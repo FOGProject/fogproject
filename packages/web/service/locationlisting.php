@@ -38,6 +38,6 @@ define('FOG_MACHINE_REQUEST', true);
 
 require '../commons/base.inc.php';
 foreach ((new NetworkScopeManager())->withoutNetwork() as $site) {
-    printf(TaskingElement::LISTING_LINE, $site['id'], $site['name']);
+    echo TaskingElement::listingLine($site['id'], $site['name']);
 }
 exit;

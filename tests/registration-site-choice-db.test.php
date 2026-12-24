@@ -203,22 +203,29 @@ $answers('only a site with a network: the check answers nothing', '', $request('
 $answers('only a site with a network: the listing answers nothing', '', $request('locationlisting.php'));
 $scope(5, 'West', null);
 $scope(6, 'East', null);
+// Real names a person can type. FOS reads \c as "stop here" and \n as a line.
+$scope(7, 'Bldg\cluster', null);
+$scope(8, 'HQ\north', null);
 $pdo->exec('INSERT INTO networkScopeNodes (nsnScopeID, nsnNodeID) VALUES (3, 8), (5, 8)');
 $answers('a site with no network: the check answers ##', '##', $request('locationcheck.php'));
 $listing = $request('locationlisting.php');
 $answers(
     'the listing is the ID and the name of the sites with no network, by name',
-    '\tID# 6\t-\tEast\n\tID# 5\t-\tWest\n',
+    '\tID# 7\t-\tBldg\\\\cluster\n\tID# 6\t-\tEast\n\tID# 8\t-\tHQ\\\\north\n\tID# 5\t-\tWest\n',
     $listing
 );
 // fog.man.reg expands the text with echo -e and reads each line with this.
 $items = [];
-foreach (explode("\n", stripcslashes($listing['body'])) as $line) {
+$expanded = (string)shell_exec('bash -c ' . escapeshellarg('echo -e "$1"') . ' _ ' . escapeshellarg($listing['body']));
+foreach (explode("\n", $expanded) as $line) {
     if (preg_match('/ID# ([0-9]+)[[:space:]]+-[[:space:]]+(.*)$/', $line, $m)) {
         $items[$m[1]] = $m[2];
     }
 }
-$t->check('FOS reads both sites from it', ['6' => 'East', '5' => 'West'] == $items);
+$t->check(
+    'FOS reads every site from it, also a name with a backslash',
+    ['7' => 'Bldg\cluster', '6' => 'East', '8' => 'HQ\north', '5' => 'West'] == $items
+);
 
 $answers('no OU plugin: the check answers nothing', '', $request('oucheck.php'));
 $answers('no OU plugin: the listing answers nothing', '', $request('oulisting.php'));

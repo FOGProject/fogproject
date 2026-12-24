@@ -246,10 +246,25 @@ abstract class TaskingElement extends FOGBase
         }
     }
     /**
-     * One line of a listing. FOS reads this exact text and expands the
-     * backslashes itself, so they stay literal.
+     * One line of a listing for FOS.
+     *
+     * FOS expands the text with `echo -e`. So the \t and \n stay literal, and
+     * a backslash in the name is doubled: "Lab\new" would split its line, and
+     * "Lab\cad" would hide every line after it.
+     *
+     * @param int|string $id   the ID of the item
+     * @param string     $name the name of the item
+     *
+     * @return string
      */
-    const LISTING_LINE = '\tID# %s\t-\t%s\n';
+    public static function listingLine($id, $name)
+    {
+        return sprintf(
+            '\tID# %s\t-\t%s\n',
+            $id,
+            str_replace('\\', '\\\\', (string)$name)
+        );
+    }
     /**
      * Returns item listings more dynamically
      *
@@ -278,11 +293,7 @@ abstract class TaskingElement extends FOGBase
                 );
             }
             foreach ($names as $item) {
-                printf(
-                    self::LISTING_LINE,
-                    $item->id,
-                    $item->name
-                );
+                echo self::listingLine($item->id, $item->name);
             }
         } catch (\Exception $e) {
             echo $e->getMessage();
