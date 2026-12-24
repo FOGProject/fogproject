@@ -11,6 +11,9 @@
  *  - a new tasking of a host or a group is refused, with 500 for a host, and
  *    the row it wanted to replace is still there, with no new task beside it.
  *
+ * A page cancel with no cancelconfirm field cancels nothing, so it answers 400
+ * and not a success (#3629).
+ *
  * Each case reseeds, puts a trigger on one row that refuses its UPDATE, and
  * runs the real handler in a child process, because the answer ends the
  * process. The same request with no trigger must work, and a request that
@@ -146,7 +149,7 @@ if (false !== getenv('CFR_CHILD_DB')) {
     );
     FogTestHarness::setStatic('FOGBase', 'FOGURLRequests', new CfrAlwaysOnline());
     FogTestHarness::setStatic('FOGBase', 'ajax', true);
-    list($kind, $what, $arg) = json_decode((string)getenv('CFR_CASE'), true);
+    list($kind, $what, $arg, $noConfirm) = json_decode((string)getenv('CFR_CASE'), true) + [3 => false];
     $result = ['status' => 0, 'error' => ''];
     try {
         if ('rest' === $kind) {
@@ -187,6 +190,9 @@ if (false !== getenv('CFR_CHILD_DB')) {
             );
         } else {
             $post = ['cancelconfirm' => 1, 'sessionid' => 1];
+            if ($noConfirm) {
+                unset($post['cancelconfirm']);
+            }
             efdRequest($kind, '', $post);
             $GLOBALS['sub'] = 'list';
             unset($GLOBALS['id']);
@@ -216,7 +222,7 @@ $pdo->exec("SET SESSION sql_mode = ''");
  * Runs one case in a child process.
  *
  * @param string $database the scratch database
- * @param array  $case     [kind, what, argument]
+ * @param array  $case     [kind, what, argument, true for no cancelconfirm]
  *
  * @return array [status, error, everything the child printed]
  */
@@ -422,6 +428,26 @@ foreach (['activePost' => ['task', [1]], 'activemulticastPost' => ['task', [3]],
     $pdo->exec('UPDATE tasks SET taskStateID = 4');
     list($status, $error) = cfrRun($database, [$node, $method, $ids]);
     $t->check("$method: nothing left to cancel is a success ($status, $error)", $status < 400 && '' === $error);
+}
+
+// No cancelconfirm field: nothing is canceled, and the answer says so (#3629).
+foreach ([
+    'activePost' => ['task', [1]],
+    'activemulticastPost' => ['task', [1]],
+    'activesnapinsPost' => ['task', [3]],
+    'activescheduledPost' => ['task', [1]],
+    'activescheduleddelsPost' => ['task', [1]],
+    'sessionCancel' => ['image', [1]]
+] as $method => list($node, $ids)) {
+    cfrSeed($pdo);
+    $open = ['task 1' => 1, 'task 3' => 1, 'task 6' => 1, 'session 1' => 1, 'job 3' => 1];
+    list($status, $error, $out) = cfrRun($database, [$node, $method, $ids, true]);
+    $got = $read($open);
+    $t->check(
+        "$method: with no cancelconfirm it is a 400 with a message, and nothing is canceled ($status, $error) "
+            . json_encode($got) . ' [' . substr($out, 0, 600) . ']',
+        400 === $status && false !== strpos($error, 'Nothing was canceled') && $open === $got
+    );
 }
 
 $t->finish();

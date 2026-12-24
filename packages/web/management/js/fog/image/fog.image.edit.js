@@ -35,9 +35,7 @@
         e.preventDefault();
     });
     if ($('.imagepath-input').val().length <= 0) {
-        $('.imagename-input').on('keyup change blur focus focusout', function(e) {
-            $('.imagepath-input').val(this.value).trigger('change');
-        });
+        $('.imagename-input').mirror('.imagepath-input', /[^\w+\/\.-]/g);
     }
 
     $('.slider').slider();
