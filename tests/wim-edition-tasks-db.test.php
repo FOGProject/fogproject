@@ -385,6 +385,7 @@ foreach ([
     'a capture on the owner' => ['UPDATE `images` SET `imageWimAppliedBytes` = 0, `imageGeneration` = 5 WHERE `imageID` = 1', $stale],
     'a new choice of the edition' => ['UPDATE `images` SET `imageWimIndex` = 5 WHERE `imageID` = 2', ''],
     'the owner is not enabled' => ["UPDATE `images` SET `imageEnabled` = '0' WHERE `imageID` = 1", 'Image is not enabled'],
+    'the edition is not enabled' => ["UPDATE `images` SET `imageEnabled` = '0' WHERE `imageID` = 2", 'Image is not enabled'],
 ] as $why => list($sql, $text)) {
     $id = $made();
     if ('' !== $sql) {
@@ -456,6 +457,35 @@ foreach ([
         );
         $t->check("$verb $base, $what: the answer does not name the owner", 'the owner, in scope' === $what || false === strpos($answer, 'Win11 Home'));
     }
+}
+// The audit log has readers who may not see the owner. So it says that the image
+// changed, and not to what.
+$trail = static function () use ($one) {
+    return $one(
+        "SELECT CONCAT_WS(':', COALESCE(`acOldValue`, '-'), COALESCE(`acNewValue`, '-'), `acRedacted`) FROM `auditChange`"
+        . " WHERE `acSubjectType` = 'task' AND `acField` = 'imageID' ORDER BY `acID`"
+    );
+};
+foreach ([
+    'a deploy of the edition' => [2, null, 1],
+    'a deploy of a plain image' => [4, null, 0],
+    'another image for a task of the edition' => [2, ['imageID' => 3], 1],
+    'another image for a plain task' => [4, ['imageID' => 3], 0],
+] as $what => list($hostID, $change, $hidden)) {
+    if (null === $change) {
+        $seed();
+        $pdo->exec('DELETE FROM `auditChange`');
+        list($code) = $http('POST', "/fog/api/v1/host/$hostID/task", ['taskTypeID' => 1]);
+    } else {
+        $id = $made($hostID);
+        $pdo->exec('DELETE FROM `auditChange`');
+        list($code) = $http('PATCH', "/fog/api/v1/task/$id", $change);
+    }
+    $rows = $trail();
+    $t->check(
+        "$what: the audit log has the image, hidden $hidden, got $code '$rows'",
+        $code < 300 && ($hidden ? 1 === preg_match('/\A[-]?:[-]?:1\z/', $rows) : ':1:0' === $rows || '1:3:0' === $rows)
+    );
 }
 // Several tasks at once.
 foreach ([

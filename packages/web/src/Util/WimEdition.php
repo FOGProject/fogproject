@@ -215,7 +215,11 @@ class WimEdition extends FOGBase
             return '';
         }
         // The texts after this one name the edition.
-        self::shownImage($Task);
+        $Edition = self::shownImage($Task);
+        // As for every image: one that is disabled after the task was made.
+        if ($Edition->isValid() && !$Edition->get('isEnabled')) {
+            return _('Image is not enabled');
+        }
         if (self::_hasFile($Image)
             && (int)$Image->get('generation') === (int)$Task->get('wimGeneration')
         ) {

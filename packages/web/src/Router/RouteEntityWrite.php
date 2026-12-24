@@ -636,6 +636,19 @@ final class RouteEntityWrite extends FOGBase
         );
     }
     /**
+     * Does an edit send another value than the stored one?
+     *
+     * @param mixed $sent   The sent value; null when it is absent.
+     * @param mixed $stored The stored value.
+     *
+     * @return bool
+     */
+    private static function _isOtherValue($sent, $stored)
+    {
+        return null !== $sent
+            && !(is_scalar($sent) && (string)$sent === (string)$stored);
+    }
+    /**
      * Refuses an edit that would point a field at an object outside the
      * caller's scope (#2295).
      *
@@ -674,6 +687,16 @@ final class RouteEntityWrite extends FOGBase
                     self::_assertReferencesInScope('image', [$class->get('imageID')]);
                 }
             }
+        }
+        // Another host for the task of an edition gives that host the file, so
+        // it needs both images, as a new task does (#3571). A new image is
+        // checked below in their place.
+        if ('task' === $classname
+            && WimEdition::isTask($class)
+            && self::_isOtherValue($vars->hostID ?? null, $class->get('hostID'))
+            && !self::_isOtherValue($vars->imageID ?? null, WimEdition::shownImageID($class))
+        ) {
+            self::_assertReferencesInScope('image', [$class->get('imageID'), $class->get('wimEditionID')]);
         }
         $stored = (object)[];
         foreach (array_keys($classVars['databaseFields']) as $key) {

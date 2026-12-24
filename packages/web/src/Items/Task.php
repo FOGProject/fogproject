@@ -918,6 +918,15 @@ class Task extends TaskType
         }
     }
     /**
+     * Is this a task of an edition, or was it one when it was loaded?
+     *
+     * @return bool
+     */
+    public function isOrWasEdition(): bool
+    {
+        return WimEdition::isTask($this) || (int)($this->original['wimIndex'] ?? 0) > 0;
+    }
+    /**
      * Stores the task, refusing one with neither a host nor a boot token.
      *
      * A stored task of an edition stays a unicast deploy, or gets another

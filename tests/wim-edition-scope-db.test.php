@@ -301,6 +301,28 @@ foreach ($doors as $what => $door) {
     }, $made, $door[4] ?? null);
     $t->check("$what: the refusal is that of a missing image: " . substr($refusal, 0, 200), 0 === strpos($refusal, '404 '));
 }
+// A queued task of an edition that goes to another host.
+$queued = static function () use ($pdo, $http) {
+    $pdo->exec('DELETE FROM `tasks`');
+    $http('POST', '/fog/api/v1/host/2/task', ['taskTypeID' => 1], []);
+    $pdo->exec('UPDATE `tasks` SET `taskID` = 20');
+};
+foreach ([
+    ['PUT', '/fog/task/20', ['hostID' => 4]], ['PATCH', '/fog/api/v1/task/20', ['hostID' => 4]],
+    ['PATCH', '/fog/api/v2/tasks/20', ['hostId' => 4]], ['PUT', '/fog/api/v1/task/join', ['ids' => [20], 'hostID' => 4]],
+] as list($method, $uri, $body)) {
+    $refusal = $place("$method $uri, another host", static function (array $deny) use ($http, $text, $method, $uri, $body) {
+        return $text(...$http($method, $uri, $body, $deny));
+    }, '4:1:2', $queued);
+    $t->check("$method $uri, another host: the refusal is that of a missing image: " . substr($refusal, 0, 200), 0 === strpos($refusal, '404 '));
+}
+// The host that it has, and another host with another image, need no owner.
+foreach ([[['hostID' => 2, 'name' => 'n'], '2:1:2'], [['hostID' => 4, 'imageID' => 3], '4:3:-']] as list($body, $made)) {
+    $seed();
+    $queued();
+    list($code, $answer) = $http('PATCH', '/fog/api/v1/task/20', $body, [1]);
+    $t->check('PATCH task ' . json_encode($body) . ": $code '{$left()}' " . substr($answer, 0, 200), 200 === $code && $made === $left());
+}
 // Values that the schedule holds are no new reference.
 foreach ([
     ['PUT', '/fog/scheduledtask/5', ['name' => 'new', 'taskTypeID' => 1, 'hostID' => 2, 'isGroupTask' => 0]],
