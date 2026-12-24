@@ -7,3 +7,5 @@ Apply uses the existing Remote FOG edit permission and the destination create, e
 The membership export identifies the owning server and carries stable references for both endpoints. It includes a row only when the token can see both endpoints. The receiver keeps an unresolved edge pending.
 
 A complete read may mark a bound object **No longer in the export of this server**. An incomplete read leaves those marks alone. The receiver keeps local objects and links. Scheduling is a separate change.
+
+Open the confirmed pairing on **Remote FOG Servers**, choose the destination site for new records when applicable, and select **Apply source export**. The report lists source IDs for conflicts, pending memberships, and records outside the latest complete export. Existing bound records keep their destination sites. An older source can continue to serve the separate **Pull group** action.

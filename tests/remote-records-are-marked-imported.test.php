@@ -113,8 +113,8 @@ ksort($known);
 $check('the requests to another FOG server are the known ones, found ' . json_encode($paths), $known === $paths);
 
 $check(
-    'importText() is the one place that marks, found ' . json_encode($marker),
-    ['web/src/Base/FOGPage.php' => 1] === $marker
+    'legacy import and manual apply mark incoming objects, found ' . json_encode($marker),
+    ['web/src/Base/FOGPage.php' => 1, 'web/src/Service/RemoteApply.php' => 1] === $marker
 );
 // The mark counts only when the INSERT can read it.
 $page = (string)file_get_contents($root . 'web/src/Base/FOGPage.php');

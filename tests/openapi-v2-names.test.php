@@ -185,9 +185,11 @@ foreach ($doc['tags'] as $tag) {
 // ---- one schema name for each thing. A second class with a name would be
 // lost without a word, so count the names each class may take.
 $names = ['OpenApiDocument', 'Page', 'PageLinks', 'PeerExportVersion', 'Problem', 'ProblemCode', 'ProblemField', 'ServerInformation', 'SnapinFilesUpload', 'StartedTask', 'StartedTasks'];
+$names = array_merge($names, ['PeerExportGroupMembershipGroup', 'PeerExportGroupMembershipGroupType',
+    'PeerExportGroupMembershipHost', 'PeerExportGroupMembershipHostType']);
 foreach (V2Routes::all() as $route) {
     if ('peerExport' === $route['op']) {
-        $name = 'PeerExport' . V2Routes::noun($route['class']);
+        $name = 'PeerExport' . ('groupassociation' === $route['class'] ? 'GroupMembership' : V2Routes::noun($route['class']));
         array_push($names, $name, $name . 'Page');
     }
     if ('list' !== $route['op']) {

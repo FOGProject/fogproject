@@ -35,6 +35,7 @@ use FOG\Net\FirmwareCache;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
 use FOG\Service\ImagePull;
+use FOG\Service\RemoteApply;
 use FOG\Service\RemotePull;
 use FOG\Util\ImageChunker;
 use FOG\Util\RemoteSecret;
@@ -201,6 +202,12 @@ class RemoteServerManagement extends FOGPage
                     // Which controls the script draws. Every one but Delete,
                     // Test and the two Show buttons posts to an edit sub.
                     'may-edit' => self::mayPost('remoteserver', 'editserver') ? '1' : '',
+                    'may-apply-export' => self::mayPost('remoteserver', 'applyexport') ? '1' : '',
+                    'apply-sites' => json_encode(Site::importDestinationSites()),
+                    'apply-export' => _('Apply source export'),
+                    'apply-site' => _('Destination site for new records'),
+                    'apply-no-site' => _('No destination site selected'),
+                    'confirm-apply-export' => _('Apply the visible export from this source server?'),
                     'may-delete' => self::mayPost('remoteserver', 'deleteserver') ? '1' : '',
                     // A pull creates items here, so these two also check what
                     // pickPost() and pullgroupPost() check.
@@ -2444,6 +2451,61 @@ class RemoteServerManagement extends FOGPage
     public function pullgroup()
     {
         self::methodNotAllowed();
+    }
+
+    /** @return never Apply accepts POST only. */
+    public function applyexport()
+    {
+        self::methodNotAllowed();
+    }
+
+    /** @return void Read the paired source, then apply its complete export. */
+    public function applyexportPost()
+    {
+        self::checkAuthAndCSRF();
+        header('Content-Type: application/json');
+        $title = _('Apply source export');
+        try {
+            if (Authorization::refuses('remoteserver.edit')) {
+                throw new \RuntimeException(_('You do not have permission to apply these records.'), 403);
+            }
+            $id = (int)self::requestParam('id', 0);
+            $site = (int)self::requestParam('site', 0);
+            $row = self::_serverRow($id);
+            if (RemoteServer::STATE_READY !== self::_stateOf($row)) {
+                throw new \RuntimeException(_('Confirm the pin and save a token first.'), 409);
+            }
+            $token = self::_readyToken($row);
+            $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
+                return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
+            }, RemoteApply::expected($id));
+            $result = RemoteApply::apply($id, $snapshot, $site, static function () use ($id, $row): void {
+                $current = self::_serverRow($id, true);
+                foreach (['rsURL', 'rsPin', 'rsPendingPin', 'rsTokenCipher'] as $field) {
+                    if ($row[$field] !== $current[$field]) {
+                        throw new \RuntimeException(_('The remote pairing changed during the pull.'), 409);
+                    }
+                }
+            });
+            Audit::identify('remoteserver', $id, (string)$row['rsName']);
+            $lines = [sprintf(_('Created: %d. Updated: %d.'), $result['created'], $result['updated'])];
+            foreach ($result['conflicts'] as $item) {
+                $source = $snapshot['collections'][$item['type']][$item['id']] ?? [];
+                $lines[] = sprintf(_('Conflict: %s %d %s (%s)'), $item['type'], $item['id'],
+                    $source['name'] ?? '', implode(', ', $item['fields']));
+            }
+            foreach ($result['pending'] as $item) {
+                $lines[] = sprintf(_('Pending membership: %d'), $item['id']);
+            }
+            foreach ($result['missing'] as $item) {
+                $lines[] = sprintf('%s: %s %d', _(RemoteApply::MISSING), $item['type'], $item['id']);
+            }
+            self::jsonSend(HTTPResponseCodes::HTTP_ACCEPTED, (string)json_encode([
+                'msg' => $lines[0], 'title' => $title, 'details' => $lines,
+            ] + $result));
+        } catch (\Exception $e) {
+            self::sendFail($e, $title);
+        }
     }
     /**
      * Pulls one host group and its hosts from a source (ADR 0055 D10).
