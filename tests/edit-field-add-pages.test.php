@@ -118,8 +118,8 @@ const PINNED = [
     // the six fields that one engine uses (#3385), the only change; and again
     // for the cleanBootEntries checkbox row (#3567): with that row cut out,
     // both pages still give the pins from before it.
-    'image add' => '0768f061da8a1a39cf13c2bd0029e2a8a446c700:7821:0',
-    'image addModal' => '9586951eeefbb1bd9e1670840e75146033883715:7492:0',
+    'image add' => 'fdab63938534f3c6a9a23e308f015adc5fa0778d:7911:0',
+    'image addModal' => '779b895ae57b28037a007fb7b83e481debdef99f:7582:0',
     'snapin add' => 'af6a3bd2e1b89620cede8fb5f74dfe27308f0c2e:11296:0',
     'snapin addModal' => '330e5abfcfa8d583504139f47390222267c519c7:10964:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),

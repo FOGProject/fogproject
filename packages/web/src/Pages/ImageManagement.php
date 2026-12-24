@@ -172,10 +172,12 @@ class ImageManagement extends FOGPage
                 'icon fas fa-circle-info fa-lg hand',
                 'image-clean-boot-entries-info',
                 _(
-                    'After a deploy, FOS removes each UEFI boot entry whose'
-                    . ' partition or boot file is no longer on the disk. It'
-                    . ' keeps every other entry. It does nothing on a computer'
-                    . ' that starts in BIOS mode.'
+                    'After a deploy of the whole image, FOS removes a UEFI'
+                    . ' boot entry when this deploy removed its partition, or'
+                    . ' when its boot file is missing from the disk. It keeps'
+                    . ' every other entry, such as one that an earlier deploy'
+                    . ' left. It does nothing on a computer that starts in'
+                    . ' BIOS mode.'
                 )
             )
         );
