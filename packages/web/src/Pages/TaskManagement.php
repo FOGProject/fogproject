@@ -14,6 +14,7 @@
 namespace FOG\Pages;
 
 use FOG\Auth\Authorization;
+use FOG\Auth\SiteScope;
 use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
@@ -301,6 +302,9 @@ class TaskManagement extends FOGPage
         if (self::_mayTaskMulticast()) {
             echo $this->_bootPinModal();
         }
+        if (ImageManagement::mayCreateSession()) {
+            echo ImageManagement::sessionCreateDialog();
+        }
         if (Authorization::can('task.task')) {
             // What the Force start selected button needs from the server:
             // which types and states it applies to, and its translated
@@ -352,13 +356,25 @@ class TaskManagement extends FOGPage
                 $props
             );
         }
+        // Create session, on the multicast pane only. Emitted before the
+        // toggle: in this block container the first float-end lands rightmost.
+        $create = 'activemulticast' === $sub
+            && ImageManagement::mayCreateSession();
+        if ($create) {
+            $buttons .= self::makeButton(
+                'task-session-create',
+                _('Create session'),
+                'btn btn-primary float-end',
+                'type="button"'
+            );
+        }
         // One self-relabeling toggle, not a pause/resume pair -- pausing the
         // auto-refresh destroys nothing so it never belonged on the left with
-        // Cancel Selected, and only ever one of the two was pressable. It is
-        // the sole right-side button here, so it takes primary.
+        // Cancel Selected, and only ever one of the two was pressable. It
+        // takes primary unless Create session holds it.
         $buttons .= self::makeReloadToggle(
             'reload-toggle-' . $suffix,
-            'btn btn-primary float-end'
+            $create ? 'btn btn-secondary float-end' : 'btn btn-primary float-end'
         );
         // Force start (restored from 1.5) for the selected tasks that wait
         // for a slot. A supporting button, so secondary. The JS keeps it off
@@ -455,16 +471,24 @@ class TaskManagement extends FOGPage
     {
         $this->headerData = [
             _('Task Name'),
+            _('Image Name'),
             _('Hosts in tasking'),
             _('Start Time'),
-            _('Status')
+            _('Status'),
+            _('Progress')
         ];
         $this->attributes = [
             [],
             [],
             [],
+            [],
+            [],
             []
         ];
+        if (SiteScope::sitesInUse()) {
+            $this->headerData[] = _('Site');
+            $this->attributes[] = [];
+        }
         echo '<!-- Active Multi-cast Tasks -->';
         $this->render(
             12,
@@ -2037,15 +2061,9 @@ class TaskManagement extends FOGPage
             $pass_vars
         );
 
-        $activestates = [
-            'queued',
-            'checked in',
-            'in-progress'
-        ];
-
-        $where = "`taskStates`.`tsName` IN ('"
-            . implode("','", $activestates)
-            . "')" . Route::visibleSql('task');
+        // By id: a plugin can rename a task state.
+        $where = '`tasks`.`taskStateID` IN (' . implode(',', self::_activeStateIDs())
+            . ')' . Route::visibleSql('task');
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
 
@@ -2392,6 +2410,19 @@ class TaskManagement extends FOGPage
         return sprintf(_('%s (unregistered)'), $mac);
     }
     /**
+     * The task states that the active tabs and their badges show.
+     *
+     * @return int[]
+     */
+    private static function _activeStateIDs()
+    {
+        return [
+            (int)self::getQueuedState(),
+            (int)self::getCheckedInState(),
+            (int)self::getProgressState()
+        ];
+    }
+    /**
      * Live counts for the tab badges. Each count mirrors the WHERE
      * its tab's table query uses so badge and row counts agree.
      *
@@ -2400,11 +2431,7 @@ class TaskManagement extends FOGPage
     public function getTaskCounts()
     {
         header('Content-type: application/json');
-        $activeStates = [
-            self::getQueuedState(),
-            self::getCheckedInState(),
-            self::getProgressState()
-        ];
+        $activeStates = self::_activeStateIDs();
         $queuedProgress = self::getQueuedStates();
         $queuedProgress[] = self::getProgressState();
         echo json_encode(
@@ -2445,24 +2472,30 @@ class TaskManagement extends FOGPage
             $pass_vars
         );
 
-        $activestates = [
-            'queued',
-            'checked in',
-            'in-progress'
-        ];
-
-        $where = "`taskStates`.`tsName` IN ('"
-            . implode("','", $activestates)
-            . "') AND `taskTypes`.`ttName` = 'Multi-Cast'"
+        // By id: a plugin can rename a task state or a task type.
+        $where = '`multicastSessions`.`msState` IN (' . implode(',', self::_activeStateIDs())
+            . ') AND `taskTypes`.`ttID` = ' . TaskType::MULTICAST
             . Route::visibleSql('multicastsession');
         // The total is a sprintf() template.
         $total = str_replace('%', '%%', $where);
+        // The image's name, left empty for an image the user cannot see. In
+        // the join, so no session row drops. The statements below are
+        // sprintf() templates.
+        $imageScope = Authorization::scopedObjectWhere('image', '`images`.`imageID`');
+        $imageJoin = str_replace(
+            '%',
+            '%%',
+            'LEFT OUTER JOIN `images`'
+            . ' ON `multicastSessions`.`msImage` = `images`.`imageID`'
+            . ($imageScope ? " AND ($imageScope)" : '')
+        );
 
         $tasksSqlStr = "SELECT `%s`
             FROM `%s`
             CROSS JOIN `taskTypes`
             LEFT OUTER JOIN `taskStates`
             ON `multicastSessions`.`msState` = `taskStates`.`tsID`
+            $imageJoin
             %s
             %s
             %s";
@@ -2471,6 +2504,7 @@ class TaskManagement extends FOGPage
             CROSS JOIN `taskTypes`
             LEFT OUTER JOIN `taskStates`
             ON `multicastSessions`.`msState` = `taskStates`.`tsID`
+            $imageJoin
             %s";
         $tasksTotalStr = "SELECT COUNT(`%s`)
             FROM `%s`
@@ -2478,6 +2512,13 @@ class TaskManagement extends FOGPage
             LEFT OUTER JOIN `taskStates`
             ON `multicastSessions`.`msState` = `taskStates`.`tsID`
             WHERE $total";
+        $columns = [
+            ['db' => 'imageID', 'dt' => 'imageid'],
+            ['db' => 'imageName', 'dt' => 'imagename']
+        ];
+        if (SiteScope::sitesInUse()) {
+            $columns[] = ImageManagement::sessionSiteColumn();
+        }
         foreach ((new MulticastSessionManager())
             ->getColumns() as $common => &$real
         ) {

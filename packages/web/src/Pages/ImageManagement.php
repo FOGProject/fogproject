@@ -1128,6 +1128,21 @@ class ImageManagement extends FOGPage
             _('Update'),
             'btn btn-primary float-end'
         );
+        // Left of Update, so secondary. The label is the task type's, as on
+        // the list; data-label is the picker's text for a disabled image.
+        $multicast = new TaskType(TaskType::MULTICAST);
+        if (self::mayCreateSession() && $multicast->isValid()) {
+            $buttons .= self::makeButton(
+                'image-multicast',
+                '<i class="fas fa-' . \Initiator::e($multicast->get('icon'))
+                . '"></i> ' . \Initiator::e($multicast->get('name')),
+                'btn btn-secondary float-end',
+                'type="button" data-image="' . (int)$this->obj->get('id')
+                . '" data-label="' . \Initiator::e(
+                    $this->obj->get('name') . ' - (' . $this->obj->get('id') . ')'
+                ) . '"'
+            );
+        }
         $buttons .= self::makeButton(
             'general-delete',
             _('Delete'),
@@ -1555,6 +1570,29 @@ class ImageManagement extends FOGPage
             }
         ];
         $this->renderEditTabs($tabData, $this->obj);
+        // After the tabs: a modal inside a pane sits in its stacking context.
+        if (self::mayCreateSession()) {
+            echo self::sessionCreateDialog();
+        }
+    }
+    /**
+     * The image list's Multi-Cast button and its dialog. The list toolbar
+     * reads this name, as it does for hosts and groups; images have no
+     * Queue Task.
+     *
+     * @return array
+     */
+    public function queueTaskActions()
+    {
+        $quick = self::quickTaskButtons(
+            Authorization::resolvePagePermission('image', 'multicast', true),
+            [TaskType::MULTICAST]
+        );
+        return [
+            'quick' => $quick,
+            'button' => '',
+            'modal' => '' === $quick ? '' : self::sessionCreateDialog()
+        ];
     }
     /**
      * Creates the boot PIN tab: one button that requests a PIN for this
@@ -2728,11 +2766,88 @@ class ImageManagement extends FOGPage
     }
 
     /**
-     * Creates the session create form modal elements.
+     * May the user create a named multicast session? The two checks of the
+     * create post: the permission of the image multicast POST, and the
+     * Multi-Cast task type sessionCreate() asserts.
+     *
+     * @return bool
+     */
+    public static function mayCreateSession(): bool
+    {
+        return self::mayPost('image', 'multicast')
+            && Authorization::canTaskType(TaskType::MULTICAST);
+    }
+
+    /**
+     * Does Tasks > Active Multicast Tasks give the user all that the old
+     * Multicast Image page gave: see the sessions and cancel them? Only then
+     * does that page give way to the tab.
+     *
+     * @return bool
+     */
+    public static function tasksTabReplacesPage(): bool
+    {
+        return Authorization::can(
+            Authorization::resolvePagePermission('task', 'activemulticast', false)
+        ) && self::mayPost('task', 'activemulticast');
+    }
+
+    /**
+     * The empty create session dialog of the image list, the image edit page
+     * and the Tasks tab. $.registerSessionCreate() fetches the form into it
+     * each time it opens.
      *
      * @return string
      */
+    public static function sessionCreateDialog(): string
+    {
+        return self::makeModal(
+            'session-create-modal',
+            _('Create new Session Task'),
+            '<div id="session-create-holder"></div>',
+            self::makeButton(
+                'session-create-dismiss',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'type="button" data-bs-dismiss="modal"'
+            )
+            . self::makeButton(
+                'session-create-confirm',
+                _('Create'),
+                'btn btn-outline-secondary float-end',
+                'type="button"'
+            ),
+            '',
+            'success'
+        );
+    }
+
+    /**
+     * The create session form alone, for the dialog above.
+     *
+     * @return void
+     */
     public function sessionCreateModal()
+    {
+        // The permission gate asks image.task of this sub; the post also
+        // asks for the task type.
+        if (!Authorization::canTaskType(TaskType::MULTICAST)) {
+            $this->jsonSend(HTTPResponseCodes::HTTP_FORBIDDEN, json_encode(
+                [
+                    'error' => _('You do not have permission to do that.'),
+                    'title' => _('Session Create Fail')
+                ]
+            ));
+        }
+        echo $this->_sessionCreateForm();
+    }
+
+    /**
+     * Creates the session create form.
+     *
+     * @return string
+     */
+    private function _sessionCreateForm()
     {
         $sessionname = filter_input(INPUT_POST, 'sessionname');
         $sessioncount = filter_input(INPUT_POST, 'sessioncount');
@@ -2837,9 +2952,8 @@ class ImageManagement extends FOGPage
         echo self::makeFormTag(
             '',
             'session-create-form',
-            self::makeTabUpdateURL(
-                'session-create'
-            ),
+            // Named in full: the form is also fetched for other pages.
+            '../management/index.php?node=image&sub=multicast&tab=session-create',
             'post',
             'application/x-www-form-urlencoded',
             true
@@ -3287,6 +3401,11 @@ class ImageManagement extends FOGPage
      */
     public function multicast()
     {
+        // 302, not 308: it depends on the user's permissions.
+        if (self::tasksTabReplacesPage()) {
+            self::redirect('?node=task&sub=activemulticast', 302);
+            return;
+        }
         $this->title = _('Multicast');
 
         // This is for the actual current tasks.
@@ -3384,7 +3503,7 @@ class ImageManagement extends FOGPage
         $buttons .= self::makeModal(
             'createModal',
             _('Create new Session Task'),
-            $this->sessionCreateModal(),
+            $this->_sessionCreateForm(),
             $modalCreateBtns,
             '',
             'success'
@@ -3440,15 +3559,16 @@ class ImageManagement extends FOGPage
                 _('Please select a valid image')
             );
         }
+        // As the host and group forms do, for Current and for an archive.
+        if (!$Image->get('isEnabled')) {
+            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
+        }
         $generation = HostManagement::archiveGenerationFor(self::requestParam('archiveGeneration', 'current'), false, true);
         // For Current and for an archived generation: the user must be able to
         // see the image the session sends.
         Authorization::requirePageObjectScope('image', $image);
         if (null === $generation) {
             ImagingEngine::assertAllowed($Image, true);
-        } elseif (!$Image->get('isEnabled')) {
-            // As the host and group forms do for an archived generation.
-            throw new \FOG\Exception\DeployRefused(_('Image is not enabled'));
         }
         if ((new MulticastSessionManager())->exists($sessionname)) {
             throw new \Exception(_('Session with that name already exists!'));
@@ -3771,6 +3891,27 @@ class ImageManagement extends FOGPage
         );
     }
     /**
+     * The Site column of a session grid, for this page and the Tasks tab. A
+     * user limited to sites reads the name of their own sites only.
+     *
+     * @return array
+     */
+    public static function sessionSiteColumn(): array
+    {
+        $names = MulticastSession::siteNames();
+        $mine = MulticastSession::limitedSites();
+        if (null !== $mine) {
+            $names = array_intersect_key($names, array_flip($mine));
+        }
+        return [
+            'db' => 'msSiteID',
+            'dt' => 'sitename',
+            'formatter' => function ($siteID) use ($names) {
+                return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
+            }
+        ];
+    }
+    /**
      * Get the current active tasks.
      *
      * @return void
@@ -3812,19 +3953,7 @@ class ImageManagement extends FOGPage
             ]
         ];
         if (SiteScope::sitesInUse()) {
-            // A user limited to sites reads the name of their own sites only.
-            $names = MulticastSession::siteNames();
-            $mine = MulticastSession::limitedSites();
-            if (null !== $mine) {
-                $names = array_intersect_key($names, array_flip($mine));
-            }
-            $columns[] = [
-                'db' => 'msSiteID',
-                'dt' => 'sitename',
-                'formatter' => function ($siteID) use ($names) {
-                    return $siteID ? ($names[(int)$siteID] ?? '') : _('All sites');
-                }
-            ];
+            $columns[] = self::sessionSiteColumn();
         }
 
         return $this->obj->getItemsList(
