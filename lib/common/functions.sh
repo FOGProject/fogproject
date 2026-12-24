@@ -271,8 +271,9 @@ branchToChannel() {
 #
 # A root-side systemd timer runs `updatefog.sh --unattended`. Data flows from
 # root to the web only: the installer writes /etc/fog/update.conf and the unit
-# files, the run writes /var/lib/fog/update-status.json, and nothing the web can
-# write is ever read by the timer. update.conf is never read from the database.
+# files, the run writes update-status.json and update-log.txt in /var/lib/fog,
+# and nothing the web can write is ever read by the timer. update.conf is never
+# read from the database.
 # ---------------------------------------------------------------------------
 autoUpdateConfFile="${autoUpdateConfFile:-/etc/fog/update.conf}"
 autoUpdateUnitDir="${autoUpdateUnitDir:-/etc/systemd/system}"
@@ -19071,7 +19072,7 @@ createSSLCA() {
 # $fogprogramdir/plugins" line the rest of that notice gives would tell an admin
 # to reinstall what this upgrade just removed.
 #
-# capone (#3584) is retired by core while fog-plugins still ships it for 1.8.
+# capone (#3584) left fog-plugins in v1.6.50; FOG 1.8 pins a release that has it.
 # A retired plugin that this release still bundles is left alone: every tree
 # holds it, so its notice would show on every install.
 retiredplugins="accesscontrol persistentgroups capone"

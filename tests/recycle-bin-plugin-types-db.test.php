@@ -1372,7 +1372,8 @@ $pdo->exec("INSERT IGNORE INTO imageTypes (imageTypeID,imageTypeName) VALUES (1,
 $pdo->exec("INSERT IGNORE INTO imagePartitionTypes (imagePartitionTypeID,imagePartitionTypeName) VALUES (1,'u6-part')");
 $pdo->exec("INSERT INTO images (imageID,imageName,imagePath,imageTypeID,imagePartitionTypeID) VALUES (931,'u6-race','u6race',1,1)");
 foreach ([['deletedObjects', 'DELETE', 1213, 1, 200], ['deletedObjects', 'DELETE', 1020, 1, 200], ['webhookEvents', 'INSERT', 1213, 1, 200],
-    ['deletedObjects', 'DELETE', 1213, 2, 409], ['deletedObjects', 'DELETE', 1020, 2, 409], ['deletedObjects', 'DELETE', 1205, 1, 500]
+    ['deletedObjects', 'DELETE', 1213, 3, 200],
+    ['deletedObjects', 'DELETE', 1213, 4, 409], ['deletedObjects', 'DELETE', 1020, 4, 409], ['deletedObjects', 'DELETE', 1205, 1, 500]
 ] as list($table, $when, $code, $times, $want)) {
     $label = "race: $code on $table, $times time(s)";
     if (!$entry('image', 931)) {
