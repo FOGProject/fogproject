@@ -226,7 +226,7 @@ class RemoteServerManagement extends FOGPage
                     'host-uuid' => _('System UUID'),
                     'host-serial' => _('System serial number'),
                     'host-identity-warning' => _('The system UUID or serial number differs. I confirm these records are for the same host.'),
-                    'host-binding-effect' => _('Binding stops this server from exporting the host as its own. Host properties stay unchanged.'),
+                    'host-binding-effect' => _('Binding stops this server from exporting the host as its own. The host does not change now. The next Apply from this source can change it.'),
                     'apply-sites' => json_encode(Site::importDestinationSites()),
                     'apply-export' => _('Apply source export'),
                     'apply-site' => _('Destination site for new records'),
@@ -2549,17 +2549,29 @@ class RemoteServerManagement extends FOGPage
                 throw new \RuntimeException(_('Apply a verified export from this pairing before binding a host.'), 409);
             }
             set_time_limit(0);
-            if ('' !== $review && session_status() === PHP_SESSION_ACTIVE) {
+            // As in applyexportPost(): a long read must not hold the session lock.
+            $session = session_status() === PHP_SESSION_ACTIVE;
+            if ($session) {
                 session_write_close();
             }
             $token = self::_readyToken($row);
             $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
                 return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
             }, $expected);
-            $comparison = RemoteApply::existingHost($remote, $snapshot, $source, $host, self::_applyPairLock($remote, $row),
-                $evidence, '1' === (string)self::requestParam('acknowledged', ''));
+            $comparison = RemoteApply::existingHost(
+                $remote,
+                $snapshot,
+                $source,
+                $host,
+                self::_applyPairLock($remote, $row),
+                $evidence,
+                '1' === (string)self::requestParam('acknowledged', '')
+            );
             if ('' === $review) {
                 $ref = bin2hex(random_bytes(16));
+                if ($session) {
+                    session_start();
+                }
                 $_SESSION['FOG_HOST_BINDING_PREVIEW'] = [
                     'selection' => $selection, 'expires' => time() + 600, 'ref' => $ref, 'evidence' => $comparison['review'],
                 ];
@@ -2652,8 +2664,13 @@ class RemoteServerManagement extends FOGPage
             $snapshot = RemoteApply::fetch(static function (string $path) use ($row, $token): string {
                 return self::_request($row, $token, $path, 'GET', 200, self::EXPORT_MAX);
             }, RemoteApply::expected($id));
-            $result = RemoteApply::apply($id, $snapshot, $site, self::_applyPairLock($id, $row),
-                (string)self::requestParam('confirmserver', ''));
+            $result = RemoteApply::apply(
+                $id,
+                $snapshot,
+                $site,
+                self::_applyPairLock($id, $row),
+                (string)self::requestParam('confirmserver', '')
+            );
             Audit::identify('remoteserver', $id, (string)$row['rsName']);
             if (isset($result['confirm'])) {
                 Audit::markOutcome(Audit::FAILED, 'the certificate is not the one recorded for server ID ' . $result['confirm']);

@@ -94,6 +94,46 @@ $pdo->exec('UPDATE hosts SET hostPending=1 WHERE hostID=11');
 $t->check('a pending host cannot be bound', $rejects($bind, 409));
 $pdo->exec('UPDATE hosts SET hostPending=0 WHERE hostID=11');
 $t->check('an approved host with an approved shared MAC can be compared', '' !== $bind()['review']);
+$permissions(['host.edit']);
+$t->check('host edit alone cannot bind', $rejects($bind, 403));
+$permissions(['*']);
+$t->check('a storage node cannot bind or release', (static function () use ($rejects, $bind, $pair): bool {
+    \FOG\Service\NodeWrites::useForTest(null, true);
+    try {
+        return $rejects($bind, 400) && $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 400);
+    } finally {
+        \FOG\Service\NodeWrites::useForTest(null, null);
+    }
+})());
+$t->check('a certificate that is not the recorded one cannot bind', $rejects(
+    static fn() => RemoteApply::existingHost(9, $snapshot, 31, 11, static fn(): string => str_repeat('B', 43) . '='), 409)
+    && $rejects(static fn() => RemoteApply::existingHost(9, $snapshot, 31, 11, static fn(): string => ''), 409)
+    && $rejects(static fn() => RemoteApply::existingHost(8, $snapshot, 31, 11, $pair), 409));
+$snapshot['refused']['macaddressassociation'] = [['row' => ['hostId' => 31]]];
+$t->check('an invalid MAC record of the source host refuses the bind', $rejects($bind, 409));
+unset($snapshot['refused']);
+$snapshot['collections']['macaddressassociation'][43] = $snapshot['collections']['macaddressassociation'][41];
+$t->check('a source MAC that appears twice refuses the bind', $rejects($bind, 409));
+unset($snapshot['collections']['macaddressassociation'][43]);
+$object = $pdo->prepare('INSERT INTO remoteApplyObjects (raoServerID,raoType,raoSourceID,raoLocalID,raoSeen,raoApplied) VALUES (?,?,?,?,"[]","[]")');
+foreach ([
+    'the source host is bound to another host' => [$origin, 'host', 31, 12],
+    'the local host is bound to another source host' => [$origin, 'host', 32, 11],
+    'the local host is bound to another server' => [str_repeat('c', 32), 'host', 31, 11],
+] as $what => $values) {
+    $object->execute($values);
+    $t->check("no bind when $what", $rejects($bind, 409));
+    $pdo->exec('DELETE FROM remoteApplyObjects');
+}
+foreach ([
+    'the source MAC is bound to another row' => [$origin, 'macaddressassociation', 41, 23],
+    'the local MAC is bound to another source row' => [$origin, 'macaddressassociation', 49, 21],
+] as $what => $values) {
+    $object->execute($values);
+    $review = $bind();
+    $t->check("no bind when $what", $rejects(static fn() => $bind($review['review'], true), 409) && 'local' === $ownership());
+    $pdo->exec('DELETE FROM remoteApplyObjects');
+}
 $permissions(['remoteserver.edit']);
 $t->check('remote edit alone cannot bind or release', $rejects($bind, 403)
     && $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 403));
@@ -136,6 +176,9 @@ $t->check('repeating binding preserves the existing association and values', $be
 RemoteApply::releaseHost(9, 11, $pair);
 $t->check('release restores local export eligibility without changing the related rows',
     'local' === $ownership() && [] === $binding() && 1 === $export() && $before === $rows());
+$t->check('the audit names the host',
+    2 === (int)$pdo->query("SELECT COUNT(*) FROM auditChange WHERE acSubjectID=11 AND acField='remoteBinding'
+        AND acSubjectLabel='existing'")->fetchColumn());
 $t->check('bind and release are audited against the existing host',
     2 === (int)$pdo->query("SELECT COUNT(*) FROM auditChange WHERE acSubjectID=11 AND acField='remoteBinding'")->fetchColumn());
 $t->check('another release is rejected', $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 409));
@@ -143,6 +186,13 @@ $t->check('evidence from before release cannot bind the host again',
     $rejects(static fn() => $bind($review['review'], true), 409) && 'local' === $ownership());
 $review = $bind();
 $bind($review['review'], true);
+$t->check('release takes the lock of the pairing', $rejects(static fn() => RemoteApply::releaseHost(9, 11, static function (): string {
+    throw new \RuntimeException('changed', 409);
+}), 409) && 'imported' === $ownership());
+$pdo->exec("UPDATE hosts SET hostExportOrigin='local' WHERE hostID=11");
+$t->check('a host that this server owns cannot be released', $rejects(static fn() => RemoteApply::releaseHost(9, 11, $pair), 409)
+    && 2 === count($binding()));
+$pdo->exec("UPDATE hosts SET hostExportOrigin='imported' WHERE hostID=11");
 $t->check('release without a pairing cannot act on a currently paired binding',
     $rejects(static fn() => RemoteApply::releaseHost(0, 11), 409));
 $pdo->exec('UPDATE remoteApplyPeers SET rapRemoteID=NULL WHERE rapRemoteID=9');
@@ -154,4 +204,24 @@ RemoteApply::releaseHost(0, 11);
 $t->check('a host can be released and exported again after pairing deletion',
     'local' === $ownership() && [] === $binding() && 1 === $export() && $before === $rows()
     && 4 === (int)$pdo->query("SELECT COUNT(*) FROM auditChange WHERE acSubjectID=11 AND acField='remoteBinding'")->fetchColumn());
+// A host that was deleted and registered again has a new ID, and so do its MACs.
+$pdo->prepare('INSERT INTO remoteServers (rsID,rsName,rsURL,rsPin) VALUES (9,?,?,?)')
+    ->execute(['source', 'https://source.example.test/fog', $pin]);
+$pdo->exec('UPDATE remoteApplyPeers SET rapRemoteID=9');
+$bind($bind()['review'], true);
+$pdo->exec('DELETE FROM hosts WHERE hostID=11');
+$pdo->exec('DELETE FROM hostMAC WHERE hmHostID=11');
+$pdo->exec("INSERT INTO hosts (hostID,hostName,hostExportOrigin) VALUES (14,'again','local')");
+$pdo->exec("INSERT INTO hostMAC (hmID,hmHostID,hmMAC,hmPrimary,hmPending) VALUES (24,14,'02:00:00:00:11:01',1,0)");
+$review = $bind('', false, 14);
+$bind($review['review'], true, 14);
+$t->check('a host that was deleted and registered again can be bound',
+    ['host' => 14, 'macaddressassociation' => 24] === array_map('intval', $binding()));
+$pdo->exec('DELETE FROM hostMAC WHERE hmID=24');
+$pdo->exec("INSERT INTO hostMAC (hmID,hmHostID,hmMAC,hmPrimary,hmPending) VALUES (25,14,'02:00:00:00:11:01',1,0)");
+RemoteApply::releaseHost(9, 14, $pair);
+$review = $bind('', false, 14);
+$bind($review['review'], true, 14);
+$t->check('a MAC that was deleted and added again can be bound',
+    ['host' => 14, 'macaddressassociation' => 25] === array_map('intval', $binding()));
 $t->finish();

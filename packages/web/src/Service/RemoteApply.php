@@ -250,7 +250,7 @@ final class RemoteApply extends FOGBase
             if ((int)$local['hostPending'] === 1) {
                 throw new \RuntimeException(_('Approve the pending host before you bind it.'), 409);
             }
-            $bound = self::binding($server, 'host', $source);
+            $bound = self::liveBinding($server, 'host', $source);
             $owner = self::query("SELECT raoServerID,raoSourceID FROM remoteApplyObjects
                 WHERE raoType = 'host' AND raoLocalID = ? FOR UPDATE", [$host])->fetch(\PDO::FETCH_ASSOC);
             if (($bound && (int)$bound['raoLocalID'] !== $host)
@@ -280,7 +280,7 @@ final class RemoteApply extends FOGBase
                 throw new \RuntimeException(_('Review the two hosts again and acknowledge any identity warning.'), 409);
             }
             foreach ($shared as $sourceMac => [$localMac, $from, $to]) {
-                $macBinding = self::binding($server, 'macaddressassociation', $sourceMac);
+                $macBinding = self::liveBinding($server, 'macaddressassociation', $sourceMac);
                 $macOwner = self::query("SELECT raoServerID,raoSourceID FROM remoteApplyObjects
                     WHERE raoType='macaddressassociation' AND raoLocalID=? FOR UPDATE", [$localMac])->fetch(\PDO::FETCH_ASSOC);
                 if (($macBinding && (int)$macBinding['raoLocalID'] !== $localMac)
@@ -292,7 +292,7 @@ final class RemoteApply extends FOGBase
             }
             self::record($server, 'host', $source, $host, $row, $row['name'] === $local['hostName'] ? $row : []);
             self::query("UPDATE hosts SET hostExportOrigin = 'imported' WHERE hostID = ?", [$host]);
-            self::auditHostBinding($host, $remote, $server, $source, $local['hostExportOrigin'], 'imported');
+            self::auditHostBinding($host, $local['hostName'], $remote, $server, $source, $local['hostExportOrigin'], 'imported');
             return $comparison;
         });
     }
@@ -369,11 +369,11 @@ final class RemoteApply extends FOGBase
                 $lockPair();
             }
             self::authorize('host', 'edit', $host);
-            $origin = self::query('SELECT hostExportOrigin FROM hosts WHERE hostID=? FOR UPDATE', [$host])->fetchColumn();
+            $local = self::query('SELECT hostName,hostExportOrigin FROM hosts WHERE hostID=? FOR UPDATE', [$host])->fetch(\PDO::FETCH_ASSOC);
             $binding = self::query("SELECT raoServerID,raoSourceID,rapRemoteID FROM remoteApplyObjects
                 LEFT JOIN remoteApplyPeers ON rapServerID=raoServerID
                 WHERE raoType='host' AND raoLocalID=? FOR UPDATE", [$host])->fetch(\PDO::FETCH_ASSOC);
-            if (!$binding || 'imported' !== $origin || $remote !== (int)$binding['rapRemoteID']) {
+            if (!$local || !$binding || 'imported' !== $local['hostExportOrigin'] || $remote !== (int)$binding['rapRemoteID']) {
                 throw new \RuntimeException(0 === $remote ? _('This host has no binding without a pairing.')
                     : _('This host has no binding to the selected source.'), 409);
             }
@@ -383,12 +383,19 @@ final class RemoteApply extends FOGBase
                 (raoType='macaddressassociation' AND raoLocalID IN (SELECT hmID FROM hostMAC WHERE hmHostID=?)) OR
                 (raoType='inventory' AND raoLocalID IN (SELECT iID FROM inventory WHERE iHostID=?)))", [$server, $host, $host, $host]);
             self::query("UPDATE hosts SET hostExportOrigin='local' WHERE hostID=?", [$host]);
-            self::auditHostBinding($host, $remote, $server, (int)$binding['raoSourceID'], 'imported', 'local');
+            self::auditHostBinding($host, $local['hostName'], $remote, $server, (int)$binding['raoSourceID'], 'imported', 'local');
         });
     }
 
-    private static function auditHostBinding(int $host, int $remote, string $server, int $source, string $before, string $after): void
-    {
+    private static function auditHostBinding(
+        int $host,
+        string $name,
+        int $remote,
+        string $server,
+        int $source,
+        string $before,
+        string $after
+    ): void {
         $binding = $remote > 0 ? "$remote/$server/$source" : "$server/$source";
         $adding = 'imported' === $after;
         $audit = Audit::current() ?: Audit::record(['type' => $adding ? 'remote.host.bind' : 'remote.host.release',
@@ -396,7 +403,7 @@ final class RemoteApply extends FOGBase
         if (2 !== Audit::changes($audit, 'host', $host, [
             'exportOrigin' => [$before, $after],
             'remoteBinding' => [$adding ? '' : $binding, $adding ? $binding : ''],
-        ])) {
+        ], $name)) {
             throw new \RuntimeException(_('The host binding change could not be audited.'));
         }
     }
@@ -523,6 +530,19 @@ final class RemoteApply extends FOGBase
             'SELECT * FROM remoteApplyObjects WHERE raoServerID = ? AND raoType = ? AND raoSourceID = ? FOR UPDATE',
             [$server, $type, $id]
         )->fetch(\PDO::FETCH_ASSOC) ?: [];
+    }
+
+    /**
+     * The binding of a source host or MAC, or nothing when its local row was
+     * deleted. An explicit bind then replaces it. Apply still reports it.
+     *
+     * @return array
+     */
+    private static function liveBinding(string $server, string $type, int $id): array
+    {
+        $binding = self::binding($server, $type, $id);
+        $row = 'host' === $type ? 'SELECT 1 FROM hosts WHERE hostID = ? FOR UPDATE' : 'SELECT 1 FROM hostMAC WHERE hmID = ? FOR UPDATE';
+        return $binding && self::query($row, [$binding['raoLocalID']])->fetchColumn() ? $binding : [];
     }
 
     /**
