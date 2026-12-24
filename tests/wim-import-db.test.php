@@ -21,7 +21,10 @@
  *  4. A call that fails, on SSH or in the database, rolls back all of it.
  *  5. A capture sets the values back. Another path does it too, and raises
  *     the generation of every WIM image that has one. A restore takes the
- *     values of its own generation.
+ *     values of its own generation. An archived import whose file changed
+ *     gets no checksums, and its restore no deployable image (#3619). A task
+ *     on another connection comes before the save or after it, never between
+ *     its check and its write.
  *  6. The APIs and the page: the same permission, scope, refusals and audit
  *     row. An image outside the scope is refused before an SSH connect.
  *
@@ -108,6 +111,34 @@ if ('--move' === ($argv[1] ?? '')) {
     $link->exec("UPDATE `images` SET `imagePath` = 'other' WHERE `imageID` = 1");
     exit(0);
 }
+// A new task of image 1 from another process: --task <database> <order>.
+// 'after': it is made when the save of the image sleeps in its trigger. The
+// answer is the generation and the path that are committed when the task is.
+// 'before': it is made first, and committed when the save waits for it.
+// 'now': it is made at once.
+if ('--task' === ($argv[1] ?? '')) {
+    $link = wsafePdo($argv[2]);
+    $add = "INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (1, 't', 2, 1, 1, 1)";
+    $first = 'before' === $argv[3];
+    if ($first) {
+        $link->beginTransaction();
+        $link->exec($add);
+    }
+    fwrite(STDOUT, "ready\n");
+    $seen = 'now' === $argv[3];
+    for ($i = 0; $i < 500 && !$seen; $i++) {
+        usleep(20000);
+        $seen = 0 < (int)$link->query(
+            'SELECT COUNT(*) FROM `information_schema`.`PROCESSLIST` WHERE '
+            . ($first ? "`INFO` LIKE '%FOR UPDATE'" : "`STATE` = 'User sleep'")
+            . ' AND `ID` <> CONNECTION_ID() AND `DB` = DATABASE()'
+        )->fetchColumn();
+    }
+    $first ? $link->commit() : $link->exec($add);
+    $found = $link->query('SELECT `imageGeneration`, `imagePath` FROM `images` WHERE `imageID` = 1')->fetch(\PDO::FETCH_NUM);
+    fwrite(STDOUT, ($seen ? '' : 'nothing seen ') . (int)$found[0] . ' ' . $found[1] . "\n");
+    exit(0);
+}
 
 require_once __DIR__ . '/lib/edit-field-db.php';
 require_once __DIR__ . '/lib/wim-file.php';
@@ -118,11 +149,15 @@ use FOG\Items\Image;
 use FOG\Items\StorageNode;
 use FOG\Items\Task;
 use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageRestoreManager;
 use FOG\Router\RouteImages;
 use FOG\Router\RouteProblem;
 use FOG\Router\RouteRequest;
+use FOG\Service\ImageVerify;
 use FOG\TaskHandling\TaskingElement;
 use FOG\TaskHandling\TaskQueue;
+use FOG\Util\DeployPolicy;
+use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageGenerations;
 use FOG\Util\WimImport;
 
@@ -354,7 +389,7 @@ $t->check(
 );
 
 // The first verification after the import, through the real service.
-$verify = static function () use ($pdo, $root) {
+$verify = static function ($imageID = 1) use ($pdo, $root) {
     clearstatcache();
     // A request of the same second as the pass stays for the next one.
     $pdo->exec('UPDATE `imageVerifications` SET `ivRequestedAt` = NOW() - INTERVAL 1 MINUTE');
@@ -366,13 +401,13 @@ $verify = static function () use ($pdo, $root) {
     $method->invoke(
         $service,
         (object)['id' => 1, 'name' => 'node1', 'ftppath' => $root, 'isMaster' => 1, 'storagegroupID' => 1],
-        1,
+        $imageID,
         true
     );
     $result = $pdo->query(
-        'SELECT `ivState`, `ivMessage`, `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = 1 AND `ivNodeID` = 1'
+        "SELECT `ivState`, `ivMessage`, `ivRequested` FROM `imageVerifications` WHERE `ivImageID` = $imageID AND `ivNodeID` = 1"
     )->fetch(\PDO::FETCH_NUM);
-    $result[] = (int)$pdo->query('SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = 1')->fetchColumn();
+    $result[] = (int)$pdo->query("SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = $imageID")->fetchColumn();
     return $result;
 };
 $wimChanged = 'image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.';
@@ -689,28 +724,31 @@ $t->check('a save that fails is a 500, and nothing is changed: ' . json_encode($
 // ---------------------------------------------- 5. what resets the values
 
 // A capture of the image, through the real checkout.
+$capture = static function () use ($pdo, $root) {
+    $pdo->exec(
+        'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`,'
+        . " `taskNFSMemberID`) VALUES (1, 't', 1, 3, 2, 1, 1, 1)"
+    );
+    mkdir("$root/dev/aabbccddee01", 0777, true);
+    file_put_contents("$root/dev/aabbccddee01/image.wim", 'captured');
+    FogTestHarness::setStatic('FOGBase', 'Host', new Host(1));
+    $_POST['mac'] = 'aa:bb:cc:dd:ee:01';
+    $task = new Task(1);
+    $queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
+    foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => new StorageNode(1)] as $name => $value) {
+        $property = new \ReflectionProperty(TaskingElement::class, $name);
+        if (PHP_VERSION_ID < 80100) {
+            $property->setAccessible(true);
+        }
+        $property->setValue($queue, $value);
+    }
+    ob_start();
+    $queue->checkout();
+    return (string)ob_get_clean();
+};
 $seed();
 $import(2);
-$pdo->exec(
-    'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`, `taskNFSGroupID`,'
-    . " `taskNFSMemberID`) VALUES (1, 't', 1, 3, 2, 1, 1, 1)"
-);
-mkdir("$root/dev/aabbccddee01", 0777, true);
-file_put_contents("$root/dev/aabbccddee01/image.wim", 'captured');
-FogTestHarness::setStatic('FOGBase', 'Host', new Host(1));
-$_POST['mac'] = 'aa:bb:cc:dd:ee:01';
-$task = new Task(1);
-$queue = (new \ReflectionClass(TaskQueue::class))->newInstanceWithoutConstructor();
-foreach (['Task' => $task, 'Image' => $task->getImage(), 'StorageNode' => new StorageNode(1)] as $name => $value) {
-    $property = new \ReflectionProperty(TaskingElement::class, $name);
-    if (PHP_VERSION_ID < 80100) {
-        $property->setAccessible(true);
-    }
-    $property->setValue($queue, $value);
-}
-ob_start();
-$queue->checkout();
-$said = (string)ob_get_clean();
+$said = $capture();
 $t->check(
     'a capture lands and sets the values back to 1 and 0: ' . json_encode([$said, $row()]),
     'captured' === @file_get_contents($file) && [1, 0, 6, 'win11'] === $row()
@@ -821,6 +859,272 @@ foreach ([
 $t->check('the image itself keeps its import', [2, 20000000000, 5, 'win11'] === $row());
 $settings = ImageArchiveManager::captureSettings(new Image(1));
 $t->check('captureSettings() has both as whole numbers', 2 === $settings['wimIndex'] && 20000000000 === $settings['wimAppliedBytes']);
+
+// A capture archives the import before Image Verify read it (#3619). The
+// archive pass must not record the checksums of another file than the import's,
+// and a restore of it must not be deployable with that index.
+$uuid = 'wim-import-' . getmypid();
+$server = ImageArchiveStore::serverDir($uuid);
+$verifyLog = "$root.verify.log";
+register_shutdown_function('widRemove', $verifyLog);
+FogTestHarness::setStatic('ImageVerify', 'log', $verifyLog);
+$settingsCache = FogTestHarness::getStatic('FOGBase', '_settingsCache');
+FogTestHarness::setStatic('FOGBase', '_settingsCache', ['FOG_UUID' => ['value' => $uuid, 'ts' => time() + 86400]] + (array)$settingsCache);
+$recordArchived = static function () use ($root, $server) {
+    $service = (new \ReflectionClass(ImageVerify::class))->newInstanceWithoutConstructor();
+    $method = new \ReflectionMethod(ImageVerify::class, '_archiveManifests');
+    if (PHP_VERSION_ID < 80100) {
+        $method->setAccessible(true);
+    }
+    $method->invoke($service, new ImageArchiveManager(), $root, $server, [1]);
+};
+// The manifest rows of one generation.
+$recorded = static function ($imageID, $generation) use ($pdo) {
+    return (int)$pdo->query("SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = $imageID AND `imfGeneration` = $generation")
+        ->fetchColumn();
+};
+$nothing = static function () {
+};
+foreach ([
+    'the file of the import' => ['wim', true, $nothing, true],
+    'another file of the same size' => ['wim', true, static function () use ($file, $hourAgo) {
+        touch($file, $hourAgo + 60);
+    }, false],
+    'a file of another size with the same time' => ['wim', true, static function () use ($file, $editions, $hourAgo) {
+        file_put_contents($file, wimFile(array_reverse($editions)) . 'x');
+        touch($file, $hourAgo);
+    }, false],
+    'a file that is gone' => ['wim', true, static function () use ($file, $folder) {
+        rename($file, "$folder/other.wim");
+    }, false],
+    'an import with no file on record' => ['wim', true, static function () {
+        (new ImageArchiveManager())->recordCaptureSettings(new Image(1));
+    }, false],
+    'a captured WIM image' => ['wim', false, $nothing, true],
+    'a Partclone image' => ['partclone', false, $nothing, true],
+] as $what => list($engine, $imported, $change, $good)) {
+    $seed();
+    @unlink($verifyLog);
+    $pdo->exec("UPDATE `images` SET `imageArchiveKeep` = 5, `imageEngine` = '$engine', `imageGeneration` = 5 WHERE `imageID` = 1");
+    touch($file, $hourAgo);
+    if ($imported) {
+        $pdo->exec('UPDATE `images` SET `imageGeneration` = 4 WHERE `imageID` = 1');
+        $import(2);
+    } else {
+        (new ImageArchiveManager())->recordCaptureSettings(new Image(1));
+    }
+    $change();
+    $names = array_diff(scandir($folder), ['.', '..']);
+    $held = array_combine($names, array_map(static function ($name) use ($folder) {
+        return (string)file_get_contents("$folder/$name");
+    }, $names));
+    $said = $capture();
+    $archived = $pdo->query('SELECT `iaGeneration`, `iaPendingPath`, `iaCaptureSettings` FROM `imageArchive`')->fetch(\PDO::FETCH_NUM);
+    $t->check("$what: the capture archives generation 5: " . json_encode([$said, $archived]), $archived && 5 === (int)$archived[0]);
+    $kept = json_decode((string)$archived[2], true);
+    $t->check("$what: only an import keeps its file with the archive", $imported === isset($kept['wimFile'], $kept['wimFound']));
+    touch("$root/.mntcheck");
+    $store = new ImageArchiveStore($root, $server);
+    $store->claim($uuid, ImageArchiveStore::localMachineId(), 'test');
+    $t->check("$what: the generation is stored", $store->ingest((string)$archived[1], 1, 5));
+    $pdo->exec("UPDATE `imageArchive` SET `iaState` = 'archived', `iaPendingPath` = ''");
+    if ($good) {
+        // The check cannot read its values: no checksums then.
+        $pdo->exec('ALTER TABLE `imageArchive` CHANGE `iaCaptureSettings` `wid_away` text');
+        $recordArchived();
+        $pdo->exec('ALTER TABLE `imageArchive` CHANGE `wid_away` `iaCaptureSettings` text');
+        $t->check("$what: a failed query records nothing", 0 === $recorded(1, 5));
+        @unlink($verifyLog);
+    }
+    $recordArchived();
+    $said = (string)@file_get_contents($verifyLog);
+    $t->check(
+        "$what: the archive pass " . ($good ? 'records the checksums' : 'records nothing, and says why') . ': ' . $said,
+        $good ? 1 === $recorded(1, 5) : 0 === $recorded(1, 5) && false !== strpos($said, $wimChanged)
+    );
+
+    // The restore, up to the image that it enables. With and without the
+    // manifest of the source: a restore can run before the archive pass.
+    foreach ($good ? ['manifest', 'ingest'] : ['ingest'] as $checked) {
+        $pdo->exec("UPDATE `images` SET `imageName` = CONCAT('Win11 ', '$checked'), `imagePath` = 'win11$checked' WHERE `imageID` = 1");
+        if ('ingest' === $checked) {
+            $pdo->exec('DELETE FROM `imageManifestFiles` WHERE `imfImageID` = 1');
+        }
+        $got = $ask(static function () {
+            return ImageGenerations::requestRestore(new Image(1), 5);
+        });
+        $new = (int)($got['imageID'] ?? 0);
+        $restoreID = (int)($got['restoreID'] ?? 0);
+        $pdo->exec("UPDATE `imageRestore` SET `irState` = 'placing' WHERE `irID` = $restoreID");
+        $files = ImageArchiveStore::doneManifest($root, $server, 1, 5, ImageArchiveStore::readDone($root, $server, 1, 5));
+        if ('ingest' === $checked) {
+            $pdo->exec('ALTER TABLE `imageArchive` CHANGE `iaCaptureSettings` `wid_away` text');
+            $failed = $ask(static function () use ($restoreID, $new, $files, $checked) {
+                (new ImageRestoreManager())->finishPlace($restoreID, $new, 0, $files, $checked);
+                return true;
+            });
+            $pdo->exec('ALTER TABLE `imageArchive` CHANGE `wid_away` `iaCaptureSettings` text');
+            $t->check(
+                "$what: a restore whose check fails enables no image: " . json_encode($failed),
+                true !== $failed && 0 === $recorded($new, 0)
+                    && 0 === (int)$pdo->query("SELECT `imageEnabled` FROM `images` WHERE `imageID` = $new")->fetchColumn()
+            );
+        }
+        $ask(static function () use ($restoreID, $new, $files, $checked) {
+            (new ImageRestoreManager())->finishPlace($restoreID, $new, 0, $files, $checked);
+        });
+        $done = $pdo->query(
+            "SELECT `irState`, `irMessage`, `imageEnabled`, `imagePath` FROM `imageRestore` JOIN `images` ON `imageID` = `irNewImageID` WHERE `irID` = $restoreID"
+        )->fetch(\PDO::FETCH_NUM);
+        $t->check(
+            "$what: the restore ($checked) is done" . ($good ? '' : ', and says why it has no checksums') . ': ' . json_encode($done),
+            ['done', $good ? '' : $wimChanged, 1] === [$done[0], $done[1], (int)$done[2]] && ($good ? 1 : 0) === $recorded($new, 0)
+        );
+        mkdir("$root/$done[3]");
+        foreach ($held as $name => $bytes) {
+            file_put_contents("$root/$done[3]/$name", $bytes);
+            touch("$root/$done[3]/$name", $hourAgo);
+        }
+        $got = $verify($new);
+        $t->check(
+            "$what: Image Verify " . ($good ? 'verifies the restored image' : 'leaves the restored image not verified') . ': ' . json_encode($got),
+            $good
+                ? 'verified' === $got[0] && 1 === $got[3] && [1] === DeployPolicy::verifiedNodeIDs($new, [1])
+                : 'notverified' === $got[0] && 0 === $got[3] && [] === DeployPolicy::verifiedNodeIDs($new, [1])
+        );
+        $pdo->exec("DELETE FROM `images` WHERE `imageID` = $new");
+    }
+}
+FogTestHarness::setStatic('FOGBase', '_settingsCache', $settingsCache);
+
+// A task that is made while the save runs (#3619), on two connections. The
+// tables of this database have no foreign key, so each one runs with the key
+// of a real server too: the task then waits for the row of the image.
+$race = static function ($order, callable $save) use ($database, $pdo) {
+    if ('after' === $order) {
+        $pdo->exec('CREATE TRIGGER `wid_slow` BEFORE UPDATE ON `images` FOR EACH ROW SET @wid = SLEEP(1)');
+    }
+    $proc = proc_open([PHP_BINARY, __FILE__, '--task', $database, $order], [0 => ['pipe', 'r'], 1 => ['pipe', 'w']], $pipes);
+    fgets($pipes[1]);
+    $got = $save();
+    $said = trim((string)fgets($pipes[1]));
+    array_map('fclose', $pipes);
+    proc_close($proc);
+    $pdo->exec('DROP TRIGGER IF EXISTS `wid_slow`');
+    return [$got, $said];
+};
+$importUse = '409 This image has an active task. Wait for it or cancel it, then import again.';
+// From 11.6.2 on, MariaDB refuses the read of a row that is newer than the
+// snapshot of the transaction. That refuses the save too, with another text.
+$isolates = [] !== $pdo->query("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'")->fetchAll()
+    && 1 === (int)$pdo->query('SELECT @@innodb_snapshot_isolation')->fetchColumn();
+$refused = static function ($got, $text) use ($isolates) {
+    return $text === $got || ($isolates && true !== $got && !is_array($got));
+};
+foreach ([false, true] as $key) {
+    $with = $key ? ' (with the foreign key)' : '';
+    $seed();
+    if ($key) {
+        $pdo->exec(
+            'ALTER TABLE `tasks` ADD CONSTRAINT `fk_tasks_taskImageID` FOREIGN KEY (`taskImageID`)'
+            . ' REFERENCES `images` (`imageID`) ON DELETE SET NULL'
+        );
+    }
+    $got = $race('after', $move);
+    $t->check("a task made during a path change starts after it$with: " . json_encode($got), [true, '5 moved'] === $got);
+    $seed();
+    $got = $race('after', static function () use ($import) {
+        return is_array($import(2));
+    });
+    $t->check("a task made during an import starts after it$with: " . json_encode($got), [true, '5 win11'] === $got);
+    if ($key) {
+        foreach (['a path change' => [$move, $inUse], 'an import' => [$import, $importUse]] as $what => list($save, $refusal)) {
+            $seed();
+            $before = $world();
+            $got = $race('before', $save);
+            $t->check("a task made just before $what refuses it: " . json_encode($got), $refused($got[0], $refusal) && '4 win11' === $got[1] && $before === $world());
+        }
+        // The new task waits for the row of the image before the check runs.
+        // Most tasks are done and of this image, so another index looks better.
+        $seed();
+        $pdo->exec(
+            'INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES '
+            . implode(',', array_map(static function ($id) {
+                return "($id, 'old', 2, 4, 1, 1)";
+            }, range(1001, 1500)))
+        );
+        $pdo->query('ANALYZE TABLE `tasks`')->fetchAll();
+        $proc = null;
+        $pipes = [];
+        $got = $ask(static function () use ($database, $pdo, $move, $other, &$proc, &$pipes) {
+            return FogTestHarness::getStatic('FOGBase', 'DB')->transaction(static function () use ($database, $pdo, $move, $other, &$proc, &$pipes) {
+                $pdo->query('SELECT 1 FROM `images` WHERE `imageID` = 1 FOR UPDATE')->fetchAll();
+                $proc = proc_open([PHP_BINARY, __FILE__, '--task', $database, 'now'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w']], $pipes);
+                fgets($pipes[1]);
+                for ($i = 0, $waits = 0; $i < 500 && $waits < 1; $i++) {
+                    usleep(20000);
+                    $waits = (int)$other->query(
+                        "SELECT COUNT(*) FROM `information_schema`.`PROCESSLIST` WHERE `INFO` LIKE 'INSERT INTO `tasks`%' AND `DB` = DATABASE()"
+                    )->fetchColumn();
+                }
+                // It is in the statement. Give it the time to reach the lock.
+                usleep(300000);
+                return [$waits, $move()];
+            });
+        });
+        $said = trim((string)fgets($pipes[1]));
+        array_map('fclose', $pipes);
+        proc_close($proc);
+        $t->check(
+            'a task that waits for the image is no deadlock: ' . json_encode([$got, $said]),
+            [1, true] === $got && '5 moved' === $said
+        );
+    }
+    // The task arrives while the import reads the file.
+    $seed();
+    $before = $world();
+    WidSsh::$onRead = $sql("INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (1, 't', 2, 1, 1, 1)");
+    $got = $import(2);
+    $t->check("a task made while the import reads refuses it$with: " . json_encode($got), $importUse === $got && $before === $world());
+    // The caller has a transaction that is older than the task.
+    $seed();
+    $before = $world();
+    $got = $ask(static function () use ($other, $move) {
+        return FogTestHarness::getStatic('FOGBase', 'DB')->transaction(static function () use ($other, $move) {
+            (new Image(1))->hasActiveTask();
+            $other->exec("INSERT INTO `tasks` (`taskID`, `taskName`, `taskHostID`, `taskStateID`, `taskTypeID`, `taskImageID`) VALUES (1, 't', 2, 1, 1, 1)");
+            $got = $move();
+            if (true !== $got) {
+                throw new \RuntimeException((string)$got);
+            }
+            return $got;
+        });
+    });
+    $t->check(
+        "a path change in an older transaction sees the task$with: " . json_encode($got),
+        $refused($got, "0 $inUse") && $before === $world()
+    );
+    // The check itself fails.
+    $seed();
+    $before = $world();
+    $pdo->exec('RENAME TABLE `tasks` TO `wid_away`');
+    $got = $move();
+    $pdo->exec('RENAME TABLE `wid_away` TO `tasks`');
+    $t->check("a path change whose check fails is not saved$with: " . json_encode($got), false === $got && $before === $world());
+    WidSsh::$onRead = $sql('RENAME TABLE `tasks` TO `wid_away`');
+    $got = $import(2);
+    $pdo->exec('RENAME TABLE `wid_away` TO `tasks`');
+    $t->check("an import whose second check fails is a 500$with: " . json_encode($got), $general === $got && $before === $world());
+}
+$pdo->exec('ALTER TABLE `tasks` DROP FOREIGN KEY `fk_tasks_taskImageID`');
+// No key and no index, as after a schema step that could not add them.
+$pdo->exec('ALTER TABLE `tasks` DROP INDEX `fk_tasks_taskImageID`');
+$seed();
+$t->check('with no index on the image of a task, another path works', true === $move());
+$seed();
+$task(1);
+$t->check('and an active task refuses it', $inUse === $move());
+$pdo->exec('ALTER TABLE `tasks` ADD INDEX `fk_tasks_taskImageID` (`taskImageID`)');
 
 // ----------------------------------------- 6. the APIs and the page
 

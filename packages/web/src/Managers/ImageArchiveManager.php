@@ -237,8 +237,8 @@ class ImageArchiveManager extends FOGManagerController
         $generation = (int)$image->get('generation');
         $snapshot = ['generation' => $generation, 'settings' => self::captureSettings($image)];
         if (null !== $wimFile) {
-            // Beside the settings, not in them: an archive keeps those, and
-            // its files have another mtime.
+            // Beside the settings, not in them: capturedSettings() adds it
+            // for an archive, with the file that went there.
             $snapshot['wimFile'] = $wimFile;
         }
         self::$DB->link()->prepare(
@@ -266,9 +266,21 @@ class ImageArchiveManager extends FOGManagerController
         $raw = $query->fetchColumn();
         $query->closeCursor();
         $snapshot = is_string($raw) ? json_decode($raw, true) : null;
-        $file = is_array($snapshot) && $generation === ($snapshot['generation'] ?? null)
-            ? ($snapshot['wimFile'] ?? null)
-            : null;
+        return is_array($snapshot) && $generation === ($snapshot['generation'] ?? null)
+            ? self::_wimFile($snapshot)
+            : [];
+    }
+
+    /**
+     * The file of the import in a snapshot of recordCaptureSettings().
+     *
+     * @param array $snapshot The decoded snapshot.
+     *
+     * @return int[] as importedWimFile()
+     */
+    private static function _wimFile(array $snapshot): array
+    {
+        $file = $snapshot['wimFile'] ?? null;
         if (!is_array($file) || !is_int($file['size'] ?? null) || !is_int($file['mtime'] ?? null)) {
             return [];
         }
@@ -280,10 +292,13 @@ class ImageArchiveManager extends FOGManagerController
      *
      * @param int $imageID The image.
      * @param int $generation The archived generation.
+     * @param callable|null $wimFound Gives ['size', 'mtime'] of the image.wim
+     *                                that goes to the archive, or []. Asked
+     *                                only for an imported file.
      *
      * @return string|null The settings JSON, or null for a legacy generation.
      */
-    public function capturedSettings(int $imageID, int $generation): ?string
+    public function capturedSettings(int $imageID, int $generation, ?callable $wimFound = null): ?string
     {
         $query = self::$DB->link()->prepare('SELECT `imageCaptureSettings` FROM `images` WHERE `imageID` = ?');
         $query->execute([$imageID]);
@@ -294,7 +309,51 @@ class ImageArchiveManager extends FOGManagerController
         ) {
             return null;
         }
-        return json_encode($snapshot['settings'], JSON_THROW_ON_ERROR);
+        $settings = $snapshot['settings'];
+        if ((int)($settings['wimAppliedBytes'] ?? 0) > 0) {
+            // For importChanged(). The capture overwrites the row of the
+            // image, and the archive does not keep the time of a file.
+            $settings['wimFile'] = self::_wimFile($snapshot);
+            $settings['wimFound'] = null === $wimFound ? [] : $wimFound();
+        }
+        return json_encode($settings, JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Is the image.wim of an archived import another file than the import
+     * read (#3619)?
+     *
+     * The rule of the first verification (ImageVerify::verifyFolder()): the
+     * size and the time must be the same, and an import with no file on
+     * record counts as changed. Its index is then not of this file, so
+     * nothing may record the checksums that let a deploy use it.
+     *
+     * @param int $imageID    The image.
+     * @param int $generation The archived generation.
+     *
+     * @throws \PDOException     When the row cannot be read.
+     * @throws \RuntimeException When there is no such archive.
+     *
+     * @return bool false for a FOG capture too
+     */
+    public function importChanged(int $imageID, int $generation): bool
+    {
+        $query = self::$DB->link()->prepare(
+            'SELECT `iaCaptureSettings` FROM `imageArchive` WHERE `iaImageID` = ? AND `iaGeneration` = ?'
+        );
+        $query->execute([$imageID, $generation]);
+        $row = $query->fetch(\PDO::FETCH_NUM);
+        $query->closeCursor();
+        if (false === $row) {
+            throw new \RuntimeException('The archived generation is gone');
+        }
+        // As generationWim(): a row with no settings is a FOG capture.
+        $settings = json_decode((string)$row[0], true);
+        if (!is_array($settings) || (int)($settings['wimAppliedBytes'] ?? 0) < 1) {
+            return false;
+        }
+        $file = $settings['wimFile'] ?? [];
+        return [] === $file || $file !== ($settings['wimFound'] ?? []);
     }
 
     /**

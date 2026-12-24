@@ -646,7 +646,7 @@ class ImageVerify extends FOGService
                     'state' => ImageIntegrity::NOT_VERIFIED,
                     'final' => true,
                     'failures' => [],
-                    'message' => _('image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.')
+                    'message' => WimImport::changedText()
                 ];
             }
             $manifests->replace($imageID, $generation, $actual);
@@ -1995,7 +1995,7 @@ class ImageVerify extends FOGService
      * replaced too soon after its capture, or it is older than Image Verify.
      * A deployment and the HTTPS content need these rows. They are as good as
      * Image Verify's own first manifest: both hash the stored files after the
-     * capture.
+     * capture. And as there, an imported file that changed gets none (#3619).
      *
      * Rows that exist are never replaced. Only the main server runs this.
      *
@@ -2015,6 +2015,9 @@ class ImageVerify extends FOGService
         $manifests = static::archiveWrites($nodeIDs)->manifests($nodeID);
         if ($manifests->hasGeneration($imageID, $generation)) {
             return;
+        }
+        if ((new ImageArchiveManager())->importChanged((int)$imageID, (int)$generation)) {
+            throw new \RuntimeException(WimImport::changedText());
         }
         $done = ImageArchiveStore::readDone($ftppath, $serverDir, $imageID, $generation);
         if (null === $done || !$done['files']) {

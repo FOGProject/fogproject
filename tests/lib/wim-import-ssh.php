@@ -80,6 +80,8 @@ class WidSsh extends FOGSSH
             case 'sftp_rename':
                 // As on a node: a rename onto a folder that is there fails.
                 return !file_exists($args[1]) && @rename($args[0], $args[1]);
+            case 'sftp_rmdir':
+                return @rmdir($args[0]);
         }
         throw new \RuntimeException("the double has no $func");
     }

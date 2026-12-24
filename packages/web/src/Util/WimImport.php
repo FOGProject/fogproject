@@ -197,6 +197,15 @@ class WimImport extends FOGBase
         return (int)$Image->get('wimAppliedBytes') > 0 ? (int)$Image->get('wimIndex') : 0;
     }
     /**
+     * Why an imported file gets no checksums, so that no deploy uses it.
+     *
+     * @return string
+     */
+    public static function changedText(): string
+    {
+        return _('image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.');
+    }
+    /**
      * The audit row of an import, one shape for the page and the API.
      *
      * @param int    $imageID The image.
@@ -370,7 +379,21 @@ class WimImport extends FOGBase
                 );
             }
         }
-        if ($Image->hasActiveTask()) {
+        self::_checkTasks($Image);
+    }
+    /**
+     * Refuses an image with an active task.
+     *
+     * @param Image $Image The image.
+     * @param bool  $hold  as Image::hasActiveTask()
+     *
+     * @throws \Exception
+     *
+     * @return void
+     */
+    private static function _checkTasks(Image $Image, bool $hold = false): void
+    {
+        if ($Image->hasActiveTask($hold)) {
             throw self::_refuse(_('This image has an active task. Wait for it or cancel it, then import again.'));
         }
     }
@@ -452,6 +475,8 @@ class WimImport extends FOGBase
                 ) {
                     throw self::_busy($folder);
                 }
+                // Again: a task can have come while the file was read (#3619).
+                self::_checkTasks($Image, true);
                 $saved = $Image
                     ->set('wimIndex', $edition['index'])
                     ->set('wimAppliedBytes', $edition['appliedBytes'])
