@@ -22,7 +22,8 @@
  *  - (k) so does one that holds a kept copy of an image that still exists, at
  *    any depth, and one that cannot be read is retried;
  *  - (o) a node whose SFTP does not open keeps its own row queued, and the
- *    pass goes on with the next node and the next row.
+ *    pass goes on with the next node and the next row;
+ *  - (p) a failed "is it still used" check keeps the row queued (#3663).
  *
  * Needs FOG_TEST_DSN (and FOG_TEST_USER / FOG_TEST_PASS); skips without it.
  * Its scratch database is per run: efdBoot() names it with getmypid().
@@ -440,5 +441,18 @@ foreach (['first', 'second'] as $pass) {
 $ssh->noSftp = [];
 fdrRun($ssh, $log);
 $t->check('(o) with SFTP back, the row is done', 0 === (int)$pdo->query('SELECT COUNT(*) FROM `fileDeleteQueue` WHERE `fdqState` <> 4')->fetchColumn());
+
+// (p) the "is it still used" read fails on one pass (#3663). Nothing is
+// deleted and the row waits; the next pass does it.
+fdrSeed($pdo);
+$pdo->exec('RENAME TABLE `images` TO `images_away`');
+$text = fdrRun($ssh, $log);
+$pdo->exec('RENAME TABLE `images_away` TO `images`');
+$t->check('(p) the log says it could not check', false !== strpos($text, 'could not check whether another image uses it'));
+$t->check('(p) the files stay', [] === $ssh->deleted && [1, 2] === fdrNodes($pdo));
+$t->check('(p) the row stays queued', '1' === fdrState($pdo));
+fdrRun($ssh, $log);
+$t->check('(p) the next pass deletes the files', ['10.9.0.1 /images/img1', '10.9.0.2 /images/img1'] === $ssh->deleted);
+$t->check('(p) and completes the row', '4' === fdrState($pdo) && [] === fdrNodes($pdo));
 
 $t->finish();
