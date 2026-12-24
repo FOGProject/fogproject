@@ -340,6 +340,7 @@ done < "$rendered"
 [[ -z $wrong && $passed -gt 150 ]] && ok "every reviewed step text passes ($passed)" || bad "$passed passed, wrong: $wrong"
 is "$dropped" "5" "the texts with the service account name or a database value do not"
 is "$(printf ' * Updating Database%s\n' "....Failed! (s3cret here)" | steps)" " * Updating Database....Failed!" "a note after the result is cut"
+is "$(printf ' * Checking PHP CLI extensions%s\n' "....Missing: pcntl ssh2" "....Missing: /etc/x" "....Missing: a=b" | steps)" " * Checking PHP CLI extensions....Missing: pcntl ssh2" "missing PHP extensions are named, and nothing else passes there"
 
 mkdir -p "$WORK/co/bin/error_logs" "$WORK/co/lib"
 echo 'dots "Fixed text"' > "$WORK/co/lib/a.sh"

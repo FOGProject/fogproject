@@ -314,10 +314,12 @@ updateStepLines() {
     while IFS= read -r text; do
         text=${text#dots*[\"\']}
         fixed["${text%?}"]=1
-    done < <(grep -rhoE --include='*.sh' "dots +(\"[^\"\$\`\\\\]+\"|'[^'\$\`\\\\]+')" "${FOG_git_path}/lib" "${FOG_git_path}/bin" 2>/dev/null)
+    done < <(find "${FOG_git_path}/lib" "${FOG_git_path}/bin" -name '*.sh' -exec grep -hoE "dots +(\"[^\"\$\`\\\\]+\"|'[^'\$\`\\\\]+')" {} + 2>/dev/null)
     texts=$(updateStepTexts | paste -sd '|')
     results='Done|OK|Failed!?|Skipped|Warning|Incomplete|Continued|Already exists|Kept local build'
     results+='|\((Already Installed|Does not exist|Queued)\)'
+    # PHP extension names, from the installer's own list.
+    results+='|Missing:( [a-z0-9_]+)+'
     while IFS= read -r line; do
         [[ $line =~ ^\ \*\ (.*[^.])(\.+)($results)(\ \(.*\))?$ ]] || continue
         line=" * ${BASH_REMATCH[1]}${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
