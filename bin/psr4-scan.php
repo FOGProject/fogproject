@@ -158,6 +158,7 @@ const TABLE = [
     // The receive budget belongs to the image-pull service that shares it
     // across a peer's requests.
     'ImagePullRateLimit' => 'Service',
+    'RemoteApply' => 'Service',
     'RemotePull' => 'Service',
     // The providers read scoped joins without owning model tables.
     'ArchiveOperationSnapshot' => 'Util',

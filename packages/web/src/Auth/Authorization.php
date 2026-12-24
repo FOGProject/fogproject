@@ -299,6 +299,7 @@ class Authorization extends FOGBase
             // Test reads only, as the lists do: same node.
             'testserver' => 'remoteserver.view',
             'pullgroup' => 'remoteserver.edit',
+            'applyexport' => 'remoteserver.edit',
             'addserver' => 'remoteserver.create',
             'confirmpin' => 'remoteserver.edit',
             'settoken' => 'remoteserver.edit',

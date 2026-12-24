@@ -166,6 +166,7 @@ GET /pxe-menu-options PxeMenuOption_List
 GET /pxe-menu-options/{id} PxeMenuOption_Get
 GET /registration-profiles RegistrationProfile_List
 GET /registration-profiles/{id} RegistrationProfile_Get
+GET /remote-export/group-memberships GroupMembership_PeerExport
 GET /remote-export/groups Group_PeerExport
 GET /remote-export/hosts Host_PeerExport
 GET /remote-export/inventories Inventory_PeerExport

@@ -626,6 +626,7 @@ class ComposerStaticInitf1e42438574b3ce50c0c9ee957f57472
         'FOG\\Service\\NodeWrites' => __DIR__ . '/../..' . '/src/Service/NodeWrites.php',
         'FOG\\Service\\PingHosts' => __DIR__ . '/../..' . '/src/Service/PingHosts.php',
         'FOG\\Service\\PluginRunner' => __DIR__ . '/../..' . '/src/Service/PluginRunner.php',
+        'FOG\\Service\\RemoteApply' => __DIR__ . '/../..' . '/src/Service/RemoteApply.php',
         'FOG\\Service\\RemotePull' => __DIR__ . '/../..' . '/src/Service/RemotePull.php',
         'FOG\\Service\\RetentionRunner' => __DIR__ . '/../..' . '/src/Service/RetentionRunner.php',
         'FOG\\Service\\SnapinHash' => __DIR__ . '/../..' . '/src/Service/SnapinHash.php',
