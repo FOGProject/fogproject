@@ -230,8 +230,7 @@ class WinpeManagement extends FOGPage
                 self::fogFieldIf(!$isNew, 'description')
             )
         ];
-        $maxSize = '<br/>(' . _('Max Size') . ': '
-            . UploadLimit::maxFileSize() . ')';
+        $maxSize = UploadLimit::maxSizeNote();
         foreach (WinpeStore::KEYS as $key) {
             $field = WinpeStore::FIELDS[$key];
             $fields[self::makeLabel(

@@ -18,7 +18,6 @@ use FOG\Auth\Authorization;
 use FOG\Base\FOGPage;
 use FOG\Exception\DuplicateKey;
 use FOG\Exception\SnapinSaveException;
-use FOG\Exception\UploadException;
 use FOG\Items\Snapin;
 use FOG\Items\StorageGroup;
 use FOG\Managers\FileDeleteQueueManager;
@@ -493,9 +492,7 @@ class SnapinManagement extends FOGPage
             self::makeLabel(
                 $labelClass,
                 'snapinfile',
-                _('Snapin File')
-                . '<br/>(' . _('Max Size') . ': '
-                . UploadLimit::maxFileSize() . ')'
+                _('Snapin File') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -1089,9 +1086,7 @@ class SnapinManagement extends FOGPage
             self::makeLabel(
                 $labelClass,
                 'snapinfile',
-                _('Snapin File')
-                . '<br/>(' . _('Max Size') . ': '
-                . UploadLimit::maxFileSize() . ')'
+                _('Snapin File') . UploadLimit::maxSizeNote()
             ) => '<div class="input-group">'
             . self::makeLabel(
                 'btn btn-info',
@@ -1447,6 +1442,14 @@ class SnapinManagement extends FOGPage
         if ($uploadfile) {
             $snapinfile = $uploadfile;
         }
+        // PHP names a file it refused (over upload_max_filesize) but stores
+        // nothing, so the error is checked before the name is used (#3662).
+        $error = (int)($_FILES['snapinfile']['error'] ?? UPLOAD_ERR_NO_FILE);
+        if (UPLOAD_ERR_OK !== $error && UPLOAD_ERR_NO_FILE !== $error) {
+            throw new \InvalidArgumentException(
+                UploadLimit::errorMessage($error, _('Snapin File'))
+            );
+        }
         $protected = (int)isset($_POST['protected']);
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
@@ -1492,9 +1495,6 @@ class SnapinManagement extends FOGPage
             ->obj
             ->getStorageGroup()
             ->getMasterStorageNode();
-        if (!$snapinfile && $_FILES['snapinfile']['error'] > 0) {
-            throw new UploadException($_FILES['snapinfile']['error']);
-        }
         $src = sprintf(
             '%s/%s',
             dirname($_FILES['snapinfile']['tmp_name']),

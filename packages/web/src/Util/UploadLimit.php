@@ -13,6 +13,8 @@
 
 namespace FOG\Util;
 
+use FOG\Exception\UploadException;
+
 /**
  * The PHP upload limits, and a request PHP dropped for being over them.
  *
@@ -84,13 +86,75 @@ class UploadLimit
         );
     }
     /**
-     * The largest file one upload can carry: the smaller of post_max_size and
-     * upload_max_filesize, as php.ini writes it.
+     * The refusal for one file over upload_max_filesize.
      *
+     * @param string $label the field the file came from, translated
+     *
+     * @return string
+     */
+    public static function fileTooLargeMessage(string $label): string
+    {
+        return sprintf(
+            _('The file for %1$s is too large for this server (%2$s). Raise upload_max_filesize in php.ini.'),
+            $label,
+            ini_get('upload_max_filesize')
+        );
+    }
+    /**
+     * The refusal for an upload error code other than UPLOAD_ERR_OK.
+     *
+     * @param int    $error the $_FILES error code
+     * @param string $label the field the file came from, translated
+     *
+     * @return string
+     */
+    public static function errorMessage(int $error, string $label): string
+    {
+        return UPLOAD_ERR_INI_SIZE === $error
+            ? self::fileTooLargeMessage($label)
+            : (new UploadException($error))->getMessage();
+    }
+    /**
+     * The "Max Size" line under a file field, or nothing when there is no
+     * limit.
+     *
+     * @param string|null $size the limit; null reads php.ini
+     *
+     * @return string
+     */
+    public static function maxSizeNote(?string $size = null): string
+    {
+        $size = $size ?? self::maxFileSize();
+        return '' === $size
+            ? ''
+            : '<br/>(' . sprintf(_('Max Size: %1$s'), $size) . ')';
+    }
+    /**
+     * The largest file a field with its own cap takes: the smaller of the cap
+     * and the PHP limits.
+     *
+     * @param string      $cap    the cap, as an ini size
      * @param string|null $post   post_max_size; null reads php.ini
      * @param string|null $upload upload_max_filesize; null reads php.ini
      *
      * @return string
+     */
+    public static function cappedFileSize(
+        string $cap,
+        ?string $post = null,
+        ?string $upload = null
+    ): string {
+        $php = self::maxFileSize($post, $upload);
+        return '' !== $php && self::bytes($php) < self::bytes($cap) ? $php : $cap;
+    }
+    /**
+     * The largest file one upload can carry: the smaller of post_max_size and
+     * upload_max_filesize, as php.ini writes it. 0 is no limit for either.
+     *
+     * @param string|null $post   post_max_size; null reads php.ini
+     * @param string|null $upload upload_max_filesize; null reads php.ini
+     *
+     * @return string '' when neither sets a limit
      */
     public static function maxFileSize(
         ?string $post = null,
@@ -99,9 +163,11 @@ class UploadLimit
         $post = $post ?? (string)ini_get('post_max_size');
         $upload = $upload ?? (string)ini_get('upload_max_filesize');
         $postBytes = self::bytes($post);
+        $uploadBytes = self::bytes($upload);
         // 0 is no limit, so it is never the smaller one.
-        return $postBytes > 0 && $postBytes < self::bytes($upload)
-            ? $post
-            : $upload;
+        if ($postBytes > 0 && ($postBytes < $uploadBytes || 0 === $uploadBytes)) {
+            return $post;
+        }
+        return $uploadBytes > 0 ? $upload : '';
     }
 }

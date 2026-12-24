@@ -11,7 +11,7 @@
 # What this pins:
 #
 #   1. a value below 3000M is raised, whatever its unit or spacing
-#   2. an equal or higher value stays, and post_max_size = 0 (no limit) stays
+#   2. an equal or higher value stays, and 0 (no limit) stays for both keys
 #   3. a key that is missing or only commented is added
 #   4. a second run changes nothing
 #   5. a lower value in conf.d, /etc/php.d or the FPM pool file is reported,
@@ -65,6 +65,7 @@ run "1G" 'post_max_size = 1G\nupload_max_filesize = 1g\n' 3000M 3000M
 run "4G stays" 'post_max_size = 4G\nupload_max_filesize = 4G\n' 4G 4G
 run "exactly 3000M stays" 'post_max_size = 3000M\nupload_max_filesize = 3072000K\n' 3000M 3072000K
 run "post 0 stays" 'post_max_size = 0\nupload_max_filesize = 8M\n' 0 3000M
+run "upload 0 stays" 'post_max_size = 8M\nupload_max_filesize = 0\n' 3000M 0
 run "plain bytes, low" 'post_max_size = 8388608\nupload_max_filesize = 2097152\n' 3000M 3000M
 run "plain bytes, high" 'post_max_size = 4294967296\nupload_max_filesize = 4294967296\n' 4294967296 4294967296
 run "no spaces" 'post_max_size=100M\nupload_max_filesize=100M\n' 3000M 3000M
@@ -88,7 +89,7 @@ printf 'post_max_size = 3000M\nupload_max_filesize = 3000M\n' >"$ini"
 is "$(_warnPhpUploadOverrides "$ini" "$pool" "$WORK/php.d")" "" "no override: no warning"
 
 printf ';php_admin_value[post_max_size] = 8M\n; php_value[upload_max_filesize] = 2M\nphp_value[post_max_size] = 4G\n' >"$pool"
-printf 'post_max_size = 0\n;upload_max_filesize = 2M\n' >"$WORK/conf.d/10-ok.ini"
+printf 'post_max_size = 0\nupload_max_filesize = 0\n;upload_max_filesize = 2M\n' >"$WORK/conf.d/10-ok.ini"
 is "$(_warnPhpUploadOverrides "$ini" "$pool" "$WORK/php.d")" "" "commented or high values: no warning"
 
 printf 'post_max_size = 64M\n' >"$WORK/conf.d/20-low.ini"

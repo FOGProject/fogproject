@@ -18892,11 +18892,11 @@ _phpIniBytes() {
 _phpIniValue() {
     sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$2" 2>/dev/null | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
 }
-# True when value $2 is large enough for key $1. post_max_size=0 is no limit.
+# True when the size $1 is large enough. 0 is no limit for both keys.
 _phpUploadEnough() {
     local bytes
-    bytes=$(_phpIniBytes "$2") || return 1
-    [[ $1 == post_max_size && $bytes -eq 0 ]] && return 0
+    bytes=$(_phpIniBytes "$1") || return 1
+    [[ $bytes -eq 0 ]] && return 0
     [[ $bytes -ge $(_phpIniBytes "$_phpUploadTarget") ]]
 }
 # Raises key $2 in php.ini $1 to the target, or adds it. A value that is
@@ -18907,7 +18907,7 @@ _raisePhpUploadLimit() {
         printf '\n%s = %s\n' "$key" "$_phpUploadTarget" >>"$ini"
         return
     fi
-    _phpUploadEnough "$key" "$(_phpIniValue "$key" "$ini")" && return 0
+    _phpUploadEnough "$(_phpIniValue "$key" "$ini")" && return 0
     sed -i "s/^[[:space:]]*${key}[[:space:]]*=.*/${key} = ${_phpUploadTarget}/" "$ini"
 }
 # Warns about a lower value that overrides php.ini. Edits nothing and never
@@ -18921,13 +18921,13 @@ _warnPhpUploadOverrides() {
             for file in "$dir"/*.ini; do
                 [[ -f $file ]] || continue
                 value=$(_phpIniValue "$key" "$file")
-                [[ -z $value ]] || _phpUploadEnough "$key" "$value" || found+="       ${file}: ${key} = ${value}"$'\n'
+                [[ -z $value ]] || _phpUploadEnough "$value" || found+="       ${file}: ${key} = ${value}"$'\n'
             done
         done
         [[ -f $pool ]] || continue
         for line in php_value php_admin_value; do
             value=$(_phpIniValue "${line}\\[${key}\\]" "$pool")
-            [[ -z $value ]] || _phpUploadEnough "$key" "$value" || found+="       ${pool}: ${line}[${key}] = ${value}"$'\n'
+            [[ -z $value ]] || _phpUploadEnough "$value" || found+="       ${pool}: ${line}[${key}] = ${value}"$'\n'
         done
     done
     [[ -z $found ]] && return 0
