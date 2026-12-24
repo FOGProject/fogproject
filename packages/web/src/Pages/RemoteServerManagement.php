@@ -123,6 +123,13 @@ class RemoteServerManagement extends FOGPage
      */
     const REPLICATION_PREFIX = 'remote-pull-';
     /**
+     * The settings that must be on before this server builds a chunk index:
+     * the index itself, and the Image Verify service that builds it (#3602).
+     *
+     * @var string[]
+     */
+    const CHUNK_INDEX_KEYS = ['IMAGECHUNKINDEX', 'IMAGEVERIFYGLOBALENABLED'];
+    /**
      * Initializes the page.
      */
     public function __construct()
@@ -1771,7 +1778,9 @@ class RemoteServerManagement extends FOGPage
                 );
             }
             // An incremental pull reuses the chunks this server holds, and
-            // it holds an index of them only while IMAGECHUNKINDEX is on.
+            // it holds an index of them only while IMAGECHUNKINDEX is on. The
+            // Image Verify service builds the index, so its switch counts too
+            // (#3602). A missing row is off, as the service reads it.
             // "Incremental" here: a link of this server pulls each new
             // generation (Auto).
             $auto = (int)RemotePull::rows(
@@ -1779,24 +1788,33 @@ class RemoteServerManagement extends FOGPage
                 [':s' => (int)$row['rsID']]
             )[0]['c'];
             if ($auto > 0) {
-                if ((int)self::getSetting('IMAGECHUNKINDEX') < 1) {
+                $off = array_values(array_filter(
+                    self::CHUNK_INDEX_KEYS,
+                    static function (string $key): bool {
+                        return (int)self::getSetting($key) < 1;
+                    }
+                ));
+                if ([] !== $off) {
                     $supported = ImageChunker::isSupported();
-                    $fix = $supported
-                        ? _('Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file.')
-                        : _('Turn on IMAGECHUNKINDEX here. The source needs it on too, to serve the index of each file. Chunk index needs 64-bit PHP.');
+                    $fix = sprintf(
+                        $supported
+                            ? _('Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file.')
+                            : _('Turn on %s here. The source needs both IMAGECHUNKINDEX and IMAGEVERIFYGLOBALENABLED on too, to serve the index of each file. Chunk index needs 64-bit PHP.'),
+                        implode(', ', $off)
+                    );
                     $add(
                         'warn',
                         'here',
                         sprintf(
                             ngettext(
-                                '%d image of this server pulls each new generation, and Chunk index is off here, so each file of a new generation downloads whole.',
-                                '%d images of this server pull each new generation, and Chunk index is off here, so each file of a new generation downloads whole.',
+                                '%d image of this server pulls each new generation, and no chunk index is built here, so each file of a new generation downloads whole.',
+                                '%d images of this server pull each new generation, and no chunk index is built here, so each file of a new generation downloads whole.',
                                 $auto
                             ),
                             $auto
                         ),
                         $fix,
-                        '?node=about&sub=settings&search=IMAGECHUNKINDEX',
+                        '?node=about&sub=settings&search=' . $off[0],
                         $supported && self::_mayWrite('settings.edit') ? 'chunkindex' : ''
                     );
                 } else {
@@ -1862,10 +1880,11 @@ class RemoteServerManagement extends FOGPage
     /**
      * The Fix button of Test: turns Chunk index on here (#3043).
      *
-     * Needs remoteserver.edit (the route) AND settings.edit (here). The
-     * single key IMAGECHUNKINDEX. A missing row (a database that never ran
-     * the schema step) and a 32-bit PHP, which cannot build the index, are
-     * 409 with nothing written.
+     * Needs remoteserver.edit (the route) AND settings.edit (here). It turns
+     * on IMAGECHUNKINDEX and the Image Verify service that builds the index
+     * (#3602), and only a key that is off. A missing row (a database that
+     * never ran the schema step) and a 32-bit PHP, which cannot build the
+     * index, are 409 with nothing written.
      *
      * @return void
      */
@@ -1876,11 +1895,13 @@ class RemoteServerManagement extends FOGPage
         try {
             self::_serverRow((int)self::requestParam('id', 0));
             self::_refuseWithout('settings.edit');
-            if (null === self::getSetting('IMAGECHUNKINDEX')) {
-                throw new \Exception(
-                    _('IMAGECHUNKINDEX is missing. Run the database schema update.'),
-                    HTTPResponseCodes::HTTP_CONFLICT
-                );
+            foreach (self::CHUNK_INDEX_KEYS as $key) {
+                if (null === self::getSetting($key)) {
+                    throw new \Exception(
+                        sprintf(_('%s is missing. Run the database schema update.'), $key),
+                        HTTPResponseCodes::HTTP_CONFLICT
+                    );
+                }
             }
             if (!ImageChunker::isSupported()) {
                 throw new \Exception(
@@ -1888,12 +1909,15 @@ class RemoteServerManagement extends FOGPage
                     HTTPResponseCodes::HTTP_CONFLICT
                 );
             }
-            $set = self::_switchOn(['IMAGECHUNKINDEX']);
+            $set = self::_switchOn(self::CHUNK_INDEX_KEYS);
             if ([] === $set) {
                 self::_sendDone(_('Chunk index is on already.'), _('Chunk Index Fix Success'));
             }
-            self::_auditSetting($set[0], $set[0]);
-            self::_sendDone(_('Chunk index is on.'), _('Chunk Index Fix Success'));
+            self::_auditSetting($set[0], implode(', ', $set));
+            self::_sendDone(
+                sprintf(_('Turned on: %s. The Image Verify service builds the index.'), implode(', ', $set)),
+                _('Chunk Index Fix Success')
+            );
         } catch (\Exception $e) {
             self::sendFail($e, _('Chunk Index Fix Fail'));
         }
