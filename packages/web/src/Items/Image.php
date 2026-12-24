@@ -652,37 +652,7 @@ class Image extends FOGController
                     400
                 );
             }
-            // <ftppath>/.chunks holds the chunk index of every image on a
-            // node (#2487). An image there would mix its files with it.
-            if (ImageChunker::CHUNK_DIR === explode('/', trim($path, '/'))[0]) {
-                throw new \InvalidArgumentException(
-                    _('The image path .chunks is reserved for the chunk index'),
-                    400
-                );
-            }
-            // <ftppath>/.fog-pull holds the temporary files of an HTTPS
-            // pull (ADR 0046, step 2). An image there would have its files
-            // removed by the pull's own clean-up.
-            if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
-                throw new \InvalidArgumentException(
-                    _('The image path .fog-pull is reserved for image replication'),
-                    400
-                );
-            }
-            // A capture keeps replaced copies beside the image folder, and a
-            // capture or a delete of that image can delete them (#3494).
-            foreach (explode('/', $path) as $folder) {
-                $aside = strripos($folder, self::ASIDE);
-                if (false !== $aside && null !== self::keptName($folder, substr($folder, 0, $aside))) {
-                    throw new \InvalidArgumentException(
-                        sprintf(
-                            _('The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp.'),
-                            $path
-                        ),
-                        400
-                    );
-                }
-            }
+            self::assertNotReserved($path);
             // The longest name of such a copy must fit in the same folder.
             $room = self::FOLDER_BYTES
                 - strlen(self::ASIDE . '.img2147483647.gen4294967295.999' . ImageArchiveStore::DROP);
@@ -914,6 +884,55 @@ class Image extends FOGController
         }
     }
     /**
+     * Refuses a path in a folder that FOG keeps for itself. save() asks it of
+     * a new path, and FileDeleter::deleteOnNode() before a delete (#3643).
+     * The two folders are compared as plainPath() gives them: the disk of a
+     * node can ignore letter case.
+     *
+     * @param string $path the image path
+     * @param bool   $kept false to allow the names that keptName() knows
+     *
+     * @throws \InvalidArgumentException when the path is reserved
+     *
+     * @return void
+     */
+    public static function assertNotReserved(string $path, bool $kept = true): void
+    {
+        $stored = $path;
+        $path = StorageNode::plainPath($path);
+        // <ftppath>/.chunks holds the chunk index of every image on a
+        // node (#2487). An image there would mix its files with it.
+        if (ImageChunker::CHUNK_DIR === explode('/', trim($path, '/'))[0]) {
+            throw new \InvalidArgumentException(
+                _('The image path .chunks is reserved for the chunk index'),
+                400
+            );
+        }
+        // <ftppath>/.fog-pull holds the temporary files of an HTTPS
+        // pull (ADR 0046, step 2). An image there would have its files
+        // removed by the pull's own clean-up.
+        if (ImagePull::PULL_DIR === explode('/', trim($path, '/'))[0]) {
+            throw new \InvalidArgumentException(
+                _('The image path .fog-pull is reserved for image replication'),
+                400
+            );
+        }
+        // A capture keeps replaced copies beside the image folder, and a
+        // capture or a delete of that image can delete them (#3494).
+        foreach ($kept ? explode('/', $stored) : [] as $folder) {
+            $aside = strripos($folder, self::ASIDE);
+            if (false !== $aside && null !== self::keptName($folder, substr($folder, 0, $aside))) {
+                throw new \InvalidArgumentException(
+                    sprintf(
+                        _('The image path %s has a folder name that FOG gives to replaced copies of an image. Use a path without .movetmp.'),
+                        $stored
+                    ),
+                    400
+                );
+            }
+        }
+    }
+    /**
      * The images whose folder is inside a folder, on any storage group.
      *
      * @param string $folder  the image path of the outer folder
@@ -1068,12 +1087,15 @@ class Image extends FOGController
      * for as long as it is there, whatever its path is now. A name with no ID
      * goes by the path.
      *
-     * @param string $folder  the folder the delete would remove
-     * @param int    $groupId the node's group
-     * @param string $ip      the node's address
-     * @param string $path    the node's image path (ftppath)
-     * @param bool   $kept    false to ask only for the folders themselves,
-     *                        not for the copies kept beside them
+     * @param string $folder        the folder the delete would remove
+     * @param int    $groupId       the node's group
+     * @param string $ip            the node's address
+     * @param string $path          the node's image path (ftppath)
+     * @param bool   $kept          false to ask only for the folders
+     *                              themselves, not for the copies kept beside
+     *                              them
+     * @param int    $exceptImageID an image that does not count, 0 for none.
+     *                              Every other image still does
      *
      * @throws \Exception when the read fails, so the caller refuses
      *
@@ -1085,11 +1107,12 @@ class Image extends FOGController
         int $groupId,
         string $ip,
         string $path,
-        bool $kept = true
+        bool $kept = true,
+        int $exceptImageID = 0
     ): ?array {
         $folder = StorageNode::plainPath($folder);
         $copy = $kept ? self::keptName($folder, (string)substr($folder, 0, (int)strripos($folder, self::ASIDE))) : null;
-        if ($copy && $copy['image'] > 0) {
+        if ($copy && $copy['image'] > 0 && $copy['image'] !== $exceptImageID) {
             $owner = self::$DB->link()->prepare('SELECT `imageName` FROM `images` WHERE `imageID` = ?');
             $owner->execute([$copy['image']]);
             $name = $owner->fetchColumn();
@@ -1098,6 +1121,10 @@ class Image extends FOGController
             }
         }
         foreach (StorageNode::itemsAt('image', $groupId, $ip, $path) as $row) {
+            // Skipped here, not in the answer: another image can be behind it.
+            if ($row['id'] === $exceptImageID) {
+                continue;
+            }
             if (0 === strpos($row['path'] . '/', $folder . '/')
                 || ($copy && $copy['image'] < 1 && null !== self::keptName($folder, $row['path']))
             ) {
