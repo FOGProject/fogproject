@@ -33,6 +33,7 @@ use FOG\Items\SyncPath;
 use FOG\Items\User;
 use FOG\Managers\HostManager;
 use FOG\Managers\PowerManagementManager;
+use FOG\Pages\ImageManagement;
 use FOG\Pages\ReportManagement;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Problem;
@@ -2055,6 +2056,12 @@ abstract class FOGPage extends FOGBase
         // (HardwareModelManagement::canSeeHosts()).
         if ('hardwaremodel' === $node && !Authorization::can('host.view')) {
             unset($menu['unassigned']);
+        }
+
+        // Multicast Image goes for a user whom Tasks > Active Multicast Tasks
+        // serves in full; its old URL sends them there.
+        if ('image' === $node && ImageManagement::tasksTabReplacesPage()) {
+            unset($menu['multicast']);
         }
 
         $menu = self::pruneEmptyMenuSections($menu);

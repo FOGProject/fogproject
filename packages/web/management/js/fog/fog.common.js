@@ -3092,6 +3092,105 @@ $.registerOrderList = function(opts) {
   load();
   return {load: load};
 };
+// Puts `prefix` on the ids and label targets of a form fetched into another
+// page, names the form `prefix` + 'realform', and records the prefix on it.
+// name is what the POST reads and does not change.
+function prefixFormIds(form, prefix) {
+  form.attr({
+    'id': prefix + 'realform',
+    'data-id-prefix': prefix
+  });
+  form.find('[id]').each(function() {
+    var el = $(this),
+      oldId = el.attr('id'),
+      newId = prefix + oldId;
+    form.find('label[for="' + oldId + '"]').attr('for', newId);
+    el.attr('id', newId);
+  });
+}
+// The create session dialog of the image list, the image edit page and the
+// Tasks tab (ImageManagement::sessionCreateDialog()). Returns open(image,
+// label), which fetches the form each time, so the images and generations are
+// current. image is the id to choose, or nothing; label is its picker text,
+// used for a disabled image, which the form does not offer: it is added, so
+// that the server's refusal shows. onCreated runs after a session is made.
+$.registerSessionCreate = function(onCreated) {
+  var modal = $('#session-create-modal'),
+    holder = $('#session-create-holder'),
+    confirmBtn = $('#session-create-confirm'),
+    // Bumped on every open and close, so a late reply draws nothing.
+    seq = 0;
+
+  modal.on('hidden.bs.modal', function() {
+    seq++;
+    holder.empty();
+  });
+  confirmBtn.on('click', function(e) {
+    e.preventDefault();
+    var form = holder.find('form');
+    if (!form.length) {
+      return;
+    }
+    confirmBtn.prop('disabled', true);
+    form.processForm(function(err) {
+      confirmBtn.prop('disabled', false);
+      if (err) {
+        return;
+      }
+      $.hideModal(modal);
+      if (typeof onCreated === 'function') {
+        onCreated();
+      }
+    });
+  });
+
+  return function(image, label) {
+    var mine = ++seq,
+      failed = function() {
+        holder.setLoading(false);
+        $.notify('Error', 'Could not load the create form.', 'error');
+      };
+    holder.empty();
+    confirmBtn.prop('disabled', true);
+    modal.modal('show');
+    holder.setLoading(true);
+    $.get(
+      '../management/index.php?node=image&sub=sessionCreateModal',
+      function(html) {
+        if (mine !== seq) {
+          return;
+        }
+        var form = $('<div/>').html(html).find('#session-create-form');
+        if (!form.length) {
+          failed();
+          return;
+        }
+        holder.setLoading(false);
+        prefixFormIds(form, 'mcast-');
+        holder.html(form);
+        Common.iCheck();
+        var select = form.find('[name="image"]');
+        select.select2({width: '100%', dropdownParent: modal});
+        if (image) {
+          if (!select.find('option[value="' + parseInt(image, 10) + '"]').length) {
+            select.append(new Option(label, image));
+          }
+          select.val(String(image)).trigger('change');
+        }
+        // Binds and fills the generations of the chosen image.
+        $.bindMulticastGeneration(form);
+        form.on('submit', function(ev) {
+          ev.preventDefault();
+        });
+        confirmBtn.prop('disabled', false);
+      }
+    ).fail(function() {
+      if (mine === seq) {
+        failed();
+      }
+    });
+  };
+};
 // -----------------------------------------------------------------------
 // wireCreateModal(slug, opts) - the machinery behind the "Create New X" button
 // and modal that renderAssocCreate() adds to a tab, so the thing being
@@ -3184,17 +3283,7 @@ function wireCreateModal(slug, opts) {
         // name is what the POST reads and must not change. The form carries
         // the prefix, so a data-show-when rule still finds its controller
         // (fog.conditional.fields.js).
-        form.attr({
-          'id': slug + '-create-realform',
-          'data-id-prefix': slug + '-create-'
-        });
-        form.find('[id]').each(function() {
-          var el = $(this),
-            oldId = el.attr('id'),
-            newId = slug + '-create-' + oldId;
-          form.find('label[for="' + oldId + '"]').attr('for', newId);
-          el.attr('id', newId);
-        });
+        prefixFormIds(form, slug + '-create-');
         holder.html(form);
         // Before the keypress/focus wiring below, because an initializer can
         // change which fields are even visible -- the printer one hides every

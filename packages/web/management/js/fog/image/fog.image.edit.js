@@ -42,6 +42,16 @@
 
     $('.slider').slider();
 
+    // Multi-Cast: a named session of this image.
+    var multicast = $('#image-multicast');
+    if (multicast.length) {
+        var openSession = $.registerSessionCreate();
+        multicast.on('click', function(e) {
+            e.preventDefault();
+            openSession(multicast.data('image'), multicast.data('label'));
+        });
+    }
+
     // ASSOCIATIONS
     // ---------------------------------------------------------------
     // HOST TAB
