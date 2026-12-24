@@ -877,6 +877,47 @@ refused — this is the one page every unauthenticated visitor sees. Label and
 icon are escaped; the icon is additionally restricted to plain class
 characters.
 
+### The directory sign-in page: `LOGIN_PAGE_DOMAINS`
+
+```php
+self::$HookManager->register('LOGIN_PAGE_DOMAINS', function ($args) {
+    $args['domains'][] = 'example1';
+});
+```
+
+With one or more names, the sign-in page has a "Directory sign-in" button. It
+opens `login.php?directory=1`, where a person chooses one of the names. The
+sign-in page itself is then for local accounts only. A name has letters,
+digits, dots and hyphens, 64 characters or fewer. Core drops every other value.
+
+`USER_LOGGING_IN` gets the choice as `domain`, in lower case. It is `''` when
+no plugin gives a name, and for iPXE, FOS and the API, which have no choice.
+With a domain, core accepts only an account of a directory that your plugin put
+in `user` with `authenticated` set to true. It never compares a local password.
+
+A sign-in on the page for local accounts has the domain `:local`
+(`User::SIGN_IN_LOCAL`). The event fires, so a plugin that refuses sign-ins
+still can. A directory plugin must not ask its directory: return, and leave
+`user` and `authenticated` alone. Core ignores `authenticated` then, refuses an
+account of a directory, and compares the local password.
+
+### Sending a visitor to your sign-in: `LOGIN_PAGE_REDIRECT`
+
+```php
+self::$HookManager->register('LOGIN_PAGE_REDIRECT', function ($args) {
+    if ('' !== $args['redirect']) {
+        $args['conflict'] = true;
+        return;
+    }
+    $args['redirect'] = 'https://fog.example.com/fog/ext/acme/start';
+});
+```
+
+The URL is absolute, `http://` or `https://`. When another plugin has set
+`redirect` already, set `conflict` and leave `redirect` alone. FOG then redirects
+nobody, and the sign-in page asks the person to choose. Core never fires this
+event on `management/login.php`, which always shows the form.
+
 ### Turning a proven identity into a session — `establishSession($source)`
 
 Once your callback has proven who somebody is, hand the identity to FOG and

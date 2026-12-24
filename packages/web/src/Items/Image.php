@@ -332,11 +332,13 @@ class Image extends FOGController
             'SELECT `hostID` FROM `hosts` WHERE `hostImage` IN ('
             . $idMarks . ') UNION SELECT `h`.`hostID` FROM `tasks` `t` '
             . 'INNER JOIN `hosts` `h` ON `h`.`hostID` = `t`.`taskHostID` '
-            . 'WHERE `t`.`taskImageID` IN (' . $idMarks . ') '
+            . 'WHERE (`t`.`taskImageID` IN (' . $idMarks . ') '
+            // The task of an edition names the image that holds the file.
+            . 'OR `t`.`taskWimEditionID` IN (' . $idMarks . ')) '
             . 'AND `t`.`taskStateID` IN ('
             . implode(',', array_fill(0, count($states), '?')) . ')'
         );
-        $rows->execute(array_merge($ids, $ids, $states));
+        $rows->execute(array_merge($ids, $ids, $ids, $states));
         $hosts = array_unique(
             array_map('intval', $rows->fetchAll(\PDO::FETCH_COLUMN))
         );
@@ -876,7 +878,7 @@ class Image extends FOGController
     {
         if (WimEdition::isEdition($this)) {
             throw new ImageProtected(
-                WimEdition::taskRefusal($this),
+                WimEdition::filesRefusal($this),
                 HTTPResponseCodes::HTTP_BAD_REQUEST
             );
         }

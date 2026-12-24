@@ -31,6 +31,7 @@ use FOG\Items\TaskLog;
 use FOG\Items\TaskType;
 use FOG\Managers\HostManager;
 use FOG\Managers\ImageArchiveManager;
+use FOG\Managers\ImageManager;
 use FOG\Managers\ImageManifestFileManager;
 use FOG\Managers\ImageVerificationManager;
 use FOG\Net\UploadToken;
@@ -44,6 +45,7 @@ use FOG\Util\FirmwareApproval;
 use FOG\Util\FirmwareHold;
 use FOG\Util\ImageSource;
 use FOG\Util\Mailer;
+use FOG\Util\WimEdition;
 use FOG\Util\WimImport;
 use FOG\Webhook\Outbox;
 use FOG\Util\ImagingEngine;
@@ -1011,7 +1013,7 @@ class TaskQueue extends TaskingElement
         );
         $Inventory = self::$Host->get('inventory');
         $mac = self::$Host->get('mac')->__toString();
-        $ImageName = $this->Task->getImage()->get('name');
+        $ImageName = WimEdition::shownImage($this->Task)->get('name');
         $ImageStartTime = self::niceDate($this->Task->get('checkInTime'))->format('Y-m-d H:i:s');
         $ImageEndTime = self::niceDate()->format('Y-m-d H:i:s');
         $duration = self::diff($ImageStartTime, $ImageEndTime);
@@ -2637,6 +2639,16 @@ class TaskQueue extends TaskingElement
                             $this->Image
                                 ->set('deployed', $deployedAt)
                                 ->save();
+                            // The edition went out too (#3571). Only this
+                            // field: a save could write old values back.
+                            $editionID = (int)$this->Task->get('wimEditionID');
+                            if ($editionID > 0) {
+                                (new ImageManager())->update(
+                                    ['id' => $editionID],
+                                    '',
+                                    ['deployed' => $deployedAt]
+                                );
+                            }
                         }
                     );
                 }
@@ -2849,15 +2861,19 @@ class TaskQueue extends TaskingElement
         if (!$this->imagingTask) {
             return;
         }
+        // A person reads the message, so it names the edition (#3571).
+        $Image = WimEdition::isTask($this->Task)
+            ? WimEdition::shownImage($this->Task)
+            : $this->Image;
         $data = [
             // "<MAC> (unregistered)" for a hostless task: it has no host name.
             'HostName' => BootToken::label($this->Task, self::$Host),
             'Host' => self::$Host,
             'Task' => $this->Task,
-            'Image' => $this->Image,
+            'Image' => $Image,
             'ImageName' => (
-                $this->Image && $this->Image->isValid() ?
-                $this->Image->get('name') :
+                $Image && $Image->isValid() ?
+                $Image->get('name') :
                 ''
             ),
             'TaskType' => $this->Task->getTaskTypeText()

@@ -1344,8 +1344,7 @@ class ImageManagement extends FOGPage
             ),
             self::makeLabel($labelClass, 'wim-source', _('WIM File')) =>
                 '<p class="form-control-plaintext" id="wim-source">'
-                . \Initiator::e($uses) . '<br/>'
-                . _('FOG cannot run a task with this image yet.')
+                . \Initiator::e($uses)
                 . '</p>',
             self::makeLabel($labelClass, 'isProtected', _('Image Protected')) => $checkbox(
                 'imageprotected-input',
@@ -1949,9 +1948,11 @@ class ImageManagement extends FOGPage
             echo '<th>' . \Initiator::e($heading) . '</th>';
         }
         echo '</tr></thead><tbody></tbody></table>';
-        $mayCreate = !$isEdition && $index > 0 && Authorization::can('image.create');
+        // Drawn but hidden with no import: an import shows them, with no reload.
+        $mayCreate = !$isEdition && Authorization::can('image.create');
+        $noImport = $index > 0 ? '' : $hidden;
         if (!$isEdition) {
-            $this->_wimEditions($mayCreate);
+            $this->_wimEditions($mayCreate, $noImport);
         }
         echo '</div>';
         // All float right in a block footer, so the first is the rightmost.
@@ -1966,7 +1967,7 @@ class ImageManagement extends FOGPage
             echo self::makeButton(
                 'image-wim-new',
                 _('New image from this edition'),
-                'btn btn-secondary float-end',
+                'btn btn-secondary float-end image-wim-imported' . $noImport,
                 'type="button" disabled'
             );
         }
@@ -1986,11 +1987,12 @@ class ImageManagement extends FOGPage
      * fog.image.edit.js adds a row for a new image, so the list is there but
      * hidden when it is empty.
      *
-     * @param bool $mayCreate Whether the user can make a new image now.
+     * @param bool   $mayCreate Whether the user may create an image.
+     * @param string $noImport  The class that hides the name field, or ''.
      *
      * @return void
      */
-    private function _wimEditions($mayCreate)
+    private function _wimEditions($mayCreate, $noImport)
     {
         $visible = [];
         $hidden = 0;
@@ -2002,10 +2004,7 @@ class ImageManagement extends FOGPage
             }
         }
         if ($mayCreate) {
-            echo '<div class="mt-3">';
-            echo '<p>';
-            echo _('FOG cannot run a task with these images yet. You can make them now and deploy them after a later update.');
-            echo '</p>';
+            echo '<div class="mt-3 image-wim-imported' . $noImport . '">';
             echo self::makeLabel('form-label', 'image-wim-name', _('Name of the new image'));
             echo self::makeInput(
                 'form-control',

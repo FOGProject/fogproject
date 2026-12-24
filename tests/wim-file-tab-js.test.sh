@@ -7,6 +7,7 @@
 #  - Import sends the fileId of the file that was read;
 #  - New image from this edition (#3571) needs a name and an edition, sends the
 #    same fileId, and draws the new image in the list;
+#  - an import shows its field and button, and a path with no import hides them;
 #  - another file or path says that each image of the list needs a choice.
 #
 # Usage: sh tests/wim-file-tab-js.test.sh
@@ -88,6 +89,7 @@ same('a save with the same folder keeps the editions', old, tab());
 const moved = Object.assign({}, old, { folder: '/images/new', status: 'no file', editions: 0, canImport: false });
 general.onSuccess({ wimFile: { folder: '/images/new', nodeName: 'node1', error: '', index: 0 } });
 same('a save of another path', moved, tab());
+same('a new image needs an import: its field and button go', true, node('.image-wim-imported').hidden);
 
 answer = refused('dism /Export-Image');
 click('#image-wim-read');
@@ -101,6 +103,7 @@ same('a refused Import says why, and keeps the editions', ['busy', 2], [tab().er
 answer = [null, { index: 1 }];
 click('#image-wim-import');
 same('the next Import clears it', [null, 'uses index 1'], [tab().error, tab().status]);
+same('an Import shows the field and the button for a new image', false, node('.image-wim-imported').hidden);
 answer = [{ status: 500 }, undefined];
 click('#image-wim-read');
 same('an answer with no text shows none', null, tab().error);

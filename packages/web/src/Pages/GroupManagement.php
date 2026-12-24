@@ -40,6 +40,7 @@ use FOG\Router\Route;
 use FOG\Util\FOGCron;
 use FOG\Util\PeerExportOrigin;
 use FOG\Util\SharedHostValues;
+use FOG\Util\WimEdition;
 
 /**
  * Group management page
@@ -4199,6 +4200,9 @@ class GroupManagement extends FOGPage
                 }
                 // The id comes from the browser: checked like the image page.
                 Authorization::requirePageObjectScope('image', $imageID);
+                if (WimEdition::isUnicastDeploy($TaskType)) {
+                    WimEdition::requirePageMayDeploy([$imageID]);
+                }
             } elseif ($TaskType->isImagingTask()) {
                 $imaged = 0;
                 foreach (Route::getList('host', ['id' => $hosts]) as $host) {

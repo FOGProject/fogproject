@@ -1411,15 +1411,8 @@ msgstr "Wyłączenie wpisu kończy zarządzanie pakietem, ale nie usuwa pakietu.
 msgid "A disk replacement requires both filesystem UUIDs"
 msgstr ""
 
-msgid "A dmi field must be set!"
-msgstr "Pole DMI musi być ustawione!"
-
 msgid "A domain already exists with this name!"
 msgstr "Domena o tej nazwie już istnieje!"
-
-#, php-format
-msgid "A domain has letters, digits, and single dots or hyphens between them, and at most %d characters"
-msgstr ""
 
 msgid "A field is missing or out of range. The reason names it."
 msgstr ""
@@ -1713,7 +1706,7 @@ msgstr ""
 msgid "A password the technician types at the iPXE menu before this item opens. Leave it empty to keep the current one. A password protects only a boot over HTTPS."
 msgstr ""
 
-msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it does so only while two or more LDAP servers have a domain."
+msgid "A past link is a link that was removed, alone or with its LDAP server. When it has a domain, the account stays reserved for that person until you remove the past link. Without a domain, it reserves nothing."
 msgstr ""
 
 #, fuzzy
@@ -2448,9 +2441,6 @@ msgstr "Nie udało się dodać: rozgłaszanie!"
 #, fuzzy
 msgid "Add bundle failed!"
 msgstr "Nie udało się dodać: moduł!"
-
-msgid "Add capone failed!"
-msgstr "Nie udało się dodać Capone!"
 
 msgid "Add domain failed!"
 msgstr "Nie udało się dodać: domena!"
@@ -3202,13 +3192,6 @@ msgstr "Co rok"
 #, fuzzy
 msgid "Another DHCP server"
 msgstr "Wprowadź poprawną nazwę %s"
-
-msgid "Another LDAP server has a domain. With a domain here too, people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
-#, fuzzy
-msgid "Another LDAP server has this domain already"
-msgstr "Rola o tej nazwie już istnieje!"
 
 msgid "Another VLAN change is not finished. Wait until it is confirmed or undone."
 msgstr ""
@@ -4526,30 +4509,6 @@ msgstr "Nie można zapisać danych"
 msgid "Capability"
 msgstr "Możliwość"
 
-msgid "Capone"
-msgstr "Capone"
-
-msgid "Capone Create Fail"
-msgstr "Nie udało się utworzyć Capone"
-
-msgid "Capone Create Success"
-msgstr "Utworzono Capone"
-
-msgid "Capone Deploy"
-msgstr "Wdrażanie Capone"
-
-msgid "Capone Management"
-msgstr "Zarządzanie Capone"
-
-msgid "Capone Update Fail"
-msgstr "Aktualizacja Capone nie powiodła się"
-
-msgid "Capone Update Success"
-msgstr "Zaktualizowano Capone"
-
-msgid "Capone added!"
-msgstr "Dodano Capone!"
-
 #. translators: %s is a dmidecode field name
 #, php-format
 msgid "Capone compared the DMI field \"%s\". A hardware model rule cannot, so no rule was converted."
@@ -4565,15 +4524,6 @@ msgstr "Usuń powiązanie"
 #, fuzzy
 msgid "Capone rules"
 msgstr "Utwórz nowy"
-
-msgid "Capone schema"
-msgstr "Schemat Capone"
-
-msgid "Capone update failed!"
-msgstr "Aktualizacja Capone nie powiodła się!"
-
-msgid "Capone updated!"
-msgstr "Zaktualizowano Capone!"
 
 msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
@@ -4812,6 +4762,10 @@ msgstr ""
 #, fuzzy
 msgid "Choose a destination site that you can manage."
 msgstr "Ten obraz nie jest włączony."
+
+#, fuzzy
+msgid "Choose a domain"
+msgstr "obrazy do grupy magazynu"
 
 #, fuzzy
 msgid "Choose a file name that does not end in .php."
@@ -5749,9 +5703,6 @@ msgstr "Utwórz nowe rozgłaszanie"
 msgid "Create New Bundle"
 msgstr "Utwórz nowy moduł"
 
-msgid "Create New Capone"
-msgstr "Utwórz nowy Capone"
-
 msgid "Create New Domain"
 msgstr "Utwórz nową domenę"
 
@@ -6131,9 +6082,6 @@ msgstr ""
 
 msgid "DHCPv6 range start (IPv6)"
 msgstr ""
-
-msgid "DMI Field"
-msgstr "Pole DMI"
 
 msgid "DNF Log"
 msgstr "Dziennik DNF"
@@ -6665,6 +6613,10 @@ msgstr "Wynik ponownego dołączenia do domeny: aktualna domena z NetBIOS; dla v
 msgid "Directory rejoin result: true is required for verified."
 msgstr "Wynik ponownego dołączenia do domeny: dla verified wymagana jest wartość true."
 
+#, fuzzy
+msgid "Directory sign-in"
+msgstr "Domeny katalogowe"
+
 msgid "Directory-task-operations-v1 plan; absent or null when no operation is planned."
 msgstr "Plan directory-task-operations-v1; brak lub null, gdy nie zaplanowano operacji."
 
@@ -6939,12 +6891,6 @@ msgstr ""
 msgid "Edit"
 msgstr "Edytuj"
 
-msgid "Edit Capone"
-msgstr "Edytuj Capone"
-
-msgid "Edit Capone ID"
-msgstr "Edytuj Capone ID"
-
 #, fuzzy
 msgid "Edit MAC Address"
 msgstr "Adres MAC"
@@ -6973,12 +6919,6 @@ msgstr "Ten serwer FOG"
 #, php-format
 msgid "Editing %d selected hosts. Every field is left alone unless you choose otherwise."
 msgstr "Edycja %d wybranych komputerów. Żadne pole nie zostanie zmienione, jeśli tego nie wybierzesz."
-
-msgid "Editing Capone ID"
-msgstr "Edycja Capone ID"
-
-msgid "Editing Global Capone Settings"
-msgstr "Edycja globalnych ustawień Capone"
 
 msgid "Editing Global LDAP Settings"
 msgstr "Edycja globalnych ustawień LDAP"
@@ -7333,9 +7273,6 @@ msgstr "Eksportuj %s"
 msgid "Export Broadcasts"
 msgstr "Eksportuj rozgłoszenia"
 
-msgid "Export Capones"
-msgstr "Eksportuj Capone"
-
 msgid "Export Complete"
 msgstr "Eksport zakończony"
 
@@ -7591,7 +7528,13 @@ msgstr "Kanał"
 msgid "FOG could not record who the accounts belong to, so it did not remove their links. Try again."
 msgstr ""
 
+msgid "FOG could not set the domain of every LDAP server now."
+msgstr ""
+
 msgid "FOG did not capture this WIM image, and has no record of an import. This image cannot be deployed until you click Read file and then Import on its WIM File tab."
+msgstr ""
+
+msgid "FOG did not redirect you, because more than one sign-in method asks for it. Choose how to sign in."
 msgstr ""
 
 msgid "FOG does not create interfaces. A direct scope needs an interface that already has an IPv4 address in the network."
@@ -7692,6 +7635,14 @@ msgid "FOG sends all email through this command. It is sendmail_path in php.ini.
 msgstr "FOG wysyła wszystkie wiadomości e-mail za pomocą tego polecenia. Określa je ustawienie sendmail_path w pliku php.ini. Zmień je w tym pliku."
 
 msgid "FOG serves DHCP here. Use this card only if another DHCP server answers the clients of a routed network."
+msgstr ""
+
+#. translators: %s is a list of server names, each with its domain
+#, fuzzy, php-format
+msgid "FOG set the domain of these LDAP servers: %s."
+msgstr "Plik jest zbyt duży, aby był certyfikatem"
+
+msgid "FOG sets the domain from the search base when you save."
 msgstr ""
 
 msgid "FOG ships this item. Its name and path cannot be changed, and it cannot be deleted. The FOG server serves it from its script store, and Storage Sync does not copy it."
@@ -8404,6 +8355,10 @@ msgstr "dostęp"
 
 msgid "Full access acts with all of the owner's permissions. If you issue it for another user and do not have full access yourself, it is limited to the permissions you hold now. Read-only keeps only the view permissions the owner holds. Custom keeps the permissions you pick, and never more than the owner holds. The agent.* scopes are for tokens only: a Custom token needs one to mint an agent enrollment token, decide an enrollment, or revoke an agent credential. host.* does not include them."
 msgstr ""
+
+#, fuzzy
+msgid "Full build number"
+msgstr "Numer seryjny"
 
 msgid "Full step-by-step instructions for this and for enrolling straight from the PXE boot menu, with no USB stick, are in the Secure Boot guide:"
 msgstr "Pełna instrukcja krok po kroku dla tej metody i rejestracji bezpośrednio z menu PXE, bez pamięci USB, znajduje się w poradniku Secure Boot:"
@@ -10071,9 +10026,6 @@ msgstr "Importuj rozgłoszenia"
 msgid "Import CSV or JSON"
 msgstr "Importuj CSV"
 
-msgid "Import Capones"
-msgstr "Importuj Capone"
-
 msgid "Import Database"
 msgstr "Importuj bazę danych"
 
@@ -10864,9 +10816,6 @@ msgstr "Klucz musi być łańcuchem znaków lub indeksem"
 msgid "Key must be an array of keys or a string."
 msgstr "Klucz musi być tablicą kluczy lub łańcuchem znaków."
 
-msgid "Key to match"
-msgstr "Klucz do dopasowania"
-
 msgid "Keys cached"
 msgstr "Klucze w pamięci podręcznej"
 
@@ -10971,11 +10920,6 @@ msgstr "Zaktualizowano: serwer LDAP!"
 
 msgid "LDAP Servers"
 msgstr "Serwery LDAP"
-
-#. translators: %d is a number of accounts
-#, php-format
-msgid "LDAP accounts that are not linked to a directory entry yet: %d. These people must sign in with the domain. FOG refuses them if another LDAP server has, or may have, a person with the same username."
-msgstr ""
 
 msgid "Label"
 msgstr ""
@@ -11367,10 +11311,6 @@ msgstr "Lista wszystkich: komputery"
 #, fuzzy
 msgid "List All Bundles"
 msgstr "Lista wszystkich: moduły"
-
-#, fuzzy
-msgid "List All Capones"
-msgstr "Lista wszystkich: pakiety"
 
 #, fuzzy
 msgid "List All Domains"
@@ -13360,16 +13300,6 @@ msgstr "Brak odpowiednich adresów MAC do użycia"
 msgid "No viable storage groups found"
 msgstr "Nie znaleziono dostępnych grup magazynowania"
 
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can sign in through these LDAP servers, because they have no domain and other servers do: %s."
-msgstr ""
-
-#. translators: %s is a list of server names
-#, php-format
-msgid "Nobody can then sign in through these LDAP servers, because they have no domain: %s."
-msgstr ""
-
 #, fuzzy, php-format
 msgid "Node %1$s: %2$s over %3$s is not ready (%4$s)"
 msgstr "%1$s z %2$s na %3$s: %4$s"
@@ -13421,6 +13351,9 @@ msgid "None of the selected hosts can be retried."
 msgstr ""
 
 msgid "None yet. A storage node install records the pin when it requests its web certificate. For any other node, use Read the current pin."
+msgstr ""
+
+msgid "None yet. FOG sets it when somebody opens the sign-in page."
 msgstr ""
 
 #, fuzzy
@@ -13506,6 +13439,10 @@ msgstr "Nie potwierdzono. Otwarto MokManager dla tego certyfikatu, ale nie zgło
 #, fuzzy
 msgid "Not converted:"
 msgstr "Nie zapisano"
+
+#, php-format
+msgid "Not deleting %1$s on %2$s: the folder \"%3$s\" of the storage node is empty or has a .. part. Correct it in the settings of the node. Will retry on the next cycle."
+msgstr ""
 
 #, php-format
 msgid "Not deleting image folder %1$s on %2$s: %3$s in it is a kept copy of image %4$s (id %5$d)."
@@ -13806,6 +13743,10 @@ msgstr "Brak przeterminowanych danych do usunięcia"
 msgid "Nothing to check against"
 msgstr "Brak przeterminowanych danych do usunięcia"
 
+#, php-format
+msgid "Nothing to delete on %s: the storage node has no snapin folder."
+msgstr ""
+
 msgid "Nothing to do on Storage Node Named"
 msgstr "Brak zadań do wykonania na węźle magazynu o nazwie"
 
@@ -13822,6 +13763,9 @@ msgstr "Nie ma zmian do zapisania."
 
 #, php-format
 msgid "Nothing was applied. The server ID %s belonged to a server with another certificate. Confirm only when this is the same server. It then controls the records that the old one applied here."
+msgstr ""
+
+msgid "Nothing was canceled. The request has no cancelconfirm field."
 msgstr ""
 
 msgid "Nothing was deleted. The items may already be gone."
@@ -14341,9 +14285,6 @@ msgid "Optional. Leave empty to derive it from the type and address above. Examp
 msgstr "Opcjonalnie. Pozostaw puste, aby wyznaczyć wartość z typu i adresu powyżej. Przykłady:"
 
 msgid "Optional. Lowercase letters, digits and \"-\", starting with a letter."
-msgstr ""
-
-msgid "Optional. People add it to their name to sign in here, for example kim@example.com. When two or more servers have a domain, only servers with a domain are used."
 msgstr ""
 
 msgid "Optional. Pick a type to pre-fill the command fields below; you can still edit them afterward. The Chocolatey entry expects the uploaded file to be a Chocolatey packages.config naming the packages to install."
@@ -15647,9 +15588,6 @@ msgstr "Uruchom ponownie"
 msgid "Reboot After Deploy"
 msgstr "Uruchom ponownie po wdrożeniu"
 
-msgid "Reboot after deploy"
-msgstr "Uruchom ponownie po wdrożeniu"
-
 msgid "Reboot and Run Again"
 msgstr ""
 
@@ -15885,7 +15823,7 @@ msgid "Relay scopes and the route to each relay."
 msgstr ""
 
 #, php-format
-msgid "Relay: %1$d. Direct: %2$d."
+msgid "Relay: %1$d. Direct: %2$d. Site only: %3$d."
 msgstr ""
 
 msgid "Release a host whose pairing was deleted"
@@ -17063,9 +17001,6 @@ msgstr "DN wyszukiwania"
 msgid "Search DN did not return any results"
 msgstr "Wyszukiwanie DN nie zwróciło wyników"
 
-msgid "Search Key"
-msgstr "Klucz wyszukiwania"
-
 msgid "Search Method"
 msgstr "Metoda wyszukiwania"
 
@@ -17951,6 +17886,14 @@ msgstr "Zaloguj się przez %s"
 
 #, fuzzy
 msgid "Sign in with Kerberos"
+msgstr "Zaloguj się przez %s"
+
+#, fuzzy
+msgid "Sign in with a FOG account"
+msgstr "Zaloguj się przez %s"
+
+#, fuzzy
+msgid "Sign in with your directory account"
 msgstr "Zaloguj się przez %s"
 
 msgid "Sign-in failed"
@@ -19894,9 +19837,6 @@ msgstr "Nie udało się zaktualizować rekordu komputera. Niczego nie usunięto.
 msgid "The account stays reserved for the person of this link. Only the same directory entry, at an LDAP server with the same domain, can sign in and get the link back. The account keeps its roles and its API tokens."
 msgstr ""
 
-msgid "The account stays reserved, and nobody can get this link back, because this LDAP server has no domain and other servers do. The account keeps its roles and its API tokens."
-msgstr ""
-
 #, fuzzy
 msgid "The address is no longer kept for this client."
 msgstr "Archiwum przekracza limit %s."
@@ -20330,6 +20270,10 @@ msgstr "Nie udało się odczytać archiwum."
 
 msgid "The database did not store the change. The FOG fault log has the details."
 msgstr ""
+
+#, fuzzy
+msgid "The database did not store the change. Try again."
+msgstr "Nie udało się odczytać archiwum."
 
 #, fuzzy
 msgid "The database refused a read. Nothing was restored."
@@ -20900,9 +20844,6 @@ msgstr "Usunięto zaimportowany główny certyfikat CA."
 #, fuzzy
 msgid "The image OS does not exist."
 msgstr "Obraz nie istnieje."
-
-msgid "The image associated does not have a valid OS!"
-msgstr "Powiązany obraz nie ma poprawnego systemu operacyjnego!"
 
 msgid "The image changed during the check, so no result is written"
 msgstr ""
@@ -24041,9 +23982,6 @@ msgstr "Ta nazwa jest zbyt długa"
 msgid "This version is the same as the text in the editor."
 msgstr "Nazwa tego serwera taka, jak w jego certyfikacie."
 
-msgid "This version of FOG cannot use a domain. Update FOG first, or clear the domain"
-msgstr ""
-
 #, fuzzy
 msgid "This version of FOG has no network scopes."
 msgstr "Obraz nie istnieje."
@@ -24295,9 +24233,6 @@ msgstr ""
 msgid "Two or more hosts get one new multicast session. One host gets a unicast deploy."
 msgstr ""
 
-msgid "Two or more servers now have a domain, so people sign in with their name and the domain, for example kim@example.com."
-msgstr ""
-
 msgid "Two routes are covered in the guide linked above: a live USB with the kit above, or PXE-booting the client and choosing Enroll Secure Boot Key, which now fetches MOK.der over the network on its own, with no USB stick needed."
 msgstr "Poradnik powyżej opisuje dwie metody: Live USB z przygotowanym pakietem albo uruchomienie klienta przez PXE i wybranie „Enroll Secure Boot Key”. Ta druga metoda sama pobiera MOK.der z sieci, bez pamięci USB."
 
@@ -24479,12 +24414,6 @@ msgstr "Nie można usunąć chronionych elementów"
 
 msgid "Unable to set LDAP role mapping."
 msgstr "Nie można ustawić mapowania ról LDAP."
-
-msgid "Unable to set action field"
-msgstr "Nie można ustawić pola działania"
-
-msgid "Unable to set dmi field"
-msgstr "Nie można ustawić pola DMI"
 
 msgid "Unable to set ldap ports."
 msgstr "Nie można ustawić portów LDAP."
@@ -25821,12 +25750,6 @@ msgid "With HTTPS netboot and a private CA, do not use the secureboot/ chain: up
 msgstr ""
 
 msgid "With dnsmasq and router advertisements on, FOG advertises on the interface of a direct IPv6 scope with a router lifetime of 0, so this server is never the default router there. With Kea, FOG sends no router advertisements for a scope. In both cases the router of the network must send its own router advertisements."
-msgstr ""
-
-msgid "With this change no administrator could sign in to FOG any more, because two or more LDAP servers would have a domain. First create a local administrator, or give a domain to the server that an administrator signs in with."
-msgstr ""
-
-msgid "With this change you could not sign in to FOG any more, because two or more LDAP servers would have a domain. Sign out and in again, so that FOG links your account to your LDAP server. Then give that server a domain first. If FOG still refuses, use a local administrator account."
 msgstr ""
 
 msgid "Within 30 days"
@@ -27589,6 +27512,9 @@ msgstr[2] "Problem"
 #~ msgid "%s is required"
 #~ msgstr "Wymagane jest pole %s"
 
+#~ msgid "A dmi field must be set!"
+#~ msgstr "Pole DMI musi być ustawione!"
+
 #, fuzzy
 #~ msgid "A host was created."
 #~ msgstr "Zadanie nie powiodło się"
@@ -27612,6 +27538,9 @@ msgstr[2] "Problem"
 #, fuzzy
 #~ msgid "Add a manufacturer"
 #~ msgstr "Producent obudowy"
+
+#~ msgid "Add capone failed!"
+#~ msgstr "Nie udało się dodać Capone!"
 
 #~ msgid "Advanced"
 #~ msgstr "Zaawansowane"
@@ -27640,6 +27569,10 @@ msgstr[2] "Problem"
 #~ msgid "An image was created."
 #~ msgstr "Przypisany obraz jest chroniony"
 
+#, fuzzy
+#~ msgid "Another LDAP server has this domain already"
+#~ msgstr "Rola o tej nazwie już istnieje!"
+
 #~ msgid "Applications"
 #~ msgstr "Aplikacje"
 
@@ -27656,6 +27589,39 @@ msgstr[2] "Problem"
 
 #~ msgid "Authentication missing or invalid."
 #~ msgstr "Brak uwierzytelnienia lub jest ono nieprawidłowe."
+
+#~ msgid "Capone"
+#~ msgstr "Capone"
+
+#~ msgid "Capone Create Fail"
+#~ msgstr "Nie udało się utworzyć Capone"
+
+#~ msgid "Capone Create Success"
+#~ msgstr "Utworzono Capone"
+
+#~ msgid "Capone Deploy"
+#~ msgstr "Wdrażanie Capone"
+
+#~ msgid "Capone Management"
+#~ msgstr "Zarządzanie Capone"
+
+#~ msgid "Capone Update Fail"
+#~ msgstr "Aktualizacja Capone nie powiodła się"
+
+#~ msgid "Capone Update Success"
+#~ msgstr "Zaktualizowano Capone"
+
+#~ msgid "Capone added!"
+#~ msgstr "Dodano Capone!"
+
+#~ msgid "Capone schema"
+#~ msgstr "Schemat Capone"
+
+#~ msgid "Capone update failed!"
+#~ msgstr "Aktualizacja Capone nie powiodła się!"
+
+#~ msgid "Capone updated!"
+#~ msgstr "Zaktualizowano Capone!"
 
 #~ msgid "Change the name and params on the profile."
 #~ msgstr "Zmień nazwę i parametry profilu."
@@ -27690,12 +27656,18 @@ msgstr[2] "Problem"
 #~ msgid "Could not create a temporary file."
 #~ msgstr "Nie udało się utworzyć pliku tymczasowego."
 
+#~ msgid "Create New Capone"
+#~ msgstr "Utwórz nowy Capone"
+
 #, fuzzy
 #~ msgid "Create host"
 #~ msgstr "Dodaj nowy komputer"
 
 #~ msgid "Cross platform, more secure, faster, and much easier on the server. Espeically when your organization has many hosts"
 #~ msgstr "Wieloplatformowe, bezpieczniejsze, szybsze i znacznie mniej obciążające serwer — szczególnie przy dużej liczbie komputerów"
+
+#~ msgid "DMI Field"
+#~ msgstr "Pole DMI"
 
 #~ msgid "Day of month value is not valid"
 #~ msgstr "Wartość dnia miesiąca jest nieprawidłowa"
@@ -27719,9 +27691,21 @@ msgstr[2] "Problem"
 #~ msgid "Display"
 #~ msgstr "Wyświetlanie"
 
+#~ msgid "Edit Capone"
+#~ msgstr "Edytuj Capone"
+
+#~ msgid "Edit Capone ID"
+#~ msgstr "Edytuj Capone ID"
+
 #, fuzzy
 #~ msgid "Edit MAC Address Description"
 #~ msgstr "Opis lokalizacji"
+
+#~ msgid "Editing Capone ID"
+#~ msgstr "Edycja Capone ID"
+
+#~ msgid "Editing Global Capone Settings"
+#~ msgstr "Edycja globalnych ustawień Capone"
 
 #~ msgid "Equipment Loan"
 #~ msgstr "Wypożyczenie sprzętu"
@@ -27737,6 +27721,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Expires after (minutes)"
 #~ msgstr "Wygasa po (minuty)"
+
+#~ msgid "Export Capones"
+#~ msgstr "Eksportuj Capone"
 
 #~ msgid "Export Configuration"
 #~ msgstr "Eksportuj konfigurację"
@@ -27842,6 +27829,9 @@ msgstr[2] "Problem"
 #~ msgid "Image is not compatible with this host"
 #~ msgstr "Obraz nie jest zgodny z tym komputerem"
 
+#~ msgid "Import Capones"
+#~ msgstr "Importuj Capone"
+
 #~ msgid "Import Configuration"
 #~ msgstr "Importuj konfigurację"
 
@@ -27863,6 +27853,9 @@ msgstr[2] "Problem"
 #~ msgid "It operates by getting the max bandwidth setting of the node"
 #~ msgstr "Działa przez pobranie maksymalnego limitu przepustowości węzła"
 
+#~ msgid "Key to match"
+#~ msgstr "Klucz do dopasowania"
+
 #~ msgid "Kill"
 #~ msgstr "Przerwij"
 
@@ -27881,6 +27874,10 @@ msgstr[2] "Problem"
 
 #~ msgid "List"
 #~ msgstr "Lista"
+
+#, fuzzy
+#~ msgid "List All Capones"
+#~ msgstr "Lista wszystkich: pakiety"
 
 #~ msgid "Log contents."
 #~ msgstr "Zawartość dziennika."
@@ -27988,6 +27985,9 @@ msgstr[2] "Problem"
 #~ msgid "RESOURCES"
 #~ msgstr "ZASOBY"
 
+#~ msgid "Reboot after deploy"
+#~ msgstr "Uruchom ponownie po wdrożeniu"
+
 #, fuzzy
 #~ msgid "Recently Deleted Failed"
 #~ msgstr "Błąd usuwania"
@@ -28034,6 +28034,9 @@ msgstr[2] "Problem"
 #~ msgid "Scheduled date is in the past"
 #~ msgstr "Zaplanowana data jest w przeszłości"
 
+#~ msgid "Search Key"
+#~ msgstr "Klucz wyszukiwania"
+
 #~ msgid "Server Shell"
 #~ msgstr "Powłoka serwera"
 
@@ -28042,6 +28045,14 @@ msgstr[2] "Problem"
 
 #~ msgid "Should anything go wrong"
 #~ msgstr "Jeśli coś pójdzie nie tak"
+
+#, fuzzy
+#~ msgid "Sign in to"
+#~ msgstr "Zaloguj się przez %s"
+
+#, fuzzy
+#~ msgid "Sign in to (optional)"
+#~ msgstr "Wygasa"
 
 #~ msgid "Skipping, will need manual removal"
 #~ msgstr "Pomijanie: konieczne będzie usunięcie ręczne"
@@ -28132,6 +28143,9 @@ msgstr[2] "Problem"
 #~ msgid "The form was out of date; please try again"
 #~ msgstr "Logowanie trwało zbyt długo; rozpocznij ponownie"
 
+#~ msgid "The image associated does not have a valid OS!"
+#~ msgstr "Powiązany obraz nie ma poprawnego systemu operacyjnego!"
+
 #~ msgid "The objects to apply these values to. An empty or absent list matches nothing and edits nothing."
 #~ msgstr "Obiekty, do których należy zastosować wartości. Pusta lub brakująca lista niczego nie dopasowuje i niczego nie zmienia."
 
@@ -28160,6 +28174,10 @@ msgstr[2] "Problem"
 #~ msgstr "Do tego komputera nie przypisano żadnych pakietów"
 
 #, fuzzy
+#~ msgid "This FOG server"
+#~ msgstr "Ten serwer FOG"
+
+#, fuzzy
 #~ msgid "This links the identity to the account."
 #~ msgstr "To nie jest węzeł główny tej grupy"
 
@@ -28181,6 +28199,12 @@ msgstr[2] "Problem"
 #, fuzzy
 #~ msgid "Unable to load remote image synchronization status."
 #~ msgstr "Nie można ustawić głębokości grup zagnieżdżonych."
+
+#~ msgid "Unable to set action field"
+#~ msgstr "Nie można ustawić pola działania"
+
+#~ msgid "Unable to set dmi field"
+#~ msgstr "Nie można ustawić pola DMI"
 
 #~ msgid "Unauthenticated."
 #~ msgstr "Nie wymaga uwierzytelniania."

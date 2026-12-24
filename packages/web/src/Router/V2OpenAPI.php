@@ -92,6 +92,9 @@ final class V2OpenAPI extends FOGBase
             'icon' => 'The icon the plugin declares: Font Awesome classes, such as `fas fa-plug fa-fw`, or the '
                 . 'address of an image. It is null when there is none.',
         ],
+        'task' => [
+            'imageId' => 'The image that was deployed, also when it uses the WIM file of another image.',
+        ],
         'webhookendpoint' => [
             'apiVersion' => 'The version of the event bodies this webhook gets. `v2` is the bodies '
                 . 'of this document, and what POST /webhooks gives a new webhook. `v1` is the bodies '
