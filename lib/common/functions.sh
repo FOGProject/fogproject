@@ -18873,6 +18873,69 @@ class Config
     }
 }" > "$dest"
 }
+# The upload size PHP must accept. The web server allows the same (#3662).
+_phpUploadTarget="3000M"
+# A php.ini size in bytes: plain bytes, or a number with K, M or G.
+# Returns 1 for anything else.
+_phpIniBytes() {
+    [[ $1 =~ ^([0-9]+)([KkMmGg]?)$ ]] || return 1
+    local num=$((10#${BASH_REMATCH[1]}))
+    case ${BASH_REMATCH[2]} in
+        [Kk]) num=$((num * 1024)) ;;
+        [Mm]) num=$((num * 1048576)) ;;
+        [Gg]) num=$((num * 1073741824)) ;;
+    esac
+    echo $num
+}
+# The last uncommented value of a key in an ini or FPM pool file, with no
+# comment, quotes or spaces. $1 is the key as a sed pattern, $2 the file.
+_phpIniValue() {
+    sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$2" 2>/dev/null | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
+}
+# True when value $2 is large enough for key $1. post_max_size=0 is no limit.
+_phpUploadEnough() {
+    local bytes
+    bytes=$(_phpIniBytes "$2") || return 1
+    [[ $1 == post_max_size && $bytes -eq 0 ]] && return 0
+    [[ $bytes -ge $(_phpIniBytes "$_phpUploadTarget") ]]
+}
+# Raises key $2 in php.ini $1 to the target, or adds it. A value that is
+# already large enough stays. The stock text is not the only low value (#3662).
+_raisePhpUploadLimit() {
+    local ini="$1" key="$2"
+    if ! grep -q "^[[:space:]]*${key}[[:space:]]*=" "$ini"; then
+        printf '\n%s = %s\n' "$key" "$_phpUploadTarget" >>"$ini"
+        return
+    fi
+    _phpUploadEnough "$key" "$(_phpIniValue "$key" "$ini")" && return 0
+    sed -i "s/^[[:space:]]*${key}[[:space:]]*=.*/${key} = ${_phpUploadTarget}/" "$ini"
+}
+# Warns about a lower value that overrides php.ini. Edits nothing and never
+# fails the install. $1 php.ini, $2 the FPM pool file, the rest more ini
+# folders. The conf.d folder beside php.ini is always read.
+_warnPhpUploadOverrides() {
+    local ini="$1" pool="$2" dir file key line value found=""
+    shift 2
+    for key in post_max_size upload_max_filesize; do
+        for dir in "$(dirname "$ini")/conf.d" "$@"; do
+            for file in "$dir"/*.ini; do
+                [[ -f $file ]] || continue
+                value=$(_phpIniValue "$key" "$file")
+                [[ -z $value ]] || _phpUploadEnough "$key" "$value" || found+="       ${file}: ${key} = ${value}"$'\n'
+            done
+        done
+        [[ -f $pool ]] || continue
+        for line in php_value php_admin_value; do
+            value=$(_phpIniValue "${line}\\[${key}\\]" "$pool")
+            [[ -z $value ]] || _phpUploadEnough "$key" "$value" || found+="       ${pool}: ${line}[${key}] = ${value}"$'\n'
+        done
+    done
+    [[ -z $found ]] && return 0
+    echo " * Warning: PHP uploads are limited below ${_phpUploadTarget} by:"
+    printf '%s' "$found"
+    echo "       Raise or remove these values to upload large files."
+    return 0
+}
 configureHttpd() {
     normalizeWebroot
     # Both customizations trees, before anything below needs either of them.
@@ -18992,8 +19055,8 @@ configureHttpd() {
     if [[ ${FOG_os_id} -eq 3 || ${FOG_os_id} -eq 4 ]]; then
         sed -i 's/^open_basedir\ =/;open_basedir\ =/g' $phpini >>$error_log 2>&1
     fi
-    sed -i 's/post_max_size\ \=\ 8M/post_max_size\ \=\ 3000M/g' $phpini >>$error_log 2>&1
-    sed -i 's/upload_max_filesize\ \=\ 2M/upload_max_filesize\ \=\ 3000M/g' $phpini >>$error_log 2>&1
+    _raisePhpUploadLimit "$phpini" post_max_size >>$error_log 2>&1
+    _raisePhpUploadLimit "$phpini" upload_max_filesize >>$error_log 2>&1
     sed -i 's/.*max_input_vars\ \=.*$/max_input_vars\ \=\ 250000/g' $phpini >>$error_log 2>&1
     errorStat $?
     dots "Testing and removing symbolic links if found"
@@ -19416,6 +19479,8 @@ die();
     fi
     errorStat $?
     createSSLCA
+    # After createSSLCA, which sets $phpfpmconf.
+    _warnPhpUploadOverrides "$phpini" "$phpfpmconf" /etc/php.d
     # Engine-neutral label: this step runs on nginx installs too (#2564).
     dots "Changing permissions on web server log files"
     chmod +rx $apachelogdir
