@@ -171,6 +171,8 @@ const TABLE = [
     'RemoteSyncOverview' => 'Util',
     // Read-only release lookup and comparison shared by the version displays.
     'UpdateInformation' => 'Util',
+    // Reads what root's updater writes, for the version page (#3667).
+    'UpdateStatus' => 'Util',
     // The read and request side of image integrity (#2429). Static, and it
     // extends FOGBase only for the database handle, so no RULES ancestry
     // rule places it. Util: it holds no entity and no page.

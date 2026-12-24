@@ -341,6 +341,12 @@ done < "$rendered"
 is "$dropped" "5" "the texts with the service account name or a database value do not"
 is "$(printf ' * Updating Database%s\n' "....Failed! (s3cret here)" | steps)" " * Updating Database....Failed!" "a note after the result is cut"
 
+mkdir -p "$WORK/co/bin/error_logs" "$WORK/co/lib"
+echo 'dots "Fixed text"' > "$WORK/co/lib/a.sh"
+echo 'dots "hunter2 text"' > "$WORK/co/bin/error_logs/raw.log"
+is "$(printf ' * %s....OK\n' "Fixed text" "hunter2 text" "Checking out dev-branch.....hunter2" \
+    | ( eval "$body"; FOG_git_path="$WORK/co"; updateStepLines ))" " * Fixed text....OK" "a raw log adds no text to the allowlist, and padding hides no word"
+
 echo "== updatefog.sh --unattended, the whole script =="
 
 origin="$WORK/origin" co="$WORK/box" fogdir="$WORK/fogdir"
@@ -401,6 +407,7 @@ is "$(sed 's/\.\.\.*/../; s/started .*/started/' "$ulog")" " * Unattended update
  * Fetching FOG (dev-branch)..OK
  * Checking out dev-branch..OK
  * Fast-forwarding to origin/dev-branch..OK
+ * The installer on dev-branch does not support --fos-channel yet.
  * Backing up database..Done
  * Restoring customizations..Skipped
  * Update completed successfully.
@@ -415,6 +422,12 @@ is "$(e2e)" "4" "a failed run exits with the installer's status"
 is "$(field result) $(field last_success_ended) $(field last_success_version)" "failure $last 1.8.1.2" "a failure keeps the last success"
 is "$(tail -n 1 "$ulog")" "Result: failure (exit status 4). Full log, for root: $co/bin/error_logs/fog_update_error.log" "the last line names the raw log"
 grep -q 'hunter2' "$ulog" && bad "a secret is in the log of a failure" || ok "the log of a failure holds no secret"
+
+mv "$origin" "$origin.gone"
+is "$(e2e)" "1" "a failed fetch fails the run"
+is "$(sed 's/\.\.\.*/../' "$ulog" | sed -n 3,4p)" " * Fetching FOG (dev-branch)..Failed!
+ * Git update failed -- nothing was installed." "and the installer does not run"
+mv "$origin.gone" "$origin"
 
 FAKE_SQL=2 e2e >/dev/null
 is "$(field result) $(field last_success_ended) $(field last_success_version)" "skipped $last 1.8.1.2" "a skipped run keeps the last success"

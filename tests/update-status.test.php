@@ -99,6 +99,17 @@ $t->check('on', 'On' === $shown['Automatic updates']);
 $t->check('the FOG channel', 'Beta' === $shown['FOG channel']);
 $t->check('the FOS channel', 'Latest' === $shown['FOS channel']);
 $t->check('the schedule', 'Daily, between 03:00 and 04:00 server time' === $shown['Schedule']);
+$t->check(
+    'the schedule is the one of the timer the installer writes',
+    1 === preg_match(
+        '/^renderUpdateTimer\(\)[^}]*"OnCalendar=\*-\*-\* 03:00"\s+echo "RandomizedDelaySec=1h"/m',
+        (string)file_get_contents(dirname(__DIR__) . '/lib/common/functions.sh')
+    )
+);
+$t->check(
+    'the next window is known wherever the system names its zone, or none',
+    (is_file('/etc/localtime') && !is_link('/etc/localtime')) || 1 === preg_match('/ to 20\d\d-/', $shown['Next window'])
+);
 $t->check('the last run, as a time', 1 === preg_match('/^2026-12-23 .*9:12/', $shown['Last run']));
 $t->check('the result with its detail', 'Failed: exit status 4' === $shown['Result']);
 $t->check('the version before', '1.9.0-beta.10' === $shown['Version before the last run']);

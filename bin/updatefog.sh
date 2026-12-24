@@ -232,8 +232,8 @@ cd "$workingdir"
 [[ ! -d ./error_logs/ ]] && mkdir -p ./error_logs >/dev/null 2>&1
 error_log="${workingdir}/error_logs/fog_update_error.log"
 : > "$error_log"
-# It holds the output of every tool, so only root may read it. What other users
-# may see is update-log.txt, which holds only step lines.
+# It holds the output of every tool, so only root may read it. What others may
+# see is update-log.txt. The installer's own logs beside it keep their mode.
 chmod 0600 "$error_log"
 
 # ---------------------------------------------------------------------------
@@ -313,7 +313,7 @@ updateStepLines() {
     while IFS= read -r text; do
         text=${text#dots*[\"\']}
         fixed["${text%?}"]=1
-    done < <(grep -rhoE "dots +(\"[^\"\$\`\\\\]+\"|'[^'\$\`\\\\]+')" "${FOG_git_path}/lib" "${FOG_git_path}/bin" 2>/dev/null)
+    done < <(grep -rhoE --include='*.sh' "dots +(\"[^\"\$\`\\\\]+\"|'[^'\$\`\\\\]+')" "${FOG_git_path}/lib" "${FOG_git_path}/bin" 2>/dev/null)
     texts=$(updateStepTexts | paste -sd '|')
     results='Done|OK|Failed!?|Skipped|Warning|Incomplete|Continued|Already exists|Kept local build'
     results+='|\((Already Installed|Does not exist|Queued)\)'
@@ -321,7 +321,8 @@ updateStepLines() {
         [[ $line =~ ^\ \*\ (.*[^.])(\.+)($results)(\ \(.*\))?$ ]] || continue
         line=" * ${BASH_REMATCH[1]}${BASH_REMATCH[2]}${BASH_REMATCH[3]}"
         text=${BASH_REMATCH[1]}
-        [[ -n ${fixed[$text]} || $text =~ ^($texts)$ ]] && printf '%s\n' "$line"
+        # No value holds two dots in a row, so the padding cannot hide a word.
+        [[ -n ${fixed[$text]} || ( $text != *..* && $text =~ ^($texts)$ ) ]] && printf '%s\n' "$line"
     done < <(tr -d '\000-\011\013-\037\177' | cut -c1-300)
     return 0
 }
@@ -733,7 +734,7 @@ if [[ -n $sfoschannel ]]; then
     if grep -q 'fos-channel:' "${FOG_git_path}/bin/installfog.sh" 2>/dev/null; then
         fosChannelArgs=(--fos-channel "$sfoschannel")
     else
-        echo " * The installer on ${branch} does not support --fos-channel yet."
+        updateSay "The installer on ${branch} does not support --fos-channel yet."
         echo " | Updating without it. The FOS channel is unchanged."
         echo
     fi

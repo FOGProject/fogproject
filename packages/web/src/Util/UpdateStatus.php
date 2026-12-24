@@ -275,7 +275,7 @@ class UpdateStatus
      * The next timer window, in the time zone and format of the viewer.
      *
      * systemd reads the timer in the zone of the operating system, which PHP
-     * does not have to use.
+     * does not have to use, and in UTC when the system names no zone.
      *
      * @param string $enabled '1', '0' or '' from update.conf
      * @param string $started when the last run started, or ''
@@ -287,7 +287,9 @@ class UpdateStatus
         if ('0' === $enabled) {
             return _('None');
         }
-        $target = explode('/zoneinfo/', (string)@readlink('/etc/localtime'), 2);
+        $target = file_exists('/etc/localtime')
+            ? explode('/zoneinfo/', (string)@readlink('/etc/localtime'), 2)
+            : ['', 'UTC'];
         if ('1' !== $enabled || !isset($target[1])) {
             return self::_none();
         }

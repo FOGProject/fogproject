@@ -1,6 +1,6 @@
 <?php
 /**
- * Reads a file only when this process's own user owns it.
+ * Reads a file only when the expected user owns it.
  *
  * PHP version 7.4+
  *
@@ -14,7 +14,8 @@
 namespace FOG\Util;
 
 /**
- * Reads a file only when this process's own user owns it.
+ * Reads a file only when the expected user owns it: this process's own user,
+ * unless the caller names another uid.
  *
  * FOG_CACHE_DIR is world-writable and sticky, so another local user can plant
  * a file there, or a symlink to one. A caller that trusts the content of such
@@ -34,7 +35,7 @@ namespace FOG\Util;
 class OwnedFile
 {
     /**
-     * The content of a regular file owned by the effective user.
+     * The content of a regular file owned by the expected user.
      *
      * @param string   $file  the file
      * @param int|null $owner the uid that must own it, null for the effective user
