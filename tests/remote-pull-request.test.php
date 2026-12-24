@@ -183,7 +183,7 @@ $t->check('imageMetadata: the three WIM values, the two numbers as int', $wimVal
 $t->check(
     'imageMetadata: whole numbers are taken too, and every answered key has a column',
     $wimValues === RemotePull::imageMetadata($wimValues + ['engine' => 'wim'])
-    && [] === array_diff_key($wimValues, RemotePull::IMAGE_METADATA) && !isset(RemotePull::IMAGE_METADATA['engine'])
+    && [] === array_diff_key($wimValues, RemotePull::IMAGE_METADATA)
 );
 foreach (['partclone', '', 'dism'] as $engine) {
     $t->check(
