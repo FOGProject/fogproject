@@ -6798,9 +6798,24 @@ function fogHostAssetColumns(table, opts) {
     .on('column-visibility.dt.fogHostAssets', function(e, settings, index) {
       var api = new $.fn.dataTable.Api(settings);
       if (keys.indexOf(api.column(index).dataSrc()) !== -1) {
-        // Fetch newly shown values, and reevaluate the current search.
-        api.draw(false);
+        // Fetch newly shown values, and reevaluate the current search. That
+        // search can match fewer rows now, so it goes back to the first page.
+        api.draw(api.search() !== '');
       }
+    })
+    // The server leaves a hidden column out of the query, and so out of
+    // _searchtypes. The Filter panel holds only the columns of that map: a
+    // saved filter on a hidden column would lose its rule and list every
+    // host. Bound before the handler in registerTable() that reads the map.
+    .on('xhr.dt.fogHostAssets', function(e, settings, json) {
+      if (!json || !json._searchtypes) {
+        return;
+      }
+      keys.forEach(function(key) {
+        if (!(key in json._searchtypes)) {
+          json._searchtypes[key] = 'string';
+        }
+      });
     });
 }
 

@@ -473,10 +473,12 @@ final class RouteRead extends FOGBase
             $fltrstr = $classman->getFilterStr();
             $ttlstr = $classman->getTotalStr();
             $assetColumns = [];
-            if ($managementGrid && ($classname === 'host'
-                || ($classname === 'scheduledtask' && Authorization::can('host.view')))
-            ) {
+            if ($managementGrid && in_array($classname, ['host', 'scheduledtask'], true)) {
                 $assetColumns = Host::assetGridColumns($pass_vars ?? []);
+                // Asked only for a request that names an asset column.
+                if ($assetColumns !== [] && 'host' !== $classname && !Authorization::can('host.view')) {
+                    $assetColumns = [];
+                }
             }
             if ($assetColumns !== []) {
                 if ($classname === 'host') {

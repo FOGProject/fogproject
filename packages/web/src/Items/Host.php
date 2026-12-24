@@ -320,18 +320,40 @@ class Host extends FOGController
     ];
 
     /**
-     * Allowlist the visible asset columns of a management grid.
+     * Allowlist the asset columns that a management grid shows, filters or
+     * sorts on.
+     *
+     * A hidden column counts when a Filter rule, its own search or the sort
+     * uses it. The query skips a rule on a column it does not have, so the
+     * grid would list every host as if they all matched.
+     *
+     * @param array $request the DataTables request
      *
      * @return array list of DataTables column definitions
      */
     public static function assetGridColumns(array $request): array
     {
+        $used = [];
+        $rules = (array)($request['searchBuilder'] ?? []);
+        array_walk_recursive($rules, static function ($value, $name) use (&$used) {
+            if ('origData' === $name) {
+                $used[(string)$value] = true;
+            }
+        });
+        $sorted = [];
+        foreach ((array)($request['order'] ?? []) as $order) {
+            $sorted[(int)($order['column'] ?? -1)] = true;
+        }
         $columns = [];
-        foreach ((array)($request['columns'] ?? []) as $column) {
+        foreach ((array)($request['columns'] ?? []) as $index => $column) {
             $key = $column['data'] ?? null;
+            $search = $column['search']['value'] ?? '';
             if (is_string($key)
                 && isset(self::ASSET_COLUMNS[$key])
-                && ($column['globalSearch'] ?? '') === 'true'
+                && (($column['globalSearch'] ?? '') === 'true'
+                    || (is_string($search) && '' !== $search)
+                    || isset($used[$key])
+                    || isset($sorted[$index]))
             ) {
                 $columns[$key] = ['db' => self::ASSET_COLUMNS[$key], 'dt' => $key];
             }

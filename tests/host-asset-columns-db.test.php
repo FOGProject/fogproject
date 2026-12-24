@@ -236,6 +236,34 @@ foreach ($baseKeys as $kind => $baseKey) {
     $t->check("$kind global search excludes the hidden asset columns",
         isset($payload['data']) && $payload['data'] === []);
 
+    // A saved Filter rule outlives its column: hiding the column must not
+    // drop the rule, or the grid lists every host as a match.
+    $tagOf = static function (array $request) use ($call, $kind, $hiddenColumns) {
+        $payload = json_decode($call(
+            $request + ['columns' => $hiddenColumns, 'typegroup' => 'all'],
+            false,
+            $kind
+        )['body'], true);
+        return array_values(array_unique(array_column($payload['data'] ?? [], 'otherTag1')));
+    };
+    $rule = ['origData' => 'otherTag1', 'condition' => '=', 'value' => ['INV-0057'], 'type' => 'string'];
+    $t->check("$kind applies a Filter rule on a hidden asset column",
+        $tagOf(['searchBuilder' => ['logic' => 'AND', 'criteria' => [
+            ['logic' => 'OR', 'criteria' => [$rule]],
+        ]]]) === ['INV-0057']);
+    $columnSearch = $hiddenColumns;
+    $columnSearch[2]['search']['value'] = 'INV-0057';
+    $t->check("$kind applies a column search on a hidden asset column",
+        $tagOf(['columns' => $columnSearch]) === ['INV-0057']);
+    if ($kind !== 'firmware') {
+        $broken = $hiddenColumns;
+        $broken[2]['search']['value'] = ['INV-0057'];
+        $t->check("$kind ignores a column search that is not text",
+            $call(['columns' => $broken], false, $kind)['status'] === 200);
+    }
+    $tags = $tagOf(['order' => [['column' => 2, 'dir' => 'desc']]]);
+    $t->check("$kind sorts on a hidden asset column", isset($tags[1]) && $tags[0] === 'INV-0057');
+
     if ($kind === 'pending' || $kind === 'firmware') {
         continue;
     }
