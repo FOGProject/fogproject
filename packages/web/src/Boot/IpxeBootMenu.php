@@ -3584,6 +3584,8 @@ class IpxeBootMenu extends BootMenuBase
                     && 'mpa' !== $imgType
                     && !$nondev,
             ],
+            // A false tasking is always a deploy, alone or in a session.
+            self::cleanBootEntriesArg($Image),
             [
                 'value' => 'debug',
                 'active' => $kdebug,

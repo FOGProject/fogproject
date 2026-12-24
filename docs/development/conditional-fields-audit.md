@@ -6,8 +6,8 @@ marked `yes` in the last column uses the shared rule of `conditional-fields.md`.
 A later change that converts a page updates its rows here.
 
 The audit reads core as it is on `working-1.9` at `79e5c9fa73`, and fog-plugins
-at `3093455c40`, both from 2026-12-22. It lists 168 core fields and 24
-plugin fields.
+at `3093455c40`, both from 2026-12-22. It lists 169 core fields and 24
+plugin fields. `cleanBootEntries` (#3567) is newer than that commit.
 
 ## Method
 
@@ -43,6 +43,7 @@ What the columns mean:
 | fogproject | Image add / edit / create modal | `compression` | engine = partclone (hidden for wim) | no | no | yes |
 | fogproject | Image add / edit / create modal | `allowRemotePull` | engine = partclone (hidden for wim; checked with wim is refused) | no | no | yes |
 | fogproject | Image add / edit / create modal | `wimCompress` | engine = wim | yes | yes | yes |
+| fogproject | Image add / edit / create modal | `cleanBootEntries` | engine = partclone (hidden for wim; the server ignores it for wim) | no | no | yes |
 | fogproject | Image edit, Boot PIN modal | `image-boot-pin-amount` | image-boot-pin-expires-at empty (disabled when set) | no | no | no |
 | fogproject | Image edit, Boot PIN modal | `image-boot-pin-unit` | image-boot-pin-expires-at empty (disabled when set) | no | no | no |
 | fogproject | Printer add / edit / create modal | `ip` | printertype = Local, required; Cups, optional | yes | yes | no |

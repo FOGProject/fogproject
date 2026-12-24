@@ -141,8 +141,9 @@ class ImageManagement extends FOGPage
      * The attribute of a field that only one imaging engine uses (#3385).
      *
      * A WIM image (#3029) has no image type, partition, Image Manager or
-     * compression, and cannot be offered for remote pull. WIM Compression
-     * (#3384) is only for a WIM image. A hidden field still posts its value.
+     * compression, and cannot be offered for remote pull. FOS never deploys
+     * it, so it has no boot entry cleanup (#3567). WIM Compression (#3384) is
+     * only for a WIM image. A hidden field still posts its value.
      *
      * @param string $engine ImagingEngine::PARTCLONE or ImagingEngine::WIM
      *
@@ -151,6 +152,33 @@ class ImageManagement extends FOGPage
     private static function _forEngine($engine)
     {
         return self::fieldWhen(['engine' => [$engine]]);
+    }
+    /**
+     * The label and tooltip of the cleanBootEntries checkbox, the same on the
+     * add and edit forms (#3567).
+     *
+     * @param string $labelClass the label class of the form
+     *
+     * @return string
+     */
+    private static function _cleanBootEntriesLabel($labelClass)
+    {
+        return self::makeLabel(
+            $labelClass,
+            'cleanBootEntries',
+            _('Remove dead UEFI boot entries')
+            . '&nbsp;&nbsp;'
+            . self::makeInfoTooltip(
+                'icon fas fa-circle-info fa-lg hand',
+                'image-clean-boot-entries-info',
+                _(
+                    'After a deploy, FOS removes each UEFI boot entry whose'
+                    . ' partition or boot file is no longer on the disk. It'
+                    . ' keeps every other entry. It does nothing on a computer'
+                    . ' that starts in BIOS mode.'
+                )
+            )
+        );
     }
     /**
      * The WIM Compression select of the add and edit forms (#3384).
@@ -499,6 +527,20 @@ class ImageManagement extends FOGPage
                 -1,
                 -1,
                 self::_forEngine(ImagingEngine::PARTCLONE)
+            ),
+            // Off by default: a deploy leaves the firmware entries alone.
+            self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
+                'imagecleanbootentries-input',
+                'cleanBootEntries',
+                '',
+                'checkbox',
+                'cleanBootEntries',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                self::_forEngine(ImagingEngine::PARTCLONE)
             )
         ];
     }
@@ -602,6 +644,7 @@ class ImageManagement extends FOGPage
                 $isEnabled = (int)isset($_POST['isEnabled']);
                 $toReplicate = (int)isset($_POST['toReplicate']);
                 $allowRemotePull = (int)isset($_POST['allowRemotePull']);
+                $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
                 $compress = (int)trim(
                     (string)filter_input(INPUT_POST, 'compression')
                 );
@@ -660,6 +703,7 @@ class ImageManagement extends FOGPage
                     ->set('format', $imagemanage)
                     ->set('toReplicate', $toReplicate)
                     ->set('allowRemotePull', $allowRemotePull)
+                    ->set('cleanBootEntries', $cleanBootEntries)
                     ->addGroup($storagegroup);
                 if (!self::savePlainInsert($Image, _('Add image failed!'))) {
                     $serverFault = true;
@@ -756,6 +800,11 @@ class ImageManagement extends FOGPage
         $allowpull = (
             isset($_POST['allowRemotePull']) ? 'checked' :
             ($this->obj->get('allowRemotePull') ? 'checked' : '')
+        );
+        // Only 1 is on, as BootMenuBase::cleanBootEntriesArg() reads it.
+        $cleanboot = (
+            isset($_POST['cleanBootEntries']) ? 'checked' :
+            (1 === (int)$this->obj->get('cleanBootEntries') ? 'checked' : '')
         );
         $compression = (int)(
             filter_input(INPUT_POST, 'compress') ?:
@@ -1094,6 +1143,21 @@ class ImageManagement extends FOGPage
                 $allowpull
                 . self::fogField('allowRemotePull')
                 . self::_forEngine(ImagingEngine::PARTCLONE)
+            ),
+            self::_cleanBootEntriesLabel($labelClass) => self::makeInput(
+                'imagecleanbootentries-input',
+                'cleanBootEntries',
+                '',
+                'checkbox',
+                'cleanBootEntries',
+                '',
+                false,
+                false,
+                -1,
+                -1,
+                $cleanboot
+                . self::fogField('cleanBootEntries')
+                . self::_forEngine(ImagingEngine::PARTCLONE)
             )
         ];
 
@@ -1190,6 +1254,7 @@ class ImageManagement extends FOGPage
         $isEnabled = (int)isset($_POST['isEnabled']);
         $toReplicate = (int)isset($_POST['toReplicate']);
         $allowRemotePull = (int)isset($_POST['allowRemotePull']);
+        $cleanBootEntries = (int)isset($_POST['cleanBootEntries']);
         self::_assertRequiredFields($image, $path, $osID, $itID, $iptID);
         $exists = (new ImageManager())->exists($image);
         $compress = (int)trim(
@@ -1231,7 +1296,8 @@ class ImageManagement extends FOGPage
             ->set('compress', $compress)
             ->set('isEnabled', $isEnabled)
             ->set('toReplicate', $toReplicate)
-            ->set('allowRemotePull', $allowRemotePull);
+            ->set('allowRemotePull', $allowRemotePull)
+            ->set('cleanBootEntries', $cleanBootEntries);
     }
     /**
      * Display image storage groups.

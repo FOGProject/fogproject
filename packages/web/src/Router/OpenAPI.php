@@ -3445,6 +3445,13 @@ class OpenAPI extends FOGBase
                         . 'created without it uses max. The next capture '
                         . 'uses a changed value. A partclone image ignores '
                         . 'it.'
+                ],
+                'cleanbootentries' => [
+                    'description' => 'Whether FOS removes dead UEFI boot '
+                        . 'entries after a deploy of this image (1) or not '
+                        . '(0). An entry is dead when its partition or its '
+                        . 'boot file is no longer on the disk. An image '
+                        . 'created without it uses 0. A wim image ignores it.'
                 ]
             ],
             // Hardware models (#2651, ADR 0056). source and mode are plain

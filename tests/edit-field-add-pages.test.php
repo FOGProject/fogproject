@@ -109,9 +109,11 @@ const PINNED = [
     // Both create views include the imaging engine row: Partclone or WIM
     // (WinPE) since WIM tasks can be created (#3029 U5), and the WIM
     // Compression row (#3384). Re-pinned for the data-show-when attribute of
-    // the six fields that one engine uses (#3385), the only change.
-    'image add' => '22b03b2332d7b427c5d04f6971cd65a6f17cfa53:7087:0',
-    'image addModal' => 'ffe6a2314f0c9a71099f5ff761df5b8c2fb1df2e:6758:0',
+    // the six fields that one engine uses (#3385), the only change; and again
+    // for the cleanBootEntries checkbox row (#3567): with that row cut out,
+    // both pages still give the pins from before it.
+    'image add' => '0768f061da8a1a39cf13c2bd0029e2a8a446c700:7821:0',
+    'image addModal' => '9586951eeefbb1bd9e1670840e75146033883715:7492:0',
     'snapin add' => '6b4df449cecc0e8ffa3cfbb43f0d9e57c562218f:10910:0',
     'snapin addModal' => '03774a0ea01a646dd2dc1b8fe1d225bce0f620e3:10578:0',
     // The two ipxe pages are re-pinned for the WinPE media select (#2914),
