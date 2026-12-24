@@ -62,6 +62,9 @@ $pdo->exec("INSERT INTO `sites` (`siteID`, `siteName`) VALUES (1, 'A'), (2, 'B')
 $pdo->exec('INSERT INTO `siteUserMembers` (`sumSiteID`, `sumUserID`) VALUES (1, 1), (2, 2)');
 $pdo->exec('INSERT INTO `siteHostMembers` (`shmSiteID`, `shmHostID`) VALUES (1, 11), (2, 12), (1, 13), (1, 14), (1, 15), (1, 16)');
 $pdo->exec('INSERT INTO `siteGroupMembers` (`sgmSiteID`, `sgmGroupID`) VALUES (1, 21), (2, 22), (1, 23), (1, 24)');
+$pdo->exec('INSERT INTO groupMembers (gmID, gmGroupID, gmHostID) VALUES (51,21,11),(52,21,12),(53,21,16),(54,22,11),(55,21,15)');
+$pdo->prepare("INSERT INTO remoteApplyObjects VALUES (?, 'groupassociation', 81, 55, '{}', '{}', 0)")
+    ->execute([str_repeat('a', 32)]);
 $tokens = $pdo->prepare(
     'INSERT INTO `apiTokens` (`atUserID`, `atName`, `atHash`, `atEnabled`, `atScopes`) VALUES (?, ?, ?, 1, ?)'
 );
@@ -69,6 +72,7 @@ foreach ([
     [1, 'site-a', ['host.view', 'group.view']],
     [2, 'site-b', ['host.view', 'group.view']],
     [1, 'host-only', ['host.view']],
+    [1, 'group-only', ['group.view']],
 ] as [$owner, $name, $scopes]) {
     $tokens->execute([$owner, $name, hash('sha256', 'fog_export_' . $name), json_encode($scopes)]);
 }
@@ -93,6 +97,16 @@ $checksum = static function () use ($pdo): array {
         ->fetchAll(\PDO::FETCH_KEY_PAIR);
 };
 $baseline = $checksum();
+$members = $read('group-memberships?limit=1')['json'];
+$t->check('membership export carries both stable origins and filters hidden, pending and imported edges before paging',
+    1 === ($members['page']['total'] ?? null)
+    && [[
+        'id' => 51, 'ownerServerId' => $serverId,
+        'group' => ['serverId' => $serverId, 'type' => 'group', 'id' => 21],
+        'host' => ['serverId' => $serverId, 'type' => 'host', 'id' => 11],
+    ]] === ($members['data'] ?? null));
+$t->check('membership export requires host and group read scope', 403 === $read('group-memberships', 'group-only')['status']
+    && 403 === $read('group-memberships', 'host-only')['status']);
 $first = $read('hosts?limit=1');
 $one = $first['json'];
 $t->check('host page answers with correct envelope: ' . $first['body'], 200 === $first['status']

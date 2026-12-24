@@ -16,10 +16,10 @@ one until #3584 retired that plugin) -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 
-**215 of the map's 249 relationships are declared.** The other 34 are not
+**216 of the map's 252 relationships are declared.** The other 36 are not
 pending work: they carry action `none`, which the map's docblock defines as a
 decision rather than an omission. Twenty-three are audit rows, which MUST NOT
-constrain the thing they record (ADR 0021, `schema.php` step 341); eleven are
+constrain the thing they record (ADR 0021, `schema.php` step 341); thirteen are
 polymorphic columns whose target table is chosen by a sibling column, where
 no constraint is expressible at all. Nothing in the map is waiting on a
 future step. (There were seven polymorphic rows until GH-328 removed the

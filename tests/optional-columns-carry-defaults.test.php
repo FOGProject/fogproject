@@ -205,6 +205,12 @@ $storageRequired = [
     // gh3089-peer-export initializes this raw-SQL singleton with both
     // columns. An absent origin ID must never become a shared default.
     'peerexportidentity' => ['peislot' => true, 'peiserverid' => true],
+    // RemoteApply always persists the confirmed identity and both comparison
+    // baselines. A binding without them cannot distinguish concurrent changes.
+    'remoteapplypeers' => ['rapserverid' => true],
+    'remoteapplyobjects' => [
+        'raoserverid' => true, 'raotype' => true, 'raoseen' => true, 'raoapplied' => true,
+    ],
     // StoragePaths always writes both transport roots. An omitted root must
     // not turn a configured image pool into an empty path.
     'storagenodepaths' => ['snppath' => true, 'snpftppath' => true],

@@ -12,6 +12,7 @@
 
 namespace FOG\Router;
 
+use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
 
 /**
@@ -44,6 +45,7 @@ final class V2PeerExport extends FOGBase
     const KEYS = [
         'host' => ['id', 'name'],
         'group' => ['id', 'name'],
+        'groupassociation' => ['id', 'groupID', 'hostID'],
         'macaddressassociation' => ['id', 'hostID', 'mac', 'primary', 'pending'],
         'inventory' => [
             'id', 'hostID', 'other1', 'other2',
@@ -78,7 +80,7 @@ final class V2PeerExport extends FOGBase
      */
     public static function pathOf(string $class): string
     {
-        return self::PREFIX . V2Routes::pathOf($class);
+        return self::PREFIX . ('groupassociation' === $class ? '/group-memberships' : V2Routes::pathOf($class));
     }
 
     /**
@@ -112,6 +114,10 @@ final class V2PeerExport extends FOGBase
             if (!is_string($serverId) || 1 !== preg_match('/^[0-9a-f]{32}$/D', $serverId)) {
                 throw new \RuntimeException('The Remote FOG export server ID is absent or invalid.');
             }
+            $membership = 'groupassociation' === $class;
+            if ($membership) {
+                Authorization::requireApiPermission('host.view', 'host', 0, 'list');
+            }
             $columns = [];
             foreach (self::fields($class) as $field => $column) {
                 $columns[] = ['db' => $column, 'dt' => $field];
@@ -122,12 +128,17 @@ final class V2PeerExport extends FOGBase
                 'cursor' => $cursor,
                 'limit' => $limit,
                 'columns' => $columns,
-                'where' => self::OWNERSHIP[$class],
+                'where' => $membership ? self::membershipWhere() : self::OWNERSHIP[$class],
             ]);
             $page = RouteRead::listem($scope, $class);
             $data = [];
-            foreach ((array)$page['data'] as $row) {
-                $data[] = self::project($class, $row);
+            $rows = (array)$page['data'];
+            if ($membership) {
+                $data = self::membershipRows($rows, $serverId);
+            } else {
+                foreach ($rows as $row) {
+                    $data[] = self::project($class, $row);
+                }
             }
             RouteResponse::emitLinkHeader($page);
 
@@ -145,6 +156,58 @@ final class V2PeerExport extends FOGBase
                 'links' => ['next' => $page['nextUrl'], 'prev' => $page['prevUrl']],
             ];
         });
+    }
+
+    /** @return string Restrict both endpoints before counting or paging. */
+    private static function membershipWhere(): string
+    {
+        $clauses = [
+            "NOT EXISTS (SELECT 1 FROM `remoteApplyObjects` WHERE `raoType` = 'groupassociation'"
+                . ' AND `raoLocalID` = `groupMembers`.`gmID`)',
+        ];
+        foreach (['group' => 'groups', 'host' => 'hosts'] as $type => $table) {
+            $column = "`$table`.`{$type}ID`";
+            $scope = Authorization::scopedObjectWhere($type, $column) ?? '1=1';
+            $pending = 'host' === $type ? ' AND `hostPending` = 0' : '';
+            $clauses[] = "`groupMembers`.`gm" . ucfirst($type) . "ID` IN (SELECT $column FROM `$table`"
+                . " WHERE ($scope)$pending AND (`{$type}ExportOrigin` = 'local'"
+                . " OR (`{$type}ExportOrigin` = 'imported' AND EXISTS (SELECT 1 FROM `remoteApplyObjects`"
+                . " WHERE `raoType` = '$type' AND `raoLocalID` = $column))))";
+        }
+        return implode(' AND ', $clauses);
+    }
+
+    /** @return array Memberships carry their own owner and each endpoint's origin. */
+    private static function membershipRows(array $rows, string $serverId): array
+    {
+        if (!$rows) {
+            return [];
+        }
+        $refs = [];
+        foreach (['group', 'host'] as $type) {
+            $ids = array_unique(array_map('intval', array_column($rows, $type . 'Id')));
+            $table = 'host' === $type ? 'hosts' : 'groups';
+            $bound = self::$DB->link()->query(
+                "SELECT `raoLocalID`, `raoServerID`, `raoSourceID` FROM `remoteApplyObjects`"
+                . " JOIN `$table` ON `{$type}ID` = `raoLocalID` AND `{$type}ExportOrigin` = 'imported'"
+                . " WHERE `raoType` = '$type' AND `raoLocalID` IN (" . implode(',', $ids) . ')'
+            )->fetchAll(\PDO::FETCH_UNIQUE | \PDO::FETCH_ASSOC);
+            foreach ($ids as $id) {
+                $refs[$type][$id] = [
+                    'serverId' => $bound[$id]['raoServerID'] ?? $serverId,
+                    'type' => $type,
+                    'id' => (int)($bound[$id]['raoSourceID'] ?? $id),
+                ];
+            }
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            $out[] = [
+                'id' => (int)$row['id'], 'ownerServerId' => $serverId,
+                'group' => $refs['group'][$row['groupId']], 'host' => $refs['host'][$row['hostId']],
+            ];
+        }
+        return $out;
     }
 
     /** @return array The closed wire representation of an export row. */

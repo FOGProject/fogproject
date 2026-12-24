@@ -277,7 +277,7 @@ class FOGSSH
      * @param bool   $autologin     should we auto login
      * @param string $connectmethod how to connect to the ftp server
      *
-     * @return object
+     * @return self|false
      */
     public function connect(
         $host = '',
@@ -775,6 +775,46 @@ class FOGSSH
         );
 
         return false === $data ? '' : (string)$data;
+    }
+    /**
+     * Reads one range of a remote file over the open sftp session (#3574).
+     *
+     * Not readFile(): that reads from the start, and gives '' for a file it
+     * cannot read. A caller that parses the bytes must know the difference.
+     *
+     * @param string $path   the path on the node
+     * @param int    $offset the first byte
+     * @param int    $length the number of bytes
+     *
+     * @throws \RuntimeException when the open, the seek or the read fails, or
+     *                           the file ends first
+     *
+     * @return string exactly $length bytes
+     */
+    public function readRange(string $path, int $offset, int $length): string
+    {
+        $stream = @fopen($this->sftpUrl($path), 'rb');
+        if (false === $stream) {
+            throw new \RuntimeException(sprintf('%s cannot be opened', $path));
+        }
+        try {
+            $data = '';
+            while (strlen($data) < $length) {
+                // A short read is normal. Seek to the bytes received, as
+                // _readMountTable() does, so read-ahead skips nothing.
+                $at = $offset + strlen($data);
+                $chunk = 0 === @fseek($stream, $at)
+                    ? @fread($stream, min(self::CHUNK_SIZE, $length - strlen($data)))
+                    : false;
+                if (false === $chunk || '' === $chunk) {
+                    throw new \RuntimeException(sprintf('%s cannot be read at byte %d', $path, $at));
+                }
+                $data .= $chunk;
+            }
+        } finally {
+            fclose($stream);
+        }
+        return $data;
     }
     /**
      * The names directly in one remote directory, no recursion.

@@ -545,6 +545,16 @@ final class RouteFieldPolicy extends FOGBase
             : [];
     }
     /**
+     * The nullable references a create must still name, by class. A 0 or a
+     * null says "none" on purpose; a missing or an empty value is refused.
+     *
+     * A hardware model rule with no manufacturer matches a machine of any
+     * manufacturer (#3584), so a forgotten field must not make one.
+     *
+     * @var array
+     */
+    const EXPLICIT_NONE = ['hardwaremodelrule' => ['manufacturerID']];
+    /**
      * The body lists of link ids, by class: list field => the class each id
      * names.
      *

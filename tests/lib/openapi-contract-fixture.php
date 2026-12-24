@@ -423,6 +423,12 @@ function cfxOverrides($table)
             'imageWimCompress' => static function ($k) {
                 return 'max';
             },
+            'imageWimIndex' => static function ($k) {
+                return 1;
+            },
+            'imageWimAppliedBytes' => static function ($k) {
+                return 0;
+            },
         ],
         'hosts' => [
             'hostName' => static function ($k) {

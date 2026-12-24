@@ -23,16 +23,19 @@ namespace FOG\Util;
  *
  * The rules, in the order the matcher applies them:
  *  - The manufacturer comes first. The normalized sysman string must equal
- *    the normalized name of one manufacturer, or one of its aliases. Only the
- *    rules of that manufacturer apply.
- *  - A rule names one source (sysproduct, sysversion or mbproductname), one
- *    mode (exact, prefix, suffix or contains) and one literal pattern. The
- *    comparison is a plain string comparison. A `%`, an `_` or a `*` in a
- *    pattern is a literal character. There is no LIKE and no regular
- *    expression.
- *  - An exact match beats every wildcard match. Within the winning tier the
- *    matched rules must name one model. Two models are ambiguous, and an
- *    ambiguous machine gets no model. Two rules for the same model are not.
+ *    the normalized name of one manufacturer, or one of its aliases. The rules
+ *    of that manufacturer are tried first.
+ *  - A rule may name no manufacturer (NULL, "any manufacturer"). Those rules
+ *    are tried only when the first try matched nothing (#3584). An ambiguous
+ *    first try stays ambiguous.
+ *  - A rule names one source (see SOURCES), one mode (exact, prefix, suffix
+ *    or contains) and one literal pattern. The comparison is a plain string
+ *    comparison. A `%`, an `_` or a `*` in a pattern is a literal character.
+ *    There is no LIKE and no regular expression.
+ *  - In each try, an exact match beats every wildcard match. Within the
+ *    winning tier the matched rules must name one model. Two models are
+ *    ambiguous, and an ambiguous machine gets no model. Two rules for the
+ *    same model are not.
  *
  * @category HardwareModelMatcher
  * @package  FOGProject
@@ -48,7 +51,17 @@ final class HardwareModelMatcher
      *
      * @var string[]
      */
-    const SOURCES = ['sysproduct', 'sysversion', 'mbproductname'];
+    const SOURCES = [
+        'sysproduct', 'sysversion', 'mbproductname', 'sysserial', 'caseasset'
+    ];
+    /**
+     * The sources that name a kind of machine. A machine with these and the
+     * manufacturer blank is BLANK, whatever its serial number or asset tag: an
+     * empty read must not take the model off a host.
+     *
+     * @var string[]
+     */
+    const MODEL_SOURCES = ['sysproduct', 'sysversion', 'mbproductname'];
     /**
      * The match modes a rule may name.
      *
@@ -192,7 +205,10 @@ final class HardwareModelMatcher
         string $pattern
     ): ?string {
         if (!in_array($source, self::SOURCES, true)) {
-            return _('The source must be sysproduct, sysversion or mbproductname.');
+            return _(
+                'The source must be sysproduct, sysversion, mbproductname, '
+                . 'sysserial or caseasset.'
+            );
         }
         if (!in_array($mode, self::MODES, true)) {
             return _('The mode must be exact, prefix, suffix or contains.');
@@ -253,14 +269,14 @@ final class HardwareModelMatcher
      *
      * The catalog is `['manufacturers' => [id => ['name' => string,
      * 'aliases' => string[]]], 'rules' => [['model' => int, 'manufacturer' =>
-     * int, 'source' => string, 'mode' => string, 'pattern' => string]]]`. The
+     * int or null, 'source' => string, 'mode' => string, 'pattern' =>
+     * string]]]`. A null manufacturer is any manufacturer; a 0 is none. The
      * names, aliases and patterns are stored normalized, and normalize() is
      * applied again here, so a hand-built catalog needs no care.
      *
      * @param string $sysman  the sysman string
-     * @param array  $sources the other strings, keyed by source name:
-     *                        sysproduct, sysversion and mbproductname. A key
-     *                        that is missing is blank.
+     * @param array  $sources the other strings, keyed by source name (see
+     *                        SOURCES). A key that is missing is blank.
      * @param array  $catalog the catalog
      *
      * @return array modelID (int or null), reason (one of the reason
@@ -277,13 +293,13 @@ final class HardwareModelMatcher
         $blank = '' === $man;
         foreach (self::SOURCES as $source) {
             $values[$source] = self::normalize((string)($sources[$source] ?? ''));
-            if ('' !== $values[$source]) {
+            if ('' !== $values[$source]
+                && in_array($source, self::MODEL_SOURCES, true)
+            ) {
                 $blank = false;
             }
         }
-        if ($blank) {
-            return self::_result(null, self::BLANK);
-        }
+        $rules = (array)($catalog['rules'] ?? []);
         $manufacturerID = null;
         foreach ((array)($catalog['manufacturers'] ?? []) as $id => $row) {
             $names = array_merge(
@@ -298,13 +314,43 @@ final class HardwareModelMatcher
                 }
             }
         }
-        if (null === $manufacturerID) {
-            return self::_result(null, self::NO_MANUFACTURER);
+        if ($blank) {
+            $own = self::_result(null, self::BLANK);
+        } elseif (null === $manufacturerID) {
+            $own = self::_result(null, self::NO_MANUFACTURER);
+        } else {
+            $own = self::_matchRules($rules, $manufacturerID, $values);
+            // A match, and a tie, end the search: a rule of any manufacturer
+            // never changes what the manufacturer's own rules say.
+            if (self::NO_RULE !== $own['reason']) {
+                return $own;
+            }
         }
+        $any = self::_matchRules($rules, null, $values);
+        // The first reason says why the machine has no model.
+        return self::NO_RULE === $any['reason'] ? $own : $any;
+    }
+
+    /**
+     * Matches the rules of one manufacturer, or the rules of any.
+     *
+     * @param array    $rules          the rules of the catalog
+     * @param int|null $manufacturerID the manufacturer, or null for the rules
+     *                                 that name none
+     * @param array    $values         the normalized strings, by source
+     *
+     * @return array as match(); the reason is MATCHED, AMBIGUOUS or NO_RULE
+     */
+    private static function _matchRules(
+        array $rules,
+        ?int $manufacturerID,
+        array $values
+    ): array {
         $exact = [];
         $wild = [];
-        foreach ((array)($catalog['rules'] ?? []) as $rule) {
-            if ((int)($rule['manufacturer'] ?? 0) !== $manufacturerID) {
+        foreach ($rules as $rule) {
+            $of = $rule['manufacturer'] ?? null;
+            if ((null === $of ? null : (int)$of) !== $manufacturerID) {
                 continue;
             }
             $source = (string)($rule['source'] ?? '');

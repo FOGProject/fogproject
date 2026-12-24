@@ -185,9 +185,11 @@ foreach ($doc['tags'] as $tag) {
 // ---- one schema name for each thing. A second class with a name would be
 // lost without a word, so count the names each class may take.
 $names = ['OpenApiDocument', 'Page', 'PageLinks', 'PeerExportVersion', 'Problem', 'ProblemCode', 'ProblemField', 'ServerInformation', 'SnapinFilesUpload', 'StartedTask', 'StartedTasks'];
+$names = array_merge($names, ['PeerExportGroupMembershipGroup', 'PeerExportGroupMembershipGroupType',
+    'PeerExportGroupMembershipHost', 'PeerExportGroupMembershipHostType']);
 foreach (V2Routes::all() as $route) {
     if ('peerExport' === $route['op']) {
-        $name = 'PeerExport' . V2Routes::noun($route['class']);
+        $name = 'PeerExport' . ('groupassociation' === $route['class'] ? 'GroupMembership' : V2Routes::noun($route['class']));
         array_push($names, $name, $name . 'Page');
     }
     if ('list' !== $route['op']) {
@@ -205,7 +207,8 @@ foreach (V2Routes::all() as $route) {
     }
 }
 $names = array_merge($names, ['GroupConflicts', 'ImageVerificationFailures', 'ImageVerificationFailuresItem', 'ImageVerificationFailuresItemProblem',
-    'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued']);
+    'AgentEnrollmentConflictHost', 'AgentEnrollmentDecision', 'AgentSeatRemoval', 'AgentTokenIssued', 'BootPinCreate', 'BootPinIssued', 'WebhookIssued',
+    'ImageWimFile', 'ImageWimEdition', 'ImageWimImport', 'ImageWimImported']);
 $wires = array_merge(\FOG\Webhook\Endpoints::WIRE_NAMES, [\FOG\Webhook\Endpoints::TEST_WIRE]);
 foreach ($wires as $wire) {
     $event = 'Event' . V2Name::pascal(str_replace('.', '-', $wire));
@@ -228,6 +231,7 @@ foreach ($schemas as $name => $schema) {
         // PHP 7.4: substr() of an empty string is false.
         $ref = (string)substr((string)($property['$ref'] ?? $property['anyOf'][0]['$ref'] ?? ''), strlen('#/components/schemas/'));
         if ('' !== $ref && !isset($schemas[$ref]['enum']) && $ref !== $name . 'Data'
+            && $ref !== $name . V2Name::pascal($field)
             && !in_array($ref, ['ImageVerificationFailures', 'Page', 'PageLinks'], true)
         ) {
             $wrong[] = "$name.$field is $ref";
@@ -699,6 +703,17 @@ $t->check(
 
 // ---- the webhooks, the same events as v1.
 $v1 = \FOG\Router\OpenAPI::document(true);
+// A rule's manufacturer may be null (any), and a create still names it (#3584).
+foreach ([
+    'v2' => [$schemas['HardwareModelRuleCreate'], 'manufacturerId', $schemas['HardwareModelRuleSource']],
+    'v1' => [$v1['components']['schemas']['Hardwaremodelrule'], 'manufacturerID', $v1['components']['schemas']['Hardwaremodelrule']['properties']['source']],
+] as $version => list($create, $field, $source)) {
+    $t->check(
+        "$version: the manufacturer of a rule is required and nullable",
+        in_array($field, $create['required'], true) && ['integer', 'null'] === $create['properties'][$field]['type']
+    );
+    $t->check("$version: the document names every source", \FOG\Util\HardwareModelMatcher::SOURCES === $source['enum']);
+}
 $hooks = $doc['webhooks'] ?? [];
 $t->check('the v2 webhooks are the v1 ones', $wires === array_keys($v1['webhooks']) && $wires === array_keys($hooks));
 $bad = [];

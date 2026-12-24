@@ -140,4 +140,17 @@ $t->check(
 );
 $t->check('the second run wrote one more audit row only', 1 === $audits(6) && 1 === $audits(1) && 1 === $audits(8));
 
+// --- a rule of any manufacturer, on the serial number and the asset tag (#3584) -
+$pdo->exec(
+    'INSERT INTO `hardwareModelRules` (`hwrModelID`, `hwrManufacturerID`, `hwrSource`, `hwrMode`, `hwrPattern`) VALUES '
+    . "(2, NULL, 'sysserial', 'exact', 'SER-5'), (3, NULL, 'caseasset', 'exact', 'TAG-7'), "
+    . "(3, NULL, 'sysproduct', 'exact', '20L9')"
+);
+$pdo->exec("UPDATE `inventory` SET `iSysserial` = 'ser-5' WHERE `iHostID` = 5");
+$pdo->exec("INSERT INTO `inventory` (`iHostID`, `iSysman`, `iSysproduct`, `iCaseasset`) VALUES (7, 'HP', 'X', 'tag-7')");
+$counts = HardwareModelAssignment::applyAll([1, 5, 7], 'ui-test');
+$t->check('a Dell gets the model of a rule of any on its serial number, got ' . json_encode($state(5)), [2, 0] === $state(5));
+$t->check('an unknown manufacturer gets the model of a rule of any on its asset tag, got ' . json_encode($state(7)), [3, 0] === $state(7));
+$t->check('a host that its own manufacturer matches keeps its model, got ' . json_encode($state(1)), [1, 0] === $state(1));
+
 $t->finish();

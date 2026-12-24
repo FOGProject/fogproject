@@ -596,6 +596,9 @@ foreach ([
     ['packages/web/src/Router/Route.php', 'public static function imageGenerationUpdate(', 'updateAuditRow', '_generationRequest('],
     ['packages/web/src/Router/Route.php', 'public static function imageRestore(', 'restoreAuditRow', '_generationRequest('],
     ['packages/web/src/Router/Route.php', 'public static function imageGenerationDelete(', 'deleteAuditRow', '_generationRequest('],
+    // The import of a WIM file (#3574), with the same row at both.
+    ['packages/web/src/Pages/ImageManagement.php', 'public function importwimPost(', 'WimImport::auditRow('],
+    ['packages/web/src/Router/Route.php', 'public static function imageWimImport(', 'WimImport::auditRow('],
 ] as $entry) {
     list($path, $sig, $row) = $entry;
     $recorder = isset($entry[3]) ? $entry[3] : 'Audit::record(';
@@ -618,8 +621,8 @@ foreach ([
         || false === strpos($body, $row)
     ) {
         $failures[] = "$path $sig does not record its request: it must call "
-            . $recorder . ' with ImageGenerations::' . $row . '. A restore, '
-            . 'delete or update an administrator asked for would leave no row.';
+            . $recorder . ' with ' . $row . '. A restore, a delete, an update '
+            . 'or an import that an administrator asked for would leave no row.';
     }
 }
 $helper = (string) methodBody(

@@ -326,8 +326,9 @@ $check(
 );
 
 $check(
-    'image.generation is server-owned (#2429): only a capture raises it',
-    ['generation'] === Route::serverOwnedFields('image')
+    'image.generation is server-owned (#2429), and so are the two values of '
+    . 'an imported WIM file (#3574)',
+    ['generation', 'wimIndex', 'wimAppliedBytes'] === Route::serverOwnedFields('image')
 );
 
 /*

@@ -76,6 +76,7 @@ use FOG\Items\Image;
 use FOG\Items\User;
 use FOG\Pages\ImageManagement;
 use FOG\Pages\RemoteServerManagement;
+use FOG\Router\V2PeerExport;
 use FOG\Service\ImagePull;
 use FOG\Util\RemoteSecret;
 
@@ -250,7 +251,7 @@ $expected = [
     'applysharedsettings' => 'settings.edit',
     'getremoteimages' => 'remoteserver.view', 'getremotegroups' => 'remoteserver.view',
     'testserver' => 'remoteserver.view',
-    'pullgroup' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
+    'pullgroup' => 'remoteserver.edit', 'applyexport' => 'remoteserver.edit', 'addserver' => 'remoteserver.create',
     'confirmpin' => 'remoteserver.edit', 'settoken' => 'remoteserver.edit', 'editserver' => 'remoteserver.edit',
     'pullnow' => 'remoteserver.edit', 'pullfirmware' => 'remoteserver.edit',
     'setauto' => 'remoteserver.edit', 'accept' => 'remoteserver.edit',
@@ -1497,6 +1498,36 @@ $t->check(
 $t->check(
     'the refused rename changed nothing',
     'dupsrvB' === $pdo->query('SELECT `rsName` FROM `remoteServers` WHERE `rsID` = 22')->fetchColumn()
+);
+
+$pdo->prepare(
+    'INSERT INTO remoteServers (rsID, rsName, rsURL, rsPin, rsTokenCipher) VALUES (23, ?, ?, ?, ?)'
+)->execute(['apply fixture', RSP_URL, RSP_PIN_A, RemoteSecret::encrypt(RPF_API_TOKEN)]);
+$sourceId = str_repeat('b', 32);
+$requested = [];
+ImagePull::$fetcher = static function ($url, $options, $receive) use (&$requested, $sourceId) {
+    $path = (string)parse_url($url, PHP_URL_PATH);
+    $requested[$path] = $options[CURLOPT_PINNEDPUBLICKEY] ?? null;
+    $rows = $path === '/fog/api/v2' . V2PeerExport::pathOf('group')
+        ? [['id' => 81, 'name' => 'apply fixture group']] : [];
+    $receive((string)json_encode([
+        'version' => V2PeerExport::VERSION, 'serverId' => $sourceId, 'data' => $rows,
+        'page' => ['total' => count($rows), 'returned' => count($rows), 'nextCursor' => null],
+    ]), 200);
+    return ['status' => 200, 'error' => '', 'errno' => 0, 'headers' => []];
+};
+$setPerms(['remoteserver.view']);
+list($denied) = $call('applyexportPost', ['id' => 23]);
+$t->check('apply denies a viewer before contacting the source', 403 === $denied && [] === $requested);
+$setPerms(['remoteserver.edit', 'group.create']);
+list($status, $body) = $call('applyexportPost', ['id' => 23]);
+$t->check(
+    'apply reads all five exports with the confirmed pin and binds the imported group',
+    202 === $status && 1 === ($body['created'] ?? null)
+    && count($requested) === count(V2PeerExport::KEYS)
+    && ['sha256//' . RSP_PIN_A] === array_values(array_unique($requested))
+    && 'imported' === $pdo->query("SELECT groupExportOrigin FROM `groups` WHERE groupName = 'apply fixture group'")->fetchColumn()
+    && $sourceId === $pdo->query('SELECT rapServerID FROM remoteApplyPeers WHERE rapRemoteID = 23')->fetchColumn()
 );
 
 $t->finish();

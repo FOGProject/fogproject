@@ -471,6 +471,7 @@ $expected = [
     // server's storage group is config, SET NULL: the server stays, with none.
     'remoteImages.riRemoteServerID',
     'remoteImages.riLocalImageID',
+    'remoteApplyPeers.rapRemoteID',
     'remoteServers.rsStorageGroupID',
     'remoteServers.rsPeerApprovalTokenID',
     // A restore request of the archive tier (schema 564, #2331). satellite,

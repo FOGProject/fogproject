@@ -368,6 +368,8 @@ image.archiveKeep archiveKeep
 image.engine engine
 image.wimCompress wimCompress
 image.cleanBootEntries cleanBootEntries
+image.wimIndex wimIndex
+image.wimAppliedBytes wimAppliedBytes
 imageassociation.id id
 imageassociation.imageID imageId
 imageassociation.storagegroupID storageGroupId

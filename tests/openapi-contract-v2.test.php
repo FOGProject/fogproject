@@ -76,6 +76,8 @@ const V2W_REFUSED = [
     'DELETE /host-directories/{id}' => 'The only rows are the fixture\'s, and each host has a directory operation (409).',
     'POST /storage-groups/{id}/snapin-files' => 'The files go to a storage node over SFTP, and this rig has none. The refusals are walked, and tests/api-duplicate-routes-db.test.php sends a file.',
     'POST /agent-enrollments/{id}/actions/approve' => 'The fixture has no request that an agent signed. The 409 of one with no host is walked, and tests/api-v2-secrets.test.php approves one.',
+    'POST /images/{id}/actions/read-wim' => 'The file is on a storage node, and this rig has none. The 409 of a Partclone image is walked, and tests/wim-import-db.test.php reads a file.',
+    'POST /images/{id}/actions/import-wim' => 'As read-wim.',
     'POST /plugins/{id}/actions/install' =>'A plugin installs its code from disk, and the repo ships no plugin (ADR 0009). The 409 of a plugin with no code is walked.',
 ];
 /**
@@ -488,6 +490,18 @@ $actions = static function () use ($send, $note) {
     $pending = yield from $send('GET', '/image-verifications', 0, '?filter[imageId]=1');
     if (202 !== $asked['status'] || !in_array('pending', array_column($pending['array']['data'], 'state'), true)) {
         $note('the verify answered ' . $asked['status'] . ' ' . $asked['body']);
+    }
+    foreach (['read-wim' => null, 'import-wim' => ['index' => 1]] as $action => $body) {
+        $refused = yield from $send('POST', "/images/{id}/actions/$action", 1, '', $body);
+        if (409 !== $refused['status'] || 'request.conflict' !== ($refused['array']['code'] ?? '')) {
+            $note("$action of a Partclone image answered " . $refused['status'] . ' ' . $refused['body']);
+        }
+    }
+    foreach (['a text' => '1', 'zero' => 0, 'a fraction' => 1.5] as $what => $index) {
+        $refused = yield from $send('POST', '/images/{id}/actions/import-wim', 1, '', ['index' => $index]);
+        if (422 !== $refused['status'] || ['index'] !== array_column($refused['array']['errors'] ?? [], 'field')) {
+            $note("import-wim with $what as the index answered " . $refused['status'] . ' ' . $refused['body']);
+        }
     }
     $made = yield from $send('POST', '/plugins/{id}/actions/install', 1);
     if (409 !== $made['status']) {
