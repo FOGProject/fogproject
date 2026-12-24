@@ -3867,9 +3867,6 @@ msgstr "Zmiana okresu przechowywania wymaga uprawnienia do zarządzania audytem"
 msgid "Changing this setting takes effect after you reload the page. A hard refresh (Ctrl+F5, or Cmd+Shift+R) may be required."
 msgstr "Zmiana tego ustawienia będzie widoczna po przeładowaniu strony. Może być konieczne wymuszone odświeżenie (Ctrl+F5 lub Cmd+Shift+R)."
 
-msgid "Channel"
-msgstr "Kanał"
-
 msgid "Channel call is invalid"
 msgstr "Nieprawidłowe wywołanie kanału"
 
@@ -23762,6 +23759,9 @@ msgstr[2] "Problem"
 
 #~ msgid "Change the name and params on the profile."
 #~ msgstr "Zmień nazwę i parametry profilu."
+
+#~ msgid "Channel"
+#~ msgstr "Kanał"
 
 #~ msgid "Channel not found"
 #~ msgstr "Nie znaleziono kanału"

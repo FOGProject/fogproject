@@ -3850,9 +3850,6 @@ msgstr "保持期間の変更には監査管理権限が必要です"
 msgid "Changing this setting takes effect after you reload the page. A hard refresh (Ctrl+F5, or Cmd+Shift+R) may be required."
 msgstr "この設定の変更はページを再読み込みすると反映されます。強制再読み込み（Ctrl+F5 または Cmd+Shift+R）が必要な場合があります。"
 
-msgid "Channel"
-msgstr "チャンネル"
-
 msgid "Channel call is invalid"
 msgstr "チャネル呼び出しが無効です"
 
@@ -24071,6 +24068,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Cannot view from browser"
 #~ msgstr "ブラウザーから表示できません"
+
+#~ msgid "Channel"
+#~ msgstr "チャンネル"
 
 #~ msgid "Channel not found"
 #~ msgstr "チャンネルが見つかりません"
