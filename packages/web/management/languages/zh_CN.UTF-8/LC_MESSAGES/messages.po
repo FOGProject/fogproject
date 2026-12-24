@@ -4077,10 +4077,6 @@ msgid "Channel call is invalid"
 msgstr "通道调用无效"
 
 #, fuzzy
-msgid "Channel not found"
-msgstr "未发现记录，错误： %s"
-
-#, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "主板资产标签"
 
@@ -17000,6 +16996,9 @@ msgstr "斯莱克账户"
 msgid "Slack User/Slack Channel"
 msgstr "用户/通道名称"
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -22942,10 +22941,6 @@ msgid "User matched none of the mapped groups"
 msgstr ""
 
 #, fuzzy
-msgid "User not found"
-msgstr "未发现记录，错误： %s"
-
-#, fuzzy
 msgid "User update failed!"
 msgstr "用户更新失败"
 
@@ -24686,6 +24681,9 @@ msgstr ""
 msgid "never reported"
 msgstr "库存"
 
+msgid "no answer"
+msgstr ""
+
 #, fuzzy
 msgid "no capture manifest"
 msgstr "无法创建管理单元工作"
@@ -25460,6 +25458,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "无法连接到数据库"
+
+#, fuzzy
+#~ msgid "Channel not found"
+#~ msgstr "未发现记录，错误： %s"
 
 #~ msgid "Check that database is running"
 #~ msgstr "检查数据库运行"
@@ -26434,6 +26436,10 @@ msgstr[1] "不是一个数字"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "服务更新！"
+
+#, fuzzy
+#~ msgid "User not found"
+#~ msgstr "未发现记录，错误： %s"
 
 #, fuzzy
 #~ msgid "You have version"

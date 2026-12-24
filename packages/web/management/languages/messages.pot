@@ -3648,9 +3648,6 @@ msgstr ""
 msgid "Channel call is invalid"
 msgstr ""
 
-msgid "Channel not found"
-msgstr ""
-
 msgid "Chassis Asset Tag"
 msgstr ""
 
@@ -14748,6 +14745,9 @@ msgstr ""
 msgid "Slack User/Slack Channel"
 msgstr ""
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -19973,9 +19973,6 @@ msgstr ""
 msgid "User matched none of the mapped groups"
 msgstr ""
 
-msgid "User not found"
-msgstr ""
-
 msgid "User update failed!"
 msgstr ""
 
@@ -21521,6 +21518,9 @@ msgid "never"
 msgstr ""
 
 msgid "never reported"
+msgstr ""
+
+msgid "no answer"
 msgstr ""
 
 msgid "no capture manifest"

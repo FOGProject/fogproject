@@ -4078,10 +4078,6 @@ msgid "Channel call is invalid"
 msgstr "Kanalaufruf ist ungültig"
 
 #, fuzzy
-msgid "Channel not found"
-msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
-
-#, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "Mainboard Asset-Tag"
 
@@ -17018,6 +17014,9 @@ msgstr "Slack Accounts"
 msgid "Slack User/Slack Channel"
 msgstr "Benutzer-/ Kanalname"
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -22964,10 +22963,6 @@ msgid "User matched none of the mapped groups"
 msgstr ""
 
 #, fuzzy
-msgid "User not found"
-msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
-
-#, fuzzy
 msgid "User update failed!"
 msgstr "Benutzer-Update fehlgeschlagen"
 
@@ -24711,6 +24706,9 @@ msgstr ""
 msgid "never reported"
 msgstr "Inventar"
 
+msgid "no answer"
+msgstr ""
+
 #, fuzzy
 msgid "no capture manifest"
 msgstr "Erstellen eines Snapin-Jobs fehlgeschlagen"
@@ -25497,6 +25495,10 @@ msgstr[1] "Keine Zahl"
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Verbindung zum FTP-Server nicht möglich"
+
+#, fuzzy
+#~ msgid "Channel not found"
+#~ msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 
 #~ msgid "Check that database is running"
 #~ msgstr "Überprüfen Sie, ob die Datenbank ausgeführt wird"
@@ -26546,6 +26548,10 @@ msgstr[1] "Keine Zahl"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Site aktualisiert!"
+
+#, fuzzy
+#~ msgid "User not found"
+#~ msgstr "Datensatz wurde nicht gefunden, Fehler: %s"
 
 #, fuzzy
 #~ msgid "You have version"

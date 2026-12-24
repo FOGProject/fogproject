@@ -4077,10 +4077,6 @@ msgid "Channel call is invalid"
 msgstr "Channel call is invalid"
 
 #, fuzzy
-msgid "Channel not found"
-msgstr "Record not found, Error: %s"
-
-#, fuzzy
 msgid "Chassis Asset Tag"
 msgstr "Motherboard Asset Tag"
 
@@ -17012,6 +17008,9 @@ msgstr "Slack Accounts"
 msgid "Slack User/Slack Channel"
 msgstr "User/Channel Name"
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -22953,10 +22952,6 @@ msgid "User matched none of the mapped groups"
 msgstr ""
 
 #, fuzzy
-msgid "User not found"
-msgstr "Record not found, Error: %s"
-
-#, fuzzy
 msgid "User update failed!"
 msgstr "User update failed"
 
@@ -24697,6 +24692,9 @@ msgstr ""
 msgid "never reported"
 msgstr "Inventory"
 
+msgid "no answer"
+msgstr ""
+
 #, fuzzy
 msgid "no capture manifest"
 msgstr "Failed to create Snapin Job"
@@ -25471,6 +25469,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "Cannot connect to ftp server"
 #~ msgstr "Cannot connect to database"
+
+#, fuzzy
+#~ msgid "Channel not found"
+#~ msgstr "Record not found, Error: %s"
 
 #~ msgid "Check that database is running"
 #~ msgstr "Check that database is running"
@@ -26445,6 +26447,10 @@ msgstr[1] "Not a number"
 #, fuzzy
 #~ msgid "User Site Updated!"
 #~ msgstr "Service Updated!"
+
+#, fuzzy
+#~ msgid "User not found"
+#~ msgstr "Record not found, Error: %s"
 
 #, fuzzy
 #~ msgid "You have version"

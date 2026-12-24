@@ -3833,9 +3833,6 @@ msgstr "チャンネル"
 msgid "Channel call is invalid"
 msgstr "チャネル呼び出しが無効です"
 
-msgid "Channel not found"
-msgstr "チャンネルが見つかりません"
-
 msgid "Chassis Asset Tag"
 msgstr "シャーシ資産タグ"
 
@@ -15790,6 +15787,9 @@ msgstr "Slack トークン"
 msgid "Slack User/Slack Channel"
 msgstr "Slack ユーザー/Slack チャンネル"
 
+msgid "Slack refused the message"
+msgstr ""
+
 msgid "Slow"
 msgstr ""
 
@@ -21467,9 +21467,6 @@ msgstr "ユーザーグループを更新しました！"
 msgid "User matched none of the mapped groups"
 msgstr "ユーザーはマッピングされたどのグループにも所属していません"
 
-msgid "User not found"
-msgstr "ユーザーが見つかりません"
-
 msgid "User update failed!"
 msgstr "ユーザーの更新に失敗しました！"
 
@@ -23113,6 +23110,9 @@ msgstr "なし"
 msgid "never reported"
 msgstr "報告履歴なし"
 
+msgid "no answer"
+msgstr ""
+
 #, fuzzy
 msgid "no capture manifest"
 msgstr "マニフェスト内のファイル"
@@ -23926,6 +23926,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "Cannot view from browser"
 #~ msgstr "ブラウザーから表示できません"
+
+#~ msgid "Channel not found"
+#~ msgstr "チャンネルが見つかりません"
 
 #~ msgid "Chat is also available on the forums for more realtime help"
 #~ msgstr "よりリアルタイムなサポートが必要な場合は、フォーラムのチャットも利用できます"
@@ -26079,6 +26082,9 @@ msgstr[0] "数値ではありません"
 
 #~ msgid "User name"
 #~ msgstr "ユーザー名"
+
+#~ msgid "User not found"
+#~ msgstr "ユーザーが見つかりません"
 
 #~ msgid "User/Channel to post to"
 #~ msgstr "投稿先のユーザー/チャンネル"
