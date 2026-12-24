@@ -985,10 +985,13 @@ function Get-FogImportedBytes {
 <#
 .SYNOPSIS
 The DISM /ConfigFile text that leaves the capture's own folders out, and
-the folder where the FOG agent stages WinPE (#3388).
+the folder where the FOG agent stages WinPE (#3388). It also names the files
+of DISM's own default list, because a custom list can replace that list: the
+hibernation and page files would add gigabytes to the image.
 #>
 function New-FogDismExclusion {
-    return "[ExclusionList]`r`n\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n"
+    $default = "\`$ntfs.log`r`n\hiberfil.sys`r`n\pagefile.sys`r`n\swapfile.sys`r`n\System Volume Information`r`n\RECYCLER`r`n\Windows\CSC`r`n"
+    return "[ExclusionList]`r`n$default\fog-capture`r`n\fog-scratch`r`n\Program Files\FOG\agent\winpe`r`n"
 }
 
 <#
@@ -2525,7 +2528,9 @@ function Invoke-FogCapture {
     Wait-FogDebug
     if ($safety.DeleteHiberfil) {
         Write-FogLog 'Deleting hiberfil.sys (FOG_CAPTUREIGNOREPAGEHIBER).'
-        Remove-Item -LiteralPath $hiberPath -Force
+        # Windows gives this file the delete right only. Remove-Item -Force
+        # changes its attributes first, which needs one more right.
+        [IO.File]::Delete($hiberPath)
     }
     try {
         New-Item -ItemType Directory -Force -Path $cap, $scratch | Out-Null
