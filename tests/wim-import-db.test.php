@@ -375,7 +375,7 @@ $verify = static function () use ($pdo, $root) {
     $result[] = (int)$pdo->query('SELECT COUNT(*) FROM `imageManifestFiles` WHERE `imfImageID` = 1')->fetchColumn();
     return $result;
 };
-$wimChanged = 'image.wim changed after it was imported, so this image cannot be deployed. Import the file again.';
+$wimChanged = 'image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.';
 $hourAgo = time() - 3600;
 $seed();
 touch($file, $hourAgo);

@@ -639,13 +639,14 @@ class ImageVerify extends FOGService
             // times are whole seconds of the clock of this node, whatever
             // its time zone is. An import with no file on record, from
             // before this check, counts as changed: a new import costs less
-            // than a wrong index.
+            // than a wrong index. The copy of a new master node can have
+            // another time, and it is refused too.
             if (null !== $imported && $imported !== $wimFile) {
                 return [
                     'state' => ImageIntegrity::NOT_VERIFIED,
                     'final' => true,
                     'failures' => [],
-                    'message' => _('image.wim changed after it was imported, so this image cannot be deployed. Import the file again.')
+                    'message' => _('image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.')
                 ];
             }
             $manifests->replace($imageID, $generation, $actual);

@@ -344,7 +344,7 @@ foreach ([
         $builds
             ? 'verified' === $r['state'] && 1 === $mf->replaced
             : 'notverified' === $r['state'] && 0 === $mf->replaced && true === ($r['final'] ?? false)
-                && 'image.wim changed after it was imported, so this image cannot be deployed. Import the file again.' === $r['message']
+                && 'image.wim changed after it was imported, or its storage group has another master node now. This image cannot be deployed until you import the file again.' === $r['message']
     );
 }
 // Another node copies the file, and its copy has another time.
