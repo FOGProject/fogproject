@@ -125,6 +125,9 @@ class Image extends FOGController
         // Route::$serverOwnedFields refuses them from a client.
         'wimIndex' => 'imageWimIndex',
         'wimAppliedBytes' => 'imageWimAppliedBytes',
+        // Whether a WIM deploy makes a recovery partition with WinRE
+        // (#3578): 0 or 1. A Partclone image ignores it.
+        'wimRecovery' => 'imageWimRecovery',
         // #3571: the image that holds the WIM file of an edition, NULL for an
         // image with its own files. Only WimEdition writes it. Last, so no
         // grid column position moves.
@@ -559,6 +562,10 @@ class Image extends FOGController
         }
         if (array_key_exists('wimCompress', $this->dirty)) {
             ImagingEngine::assertWimCompress($this->data['wimCompress']);
+        }
+        if (array_key_exists('wimRecovery', $this->dirty)) {
+            ImagingEngine::assertWimRecovery($this->data['wimRecovery']);
+            $this->set('wimRecovery', (int)$this->data['wimRecovery']);
         }
         if (ImagingEngine::WIM === $this->get('engine')
             && (int)$this->get('allowRemotePull') === 1

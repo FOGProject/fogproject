@@ -130,6 +130,8 @@ $current = static function () {
 // ------------------------------------------------------------ 1. it works
 
 $seed();
+// Not the defaults, so that a setting that is not copied shows.
+$pdo->exec("UPDATE `images` SET `imageWimCompress` = 'fast', `imageWimRecovery` = 1 WHERE `imageID` = 1");
 $owner = $pdo->query('SELECT * FROM `images` WHERE `imageID` = 1')->fetch(\PDO::FETCH_ASSOC);
 $groups = $one('SELECT CONCAT_WS(\':\', `igaImageID`, `igaStorageGroupID`, `igaPrimary`) FROM `imageGroupAssoc` ORDER BY `igaID`');
 $count = (int)$one('SELECT COUNT(*) FROM `images`');
@@ -143,7 +145,12 @@ $t->check(
     'it is enabled, and is not replicated or offered to another server',
     ['1', '0', '0'] === [(string)$new['imageEnabled'], (string)$new['imageReplicate'], (string)$new['imageAllowRemotePull']]
 );
-$copied = ['imageOSID', 'imageTypeID', 'imagePartitionTypeID', 'imageArchID', 'imageFormat', 'imageCompress', 'imageWimCompress', 'imageEngine'];
+$copied = [
+    'osID' => 'imageOSID', 'imageTypeID' => 'imageTypeID', 'imagePartitionTypeID' => 'imagePartitionTypeID',
+    'archID' => 'imageArchID', 'format' => 'imageFormat', 'compress' => 'imageCompress',
+    'wimCompress' => 'imageWimCompress', 'wimRecovery' => 'imageWimRecovery', 'engine' => 'imageEngine'
+];
+$t->check('every copied field is tested', array_keys($copied) === (new \ReflectionClassConstant(WimEdition::class, 'COPIED'))->getValue());
 $t->check(
     'it has the settings of the owner',
     array_intersect_key($owner, array_flip($copied)) === array_intersect_key($new, array_flip($copied))
@@ -347,7 +354,7 @@ foreach ($ways as $what => $change) {
 $fixed = '400 Image Win11 Pro uses the WIM file of another image. Only its name, description, Enabled and Protected can change.';
 $changes = [
     'path' => 'other', 'osID' => 2, 'imageTypeID' => 2, 'imagePartitionTypeID' => 2, 'archID' => 2, 'format' => 0,
-    'compress' => 9, 'wimCompress' => 'fast', 'toReplicate' => 1, 'allowRemotePull' => 1, 'archiveKeep' => 3
+    'compress' => 9, 'wimCompress' => 'fast', 'wimRecovery' => 1, 'toReplicate' => 1, 'allowRemotePull' => 1, 'archiveKeep' => 3
 ];
 $t->check('every fixed field is tested', array_keys($changes) === (new \ReflectionClassConstant(WimEdition::class, 'FIXED'))->getValue());
 foreach ($changes as $field => $value) {
@@ -415,7 +422,8 @@ $general = static function (array $post) {
 $seed();
 $got = $general([
     'image' => 'Win11 Pro N', 'description' => 'n', 'isEnabled' => 'on', 'path' => 'win11', 'os' => '1', 'imagetype' => '2',
-    'imagepartitiontype' => '2', 'archID' => '3', 'imagemanage' => '0', 'compress' => '1', 'toReplicate' => 'on'
+    'imagepartitiontype' => '2', 'archID' => '3', 'imagemanage' => '0', 'compress' => '1', 'wimRecovery' => 'on',
+    'toReplicate' => 'on'
 ]);
 $after = $pdo->query('SELECT * FROM `images` WHERE `imageID` = 2')->fetch(\PDO::FETCH_ASSOC);
 $t->check(

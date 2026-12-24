@@ -370,6 +370,7 @@ image.wimCompress wimCompress
 image.cleanBootEntries cleanBootEntries
 image.wimIndex wimIndex
 image.wimAppliedBytes wimAppliedBytes
+image.wimRecovery wimRecovery
 image.wimSourceID wimSourceId
 imageassociation.id id
 imageassociation.imageID imageId

@@ -64,6 +64,7 @@ class WimEdition extends FOGBase
         'format',
         'compress',
         'wimCompress',
+        'wimRecovery',
         'engine'
     ];
     /**
@@ -80,6 +81,7 @@ class WimEdition extends FOGBase
         'format',
         'compress',
         'wimCompress',
+        'wimRecovery',
         'toReplicate',
         'allowRemotePull',
         'archiveKeep'

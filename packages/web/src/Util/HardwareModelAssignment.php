@@ -102,7 +102,11 @@ final class HardwareModelAssignment extends FOGBase
         foreach ($rows as $row) {
             $catalog['rules'][] = [
                 'model' => (int)$row['hwrModelID'],
-                'manufacturer' => (int)$row['hwrManufacturerID'],
+                // NULL is any manufacturer. A stray 0 stays 0 and matches
+                // no machine.
+                'manufacturer' => null === $row['hwrManufacturerID']
+                    ? null
+                    : (int)$row['hwrManufacturerID'],
                 'source' => (string)$row['hwrSource'],
                 'mode' => (string)$row['hwrMode'],
                 'pattern' => (string)$row['hwrPattern'],
@@ -129,10 +133,12 @@ final class HardwareModelAssignment extends FOGBase
     /**
      * Sets the model of one host from the inventory strings it just reported.
      *
-     * Nothing changes when the four strings are all blank (an empty read
-     * says nothing about the machine), when the catalog holds no rule, or
-     * when a person chose the model of the host. A machine that matches no
-     * model, or two, is given no model. The write is one UPDATE that names
+     * Nothing changes when the catalog holds no rule, or when a person chose
+     * the model of the host. A machine that matches no model, or two, is
+     * given no model. When the manufacturer and the model strings are all
+     * blank, the read says too little: a host that has a model keeps it,
+     * whatever the rules of any manufacturer say, and a host with none gets
+     * one only when they name exactly one. The write is one UPDATE that names
      * the Manual flag in its WHERE, so a choice a person makes between the
      * read and the write wins. One audit row (host.hardwaremodel) is written
      * when the model changed, and none otherwise.
@@ -140,8 +146,8 @@ final class HardwareModelAssignment extends FOGBase
      * Never throws.
      *
      * @param int    $hostID the host that was saved
-     * @param array  $fields the inventory strings: sysman, sysproduct,
-     *                       sysversion and mbproductname
+     * @param array  $fields the inventory strings: sysman and each of
+     *                       HardwareModelMatcher::SOURCES
      * @param string $source the Audit auth source of the caller
      * @param array  $loaded a catalog applyAll() already read, so a run over
      *                       many hosts reads the tables once; empty reads it
@@ -186,9 +192,16 @@ final class HardwareModelAssignment extends FOGBase
                 return self::SKIPPED;
             }
             $new = $found['modelID'];
+            // On an empty read a serial number or an asset tag alone can give
+            // a host its first model, and never changes the one it has.
+            $empty = HardwareModelMatcher::isEmptyRead(
+                (string)($fields['sysman'] ?? ''),
+                $sources
+            );
             $q = self::$DB->link()->prepare(
                 'UPDATE `hosts` SET `hostHardwareModelID` = ? '
                 . 'WHERE `hostID` = ? AND `hostHardwareModelManual` = 0 '
+                . ($empty ? 'AND `hostHardwareModelID` IS NULL ' : '')
                 . 'AND NOT (`hostHardwareModelID` <=> ?)'
             );
             $q->execute([$new, $hostID, $new]);
@@ -268,7 +281,8 @@ final class HardwareModelAssignment extends FOGBase
         $catalog = self::catalog();
         $rows = self::_all(
             'SELECT `hostID`, `iSysman`, `iSysproduct`, `iSysversion`, '
-            . '`iMbproductname` FROM `hosts` INNER JOIN `inventory` '
+            . '`iMbproductname`, `iSysserial`, `iCaseasset` '
+            . 'FROM `hosts` INNER JOIN `inventory` '
             . 'ON `inventory`.`iHostID` = `hosts`.`hostID` '
             . 'WHERE `hosts`.`hostHardwareModelManual` = 0'
         );
@@ -285,7 +299,9 @@ final class HardwareModelAssignment extends FOGBase
                 'sysman' => (string)$row['iSysman'],
                 'sysproduct' => (string)$row['iSysproduct'],
                 'sysversion' => (string)$row['iSysversion'],
-                'mbproductname' => (string)$row['iMbproductname']
+                'mbproductname' => (string)$row['iMbproductname'],
+                'sysserial' => (string)$row['iSysserial'],
+                'caseasset' => (string)$row['iCaseasset']
             ];
             // forHost() answers UNCHANGED for a host that matched its own
             // model and for one that matched none; the match tells them apart.

@@ -19,6 +19,7 @@ use FOG\Base\FOGManagerController;
 use FOG\Base\FOGPage;
 use FOG\Base\StorageEpoch;
 use FOG\Items\BootPin;
+use FOG\Items\Host;
 use FOG\Items\HostImagingRate;
 use FOG\Items\HostNetworkNeighbor;
 use FOG\Items\MulticastSession;
@@ -455,6 +456,9 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
+        if (Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         echo '<!-- Active Tasks -->';
         $this->render(
             12,
@@ -1641,6 +1645,9 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
+        if (Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         echo '<!-- Scheduled Tasks -->';
         $this->render(
             12,
@@ -1703,6 +1710,9 @@ class TaskManagement extends FOGPage
             [],
             []
         ];
+        if (Authorization::can('host.view')) {
+            $this->appendHostAssetHeaders();
+        }
         echo '<!-- Recent Tasks -->';
         echo '<div class="row mb-3">';
         echo '<div class="col-sm-4">';
@@ -2115,6 +2125,11 @@ class TaskManagement extends FOGPage
             ON `tasks`.`taskCreateBy` = `users`.`uName`
             WHERE $total";
         $columns = $this->_taskJoinColumns();
+        $assetColumns = Authorization::can('host.view') ? Host::assetGridColumns($pass_vars) : [];
+        if ($assetColumns !== []) {
+            [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
+            $columns = array_merge($columns, $assetColumns);
+        }
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
             FOGManagerController::complex(
                 $pass_vars,
@@ -2270,6 +2285,11 @@ class TaskManagement extends FOGPage
                 return $best;
             }
         ];
+        $assetColumns = Authorization::can('host.view') ? Host::assetGridColumns($pass_vars) : [];
+        if ($assetColumns !== []) {
+            [$tasksSqlStr, $tasksFilterStr] = Host::assetGridQueries($tasksSqlStr, $tasksFilterStr);
+            $columns = array_merge($columns, $assetColumns);
+        }
         $this->jsonSend(HTTPResponseCodes::HTTP_SUCCESS, json_encode(
             FOGManagerController::complex(
                 $pass_vars,
@@ -3239,12 +3259,7 @@ class TaskManagement extends FOGPage
     public function getScheduledTasks()
     {
         header('Content-type: application/json');
-        parse_str(
-            file_get_contents('php://input'),
-            $pass_vars
-        );
-
-        Route::active('scheduledtask');
+        Route::listemGrid('scheduledtask', ['isActive' => 1]);
         echo Route::getData();
     }
     /**

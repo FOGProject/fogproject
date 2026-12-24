@@ -29,6 +29,19 @@ section 6. See the next section.
 Amended 2026-12-23 (#3089): v2 has a read-only export for Remote FOG peers.
 See "The Remote FOG export" below.
 
+Amended 2026-12-24 (#3584): the hardware model rule changes in the
+unversioned document and in the v1 document. The `source` list gains
+`sysserial` and `caseasset`, so a rule can answer either on both prefixes.
+The list is open: a client must accept a value it does not know.
+`manufacturerID` can answer null, which means any manufacturer. A cursor sort
+on `manufacturerID` is refused, because a cursor needs a column that is never
+null. The named step `gh3584-rule-any-manufacturer` made the column nullable.
+This follows the #3043 precedent: the document states what the route does,
+and the old list would make the frozen document false. No documented key,
+status code or required field changed. An existing rule keeps its values. The
+frozen document test now fails when a captured schema gains `nullable`. The
+fixture was captured again with `--capture`.
+
 ## Amended 2026-12-22 — the gaps before the v2 freeze
 
 This closes the open points of the v2 preview, amended below on the same day.

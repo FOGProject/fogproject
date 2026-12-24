@@ -738,6 +738,9 @@ final class RouteEntityWrite extends FOGBase
         if ('image' === $classname && property_exists($vars, 'wimCompress')) {
             ImagingEngine::assertWimCompress($vars->wimCompress);
         }
+        if ('image' === $classname && property_exists($vars, 'wimRecovery')) {
+            ImagingEngine::assertWimRecovery($vars->wimRecovery);
+        }
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
         // the checks below, which judge what is stored.
         $vars = RoutePrefixShim::_v1NormalizeBody($classVars, $vars);
@@ -1237,6 +1240,28 @@ final class RouteEntityWrite extends FOGBase
             );
         }
         $vars->firmwareFirst = $flag;
+    }
+    /**
+     * Turns the null of a RouteFieldPolicy::EXPLICIT_NONE field into 0.
+     *
+     * For a create only. The create loop skips a null, as if the body left the
+     * field out, and the field is required. Here a null is an answer, and the
+     * model reads the 0 the same way. An edit ignores a null, as it does for
+     * every field: only 0 changes the row. v2 is the exception, and
+     * V2Entity sends the 0 itself.
+     *
+     * @param string $classname the class being written
+     * @param object $vars      the decoded request body
+     *
+     * @return void
+     */
+    private static function _normalizeExplicitNone($classname, $vars)
+    {
+        foreach (RouteFieldPolicy::EXPLICIT_NONE[$classname] ?? [] as $key) {
+            if (property_exists($vars, $key) && null === $vars->{$key}) {
+                $vars->{$key} = 0;
+            }
+        }
     }
     /**
      * The lists of links the generic create and edit paths do not write.
@@ -3178,6 +3203,9 @@ final class RouteEntityWrite extends FOGBase
         if ('image' === $classname && property_exists($vars, 'wimCompress')) {
             ImagingEngine::assertWimCompress($vars->wimCompress);
         }
+        if ('image' === $classname && property_exists($vars, 'wimRecovery')) {
+            ImagingEngine::assertWimRecovery($vars->wimRecovery);
+        }
         // Collected, so the create names every problem at once (#3294).
         $problems = [];
         // v1: dates need a zone and booleans arrive as JSON booleans. Before
@@ -3187,6 +3215,7 @@ final class RouteEntityWrite extends FOGBase
         // A role's association keys write nothing here: refuse them (#2691).
         self::_refuseUnwrittenLists($classname, $vars);
         self::_normalizeFirmwareFirst($classname, $vars);
+        self::_normalizeExplicitNone($classname, $vars);
         self::_assertTagKeyUnset($classname, $vars->name ?? '', $vars);
         // A string that cannot fit its column is a 400, not a 500 (#2694).
         self::_assertFieldLengths($classname, $classVars, $vars, $problems);
@@ -3663,7 +3692,8 @@ final class RouteEntityWrite extends FOGBase
     /**
      * Refuses a create that leaves a required column null.
      *
-     * Required is $databaseFieldsRequired and createReferenceFields().
+     * Required is $databaseFieldsRequired, createReferenceFields() and
+     * RouteFieldPolicy::EXPLICIT_NONE.
      *
      * create() calls it at two points. When _applyCreateFields() refused a
      * field, it runs straight after the field loop, before the checks on the
@@ -3695,7 +3725,8 @@ final class RouteEntityWrite extends FOGBase
         $errors = $problems;
         $needed = array_merge(
             (array)$classVars['databaseFieldsRequired'],
-            RouteFieldPolicy::createReferenceFields($classname, $classVars)
+            RouteFieldPolicy::createReferenceFields($classname, $classVars),
+            RouteFieldPolicy::EXPLICIT_NONE[$classname] ?? []
         );
         foreach ($needed as $required) {
             $key = (string)$class->key($required);

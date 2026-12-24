@@ -7281,12 +7281,12 @@ abstract class FOGPage extends FOGBase
                                 Snapin::parseRerunLimit($rowVals[$lc])
                             );
                         } elseif ($Item instanceof Image
-                            && in_array($field, ['engine', 'wimCompress', 'cleanBootEntries'], true)
+                            && in_array($field, ['engine', 'wimCompress', 'cleanBootEntries', 'wimRecovery'], true)
                             && '' === trim((string)$rowVals[$lc])
                         ) {
                             // A file from before the column, or a blank
                             // cell: the image keeps the default (partclone,
-                            // max, 0). Setting '' would fail the row in
+                            // max, 0, 0). Setting '' would fail the row in
                             // Image::save(), or in the database.
                             continue;
                         } else {

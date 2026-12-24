@@ -524,7 +524,11 @@ function cfxOverrides($table)
         // wildcard pattern needs four characters, so a filler value is refused.
         'hardwareModelRules' => [
             'hwrSource' => static function ($k) {
-                return ['sysproduct', 'sysversion', 'mbproductname'][$k % 3];
+                // Reversed: the table gets fewer rows than there are sources,
+                // and the newest ones, at the end, need the walk most.
+                $sources = array_reverse(\FOG\Util\HardwareModelMatcher::SOURCES);
+
+                return $sources[$k % count($sources)];
             },
             'hwrMode' => static function ($k) {
                 return ['exact', 'prefix', 'suffix', 'contains'][$k % 4];
