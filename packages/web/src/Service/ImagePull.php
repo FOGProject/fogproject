@@ -1324,15 +1324,32 @@ class ImagePull extends FOGBase
      * One HTTP request through the test seam or curl. Both sources send their
      * requests here, so a test replaces the outside world in one place.
      *
-     * @param string   $url     The URL.
-     * @param array    $options The curl options.
-     * @param callable $onBody  fn(string $chunk, int $status): bool.
+     * @param string                  $url       The URL.
+     * @param array                   $options   The curl options.
+     * @param callable                $onBody    fn(string $chunk, int $status): bool.
+     * @param ImagePullRateLimit|null $rateLimit A shared budget for file and index data.
      *
      * @return array status, error, errno, headers
      */
-    public static function fetch(string $url, array $options, callable $onBody): array
-    {
+    public static function fetch(
+        string $url,
+        array $options,
+        callable $onBody,
+        ?ImagePullRateLimit $rateLimit = null
+    ): array {
         $fetcher = self::$fetcher ?: [self::class, 'curlFetch'];
+        if (null !== $rateLimit) {
+            return (array)$fetcher(
+                $url,
+                $rateLimit->curlOptions() + $options,
+                static function (string $chunk, int $status) use ($rateLimit, $onBody): bool {
+                    if (200 === $status || 206 === $status) {
+                        $rateLimit->receive(strlen($chunk));
+                    }
+                    return $onBody($chunk, $status);
+                }
+            );
+        }
         return (array)$fetcher($url, $options, $onBody);
     }
     /**

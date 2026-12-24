@@ -10,6 +10,94 @@ as written. 1.x implements a declared subset of them. Decision 5 and the
 first two rows of "Alternatives rejected" are superseded where Decision 6
 says so.
 
+Amended 2026-12-21 (#3216): nine entity events join the three task events.
+`host.created`, `host.updated`, `host.deleted`, `image.created`,
+`image.updated`, `image.deleted`, `snapin.created`, `snapin.updated` and
+`snapin.deleted` are written to `webhookEvents` and sent by the same sender.
+The rules below apply to them.
+
+- **Payload.** `data` holds the id of the object under `<class>ID`: `hostID`,
+  `imageID` or `snapinID`. A `*.updated` event also holds `fields`, the sorted
+  names of the properties that changed. It never holds a value.
+- **Bookkeeping.** A change to a property that the server writes by itself
+  sends no `*.updated`. A change to only those properties writes no row. A
+  change to one of them beside a user change leaves it out of `fields`. For a
+  host the properties are `deployed`, `pending`, `pub_key`, `sec_tok`,
+  `prev_sec_tok`, `sec_time`, `pingstatus`, `pingmethod`, `lastping`,
+  `lastcheckin`, `sbstate`, `sbstatetime`, `sbenrolled`, `sbenrollcert`,
+  `sbenrollvia`, `token`, `tokenlock`, `tokenlocktime`, `agentFingerprint`,
+  `agentNotAfter`, `agentVersion`, `agentCheckin`, `agentUpdateState`,
+  `sec_vouched`, `authFailSince`, `authFailCode`, `authFailCount` and
+  `authFailIP`. For an image they are `deployed`, `size` and `srvsize`. For a
+  snapin they are `hash` and `size`. The lists are `EntityEvents::BOOKKEEPING`.
+- **Best effort, after the write.** `EntityEvents` writes the row after the
+  save or the delete has stored. It catches every `Throwable`. It writes one
+  fault line and returns. No transaction wraps the entity save. The reason:
+  `PDODB::transaction()` turns on `throwOnQueryError`. That would change how
+  every host, image and snapin save reports its errors. The cost: a crash
+  between the save and the insert loses the event. A task event keeps its
+  transaction (Decision 6).
+- **Schema.** An entity event has no task. Step `gh3216-webhook-entity-events`
+  changes `webhookEvents.wevTaskID` to `int NULL`. The unique key
+  `(wevTaskID, wevWireName)` ignores NULL, so two events of one kind for one
+  object are two rows. A task event keeps its task id. The step also adds
+  `webhookEvents.wevAudience`, a nullable text column. Only a `*.deleted` row
+  fills it.
+- **Access.** The sender sends an entity event to an endpoint owner only when
+  all of these hold. The owner exists. The owner holds `webhook.view` and
+  `<class>.view`. The owner is unrestricted or not narrowed by site, or the
+  object is in the owner's site scope. Each check fails closed.
+  `Matcher::ownerMayReceiveEvent()` makes the decision, at fan-out and again
+  at send time. Task events and `webhook.test` are checked as before.
+- **Deleted objects.** A deleted object has no scope to check. The rule: a
+  site-limited owner receives `*.deleted` when the object was in its scope at
+  the moment of the delete. `EntityEvents::audienceBefore()` decides this
+  before the DELETE. It stores the sorted owner ids in `wevAudience`. The
+  audience is never part of the payload and the sender never sends it. An
+  unrestricted or unscoped owner needs no entry. A missing audience fails
+  closed. An image or a snapin is not site-scoped, so a limited owner is
+  always in its audience.
+- **Behavior change.** An endpoint whose event list is empty receives every
+  event. It now receives the nine new events too. An endpoint that wants only
+  task events must name them. This is deliberate (2026-12-21): "empty" means
+  every event, also the events added later. A receiver ignores a `type` it
+  does not know. This is the common webhook rule (GitHub's `*`, Stripe's
+  `enabled_events: ["*"]`).
+- **Prefix.** An endpoint may name the nine events one by one. `task.*` is
+  still the one prefix entry the API accepts.
+
+Amended 2026-12-22 (#3387): a webhook has a body version. `/api/v2` names a
+field another way than v1, and a webhook body had the v1 names for everyone. So
+a client of v2 read `hostId` in an answer and `hostID` in an event.
+
+- **One version for each webhook.** `webhookEndpoints.wepApiVersion` is `v1` or
+  `v2`. Every webhook that existed is `v1`, because a receiver in use must not
+  see its body change. Stripe has the same model.
+- **A new webhook has the version of the API that makes it.** `POST
+  /api/v2/webhooks` makes a `v2` one, and takes `apiVersion` for another. The
+  web page and the v1 and unversioned routes make a `v1` one.
+- **The v1 body does not change.** It is the text in `wevPayload`, byte for
+  byte.
+- **The v2 body** is `id`, `type`, `apiVersion` (`"v2"`), `occurredAt` and
+  `data`. A task event has `taskId`, `hostId`, `typeId` and `stateId`. An entity
+  event has `hostId`, `imageId` or `snapinId`. `webhook.test` has `webhookId`.
+  `fields` holds the v2 names of the properties, sorted. A property that v2 does
+  not have is left out. The list can then be empty, and the event is still sent.
+- **The names have one source.** `FOG\Webhook\EventBody` makes the v2 body with
+  `V2Name` and `V2Entity`, as v2 itself does. A test fails when an event has a
+  key with no v2 name.
+- **The stored event stays v1.** The sender makes the body at each attempt. So
+  one event is one row for every webhook, a change of version applies from
+  the next pass of the sender, and the owner and site checks read what they read before. The
+  event id, the headers, the signature and the retries do not change. The
+  signature is of the bytes sent.
+- **Where it is set.** The web page, `POST /api/v2/webhooks`, and `PUT` and
+  `PATCH /api/v2/webhooks/{id}`. The v1 and unversioned routes do not show it,
+  refuse it as any unknown field, and do not change it.
+
+Rejected: a v2 body for every webhook, because it breaks the receivers in use;
+and both sets of names in one body, because the old names could then never go.
+
 ## Context
 
 The REST API has no push channel. An integrator learns that a task ended by

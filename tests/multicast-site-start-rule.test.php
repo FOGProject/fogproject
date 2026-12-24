@@ -105,7 +105,7 @@ $pdo->exec(
     . '`msMaxwait` int DEFAULT 0, `msSenderPID` int DEFAULT 0, `msSenderNode` int NULL, '
     . '`msNodeID` int NULL, `msParentID` int NULL, `msSenderStart` datetime NULL, '
     . "`msAnon5` varchar(10) DEFAULT '', `msTransferStart` datetime NULL, "
-    . '`msFamily` int DEFAULT 0, `msPredictedSecs` int NULL) ENGINE=InnoDB'
+    . '`msFamily` int DEFAULT 0, `msPredictedSecs` int NULL, `msArchiveGeneration` int NULL) ENGINE=InnoDB'
 );
 $pdo->exec(
     'CREATE TABLE `multicastSessionsAssoc` ('

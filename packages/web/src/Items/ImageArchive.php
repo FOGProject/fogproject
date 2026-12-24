@@ -39,6 +39,10 @@ use FOG\Base\FOGController;
 class ImageArchive extends FOGController
 {
     /**
+     * The states ImageArchiveManager and TaskQueue write.
+     */
+    const STATES = ['pending', 'archived', 'broken', 'deleting'];
+    /**
      * The characters that iaPendingPath holds. A database server that is not
      * strict cuts a longer path without an error, and the row would then
      * name no folder (#3494).
@@ -71,7 +75,10 @@ class ImageArchive extends FOGController
         'state' => 'iaState',
         'pendingPath' => 'iaPendingPath',
         'bytes' => 'iaBytes',
-        'created' => 'iaCreated'
+        'created' => 'iaCreated',
+        'protected' => 'iaProtected',
+        'label' => 'iaLabel',
+        'captureSettings' => 'iaCaptureSettings'
     ];
     /**
      * The required fields. iaCreated is a NOT NULL date, so it is required

@@ -25,6 +25,7 @@ use FOG\Util\ImageArchiveStore;
 use FOG\Util\ImageChunker;
 use FOG\Util\ImageSource;
 use FOG\Util\SyncPathRules;
+use FOG\Util\ImagingEngine;
 
 /**
  * The image object
@@ -108,7 +109,15 @@ class Image extends FOGController
         // step 565, #2331). NULL inherits IMAGEARCHIVEGENERATIONS, 0 turns
         // history off for this image, 1 to 100 keeps that many. Last, so no
         // grid column position moves.
-        'archiveKeep' => 'imageArchiveKeep'
+        'archiveKeep' => 'imageArchiveKeep',
+        'engine' => 'imageEngine',
+        // The DISM /Compress level of a WIM capture (#3384): one of
+        // ImagingEngine::WIM_COMPRESS_LEVELS. A Partclone image ignores it.
+        'wimCompress' => 'imageWimCompress',
+        // Whether FOS removes dead UEFI boot entries after a deploy (#3567).
+        // Only 1 is on, and a WIM image ignores it. Last, so no grid column
+        // position moves.
+        'cleanBootEntries' => 'imageCleanBootEntries'
     ];
     /**
      * The required fields
@@ -228,26 +237,17 @@ class Image extends FOGController
      *
      * @param string $key the key to remove
      *
-     * @throws Exception
-     * @return object
+     * @throws \Exception
+     * @return bool
      */
     public function destroy($key = 'id')
     {
-        // DESTROY_IMAGE is fired by Route::deletemass(), not here, for the same
-        // reason DESTROY_HOST moved: the REST delete path never builds an
-        // Image, so this override -- and the event with it -- never ran there.
-        //
-        // Funnel cleanup through the single cascade authority: the image case in
-        // Route::deletemass already resets HostManager imageID=0 and removes
-        // imageassociation rows, and fires DELETEMASS_API for plugins. deletemass
-        // also deletes the image row; the trailing parent::destroy() is a
-        // harmless no-op that preserves the audit-log/history entry.
-        //
         // Checks the raw id before the cascade clears hostImage (#3299), as
         // Group::destroy() does. deletemass() checks again over the ids it
-        // resolves.
+        // locks.
         self::assertDeleteInScope([$this->get('id')]);
-        Route::deletemass('image', ['id' => $this->get('id')]);
+        // FOGController::destroy() deletes through Route::deletemass(), which
+        // removes the image, its cascade and fires DELETEMASS_API (#3158).
         return parent::destroy($key);
     }
     /**
@@ -300,7 +300,8 @@ class Image extends FOGController
         }
         // The cascade also cancels the active tasks on the image, so a host
         // with one counts even when its hostImage differs. The states are
-        // the ones Route::_removeItemsFor() cancels: queued and in progress.
+        // the ones RouteEntityDelete::_preDeleteEffectsFor() cancels: queued
+        // and in progress.
         $states = array_values(
             array_unique(
                 array_map(
@@ -436,6 +437,29 @@ class Image extends FOGController
      */
     public function save()
     {
+        if (array_key_exists('engine', $this->dirty)) {
+            $engine = $this->data['engine'];
+            ImagingEngine::assertValue($engine);
+            if ((int)$this->get('id') > 0
+                && $engine !== ($this->original['engine'] ?? ImagingEngine::PARTCLONE)
+            ) {
+                throw new \InvalidArgumentException(
+                    _('The imaging engine cannot change after an image is created.'),
+                    400
+                );
+            }
+        }
+        if (array_key_exists('wimCompress', $this->dirty)) {
+            ImagingEngine::assertWimCompress($this->data['wimCompress']);
+        }
+        if (ImagingEngine::WIM === $this->get('engine')
+            && (int)$this->get('allowRemotePull') === 1
+        ) {
+            throw new \InvalidArgumentException(
+                _('WIM images cannot be offered for remote pull yet.'),
+                400
+            );
+        }
         $changed = $this->_changedFields(['name', 'path', 'archiveKeep']);
         // The name goes into the transfer log name that the lftp script
         // holds, and lftp splits that script at a newline. So a new or a
@@ -664,19 +688,6 @@ class Image extends FOGController
         return $this->load();
     }
     /**
-     * Queues the delete of the image folder. Call it before destroy().
-     *
-     * @return bool
-     */
-    public function deleteFile()
-    {
-        if ($this->get('protected')) {
-            throw new \Exception(_('Image is protected and cannot be deleted'));
-        }
-        FileDeleteQueue::queueRows(FileDeleteQueue::rowsFor('Image', [$this->get('id')]));
-        return true;
-    }
-    /**
      * Refuses a capture of a protected image: it would replace the files.
      * Refuses one of an image whose folder holds the folder of another image
      * too: that folder moves as a whole when the capture lands (#3531).
@@ -870,6 +881,8 @@ class Image extends FOGController
      * in it.
      *
      * FOGFileDeleter asks this before it deletes an image folder on a node.
+     * The image can be a new one with the path of an image in Recently Deleted,
+     * or a restored one that shares the folder (#3158).
      * StorageNode::itemsAt() says which images count: disabled ones and those
      * of any site do. Letter case does not matter: see plainPath().
      * The copies a capture kept beside an image (keptName()) are used too
@@ -1216,11 +1229,11 @@ class Image extends FOGController
      * @param int $groupID the id to set as primary
      * @param int $imageID the id to use with primary group
      *
-     * @return array
+     * @return bool whether every row was written
      */
     public static function setPrimaryGroup($groupID, $imageID)
     {
-        self::_setPrimaryGroup(
+        return self::_setPrimaryGroup(
             $groupID,
             $imageID,
             'imageID',

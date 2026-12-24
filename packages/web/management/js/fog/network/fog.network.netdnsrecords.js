@@ -17,13 +17,12 @@
     modal.find('.invalid-feedback').text('');
   }
   // The labels follow the type: a host has a name and two addresses, an alias
-  // has an alias and a target, a forwarder has a domain and a DNS server. Only
-  // a host has an IPv6 address.
+  // has an alias and a target, a forwarder has a domain and a DNS server. The
+  // IPv6 address row has its own rule: only a host has one.
   function applyType() {
     var type = $('#dnsrecord-type').val();
     $('#dnsrecord-label-name').text(wrap.data('label-name-' + type));
     $('#dnsrecord-label-value').text(wrap.data('label-value-' + type));
-    $('#dnsrecord-group-value6').toggleClass('d-none', type !== 'host');
   }
   function openForm(action, row) {
     clearErrors();
@@ -33,7 +32,8 @@
     $('#dnsrecord-name').val(row.name || '');
     $('#dnsrecord-value').val(row.value || '');
     $('#dnsrecord-value6').val(row.value6 || '');
-    applyType();
+    // change runs applyType() and the fields' rules.
+    $('#dnsrecord-type').trigger('change');
     modal.modal('show');
   }
 

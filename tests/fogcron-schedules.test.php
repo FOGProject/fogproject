@@ -36,6 +36,7 @@
  */
 
 require __DIR__ . '/lib/fog-test-harness.php';
+require_once __DIR__ . '/lib/route-source.php';
 
 FogTestHarness::boot('fogcron-schedules');
 
@@ -296,7 +297,7 @@ foreach ([
 }
 
 // Route: the grid formatter and the scheduledtask serializer.
-$route = $strip((string)file_get_contents($web . '/src/Router/Route.php'));
+$route = $strip(fogRouteSource());
 $t->check(
     'Route grid formatter catches InvalidArgumentException from FOGCron::parse()',
     (bool)preg_match(

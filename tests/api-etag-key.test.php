@@ -135,8 +135,12 @@ $t->check('the settings disk cache never holds it', true === FogTestHarness::cal
 $page = (string)file_get_contents(dirname(__DIR__) . '/packages/web/src/Pages/FOGConfigurationPage.php');
 $t->check(
     'the settings page renders the key as a mask and keeps it when the mask comes back',
-    2 === substr_count($page, "case 'FOG_API_ETAG_KEY':")
-    && 2 === substr_count($page, "case 'FOG_AD_DEFAULT_PASSWORD':")
+    // Every key of StoredSecret::SETTINGS renders as the mask (#3156), and a
+    // posted mask keeps the stored value.
+    in_array('FOG_API_ETAG_KEY', (array)(new \ReflectionClassConstant(\FOG\Util\StoredSecret::class, 'SETTINGS'))->getValue(), true)
+    && in_array('FOG_AD_DEFAULT_PASSWORD', (array)(new \ReflectionClassConstant(\FOG\Util\StoredSecret::class, 'SETTINGS'))->getValue(), true)
+    && 1 === substr_count($page, "if (StoredSecret::isSecretSetting(\$row['settingKey'])) {")
+    && 1 === substr_count($page, "preg_match('/^\\*{32}\$/', (string)(\$set ?? ''))")
 );
 
 $t->finish();

@@ -41,6 +41,7 @@ use FOG\Managers\SiteManager;
 use FOG\Managers\SnapinManager;
 use FOG\Router\HTTPResponseCodes;
 use FOG\Router\Route;
+use FOG\Util\FirmwareApproval;
 
 trait FOGPageRender
 {
@@ -188,6 +189,85 @@ trait FOGPageRender
     }
 
     /**
+     * Raw attribute text that says when a form field applies (#3385).
+     *
+     * js/fog/fog.conditional.fields.js reads it: it hides the field's row
+     * while $showWhen does not hold, and makes the field required while
+     * $requireWhen holds. A hidden field keeps its value and still posts it.
+     * Pass the text in a helper's raw attribute argument, as fogField().
+     *
+     *     self::fieldWhen(['engine' => ['wim']])
+     *
+     * Each key is the id of a controller, each value the list of the values
+     * that match, ['not' => values] or ['min' => number]. All the keys must
+     * match. A list of such rule sets means that any one may match. A
+     * checkbox is 'checked' or 'unchecked'. A controller that is not a form
+     * control states its value in data-value.
+     *
+     * While $enableWhen does not hold, the field is disabled and does not
+     * post. On an element that is not a form control, a show rule toggles
+     * that element and an enable rule disables the controls inside it.
+     *
+     * The browser rule is a convenience: a direct POST and the API skip it.
+     * The model enforces its own with $databaseFieldsRequiredWhen.
+     *
+     * Public and static so a plugin hook, which is not a FOGPage, uses the
+     * same helper, as with renderAssocCreate().
+     *
+     * @param array $showWhen    controller id => values that show the field;
+     *                           [] always shows it
+     * @param array $requireWhen controller id => values that require it
+     * @param array $enableWhen  controller id => values that enable it
+     *
+     * @return string
+     */
+    public static function fieldWhen(
+        array $showWhen,
+        array $requireWhen = [],
+        array $enableWhen = []
+    ) {
+        $text = static function ($values) {
+            return array_map('strval', array_values((array)$values));
+        };
+        $ruleSet = static function (array $set) use ($text) {
+            foreach ($set as $controller => $values) {
+                if (is_array($values) && isset($values['not'])) {
+                    $set[$controller] = ['not' => $text($values['not'])];
+                } elseif (is_array($values) && isset($values['min'])) {
+                    $set[$controller] = ['min' => $values['min']];
+                } else {
+                    $set[$controller] = $text($values);
+                }
+            }
+            return $set;
+        };
+        $extra = '';
+        $kinds = [
+            'show' => $showWhen,
+            'require' => $requireWhen,
+            'enable' => $enableWhen
+        ];
+        foreach ($kinds as $kind => $rules) {
+            if (count($rules) < 1) {
+                continue;
+            }
+            // A list of rule sets means OR.
+            $rules = array_keys($rules) === range(0, count($rules) - 1)
+                ? array_map($ruleSet, $rules)
+                : $ruleSet($rules);
+            // The JSON_HEX flags leave no quote, & or < in a value, so the
+            // single-quoted attribute needs no other escaping.
+            $extra .= ' data-' . $kind . "-when='"
+                . json_encode(
+                    $rules,
+                    JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT
+                )
+                . "'";
+        }
+        return $extra;
+    }
+
+    /**
      * Gives an association tab a "Create New X" button plus the modal it opens,
      * so the thing being associated can be made without leaving the page.
      *
@@ -318,9 +398,11 @@ trait FOGPageRender
      * presentation only: the POST is gated on the server as before. Create
      * also needs software.create, which renderAssocCreate() checks.
      *
-     * The header buttons are one right cluster inside .card-tools. That is a
-     * block container, so float-end siblings land first-emitted rightmost:
-     * Link (primary) is emitted first and Create (secondary) after it.
+     * Every button sits below the rows, in the card footer (rule R3 of the
+     * grid consistency plan), and no row carries a button (R2). The footer is
+     * a block container, so float-end siblings land first-emitted rightmost:
+     * Save (primary) is emitted first, then Link and Create (both secondary).
+     * Remove selected is the destructive action, so it floats left.
      *
      * @param string $tabSlug   the tab slug: 'host-software' or 'group-software'
      * @param string $node      the node being edited: 'host' or 'group'
@@ -361,10 +443,12 @@ trait FOGPageRender
         $buttons = '';
         $modals = '';
         if ($canEdit) {
+            // Secondary: Save is the one primary of the footer's right
+            // cluster, and Create lands to the left of Link.
             $buttons = self::makeButton(
                 "$tabSlug-link",
                 _('Link software'),
-                'btn btn-primary float-end',
+                'btn btn-secondary float-end',
                 $locked
                     ? ' type="button" disabled="disabled" '
                     : ' type="button" '
@@ -399,8 +483,7 @@ trait FOGPageRender
                 '',
                 'primary'
             );
-            // The forced choice for Remove, for one row or for every row
-            // checked. Cancel is dismiss (left); the two answers follow in
+            // The forced choice for Remove, for every row checked. Cancel is dismiss (left); the two answers follow in
             // emission order, the destructive one rightmost.
             $modals .= self::makeModal(
                 "$tabSlug-removeModal",
@@ -465,8 +548,6 @@ trait FOGPageRender
             'loadFailed' => _('The effective software could not be loaded.'),
             'disabled' => _('disabled'),
             'superseded' => _('superseded'),
-            'remove' => _('Remove'),
-            'removeLink' => _('Remove link'),
             'undo' => _('Undo'),
             'willUnlink' => _('Will stop managing'),
             'willLink' => _('Will link on save'),
@@ -484,11 +565,6 @@ trait FOGPageRender
         echo '<h4 class="card-title">';
         echo _('Software');
         echo '</h4>';
-        if ('' !== $buttons) {
-            echo '<div class="card-tools float-end">';
-            echo $buttons;
-            echo '</div>';
-        }
         if ('' !== $helpBlock) {
             echo '<p class="form-text">';
             echo $e($helpBlock);
@@ -521,7 +597,6 @@ trait FOGPageRender
         if ($isHost) {
             $heads[] = _('Last result');
         }
-        $heads[] = '';
         foreach ($heads as $head) {
             echo '<th>' . $e($head) . '</th>';
         }
@@ -535,8 +610,10 @@ trait FOGPageRender
                 'btn btn-primary float-end',
                 $locked ? $props . ' disabled="disabled" ' : $props
             );
-            // Destructive, so left. Opens the same forced choice as a row's
-            // Remove, for every checked row.
+            // Link and Create, secondary, to the left of Save.
+            echo $buttons;
+            // Destructive, so left. Opens the forced choice (uninstall or
+            // stop managing) for every checked row.
             echo self::makeButton(
                 "$tabSlug-remove-selected",
                 _('Remove selected'),
@@ -1640,6 +1717,93 @@ trait FOGPageRender
     }
 
     /**
+     * The one-click task buttons of a list, for the actionbox below the rows.
+     *
+     * The host list and the group list both use it. Every button starts
+     * disabled; the list's script enables it for the ticked rows.
+     *
+     * @param string $permission what the create behind the buttons needs,
+     *                           'host.task' or 'group.task'
+     * @param int[]  $typeIds    TaskType ids, in the order they should appear
+     *
+     * @return string '' when the user may not task
+     */
+    protected static function quickTaskButtons($permission, array $typeIds)
+    {
+        // A user without it would be shown buttons that can only be refused.
+        if (!Authorization::can($permission)) {
+            return '';
+        }
+
+        $items = '';
+        foreach ($typeIds as $typeId) {
+            $TaskType = new TaskType($typeId);
+            // A server whose taskTypes row was deleted simply loses that
+            // button, the same way the accordion loses the entry.
+            if (!$TaskType->isValid()) {
+                continue;
+            }
+            // Nor a type the role may not start (GH-1878).
+            if (!Authorization::canTaskType($typeId)) {
+                continue;
+            }
+            // get(), not ->prop. These are FOGController instances built
+            // by getClass(); the class has no __get, so a property read
+            // answers null and the button label comes out blank -- which is
+            // exactly what the first cut of this did. The accordion above
+            // reads properties because ITS objects come from
+            // Route::getList(), which hands back plain decoded objects.
+            // Outline green, not solid. These sit touching Queue Task (solid
+            // btn-success) in one btn-group, and four touching solid greens
+            // read as one wide button. Outline keeps them in the tasking
+            // color family while each one-click task reads as its own
+            // button. Queue Task stays solid: gray would put it against the
+            // gray Edit groups beside it, the case its own comment avoids.
+            $items .= self::makeButton(
+                'quicktask-' . (int)$TaskType->get('id'),
+                '<i class="fas fa-' . \Initiator::e($TaskType->get('icon'))
+                . '"></i> ' . \Initiator::e($TaskType->get('name')),
+                'btn btn-outline-success quicktask',
+                ' type="button" disabled="disabled"'
+                . ' data-type="' . (int)$TaskType->get('id') . '"'
+                . ' data-access="' . \Initiator::e($TaskType->get('access'))
+                . '" data-name="' . \Initiator::e($TaskType->get('name')) . '"'
+            );
+        }
+
+        return $items;
+    }
+
+    /**
+     * The Queue Task modal of a list: the title, the body and a Cancel button.
+     *
+     * @param string $title  the heading, already translated
+     * @param string $body   the task picker, and whatever follows it
+     * @param string $commit a button beside Cancel, for a list that submits
+     *                       from this modal
+     *
+     * @return string
+     */
+    protected static function queueTaskModal($title, $body, $commit = '')
+    {
+        return self::makeModal(
+            'queueTaskModal',
+            '<h4 class="card-title">' . $title . '</h4>',
+            $body,
+            self::makeButton(
+                'queueTaskClose',
+                _('Cancel'),
+                'btn btn-outline-secondary float-start',
+                'data-bs-dismiss="modal"'
+            )
+            . $commit,
+            '',
+            'success',
+            'modal-lg'
+        );
+    }
+
+    /**
      * Builds the task-option form fields shared by every create-task form:
      * the snapin picker, the password-reset account, and the abort/bitlocker/
      * shutdown/wake/debug checkboxes. The caller adds scheduleTypeFields()
@@ -1797,7 +1961,8 @@ trait FOGPageRender
         // Update firmware first (#2457, phase 4): a unicast Deploy only, for
         // a user who may also start a Firmware Update task. Not offered for
         // multicast. The scheduling radios disable it: a scheduled task has
-        // no place to store it.
+        // no place to store it. With the setting on before (#3147), every
+        // deploy does it, and the box asks to wait for the firmware window.
         if (TaskType::DEPLOY == $type
             && Authorization::canTaskType(TaskType::FIRMWARE_UPDATE)
         ) {
@@ -1807,7 +1972,9 @@ trait FOGPageRender
                     self::makeLabel(
                         $labelClass,
                         'firmwarefirst',
-                        _('Update firmware first')
+                        FirmwareApproval::beforeEveryDeploy()
+                            ? _('Wait for the firmware update window')
+                            : _('Update firmware first')
                     ) => self::makeInput(
                         '',
                         'firmwarefirst',

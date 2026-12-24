@@ -15,6 +15,7 @@ namespace FOG\Util;
 
 use FOG\Audit\Audit;
 use FOG\Base\FOGBase;
+use FOG\Items\Image;
 use FOG\Managers\FirmwareDecisionManager;
 
 /**
@@ -113,29 +114,184 @@ class FirmwareApproval extends FOGBase
      */
     const FIRMWARE_UPDATE_TASK = 30;
     /**
-     * The task type id of the unicast deploy, the only type that may carry
-     * the firmware first flag. A literal for the same reason as above.
+     * The task type id of the unicast deploy, the only type a person may set
+     * the firmware first flag on. A literal for the same reason as above.
      *
      * @var int
      */
     const DEPLOY_TASK = 1;
+    /**
+     * The task type id of the multicast deploy. Only DEPLOY_SETTING flags it
+     * (#3147): a flag from a person waits for the firmware window, and a host
+     * that waits would miss its session. A literal, as above.
+     *
+     * @var int
+     */
+    const MULTICAST_TASK = 8;
+    /**
+     * The task type id of Deploy - No Snapins, which only DEPLOY_SETTING
+     * flags as well (#3147). A literal, as above.
+     *
+     * @var int
+     */
+    const DEPLOY_NO_SNAPINS_TASK = 17;
+    /**
+     * The task types that can carry the firmware first flag.
+     *
+     * @var array
+     */
+    const FIRST_TYPES = [
+        self::DEPLOY_TASK,
+        self::MULTICAST_TASK,
+        self::DEPLOY_NO_SNAPINS_TASK
+    ];
+    /**
+     * Task field firmwareStage: the host of a flagged multicast deploy runs
+     * the firmware step and has not joined its session (#3147).
+     *
+     * @var int
+     */
+    const STAGE_RUNNING = 1;
+    /**
+     * Task field firmwareStage: that host has joined its session.
+     *
+     * @var int
+     */
+    const STAGE_JOINED = 2;
+    /**
+     * Task field firmwareStage: the Firmware Update task that FOG made after
+     * a deploy (#3147). Nobody waits at its screen.
+     *
+     * @var int
+     */
+    const STAGE_AFTER_DEPLOY = 3;
+    /**
+     * The globalSettings key that puts firmware on every deploy (#3147).
+     *
+     * @var string
+     */
+    const DEPLOY_SETTING = 'FOG_FIRMWARE_WITH_DEPLOY';
+    /**
+     * DEPLOY_SETTING value: update firmware before every deploy.
+     *
+     * @var string
+     */
+    const BEFORE = 'before';
+    /**
+     * DEPLOY_SETTING value: update firmware after every deploy, in a task of
+     * its own (FirmwareAfterDeploy).
+     *
+     * @var string
+     */
+    const AFTER = 'after';
+    /**
+     * The values DEPLOY_SETTING may hold.
+     *
+     * @var array
+     */
+    const DEPLOY_MODES = [self::OFF, self::BEFORE, self::AFTER];
 
+    /**
+     * Whether the setting puts firmware updates before every deploy (#3147).
+     *
+     * @return bool true only for a stored `before`
+     */
+    public static function beforeEveryDeploy(): bool
+    {
+        return self::BEFORE === self::_deployMode();
+    }
+    /**
+     * Whether the setting puts a firmware update after every deploy (#3147).
+     *
+     * @return bool true only for a stored `after`
+     */
+    public static function afterEveryDeploy(): bool
+    {
+        return self::AFTER === self::_deployMode();
+    }
+    /**
+     * The stored DEPLOY_SETTING. A value that is not one of DEPLOY_MODES
+     * matches neither question above, so it is off.
+     *
+     * @return string
+     */
+    private static function _deployMode(): string
+    {
+        return strtolower(trim((string)self::getSetting(self::DEPLOY_SETTING)));
+    }
+    /**
+     * Whether the setting may flag a task (#3147): one of FIRST_TYPES whose
+     * image is not WIM, because WinPE cannot run the firmware step.
+     *
+     * @param int $typeID  the task type id
+     * @param int $imageID the image the task deploys
+     *
+     * @return bool
+     */
+    public static function settingMayFlag(int $typeID, int $imageID): bool
+    {
+        return in_array($typeID, self::FIRST_TYPES, true)
+            && ImagingEngine::WIM !== (new Image($imageID))->get('engine');
+    }
+    /**
+     * The firmware first fields of a new task (#3147).
+     *
+     * Host::createImagePackage(), Group::createImagePackage() and
+     * MulticastSession::createForHosts() ask this for each task row, so every
+     * path that creates a deploy follows the setting.
+     * The setting leaves out a debug task, as it leaves out Deploy - Debug.
+     * The setting skips a WIM image, so it never refuses a deploy. A request
+     * for the flag on a WIM image is refused before this, by
+     * ImagingEngine::taskRefusal().
+     *
+     * @param bool $asked   whether the person asked for firmware first
+     * @param int  $typeID  the task type id
+     * @param int  $imageID the image the task deploys
+     * @param bool $debug   whether it is a debug task
+     *
+     * @return array firmwareFirst and firmwareBySetting, each 0 or 1
+     */
+    public static function flagsFor(bool $asked, int $typeID, int $imageID, bool $debug = false): array
+    {
+        $asked = $asked && self::DEPLOY_TASK === $typeID;
+        $bySetting = !$asked
+            && !$debug
+            && self::beforeEveryDeploy()
+            && self::settingMayFlag($typeID, $imageID);
+        return [
+            'firmwareFirst' => (int)($asked || $bySetting),
+            'firmwareBySetting' => (int)$bySetting
+        ];
+    }
     /**
      * Whether a deploy task installs firmware updates first (#2457, phase 4).
      *
      * @param object|null $task the host's task
      *
-     * @return bool true for a unicast deploy with firmwareFirst '1'
+     * @return bool true for one of FIRST_TYPES with firmwareFirst '1'
      */
     public static function isFirmwareFirst($task): bool
     {
         return $task
-            && self::DEPLOY_TASK === (int)$task->get('typeID')
+            && in_array((int)$task->get('typeID'), self::FIRST_TYPES, true)
             && '1' === (string)$task->get('firmwareFirst');
     }
     /**
+     * Whether a task is a Firmware Update that follows a deploy.
+     *
+     * @param object|null $task the host's task
+     *
+     * @return bool
+     */
+    public static function isAfterDeploy($task): bool
+    {
+        return $task
+            && self::FIRMWARE_UPDATE_TASK === (int)$task->get('typeID')
+            && self::STAGE_AFTER_DEPLOY === (int)$task->get('firmwareStage');
+    }
+    /**
      * Whether a task runs firmware updates: a Firmware Update task (ttID 30)
-     * or a unicast deploy with the firmware first flag. A dbx Update task
+     * or a deploy with the firmware first flag. A dbx Update task
      * (ttID 32) is not one; it keeps its own handling.
      *
      * @param object $task the host's task

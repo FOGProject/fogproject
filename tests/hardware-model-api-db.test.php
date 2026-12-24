@@ -208,7 +208,7 @@ $t->check(
     'the host holds the model and the Manual flag is 1',
     [$model, 1] === array_map('intval', array_values((array)$host()))
 );
-// An empty string, not JSON null: Route::_applyEditFields() skips a key whose
+// An empty string, not JSON null: RouteEntityWrite::_applyEditFields() skips a key whose
 // value is null (isset()), for every class, so a null never reaches the model.
 $r = $call('PUT', 'host/1', ['hardwareModelID' => '', 'hardwareModelManual' => 0]);
 $t->check('PUT an empty id and Manual 0: 2xx, got ' . $r['status'] . ' ' . substr($r['body'], 0, 200), $ok($r));
