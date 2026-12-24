@@ -14,10 +14,12 @@
 #   2. an equal or higher value stays, and 0 (no limit) stays for both keys
 #   3. a key that is missing or only commented is added
 #   4. a second run changes nothing
-#   5. a lower value in conf.d, /etc/php.d or the FPM pool file is reported,
-#      and no override file is edited
+#   5. a key in a [PATH=] or [HOST=] section is not the global value, and the
+#      section is not edited
+#   6. a warning only when the value PHP uses is too low: the last ini file
+#      wins, then the pool file. No override file is edited
 #
-# Needs bash, sed and grep. Exit status 0 = pass, 1 = fail.
+# Needs bash, sed, grep and php. Exit status 0 = pass, 1 = fail.
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/.." && pwd)"
@@ -32,7 +34,7 @@ bad() { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$1"; }
 is()  { [[ "$1" == "$2" ]] && ok "$3" || bad "$3 (expected '$2', got '$1')"; }
 
 # Only the upload-limit helpers, not the whole installer.
-eval "$(awk '/^_phpUploadTarget=/{print} /^_(phpIniBytes|phpIniValue|phpUploadEnough|raisePhpUploadLimit|warnPhpUploadOverrides)\(\) \{/,/^\}/' "$FUNCS")"
+eval "$(awk '/^_phpUploadTarget=/{print} /^_(phpIniBytes|phpSectionLine|phpIniGlobal|phpIniHas|phpIniValue|phpScanDir|phpUploadEnough|raisePhpUploadLimit|warnPhpUploadOverrides)\(\) \{/,/^\}/' "$FUNCS")"
 for fn in _raisePhpUploadLimit _warnPhpUploadOverrides; do
     declare -F "$fn" >/dev/null || { echo "ERROR: could not extract $fn from $FUNCS" >&2; exit 1; }
 done
@@ -81,35 +83,102 @@ cp "$ini" "$WORK/first.ini"
 raise
 cmp -s "$ini" "$WORK/first.ini" && ok "a second run changes nothing" || bad "a second run changes nothing"
 
+# --- what PHP itself reads ---------------------------------------------------
+command -v php >/dev/null || { echo "ERROR: no php binary; PHP's own reading cannot be checked" >&2; exit 1; }
+scan="$WORK/scan"
+mkdir -p "$scan"
+# The value PHP uses for key $1 with $ini and the scan folder.
+php_says() { PHP_INI_SCAN_DIR="$scan" php -c "$ini" -r "echo ini_get('$1');" 2>/dev/null; }
+
+# section <name> <php.ini lines>: PHP must read 3000M for both keys, and every
+# line from the first [PATH=] or [HOST=] header on must stay as it was.
+section() {
+    printf '%b' "$2" >"$ini"
+    local before after
+    before=$(sed -n '/^\[\([Pp][Aa][Tt][Hh]\|[Hh][Oo][Ss][Tt]\) *=/,$p' "$ini")
+    raise
+    after=$(sed -n '/^\[\([Pp][Aa][Tt][Hh]\|[Hh][Oo][Ss][Tt]\) *=/,$p' "$ini")
+    is "$(php_says post_max_size)/$(php_says upload_max_filesize)" 3000M/3000M "$1: PHP reads 3000M"
+    is "$after" "$before" "$1: the section is not edited"
+}
+section "a [PATH=] section" '[PHP]\npost_max_size = 8M\nupload_max_filesize = 8M\n[PATH=/x]\npost_max_size = 1M\n'
+section "keys only in a [host=] section" 'memory_limit = 128M\n[host=a.b]\npost_max_size = 8M\nupload_max_filesize = 4G\n'
+section "a [Path =] header on line 1" '[Path =/x]\npost_max_size = 1M\n'
+section "a plain header after [PATH=]" '[PATH=/x]\n[Session]\npost_max_size = 8M\n'
+section "plain headers" '[PHP]\nmemory_limit = 128M\n[Date]\npost_max_size = 8M\nupload_max_filesize = 2M\n'
+section "[ PATH= with a space is a plain header" 'post_max_size = 4G\n[ PATH=/x]\npost_max_size = 8M\n'
+
+for v in -1 0; do
+    run "$v stays" "post_max_size = $v\\nupload_max_filesize = $v\\n" "$v" "$v"
+done
+
 # --- overrides ---------------------------------------------------------------
 pool="$WORK/www.conf"
-mkdir -p "$WORK/conf.d" "$WORK/php.d"
-printf 'post_max_size = 3000M\nupload_max_filesize = 3000M\n' >"$ini"
 : >"$pool"
-is "$(_warnPhpUploadOverrides "$ini" "$pool" "$WORK/php.d")" "" "no override: no warning"
+base() { printf 'post_max_size = 3000M\nupload_max_filesize = 3000M\n' >"$ini"; rm -f "$scan"/*.ini; : >"$pool"; }
+warn() { _warnPhpUploadOverrides "$ini" "$pool" "$scan"; }
+lines() { warn | grep -c ' = '; }
 
-printf ';php_admin_value[post_max_size] = 8M\n; php_value[upload_max_filesize] = 2M\nphp_value[post_max_size] = 4G\n' >"$pool"
-printf 'post_max_size = 0\nupload_max_filesize = 0\n;upload_max_filesize = 2M\n' >"$WORK/conf.d/10-ok.ini"
-is "$(_warnPhpUploadOverrides "$ini" "$pool" "$WORK/php.d")" "" "commented or high values: no warning"
+base
+is "$(warn)" "" "no override: no warning"
 
-printf 'post_max_size = 64M\n' >"$WORK/conf.d/20-low.ini"
-cp "$WORK/conf.d/20-low.ini" "$WORK/low.copy"
-out="$(_warnPhpUploadOverrides "$ini" "$pool" "$WORK/php.d")"
+base
+printf 'post_max_size = 8M\n' >"$scan/10-a.ini"
+printf 'post_max_size = 4G\n' >"$scan/20-b.ini"
+is "$(php_says post_max_size)" 4G "PHP: the later file wins"
+is "$(warn)" "" "a later high value: no warning"
+
+base
+printf 'post_max_size = 4G\n' >"$scan/10-a.ini"
+printf 'post_max_size = 64M\n' >"$scan/20-low.ini"
+cp "$scan/20-low.ini" "$WORK/low.copy"
+is "$(php_says post_max_size)" 64M "PHP: the later low file wins"
+out="$(warn)"
 is "$?" 0 "a warning does not fail"
-[[ $out == *"$WORK/conf.d/20-low.ini: post_max_size = 64M"* ]] && ok "conf.d override named" || bad "conf.d override named: $out"
+[[ $out == *"$scan/20-low.ini: post_max_size = 64M"* ]] && ok "the winning file is named" || bad "the winning file is named: $out"
 is "$(grep -c 'Warning:' <<<"$out")" 1 "one warning"
-cmp -s "$WORK/conf.d/20-low.ini" "$WORK/low.copy" && ok "the override file is not edited" || bad "the override file is not edited"
-rm "$WORK/conf.d/20-low.ini"
+cmp -s "$scan/20-low.ini" "$WORK/low.copy" && ok "the override file is not edited" || bad "the override file is not edited"
 
-printf 'upload_max_filesize=16M\n' >"$WORK/php.d/30-low.ini"
-out="$(_warnPhpUploadOverrides "$ini" "$pool" "$WORK/php.d")"
-[[ $out == *"$WORK/php.d/30-low.ini: upload_max_filesize = 16M"* ]] && ok "extra folder override named" || bad "extra folder override named: $out"
-rm "$WORK/php.d/30-low.ini"
+base
+printf 'upload_max_filesize = 8M\n' >"$scan/10-a.ini"
+printf 'upload_max_filesize = 16M\n' >"$scan/9-b.ini"
+is "$(php_says upload_max_filesize)" 16M "PHP: name order, 9 after 10"
+is "$(lines)" 1 "two low files: one line for the key"
+[[ $(warn) == *"$scan/9-b.ini: upload_max_filesize = 16M"* ]] && ok "name order: 9-b wins" || bad "name order: $(warn)"
 
-printf 'php_admin_value[upload_max_filesize] = 32M\nphp_value[post_max_size] = 48M\n' >"$pool"
-out="$(_warnPhpUploadOverrides "$ini" "$pool" "$WORK/php.d")"
-[[ $out == *"$pool: php_admin_value[upload_max_filesize] = 32M"* ]] && ok "pool php_admin_value named" || bad "pool php_admin_value named: $out"
-[[ $out == *"$pool: php_value[post_max_size] = 48M"* ]] && ok "pool php_value named" || bad "pool php_value named: $out"
+base
+printf 'post_max_size = 8M\n' >"$scan/10-a.ini"
+printf 'post_max_size =\n' >"$scan/20-b.ini"
+is "$(php_says post_max_size)" "" "PHP: an empty value wins"
+is "$(warn)" "" "an empty later value: no warning"
+
+base
+printf 'post_max_size = -1\nupload_max_filesize = 0\n' >"$scan/10-a.ini"
+is "$(warn)" "" "-1 and 0: no warning"
+
+base
+printf '[PATH=/x]\npost_max_size = 8M\n' >"$scan/10-a.ini"
+is "$(php_says post_max_size)" 3000M "PHP: a [PATH=] value in the folder is not global"
+is "$(warn)" "" "a [PATH=] value: no warning"
+
+# The pool file beats the ini files. FPM reads it, so php -c cannot.
+base
+printf 'post_max_size = 8M\n' >"$scan/10-a.ini"
+printf 'php_value[post_max_size] = 4G\n' >"$pool"
+is "$(warn)" "" "a high pool value beats a low ini file"
+printf 'php_admin_value[post_max_size] = 4G\nphp_value[post_max_size] = 48M\n' >"$pool"
+is "$(warn)" "" "php_admin_value beats php_value"
+printf 'php_value[post_max_size] = 4G\nphp_admin_value[upload_max_filesize] = 32M\nphp_admin_value[post_max_size] = 48M\n' >"$pool"
+out="$(warn)"
+[[ $out == *"$pool: php_admin_value[post_max_size] = 48M"* && $out == *"$pool: php_admin_value[upload_max_filesize] = 32M"* ]] \
+    && ok "pool php_admin_value named" || bad "pool php_admin_value named: $out"
+is "$(lines)" 2 "one line for each key"
+printf ';php_admin_value[post_max_size] = 8M\nphp_value[post_max_size] = 48M\n' >"$pool"
+base_scan=$(warn)
+[[ $base_scan == *"$pool: php_value[post_max_size] = 48M"* ]] && ok "pool php_value named" || bad "pool php_value named: $base_scan"
+
+is "$(_phpScanDir /etc/php.ini)" /etc/php.d "RHEL scans /etc/php.d"
+is "$(_phpScanDir /etc/php/8.3/fpm/php.ini)" /etc/php/8.3/fpm/conf.d "Debian scans conf.d beside php.ini"
 
 # --- the installer calls them -----------------------------------------------
 # shellcheck disable=SC2016
@@ -117,7 +186,7 @@ grep -q '_raisePhpUploadLimit "$phpini" post_max_size' "$FUNCS" \
     && grep -q '_raisePhpUploadLimit "$phpini" upload_max_filesize' "$FUNCS" \
     && ok "configureHttpd raises both keys" || bad "configureHttpd raises both keys"
 # shellcheck disable=SC2016
-grep -q '_warnPhpUploadOverrides "$phpini" "$phpfpmconf" /etc/php.d' "$FUNCS" \
+grep -q '_warnPhpUploadOverrides "$phpini" "$phpfpmconf" "$(_phpScanDir "$phpini")"' "$FUNCS" \
     && ok "configureHttpd checks the overrides" || bad "configureHttpd checks the overrides"
 
 echo

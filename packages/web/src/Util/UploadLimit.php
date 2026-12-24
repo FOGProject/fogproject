@@ -31,7 +31,8 @@ class UploadLimit
      *
      * @param string $size the ini value
      *
-     * @return int bytes; 0 for 0 or a value that is not a size
+     * @return int bytes; 0 for no limit (0 or a negative value) or a value
+     *             that is not a size
      */
     public static function bytes(string $size): int
     {
@@ -127,7 +128,7 @@ class UploadLimit
         $size = $size ?? self::maxFileSize();
         return '' === $size
             ? ''
-            : '<br/>(' . sprintf(_('Max Size: %1$s'), $size) . ')';
+            : '<br/>(' . _('Max Size') . ': ' . $size . ')';
     }
     /**
      * The largest file a field with its own cap takes: the smaller of the cap

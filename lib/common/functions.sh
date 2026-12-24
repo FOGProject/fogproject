@@ -18878,6 +18878,8 @@ _phpUploadTarget="3000M"
 # A php.ini size in bytes: plain bytes, or a number with K, M or G.
 # Returns 1 for anything else.
 _phpIniBytes() {
+    # A negative size is no limit to PHP, the same as 0.
+    [[ $1 =~ ^-[0-9]+[KkMmGg]?$ ]] && { echo 0; return 0; }
     [[ $1 =~ ^([0-9]+)([KkMmGg]?)$ ]] || return 1
     local num=$((10#${BASH_REMATCH[1]}))
     case ${BASH_REMATCH[2]} in
@@ -18887,10 +18889,39 @@ _phpIniBytes() {
     esac
     echo $num
 }
-# The last uncommented value of a key in an ini or FPM pool file, with no
-# comment, quotes or spaces. $1 is the key as a sed pattern, $2 the file.
+# The line of the first [PATH=] or [HOST=] header, or nothing. PHP reads what
+# follows for that path or host only, up to the end of the file: a later plain
+# header does not return to the global part. "[ PATH=" is a plain header.
+_phpSectionLine() {
+    grep -n -i -m1 -E '^[[:space:]]*\[(PATH|HOST)[[:space:]]*=' "$1" 2>/dev/null | cut -d: -f1
+}
+# The global part of an ini or FPM pool file: the lines before that header.
+_phpIniGlobal() {
+    local header
+    header=$(_phpSectionLine "$1")
+    if [[ -n $header ]]; then
+        head -n $((header - 1)) "$1"
+    else
+        cat "$1" 2>/dev/null
+    fi
+}
+# True when file $2 sets the key $1, a sed pattern, in its global part.
+_phpIniHas() {
+    _phpIniGlobal "$2" | grep "^[[:space:]]*$1[[:space:]]*=" >/dev/null
+}
+# The last uncommented global value of a key in an ini or FPM pool file, with
+# no comment, quotes or spaces. $1 is the key as a sed pattern, $2 the file.
 _phpIniValue() {
-    sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" "$2" 2>/dev/null | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
+    _phpIniGlobal "$2" | sed -n "s/^[[:space:]]*$1[[:space:]]*=//p" | tail -1 | sed "s/;.*//; s/[\"']//g; s/[[:space:]]//g"
+}
+# The folder this PHP scans for more .ini files. RHEL keeps php.ini in /etc and
+# scans /etc/php.d. The others scan conf.d beside php.ini.
+_phpScanDir() {
+    if [[ $1 == /etc/php.ini ]]; then
+        echo /etc/php.d
+    else
+        echo "$(dirname "$1")/conf.d"
+    fi
 }
 # True when the size $1 is large enough. 0 is no limit for both keys.
 _phpUploadEnough() {
@@ -18902,33 +18933,45 @@ _phpUploadEnough() {
 # Raises key $2 in php.ini $1 to the target, or adds it. A value that is
 # already large enough stays. The stock text is not the only low value (#3662).
 _raisePhpUploadLimit() {
-    local ini="$1" key="$2"
-    if ! grep -q "^[[:space:]]*${key}[[:space:]]*=" "$ini"; then
-        printf '\n%s = %s\n' "$key" "$_phpUploadTarget" >>"$ini"
+    local ini="$1" key="$2" header range=""
+    header=$(_phpSectionLine "$ini")
+    if ! _phpIniHas "$key" "$ini"; then
+        # A line after a [PATH=] or [HOST=] header is not global.
+        if [[ -n $header ]]; then
+            sed -i "${header}i\\"$'\n'"${key} = ${_phpUploadTarget}" "$ini"
+        else
+            printf '\n%s = %s\n' "$key" "$_phpUploadTarget" >>"$ini"
+        fi
         return
     fi
     _phpUploadEnough "$(_phpIniValue "$key" "$ini")" && return 0
-    sed -i "s/^[[:space:]]*${key}[[:space:]]*=.*/${key} = ${_phpUploadTarget}/" "$ini"
+    [[ -n $header ]] && range="1,$((header - 1))"
+    sed -i "${range}s/^[[:space:]]*${key}[[:space:]]*=.*/${key} = ${_phpUploadTarget}/" "$ini"
 }
-# Warns about a lower value that overrides php.ini. Edits nothing and never
-# fails the install. $1 php.ini, $2 the FPM pool file, the rest more ini
-# folders. The conf.d folder beside php.ini is always read.
+# Warns when the value PHP uses is too low. Edits nothing and never fails the
+# install. $1 php.ini, $2 the FPM pool file, $3 the scan folder. The last file
+# wins: php.ini, then the folder in name order, then the pool file, where
+# php_admin_value beats php_value.
 _warnPhpUploadOverrides() {
-    local ini="$1" pool="$2" dir file key line value found=""
-    shift 2
+    local ini="$1" pool="$2" scan="$3" file key line value from name found=""
+    local LC_ALL=C
     for key in post_max_size upload_max_filesize; do
-        for dir in "$(dirname "$ini")/conf.d" "$@"; do
-            for file in "$dir"/*.ini; do
-                [[ -f $file ]] || continue
-                value=$(_phpIniValue "$key" "$file")
-                [[ -z $value ]] || _phpUploadEnough "$value" || found+="       ${file}: ${key} = ${value}"$'\n'
-            done
+        from=""
+        for file in "$ini" "$scan"/*.ini; do
+            [[ -f $file ]] && _phpIniHas "$key" "$file" || continue
+            value=$(_phpIniValue "$key" "$file")
+            from=$file
+            name=$key
         done
-        [[ -f $pool ]] || continue
         for line in php_value php_admin_value; do
+            [[ -f $pool ]] && _phpIniHas "${line}\\[${key}\\]" "$pool" || continue
             value=$(_phpIniValue "${line}\\[${key}\\]" "$pool")
-            [[ -z $value ]] || _phpUploadEnough "$value" || found+="       ${pool}: ${line}[${key}] = ${value}"$'\n'
+            from=$pool
+            name="${line}[${key}]"
         done
+        # An empty value is no limit to PHP.
+        [[ -n $from && -n $value ]] || continue
+        _phpUploadEnough "$value" || found+="       ${from}: ${name} = ${value}"$'\n'
     done
     [[ -z $found ]] && return 0
     echo " * Warning: PHP uploads are limited below ${_phpUploadTarget} by:"
@@ -19480,7 +19523,7 @@ die();
     errorStat $?
     createSSLCA
     # After createSSLCA, which sets $phpfpmconf.
-    _warnPhpUploadOverrides "$phpini" "$phpfpmconf" /etc/php.d
+    _warnPhpUploadOverrides "$phpini" "$phpfpmconf" "$(_phpScanDir "$phpini")"
     # Engine-neutral label: this step runs on nginx installs too (#2564).
     dots "Changing permissions on web server log files"
     chmod +rx $apachelogdir

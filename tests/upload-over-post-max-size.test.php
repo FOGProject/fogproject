@@ -148,7 +148,9 @@ if (class_exists(UploadLimit::class)) {
     $t->check('max file size: post 0 is no limit', '2M' === UploadLimit::maxFileSize('0', '2M'));
     $t->check('max file size: upload 0 is no limit', '8M' === UploadLimit::maxFileSize('8M', '0'));
     $t->check('max file size: both 0 is no limit', '' === UploadLimit::maxFileSize('0', '0'));
+    $t->check('max file size: -1 is no limit', '8M' === UploadLimit::maxFileSize('8M', '-1') && '' === UploadLimit::maxFileSize('-1', '-1'));
     $t->check('no limit leaves the note out', '' === UploadLimit::maxSizeNote(''));
+    $t->check('the note uses the existing msgid', '<br/>(' . _('Max Size') . ': 8M)' === UploadLimit::maxSizeNote('8M'));
     $t->check('a cap: PHP is lower', '2M' === UploadLimit::cappedFileSize('10M', '8M', '2M'));
     $t->check('a cap: the cap is lower', '10M' === UploadLimit::cappedFileSize('10M', '3000M', '3000M'));
     $t->check('a cap: no PHP limit', '10M' === UploadLimit::cappedFileSize('10M', '0', '0'));
@@ -241,12 +243,12 @@ register_shutdown_function(static function () use (&$iniDirs) {
         @rmdir($dir);
     }
 });
-$multipart = static function (string $field, int $bytes, array $fields = []) {
+$multipart = static function (string $field, int $bytes, array $fields = [], string $name_ = 'a.zip') {
     $out = '';
     foreach ($fields as $name => $value) {
         $out .= "--x\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\n$value\r\n";
     }
-    return $out . "--x\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"a.zip\"\r\n\r\n"
+    return $out . "--x\r\nContent-Disposition: form-data; name=\"$field\"; filename=\"$name_\"\r\n\r\n"
         . str_repeat('a', $bytes) . "\r\n--x--\r\n";
 };
 $send = static function ($case, $scan, $body) {
@@ -274,6 +276,11 @@ $t->check(
     'PHP reads upload_max_filesize = 0 as no limit (' . json_encode($r) . ')',
     '0' === ($r['limit'] ?? null) && UPLOAD_ERR_OK === ($r['error'] ?? null) && 4096 === ($r['size'] ?? null)
 );
+$r = $send('probe', $limits('-1', '-1'), $multipart('f', 4096));
+$t->check(
+    'PHP reads -1 as no limit (' . json_encode($r) . ')',
+    '-1' === ($r['limit'] ?? null) && UPLOAD_ERR_OK === ($r['error'] ?? null) && 4096 === ($r['size'] ?? null)
+);
 $low = $limits('1M', '1K');
 $r = $send('probe', $low, $multipart('f', 4096));
 $t->check('PHP refuses the same file at 1K', UPLOAD_ERR_INI_SIZE === ($r['error'] ?? null));
@@ -288,6 +295,17 @@ $uploads = [
 foreach ($uploads as $name => list($case, $field, $label, $fields)) {
     $r = $send($case, $low, $multipart($field, 4096, $fields));
     $want = "The file for $label is too large for this server (1K). Raise upload_max_filesize in php.ini.";
+    $t->check("$name says the file is too large ({$r['code']} " . $error($r) . ')', $want === $error($r));
+}
+
+// The CSV or JSON import and the network profile share one upload reader.
+$imports = [
+    'CSV import' => ["page:import:$admin:user", []],
+    'network profile import' => ["page:netprofiles:$admin:network", ['action' => 'preview']],
+];
+foreach ($imports as $name => list($case, $fields)) {
+    $r = $send($case, $low, $multipart('file', 4096, $fields, 'a.csv'));
+    $want = 'The file for Import CSV or JSON is too large for this server (1K). Raise upload_max_filesize in php.ini.';
     $t->check("$name says the file is too large ({$r['code']} " . $error($r) . ')', $want === $error($r));
 }
 
