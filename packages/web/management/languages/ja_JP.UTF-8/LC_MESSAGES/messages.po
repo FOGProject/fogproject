@@ -3087,7 +3087,7 @@ msgid "Another `path` for a wim image that has an active task answers this too, 
 msgstr ""
 
 #, php-format
-msgid "Another capture is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
+msgid "Another capture or a remote pull is still replacing the files in %1$s on storage node %2$s. This upload is kept in the capture folder, and nothing was moved or deleted."
 msgstr ""
 
 #, fuzzy, php-format
@@ -3214,6 +3214,9 @@ msgstr "ids で指定したすべてのオブジェクトに、同じフィー�
 #, fuzzy
 msgid "Applies to CSV files only; a JSON file names its own columns. Tick if the file's first row names the columns. Header rows are auto-detected even when unticked; leave the file header-less to import by column order."
 msgstr "ファイルの先頭行に列名がある場合はチェックしてください。チェックしなくてもヘッダー行は自動検出されます。列の順序に従ってインポートする場合は、ファイルにヘッダー行を含めないでください。"
+
+msgid "Applies to Deploy by Hardware Model on the boot menu only, not to the tasks of registered hosts."
+msgstr ""
 
 msgid "Applies to LDAP servers that have group matching disabled. On those servers FOG cannot tell an administrator from any other account, so every user who can authenticate against the directory receives this role."
 msgstr "グループ照合を無効にしている LDAP サーバーに適用されます。この場合、FOG は管理者と一般アカウントを区別できないため、ディレクトリで認証できるすべてのユーザーにこのロールが付与されます。"
@@ -4453,7 +4456,7 @@ msgstr "Capone の更新に失敗しました！"
 msgid "Capone updated!"
 msgstr "Capone を更新しました！"
 
-msgid "Capone was set to shut the machine down after the deploy. Deploy by Hardware Model does not do that."
+msgid "Capone was set to shut the machine down after the deploy. \"Shut down after deploy\" is on for each hardware model that the upgrade made from a Capone rule. Set it on a model that you make yourself."
 msgstr ""
 
 msgid "Capture"
@@ -9549,15 +9552,15 @@ msgid "Image %s on node %s is not verified (%s); the deploy is refused (policy R
 msgstr ""
 
 #, php-format
-msgid "Image %s: no longer eligible, pull stopped"
+msgid "Image %s: no longer eligible or changed on this server, pull stopped"
+msgstr ""
+
+#, php-format
+msgid "Image %s: not replaced, a task uses it or it changed on this server"
 msgstr ""
 
 #, php-format
 msgid "Image %s: pull paused, continues next cycle"
-msgstr ""
-
-#, php-format
-msgid "Image %s: waiting, a task uses the image"
 msgstr ""
 
 #, fuzzy
@@ -17683,6 +17686,14 @@ msgstr ""
 msgid "Shut Down"
 msgstr "シャットダウン"
 
+#, fuzzy
+msgid "Shut down after deploy"
+msgstr "展開後にシャットダウン"
+
+#, fuzzy
+msgid "Shut down after deploy must be 0 or 1."
+msgstr "展開後にシャットダウン"
+
 #, fuzzy, php-format
 msgid "Shut down all %d hosts in this group?"
 msgstr "グループ内のすべてのノードへ"
@@ -21003,6 +21014,9 @@ msgid "The local copy was changed since the last pull. Accept the source copy to
 msgstr ""
 
 msgid "The local domain needs FOG DNS to be on."
+msgstr ""
+
+msgid "The local image was captured before its first pull. Accept the source copy to replace it."
 msgstr ""
 
 msgid "The local mail server accepted the email. Check the inbox. If it does not arrive, read the mail server log, for example: journalctl -u postfix"
@@ -25090,6 +25104,9 @@ msgid "Waiting for the FOG server to cache this package"
 msgstr ""
 
 msgid "Waiting to be chunked (full size)"
+msgstr ""
+
+msgid "Waiting: a capture is writing the files of this image"
 msgstr ""
 
 msgid "Waiting: a task uses this image"

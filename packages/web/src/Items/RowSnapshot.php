@@ -625,7 +625,7 @@ class RowSnapshot extends FOGBase
         // record whose table is gone (PLUGIN_RECORDS) is left out and counted.
         // Any other plugin table that is gone refuses the restore.
         $pluginGone = 0;
-        foreach (array_intersect_key(RecyclePolicy::PLUGIN_RECORDS, $tables) as $child => list($idColumn, $same)) {
+        foreach (array_intersect_key(RecyclePolicy::PLUGIN_RECORDS, $tables) as $child => list($idColumn)) {
             if (!self::_lockedPluginTable($child)) {
                 $pluginGone += count((array)$tables[$child]);
                 unset($tables[$child], $edges[$child]);
@@ -635,12 +635,8 @@ class RowSnapshot extends FOGBase
                 if (!is_array($record)) {
                     continue;
                 }
-                // A new id: another row can have the saved one by now. A live
-                // row that records the same is already what we restore.
+                // A new id: another row can have the saved one by now.
                 unset($tables[$child][$n][$idColumn]);
-                if (self::matching($child, array_intersect_key($record, array_flip($same)))) {
-                    unset($tables[$child][$n]);
-                }
             }
         }
         // D8: the columns a restore writes whatever the copy holds.
@@ -692,6 +688,15 @@ class RowSnapshot extends FOGBase
                 }
                 foreach (self::_parentsOf($child, $dependent, array_keys($edges[$child]), $relations) as $parent) {
                     self::_probe($parent, $live);
+                }
+            }
+        }
+        // A live row that records the same is already what we restore. The
+        // users are locked by now, which is the order of a sign-in too.
+        foreach (array_intersect_key(RecyclePolicy::PLUGIN_RECORDS, $tables) as $child => list(, $same)) {
+            foreach ($tables[$child] as $n => $record) {
+                if (self::matching($child, array_intersect_key($record, array_flip($same)))) {
+                    unset($tables[$child][$n]);
                 }
             }
         }
