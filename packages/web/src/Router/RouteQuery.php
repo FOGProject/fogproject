@@ -1103,9 +1103,10 @@ final class RouteQuery extends FOGBase
     /**
      * Encodes a cursor: base64url, no padding, of a small JSON object.
      *
-     * Not signed. It carries only values a client could already filter on
-     * (plan P2-8). A forged cursor can only start a page somewhere else in
-     * the caller's own result.
+     * Not signed on v1 and the unversioned routes, which are frozen. It
+     * carries only values a client could already filter on (plan P2-8). A
+     * forged cursor can only start a page somewhere else in the caller's own
+     * result. v2 signs it: see _cursorSeal().
      *
      * @param string $spec   The canonical sort spec, e.g. -createdTime,id.
      * @param array  $values The raw value of each sort key, the id last.
@@ -1135,6 +1136,67 @@ final class RouteQuery extends FOGBase
             );
         }
         return $cursor;
+    }
+    /**
+     * Signs a v2 cursor: base64url, no padding, of a 16-byte HMAC and the JSON
+     * of _cursorEncode().
+     *
+     * The HMAC also covers $bind: the class, the filter and the fields of the
+     * list. The sort is in the JSON. So a cursor of one query is refused on
+     * another one, where it would skip rows without a word.
+     *
+     * The key is derived from the per-install key of the entity tags. A new
+     * key only ends the cursors that clients hold.
+     *
+     * @param string $cursor What _cursorEncode() answered.
+     * @param string $bind   What the cursor belongs to.
+     *
+     * @return string
+     */
+    private static function _cursorSeal($cursor, $bind)
+    {
+        $json = (string)base64_decode(strtr($cursor, '-_', '+/'), true);
+
+        return rtrim(strtr(base64_encode(self::_cursorMac($json, $bind) . $json), '+/', '-_'), '=');
+    }
+    /**
+     * Checks the signature of a v2 cursor.
+     *
+     * @param string $raw  The cursor parameter.
+     * @param string $bind What the cursor must belong to.
+     *
+     * @throws RouteProblem When it is not a cursor of this query.
+     *
+     * @return string The cursor as _cursorDecode() reads it.
+     */
+    private static function _cursorOpen($raw, $bind)
+    {
+        // 22: the 16 bytes of the HMAC, in base64.
+        $whole = strlen($raw) > Route::CURSOR_MAX_BYTES + 22
+            ? false
+            : base64_decode(strtr($raw, '-_', '+/'), true);
+        $json = substr((string)$whole, 16);
+        if ('' === (string)$json || !hash_equals(self::_cursorMac($json, $bind), substr((string)$whole, 0, 16))) {
+            throw RouteProblem::invalid(
+                _('The cursor is not one of this list with the same filter, sort and fields.')
+            );
+        }
+
+        return rtrim(strtr(base64_encode($json), '+/', '-_'), '=');
+    }
+    /**
+     * The 16-byte HMAC of a v2 cursor.
+     *
+     * @param string $json The JSON of the cursor.
+     * @param string $bind What the cursor belongs to.
+     *
+     * @return string
+     */
+    private static function _cursorMac($json, $bind)
+    {
+        $key = hash_hmac('sha256', 'api cursor', ETag::key(), true);
+
+        return substr(hash_hmac('sha256', hash('sha256', $bind) . $json, $key, true), 0, 16);
     }
     /**
      * Decodes a cursor strictly. Any defect is 400 validation.invalid.
@@ -1192,7 +1254,8 @@ final class RouteQuery extends FOGBase
      * information_schema (columnType() reads both): a keyset over NULLs skips
      * rows. A NOT NULL plugin column is therefore accepted. A column the
      * type lookup cannot find has no NOT NULL and is refused. A TEXT or BLOB
-     * key and an enum key are refused too. Every key must be in the grid's
+     * key and an enum key are refused too, unless the key says how it sorts
+     * (`as`, FOGManagerController::sortExpression(); v2 only). Every key must be in the grid's
      * select list, because the cursor takes its values from the raw row.
      *
      * The keyset clause is the expanded row comparison, with each direction
@@ -1208,8 +1271,10 @@ final class RouteQuery extends FOGBase
      * @param string     $raw       The cursor parameter, '' for the first page.
      * @param array|null $passVars  The page request.
      * @param array      $bindings  The bindings; the keyset values are added.
+     * @param string|null $bind     What a signed cursor belongs to (v2), or
+     *                              null for the unsigned one of v1.
      *
-     * @return array sort, keyset, passVars, len, d, spec, first
+     * @return array sort, keyset, passVars, len, d, spec, first, bind, as
      */
     public static function _cursorPlan(
         $classVars,
@@ -1217,7 +1282,8 @@ final class RouteQuery extends FOGBase
         $sort,
         $raw,
         $passVars,
-        &$bindings
+        &$bindings,
+        $bind = null
     ) {
         $start = RouteRequest::queryParam('start');
         if (null !== $start && '' !== $start) {
@@ -1247,6 +1313,7 @@ final class RouteQuery extends FOGBase
             }
             $type = (string)self::columnType($table, $item['column']);
             if ($item['column'] !== $idColumn
+                && '' === ($item['as'] ?? '')
                 && false === stripos($type, 'NOT NULL')
             ) {
                 throw RouteProblem::invalid(
@@ -1258,7 +1325,9 @@ final class RouteQuery extends FOGBase
             }
             // A TEXT or BLOB value has no bound on its length, and a cursor
             // that carries it cannot be size checked. Refuse the family.
-            if (1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)) {
+            if ('text' !== ($item['as'] ?? '')
+                && 1 === preg_match('/^(tiny|medium|long)?(text|blob)\b/i', $type)
+            ) {
                 throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is a text or blob type.'),
@@ -1268,7 +1337,7 @@ final class RouteQuery extends FOGBase
             }
             // An enum sorts by its index but compares to a bound value as
             // text, so a keyset over it skips and repeats rows.
-            if (1 === preg_match('/^(enum|set)\b/i', $type)) {
+            if ('name' !== ($item['as'] ?? '') && 1 === preg_match('/^(enum|set)\b/i', $type)) {
                 throw RouteProblem::invalid(
                     sprintf(
                         _('Cannot page by %s with a cursor: the column is an enum.'),
@@ -1279,6 +1348,9 @@ final class RouteQuery extends FOGBase
             $spec[] = ('DESC' === $item['dir'] ? '-' : '') . $item['key'];
         }
         $spec = implode(',', $spec);
+        if ('' !== $raw && null !== $bind) {
+            $raw = self::_cursorOpen($raw, $bind);
+        }
         $decoded = '' === $raw ? ['k' => [], 'd' => 'n'] : self::_cursorDecode($raw, $spec, count($keys));
         $flip = 'p' === $decoded['d'];
         $order = [];
@@ -1299,9 +1371,8 @@ final class RouteQuery extends FOGBase
                         break;
                     }
                     $all[] = sprintf(
-                        '`%s`.`%s` %s %s',
-                        $table,
-                        $prior['column'],
+                        '%s %s %s',
+                        FOGManagerController::sortExpression($prior),
                         $j < $i ? '=' : ('ASC' === $prior['dir'] ? '>' : '<'),
                         self::_bindRowOnly($bindings, (string)$decoded['k'][$j])
                     );
@@ -1329,7 +1400,15 @@ final class RouteQuery extends FOGBase
             'len' => $len,
             'd' => $decoded['d'],
             'spec' => $spec,
-            'first' => '' === $raw
+            'first' => '' === $raw,
+            'bind' => $bind,
+            // How each key sorts, for the value the cursor carries.
+            'as' => array_map(
+                static function (array $item) {
+                    return $item['as'] ?? '';
+                },
+                $keys
+            )
         ];
     }
     /**
@@ -1403,14 +1482,25 @@ final class RouteQuery extends FOGBase
         $first = $state['first'] ?? null;
         $last = $state['last'] ?? null;
         $more = !empty($state['more']);
+        $cursor = static function (array $values, $dir) use ($plan) {
+            // The value FOGManagerController::sortExpression() compares.
+            foreach (array_filter($plan['as']) as $i => $as) {
+                $values[$i] = 'text' === $as
+                    ? mb_substr((string)$values[$i], 0, FOGManagerController::SORT_TEXT_LENGTH, 'UTF-8')
+                    : (string)$values[$i];
+            }
+            $made = self::_cursorEncode($plan['spec'], $values, $dir);
+
+            return null === $plan['bind'] ? $made : self::_cursorSeal($made, $plan['bind']);
+        };
         if ('n' === $plan['d']) {
-            $next = $more && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+            $next = $more && null !== $last ? $cursor($last, 'n') : null;
             $prev = !$plan['first'] && $rowCount > 0 && null !== $first
-                ? self::_cursorEncode($plan['spec'], $first, 'p')
+                ? $cursor($first, 'p')
                 : null;
         } else {
-            $prev = $more && null !== $first ? self::_cursorEncode($plan['spec'], $first, 'p') : null;
-            $next = $rowCount > 0 && null !== $last ? self::_cursorEncode($plan['spec'], $last, 'n') : null;
+            $prev = $more && null !== $first ? $cursor($first, 'p') : null;
+            $next = $rowCount > 0 && null !== $last ? $cursor($last, 'n') : null;
         }
         // Cursor paging has no offset, so the v1 `page.start` is null.
         $scope->v1Page = ['start' => null, 'length' => (int)$plan['len']];

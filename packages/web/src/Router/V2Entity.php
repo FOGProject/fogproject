@@ -561,11 +561,30 @@ final class V2Entity extends FOGBase
         );
     }
     /**
+     * How a column sorts, as FOGManagerController::sortExpression() reads it.
+     *
+     * @param string $definition The column definition.
+     *
+     * @return string `text`, `name`, `blank`, or '' for the column itself.
+     */
+    public static function sortKind($definition)
+    {
+        if (1 === preg_match('/^(tiny|medium|long)?text\b/i', (string)$definition)) {
+            return 'text';
+        }
+
+        if (1 === preg_match('/^(enum|set)\b/i', (string)$definition)) {
+            return 'name';
+        }
+
+        return V1Shape::nullable($definition) && 1 === preg_match('/^(var)?char\b/i', (string)$definition) ? 'blank' : '';
+    }
+    /**
      * The v2 names a list can be sorted by.
      *
      * A cursor compares a stored value, so the column must hold one that is
-     * never null, is not long text and does not sort by an enum's position.
-     * The rules are the ones RouteQuery::_cursorPlan() refuses on.
+     * never null. RouteQuery::_cursorPlan() refuses the others. A text and an
+     * enum sort by an expression that is never null: see sortKind().
      *
      * @param string $class The lowercased class.
      *
@@ -589,8 +608,8 @@ final class V2Entity extends FOGBase
 
                     return 'id' === $name
                         || ('' !== $definition
-                        && !V1Shape::nullable($definition)
-                        && 1 !== preg_match('/^((tiny|medium|long)?(text|blob)|enum|set)\b/i', $definition));
+                        && ('' !== self::sortKind($definition) || !V1Shape::nullable($definition))
+                        && 1 !== preg_match('/^(tiny|medium|long)?blob\b/i', $definition));
                 }
             )
         );

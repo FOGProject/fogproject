@@ -376,7 +376,8 @@ Each rule breaks a v1 client, so none of them can go into v1.
 |---|---|
 | Lists | Cursor pages only. `limit` is 100 by default and 1000 at most. A larger `limit` is a 422, not a silent cut. `start` and `length` do not exist |
 | List body | `{"data": [...], "page": {"limit", "returned", "total", "nextCursor", "prevCursor"}, "links": {"next", "prev"}}` |
-| Order | By `id`, unless `sort` says otherwise. A cursor needs a column that is never null and is not a text or enum type, so only those fields can be sorted |
+| Order | By `id`, unless `sort` says otherwise. A cursor needs a value that is never null, so a number or a date that can be null cannot be sorted. Amended 2026-12-24: every text and enum field can. A null one sorts as an empty text, a long text by its first 100 characters, so the cursor stays small, and an enum by its text and not by its position |
+| Cursor | Opaque, and signed with a key of the server (amended 2026-12-24). It belongs to one class, filter, sort and `fields`: another query answers 422, because the old one skipped rows without a word. The limit can change between pages. The v1 cursor is frozen and not signed |
 | Credentials | A `fog_` API token, or a token from OAuth client credentials, as `Authorization: Bearer`. No password, no `fog-api-token` pair, no session cookie |
 | Paths | One path for each operation. Plural nouns in kebab-case (`/storage-groups`). Filter, sort and fields are in the query, never in the path |
 | Methods | `PUT` replaces the whole object. `PATCH` changes the named fields. `DELETE` answers 204, or 202 when a service does the work later |

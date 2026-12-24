@@ -15,6 +15,7 @@ namespace FOG\Router;
 
 use FOG\Auth\Authorization;
 use FOG\Base\FOGBase;
+use FOG\Base\FOGManagerController;
 use FOG\Items\BootPin;
 use FOG\Util\ImageIntegrity;
 use FOG\Util\TokenIssueForm;
@@ -677,8 +678,10 @@ final class V2OpenAPI extends FOGBase
         $out[] = self::_listParameter(
             'sort',
             sprintf(
-                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. The default is id.',
-                Route::SORT_MAX_KEYS
+                'The fields to sort by, separated by commas, at most %d. A leading - sorts down. The default is id. '
+                    . 'A long text sorts by its first %d characters, and a text that is null as an empty one.',
+                Route::SORT_MAX_KEYS,
+                FOGManagerController::SORT_TEXT_LENGTH
             ),
             self::_enum(
                 $schemas,
@@ -1533,7 +1536,7 @@ final class V2OpenAPI extends FOGBase
             'Cursor' => [
                 'name' => 'cursor',
                 'in' => 'query',
-                'description' => 'nextCursor or prevCursor of an earlier page, with the same sort.',
+                'description' => 'nextCursor or prevCursor of an earlier page. It works only with the same filter, sort and fields as that page: another query answers 422. The limit can change.',
                 'schema' => ['type' => 'string'],
             ],
             'IdempotencyKey' => $header(

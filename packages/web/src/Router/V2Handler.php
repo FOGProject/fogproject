@@ -387,10 +387,22 @@ final class V2Handler extends FOGBase
     {
         $limit = self::_limit($query);
         $only = self::_fieldList($class, $query);
+        $filter = self::_filter($class, $query['filter'] ?? []);
+        // The order in which a client writes them says nothing.
+        $bind = [$filter, array_unique((array)$only)];
+        ksort($bind[0]);
+        foreach ($bind[0] as &$test) {
+            if (is_array($test)) {
+                ksort($test);
+            }
+        }
+        unset($test);
+        sort($bind[1]);
         $scope->useV2List([
-            'filter' => self::_filter($class, $query['filter'] ?? []),
+            'filter' => $filter,
             'sort' => self::_sort($class, $query),
             'cursor' => self::_text($query, 'cursor'),
+            'bind' => $bind,
             'limit' => (int)$limit,
         ]);
         $tagged = V2Routes::hasTag($class) && (null === $only || in_array(V2Entity::TAG_FIELD, $only, true));
@@ -761,7 +773,8 @@ final class V2Handler extends FOGBase
                 'key' => $key,
                 'table' => $vars['databaseTable'],
                 'column' => $vars['databaseFields'][$key],
-                'dir' => $item === $name ? 'ASC' : 'DESC'
+                'dir' => $item === $name ? 'ASC' : 'DESC',
+                'as' => V2Entity::sortKind($fields[$name]['definition'])
             ];
         }
         if (count($sort) > Route::SORT_MAX_KEYS) {
