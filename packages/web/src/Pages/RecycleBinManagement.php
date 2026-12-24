@@ -303,6 +303,17 @@ class RecycleBinManagement extends FOGPage
                 $unrestorable
             );
         }
+        $pluginGone = (int)($report['pluginGone'] ?? 0);
+        if ($pluginGone) {
+            $skipped[] = sprintf(
+                ngettext(
+                    '%d related row was not restored, because its plugin is not installed now.',
+                    '%d related rows were not restored, because their plugin is not installed now.',
+                    $pluginGone
+                ),
+                $pluginGone
+            );
+        }
         $repointed = (int)($report['repointed'] ?? 0);
         if ($repointed) {
             $skipped[] = sprintf(
