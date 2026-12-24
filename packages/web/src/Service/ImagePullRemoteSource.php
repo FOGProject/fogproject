@@ -255,18 +255,23 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
         return [] !== $rows;
     }
     /**
-     * The index of the grant's image row, for a WIM image (#3577). The
-     * source says it, so the pulled file is checked for it.
+     * The index and the applied size of the grant's image row, for a WIM
+     * image (#3577). The source says them, so the pulled file is checked for
+     * them.
      *
-     * @return int|null null for a Partclone image
+     * @return array|null null for a Partclone image
      */
-    public function wimIndex(): ?int
+    public function wimEdition(): ?array
     {
         $image = (array)($this->_grant['image'] ?? []);
         if (ImagingEngine::WIM !== RemotePull::imageEngine($image)) {
             return null;
         }
-        return (int)(RemotePull::imageMetadata($image)['wimIndex'] ?? 0);
+        $values = RemotePull::imageMetadata($image);
+        return [
+            'index' => (int)($values['wimIndex'] ?? 0),
+            'appliedBytes' => (int)($values['wimAppliedBytes'] ?? 0)
+        ];
     }
     /**
      * The gate of the move: lock the files, disable the image, then look for
@@ -311,7 +316,7 @@ class ImagePullRemoteSource extends FOGBase implements ImagePullSource
                 'remoteImages',
                 'riID',
                 $linkID,
-                ['riMessage' => _('Waiting: a capture is writing the files of this image')]
+                ['riMessage' => _('Waiting: a capture, a WIM import or a remote pull is writing the files of this image')]
             );
             return false;
         }

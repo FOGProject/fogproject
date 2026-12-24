@@ -56,11 +56,14 @@
  *  - child -> daemon at the end: {"done": true} after the moves and the
  *    deletes, or {"failed": message}.
  *
- * A job can have "wim": {"index", "file", "capture", "captureMax",
- * "classes"}. The child then reads the file that will be live before "ready",
- * and sends {"badwim": {"why"}} instead when it cannot be read or has no such
- * index ("why" is then ''); nothing moves. "ready" carries "capture", the
- * text of the capture file in base64.
+ * A job can have "wim": {"index", "appliedBytes", "file", "capture",
+ * "captureMax", "classes"}. The child then reads the file that will be live
+ * before "ready". It sends {"badwim": {"why"}} instead, and nothing moves,
+ * when the file does not serve the pull: it cannot be read, or has no such
+ * index ("why" is then ''). With appliedBytes above 0 (an imported file), also
+ * when FOG cannot deploy the edition, or when its applied size differs ("why"
+ * is then '' and "bytes" is the size in the file). "ready" carries "capture",
+ * the text of the capture file in base64.
  *
  * End of input where a file frame is due ends the job with no reply: the
  * daemon paused the pull or stopped it. Input that ends inside a frame
@@ -629,11 +632,11 @@ class ImagePullChild
                 return isset($staged[$path]) ? self::_stagePath($tmp, $path, '.ok') : $realFolder . '/' . $path;
             };
             $file = (string)($wim['file'] ?? '');
-            $why = isset($manifest[$file])
+            $bad = isset($manifest[$file])
                 ? $this->_wimRefusal($wim, $at($file))
-                : 'the source sent no ' . $file;
-            if (null !== $why) {
-                $this->_send(['badwim' => ['why' => $why]]);
+                : ['why' => 'the source sent no ' . $file];
+            if (null !== $bad) {
+                $this->_send(['badwim' => $bad]);
                 return 0;
             }
             // '' is no text of a capture: absent, too long or unreadable.
@@ -665,14 +668,17 @@ class ImagePullChild
      * Why a WIM file does not serve this pull. WimImport reads the editions
      * of an imported file with the same parser.
      *
-     * @param array  $wim  index and classes: the daemon's HTTPResponseCodes.php
-     *                     and WimFile.php, loaded as the chunker is.
+     * @param array  $wim  index, appliedBytes and classes: the daemon's
+     *                     HTTPResponseCodes.php and WimFile.php, loaded as the
+     *                     chunker is.
      * @param string $path The file.
      *
-     * @return string|null the reason; '' when the file has no such index;
-     *                     null when it has it
+     * @return array|null the badwim message: why is the reason; '' when the
+     *                    file has no such index, or, with bytes, when the
+     *                    edition has another applied size. Null when the file
+     *                    serves the pull.
      */
-    private function _wimRefusal(array $wim, string $path): ?string
+    private function _wimRefusal(array $wim, string $path): ?array
     {
         $classes = [
             \FOG\Router\HTTPResponseCodes::class => '/src/Router/HTTPResponseCodes.php',
@@ -681,14 +687,14 @@ class ImagePullChild
         $files = array_values((array)($wim['classes'] ?? []));
         foreach (array_keys($classes) as $i => $class) {
             if (!$this->_loadClass($class, (string)($files[$i] ?? ''), $classes[$class])) {
-                return 'the WIM reader is not installed';
+                return ['why' => 'the WIM reader is not installed'];
             }
         }
         clearstatcache(true, $path);
         $st = @lstat($path);
         $fh = false !== $st && 0100000 === ($st['mode'] & 0170000) ? @fopen($path, 'rb') : false;
         if (false === $fh) {
-            return 'it cannot be read';
+            return ['why' => 'it cannot be read'];
         }
         try {
             $editions = \FOG\Util\WimFile::parse(
@@ -702,11 +708,25 @@ class ImagePullChild
                 (int)$st['size']
             );
         } catch (\Exception $e) {
-            return $e->getMessage();
+            return ['why' => $e->getMessage()];
         } finally {
             fclose($fh);
         }
-        return in_array((int)($wim['index'] ?? 0), array_column($editions, 'index'), true) ? null : '';
+        $index = (int)($wim['index'] ?? 0);
+        $edition = array_column($editions, null, 'index')[$index] ?? null;
+        if (null === $edition) {
+            return ['why' => ''];
+        }
+        // An imported file is deployed at this index, with this size. A FOG
+        // capture (0) takes both from its own image.json.
+        $applied = (int)($wim['appliedBytes'] ?? 0);
+        if ($applied < 1) {
+            return null;
+        }
+        if ('' !== $edition['refusal']) {
+            return ['why' => $edition['refusal']];
+        }
+        return $applied === $edition['appliedBytes'] ? null : ['why' => '', 'bytes' => $edition['appliedBytes']];
     }
     /**
      * The path of a staged file or of its sidecar.

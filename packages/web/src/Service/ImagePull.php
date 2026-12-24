@@ -713,7 +713,7 @@ class ImagePull extends FOGBase
                             'cached' => (object)$cached,
                             'sources' => $this->chunkSources($target, $imageID, (string)$image['path']),
                             'class' => $this->chunkerClassFile(),
-                            'wim' => $this->_wimJob($src->wimIndex())
+                            'wim' => $this->_wimJob($src->wimEdition())
                         ]
                     ],
                     JSON_UNESCAPED_SLASHES
@@ -852,15 +852,20 @@ class ImagePull extends FOGBase
             if (isset($msg['badwim'])) {
                 $this->_endChild();
                 $why = (string)($msg['badwim']['why'] ?? '');
-                return $this->_failed(
-                    $src,
-                    $name,
-                    $generation,
-                    '' === $why
-                        ? sprintf(_('The pulled image.wim has no index %d. Nothing was changed.'), (int)$src->wimIndex())
-                        : sprintf(_('The pulled image.wim cannot be used: %s'), $why),
-                    $started
-                );
+                $edition = (array)$src->wimEdition();
+                if ('' !== $why) {
+                    $text = sprintf(_('The pulled image.wim cannot be used: %s'), $why);
+                } elseif (isset($msg['badwim']['bytes'])) {
+                    $text = sprintf(
+                        _('Index %1$d of the pulled image.wim has an applied size of %2$d bytes, but the source says %3$d. Nothing was changed.'),
+                        (int)($edition['index'] ?? 0),
+                        (int)$msg['badwim']['bytes'],
+                        (int)($edition['appliedBytes'] ?? 0)
+                    );
+                } else {
+                    $text = sprintf(_('The pulled image.wim has no index %d. Nothing was changed.'), (int)($edition['index'] ?? 0));
+                }
+                return $this->_failed($src, $name, $generation, $text, $started);
             }
             if (!isset($msg['ready']) || !is_array($msg['ready'])) {
                 throw new \RuntimeException('an unexpected reply', self::CRASH);
@@ -1123,13 +1128,13 @@ class ImagePull extends FOGBase
      * What the child needs to check a pulled WIM image (#3577): it boots no
      * FOG, so it gets the names and the two class files of the reader.
      *
-     * @param int|null $index The index the file must hold.
+     * @param array|null $edition ImagePullSource::wimEdition().
      *
      * @return array|null null when there is nothing to check
      */
-    private function _wimJob(?int $index): ?array
+    private function _wimJob(?array $edition): ?array
     {
-        if (null === $index) {
+        if (null === $edition) {
             return null;
         }
         $classes = [];
@@ -1138,7 +1143,8 @@ class ImagePull extends FOGBase
             $classes[] = false === $real ? '' : $real;
         }
         return [
-            'index' => $index,
+            'index' => $edition['index'],
+            'appliedBytes' => $edition['appliedBytes'],
             'file' => WimImport::FILE,
             'capture' => WimImport::CAPTURE_FILE,
             'captureMax' => WimImport::CAPTURE_MAX,

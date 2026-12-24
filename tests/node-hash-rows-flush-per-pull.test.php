@@ -135,7 +135,7 @@ $src = new class implements ImagePullSource {
         return false;
     }
 
-    public function wimIndex(): ?int
+    public function wimEdition(): ?array
     {
         return null;
     }

@@ -647,7 +647,7 @@ $t->check('an image with the same path on a group of another node does not count
 
 // ------------------------------------------------------- 3. two at once
 
-$busy = "409 Another capture or import is changing the folder $folder. Try again.";
+$busy = '409 A capture, a WIM import or a remote pull is changing the files of the image Win11 Pro. Try again.';
 foreach ([1, 2, 3] as $state) {
     $seed();
     $pdo->exec(

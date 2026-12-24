@@ -57,12 +57,13 @@ interface ImagePullSource
     public function eligible(): bool;
 
     /**
-     * The index that the pulled image.wim must hold (#3577). The child reads
+     * The edition that the pulled image.wim must hold (#3577). The child reads
      * the file before the move and refuses the pull without it.
      *
-     * @return int|null null when this pull has no WIM index to check
+     * @return array|null ['index', 'appliedBytes' (0 for a FOG capture)];
+     *                    null when this pull has no WIM file to check
      */
-    public function wimIndex(): ?int;
+    public function wimEdition(): ?array;
 
     /**
      * Called when every file is staged and before the move phase.

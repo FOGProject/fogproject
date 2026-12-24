@@ -422,7 +422,8 @@ foreach ([
     $pass();
     $t->check(
         "a capture is landing in $where: the pull waits, and nothing moves",
-        'pulling' === $link()['riState'] && 0 === strpos((string)$link()['riMessage'], 'Waiting')
+        'pulling' === $link()['riState']
+        && 'Waiting: a capture, a WIM import or a remote pull is writing the files of this image' === $link()['riMessage']
         && $gen1 === rpfLive($root . '/win11') && 1 === $enabled()
     );
     $other->prepare('DO RELEASE_LOCK(?)')->execute([$lockName]);
@@ -802,7 +803,8 @@ $wim = function () use ($pdo): array {
 $wimBytes = function (int $count, string $name = 'Windows'): string {
     $images = [];
     for ($i = 1; $i <= $count; $i++) {
-        $images[] = wimImage($i, "$name $i");
+        // Index 6 has the applied size of $wimRow, as an imported file has.
+        $images[] = wimImage($i, "$name $i", 'Professional', 6 === $i ? ['bytes' => 20000000000] : []);
     }
     return wimFile($images);
 };
@@ -888,14 +890,27 @@ foreach ([
 // The index of the grant must be in the file that is about to be live.
 $noIndex = 'The pulled image.wim has no index 6. Nothing was changed.';
 $unusable = 'The pulled image.wim cannot be used: ';
+// An imported file: the edition must be one that FOG can deploy, with the
+// applied size that the source names.
+$importRow = ['wimIndex' => '1', 'wimAppliedBytes' => '1000'] + $wimRow;
+$winpe = wimFile([wimImage(1, 'Setup', 'WindowsPE')]);
 foreach ([
+    'an edition that cannot be deployed' => [
+        ['image.wim' => $winpe], $unusable . 'Index 1 has no Windows installation that FOG can deploy.', $importRow
+    ],
+    'another applied size' => [
+        ['image.wim' => $wimBytes(1)],
+        'Index 1 of the pulled image.wim has an applied size of 1000 bytes, but the source says 999. Nothing was changed.',
+        ['wimAppliedBytes' => '999'] + $importRow
+    ],
     'a file without the index' => [['image.wim' => $wimBytes(2)], $noIndex],
     'a file that is no WIM file' => [['image.wim' => str_repeat('x', 300)], $unusable . 'image.wim is not a WIM file.'],
     'no image.wim' => [['A.img' => 'x'], $unusable . 'the source sent no image.wim']
-] as $label => list($files, $text)) {
+] as $label => $case) {
+    list($files, $text) = $case;
     $localWim();
     $world->files = $files;
-    $world->imageRow = $wimRow;
+    $world->imageRow = $case[2] ?? $wimRow;
     $pass();
     $l = $link();
     $t->check(
@@ -910,6 +925,17 @@ foreach ([
     $pass();
     $t->check("WIM, $label: the next pass does not ask again", ['list'] === $kinds());
 }
+
+// A capture is not asked for either: its deploy takes index 1 and the size of
+// its image.json.
+$localWim();
+$world->files = $captureFiles($winpe);
+$world->imageRow = $captureRow;
+$pass();
+$t->check(
+    'WIM: the edition and its size are not checked for a capture (' . $link()['riMessage'] . ')',
+    'idle' === $link()['riState'] && 'verified' === $verified()['ivState']
+);
 
 // The file that is there already stays, and the new index is not in it.
 $localWim();
