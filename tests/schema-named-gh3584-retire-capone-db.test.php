@@ -522,8 +522,9 @@ $bind = static function (int $menuID, int $scopeID) use ($pdo) {
     $pdo->exec("INSERT INTO `pxeMenuScopes` (`pmsMenuID`, `pmsScopeID`) VALUES ($menuID, $scopeID)");
 };
 // A Capone item 990 in the submenu 992, itself in the submenu 991.
-$item = static function (int $shown = 2) use ($pdo, $seed) {
+$item = static function (int $shown = 2) use ($pdo, $seed, $deployID) {
     $seed([['Latitude 5400', 901], ['T590', 902]]);
+    $pdo->exec("UPDATE `pxeMenu` SET `pxeRegOnly` = 2 WHERE `pxeID` = $deployID");
     $pdo->exec('DELETE FROM `pxeMenuPasswords`');
     $pdo->exec('DELETE FROM `pxeMenuScopes`');
     $pdo->exec("DELETE FROM `pxeMenu` WHERE `pxeID` IN (990, 991, 992) OR `pxeName` = 'fog.capone'");
@@ -533,14 +534,16 @@ $item = static function (int $shown = 2) use ($pdo, $seed) {
         . "(990, 'fog.capone', 'Capone Deploy', $shown, 0, 992)"
     );
 };
-// What limits fog.deploymodel now: the password row, then the networks.
+// What limits fog.deploymodel now: the password row, the networks, and who
+// sees it (2 is all hosts).
 $held = static function () use ($pdo, $deployID): array {
     return [
         $pdo->query("SELECT CONCAT(`pmpHash`, '|', `pmpSetAt`) FROM `pxeMenuPasswords` WHERE `pmpMenuID` = $deployID")
             ->fetchAll(\PDO::FETCH_COLUMN),
         array_map('intval', $pdo->query(
             "SELECT `pmsScopeID` FROM `pxeMenuScopes` WHERE `pmsMenuID` = $deployID ORDER BY `pmsScopeID`"
-        )->fetchAll(\PDO::FETCH_COLUMN))
+        )->fetchAll(\PDO::FETCH_COLUMN)),
+        (int)$pdo->query("SELECT `pxeRegOnly` FROM `pxeMenu` WHERE `pxeID` = $deployID")->fetchColumn()
     ];
 };
 
@@ -548,7 +551,7 @@ $item();
 $err = $runStep();
 $t->check(
     'an item with no limit converts, and nothing is copied: ' . (string)$err,
-    null === $err && 2 === count($models()) && [[], []] === $held() && !$says('carried over')
+    null === $err && 2 === count($models()) && [[], [], 2] === $held() && !$says('carried over')
 );
 
 $item();
@@ -556,7 +559,7 @@ $lock(990, $hash);
 $err = $runStep();
 $t->check(
     'the menu password is copied as it is stored: ' . (string)$err,
-    2 === count($models()) && [["$hash|2026-01-02 03:04:05"], []] === $held()
+    2 === count($models()) && [["$hash|2026-01-02 03:04:05"], [], 2] === $held()
 );
 $t->check(
     'the report says so, and holds no hash',
@@ -569,15 +572,37 @@ $bind(990, 81);
 $err = $runStep();
 $t->check(
     'the networks are copied: ' . (string)$err,
-    2 === count($models()) && [[], [80, 81]] === $held()
+    2 === count($models()) && [[], [80, 81], 2] === $held()
     && $says('carried over', 'only the networks elsewhere (10.9.8.0/24), bench (192.0.2.0/24)')
 );
 
+$item(0);
+$err = $runStep();
+$t->check(
+    '"Not Registered Hosts" is copied: ' . (string)$err,
+    2 === count($models()) && [[], [], 0] === $held()
+    && $says('2 of 2 ', 'were carried over to "Deploy by Hardware Model": shown only with "Not Registered Hosts".')
+);
+
+$item(0);
+$lock(990, $hash);
+$bind(990, 80);
+$err = $runStep();
+$t->check(
+    'all three limits are copied together: ' . (string)$err,
+    2 === count($models()) && [["$hash|2026-01-02 03:04:05"], [80], 0] === $held()
+    && $says('carried over', 'a menu password; only the networks elsewhere (10.9.8.0/24); shown only with "Not Registered Hosts"')
+);
+
 // A run after the conversion, but before the item went.
-$item();
+$item(0);
 $lock(990, $hash);
 $convert = $step['run']()[0];
-$t->check('setup: the conversion runs alone', true === $convert() && 2 === count($models()));
+$t->check('the conversion is the first statement', $convert instanceof \Closure);
+$t->check(
+    'setup: the conversion runs alone',
+    $convert instanceof \Closure && true === $convert() && 2 === count($models())
+);
 $before = [$models(), $held()];
 $pdo->exec("DELETE FROM `auditLog` WHERE `alType` = 'schema.capone.convert'");
 $err = $runStep();
@@ -587,7 +612,7 @@ $t->check(
 );
 
 // A limit that cannot be carried over.
-$none =static function (string $label, string ...$parts) use ($t, $runStep, $models, $says, $held, $leftovers, $count) {
+$none = static function (string $label, string ...$parts) use ($t, $runStep, $models, $says, $held, $leftovers, $count) {
     $before = $held();
     $had = $models();
     $err = $runStep();
@@ -602,7 +627,8 @@ $none =static function (string $label, string ...$parts) use ($t, $runStep, $mod
     );
 };
 foreach ([
-    0 => 'Not Registered Hosts', 1 => 'Registered Hosts', 6 => 'Pending Registered Hosts', 7 => 'Do not list on menu'
+    1 => 'Registered Hosts', 3 => 'Debug Options', 4 => 'Advanced Options', 5 => 'Advanced Login Required',
+    6 => 'Pending Registered Hosts', 7 => 'Do not list on menu'
 ] as $shown => $label) {
     $item($shown);
     $none("an item shown with $shown", 'shown only with "' . $label . '"');
@@ -616,6 +642,9 @@ $none('a network on the submenu above it', 'on the submenu "Outer": only the net
 $item();
 $pdo->exec('UPDATE `pxeMenu` SET `pxeRegOnly` = 1 WHERE `pxeID` = 991');
 $none('a submenu for registered hosts', 'on the submenu "Outer": shown only with "Registered Hosts"');
+$item(0);
+$pdo->exec('UPDATE `pxeMenu` SET `pxeRegOnly` = 0 WHERE `pxeID` = 991');
+$none('a submenu for unregistered hosts', 'on the submenu "Outer": shown only with "Not Registered Hosts"');
 $item();
 $pdo->exec('UPDATE `pxeMenu` SET `pxeParentID` = 992 WHERE `pxeID` = 991');
 $none('submenus in a loop', 'a submenu that never opens');
@@ -628,6 +657,9 @@ $item();
 $lock(990, $hash);
 $bind($deployID, 81);
 $none('an entry with its own network', 'that entry has limits of its own');
+$item(0);
+$pdo->exec("UPDATE `pxeMenu` SET `pxeRegOnly` = 6 WHERE `pxeID` = $deployID");
+$none('an entry for pending hosts only', 'that entry has limits of its own');
 $item();
 $bind(990, 81);
 $pdo->exec("INSERT INTO `hardwareModels` (`hwmID`, `hwmName`) VALUES (7, 'Mine')");
@@ -651,11 +683,11 @@ $err = $runStep();
 $t->check('with no limit, a model with images changes nothing: ' . (string)$err, 3 === count($models()));
 
 // Nothing to convert: the entry gets no limit it does not need.
-$item();
+$item(0);
 $lock(990, $hash);
 $pdo->exec('UPDATE `capone` SET `cImageID` = 0');
 $err = $runStep();
-$t->check('no converted rule copies no limit: ' . (string)$err, [[], []] === $held() && !$says('carried over'));
+$t->check('no converted rule copies no limit: ' . (string)$err, [[], [], 2] === $held() && !$says('carried over'));
 
 // ---------------------------------------------------------------------------
 // The boot endpoint, after a conversion with a limit. The child is the one of
@@ -737,6 +769,26 @@ foreach ([80 => 0, 81 => 1] as $scope => $expect) {
         $expect === $made && ($expect || false !== strpos($out, 'That menu is not available.'))
     );
 }
+
+// A pending machine passes with "All Hosts", and not with the copied "Not
+// Registered Hosts". An unregistered one passes with both.
+$pdo->exec("INSERT INTO `hosts` (`hostID`, `hostName`, `hostPending`) VALUES (912, 'pending', '1')");
+$pdo->exec("INSERT INTO `hostMAC` (`hmHostID`, `hmMAC`, `hmPrimary`) VALUES (912, '02:aa:00:00:09:12', '1')");
+$pending = ['mac0' => '02:aa:00:00:09:12'];
+foreach ([2 => 1, 0 => 0] as $shown => $expect) {
+    $item($shown);
+    $err = $runStep();
+    list($made, $out) = $boot($pending);
+    $t->check(
+        "an item shown with $shown: the endpoint " . ($expect ? 'deploys' : 'refuses') . ' a pending machine ['
+        . substr($out, 0, 300) . ']',
+        $expect === $made && ($expect || false !== strpos($out, 'This host must be registered'))
+    );
+    list($made, $out) = $boot();
+    $t->check("an item shown with $shown: an unregistered machine deploys [" . substr($out, 0, 300) . ']', 1 === $made);
+}
+$pdo->exec('DELETE FROM `tasks`');
+$pdo->exec('DELETE FROM `hosts` WHERE `hostID` = 912');
 
 // The steps that ran above may add columns to a host, so the row is compared
 // on the columns that it had.

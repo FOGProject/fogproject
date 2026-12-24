@@ -9,8 +9,9 @@
 // key whose rule exists is skipped, so a second run makes no second model.
 //
 // "Deploy by Hardware Model" then offers the images with no login. So a menu
-// password and a network limit of the Capone menu item are copied to it. When
-// the item had another limit, or the copy is not possible, nothing converts.
+// password, a network limit and "Not Registered Hosts" of the Capone menu item
+// are copied to it. When the item had another limit, or the copy is not
+// possible, nothing converts.
 //
 // The foreign keys of `capone` are RESTRICT, so a leftover rule would block
 // the delete of an image or an OS, with no page left to remove the rule. They
@@ -158,8 +159,9 @@ return [
             );
             // The converted images are offered by fog.deploymodel, with no
             // login. They must not get fewer limits than Capone had. $carry
-            // is the menu password and the networks of the Capone item itself:
-            // they can be copied. $other is every limit that cannot.
+            // is the menu password, the networks and "Not Registered Hosts" of
+            // the Capone item itself: they can be copied. $other is every
+            // limit that cannot.
             $menu = array_column(
                 $read('SELECT `pxeID`, `pxeName`, `pxeDesc`, `pxeRegOnly`, `pxeParentID` FROM `pxeMenu`'),
                 null,
@@ -205,7 +207,11 @@ return [
             $other = [];
             foreach ($capones as $id) {
                 $carry = array_merge($carry, $limits($id));
-                $other = array_merge($other, $shown($menu[$id]));
+                if (0 === (int)$menu[$id]['pxeRegOnly']) {
+                    $carry = array_merge($carry, $shown($menu[$id]));
+                } else {
+                    $other = array_merge($other, $shown($menu[$id]));
+                }
                 $seen = [];
                 for ($up = (int)$menu[$id]['pxeParentID']; $up > 0; $up = (int)$menu[$up]['pxeParentID']) {
                     if (!isset($menu[$up]) || isset($seen[$up])) {
@@ -235,10 +241,10 @@ return [
             // fog.deploymodel must have no limit and no image to offer yet.
             $blocked = '';
             if ($other || ($carry && 1 !== count($capones))) {
-                $blocked = _('only a password and networks on one Capone item can be carried over');
+                $blocked = _('only a password, networks and "Not Registered Hosts" on one Capone item can be carried over');
             } elseif ($carry && 1 !== count($deploy)) {
                 $blocked = _('the boot menu does not have that entry exactly once');
-            } elseif ($carry && $limits($deploy[0])) {
+            } elseif ($carry && array_merge($limits($deploy[0]), $shown($menu[$deploy[0]]))) {
                 $blocked = _('that entry has limits of its own');
             } elseif ($carry && $read('SELECT 1 FROM `hardwareModelImageAssoc` LIMIT 1')) {
                 $blocked = _('a hardware model has images already');
@@ -346,6 +352,9 @@ return [
                     'INSERT INTO `pxeMenuScopes` (`pmsMenuID`, `pmsScopeID`)'
                     . ' SELECT ?, `pmsScopeID` FROM `pxeMenuScopes` WHERE `pmsMenuID` = ?'
                 )->execute([$deploy[0], $capones[0]]);
+                // 0 or 2 here: another value is in $other, so nothing converts.
+                $pdo->prepare('UPDATE `pxeMenu` SET `pxeRegOnly` = ? WHERE `pxeID` = ?')
+                    ->execute([(int)$menu[$capones[0]]['pxeRegOnly'], $deploy[0]]);
                 array_unshift(
                     $report['notes'],
                     sprintf(
