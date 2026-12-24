@@ -10,9 +10,9 @@ sweep), 382 (host-owned junctions and satellites, 14 constraints), 383
 corrected), 386 (the `0` sentinel becomes NULL), 387 (a sweep for the one
 group 5 relationship that becomes a CASCADE), 388 (configuration references,
 12), 389 (a repair for the four rows group 6 cannot be declared over) and 390
-(tasks and work, 16). The six plugin groups -- location 4, ou 2,
-windowskey 2, ldap 8, oidc 8, subnetgroup 1 (capone 2 was a seventh until
-#3584 retired that plugin) -- are declared in
+(tasks and work, 16). The seven plugin groups -- location 4, ou 2,
+windowskey 2, ldap 8, oidc 8, subnetgroup 1, directorygroups 4 (capone 2 was
+one until #3584 retired that plugin) -- are declared in
 core's map and applied by a step in each plugin's own `schema()` in
 `FOGProject/fog-plugins`.
 

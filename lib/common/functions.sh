@@ -19057,15 +19057,16 @@ createSSLCA() {
 # not a hand-kept list that would drift the moment a plugin joins or leaves
 # fog-plugins.
 #
-# Bundled plugins 1.6 RETIRES rather than relocates, in the order they should
-# be reported.
+# Bundled plugins that core RETIRES rather than relocates, in the order they
+# should be reported.
 #
 # Top level rather than inside the backup step so it is a property of the
 # installer that both _stripRetiredPlugins and the test suite can read. A copy
 # living inside one step would let the list and its coverage drift apart
 # silently, which is the whole failure mode a retirement list exists to stop.
 #
-# Each is deleted from the backup so --oldcopy cannot lay it back down beside
+# Each one that this release no longer bundles is deleted from the backup, so
+# --oldcopy cannot lay it back down beside
 # the core that replaced it, and each gets its OWN advice in
 # _warnUnrecognizedPlugins -- the "copy it to $fogprogramdir/plugins" line the
 # rest of that notice gives would tell an admin to reinstall what this upgrade
@@ -19080,7 +19081,7 @@ retiredplugins="accesscontrol persistentgroups capone"
 #
 # The removal itself is old behavior and is right: 1.6 replaces these plugins
 # with core, their registration rows are deleted by schema steps (307 for
-# accesscontrol, 402 for persistentgroups), and --oldcopy restoring their PHP
+# accesscontrol, 402 for persistentgroups, gh3584-retire-capone for capone), and --oldcopy restoring their PHP
 # into a 1.6 tree would lay a retired plugin back down beside the core that
 # retired it.
 #
