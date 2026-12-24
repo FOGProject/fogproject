@@ -1497,7 +1497,7 @@ class GroupManagement extends FOGPage
             $power = self::makeButton(
                 'group-overview-shutdown',
                 '<i class="fas fa-power-off"></i> ' . _('Shutdown all'),
-                'btn btn-danger float-start group-overview-power',
+                'btn btn-danger group-overview-power',
                 $powerProps . 'shutdown"'
             );
             $power .= self::makeButton(
@@ -1532,7 +1532,10 @@ class GroupManagement extends FOGPage
         if ('' !== $quick || '' !== $power) {
             echo '<div class="card"><div class="card-body py-2">';
             echo '<div class="d-flex flex-wrap align-items-center gap-2">';
-            echo $power;
+            if ('' !== $power) {
+                // This row is a flex box, so a group joins the two.
+                echo '<div class="btn-group">' . $power . '</div>';
+            }
             if ('' !== $quick) {
                 echo '<div class="ms-auto">' . $quick . '</div>';
             }
